@@ -5,7 +5,7 @@ Research reports from 2026-12-07. They are snapshots: facts were checked against
 | Report | Topic |
 |---|---|
 | [pangloss-service-architecture.md](pangloss-service-architecture.md) | Deep research: PanGloss as a spelling + analysis service (engine form, contract, caches, user data, multilingual, configuration, Hunspell); supersedes parts of decisions.md pending the owner grilling |
-| [decisions.md](decisions.md) | Round-1 decisions: owner answers (O1-O7) and lead calls (L1-L24) |
+| [decisions.md](decisions.md) | Owner decisions (O1-O55) and lead calls (L1-L24) from rounds 1-3 and the PanGloss grilling |
 | [CONTEXT.md](CONTEXT.md) | Shared context for round 1: what vern is, constraints, ground rules |
 | [platform.md](platform.md) | Repo layout, toolchain, React in webviews, test framework, CI, shipping the PanGloss CLI, WSL and Windows dev loop |
 | [analysis.md](analysis.md) | Analysis view: words, morphemes, glosses, entry hover |
@@ -14,3 +14,7 @@ Research reports from 2026-12-07. They are snapshots: facts were checked against
 | [spellcheck-multilingual.md](spellcheck-multilingual.md) | Multilingual spell checking: language per span, Hunspell, PanGloss analyze-text, add a word/root |
 | [guide.md](guide.md) | Grammar Guide viewer and drafting editor for fwmd |
 | [motif-workflow.md](motif-workflow.md) | Motif workflow and concepts vern relies on |
+| [pangloss-gap-and-sota.md](pangloss-gap-and-sota.md) | PanGloss gap analysis against state-of-the-art spellers (Divvun and others), behind the P-questions of the grilling |
+| [cache-store.md](cache-store.md) | Persistent verdict cache: store format options (FST map plus log, SQLite), sizing and preseeding |
+| [wasm-morpheme-search-cost.md](wasm-morpheme-search-cost.md) | Cost of putting the screen runtime in WASM for in-browser morpheme search |
+| [cascade-speller-status.md](cascade-speller-status.md) | Real status of the cascade speller track and its kill checks |

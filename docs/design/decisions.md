@@ -1,4 +1,4 @@
-# vern decisions, round 1 (2026-12-07)
+# vern decisions, rounds 1-3 and the PanGloss grilling (2026-12-07)
 
 Sources: docs/design research reports (analysis, spellcheck, search, guide, platform, motif-workflow). O = owner, L = lead.
 
@@ -12,6 +12,17 @@ Sources: docs/design research reports (analysis, spellcheck, search, guide, plat
 - O7 File the five PanGloss gaps upstream: a light analyses mode, the stdin-EOF bug, morph spans on serve parse, WS info, and a screen-queries schema.
 
 ## Lead decisions (taking the researchers' recommendation unless noted)
+
+**Superseded or amended.** The owner's O-decisions below win over these lead (L) lines. Superseded lines are kept for history and marked inline.
+- L7 case policy: now an explicit `casePolicy` in the PanGloss contract that follows the span's language (O28, O9). The `--guess=false` part stands.
+- L8 "no suggestions in v0": amended. Hunspell suggestions for national languages ship in the demo (O34); vernacular suggestions are bounded edit-distance-1 candidates verified by parse (O35). The workspace-only ignore list stands (O17).
+- L9 tokenizer from LDML exemplars: superseded. PanGloss owns segmentation (O15); hosts supply decoded text spans.
+- L16 download the pinned binary, Windows and Linux x64 only: amended. Valid for native desktop only; the web uses WASM packs (O22, O46, O52) and Paratext 10 uses `createProcess` (O23, O33).
+- L18 Paratext = React components only: amended by O23 and O33 (native via `createProcess` first). (amended by O23, O33)
+- L20 (first and revised entries): superseded by O8. Hunspell lives inside PanGloss through Spellbook packs, and there is no nspell anywhere.
+- L21 single declared language per span: amended by O11 (a language set), O18 and O24-O25 (priority order, per-sentence detection among declared languages).
+- L24 hunspell dictionaries and word lists: amended. National dictionaries load through PanGloss (O8), and imported word lists become accepted words in `.pangloss/words.<lang>.txt` (O17).
+
 Analysis
 - L1 Full detail (`traceDetails`) only for the cursor word, the selection (≤ 50 words) and hover. Whole documents get a plain parse until PanGloss upstream item 1 lands.
 - L2 Entry cards read the `.fwdata` in TypeScript (a `ProjectIndex`, indexed by guid and invalidated on mtime). We do not wait for PanGloss.
@@ -21,9 +32,9 @@ Analysis
 
 Spell check (see also O3)
 - L6 Resident `serve parse` is the source of truth. `screen` is used only for bulk passes (> 300 new types) and is disabled per grammar on refusal or > 90% undecided. Bulk sweeps share the batch parse index with search.
-- L7 Force `--guess=false` and show a banner when the project guesses. Try the exact case, then lower case.
-- L8 Ignore list lives in the workspace only. FieldWorks `SpellingStatus` is read-only input. No suggestions in v0; edit-distance suggestions verified by parse come later.
-- L9 Tokenizer follows the LDML exemplar sets, with Motif's DefaultJoinsWords as the fallback.
+- L7 Force `--guess=false` and show a banner when the project guesses. Try the exact case, then lower case. (superseded in part by O28, O9)
+- L8 Ignore list lives in the workspace only. FieldWorks `SpellingStatus` is read-only input. No suggestions in v0; edit-distance suggestions verified by parse come later. (amended by O34, O35)
+- L9 Tokenizer follows the LDML exemplar sets, with Motif's DefaultJoinsWords as the fallback. (superseded by O15)
 
 Search
 - L10 Full parse index (`batch --analyses --morph-spans`, disk cache per grammar hash), with the FST screen as an optional prefilter.
@@ -36,15 +47,109 @@ Guide
 
 Platform
 - L15 Stack per platform.md: npm workspaces, Node 24, TS 7 (fall back to 6 if a tool breaks), Biome, esbuild, Vite, Vitest, @vscode/test-cli under xvfb, and Playwright on the browser harness. Screenshots are review artifacts, not a gate.
-- L16 PanGloss is downloaded on first activation (releases are public), sha256-checked and cached in globalStorage, with a `vern.pangloss.path` override. vern's pin is ≥ Motif's pin and is bumped deliberately. Targets: Windows x64 and Linux x64; anything else shows "unsupported".
+- L16 PanGloss is downloaded on first activation (releases are public), sha256-checked and cached in globalStorage, with a `vern.pangloss.path` override. vern's pin is ≥ Motif's pin and is bumped deliberately. Targets: Windows x64 and Linux x64; anything else shows "unsupported". (amended by O22, O23, O52)
 - L17 Copy the `.fwdata` (and its WritingSystemStore) to a cache on open, with a Refresh command, so vern never holds a file lock on the project.
 - L18 Paratext 10 means reusable React components only, for now.
 - L19 Motif's store is never read directly. Any Motif data goes through `motif ... --json`.
 
 ## Round 1b (after spellcheck-multilingual.md)
-- L20 Spell checking is built on PanGloss `analyze-text` (LDML segmentation, per-language grammar packs plus Hunspell dictionary packs, spans, suggestions, language detection). It follows O3 ("PanGloss inherently multilingual"), so vern grows no second spell engine in TS. It is batch-only and experimental today: spike it first (speed, accuracy, schema version), then ask PanGloss for a serve op. nspell in TS is the fallback only if the spike fails.
-- L21 Language per span comes only from declared sources: `ws=`/`.v`, FieldWorks run ws, then file level (front matter, per-file setting), then a folder map, then the project default. PanGloss detection may suggest a language but never decides.
+- L20 Spell checking is built on PanGloss `analyze-text` (LDML segmentation, per-language grammar packs plus Hunspell dictionary packs, spans, suggestions, language detection). It follows O3 ("PanGloss inherently multilingual"), so vern grows no second spell engine in TS. It is batch-only and experimental today: spike it first (speed, accuracy, schema version), then ask PanGloss for a serve op. nspell in TS is the fallback only if the spike fails. (superseded by O8)
+- L21 Language per span comes only from declared sources: `ws=`/`.v`, FieldWorks run ws, then file level (front matter, per-file setting), then a folder map, then the project default. PanGloss detection may suggest a language but never decides. (amended by O11, O18, O24, O25)
 - L22 Up to 2 resident `serve` processes, LRU, started lazily and stopped after 10 min idle (measured: swh 97 MB and 386 ms load; sme 369 MB and 3.96 s).
 - L23 "Add a word/root" (O4) needs PanGloss serve to accept supplied entries (pg-lexicon is linked only into wasm and ffi today). Entries live in a workspace lexicon JSON and export later to Motif's HandAnalysisInput. Blocked on upstream; design only for now.
-- L24 FieldWorks' `%APPDATA%\hunspell` files are user-added word lists, not dictionaries. Import them as ignore lists only. Hunspell dictionaries for national languages come from LibreOffice/wooorm packs, loaded through PanGloss.
-- L20 (revised after the spike, research/analyze-text-spike.md): analyze-text is accurate (0 of 55 disagreements with serve) but too slow for live checking. With the en Hunspell pack it took 70 s for 2,005 tokens on a loaded host; it is file-only, whole-input, uncached, does no dedupe, and computes suggestions for every rejected word. v0 uses resident `serve parse` (retry lower-cased on SKIPPED) for vernacular words, plus nspell (MIT; wooorm dictionaries) for other languages, behind a `SpellEngine` interface. analyze-text stays as a conformance oracle and an on-demand "check whole file / detect language" command. The PanGloss ask is a serve `analyzeText` op with lazy suggestions, wordform dedupe and a case policy, so vern can switch back to PanGloss as the single multilingual engine (O3).
+- L24 FieldWorks' `%APPDATA%\hunspell` files are user-added word lists, not dictionaries. Import them as ignore lists only. Hunspell dictionaries for national languages come from LibreOffice/wooorm packs, loaded through PanGloss. (amended by O8, O17)
+- L20 (revised after the spike, research/analyze-text-spike.md): analyze-text is accurate (0 of 55 disagreements with serve) but too slow for live checking. With the en Hunspell pack it took 70 s for 2,005 tokens on a loaded host; it is file-only, whole-input, uncached, does no dedupe, and computes suggestions for every rejected word. v0 uses resident `serve parse` (retry lower-cased on SKIPPED) for vernacular words, plus nspell (MIT; wooorm dictionaries) for other languages, behind a `SpellEngine` interface. analyze-text stays as a conformance oracle and an on-demand "check whole file / detect language" command. The PanGloss ask is a serve `analyzeText` op with lazy suggestions, wordform dedupe and a case policy, so vern can switch back to PanGloss as the single multilingual engine (O3). (superseded by O8)
+
+## Architecture grilling, round 1 (owner, 2026-12-07; see pangloss-service-architecture.md)
+- O8 (Q2) Hunspell lives inside PanGloss through Spellbook dictionary packs. No nspell anywhere; the vern `spell` branch's nspell dependencies are dropped. Supersedes the revised L20.
+- O9 (Q3) One Rust core with one request/response dispatcher. Operations are defined once (Rust structs, generated JSON Schema and TS types). Three thin transports: `serve` JSONL, WASM, `pg-ffi`. One transcript suite covers all of them. LSP is only a vern-side layer, never the contract.
+- O10 (Q4) The cache key's grammar identity is a hash of the data PanGloss actually uses (the semantic grammar it compiles from, plus writing-system definitions and the engine build), reported by PanGloss as `grammarId`. Never a hash of the .fwdata bytes or its mtime.
+- O11 (Q5) Languages are declared, never detected (detection may only suggest). A span declares a SET of languages (e.g. "fr, en, swh"). Each word is checked by the Hunspell packs of the declared national languages and by PanGloss for the vernacular. If any accepts, the word is fine. If none accepts, it is misspelled, and the suggestions from every declared language are shown grouped by language. PanGloss vernacular correction (the cascade + error model) is partially designed and comes from PanGloss; Hunspell provides it for the other languages. Amends L21 (single language → a language set).
+- O12 (Q6) Native `serve` comes first. WASM is designed as an adapter of the same contract and will be upgraded to do everything native does (parity is the goal).
+- O13 (Q7) Added roots use PanGloss's LexiconDocument (file name/location pending: `.vern/` vs `.pangloss/`).
+- O14 (Q8) One resolved `pangloss.config` document is passed to the engine. Hosts discover and merge settings; the engine discovers nothing. Scopes: project (read-only), workspace, user, machine. The config hash is part of the cache key.
+- Open from round 1: Q1, segmentation ownership. The owner widened it: hosts include Firefox and LibreOffice, and text comes from XML, JSON, Markdown and code strings with escapes. Does PanGloss own the whole stack, or rely on preprocessing?
+
+## Architecture grilling, round 2 (owner, 2026-12-07)
+- O15 (Q1) Three layers. (1) Extraction is a pluggable extractor library we own. (2) Segmentation and (3) checking/suggestions belong to PanGloss. The extractors emit decoded text spans with a language set and a piecewise-linear offset map: sorted [decodedIndex, rawOffset] checkpoints, only where escapes or skipped syntax occur. Positions are UTF-16 code units.
+  - plain text: identity.
+  - Markdown/fwmd: unified/remark (mdast positions) plus fwmd plugins.
+  - XML: saxes, with an `xml:lang` element stack and entity unescaping.
+  - JSON: jsonc-parser or @humanwhocodes/momoa, string values only, `\uXXXX` mapped.
+  - Code strings and comments: web-tree-sitter queries (ports to Rust later).
+  - USFM: a custom lexer (skip markers, filter non-prose markers such as \id and \fig).
+  - Hosts that hand over plain text with language runs (LibreOffice, Firefox fields) skip layer 1.
+  - We own spelling on a page; other linters (e.g. XML) may coexist.
+- O16 (Q2) Vern is the app and mascot, "powered by PanGloss". "FieldWorks data" and "FieldWorks grammar" are prominent. Motif appears only for the Markdown (fwmd) format and AI editing capabilities. Shared things (data files, config) are named PanGloss.
+- O17 (Q3) Engine-owned user data lives in `.pangloss/`: roots.<lang>.json (LexiconDocument), words.<lang>.txt, ignore.<lang>.txt, pangloss.config.json. `.vern/` holds only vern UI state.
+- O18 (Q4, reshapes O11) Languages:
+  - Order matters (borrowed words), and languages can be declared globally in config.
+  - Language may be detected per sentence, which revises "never detected".
+  - Show a visual aid for which language each word or sentence is.
+  - Support spell-checking translations in XML.
+  - Writing-system overrides follow the detected language.
+  - An on-demand Markdown word report, like a lines-of-code report: all words in a scope, a breakdown by language, all words containing a given morpheme.
+  - Dynamic primary language per document; under 90% in one language → "multilingual".
+  - Details in round 3.
+- O19 (Q5) Yes to building the PanGloss service layer now, with vern waiting on it and no interim TS speller. The owner wants to be grilled on the PanGloss changes: what exists, what must be built, and whether it is state of the art.
+- Q6-Q9 of round 2 were not answered yet; carried to round 3.
+
+## Architecture grilling, round 2 leftovers (owner, 2026-12-07)
+- O20 (Q6) Process model is folded into the PanGloss grilling (P-questions).
+- O21 (Q7) Persistent verdict cache: yes, per (grammarId, lexiconHash) dir, byte cap, lists applied after lookup. It stores the SURFACE FORM verdict only (screen categorises quickly); breakdowns stay in the parse index (L10). Correction data (suggestions, common misspellings) is deferred to a design issue that also covers how they get back into FieldWorks.
+- O22 (Q8) WASM parity: yes, AND the screen side of the compiler (or a subset) is wanted in WASM: the owner wants to ask in the browser "where does this morpheme occur in this text?". Cost to be measured (size in KB/MB). On the web the input is PanGloss packs, not .fwdata, so WASM does NOT need the .fwdata loader. Supersedes P10's recommendation.
+- O23 (Q9) FieldWorks will use PanGloss through pg-ffi, but not now or in the near future. Paratext 10 via createProcess native first; Motif keeps its subprocess.
+
+## Architecture grilling, round 3 (owner, 2026-12-07)
+- O24 (Q1) Language order is priority: a word accepted by several languages counts as the first in the order. Order also sets the order of suggestion groups. Default: vernacular first, then national languages, declared globally in config.
+- O25 (Q2) Sentence detection picks only among the declared languages (most accepted words wins, trigram breaks ties). The sentence's detected language OVERRIDES the project order for that sentence. Explicit markup beats detection. If nothing in a sentence parses, say so visibly, and mark the sentence as "(assumed) <primary language>".
+- O26 (Q3) Visuals:
+  - status bar: primary language or "multilingual", with a breakdown on click;
+  - a language-lens toggle (dotted underline per language), off by default;
+  - hover shows language and source;
+  - per-paragraph CodeLens available, off by default.
+- O27 (Q4) XML translations: honour `xml:lang`; built-in XLIFF/TMX/Android strings/.resx; config rules map element paths to languages.
+- O28 (Q5) Writing-system overrides follow the span's language: segmentation, case policy and packs, plus font and direction in vern webviews (the editor font can't change per span).
+- O29 (Q6) Word report: on-demand Markdown over a scope (selection, file, folder, workspace, project Texts). Contents:
+  - per-language totals;
+  - primary language or multilingual;
+  - a per-file table;
+  - misspelled and unknown words with locations;
+  - top words;
+  - an optional "words with morpheme X" section.
+- O30 (Q7) Primary language: the share is computed over accepted words; ≥90% in one language → primary, otherwise multilingual with percentages; recomputed on edit, debounced.
+- O31 (Q8) Processes: per-grammar `serve` now behind vern's router (≤2 loaded, LRU, 10 min idle). The multi-pack session comes later. The owner will answer the PanGloss P-questions later.
+- O32 (Q9) Persistent cache: yes in principle. The owner notes "disk is easier to argue for than RAM". Open: the store (SQLite? what is fastest/SOTA?) and whether to preseed it (e.g. 1,000 words). Research in research/cache-store.md.
+- O33 (Q10) FieldWorks via pg-ffi later; Paratext native via createProcess first; Motif keeps its subprocess; settle PanGloss ADR 0019 vs 0010/#208 in favour of FieldWorks using PanGloss.
+
+## PanGloss grilling (owner, 2026-12-07; research/pangloss-gap-and-sota.md)
+- O34 (P1) The demo ships with vernacular misspellings detected by parse and suggestions for national languages (Hunspell) only. Vernacular suggestions come later.
+- O35 (P2) Meanwhile, vernacular suggestions are bounded edit-distance-1 candidates, each verified by a real parse (≤25 candidates and a time limit per word). They follow the cascade plan rev 12 error-model design as its first, simplest step and later serve as its test oracle. The full error model is a significant effort: "get something out there before we refine this".
+- O36 (P3) Match Divvun's architecture, not its numbers. Publish a measured table for 2-3 grammars: check latency, vernacular detection precision, sentence language-ID accuracy on a labelled sample.
+- O37 (P4) Work order:
+  1. the dispatcher, grammarId, resident check, and the segmentation export (W1, W2, W3, W7);
+  2. the multi-pack session and lexicon ops;
+  3. sentence LID.
+  WASM parity and vernacular suggestions run as long parallel tracks.
+- O38 (P5) A clean, consolidated API is PARAMOUNT. NO SPRAWL. Build the shared dispatcher now and move serve onto it, time-boxed to the ops vern needs first. No ad-hoc ops bolted onto serve.
+- O39 (P6) Context (real-word) errors are out of scope for the demo. The later direction is a POS-aware n-gram model.
+- O40 (P7) Added roots: measure the per-call cost first, then wire lexicon.* into live checking. "We will get this to work. It may take time."
+- O41 (P8) The PanGloss lead does the PanGloss work; vern writes the acceptance tests as transcripts.
+- O42 (P9) Check the cascade speller track's real status, and re-run the plan's two-edit kill checks on swh and sme, before the README promises vernacular suggestions.
+- O43 (P10) The owner answered A ("full parity"), but O22 says the web loads packs and needs no .fwdata loader. Asked to confirm which wins.
+- O44 (P11) Process model: lead's call. Chosen: one `serve` per grammar now behind vern's router (≤2 loaded, LRU, 10 min idle); the multi-pack session (W5) after the dispatcher and `check` land, as a PanGloss issue.
+- O45 (P12) A `pangloss pack` CLI command (#138) builds packs; vern desktop and Motif call it; the web demo ships a few sample packs and users drop in their own.
+- O46 (P13) B: the screen runtime goes into WASM now (about +100 KB gzip), with the cascade layers serialised into packs (#664 becomes a prerequisite). Owner: screening is central to edit-distance spelling correction, not just morpheme search. The compiler stays out of WASM. Parse-and-filter remains the fallback for grammars the cascade refuses (ceb, GuessRoots).
+- O47 (C1) PanGloss owns the verdict-cache store in Rust (one module behind the dispatcher); hosts supply a directory (web: a blob).
+- O48 (C2) Format: an immutable FST map plus an append log, compacted by rename, after a one-day prototype (size, cold open, p99 on 1e5 entries). SQLite (rusqlite) is the fallback.
+- O49 (C3) Ship a top-10k accepted-word list in the .pgpack as a read-only tier 0 (cascade plan D14).
+- O50 (C4, corrected) B: precompute automatically in the background, for EVERY unique word in each open document not already cached or in the tier-0 list. No count limit: owner's point is that few such words remain once tier 0 and the cache are warm, so it is cheap. CPU-capped, pre-screened (screen `no` skips the parse), each word computed once (the cache grows; recomputed only when grammarId changes).
+- O51 (C5) Cache accepted and rejected verdicts; never cache `undecided`.
+- O52 (P10′) .fwdata stays OUT of WASM. WASM parity means everything else; the browser loads .pgpacks made by `pangloss pack`.
+- O53 (P14, partial) Demo grammars are North Sámi and Swahili, built only from publicly licensed data (sample packs may ship). Sena, Amharic, Mbugwe and Aweti are the "load-bearing" stress grammars. The semantics of the kill checks are open (P14′), and so are the budget values (Q10).
+- O54 (P14′) Kill checks: correctness (KC-S1, recall, precision) is a HARD STOP. Performance failures on load-bearing grammars mean optimise and remeasure. Floor: if the cascade still loses to plain parsing of the edit-1 ball, that grammar uses the screen-filtered edit-1 parse path (O35). The performance half is the lead's recommendation; the owner did not object.
+- O55 (P15) Starting budgets (plan Q10), per misspelled word, one thread:
+  - E=1: p50 ≤ 0.3 s, p99 ≤ 2 s;
+  - E=2: p50 ≤ 1 s, p99 ≤ 5 s;
+  - Incomplete ≤ 10% at E=1 and ≤ 25% at E=2.
+  The first measurement may revise them. The owner expects screen pruning to bring the times down. Diacritics (mark units, re-casing) are a whole plan of their own: cascade plan S.2 and S.9.

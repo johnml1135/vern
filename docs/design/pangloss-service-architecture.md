@@ -106,3 +106,31 @@ The effect on vern's existing decisions is mostly confirmation with three revers
 The main finding is that PanGloss does not lack a speller engine so much as a service layer: parse truth, Hunspell, a supplied-lexicon runtime, detection, wasm and FFI all exist, and their absence of a shared contract and a reported grammar identity is what forces vern to build a TypeScript tokenizer, a TypeScript cache and an `nspell` path that duplicate engine work, in conflict with the owner's rule that heavy lifting belongs in PanGloss. The practical consequence is that the earliest, cheapest decisions are the ones to make now (segmentation owner, `nspell` out, `grammarId`), because nothing spell-related has landed in vern and discarding the stopped `spell` branch costs two `package.json` lines.
 
 Two risks stay open and should be measured before any commitment. First, whether resident per-call cost holds once a user has supplied roots, because each call rebuilds a Morpher and the cascade cannot model supplied roots, so the "add a root" experience may be the slowest path in the product. Second, whether the large-grammar cases (ceb at 24k entries, a 7-9 s documented load that no one has measured in `serve`) fit the editor's 25-words-per-idle-step budget. Neither changes the architecture, but either could change the default process model.
+
+## Owner decisions (2026-12-07)
+
+The owner answered the ranked decisions above in the architecture grilling. The full text of each O-number is in [decisions.md](decisions.md).
+
+| # | Decision | Owner's answer | O |
+|---|---|---|---|
+| 1 | Segmentation owner | PanGloss owns segmentation and checking; hosts run a pluggable extractor library that emits decoded spans with offset maps | O15 |
+| 2 | Hunspell location | Inside PanGloss via Spellbook packs; no nspell anywhere; the `spell` branch is dropped | O8 |
+| 3 | Contract shape | One Rust core dispatcher, operations defined once, three thin transports (`serve`, WASM, `pg-ffi`) | O9 |
+| 4 | Cache key | Semantic `grammarId` reported by PanGloss, never a .fwdata byte hash | O10 |
+| 5 | Other languages in v0 | Build the PanGloss service layer now; vern waits and ships no interim TS speller | O19 |
+| 6 | Engine sequencing | Native `serve` first; WASM is an adapter of the same contract with parity as the goal | O12 |
+| 7 | Added roots format | PanGloss `LexiconDocument` (files in `.pangloss/`) | O13, O17 |
+| 8 | Language model | Declared language sets, order is priority, per-sentence detection among declared languages | O11, O18, O24, O25 |
+| 9 | Config | One resolved `pangloss.config` passed to the engine; its hash is in the cache key | O14 |
+| 10 | Process model | One `serve` per grammar behind vern's router now; multi-pack session later | O20, O31, O44 |
+| 11 | Cache persistence | Yes: persistent verdict cache per `(grammarId, lexiconHash)`, owned by PanGloss | O21, O32, O47 |
+| 12 | FieldWorks host | `pg-ffi` later, not near term; Motif keeps its subprocess | O23, O33 |
+| 13 | Paratext 10 | Native via `createProcess` first | O23, O33 |
+
+Later additions from the grilling:
+- Extraction layer: O15.
+- Languages: O18, O24-O30.
+- The cache: O21, O47-O51.
+- WASM: O22, O46, O52.
+- Kill checks and budgets: O53-O55.
+- API: "no sprawl" (O38).

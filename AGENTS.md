@@ -1,7 +1,7 @@
 # vern agent rules
 
 vern is a tech demo: a VS Code extension (TypeScript, React webviews) that lets people try the PanGloss parser
-on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serve`, `screen`, `parse`). WASM is later.
+on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serve`, `screen`, `parse`). Architecture: docs/design/pangloss-service-architecture.md and decisions.md; one PanGloss contract, no sprawl; .fwdata never goes into WASM.
 
 ## Hard rules
 - Work directly on `main`. Small commits, rebase before push, fast-forward only. No long-lived branches.
@@ -25,7 +25,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 - `packages/vscode`  extension (`src/`), webview entry (`webview/`), `build.mjs` (esbuild), `vite.webview.config.ts`.
   Package name is `vern` (extension id `johnml1135.vern`).
 - `apps/web`         Vite browser harness for UI iteration; Playwright smoke test in `e2e/`.
-- Notes and research live in the sibling repo `vern-notes`; the design reports are indexed in `docs/design/`.
+- Notes and research live in /home/johnm/work/vern-notes (a local notes folder, not a repo); the design reports are indexed in `docs/design/`.
 
 ## Commands (repo root; Node 24, npm workspaces; install from WSL only)
 - `npm run build`        tsc -b, esbuild extension, Vite webview and harness
