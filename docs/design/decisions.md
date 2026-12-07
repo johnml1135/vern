@@ -40,3 +40,10 @@ Platform
 - L17 Copy the `.fwdata` (and its WritingSystemStore) to a cache on open, with a Refresh command, so vern never holds a file lock on the project.
 - L18 Paratext 10 means reusable React components only, for now.
 - L19 Motif's store is never read directly. Any Motif data goes through `motif ... --json`.
+
+## Round 1b (after spellcheck-multilingual.md)
+- L20 Spell checking is built on PanGloss `analyze-text` (LDML segmentation, per-language grammar packs plus Hunspell dictionary packs, spans, suggestions, language detection). It follows O3 ("PanGloss inherently multilingual"), so vern grows no second spell engine in TS. It is batch-only and experimental today: spike it first (speed, accuracy, schema version), then ask PanGloss for a serve op. nspell in TS is the fallback only if the spike fails.
+- L21 Language per span comes only from declared sources: `ws=`/`.v`, FieldWorks run ws, then file level (front matter, per-file setting), then a folder map, then the project default. PanGloss detection may suggest a language but never decides.
+- L22 Up to 2 resident `serve` processes, LRU, started lazily and stopped after 10 min idle (measured: swh 97 MB and 386 ms load; sme 369 MB and 3.96 s).
+- L23 "Add a word/root" (O4) needs PanGloss serve to accept supplied entries (pg-lexicon is linked only into wasm and ffi today). Entries live in a workspace lexicon JSON and export later to Motif's HandAnalysisInput. Blocked on upstream; design only for now.
+- L24 FieldWorks' `%APPDATA%\hunspell` files are user-added word lists, not dictionaries. Import them as ignore lists only. Hunspell dictionaries for national languages come from LibreOffice/wooorm packs, loaded through PanGloss.
