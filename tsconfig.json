@@ -2,6 +2,7 @@
   "files": [],
   "references": [
     { "path": "packages/engine" },
+    { "path": "packages/fieldworks" },
     { "path": "packages/ui" },
     { "path": "packages/vscode" },
     { "path": "apps/web" }

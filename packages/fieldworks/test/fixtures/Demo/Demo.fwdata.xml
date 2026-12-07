@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-written. Shapes follow a FieldWorks 9 .fwdata (languageproject version 7000072):
+     flat <rt class guid ownerguid> objects, <objsur guid t> refs, <AUni ws> multi-unicode,
+     <AStr ws><Run ws> multi-string, <Str><Run ws> strings, <Uni> list items. -->
+<languageproject version="7000072">
+<AdditionalFields>
+<CustomField class="RnGenericRec" name="Custom" type="String" wsSelector="-1" />
+</AdditionalFields>
+<rt class="LangProject" guid="00000000-0000-0000-0000-000000000001">
+<AnalysisWss><Uni>en</Uni></AnalysisWss>
+<CurAnalysisWss><Uni>en</Uni></CurAnalysisWss>
+<CurVernWss><Uni>xx</Uni><Uni>ar</Uni></CurVernWss>
+<VernWss><Uni>xx</Uni><Uni>ar</Uni></VernWss>
+</rt>
+<rt class="CmSemanticDomain" guid="00000000-0000-0000-0000-0000000000ff">
+<Abbreviation><AUni ws="en">1</AUni></Abbreviation>
+</rt>
+<!-- Morph types. Prefix/Postfix are <Prefix><Uni>-</Uni></Prefix>. -->
+<rt class="MoMorphType" guid="d7f713e8-e8cf-11d3-9764-00c04f186933" ownerguid="00000000-0000-0000-0000-0000000000aa">
+<Abbreviation><AUni ws="en">stm</AUni></Abbreviation>
+<Name><AUni ws="en">stem</AUni><AUni ws="es">tema</AUni></Name>
+</rt>
+<rt class="MoMorphType" guid="d7f713db-e8cf-11d3-9764-00c04f186933" ownerguid="00000000-0000-0000-0000-0000000000aa">
+<Abbreviation><AUni ws="en">pfx</AUni></Abbreviation>
+<Name><AUni ws="en">prefix</AUni></Name>
+<Postfix><Uni>-</Uni></Postfix>
+</rt>
+<rt class="MoMorphType" guid="d7f713dd-e8cf-11d3-9764-00c04f186933" ownerguid="00000000-0000-0000-0000-0000000000aa">
+<Abbreviation><AUni ws="en">cfx</AUni></Abbreviation>
+<Name><AUni ws="en">circumfix</AUni></Name>
+</rt>
+<rt class="MoMorphType" guid="d7f713dc-e8cf-11d3-9764-00c04f186933" ownerguid="00000000-0000-0000-0000-0000000000aa">
+<Abbreviation><AUni ws="en">sfx</AUni></Abbreviation>
+<Name><AUni ws="en">suffix</AUni></Name>
+<Prefix><Uni>-</Uni></Prefix>
+</rt>
+<rt class="PartOfSpeech" guid="10000000-0000-0000-0000-000000000001" ownerguid="00000000-0000-0000-0000-0000000000bb">
+<Abbreviation><AUni ws="en">n</AUni></Abbreviation>
+<Name><AUni ws="en">Noun</AUni></Name>
+</rt>
+<rt class="PartOfSpeech" guid="10000000-0000-0000-0000-000000000002" ownerguid="00000000-0000-0000-0000-0000000000bb">
+<Abbreviation><AUni ws="en">v</AUni></Abbreviation>
+<Name><AUni ws="en">Verb</AUni></Name>
+</rt>
+<!-- Entry 1: homograph 1 of "ba". -->
+<rt class="LexEntry" guid="e0000000-0000-0000-0000-000000000001">
+<HomographNumber val="1" />
+<LexemeForm><objsur guid="a0000000-0000-0000-0000-000000000001" t="o" /></LexemeForm>
+<MorphoSyntaxAnalyses><objsur guid="b0000000-0000-0000-0000-000000000001" t="o" /></MorphoSyntaxAnalyses>
+<Senses>
+<objsur guid="c0000000-0000-0000-0000-000000000001" t="o" />
+<objsur guid="c0000000-0000-0000-0000-000000000002" t="o" />
+</Senses>
+</rt>
+<rt class="MoStemAllomorph" guid="a0000000-0000-0000-0000-000000000001" ownerguid="e0000000-0000-0000-0000-000000000001">
+<Form><AUni ws="xx">ba</AUni></Form>
+<IsAbstract val="False" />
+<MorphType><objsur guid="d7f713e8-e8cf-11d3-9764-00c04f186933" t="r" /></MorphType>
+</rt>
+<rt class="MoStemMsa" guid="b0000000-0000-0000-0000-000000000001" ownerguid="e0000000-0000-0000-0000-000000000001">
+<PartOfSpeech><objsur guid="10000000-0000-0000-0000-000000000001" t="r" /></PartOfSpeech>
+</rt>
+<rt class="LexSense" guid="c0000000-0000-0000-0000-000000000001" ownerguid="e0000000-0000-0000-0000-000000000001">
+<Definition><AStr ws="en"><Run ws="en">A </Run><Run ws="en">house &amp; home.</Run></AStr></Definition>
+<Gloss><AUni ws="en">house</AUni></Gloss>
+<MorphoSyntaxAnalysis><objsur guid="b0000000-0000-0000-0000-000000000001" t="r" /></MorphoSyntaxAnalysis>
+</rt>
+<rt class="LexSense" guid="c0000000-0000-0000-0000-000000000002" ownerguid="e0000000-0000-0000-0000-000000000001">
+<Gloss><AUni ws="en">home</AUni></Gloss>
+<MorphoSyntaxAnalysis><objsur guid="b0000000-0000-0000-0000-000000000001" t="r" /></MorphoSyntaxAnalysis>
+</rt>
+<!-- Entry 2: homograph 2 of "ba" with a citation form, a variant ref and a missing sense target. -->
+<rt class="LexEntry" guid="e0000000-0000-0000-0000-000000000002">
+<CitationForm><AUni ws="xx">ba</AUni></CitationForm>
+<HomographNumber val="2" />
+<EntryRefs><objsur guid="f0000000-0000-0000-0000-000000000001" t="o" /></EntryRefs>
+<LexemeForm><objsur guid="a0000000-0000-0000-0000-000000000002" t="o" /></LexemeForm>
+<Senses><objsur guid="c0000000-0000-0000-0000-000000000003" t="o" /></Senses>
+</rt>
+<rt class="MoStemAllomorph" guid="a0000000-0000-0000-0000-000000000002" ownerguid="e0000000-0000-0000-0000-000000000002">
+<Form><AUni ws="xx">ba</AUni></Form>
+<MorphType><objsur guid="d7f713e8-e8cf-11d3-9764-00c04f186933" t="r" /></MorphType>
+</rt>
+<rt class="MoStemMsa" guid="b0000000-0000-0000-0000-000000000002" ownerguid="e0000000-0000-0000-0000-000000000002">
+<PartOfSpeech><objsur guid="10000000-0000-0000-0000-000000000002" t="r" /></PartOfSpeech>
+</rt>
+<rt class="LexSense" guid="c0000000-0000-0000-0000-000000000003" ownerguid="e0000000-0000-0000-0000-000000000002">
+<Gloss><AUni ws="en">go</AUni></Gloss>
+<MorphoSyntaxAnalysis><objsur guid="b0000000-0000-0000-0000-000000000002" t="r" /></MorphoSyntaxAnalysis>
+</rt>
+<!-- Entry 3: prefix "me-" with an alternate allomorph and an inflectional MSA. -->
+<rt class="LexEntry" guid="e0000000-0000-0000-0000-000000000003">
+<AlternateForms><objsur guid="a0000000-0000-0000-0000-000000000004" t="o" /></AlternateForms>
+<HomographNumber val="0" />
+<LexemeForm><objsur guid="a0000000-0000-0000-0000-000000000003" t="o" /></LexemeForm>
+<Senses><objsur guid="c0000000-0000-0000-0000-000000000004" t="o" /></Senses>
+</rt>
+<rt class="MoAffixAllomorph" guid="a0000000-0000-0000-0000-000000000003" ownerguid="e0000000-0000-0000-0000-000000000003">
+<Form><AUni ws="xx">me</AUni></Form>
+<MorphType><objsur guid="d7f713db-e8cf-11d3-9764-00c04f186933" t="r" /></MorphType>
+</rt>
+<rt class="MoAffixAllomorph" guid="a0000000-0000-0000-0000-000000000004" ownerguid="e0000000-0000-0000-0000-000000000003">
+<Form><AUni ws="xx">mem</AUni></Form>
+<MorphType><objsur guid="d7f713db-e8cf-11d3-9764-00c04f186933" t="r" /></MorphType>
+</rt>
+<rt class="MoInflAffMsa" guid="b0000000-0000-0000-0000-000000000003" ownerguid="e0000000-0000-0000-0000-000000000003">
+<PartOfSpeech><objsur guid="10000000-0000-0000-0000-000000000002" t="r" /></PartOfSpeech>
+</rt>
+<rt class="LexSense" guid="c0000000-0000-0000-0000-000000000004" ownerguid="e0000000-0000-0000-0000-000000000003">
+<Gloss><AUni ws="en">ACT</AUni></Gloss>
+<MorphoSyntaxAnalysis><objsur guid="b0000000-0000-0000-0000-000000000003" t="r" /></MorphoSyntaxAnalysis>
+</rt>
+<!-- Entry 4: circumfix as a MoAffixProcess (Input/Output instead of a plain form), derivational MSA. -->
+<rt class="LexEntry" guid="e0000000-0000-0000-0000-000000000004">
+<CitationForm><AUni ws="xx">ke- -an</AUni></CitationForm>
+<HomographNumber val="0" />
+<LexemeForm><objsur guid="a0000000-0000-0000-0000-000000000005" t="o" /></LexemeForm>
+<Senses><objsur guid="c0000000-0000-0000-0000-000000000005" t="o" /></Senses>
+</rt>
+<rt class="MoAffixProcess" guid="a0000000-0000-0000-0000-000000000005" ownerguid="e0000000-0000-0000-0000-000000000004">
+<Form><AUni ws="xx">Cont</AUni></Form>
+<Input><objsur guid="90000000-0000-0000-0000-000000000001" t="o" /></Input>
+<IsAbstract val="true" />
+<MorphType><objsur guid="d7f713dd-e8cf-11d3-9764-00c04f186933" t="r" /></MorphType>
+<Output>
+<objsur guid="90000000-0000-0000-0000-000000000002" t="o" />
+<objsur guid="90000000-0000-0000-0000-000000000003" t="o" />
+</Output>
+</rt>
+<rt class="MoDerivAffMsa" guid="b0000000-0000-0000-0000-000000000004" ownerguid="e0000000-0000-0000-0000-000000000004">
+<FromPartOfSpeech><objsur guid="10000000-0000-0000-0000-000000000002" t="r" /></FromPartOfSpeech>
+<ToPartOfSpeech><objsur guid="10000000-0000-0000-0000-000000000001" t="r" /></ToPartOfSpeech>
+</rt>
+<rt class="LexSense" guid="c0000000-0000-0000-0000-000000000005" ownerguid="e0000000-0000-0000-0000-000000000004">
+<Gloss><AUni ws="en">NMLZR</AUni></Gloss>
+<MorphoSyntaxAnalysis><objsur guid="b0000000-0000-0000-0000-000000000004" t="r" /></MorphoSyntaxAnalysis>
+</rt>
+<!-- Entry 5: right-to-left vernacular, no gloss in en, glosses in a second analysis tag. -->
+<rt class="LexEntry" guid="e0000000-0000-0000-0000-000000000005">
+<HomographNumber val="0" />
+<LexemeForm><objsur guid="a0000000-0000-0000-0000-000000000006" t="o" /></LexemeForm>
+<Senses><objsur guid="c0000000-0000-0000-0000-000000000006" t="o" /></Senses>
+</rt>
+<rt class="MoStemAllomorph" guid="a0000000-0000-0000-0000-000000000006" ownerguid="e0000000-0000-0000-0000-000000000005">
+<Form><AUni ws="ar">كتاب</AUni></Form>
+<MorphType><objsur guid="d7f713e8-e8cf-11d3-9764-00c04f186933" t="r" /></MorphType>
+</rt>
+<rt class="LexSense" guid="c0000000-0000-0000-0000-000000000006" ownerguid="e0000000-0000-0000-0000-000000000005">
+<Gloss><AUni ws="en">book</AUni></Gloss>
+</rt>
+<rt class="WfiWordform" guid="d0000000-0000-0000-0000-000000000001">
+<Checksum val="1" />
+<Form><AUni ws="xx">bamu</AUni></Form>
+<SpellingStatus val="1" />
+</rt>
+<rt class="WfiWordform" guid="d0000000-0000-0000-0000-000000000002">
+<Form><AUni ws="xx">baz</AUni></Form>
+<SpellingStatus val="2" />
+</rt>
+<rt class="WfiWordform" guid="d0000000-0000-0000-0000-000000000003">
+<Form><AUni ws="ar">كتب</AUni></Form>
+<SpellingStatus val="0" />
+</rt>
+<rt class="Text" guid="70000000-0000-0000-0000-000000000001">
+<Contents><objsur guid="71000000-0000-0000-0000-000000000001" t="o" /></Contents>
+<Name><AUni ws="en">First text</AUni></Name>
+</rt>
+<rt class="StText" guid="71000000-0000-0000-0000-000000000001" ownerguid="70000000-0000-0000-0000-000000000001">
+<Paragraphs>
+<objsur guid="72000000-0000-0000-0000-000000000001" t="o" />
+<objsur guid="72000000-0000-0000-0000-000000000002" t="o" />
+<objsur guid="72000000-0000-0000-0000-000000000003" t="o" />
+</Paragraphs>
+</rt>
+<rt class="StTxtPara" guid="72000000-0000-0000-0000-000000000001" ownerguid="71000000-0000-0000-0000-000000000001">
+<Contents><Str><Run ws="xx">ba memba </Run><Run ws="en">and</Run><Run ws="xx"> bamu</Run></Str></Contents>
+<Segments><objsur guid="73000000-0000-0000-0000-000000000001" t="o" /></Segments>
+</rt>
+<rt class="StTxtPara" guid="72000000-0000-0000-0000-000000000002" ownerguid="71000000-0000-0000-0000-000000000001">
+<ParseIsCurrent val="False" />
+</rt>
+<rt class="StTxtPara" guid="72000000-0000-0000-0000-000000000003" ownerguid="71000000-0000-0000-0000-000000000001">
+<Contents><Str><Run ws="ar">كتاب جديد</Run></Str></Contents>
+</rt>
+<!-- A paragraph in a note, not under a Text: must not appear in texts(). -->
+<rt class="StTxtPara" guid="72000000-0000-0000-0000-0000000000ff" ownerguid="71000000-0000-0000-0000-0000000000ff">
+<Contents><Str><Run ws="en">a note</Run></Str></Contents>
+</rt>
+</languageproject>

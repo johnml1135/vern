@@ -1,0 +1,132 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeAll, describe, expect, test } from "vitest";
+import { expandExemplar, openProject, ProjectIndex } from "../src/index.ts";
+import { goldenDir, ids, makeProject, repoDir } from "./helpers.ts";
+
+let ix: ProjectIndex;
+let ixRepo: ProjectIndex;
+
+beforeAll(async () => {
+  const { fwdata, cache } = makeProject();
+  const h = await openProject(fwdata, { cacheDir: cache });
+  ix = await ProjectIndex.build(h.cachedPath);
+  ixRepo = await ProjectIndex.build(h.cachedPath, { repositoryDir: repoDir });
+});
+
+function golden(name: string, value: unknown): void {
+  const file = join(goldenDir, `${name}.json`);
+  const text = `${JSON.stringify(value, null, 2)}\n`;
+  if (process.env.UPDATE_GOLDEN) writeFileSync(file, text);
+  expect(JSON.parse(readFileSync(file, "utf8"))).toEqual(JSON.parse(text));
+}
+
+describe("entry()", () => {
+  test("golden: homograph with two senses", () => golden("entry-ba1", ix.entry(ids.ba1)));
+  test("golden: prefix with an alternate allomorph", () => golden("entry-me", ix.entry(ids.me)));
+  test("golden: circumfix MoAffixProcess with a derivational MSA", () =>
+    golden("entry-ke-an", ix.entry(ids.keAn)));
+
+  test("headword rule", () => {
+    expect(ix.entry(ids.ba1)?.headword).toEqual({ xx: "ba1" });
+    expect(ix.entry(ids.ba2)?.headword).toEqual({ xx: "ba2" });
+    expect(ix.entry(ids.me)?.headword).toEqual({ xx: "me-" });
+    expect(ix.entry(ids.keAn)?.headword).toEqual({ xx: "ke- -an" });
+    expect(ix.entry(ids.kitab)?.headword).toEqual({ ar: "كتاب" });
+  });
+
+  test("entry refs are ids only; unknown id is undefined", () => {
+    expect(ix.entry(ids.ba2)?.entryRefs).toEqual(["f0000000-0000-0000-0000-000000000001"]);
+    expect(ix.entry("nope")).toBeUndefined();
+  });
+
+  test("derivational sense shows the target POS; the MSA keeps from and to", () => {
+    expect(ix.entry(ids.keAn)?.senses[0]?.posAbbr).toEqual({ en: "n" });
+    expect(ix.msa("b0000000-0000-0000-0000-000000000004")).toMatchObject({
+      kind: "derivational",
+      fromPartOfSpeech: "10000000-0000-0000-0000-000000000002",
+      toPartOfSpeech: "10000000-0000-0000-0000-000000000001",
+    });
+  });
+
+  test("definition runs are joined and unescaped", () => {
+    expect(ix.entry(ids.ba1)?.senses[0]?.definition).toEqual({ en: "A house & home." });
+  });
+});
+
+test("counts", () => {
+  expect(ix.counts()).toEqual({
+    entries: 5,
+    senses: 6,
+    allomorphs: 6,
+    msas: 4,
+    partsOfSpeech: 2,
+    morphTypes: 4,
+    wordforms: 3,
+    texts: 1,
+    paragraphs: 4,
+  });
+});
+
+describe("ws()", () => {
+  test("order, default, rtl, font and exemplar sets from the project store", () => {
+    const ws = ix.ws();
+    expect(ws.map((w) => [w.id, w.kind, w.isDefault])).toEqual([
+      ["xx", "vern", true],
+      ["ar", "vern", false],
+      ["en", "analysis", true],
+    ]);
+    const xx = ws[0];
+    expect(xx).toMatchObject({ rtl: false, fontFamily: "Andika", ldml: "project" });
+    expect(xx?.exemplar).toEqual(["a", "b", "ng", "d", "e", "f", "à"]);
+    expect(xx?.auxiliary).toEqual(["q"]);
+    expect(xx?.punctuation).toEqual(["-", ",", "."]);
+    expect(ws[1]).toMatchObject({ rtl: true, fontFamily: "Scheherazade New" });
+  });
+
+  test("a missing LDML degrades to ltr with no font", () => {
+    expect(ix.ws()[2]).toEqual({
+      id: "en",
+      kind: "analysis",
+      rtl: false,
+      isDefault: true,
+      ldml: "none",
+    });
+  });
+
+  test("the repository fills in a tag the project store lacks", () => {
+    expect(ixRepo.ws()[2]).toMatchObject({
+      id: "en",
+      fontFamily: "Charis SIL",
+      ldml: "repository",
+    });
+  });
+});
+
+test("wordforms() with spelling status", () => {
+  expect(ix.wordforms().map((w) => [w.form, w.spellingStatus])).toEqual([
+    [{ xx: "bamu" }, "correct"],
+    [{ xx: "baz" }, "incorrect"],
+    [{ ar: "كتب" }, "undecided"],
+  ]);
+});
+
+test("texts() returns only Text paragraphs, with runs and ws", () => {
+  const t = ix.texts();
+  expect(t).toHaveLength(1);
+  expect(t[0]?.title).toEqual({ en: "First text" });
+  expect(t[0]?.paragraphs.map((p) => p.runs)).toEqual([
+    [
+      { ws: "xx", text: "ba memba " },
+      { ws: "en", text: "and" },
+      { ws: "xx", text: " bamu" },
+    ],
+    [],
+    [{ ws: "ar", text: "كتاب جديد" }],
+  ]);
+});
+
+test("expandExemplar handles ranges, escapes and sequences", () => {
+  expect(expandExemplar("[a-c \\u00E0 {ng} \\- x]")).toEqual(["a", "b", "c", "à", "ng", "-", "x"]);
+  expect(expandExemplar("[]")).toEqual([]);
+});

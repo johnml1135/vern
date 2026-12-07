@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- Hand-written; element names follow FieldWorks LDML (characters, layout, sil:external-resources). -->
+<ldml>
+  <identity><language type="xx" /></identity>
+  <characters>
+    <exemplarCharacters>[a b {ng} d-f à]</exemplarCharacters>
+    <exemplarCharacters type="auxiliary">[q]</exemplarCharacters>
+    <exemplarCharacters type="punctuation">[\- , .]</exemplarCharacters>
+  </characters>
+  <layout>
+    <orientation>
+      <characterOrder>left-to-right</characterOrder>
+    </orientation>
+  </layout>
+  <special xmlns:sil="urn://www.sil.org/ldml/0.1">
+    <sil:external-resources>
+      <sil:font name="Noto Sans" />
+      <sil:font name="Andika" types="default">
+        <sil:url>https://example.invalid/andika</sil:url>
+      </sil:font>
+      <sil:font name="Charis" types="default" />
+    </sil:external-resources>
+  </special>
+</ldml>

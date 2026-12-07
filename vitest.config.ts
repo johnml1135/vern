@@ -12,6 +12,14 @@ export default defineConfig({
         },
       },
       {
+        test: {
+          name: "fieldworks",
+          environment: "node",
+          include: ["packages/fieldworks/**/*.test.ts"],
+          testTimeout: 60_000,
+        },
+      },
+      {
         test: { name: "ui", environment: "happy-dom", include: ["packages/ui/**/*.test.{ts,tsx}"] },
       },
       {

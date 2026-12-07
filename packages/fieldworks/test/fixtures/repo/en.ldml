@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<ldml>
+  <identity><language type="en" /></identity>
+  <layout><orientation><characterOrder>left-to-right</characterOrder></orientation></layout>
+  <special xmlns:sil="urn://www.sil.org/ldml/0.1">
+    <sil:external-resources><sil:font name="Charis SIL" types="default" /></sil:external-resources>
+  </special>
+</ldml>

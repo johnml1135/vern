@@ -1,0 +1,54 @@
+{
+  "id": "e0000000-0000-0000-0000-000000000003",
+  "headword": {
+    "xx": "me-"
+  },
+  "lexemeForm": {
+    "xx": "me"
+  },
+  "morphType": {
+    "en": "prefix"
+  },
+  "allomorphs": [
+    {
+      "id": "a0000000-0000-0000-0000-000000000003",
+      "form": {
+        "xx": "me"
+      },
+      "morphType": {
+        "en": "prefix"
+      },
+      "markers": {
+        "postfix": "-"
+      }
+    },
+    {
+      "id": "a0000000-0000-0000-0000-000000000004",
+      "form": {
+        "xx": "mem"
+      },
+      "morphType": {
+        "en": "prefix"
+      },
+      "markers": {
+        "postfix": "-"
+      }
+    }
+  ],
+  "senses": [
+    {
+      "id": "c0000000-0000-0000-0000-000000000004",
+      "gloss": {
+        "en": "ACT"
+      },
+      "posAbbr": {
+        "en": "v"
+      },
+      "posName": {
+        "en": "Verb"
+      },
+      "msaId": "b0000000-0000-0000-0000-000000000003"
+    }
+  ],
+  "entryRefs": []
+}

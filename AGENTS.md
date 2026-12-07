@@ -20,6 +20,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 ## Layout
 - `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `ServeClient` (JSONL over stdio), `fake-pangloss.ts`
   (FakePangloss: replays a transcript; run `node src/fake-pangloss.ts <transcript>`). Node only.
+- `packages/fieldworks` `openProject` (cache copy, L17) and `ProjectIndex` (streaming saxes reader of the .fwdata and LDML). Node only; see its README.
 - `packages/ui`      React components (`AnalysisCard`), `primitives/` wrapping vscode-elements, typed RPC. `ui/host` is the React-free entry.
 - `packages/vscode`  extension (`src/`), webview entry (`webview/`), `build.mjs` (esbuild), `vite.webview.config.ts`.
   Package name is `vern` (extension id `johnml1135.vern`).

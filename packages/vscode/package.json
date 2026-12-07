@@ -18,6 +18,10 @@
         "title": "Vern: Pick FieldWorks Project"
       },
       {
+        "command": "vern.reloadProject",
+        "title": "Vern: Reload Project"
+      },
+      {
         "command": "vern.showAnalysis",
         "title": "Vern: Show Analysis"
       }
@@ -44,6 +48,7 @@
   },
   "dependencies": {
     "@vern/engine": "*",
+    "@vern/fieldworks": "*",
     "@vern/ui": "*"
   },
   "devDependencies": {

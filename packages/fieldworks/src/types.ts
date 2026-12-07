@@ -1,0 +1,106 @@
+export type WsId = string;
+
+/** One string per writing system: `<AUni ws>` or the runs of an `<AStr ws>`. */
+export interface MultiStr {
+  [ws: WsId]: string;
+}
+
+export interface WsInfo {
+  id: WsId;
+  kind: "vern" | "analysis";
+  /** From the LDML `characterOrder`; false when there is no LDML. */
+  rtl: boolean;
+  /** First `sil:font` whose `types` contains `default`. */
+  fontFamily?: string;
+  /** First of the project's current (Cur*Wss) list for its kind. */
+  isDefault: boolean;
+  /** Main exemplar set, expanded to one string per character (or `{multi}` sequence). */
+  exemplar?: string[];
+  auxiliary?: string[];
+  punctuation?: string[];
+  /** Where the LDML came from, for diagnostics. */
+  ldml: "project" | "repository" | "none";
+}
+
+export interface Allomorph {
+  id: string;
+  form: MultiStr;
+  /** Morph type name (MultiStr), empty when the reference is dangling. */
+  morphType: MultiStr;
+  markers?: { prefix?: string; postfix?: string };
+  /** MoAffixProcess only: ids of the Input and Output MoRuleFormItem objects. */
+  process?: { input: string[]; output: string[] };
+}
+
+export interface Sense {
+  id: string;
+  gloss: MultiStr;
+  definition?: MultiStr;
+  posAbbr?: MultiStr;
+  posName?: MultiStr;
+  msaId?: string;
+}
+
+export interface Entry {
+  id: string;
+  headword: MultiStr;
+  citationForm?: MultiStr;
+  lexemeForm: MultiStr;
+  morphType: MultiStr;
+  homograph?: number;
+  allomorphs: Allomorph[];
+  senses: Sense[];
+  /** Ids only (LexEntryRef objects); variants are not resolved yet. */
+  entryRefs: string[];
+}
+
+export interface Msa {
+  id: string;
+  kind: "stem" | "inflectional" | "derivational";
+  partOfSpeech?: string;
+  fromPartOfSpeech?: string;
+  toPartOfSpeech?: string;
+}
+
+export interface PartOfSpeech {
+  id: string;
+  name: MultiStr;
+  abbreviation: MultiStr;
+}
+
+/** SpellingStatusStates: 0 undecided, 1 correct, 2 incorrect (mapping read from code use, unverified). */
+export type SpellingStatus = "undecided" | "correct" | "incorrect" | "unknown";
+
+export interface Wordform {
+  id: string;
+  form: MultiStr;
+  spellingStatus: SpellingStatus;
+}
+
+export interface Run {
+  ws: WsId;
+  text: string;
+}
+
+export interface Paragraph {
+  id: string;
+  runs: Run[];
+}
+
+export interface FwText {
+  id: string;
+  title: MultiStr;
+  paragraphs: Paragraph[];
+}
+
+export interface IndexCounts {
+  entries: number;
+  senses: number;
+  allomorphs: number;
+  msas: number;
+  partsOfSpeech: number;
+  morphTypes: number;
+  wordforms: number;
+  texts: number;
+  paragraphs: number;
+}
