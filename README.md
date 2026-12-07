@@ -2,7 +2,7 @@
 
 vern is a tech demo. It lets people try [PanGloss](https://github.com/sillsdev/PanGloss) on a local FieldWorks grammar, especially one they built with [Motif](https://github.com/sillsdev/motif). It is also the testbed for deploying PanGloss into editors and the web.
 
-Status: planning. Nothing is built yet. Work is tracked in [issues](https://github.com/johnml1135/vern/issues), milestone `v0 tech demo`.
+Status: scaffold only (engine types, a placeholder analysis view, CI). Work is tracked in [issues](https://github.com/johnml1135/vern/issues), milestone `v0 tech demo`.
 
 ## Planned features
 
@@ -45,14 +45,17 @@ Decisions:
 
 ## Development setup
 
-Prerequisites: Node 22 LTS, VS Code with the WSL extension.
+Prerequisites: Node 24 (`.nvmrc`), npm 11, VS Code with the WSL extension.
 
-1. Keep the code in WSL (for example `/home/<you>/work/vern`) and open it from Windows VS Code through the WSL extension.
-2. Press F5 to start an Extension Development Host.
-3. For fast UI iteration, use the browser dev server for `apps/web` once it exists.
-4. Before a demo, package a `.vsix` and install it in plain Windows VS Code.
+1. Keep the code in WSL (for example `/home/<you>/work/vern`), open it from Windows VS Code through the WSL extension, and run `npm ci` there. Never install the same checkout from Windows.
+2. `npm run build`, then press F5 ("Run Extension") to start an Extension Development Host. Commands: `Vern: Pick FieldWorks Project`, `Vern: Show Analysis`.
+3. For fast UI iteration, run `npm run dev -w @vern/web` (browser harness on http://localhost:5173).
+4. `npm run check` is the gate: Biome, `tsc -b` and unit tests. Also `npm run test:vscode` (use `xvfb-run -a` on headless Linux) and `npm run test:e2e` (after `npx playwright install chromium`).
+5. Before a demo, package a `.vsix` and install it in plain Windows VS Code (packaging script is still to do).
 
-FieldWorks projects live at `C:\ProgramData\SIL\FieldWorks\Projects\<name>\<name>.fwdata`. From WSL that is `/mnt/c/ProgramData/SIL/FieldWorks/Projects`. A `vern.projectsFolder` setting will override the location.
+FieldWorks projects live at `C:\ProgramData\SIL\FieldWorks\Projects\<name>\<name>.fwdata`. From WSL that is `/mnt/c/ProgramData/SIL/FieldWorks/Projects`. The `vern.projectsFolder` setting overrides the location.
+
+PanGloss is pinned in `pangloss.pin.json`. Set `PANGLOSS_BIN` to a pangloss binary to run the live engine test. See [AGENTS.md](AGENTS.md) for the rules and [docs/design](docs/design) for the research reports.
 
 PanGloss reads the `.fwdata` file as last saved. A running FLEx may hold unsaved edits that vern will not see.
 

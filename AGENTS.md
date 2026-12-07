@@ -1,0 +1,60 @@
+# vern agent rules
+
+vern is a tech demo: a VS Code extension (TypeScript, React webviews) that lets people try the PanGloss parser
+on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serve`, `screen`, `parse`). WASM is later.
+
+## Hard rules
+- Work directly on `main`. Small commits, rebase before push, fast-forward only. No long-lived branches.
+- NEVER write to a FieldWorks project (`*.fwdata`, anything under `C:\ProgramData\SIL\FieldWorks\Projects` or
+  `/mnt/c/ProgramData/SIL/FieldWorks/Projects`). Read only; tests and recordings use a COPY under a tmp dir.
+  Never commit a `.fwdata` or a pangloss binary.
+- PanGloss is pinned in `pangloss.pin.json` (tag, per-platform sha256). Change the pin only in its own commit,
+  re-record transcripts in that commit, and say why. Never download an unpinned binary.
+- All engine access goes through `PanGlossEngine` in `packages/engine`. No other package spawns PanGloss.
+- `packages/ui` stays host-agnostic: no `vscode`, no `node:*`, no `acquireVsCodeApi`, no direct engine calls.
+  The host reaches it through the typed RPC in `ui/src/protocol.ts` and `rpc.ts`.
+- No migrations, no legacy shims, no compat aliases. Delete the old thing.
+- Heavy commands (npm install, builds, tests) run capped:
+  `systemd-run --user --scope -p MemoryMax=8G nice -n 10 <cmd>` (4G for the real binary).
+
+## Layout
+- `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `ServeClient` (JSONL over stdio), `fake-pangloss.ts`
+  (FakePangloss: replays a transcript; run `node src/fake-pangloss.ts <transcript>`). Node only.
+- `packages/ui`      React components (`AnalysisCard`), `primitives/` wrapping vscode-elements, typed RPC. `ui/host` is the React-free entry.
+- `packages/vscode`  extension (`src/`), webview entry (`webview/`), `build.mjs` (esbuild), `vite.webview.config.ts`.
+  Package name is `vern` (extension id `johnml1135.vern`).
+- `apps/web`         Vite browser harness for UI iteration; Playwright smoke test in `e2e/`.
+- Notes and research live in the sibling repo `vern-notes`; the design reports are indexed in `docs/design/`.
+
+## Commands (repo root; Node 24, npm workspaces; install from WSL only)
+- `npm run build`        tsc -b, esbuild extension, Vite webview and harness
+- `npm run check`        biome ci + tsc -b + unit tests (the gate before every push)
+- `npm run test:unit`    vitest, all packages
+- `npm run test:vscode`  builds, then @vscode/test-cli; on Linux use `xvfb-run -a npm run test:vscode`
+- `npm run test:e2e`     Playwright (chromium) against `apps/web`; first `npx playwright install chromium`
+- Live test: set `PANGLOSS_BIN` to a real pangloss binary; otherwise `engine/test/live` is skipped.
+- F5 in VS Code (Remote-WSL) runs "Run Extension" from `.vscode/launch.json`.
+
+## Test pyramid (lowest level that can catch the bug)
+1. engine: unit + transcript replay through FakePangloss, no binary. Most tests live here.
+2. ui: Vitest + Testing Library + happy-dom.
+3. live: few tests against the pinned binary (`PANGLOSS_BIN`).
+4. extension: few `@vscode/test-cli` tests; assert commands and RPC calls, not webview DOM.
+5. e2e: a handful of Playwright tests on the harness.
+A fix starts as a failing test. Transcripts are golden files; each carries the pin tag in its header.
+
+## Toolchain notes
+- TypeScript 7.0.2 works with Vitest 5, Vite 8, esbuild, Biome 2 and @vscode/test-cli. If a tool breaks on TS 7, pin `typescript@^6` and say why here.
+- Source files import with `.ts`/`.tsx` extensions (`allowImportingTsExtensions`, `erasableSyntaxOnly`); Node runs `.ts` directly.
+- VS Code stable 1.149 bundles Node 24.22; esbuild targets node22.
+- The pangloss binary is downloaded on first activation (issue #3). `resolvePangloss()` is only a stub now.
+
+## Style
+- TypeScript strict, ESM, no default exports in libraries, no `any` without a comment saying why.
+- Biome only (`npx biome check --write .`). No Prettier or ESLint.
+- CSS uses `var(--vscode-*)` tokens through `ui/src/primitives/theme.css`; no hard-coded colours outside the harness.
+- Comments explain why, are short, and never restate the code.
+- Engine errors are values (`Result`), shown in the UI; never swallowed.
+
+## Before saying done
+Run `npm run check`; for extension changes also `npm run test:vscode`. Report what you ran and what you saw.
