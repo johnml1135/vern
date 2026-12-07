@@ -9,8 +9,8 @@
 <rt class="LangProject" guid="00000000-0000-0000-0000-000000000001">
 <AnalysisWss><Uni>en</Uni></AnalysisWss>
 <CurAnalysisWss><Uni>en</Uni></CurAnalysisWss>
-<CurVernWss><Uni>xx</Uni><Uni>ar</Uni></CurVernWss>
-<VernWss><Uni>xx</Uni><Uni>ar</Uni></VernWss>
+<CurVernWss><Uni>xx ar</Uni></CurVernWss>
+<VernWss><Uni>xx ar</Uni></VernWss>
 </rt>
 <rt class="CmSemanticDomain" guid="00000000-0000-0000-0000-0000000000ff">
 <Abbreviation><AUni ws="en">1</AUni></Abbreviation>

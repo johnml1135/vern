@@ -130,3 +130,16 @@ test("expandExemplar handles ranges, escapes and sequences", () => {
   expect(expandExemplar("[a-c \\u00E0 {ng} \\- x]")).toEqual(["a", "b", "c", "à", "ng", "-", "x"]);
   expect(expandExemplar("[]")).toEqual([]);
 });
+
+test("a ws tag with path separators never reads outside the store", async () => {
+  const { fwdata, dir, cache } = makeProject();
+  writeFileSync(join(dir, "evil.ldml"), readFileSync(join(dir, "WritingSystemStore", "xx.ldml")));
+  const text = readFileSync(fwdata, "utf8").replace(
+    "<VernWss><Uni>xx ar</Uni>",
+    "<VernWss><Uni>../evil</Uni>",
+  );
+  writeFileSync(fwdata, text);
+  const h = await openProject(fwdata, { cacheDir: cache });
+  const bad = await ProjectIndex.build(h.cachedPath);
+  expect(bad.ws().find((w) => w.id === "../evil")).toMatchObject({ ldml: "none" });
+});

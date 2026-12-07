@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { expect, test } from "vitest";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { expect, test, vi } from "vitest";
 import { openProject } from "../src/index.ts";
 import { makeProject } from "./helpers.ts";
 
@@ -32,7 +40,7 @@ test("a second open with the same mtime reuses the copy", async () => {
 
 test("refresh copies again when the source mtime changes and drops the old copy", async () => {
   const { fwdata, cache } = makeProject();
-  const h = await openProject(fwdata, { cacheDir: cache });
+  const h = await openProject(fwdata, { cacheDir: cache, pruneGraceMs: 0 });
   const first = h.cachedPath;
   expect(await h.refresh()).toBe(false);
 
@@ -52,4 +60,63 @@ test("a project without a WritingSystemStore still opens", async () => {
   rmSync(join(dir, "WritingSystemStore"), { recursive: true });
   const h = await openProject(fwdata, { cacheDir: cache });
   expect(existsSync(h.cachedPath)).toBe(true);
+});
+
+test("two windows opening the same project at the same mtime both succeed and share one copy", async () => {
+  const { fwdata, cache } = makeProject();
+  const hs = await Promise.all([1, 2, 3, 4].map(() => openProject(fwdata, { cacheDir: cache })));
+  expect(new Set(hs.map((h) => h.cachedPath)).size).toBe(1);
+  expect(readdirSync(cache).filter((n) => n.includes(".tmp-"))).toEqual([]);
+  expect(existsSync(hs[0]?.cachedPath ?? "")).toBe(true);
+});
+
+test("a newer copy does not prune an older one that is still within the grace period", async () => {
+  const { fwdata, cache } = makeProject();
+  const h = await openProject(fwdata, { cacheDir: cache });
+  const first = h.cachedPath;
+  writeFileSync(fwdata, `${readFileSync(fwdata, "utf8")}<!-- saved -->\n`);
+  utimesSync(fwdata, new Date(), new Date(Date.now() + 5000));
+  await h.refresh();
+  expect(existsSync(first)).toBe(true);
+});
+
+test("a leftover temp dir older than the grace is removed, a young one is kept", async () => {
+  const { fwdata, cache } = makeProject();
+  const h = await openProject(fwdata, { cacheDir: cache });
+  const key = basename(dirname(h.cachedPath)).split("-")[0];
+  const old = join(cache, `${key}-1.tmp-1-dead`);
+  const young = join(cache, `${key}-2.tmp-2-live`);
+  mkdirSync(old);
+  mkdirSync(young);
+  const past = new Date(Date.now() - 3_600_000);
+  utimesSync(old, past, past);
+  await h.refresh();
+  expect(existsSync(old)).toBe(false);
+  expect(existsSync(young)).toBe(true);
+});
+
+test("a source that changes during the copy is recopied, and gives up with an error if it never settles", async () => {
+  const { fwdata, cache } = makeProject();
+  let bump = 0;
+  const realCp = (await import("node:fs/promises")).cp;
+  vi.resetModules();
+  vi.doMock("node:fs/promises", async (orig) => {
+    const m = await orig<typeof import("node:fs/promises")>();
+    return {
+      ...m,
+      cp: async (...args: Parameters<typeof m.cp>) => {
+        await realCp(...args);
+        if (String(args[0]) === fwdata) {
+          writeFileSync(fwdata, `${readFileSync(fwdata, "utf8")}<!-- ${++bump} -->\n`);
+          utimesSync(fwdata, new Date(), new Date(Date.now() + bump * 1000));
+        }
+      },
+    };
+  });
+  const { openProject: open } = await import("../src/cache.ts");
+  await expect(open(fwdata, { cacheDir: cache })).rejects.toThrow(/kept changing/);
+  expect(bump).toBe(3);
+  expect(readdirSync(cache)).toEqual([]);
+  vi.doUnmock("node:fs/promises");
+  vi.resetModules();
 });

@@ -31,6 +31,8 @@ export async function readFwdata(
   path: string,
   classes: ReadonlySet<string>,
   onObject: (o: RawObject) => void,
+  /** Read chunk size in bytes; tests shrink it to split tags and characters. */
+  highWaterMark = 1 << 20,
 ): Promise<void> {
   const parser = new SaxesParser();
   let depth = 0;
@@ -131,7 +133,7 @@ export async function readFwdata(
   });
 
   await new Promise<void>((resolve, reject) => {
-    const stream = createReadStream(path, { encoding: "utf8", highWaterMark: 1 << 20 });
+    const stream = createReadStream(path, { encoding: "utf8", highWaterMark });
     stream.on("data", (chunk) => {
       try {
         parser.write(chunk as string);

@@ -121,10 +121,10 @@ export class ProjectIndex {
     switch (o.cls) {
       case "LangProject":
         this.lang = {
-          vern: f("VernWss")?.unis ?? [],
-          analysis: f("AnalysisWss")?.unis ?? [],
-          curVern: f("CurVernWss")?.unis ?? [],
-          curAnalysis: f("CurAnalysisWss")?.unis ?? [],
+          vern: wsList(f("VernWss")),
+          analysis: wsList(f("AnalysisWss")),
+          curVern: wsList(f("CurVernWss")),
+          curAnalysis: wsList(f("CurAnalysisWss")),
         };
         break;
       case "LexEntry": {
@@ -359,6 +359,8 @@ export class ProjectIndex {
   }
 
   private async loadLdml(tag: WsId): Promise<{ info?: LdmlInfo; source: WsInfo["ldml"] }> {
+    // The tag comes from the project file; never let it leave the store directory.
+    if (!SAFE_WS_TAG.test(tag)) return { source: "none" };
     const project = await readLdml(join(this.storeDir, `${tag}.ldml`));
     if (project) return { info: project, source: "project" };
     if (this.opts.repositoryDir) {
@@ -367,4 +369,16 @@ export class ProjectIndex {
     }
     return { source: "none" };
   }
+}
+
+/** BCP 47 tags as FieldWorks writes them: letters, digits, hyphens. No path separators or dots. */
+const SAFE_WS_TAG = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
+
+/**
+ * FieldWorks stores each ws list as ONE `<Uni>` with space-separated ids ("seh seh-fonipa-x-etic",
+ * seen in Sena, Lex Training Sample, Indonesian, swh). Splitting every `<Uni>` also accepts one id per
+ * `<Uni>`.
+ */
+function wsList(field: { unis: string[] } | undefined): WsId[] {
+  return (field?.unis ?? []).flatMap((u) => u.split(/\s+/).filter(Boolean));
 }
