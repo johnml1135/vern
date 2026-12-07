@@ -1,0 +1,738 @@
+// The canonical writer: blocks to fwmd text (spec "Escapes", "Canonical order", "The five forms").
+import { CLASSES, isBare } from "./attributes.ts";
+import { codePoints, hex, isInvisible, isLetterOrDigit, isLoneSurrogate, isMark } from "./chars.ts";
+import { writeFence } from "./fences.ts";
+import { classifyDestination, findByGuid } from "./links.ts";
+import type {
+  Block,
+  Cell,
+  FrontMatter,
+  FwmdDocument,
+  Item,
+  LinkData,
+  Project,
+  Props,
+  Run,
+  WriteOptions,
+} from "./model.ts";
+import { fromParagraphs, type StyleNames, styleNames, toParagraphs } from "./paragraphs.ts";
+
+interface Ctx {
+  analysis: string;
+  vernacular: string;
+  project: Project | undefined;
+  opts: WriteOptions;
+}
+
+const _isPlainRun = (r: Run) =>
+  !r.props && !r.link && r.objData === undefined && r.picture === undefined;
+const sameProps = (a: Props | undefined, b: Props | undefined) => {
+  const ka = Object.keys(a ?? {});
+  const kb = Object.keys(b ?? {});
+  return ka.length === kb.length && ka.every((k) => a?.[k] === b?.[k]);
+};
+
+function mergeRuns(runs: Run[]): Run[] {
+  const out: Run[] = [];
+  for (const r of runs) {
+    const last = out.at(-1);
+    if (
+      last &&
+      last.ws === r.ws &&
+      sameProps(last.props, r.props) &&
+      !last.link &&
+      !r.link &&
+      last.objData === undefined &&
+      r.objData === undefined &&
+      last.picture === undefined &&
+      r.picture === undefined
+    ) {
+      last.text += r.text;
+    } else out.push({ ...r });
+  }
+  return out.filter((r) => r.text !== "" || r.picture !== undefined || r.objData !== undefined);
+}
+
+const ref = (cp: number) => `&#x${hex(cp)};`;
+
+// ---- values ----
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the format names control characters
+const NEEDS_HEX = /[\u0000-\u001f\u007f-\u009f\ud800-\udfff\ufffe\uffff\u2028\u2029]/;
+const hexUnits = (s: string) =>
+  Array.from({ length: s.length }, (_, i) =>
+    s.charCodeAt(i).toString(16).toUpperCase().padStart(4, "0"),
+  ).join("");
+
+const CHAR_REF = /^&(#[xX][0-9A-Fa-f]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/;
+
+function quoteValue(v: string, table = false): string {
+  let out = "";
+  const cps = codePoints(v);
+  let consumed = 0;
+  cps.forEach((ch, i) => {
+    const code = ch.codePointAt(0) ?? 0;
+    if (ch === '"') out += '\\"';
+    else if (ch === "\\") out += "\\\\";
+    else if (ch === "&") out += CHAR_REF.test(v.slice(consumed)) ? "&amp;" : "&";
+    else if (ch === "|" && table) out += "\\|";
+    else if (
+      code < 0x20 ||
+      code === 0x7f ||
+      (code >= 0x80 && code <= 0x9f) ||
+      code === 0xa0 ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      isInvisible(ch) ||
+      (i === 0 && /\s/.test(ch))
+    ) {
+      out += ref(code);
+    } else out += ch;
+    consumed += ch.length;
+  });
+  return `"${out}"`;
+}
+
+const value = (v: string, table = false) => (isBare(v) ? v : quoteValue(v, table));
+
+// ---- attribute assembly ----
+
+interface Attrs {
+  classes: Set<string>;
+  ws?: string;
+  customStyle?: string;
+  guid?: string;
+  tool?: string;
+  url?: string;
+  props: Props;
+}
+
+function renderAttrs(a: Attrs, table = false): string {
+  const parts: string[] = [];
+  for (const c of CLASSES) if (a.classes.has(c)) parts.push(`.${c}`);
+  if (a.ws !== undefined) parts.push(`ws=${value(a.ws, table)}`);
+  if (a.customStyle !== undefined) parts.push(`custom-style=${value(a.customStyle, table)}`);
+  if (a.guid !== undefined) parts.push(`guid=${a.guid}`);
+  if (a.tool !== undefined) parts.push(`tool=${value(a.tool, table)}`);
+  if (a.url !== undefined) parts.push(`url=${value(a.url, table)}`);
+  const keys = Object.keys(a.props);
+  const named = keys
+    .filter((k) => !/^[ps]\d+$/.test(k))
+    .sort((x, y) => x.toLowerCase().localeCompare(y.toLowerCase(), "en") || (x < y ? -1 : 1));
+  const nums = (re: RegExp) =>
+    keys
+      .filter((k) => re.test(k))
+      .sort((x, y) => Number.parseInt(x.slice(1), 10) - Number.parseInt(y.slice(1), 10));
+  for (const k of named) parts.push(`${k}=${value(a.props[k] ?? "", table)}`);
+  for (const k of nums(/^p\d+$/)) parts.push(`${k}=${value(a.props[k] ?? "", table)}`);
+  for (const k of nums(/^s\d+$/)) {
+    const v = a.props[k] ?? "";
+    parts.push(NEEDS_HEX.test(v) ? `${k}x=${hexUnits(v)}` : `${k}=${value(v, table)}`);
+  }
+  return parts.length === 0 ? "" : `{${parts.join(" ")}}`;
+}
+
+/** Paragraph properties (a div's attributes). */
+function divAttrs(style: string, props: Props): string {
+  const a: Attrs = { classes: new Set(), props: { ...props } };
+  if (style !== "Normal") a.customStyle = style;
+  return renderAttrs(a);
+}
+
+// ---- links ----
+
+const _unreserved = /[A-Za-z0-9\-_.!*()]/;
+const pctEncode = (s: string) =>
+  encodeURIComponent(s)
+    .replace(/[~']/g, (ch) => `%${ch.charCodeAt(0).toString(16)}`)
+    .replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
+
+function silfwUrl(l: LinkData, tool: string | undefined): string {
+  const q = `database=${l.database ?? "this$"}&tool=${tool ?? ""}&guid=${l.guid ?? ""}&tag=${l.tag ?? ""}`;
+  return `silfw://localhost/link?${pctEncode(q)}`;
+}
+
+function parseStoredUrl(url: string): { guid?: string; tool?: string; database?: string } {
+  const q = url.split("?")[1] ?? "";
+  const out: { guid?: string; tool?: string; database?: string } = {};
+  let dec = q;
+  try {
+    dec = decodeURIComponent(q);
+  } catch {}
+  for (const part of dec.split("&")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    const k = part.slice(0, eq);
+    const v = part.slice(eq + 1);
+    if (k === "guid" && v) out.guid = v;
+    else if (k === "tool" && v) out.tool = v;
+    else if (k === "database" && v && v !== "this$") out.database = v;
+  }
+  return out;
+}
+
+const relativePath = (base: string, target: string) => {
+  const b = base.split("/").filter(Boolean).slice(0, -1);
+  const t = target.split("/").filter(Boolean);
+  let i = 0;
+  while (i < b.length && i < t.length - 1 && b[i] === t[i]) i++;
+  return `${"../".repeat(b.length - i)}${t.slice(i).join("/")}.fw.md`;
+};
+
+function destination(d: string, table: boolean): string {
+  let s = d;
+  const needsAngle = /[\s]/.test(s) || !balanced(s);
+  if (table) s = s.replace(/\|/g, "\\|");
+  return needsAngle ? `<${s}>` : s;
+}
+function balanced(s: string): boolean {
+  let n = 0;
+  for (const c of s) {
+    if (c === "(") n++;
+    else if (c === ")" && --n < 0) return false;
+  }
+  return n === 0;
+}
+
+interface LinkOut {
+  dest: string;
+  attrs: Partial<Attrs>;
+  classes: string[];
+}
+
+/** A segment of dots only is a step in a relative path, so it carries eight GUID digits. */
+const safePath = (path: string, guid: string | undefined) =>
+  path
+    .split("/")
+    .map((seg) => (/^\.+$/.test(seg) && guid ? `${seg}(${guid.slice(0, 8)})` : seg))
+    .join("/");
+
+/** An external address that Pandoc would read as something else, trim or change goes to url=. */
+function oddAddress(url: string, c: Ctx): boolean {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the format names control characters
+  const control = /[<>\\\u0000-\u001f\u007f]/;
+  if (url === "" || /^\s|\s$/.test(url) || control.test(url)) return true;
+  return classifyDestination(url, c.opts.projectName).form !== "external";
+}
+
+function writeLink(run: Run, c: Ctx): LinkOut {
+  const opts = c.opts;
+  const classes: string[] = [];
+  if (!run.link) {
+    const url = (run.objData ?? "").slice(1);
+    const odd = oddAddress(url, c);
+    return { dest: odd ? "<>" : url, attrs: odd ? { url } : {}, classes };
+  }
+  const l = run.link;
+  const stored = l.url ? parseStoredUrl(l.url) : undefined;
+  const guid = l.guid ?? stored?.guid;
+  const database = l.database ?? stored?.database;
+  const tool = l.tool ?? stored?.tool;
+  const obj = guid ? findByGuid(c.project, guid) : undefined;
+  const attrs: Partial<Attrs> = {};
+  if (obj?.example) classes.push("example");
+  if (obj?.name !== undefined && obj.name.normalize("NFC") === run.text.normalize("NFC"))
+    classes.push("name");
+  if (obj?.deleted) classes.push("broken");
+  const path = obj?.deleted || database ? undefined : obj?.path?.normalize("NFC");
+  const frag = l.tag ? `#${l.tag}` : "";
+  const toolAttr =
+    !obj || obj.tool === undefined
+      ? tool
+      : tool !== undefined && obj.tool !== tool
+        ? tool
+        : undefined;
+  let form = opts.linkForm ?? "A";
+  if (database && form !== "D") form = "E";
+  if (!path && (form === "A" || form === "B")) form = "E";
+  if (form === "D" && !opts.projectName && !database) form = "E";
+  if (form === "B" && !opts.linkBase) form = "A";
+  let dest: string;
+  switch (form) {
+    case "B":
+      dest = relativePath(opts.linkBase ?? "", safePath(path ?? "", guid)) + frag;
+      attrs.guid = guid;
+      break;
+    case "C":
+      dest = silfwUrl({ ...l, guid }, tool ?? obj?.tool);
+      break;
+    case "D":
+      dest = `motif://projects/${database ?? opts.projectName}${safePath(path ?? `/objects/${guid}`, guid)}?guid=${guid}${frag}`;
+      break;
+    case "E":
+      dest = `/objects/${guid}${frag}`;
+      break;
+    default:
+      dest = `${safePath(path ?? "", guid)}${frag}`;
+      attrs.guid = guid;
+  }
+  if (form !== "C" && !database && toolAttr) attrs.tool = toolAttr;
+  if (database) attrs.url = l.url ?? silfwUrl({ ...l, database }, tool);
+  else if (l.url && form !== "C") attrs.url = l.url;
+  return { dest, attrs, classes };
+}
+
+// ---- inline ----
+
+interface InlineEnv {
+  table: boolean;
+  /** The text of the whole paragraph, for counts. */
+  counts: { dollar: number; caret: number; tilde: number };
+}
+
+type Form = "bare" | "star" | "span" | "link" | "picture" | "nul";
+
+function guidBytes(guid: string): string {
+  const h = guid.replace(/-/g, "");
+  const b: number[] = [];
+  for (let i = 0; i < 32; i += 2) b.push(Number.parseInt(h.slice(i, i + 2), 16));
+  // Guid.ToByteArray(): the first three groups are little-endian.
+  const order = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+  const bytes = order.map((i) => b[i] ?? 0);
+  let s = "\u0008";
+  for (let i = 0; i < 16; i += 2)
+    s += String.fromCharCode((bytes[i] ?? 0) | ((bytes[i + 1] ?? 0) << 8));
+  return s;
+}
+
+const EMOJI = /\p{Extended_Pictographic}/u;
+
+interface EscapeEnv {
+  span: boolean;
+  /** The run starts or ends the paragraph (or cell). */
+  first: boolean;
+  last: boolean;
+  /** The text that comes next is the start of a span (a `[`). */
+  nextBracket: boolean;
+  force: Set<number>;
+  table: boolean;
+  counts: InlineEnv["counts"];
+}
+
+function escapeText(text: string, e: EscapeEnv): string {
+  const cps = codePoints(text);
+  // bracket analysis over code-unit-free indices
+  const bracketEsc = new Set<number>();
+  const stack: number[] = [];
+  const pairs: [number, number][] = [];
+  cps.forEach((ch, i) => {
+    if (ch === "[") stack.push(i);
+    else if (ch === "]") {
+      const o = stack.pop();
+      if (o === undefined) bracketEsc.add(i);
+      else pairs.push([o, i]);
+    }
+  });
+  for (const o of stack) bracketEsc.add(o);
+  for (const [o, c] of pairs) {
+    const after = c + 1 < cps.length ? cps[c + 1] : e.nextBracket ? "[" : e.span ? "]" : "";
+    const depth = pairs.filter(([a, b]) => a < o && b > c).length + 1;
+    if (after === "(" || after === "[" || after === "{" || depth > 8) {
+      bracketEsc.add(o);
+      bracketEsc.add(c);
+    }
+  }
+  let out = "";
+  let offset = 0;
+  for (let i = 0; i < cps.length; i++) {
+    const ch = cps[i] as string;
+    const prev = i > 0 ? (cps[i - 1] as string) : e.span ? "[" : "";
+    const next = i + 1 < cps.length ? (cps[i + 1] as string) : e.nextBracket ? "[" : "";
+    const code = ch.codePointAt(0) ?? 0;
+    const edgeStart = i === 0 && (e.first || e.span);
+    const edgeEnd = i === cps.length - 1 && (e.last || e.span);
+    let piece: string;
+    switch (ch) {
+      case "\\":
+      case "`":
+      case "*":
+        piece = `\\${ch}`;
+        break;
+      case "_":
+        piece = isLetterOrDigit(prev) && isLetterOrDigit(next) ? ch : "\\_";
+        break;
+      case "<":
+        piece = /^[A-Za-z/!?]$/.test(next) ? "\\<" : ch;
+        break;
+      case "&":
+        piece = CHAR_REF.test(cps.slice(i).join("")) ? "\\&" : ch;
+        break;
+      case "$":
+        piece = e.counts.dollar >= 2 ? "\\$" : ch;
+        break;
+      case "^":
+        piece = e.counts.caret >= 2 || next === "[" || prev === "[" ? "\\^" : ch;
+        break;
+      case "~":
+        piece = e.counts.tilde >= 2 ? "\\~" : ch;
+        break;
+      case "@":
+        piece = isLetterOrDigit(prev) ? ch : "\\@";
+        break;
+      case "[":
+      case "]":
+        piece = bracketEsc.has(i) ? `\\${ch}` : ch;
+        break;
+      case "!":
+        piece = next === "[" ? "\\!" : ch;
+        break;
+      case "|":
+        piece = e.table ? "\\|" : ch;
+        break;
+      case " ":
+        piece =
+          edgeStart ||
+          edgeEnd ||
+          prev === " " ||
+          next === " " ||
+          prev === "\u2028" ||
+          next === "\u2028"
+            ? "&#x20;"
+            : ch;
+        break;
+      case "\u00a0":
+        piece = "&nbsp;";
+        break;
+      case "\u2028": {
+        const atEdge =
+          i === 0 || i === cps.length - 1
+            ? i === 0
+              ? e.first || e.span
+              : e.last || e.span
+            : false;
+        piece = atEdge || prev === "\u2028" || next === "\u2028" ? "&#x2028;" : "\\\n";
+        break;
+      }
+      case "\u0000":
+        piece = "[]{.nul}";
+        break;
+      case "\u200d": {
+        let p = i - 1;
+        while (p >= 0 && cps[p] === "️") p--;
+        piece = p >= 0 && EMOJI.test(cps[p] as string) && EMOJI.test(next) ? ch : "&#x200D;";
+        break;
+      }
+      default:
+        if (isLoneSurrogate(ch)) piece = `[]{.surrogate x=${hex(code)}}`;
+        else if (code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f)) piece = ref(code);
+        else if (code === 0xfffc || isInvisible(ch)) piece = ref(code);
+        else piece = ch;
+    }
+    if (e.force.has(offset) && !piece.startsWith("\\") && piece === ch) piece = `\\${ch}`;
+    out += piece;
+    offset += ch.length;
+  }
+  return out;
+}
+
+const LS = String.fromCharCode(0x2028);
+
+/** Offsets in a bare run's text to escape because a line would start like block markup. */
+function lineStartEscapes(text: string, first: boolean): Set<number> {
+  const s = new Set<number>();
+  let off = 0;
+  text.split(LS).forEach((line, n) => {
+    const at = off;
+    off += line.length + 1;
+    const marker = /^(\d+|[a-z]|[A-Z]|[ivxlcdm]+|[IVXLCDM]+|#|@\w*)([.)])( +|$)/.exec(line);
+    if (/^#{1,6}(\s|$)/.test(line)) s.add(at);
+    else if (/^>/.test(line)) s.add(at);
+    else if (/^[+-](\s|$)/.test(line) || /^--/.test(line) || /^\+[-=+]/.test(line)) s.add(at);
+    else if (n > 0 && /^=+$/.test(line)) s.add(at);
+    else if (/^\|/.test(line)) s.add(at);
+    else if (/^:(\s|$|::)/.test(line)) s.add(at);
+    else if (/^~(\s|~|$)/.test(line)) s.add(at);
+    else if (first && n === 0 && /^%/.test(line)) s.add(at);
+    else if (/^[Tt]able:/.test(line)) s.add(at + 5);
+    else if (/^\[[^\]]+\]:/.test(line)) s.add(at);
+    else if (marker) {
+      const sp = (marker[3] ?? "").length;
+      const cap = marker[2] === "." && /^[A-Z]$/.test(marker[1] ?? "");
+      if (!cap || sp >= 2) s.add(at + (marker[1] ?? "").length);
+    } else if (/^\((\d+|[a-z]|[A-Z]|[ivxlcdm]+|[IVXLCDM]+|@\w*)\)( +|$)/.test(line)) s.add(at);
+  });
+  return s;
+}
+
+function writeInline(
+  runsIn: Run[],
+  c: Ctx,
+  env: { table: boolean; start?: "line" | "first" | "none"; heading?: boolean },
+): string {
+  const runs = mergeRuns(runsIn);
+  const text = runs.map((r) => r.text).join("");
+  const counts = {
+    dollar: [...text].filter((x) => x === "$").length,
+    caret: [...text].filter((x) => x === "^").length,
+    tilde: [...text].filter((x) => x === "~").length,
+  };
+  // classify
+  const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  const forms: Form[] = runs.map((r) => {
+    if (r.picture !== undefined) return "picture";
+    if (r.link) return "link";
+    if (
+      r.objData?.startsWith("\u0004") &&
+      !r.objData.includes(String.fromCharCode(0)) &&
+      !loneSurrogate.test(r.objData)
+    )
+      return "link";
+    return "bare";
+  });
+  const linkOuts = runs.map((r, i) => (forms[i] === "link" ? writeLink(r, c) : undefined));
+  for (const lo of linkOuts) if (lo) counts.dollar += [...lo.dest].filter((x) => x === "$").length;
+  const starOk = (r: Run, i: number): boolean => {
+    if (forms[i] !== "bare" || r.objData !== undefined || r.ws !== c.analysis || !r.props)
+      return false;
+    const ks = Object.keys(r.props);
+    if (
+      ks.length === 0 ||
+      !ks.every((k) => (k === "bold" || k === "italic") && r.props?.[k] === "on")
+    )
+      return false;
+    const cps = codePoints(r.text);
+    if (!isLetterOrDigit(cps[0]) || !isLetterOrDigit(cps.at(-1))) return false;
+    const nextText = runs[i + 1]?.text ?? "";
+    if (isMark(codePoints(nextText)[0])) return false;
+    return true;
+  };
+  const eligible = runs.map(starOk);
+  const touching = eligible.some((e, i) => e && eligible[i + 1]);
+  runs.forEach((r, i) => {
+    if (forms[i] !== "bare") return;
+    if (eligible[i] && !touching) forms[i] = "star";
+    else if (r.props || r.ws !== c.analysis || r.objData !== undefined) forms[i] = "span";
+  });
+
+  let out = "";
+  runs.forEach((r, i) => {
+    const form = forms[i] as Form;
+    const first = i === 0;
+    const last = i === runs.length - 1;
+    const nextForm = forms[i + 1];
+    const nextBracket = nextForm === "span" || nextForm === "link" || nextForm === "picture";
+    const force =
+      first && form === "bare" && env.start !== "none"
+        ? lineStartEscapes(r.text, env.start === "first")
+        : new Set<number>();
+    if (env.heading && last && form === "bare") {
+      const tail = /\s(#+)$/.exec(r.text);
+      if (tail) force.add(r.text.length - (tail[1] ?? "").length);
+      const grp = /\{[^{}]*\}$/.exec(r.text);
+      if (grp) force.add(r.text.length - grp[0].length);
+    }
+    const esc = (span: boolean, text = r.text) =>
+      escapeText(text, { span, first, last, nextBracket, force, table: env.table, counts });
+    const attrs: Attrs = { classes: new Set(), props: { ...(r.props ?? {}) } };
+    const style = attrs.props.s133;
+    delete attrs.props.s133;
+    if (r.objData !== undefined && forms[i] !== "link") {
+      attrs.props.s6 = r.objData;
+    }
+    if (r.ws === c.vernacular && r.ws !== c.analysis) attrs.classes.add("v");
+    else if (r.ws !== c.analysis) attrs.ws = r.ws;
+    switch (form) {
+      case "star": {
+        const t = esc(false);
+        const b = r.props?.bold === "on";
+        const it = r.props?.italic === "on";
+        out += b && it ? `***${t}***` : b ? `**${t}**` : `*${t}*`;
+        return;
+      }
+      case "bare":
+        out += esc(false);
+        return;
+      case "picture": {
+        const obj = r.picture ? findByGuid(c.project, r.picture) : undefined;
+        if (obj?.kind === "picture" && obj.file) {
+          const cap = esc(true, obj.caption ?? "").replace(/^\[|\]$/g, "");
+          out += `![${cap}](${destination(obj.file, env.table)})${renderAttrs({ classes: new Set(), guid: r.picture, props: {} })}`;
+        } else {
+          const a: Attrs = { classes: new Set(), props: { s6: guidBytes(r.picture ?? "") } };
+          out += `[&#xFFFC;]${renderAttrs(a)}`;
+        }
+        return;
+      }
+      case "span": {
+        if (style !== undefined) attrs.customStyle = style;
+        out += `[${esc(true)}]${renderAttrs(attrs, env.table)}`;
+        return;
+      }
+      case "link": {
+        const lk = linkOuts[i] as LinkOut;
+        for (const k of lk.classes) attrs.classes.add(k);
+        if (style === undefined) attrs.classes.add("nostyle");
+        else if (style !== "Hyperlink") attrs.customStyle = style;
+        Object.assign(attrs, lk.attrs);
+        delete attrs.props.s6;
+        out += `[${esc(true)}](${destination(lk.dest, env.table)})${renderAttrs(attrs, env.table)}`;
+        return;
+      }
+      default:
+        out += esc(false);
+    }
+  });
+  return out;
+}
+
+function emptyMarker(typingWs: string | undefined, c: Ctx): string {
+  const ws = typingWs || c.analysis;
+  const a: Attrs = { classes: new Set(["empty"]), props: {} };
+  if (ws === c.vernacular && ws !== c.analysis) a.classes.add("v");
+  else if (ws !== c.analysis) a.ws = ws;
+  return `[]${renderAttrs(a)}`;
+}
+
+function itemText(
+  it: Item,
+  c: Ctx,
+  env: { start?: "line" | "first" | "none"; heading?: boolean } = {},
+): string {
+  return it.runs.length === 0
+    ? emptyMarker(it.typingWs, c)
+    : writeInline(it.runs, c, { table: false, ...env });
+}
+
+function cellText(cell: Cell, c: Ctx): string {
+  return writeInline(cell, c, { table: true, start: "none" });
+}
+
+// ---- blocks ----
+
+interface WriteState {
+  first: boolean;
+}
+
+function writeBlock(b: Block, c: Ctx, st: WriteState): string {
+  const start = st.first ? "first" : "line";
+  st.first = false;
+  switch (b.kind) {
+    case "paragraph":
+      return itemText(b, c, { start });
+    case "heading":
+      return `${"#".repeat(b.level)} ${itemText(b, c, { start: "none", heading: true })}`;
+    case "quote":
+      return `> ${itemText(b, c, { start: "line" }).split("\n").join("\n> ")}`;
+    case "list":
+      return b.items
+        .map((it, i) => {
+          const marker = b.ordered ? `${i + 1}.` : "-";
+          const pad = " ".repeat(marker.length + 1);
+          return `${marker} ${itemText(it, c, { start: "line" }).split("\n").join(`\n${pad}`)}`;
+        })
+        .join("\n");
+    case "div":
+      return `::: ${divAttrs(b.style, b.props)}\n${b.paragraphs.map((p) => itemText(p, c, { start: "line" })).join("\n\n")}\n:::`;
+    case "table": {
+      const row = (cells: Cell[]) => `| ${cells.map((x) => cellText(x, c)).join(" | ")} |`;
+      const lines = [row(b.header), `|${b.header.map(() => "---").join("|")}|`, ...b.rows.map(row)];
+      return lines.join("\n");
+    }
+    case "interlinear":
+      return `::: {.interlinear}\n${b.lines.map((l) => `${l.label}: ${writeInline(l.runs, c, { table: false, start: "none" })}`).join("\n")}\n:::`;
+    case "fence":
+      return writeFence(b);
+  }
+}
+
+const isGuide = (b: Block) => b.kind === "interlinear" || b.kind === "fence";
+
+/** Regroups the standard blocks through FieldWorks paragraphs, so the fallbacks (a div for a row that cannot be a row) are the writer's. */
+function normalize(blocks: Block[], analysis: string, styles: StyleNames): Block[] {
+  const out: Block[] = [];
+  let seg: Block[] = [];
+  const flush = () => {
+    if (seg.length > 0)
+      out.push(...fromParagraphs(toParagraphs(seg, analysis, styles), analysis, styles));
+    seg = [];
+  };
+  for (const b of blocks) {
+    if (isGuide(b)) {
+      flush();
+      out.push(b);
+    } else seg.push(b);
+  }
+  flush();
+  return out;
+}
+
+// ---- front matter ----
+
+function usedWritingSystems(blocks: Block[]): string[] {
+  const seen: string[] = [];
+  const add = (r: Run[] | undefined, typing?: string) => {
+    for (const x of r ?? []) if (!seen.includes(x.ws)) seen.push(x.ws);
+    if (typing && !seen.includes(typing)) seen.push(typing);
+  };
+  for (const b of blocks) {
+    switch (b.kind) {
+      case "paragraph":
+      case "heading":
+      case "quote":
+        add(b.runs, b.runs.length === 0 ? b.typingWs : undefined);
+        break;
+      case "list":
+        for (const it of b.items) add(it.runs, it.runs.length === 0 ? it.typingWs : undefined);
+        break;
+      case "div":
+        for (const p of b.paragraphs) add(p.runs, p.runs.length === 0 ? p.typingWs : undefined);
+        break;
+      case "table":
+        for (const cell of [...b.header, ...b.rows.flat()]) add(cell);
+        break;
+      case "interlinear":
+        for (const l of b.lines) add(l.runs);
+        break;
+      default:
+        break;
+    }
+  }
+  return seen;
+}
+
+const q = (s: string) => `"${s.replace(/[\\"]/g, "\\$&")}"`;
+
+function frontMatterText(c: Ctx, blocks: Block[], fm: FrontMatter | null): string {
+  const ids = [c.analysis, c.vernacular];
+  for (const id of usedWritingSystems(blocks)) if (!ids.includes(id)) ids.push(id);
+  const lines = [
+    "---",
+    `fwmd: ${fm?.fwmd ?? 1}`,
+    `analysis: ${q(c.analysis)}`,
+    `vernacular: ${q(c.vernacular)}`,
+    "writingSystems:",
+  ];
+  for (const id of ids) {
+    const ws = c.project?.writingSystems[id] ??
+      fm?.writingSystems[id] ?? { lang: id.split("-x-")[0] ?? id, dir: "ltr", font: "Charis SIL" };
+    lines.push(
+      `  ${isBare(id) ? id : q(id)}:`,
+      `    lang: ${q(ws.lang)}`,
+      `    dir: ${q(ws.dir)}`,
+      `    font: ${q(ws.font)}`,
+    );
+  }
+  lines.push("---");
+  return lines.join("\n");
+}
+
+// ---- entry points ----
+
+export function serialize(doc: FwmdDocument, options: WriteOptions = {}): string {
+  const project = options.project;
+  const c: Ctx = {
+    analysis: options.analysis ?? project?.analysis ?? doc.analysis,
+    vernacular: options.vernacular ?? project?.vernacular ?? doc.vernacular,
+    project,
+    opts: options,
+  };
+  const tableStyles = options.tableStyles ?? project?.tableStyles;
+  const blocks = normalize(doc.blocks, c.analysis, styleNames(tableStyles));
+  const st: WriteState = { first: true };
+  const body = blocks.map((b) => writeBlock(b, c, st)).join("\n\n");
+  if (options.mode === "inline") return body;
+  const parts: string[] = [];
+  if (options.writeFrontMatter !== false) parts.push(frontMatterText(c, blocks, doc.frontMatter));
+  if (body !== "") parts.push(body);
+  return `${parts.join("\n\n")}\n`;
+}

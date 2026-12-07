@@ -1,5 +1,5 @@
 // Loads Motif's language-neutral conformance fixtures (vendored under test/conformance).
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Paragraph, Project } from "../src/model.ts";
@@ -33,11 +33,15 @@ export interface Case {
   pandoc?: boolean | string;
 }
 
-export const projects: Record<string, Project> = JSON.parse(readFileSync(join(conformanceDir, "projects.json"), "utf8"));
+export const projects: Record<string, Project> = JSON.parse(
+  readFileSync(join(conformanceDir, "projects.json"), "utf8"),
+);
 
 export function loadCases(): Case[] {
   const out: Case[] = [];
-  for (const f of readdirSync(conformanceDir).filter((x) => /^\d.*\.json$/.test(x)).sort()) {
+  for (const f of readdirSync(conformanceDir)
+    .filter((x) => /^\d.*\.json$/.test(x))
+    .sort()) {
     const list = JSON.parse(readFileSync(join(conformanceDir, f), "utf8")) as Omit<Case, "file">[];
     for (const c of list) out.push({ ...c, file: f });
   }
@@ -55,5 +59,7 @@ export const STANDARD_LINES = STANDARD_FRONT_MATTER.split("\n").length - 1;
 
 export function wholeFile(c: Case, body: string): { text: string; lineShift: number } {
   const whole = c.frontMatter === "explicit" || body.startsWith("---") || c.mode === "inline";
-  return whole ? { text: body, lineShift: 0 } : { text: STANDARD_FRONT_MATTER + body, lineShift: STANDARD_LINES };
+  return whole
+    ? { text: body, lineShift: 0 }
+    : { text: STANDARD_FRONT_MATTER + body, lineShift: STANDARD_LINES };
 }

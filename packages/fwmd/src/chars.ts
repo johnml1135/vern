@@ -26,8 +26,8 @@ export class LineIndex {
 }
 
 /** Characters the writer spells as numeric references so a person can see them. */
-const INVISIBLE =
-  /[­͏؜ᅟᅠ឴឵᠎​‌‎‏⁠-⁤‪-‮⁦-⁯ㅤﾠ￹-￻]/u;
+// biome-ignore lint/suspicious/noMisleadingCharacterClass: the class lists invisible code points one by one
+const INVISIBLE = /[­͏؜ᅟᅠ឴឵᠎​‌‎‏⁠-⁤‪-‮⁦-⁯ㅤﾠ￹-￻]/u;
 
 export function isInvisible(ch: string): boolean {
   return INVISIBLE.test(ch);
@@ -39,8 +39,7 @@ export function hex(code: number): string {
 
 export const isLetterOrDigit = (ch: string | undefined): boolean =>
   ch !== undefined && /^[\p{L}\p{N}]$/u.test(ch);
-export const isMark = (ch: string | undefined): boolean =>
-  ch !== undefined && /^\p{M}$/u.test(ch);
+export const isMark = (ch: string | undefined): boolean => ch !== undefined && /^\p{M}$/u.test(ch);
 export const isWhitespace = (ch: string | undefined): boolean =>
   ch === undefined || /^\s$/u.test(ch);
 

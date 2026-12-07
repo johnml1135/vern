@@ -9,6 +9,7 @@
       "!**/.vscode-test",
       "!**/test-results",
       "!package-lock.json",
+      "!packages/fwmd/test/conformance",
       "!**/*.md"
     ]
   },

@@ -11,10 +11,20 @@ export function queryParams(q: string): Map<string, string> {
   return out;
 }
 
-export const TOP_FOLDERS = ["lexicon", "texts", "grammar", "notebook", "lists", "reversals", "objects", "files"];
+export const TOP_FOLDERS = [
+  "lexicon",
+  "texts",
+  "grammar",
+  "notebook",
+  "lists",
+  "reversals",
+  "objects",
+  "files",
+];
 
 const GUID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/;
-export const isGuid = (s: string | undefined): boolean => s !== undefined && new RegExp(`^${GUID.source}$`).test(s);
+export const isGuid = (s: string | undefined): boolean =>
+  s !== undefined && new RegExp(`^${GUID.source}$`).test(s);
 
 export interface LinkDest {
   form: "A" | "B" | "C" | "D" | "E" | "external";
@@ -94,14 +104,24 @@ export const pathSegments = (p: string): string[] =>
     .map(decodeSegment)
     // A subscript homograph number is read as the number in parentheses.
     .map((seg) =>
-      seg.replace(/([₀-₉]+)$/u, (d) => `(${d.replace(/[₀-₉]/gu, (c) => String(c.charCodeAt(0) - 0x2080))})`),
+      seg.replace(
+        /([₀-₉]+)$/u,
+        (d) => `(${d.replace(/[₀-₉]/gu, (c) => String(c.charCodeAt(0) - 0x2080))})`,
+      ),
     );
 
 /** Strips a trailing homograph or GUID-prefix suffix from a segment: palit(2), Epenthesis(77e41a02). */
-export function stripSuffix(segment: string): { name: string; homograph?: number; prefix?: string } {
+export function stripSuffix(segment: string): {
+  name: string;
+  homograph?: number;
+  prefix?: string;
+} {
   const sub = /^(.*?)([₀-₉]+)$/u.exec(segment);
   if (sub) {
-    const n = Number.parseInt((sub[2] ?? "").replace(/[₀-₉]/gu, (d) => String(d.charCodeAt(0) - 0x2080)), 10);
+    const n = Number.parseInt(
+      (sub[2] ?? "").replace(/[₀-₉]/gu, (d) => String(d.charCodeAt(0) - 0x2080)),
+      10,
+    );
     return { name: sub[1] ?? "", homograph: n };
   }
   const m = /^(.*)\(([0-9]{1,3}|[0-9a-f]{8})\)$/i.exec(segment);
@@ -134,7 +154,12 @@ export function findByPath(project: Project | undefined, path: string): ProjectO
     }
     if (exact || loose) matches.push(o);
   }
-  const exacts = matches.filter((o) => pathSegments(o.path ?? "").map(nfc).join("/") === want.join("/"));
+  const exacts = matches.filter(
+    (o) =>
+      pathSegments(o.path ?? "")
+        .map(nfc)
+        .join("/") === want.join("/"),
+  );
   return exacts.length > 0 ? exacts : matches;
 }
 
@@ -142,9 +167,15 @@ export function findByGuid(project: Project | undefined, guid: string): ProjectO
   return project?.objects?.find((o) => o.guid.toLowerCase() === guid.toLowerCase());
 }
 
-export type LinkFindingSink = (f: Omit<Finding, "range" | "severity" | "message"> & { message?: string }) => void;
+export type LinkFindingSink = (
+  f: Omit<Finding, "range" | "severity" | "message"> & { message?: string },
+) => void;
 
-export function linkData(guid: string, tool: string | undefined, extra: Partial<LinkData> = {}): LinkData {
+export function linkData(
+  guid: string,
+  tool: string | undefined,
+  extra: Partial<LinkData> = {},
+): LinkData {
   const out: LinkData = { guid, ...extra };
   if (tool) out.tool = tool;
   return out;

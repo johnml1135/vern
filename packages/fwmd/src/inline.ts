@@ -1,14 +1,18 @@
 // mdast phrasing content -> flat runs with the writing system resolved per run.
 import type { Nodes, PhrasingContent } from "mdast";
-import { type AttrBlock, type AttrItem, CLASSES, PARAGRAPH_KEYS, checkPair } from "./attributes.ts";
+import { type AttrBlock, type AttrItem, CLASSES, checkPair, PARAGRAPH_KEYS } from "./attributes.ts";
 import { nearest } from "./chars.ts";
 import { classifyDestination, findByGuid, findByPath, isGuid } from "./links.ts";
 import type { LinkData, ParseOptions, Project, Props, Run } from "./model.ts";
 import type { Prepass, Token } from "./prepass.ts";
 
-export interface FindingSink {
-  (id: string, start: number, end: number, message: string, extra?: { fix?: string; choices?: string[]; nearest?: string[] }): void;
-}
+export type FindingSink = (
+  id: string,
+  start: number,
+  end: number,
+  message: string,
+  extra?: { fix?: string; choices?: string[]; nearest?: string[] },
+) => void;
 
 export interface InlineContext {
   pre: Prepass;
@@ -55,7 +59,8 @@ export interface Interpreted {
 
 const hexDecode = (hex: string): string => {
   let s = "";
-  for (let i = 0; i + 4 <= hex.length; i += 4) s += String.fromCharCode(Number.parseInt(hex.slice(i, i + 4), 16));
+  for (let i = 0; i + 4 <= hex.length; i += 4)
+    s += String.fromCharCode(Number.parseInt(hex.slice(i, i + 4), 16));
   return s;
 };
 
@@ -75,18 +80,33 @@ export function interpretAttributes(
   const seen = new Map<string, AttrItem>();
   const fix = (v: string | undefined) => (opts.inTable && v ? v.replace(/\\\|/g, "|") : v);
   if (block.closed && block.items.length === 0) {
-    report("fwmd.syntax.malformed-attribute", block.start, block.start + 2, "An empty attribute block.");
+    report(
+      "fwmd.syntax.malformed-attribute",
+      block.start,
+      block.start + 2,
+      "An empty attribute block.",
+    );
     return out;
   }
   let vItem: AttrItem | undefined;
   let wsItem: AttrItem | undefined;
   for (const it of block.items) {
     if (it.kind === "hash") {
-      report("fwmd.syntax.malformed-attribute", block.start, block.start + 2, "An identifier is not part of the notation.");
+      report(
+        "fwmd.syntax.malformed-attribute",
+        block.start,
+        block.start + 2,
+        "An identifier is not part of the notation.",
+      );
       continue;
     }
     if (it.kind === "bare") {
-      report("fwmd.syntax.unknown-attribute", it.start, it.end, `\`${it.name}\` is not an attribute; a class starts with a dot.`);
+      report(
+        "fwmd.syntax.unknown-attribute",
+        it.start,
+        it.end,
+        `\`${it.name}\` is not an attribute; a class starts with a dot.`,
+      );
       continue;
     }
     if (it.kind === "class") {
@@ -95,7 +115,12 @@ export function interpretAttributes(
         continue;
       }
       if (seen.has(`.${it.name}`)) {
-        report("fwmd.syntax.duplicate-attribute", it.start, it.end, `Class \`.${it.name}\` is repeated.`);
+        report(
+          "fwmd.syntax.duplicate-attribute",
+          it.start,
+          it.end,
+          `Class \`.${it.name}\` is repeated.`,
+        );
         continue;
       }
       seen.set(`.${it.name}`, it);
@@ -116,10 +141,14 @@ export function interpretAttributes(
     const chk = checkPair(it.name, raw);
     if (!chk.ok) {
       report(
-        chk.reason === "unknown" ? "fwmd.syntax.unknown-attribute" : "fwmd.syntax.malformed-attribute",
+        chk.reason === "unknown"
+          ? "fwmd.syntax.unknown-attribute"
+          : "fwmd.syntax.malformed-attribute",
         it.start,
         it.end,
-        chk.reason === "unknown" ? `Unknown attribute \`${it.name}\`.` : `\`${raw}\` is not a value of \`${it.name}\`.`,
+        chk.reason === "unknown"
+          ? `Unknown attribute \`${it.name}\`.`
+          : `\`${raw}\` is not a value of \`${it.name}\`.`,
       );
       continue;
     }
@@ -129,7 +158,12 @@ export function interpretAttributes(
     }
     seen.set(chk.key, it);
     if (chk.unknownNumber) {
-      report("fwmd.prop.unknown-number", it.start, it.end, `Property number ${it.name} is not one FieldWorks defines.`);
+      report(
+        "fwmd.prop.unknown-number",
+        it.start,
+        it.end,
+        `Property number ${it.name} is not one FieldWorks defines.`,
+      );
     }
     switch (chk.key) {
       case "ws": {
@@ -137,20 +171,34 @@ export function interpretAttributes(
         wsItem = it;
         const known = opts.project ? Object.keys(opts.project.writingSystems) : null;
         if (known && !known.includes(chk.value)) {
-          report("fwmd.ws.unknown", it.start, it.end, `The project has no writing system \`${chk.value}\`.`, {
-            choices: known,
-            nearest: nearest(chk.value, known),
-          });
+          report(
+            "fwmd.ws.unknown",
+            it.start,
+            it.end,
+            `The project has no writing system \`${chk.value}\`.`,
+            {
+              choices: known,
+              nearest: nearest(chk.value, known),
+            },
+          );
         }
         break;
       }
       case "custom-style": {
         out.customStyle = chk.value;
-        const list = opts.division ? opts.project?.styles?.paragraph : opts.project?.styles?.character;
+        const list = opts.division
+          ? opts.project?.styles?.paragraph
+          : opts.project?.styles?.character;
         if (list && !list.includes(chk.value)) {
-          report("fwmd.style.unknown", it.start, it.end, `The project has no style \`${chk.value}\`.`, {
-            nearest: nearest(chk.value, list),
-          });
+          report(
+            "fwmd.style.unknown",
+            it.start,
+            it.end,
+            `The project has no style \`${chk.value}\`.`,
+            {
+              nearest: nearest(chk.value, list),
+            },
+          );
         }
         break;
       }
@@ -178,7 +226,12 @@ export function interpretAttributes(
     }
   }
   if (vItem && wsItem) {
-    report("fwmd.syntax.duplicate-attribute", vItem.start, vItem.end, "`.v` and `ws=` name two writing systems.");
+    report(
+      "fwmd.syntax.duplicate-attribute",
+      vItem.start,
+      vItem.end,
+      "`.v` and `ws=` name two writing systems.",
+    );
   }
   void src;
   return out;
@@ -205,10 +258,6 @@ export class InlineConverter {
 
   private attrOpts(inTable: boolean): { inTable: boolean; project?: Project } {
     return { inTable, ...(this.ctx.project ? { project: this.ctx.project } : {}) };
-  }
-
-  private take(ch: string): Token | undefined {
-    return this.ctx.pre.tokens.get(ch)?.shift();
   }
 
   private walk(nodes: Nodes[]): void {
@@ -308,15 +357,28 @@ export class InlineConverter {
         this.frames.push({ start: this.pieces.length, depth: this.frames.length + 1 });
         break;
       case "sup-open":
-        this.frames.push({ start: this.pieces.length, depth: this.frames.length + 1, fixed: { superscript: "super" } });
+        this.frames.push({
+          start: this.pieces.length,
+          depth: this.frames.length + 1,
+          fixed: { superscript: "super" },
+        });
         break;
       case "sub-open":
-        this.frames.push({ start: this.pieces.length, depth: this.frames.length + 1, fixed: { superscript: "sub" } });
+        this.frames.push({
+          start: this.pieces.length,
+          depth: this.frames.length + 1,
+          fixed: { superscript: "sub" },
+        });
         break;
       case "close": {
         const f = this.frames.pop();
         if (!f || !tok.attrs) break;
-        const at = interpretAttributes(tok.attrs, this.ctx.pre.work, this.ctx.report, this.attrOpts(tok.inTable));
+        const at = interpretAttributes(
+          tok.attrs,
+          this.ctx.pre.work,
+          this.ctx.report,
+          this.attrOpts(tok.inTable),
+        );
         if (at.classes.has("nul")) this.add("\u0000");
         if (at.classes.has("surrogate")) {
           const code = Number.parseInt(at.surrogate ?? "FFFD", 16);
@@ -413,9 +475,18 @@ export class InlineConverter {
     this.linkCtx.pop();
     this.frames.pop();
     // The link's own attributes act like a span around its text.
-    const synthetic: Interpreted = at ?? { vernacular: false, props: {}, classes: new Set(), paragraph: {} };
+    const synthetic: Interpreted = at ?? {
+      vernacular: false,
+      props: {},
+      classes: new Set(),
+      paragraph: {},
+    };
     const styled: Props = {};
-    if (node.type === "link" && !synthetic.classes.has("nostyle") && synthetic.customStyle === undefined) {
+    if (
+      node.type === "link" &&
+      !synthetic.classes.has("nostyle") &&
+      synthetic.customStyle === undefined
+    ) {
       styled.s133 = "Hyperlink";
     }
     for (let p = frame.start; p < this.pieces.length; p++) {
@@ -474,7 +545,8 @@ function resolveLink(
     const guid = at?.guid;
     if (guid && project?.objects) {
       const o = findByGuid(project, guid);
-      if (!o || o.kind !== "picture") report("fwmd.picture.unknown", start, end, "The project has no such picture.");
+      if (o?.kind !== "picture")
+        report("fwmd.picture.unknown", start, end, "The project has no such picture.");
     }
     const res: Resolved = {};
     if (guid) res.picture = guid;
@@ -516,7 +588,12 @@ function resolveLink(
   let obj = guid ? findByGuid(project, guid) : undefined;
   const byPath = dest.path && dest.form !== "B" ? findByPath(project, dest.path) : [];
   if (dest.form === "B" && !ctx.options.linkBase) {
-    report("fwmd.link.relative-without-base", start, end, "A relative link needs the path of the file it is in.");
+    report(
+      "fwmd.link.relative-without-base",
+      start,
+      end,
+      "A relative link needs the path of the file it is in.",
+    );
     return {};
   }
   if (!guid) {
@@ -526,7 +603,7 @@ function resolveLink(
         guid = obj?.guid;
       } else if (byPath.length > 1) {
         report("fwmd.link.ambiguous", start, end, "The path names several objects.", {
-          choices: byPath.map((o) => o.path ?? ""),
+          choices: byPath.map((o) => `${o.path ?? ""} (${o.guid})`),
         });
         return {};
       } else {
@@ -548,21 +625,38 @@ function resolveLink(
   }
   if (obj && guidAttr && obj.path && dest.path && dest.form === "A") {
     const same = dest.path.normalize("NFC") === obj.path.normalize("NFC");
-    if (!same) report("fwmd.link.stale-path", start, end, "The path is out of date; the guid is the identity.");
+    if (!same)
+      report(
+        "fwmd.link.stale-path",
+        start,
+        end,
+        "The path is out of date; the guid is the identity.",
+      );
   }
   if (at?.classes.has("broken") || obj?.deleted) {
     report("fwmd.link.broken", start, end, "The target was deleted.");
   }
   if (!guid || !isGuid(guid)) return {};
   const link: LinkData = { guid };
-  const tool = obj?.tool ?? at?.tool ?? dest.tool ?? (byPath.length === 1 ? byPath[0]?.tool : undefined);
+  const tool =
+    at?.tool ?? obj?.tool ?? dest.tool ?? (byPath.length === 1 ? byPath[0]?.tool : undefined);
   if (tool) link.tool = tool;
   if (dest.tag) link.tag = dest.tag;
   if (at?.url) {
     if (!/^silfw:\/\//i.test(at.url) && obj) {
-      report("fwmd.syntax.malformed-attribute", start, end, "url= on a link to a project object must be a silfw URL.");
+      report(
+        "fwmd.syntax.malformed-attribute",
+        start,
+        end,
+        "url= on a link to a project object must be a silfw URL.",
+      );
     } else if (stored?.guid && stored.guid.toLowerCase() !== guid.toLowerCase()) {
-      report("fwmd.link.url-rebuilt", start, end, "The stored URL named another object; it is rebuilt.");
+      report(
+        "fwmd.link.url-rebuilt",
+        start,
+        end,
+        "The stored URL named another object; it is rebuilt.",
+      );
     } else {
       return { link: { url: at.url } };
     }

@@ -30,7 +30,9 @@ export function parseFenceBody(fence: FenceKind, body: string): FenceBlock {
 }
 
 export function writeFence(block: FenceBlock): string {
-  const lines = block.entries.map((e) => (e.key === "" ? e.value : e.value === "" ? `${e.key}:` : `${e.key}: ${e.value}`));
+  const lines = block.entries.map((e) =>
+    e.key === "" ? e.value : e.value === "" ? `${e.key}:` : `${e.key}: ${e.value}`,
+  );
   return `\`\`\`${block.fence}\n${lines.join("\n")}${lines.length > 0 ? "\n" : ""}\`\`\``;
 }
 

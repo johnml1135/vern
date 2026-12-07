@@ -1,8 +1,16 @@
 // fwmd text -> typed document model. micromark/mdast parses CommonMark; the pre-pass masks what it lacks.
-import type { Heading, List, Nodes, Paragraph as MdParagraph, PhrasingContent, Root, RootContent } from "mdast";
+import type {
+  Heading,
+  List,
+  Paragraph as MdParagraph,
+  Nodes,
+  PhrasingContent,
+  Root,
+  RootContent,
+} from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { LineIndex, nearest } from "./chars.ts";
 import { type AttrBlock, scanAttributes } from "./attributes.ts";
+import { LineIndex, nearest } from "./chars.ts";
 import { isFenceKind, parseFenceBody } from "./fences.ts";
 import { type FrontMatterResult, parseFrontMatter } from "./frontmatter.ts";
 import { InlineConverter, type Interpreted, interpretAttributes } from "./inline.ts";
@@ -77,18 +85,36 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   const text = (input.startsWith("﻿") ? input.slice(1) : input).replace(/\r\n?/g, "\n");
   const inline = options.mode === "inline";
   const m: Mutable = { findings: [], index: new LineIndex(text) };
-  const report = (id: string, start: number, end: number, message: string, extra?: { fix?: string; choices?: string[]; nearest?: string[] }) =>
-    makeFinding(m, id, start, end, message, extra);
+  const report = (
+    id: string,
+    start: number,
+    end: number,
+    message: string,
+    extra?: { fix?: string; choices?: string[]; nearest?: string[] },
+  ) => makeFinding(m, id, start, end, message, extra);
 
   const fm: FrontMatterResult = inline
     ? { bodyStart: 0, frontMatter: null, problems: [], keyLines: {}, refused: false }
     : parseFrontMatter(text);
   for (const p of fm.problems) report(p.id, p.start, p.end, p.message);
-  const analysis = fm.frontMatter?.analysis ?? options.analysis ?? options.project?.analysis ?? STANDARD_DEFAULTS.analysis;
+  const analysis =
+    fm.frontMatter?.analysis ??
+    options.analysis ??
+    options.project?.analysis ??
+    STANDARD_DEFAULTS.analysis;
   const vernacular =
-    fm.frontMatter?.vernacular ?? options.vernacular ?? options.project?.vernacular ?? STANDARD_DEFAULTS.vernacular;
+    fm.frontMatter?.vernacular ??
+    options.vernacular ??
+    options.project?.vernacular ??
+    STANDARD_DEFAULTS.vernacular;
   const project0 = options.project;
-  const empty: FwmdDocument = { frontMatter: fm.frontMatter, analysis, vernacular, blocks: [], findings: m.findings };
+  const empty: FwmdDocument = {
+    frontMatter: fm.frontMatter,
+    analysis,
+    vernacular,
+    blocks: [],
+    findings: m.findings,
+  };
   if (fm.refused) return empty;
 
   let body = blankKeep(text.slice(0, fm.bodyStart)) + text.slice(fm.bodyStart);
@@ -114,15 +140,22 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       const line = fm.keyLines[key];
       if (id && line && !(id in project0.writingSystems)) {
         const known = Object.keys(project0.writingSystems);
-        report("fwmd.ws.unknown", line.start, line.end, `The project has no writing system \`${id}\`.`, {
-          choices: known,
-          nearest: nearest(id, known),
-        });
+        report(
+          "fwmd.ws.unknown",
+          line.start,
+          line.end,
+          `The project has no writing system \`${id}\`.`,
+          {
+            choices: known,
+            nearest: nearest(id, known),
+          },
+        );
       }
     }
   }
   const pre = prepass(body);
-  for (const f of pre.findings) report(f.id, f.start, f.end, f.message, f.fix !== undefined ? { fix: f.fix } : {});
+  for (const f of pre.findings)
+    report(f.id, f.start, f.end, f.message, f.fix !== undefined ? { fix: f.fix } : {});
 
   const project = options.project;
   const tableStyles = options.tableStyles ?? project?.tableStyles;
@@ -145,7 +178,9 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   for (const t of pre.tables) blankRange(t.start, t.end);
   const interlinearDivs: { div: (typeof pre.divs)[number]; attrs: AttrBlock | null }[] = [];
   for (const d of pre.divs) {
-    const attrs = d.head.startsWith("{") ? scanAttributes(body, d.headStart + (body.slice(d.headStart).indexOf("{")), d.open.end) : null;
+    const attrs = d.head.startsWith("{")
+      ? scanAttributes(body, d.headStart + body.slice(d.headStart).indexOf("{"), d.open.end)
+      : null;
     if (isInterlinear(d.head, attrs)) {
       blankRange(d.contentStart, d.contentEnd);
       interlinearDivs.push({ div: d, attrs });
@@ -155,17 +190,29 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   const tree: Root = fromMarkdown(micro);
   const entries: { start: number; end: number; make: () => Block[] }[] = [];
 
-  const paragraphRuns = (node: MdParagraph | Heading): Run[] => conv.convert(node.children as PhrasingContent[]);
-  const range = (n: Nodes) => ({ start: n.position?.start.offset ?? 0, end: n.position?.end.offset ?? 0 });
+  const paragraphRuns = (node: MdParagraph | Heading): Run[] =>
+    conv.convert(node.children as PhrasingContent[]);
+  const range = (n: Nodes) => ({
+    start: n.position?.start.offset ?? 0,
+    end: n.position?.end.offset ?? 0,
+  });
 
-  const inDiv = (off: number) => pre.divs.find((d) => off >= d.contentStart && off <= d.contentEnd && !isInterlinearDiv(d));
-  const isInterlinearDiv = (d: (typeof pre.divs)[number]) => interlinearDivs.some((x) => x.div === d);
+  const inDiv = (off: number) =>
+    pre.divs.find((d) => off >= d.contentStart && off <= d.contentEnd && !isInterlinearDiv(d));
+  const isInterlinearDiv = (d: (typeof pre.divs)[number]) =>
+    interlinearDivs.some((x) => x.div === d);
 
-  const makeParagraph = (node: MdParagraph, divStyled: boolean): Item & { marker?: Interpreted } => {
+  const makeParagraph = (
+    node: MdParagraph,
+    divStyled: boolean,
+  ): Item & { marker?: Interpreted } => {
     const r = range(node);
     const marker = emptyMarker(pre, r.start, r.end, report);
     if (marker) {
-      const at = interpretAttributes(marker.attrs, pre.work, report, { division: true, ...(project ? { project } : {}) });
+      const at = interpretAttributes(marker.attrs, pre.work, report, {
+        division: true,
+        ...(project ? { project } : {}),
+      });
       const ws = at.vernacular ? vernacular : (at.ws ?? analysis);
       const item: Item & { marker?: Interpreted } = { runs: [], typingWs: ws, marker: at };
       return item;
@@ -182,7 +229,12 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       else items.push({ runs: [], typingWs: analysis });
       for (const extra of li.children.slice(1)) {
         const r = range(extra);
-        report("fwmd.syntax.unsupported-markup", r.start, r.end, "A list item is one paragraph; a nested list has no counterpart.");
+        report(
+          "fwmd.syntax.unsupported-markup",
+          r.start,
+          r.end,
+          "A list item is one paragraph; a nested list has no counterpart.",
+        );
       }
     }
     return { kind: "list", ordered: node.ordered === true, items, range: range(node) };
@@ -191,12 +243,18 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   const headingFinding = (node: Heading) => {
     const r = range(node);
     const line = body.slice(r.start, r.end);
-    const mm = /(\{#[^}]*\})\s*#*\s*$/.exec(line);
+    const mm = /(?<!\\)(\{#[^}]*\})\s*#*\s*$/.exec(line);
     if (mm && /^#{1,6}\s/.test(line)) {
       const at = r.start + mm.index;
-      report("fwmd.syntax.unsupported-markup", at, at + (mm[1] ?? "").length, "Heading attributes have no counterpart.", {
-        fix: `\\${mm[1]}`,
-      });
+      report(
+        "fwmd.syntax.unsupported-markup",
+        at,
+        at + (mm[1] ?? "").length,
+        "Heading attributes have no counterpart.",
+        {
+          fix: `\\${mm[1]}`,
+        },
+      );
     }
   };
 
@@ -205,7 +263,10 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     switch (node.type) {
       case "paragraph": {
         const item = makeParagraph(node, styledDiv);
-        if (item.marker && (item.marker.customStyle !== undefined || Object.keys(item.marker.paragraph).length > 0)) {
+        if (
+          item.marker &&
+          (item.marker.customStyle !== undefined || Object.keys(item.marker.paragraph).length > 0)
+        ) {
           const div: DivBlock = {
             kind: "div",
             style: item.marker.customStyle ?? "Normal",
@@ -224,14 +285,17 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
           report("fwmd.heading.too-deep", r.start, r.end, "Headings go three levels deep.");
           return [{ kind: "paragraph", runs: paragraphRuns(node), range: r }];
         }
-        return [{ kind: "heading", level: node.depth as 1 | 2 | 3, runs: paragraphRuns(node), range: r }];
+        return [
+          { kind: "heading", level: node.depth as 1 | 2 | 3, runs: paragraphRuns(node), range: r },
+        ];
       }
       case "list":
         return [listBlock(node)];
       case "blockquote": {
         const out: Block[] = [];
         for (const child of node.children) {
-          if (child.type === "paragraph") out.push({ kind: "quote", runs: paragraphRuns(child), range: range(child) });
+          if (child.type === "paragraph")
+            out.push({ kind: "quote", runs: paragraphRuns(child), range: range(child) });
           else out.push(...convertNode(child, styledDiv));
         }
         return out;
@@ -245,12 +309,22 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
         report("fwmd.syntax.unsupported-markup", r.start, r.end, "Raw HTML has no counterpart.");
         return [];
       case "thematicBreak":
-        report("fwmd.syntax.unsupported-markup", r.start, r.end, "A thematic break has no counterpart.");
+        report(
+          "fwmd.syntax.unsupported-markup",
+          r.start,
+          r.end,
+          "A thematic break has no counterpart.",
+        );
         return [];
       case "definition":
         return []; // the pre-pass reported it
       default:
-        report("fwmd.syntax.unsupported-markup", r.start, r.end, `${node.type} has no counterpart.`);
+        report(
+          "fwmd.syntax.unsupported-markup",
+          r.start,
+          r.end,
+          `${node.type} has no counterpart.`,
+        );
         return [];
     }
   };
@@ -265,7 +339,9 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   // Divs.
   for (const d of pre.divs) {
     const il = interlinearDivs.find((x) => x.div === d);
-    const attrs = d.head.startsWith("{") ? scanAttributes(body, body.indexOf("{", d.headStart), d.open.end) : null;
+    const attrs = d.head.startsWith("{")
+      ? scanAttributes(body, body.indexOf("{", d.headStart), d.open.end)
+      : null;
     const endOff = d.close?.end ?? d.contentEnd;
     entries.push({
       start: d.open.start,
@@ -273,7 +349,11 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       make: () => {
         if (il) return [interlinearBlock(il.div, il.attrs)];
         const at: Interpreted = attrs
-          ? interpretAttributes(attrs, body, report, { division: true, allow: ["interlinear"], ...(project ? { project } : {}) })
+          ? interpretAttributes(attrs, body, report, {
+              division: true,
+              allow: ["interlinear"],
+              ...(project ? { project } : {}),
+            })
           : { vernacular: false, props: {}, classes: new Set(), paragraph: {} };
         const style = at.customStyle ?? (attrs ? "Normal" : d.head || "Normal");
         const props: Record<string, string> = { ...at.paragraph, ...at.props };
@@ -286,7 +366,12 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
             const { marker: _mk, ...rest } = item;
             paragraphs.push(rest);
           } else {
-            const line = body.slice(r.start, body.indexOf("\n", r.start) < 0 ? r.end : Math.min(r.end, body.indexOf("\n", r.start)));
+            const line = body.slice(
+              r.start,
+              body.indexOf("\n", r.start) < 0
+                ? r.end
+                : Math.min(r.end, body.indexOf("\n", r.start)),
+            );
             report(
               "fwmd.syntax.unsupported-markup",
               r.start,
@@ -296,7 +381,9 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
             );
           }
         }
-        return [{ kind: "div", style, props, paragraphs, range: { start: d.open.start, end: endOff } }];
+        return [
+          { kind: "div", style, props, paragraphs, range: { start: d.open.start, end: endOff } },
+        ];
       },
     });
   }
@@ -321,7 +408,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
 
   const splitRow = (a: number, b: number): { raw: string; start: number; end: number }[] => {
     const line = pre.masked.slice(a, b);
-    let s = line.search(/\S/);
+    const s = line.search(/\S/);
     if (s < 0) return [];
     let e = line.length;
     while (e > s && /\s/.test(line[e - 1] ?? "")) e--;
@@ -339,13 +426,17 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
         from = i + 1;
       }
     }
-    if (s === 0 && false) s = 0;
     return cells;
   };
 
   const tableBlock = (t: (typeof pre.tables)[number]): Block[] => {
     if (!tableStyles) {
-      report("fwmd.syntax.unsupported-markup", t.start, t.end, "The host names no table styles, so a pipe table has no counterpart.");
+      report(
+        "fwmd.syntax.unsupported-markup",
+        t.start,
+        t.end,
+        "The host names no table styles, so a pipe table has no counterpart.",
+      );
       return [];
     }
     const rowsRaw = t.lines.map((l) => splitRow(l.start, l.end));
@@ -353,20 +444,33 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     const delim = rowsRaw[1] ?? [];
     const delimLine = t.lines[1] as { start: number; end: number };
     if (delim.length !== headerCells.length) {
-      report("fwmd.table.ragged", delimLine.start, delimLine.end, "The delimiter row has another width than the header.", {
-        fix: `|${"---|".repeat(headerCells.length)}`,
-      });
+      report(
+        "fwmd.table.ragged",
+        delimLine.start,
+        delimLine.end,
+        "The delimiter row has another width than the header.",
+        {
+          fix: `|${"---|".repeat(headerCells.length)}`,
+        },
+      );
     }
     for (const c of delim) {
       if (c.raw.includes(":")) {
         const lead = c.raw.length - c.raw.trimStart().length;
         const tr = c.raw.trim();
-        report("fwmd.table.alignment", c.start + lead, c.start + lead + tr.length, "A column alignment has nowhere to be stored.", {
-          fix: "---",
-        });
+        report(
+          "fwmd.table.alignment",
+          c.start + lead,
+          c.start + lead + tr.length,
+          "A column alignment has nowhere to be stored.",
+          {
+            fix: "---",
+          },
+        );
       }
     }
-    const toCells = (cells: typeof headerCells): Cell[] => cells.map((c) => cellRuns(pre.masked.slice(c.start, c.end)));
+    const toCells = (cells: typeof headerCells): Cell[] =>
+      cells.map((c) => cellRuns(pre.masked.slice(c.start, c.end)));
     const checkTabs = (cells: typeof headerCells) => {
       for (const c of cells) {
         const rawSrc = pre.work.slice(c.start, c.end);
@@ -398,7 +502,10 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     return [{ kind: "table", header, rows, range: { start: t.start, end: t.end } }];
   };
 
-  const interlinearBlock = (d: (typeof pre.divs)[number], attrs: AttrBlock | null): InterlinearBlock => {
+  const interlinearBlock = (
+    d: (typeof pre.divs)[number],
+    attrs: AttrBlock | null,
+  ): InterlinearBlock => {
     const lines: InterlinearBlock["lines"] = [];
     const a = d.contentStart;
     const b = d.contentEnd;
@@ -408,22 +515,36 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       if (mm) {
         const root = fromMarkdown((mm[2] ?? "").replace(/\t/g, " "));
         const first = root.children[0];
-        const runs = first?.type === "paragraph" ? conv.convert(first.children as PhrasingContent[]) : [];
+        const runs =
+          first?.type === "paragraph" ? conv.convert(first.children as PhrasingContent[]) : [];
         lines.push({ label: mm[1] ?? "", runs });
       } else if (line.trim() !== "") {
-        report("fwmd.syntax.unsupported-markup", off, off + line.length, "An interlinear line is `label: text`.");
+        report(
+          "fwmd.syntax.unsupported-markup",
+          off,
+          off + line.length,
+          "An interlinear line is `label: text`.",
+        );
       }
       off += line.length + 1;
     }
     void attrs;
-    return { kind: "interlinear", lines, range: { start: d.open.start, end: d.close?.end ?? d.contentEnd } };
+    return {
+      kind: "interlinear",
+      lines,
+      range: { start: d.open.start, end: d.close?.end ?? d.contentEnd },
+    };
   };
 
   const blocks: Block[] = [];
   entries.sort((x, y) => x.start - y.start);
   for (const e of entries) blocks.push(...e.make());
   for (const [a, b] of deepLines) {
-    blocks.push({ kind: "paragraph", runs: [{ text: text.slice(a, b), ws: analysis }], range: { start: a, end: b } });
+    blocks.push({
+      kind: "paragraph",
+      runs: [{ text: text.slice(a, b), ws: analysis }],
+      range: { start: a, end: b },
+    });
   }
 
   if (inline) inlineChecks(blocks, report, entries);
@@ -436,7 +557,10 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     }
   }
 
-  m.findings.sort((x, y) => x.range.start.line - y.range.start.line || x.range.start.character - y.range.start.character);
+  m.findings.sort(
+    (x, y) =>
+      x.range.start.line - y.range.start.line || x.range.start.character - y.range.start.character,
+  );
   return { frontMatter: fm.frontMatter, analysis, vernacular, blocks, findings: m.findings };
 }
 
@@ -459,9 +583,18 @@ function emptyMarker(
   const close = pre.tokens.get(closeCh)?.[0];
   if (open?.kind !== "open" || close?.kind !== "close" || !close.attrs) return null;
   if (!close.attrs.items.some((i) => i.kind === "class" && i.name === "empty")) return null;
-  const rest = s.slice(2).split("").filter((c) => c !== pre.filler).join("");
+  const rest = s
+    .slice(2)
+    .split("")
+    .filter((c) => c !== pre.filler)
+    .join("");
   if (rest.trim() !== "") {
-    report("fwmd.syntax.unsupported-markup", close.attrs.start + 1, close.attrs.end - 1, "The empty-paragraph marker must be the whole paragraph.");
+    report(
+      "fwmd.syntax.unsupported-markup",
+      close.attrs.start + 1,
+      close.attrs.end - 1,
+      "The empty-paragraph marker must be the whole paragraph.",
+    );
     return null;
   }
   pre.tokens.get(s[0] ?? "")?.shift();

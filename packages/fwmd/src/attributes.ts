@@ -33,7 +33,8 @@ const NAMED_REFS: Record<string, string> = {
 export function decodeRefs(s: string): string {
   return s.replace(/&(?:#[xX]([0-9a-fA-F]+)|#([0-9]+)|([A-Za-z]+));/g, (m, h, d, n) => {
     if (n !== undefined) return NAMED_REFS[n as string] ?? m;
-    const code = h !== undefined ? Number.parseInt(h as string, 16) : Number.parseInt(d as string, 10);
+    const code =
+      h !== undefined ? Number.parseInt(h as string, 16) : Number.parseInt(d as string, 10);
     if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return "�";
     return String.fromCodePoint(code);
   });
@@ -53,7 +54,7 @@ export function scanAttributes(text: string, pos: number, limit: number): AttrBl
     if (text[i] === "}") return { start: pos, end: i + 1, closed: true, items };
     const start = i;
     const c = text[i];
-    if (c === "." ) {
+    if (c === ".") {
       i++;
       while (i < limit && /[A-Za-z0-9_-]/.test(text[i] ?? "")) i++;
       items.push({ kind: "class", name: text.slice(start + 1, i), start, end: i });
@@ -107,7 +108,16 @@ export function scanAttributes(text: string, pos: number, limit: number): AttrBl
   return { start: pos, end: limit, closed: false, items };
 }
 
-export const CLASSES = ["v", "name", "example", "broken", "empty", "nul", "surrogate", "nostyle"] as const;
+export const CLASSES = [
+  "v",
+  "name",
+  "example",
+  "broken",
+  "empty",
+  "nul",
+  "surrogate",
+  "nostyle",
+] as const;
 /** Classes a div may carry besides the paragraph attributes (Guide extension). */
 export const DIV_CLASSES = ["interlinear"] as const;
 
@@ -203,7 +213,8 @@ export type KeyCheck =
 /** Validates one `key=value` pair and normalises its spelling (p6 to fontsize, marginTop to MarginTop). */
 export function checkPair(name: string, value: string): KeyCheck {
   const key = ALIASES[name] ?? name;
-  if (TOGGLES.includes(key)) return TOGGLE.includes(value) ? { ok: true, key, value } : bad("malformed");
+  if (TOGGLES.includes(key))
+    return TOGGLE.includes(value) ? { ok: true, key, value } : bad("malformed");
   const en = ENUMS[key];
   if (en) return en.includes(value) ? { ok: true, key, value } : bad("malformed");
   if (MEASURES.includes(key) || WHOLE.includes(key)) {
@@ -213,11 +224,30 @@ export function checkPair(name: string, value: string): KeyCheck {
     return value === "rel" ? { ok: true, key, value } : bad("malformed");
   }
   if (COLORS.includes(key)) {
-    const ok = /^#[0-9a-fA-F]{6}$/.test(value) || ["transparent", "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"].includes(value);
+    const ok =
+      /^#[0-9a-fA-F]{6}$/.test(value) ||
+      [
+        "transparent",
+        "black",
+        "red",
+        "green",
+        "yellow",
+        "blue",
+        "magenta",
+        "cyan",
+        "white",
+      ].includes(value);
     return ok ? { ok: true, key, value } : bad("malformed");
   }
   if (STRINGS.includes(key)) return { ok: true, key, value };
-  if (key === "ws" || key === "custom-style" || key === "guid" || key === "tool" || key === "url" || key === "x") {
+  if (
+    key === "ws" ||
+    key === "custom-style" ||
+    key === "guid" ||
+    key === "tool" ||
+    key === "url" ||
+    key === "x"
+  ) {
     return { ok: true, key, value };
   }
   let m = /^p(\d+)$/.exec(key);

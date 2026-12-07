@@ -18,7 +18,10 @@ export interface FrontMatterResult {
   frontMatter: FrontMatter | null;
   problems: FrontMatterProblem[];
   /** Source offsets of the `analysis:` and `vernacular:` lines. */
-  keyLines: { analysis?: { start: number; end: number }; vernacular?: { start: number; end: number } };
+  keyLines: {
+    analysis?: { start: number; end: number };
+    vernacular?: { start: number; end: number };
+  };
   /** True when a newer version or a record file means nothing is read. */
   refused: boolean;
 }
@@ -38,7 +41,13 @@ function unquote(raw: string): string | null {
 }
 
 export function parseFrontMatter(text: string): FrontMatterResult {
-  const none: FrontMatterResult = { bodyStart: 0, frontMatter: null, problems: [], keyLines: {}, refused: false };
+  const none: FrontMatterResult = {
+    bodyStart: 0,
+    frontMatter: null,
+    problems: [],
+    keyLines: {},
+    refused: false,
+  };
   if (!/^---[ \t]*(\n|$)/.test(text)) return none;
   const lines = text.split("\n");
   let close = -1;
@@ -101,7 +110,11 @@ export function parseFrontMatter(text: string): FrontMatterResult {
       } else if (key === "analysis" || key === "vernacular") {
         const v = unquote(raw);
         if (v === null || v === "") {
-          problem("fwmd.syntax.malformed-attribute", n, `\`${key}\` must be one writing-system id.`);
+          problem(
+            "fwmd.syntax.malformed-attribute",
+            n,
+            `\`${key}\` must be one writing-system id.`,
+          );
         } else if (key === "analysis") {
           analysis = v;
           keyLines.analysis = { start: lineStart(n), end: lineEnd(n) };
@@ -141,7 +154,11 @@ export function parseFrontMatter(text: string): FrontMatterResult {
   if (version !== null && version > CURRENT_VERSION) {
     const n = lines.findIndex((l, i) => i > 0 && i < close && /^fwmd:/.test(l));
     problems.length = 0;
-    problem("fwmd.version.unsupported", n, `fwmd ${version} is newer than this reader (${CURRENT_VERSION}).`);
+    problem(
+      "fwmd.version.unsupported",
+      n,
+      `fwmd ${version} is newer than this reader (${CURRENT_VERSION}).`,
+    );
     return { bodyStart, frontMatter: null, problems, keyLines, refused: true };
   }
   const frontMatter: FrontMatter = { fwmd: version ?? CURRENT_VERSION, writingSystems };

@@ -3,7 +3,14 @@
 // micromark sees plain text and every source offset stays valid. Tokens remember what was masked.
 import { type AttrBlock, scanAttributes } from "./attributes.ts";
 
-export type TokenKind = "open" | "close" | "link" | "sup-open" | "sup-close" | "sub-open" | "sub-close";
+export type TokenKind =
+  | "open"
+  | "close"
+  | "link"
+  | "sup-open"
+  | "sup-close"
+  | "sub-open"
+  | "sub-close";
 
 export interface Token {
   kind: TokenKind;
@@ -163,7 +170,8 @@ export function prepass(src: string): Prepass {
       if (fence) {
         codeLine[n] = true;
         const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(ln.text);
-        if (close && (close[1] ?? "")[0] === fence.ch && (close[1] ?? "").length >= fence.len) fence = null;
+        if (close && (close[1] ?? "")[0] === fence.ch && (close[1] ?? "").length >= fence.len)
+          fence = null;
         continue;
       }
       const open = /^ {0,3}(`{3,}|~{3,})/.exec(ln.text);
@@ -215,7 +223,8 @@ export function prepass(src: string): Prepass {
         if (!prevIsFence) {
           findings.push({
             id: "fwmd.syntax.unsupported-markup",
-            message: "A div fence straight after a paragraph line is text; add a blank line before it.",
+            message:
+              "A div fence straight after a paragraph line is text; add a blank line before it.",
             start: ln.start,
             end: ln.end,
             fix: `\n${ln.text}`,
@@ -323,7 +332,10 @@ export function prepass(src: string): Prepass {
       const bullet = !thematic && /^ {0,3}[-+*]\s+\S/.test(t);
       const ordered = /^ {0,3}\d{1,9}[.)]\s/.test(t);
       if (atStart) {
-        const fl = /^( {0,3})(?:(\((?:\d+|[a-z]|[A-Z]|[ivxlcdm]+|[IVXLCDM]+|@\w*)\))|((?:[a-z]|[A-Z]|[ivxlcdm]+|[IVXLCDM]+|#|@\w*)([.)])))( +|$)/.exec(t);
+        const fl =
+          /^( {0,3})(?:(\((?:\d+|[a-z]|[A-Z]|[ivxlcdm]+|[IVXLCDM]+|@\w*)\))|((?:[a-z]|[A-Z]|[ivxlcdm]+|[IVXLCDM]+|#|@\w*)([.)])))( +|$)/.exec(
+            t,
+          );
         if (fl && (fl[5] ?? "") !== "") {
           const full = fl[2] ?? fl[3] ?? "";
           const spaces = (fl[5] ?? "").length;
@@ -331,14 +343,22 @@ export function prepass(src: string): Prepass {
           if (!needsTwo || spaces >= 2) {
             const at = (fl[1] ?? "").length;
             const cut = fl[2] ? at : at + full.length - 1;
-            flag(n, "A Pandoc list marker has no counterpart.", `${t.slice(0, cut)}\\${t.slice(cut)}`);
+            flag(
+              n,
+              "A Pandoc list marker has no counterpart.",
+              `${t.slice(0, cut)}\\${t.slice(cut)}`,
+            );
           }
         }
         if (/^ {0,3}\|\s/.test(t)) flag(n, "A line block has no counterpart.", `\\${t}`);
-        if (/^\+[-=+]+\+\s*$/.test(t) && /^\s*\|/.test(n + 1 < lines.length ? lineText(n + 1) : "")) {
+        if (
+          /^\+[-=+]+\+\s*$/.test(t) &&
+          /^\s*\|/.test(n + 1 < lines.length ? lineText(n + 1) : "")
+        ) {
           flag(n, "A grid table has no counterpart.", `\\${t}`);
         }
-        if (/^\s{0,3}\[[^\]\n]+\]:\s*\S/.test(t)) flag(n, "A reference definition has no counterpart.", `\\${t.trimStart()}`);
+        if (/^\s{0,3}\[[^\]\n]+\]:\s*\S/.test(t))
+          flag(n, "A reference definition has no counterpart.", `\\${t.trimStart()}`);
         if (/^Table:/.test(t)) {
           const near = tables.some((tb) => {
             const endLine = lineOf(tb.end);
@@ -393,13 +413,15 @@ export function prepass(src: string): Prepass {
         j++;
         continue;
       }
-      if (text[j] === "$" && !/\s/.test(text[j - 1] ?? " ") && !/\d/.test(text[j + 1] ?? "")) return j;
+      if (text[j] === "$" && !/\s/.test(text[j - 1] ?? " ") && !/\d/.test(text[j + 1] ?? ""))
+        return j;
     }
     return -1;
   };
   while (i < text.length) {
     if (i > pEnd) pEnd = paragraphEnd(text, i);
-    if (text[i] === "\n" && /^\n[ \t]*\n/.test(text.slice(i, i + 40)) && stack.length > 0) stack = [];
+    if (text[i] === "\n" && /^\n[ \t]*\n/.test(text.slice(i, i + 40)) && stack.length > 0)
+      stack = [];
     if (isCodeAt(i)) {
       i++;
       continue;
@@ -471,7 +493,13 @@ export function prepass(src: string): Prepass {
           if (text[dEnd] === "{") {
             const attrs = scanAttributes(text, dEnd, pEnd);
             if (attrs.closed) {
-              const ch = alloc({ kind: "link", start: dEnd, end: attrs.end, attrs, inTable: inTableAt(i) });
+              const ch = alloc({
+                kind: "link",
+                start: dEnd,
+                end: attrs.end,
+                attrs,
+                inTable: inTableAt(i),
+              });
               mask(dEnd, attrs.end, ch);
               i = attrs.end;
               continue;
@@ -572,7 +600,11 @@ export function prepass(src: string): Prepass {
       i++;
       continue;
     }
-    if (c === "@" && /[A-Za-z_]/.test(text[i + 1] ?? "") && !/[\p{L}\p{N}]/u.test(text[i - 1] ?? " ")) {
+    if (
+      c === "@" &&
+      /[A-Za-z_]/.test(text[i + 1] ?? "") &&
+      !/[\p{L}\p{N}]/u.test(text[i - 1] ?? " ")
+    ) {
       findings.push({
         id: "fwmd.syntax.unsupported-markup",
         message: "A citation has no counterpart.",

@@ -23,7 +23,8 @@ export function styleNames(tableStyles?: { header: string; row: string }): Style
     : { ...DEFAULT_STYLES };
 }
 
-const isPlain = (r: Run) => !r.props && !r.link && r.objData === undefined && r.picture === undefined;
+const isPlain = (r: Run) =>
+  !r.props && !r.link && r.objData === undefined && r.picture === undefined;
 
 function mergeRuns(runs: Run[]): Run[] {
   const out: Run[] = [];
@@ -68,7 +69,8 @@ export function toParagraphs(
         out.push(paragraph(styles.heading[b.level - 1] ?? "Heading 1", b));
         break;
       case "list":
-        for (const it of b.items) out.push(paragraph(b.ordered ? styles.numbered : styles.bullet, it));
+        for (const it of b.items)
+          out.push(paragraph(b.ordered ? styles.numbered : styles.bullet, it));
         break;
       case "quote":
         out.push(paragraph(styles.quote, b));
@@ -124,7 +126,11 @@ function sameProps(a: Props | undefined, b: Props | undefined): boolean {
 }
 
 /** Groups styled paragraphs into the blocks the writer writes. */
-export function fromParagraphs(paras: Paragraph[], analysis: string, styles: StyleNames = DEFAULT_STYLES): Block[] {
+export function fromParagraphs(
+  paras: Paragraph[],
+  analysis: string,
+  styles: StyleNames = DEFAULT_STYLES,
+): Block[] {
   const blocks: Block[] = [];
   const noProps = (p: Paragraph) => !p.props || Object.keys(p.props).length === 0;
   const item = (p: Paragraph): Item => ({
@@ -153,7 +159,7 @@ export function fromParagraphs(paras: Paragraph[], analysis: string, styles: Sty
     }
     if (plainBlock && styles.tableHeader && p.style === styles.tableHeader) {
       const header = splitCells(p, analysis);
-      if (header && header.some((c) => c.length > 0)) {
+      if (header?.some((c) => c.length > 0)) {
         const rows: Cell[][] = [];
         let k = i + 1;
         for (; k < paras.length; k++) {
@@ -173,7 +179,12 @@ export function fromParagraphs(paras: Paragraph[], analysis: string, styles: Sty
       continue;
     }
     // A div holds a maximal run of paragraphs with the same style and properties.
-    const div: DivBlock = { kind: "div", style: p.style, props: { ...(p.props ?? {}) }, paragraphs: [item(p)] };
+    const div: DivBlock = {
+      kind: "div",
+      style: p.style,
+      props: { ...(p.props ?? {}) },
+      paragraphs: [item(p)],
+    };
     while (i + 1 < paras.length) {
       const q = paras[i + 1] as Paragraph;
       if (q.style !== p.style || !sameProps(q.props, p.props)) break;
