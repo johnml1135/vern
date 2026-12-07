@@ -248,3 +248,15 @@ describe("interlinear div", () => {
     expect(canonicalize(FM + md, { writeFrontMatter: false })).toBe(md);
   });
 });
+
+describe("dollar signs", () => {
+  it("one in each of two bullets is not a math span", () => {
+    const md = "- grep '(a|b)$' here\n- grep '(c|d)$' there\n";
+    expect(validate(FM + md).filter((f) => f.severity === "error")).toEqual([]);
+  });
+  it("two in one paragraph still are", () => {
+    expect(validate(`${FM}cost $a and b$ here\n`).map((f) => f.id)).toContain(
+      "fwmd.syntax.unsupported-markup",
+    );
+  });
+});

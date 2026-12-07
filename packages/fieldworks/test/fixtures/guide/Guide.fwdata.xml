@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<languageproject version="7000072">
+<rt class="LangProject" guid="a0000000-0000-0000-0000-000000000001">
+<AnalysisWss><Uni>en</Uni></AnalysisWss>
+<CurAnalysisWss><Uni>en</Uni></CurAnalysisWss>
+<CurVernWss><Uni>qaa</Uni></CurVernWss>
+<VernWss><Uni>qaa</Uni></VernWss>
+</rt>
+<rt class="CmPossibilityList" guid="b0000000-0000-0000-0000-000000000001">
+<Name><AUni ws="en">Grammar Guide</AUni></Name>
+<Possibilities>
+<objsur guid="c0000000-0000-0000-0000-000000000001" t="o" />
+</Possibilities>
+</rt>
+<rt class="CmPossibilityList" guid="b0000000-0000-0000-0000-000000000002">
+<Name><AUni ws="en">Other list</AUni></Name>
+<Possibilities>
+<objsur guid="c0000000-0000-0000-0000-000000000009" t="o" />
+</Possibilities>
+</rt>
+<rt class="CmPossibility" guid="c0000000-0000-0000-0000-000000000009" ownerguid="b0000000-0000-0000-0000-000000000002">
+<Name><AUni ws="en">Not a guide item</AUni></Name>
+</rt>
+<rt class="CmPossibility" guid="c0000000-0000-0000-0000-000000000001" ownerguid="b0000000-0000-0000-0000-000000000001">
+<Abbreviation><AUni ws="en">GDR-1</AUni></Abbreviation>
+<Name><AUni ws="en">Phonology</AUni></Name>
+<Discussion><objsur guid="d0000000-0000-0000-0000-000000000001" t="o" /></Discussion>
+<SubPossibilities>
+<objsur guid="c0000000-0000-0000-0000-000000000002" t="o" />
+</SubPossibilities>
+</rt>
+<rt class="CmPossibility" guid="c0000000-0000-0000-0000-000000000002" ownerguid="c0000000-0000-0000-0000-000000000001">
+<Abbreviation><AUni ws="en">GDR-2</AUni></Abbreviation>
+<Name><AUni ws="en">Nasal assimilation</AUni></Name>
+<Discussion><objsur guid="d0000000-0000-0000-0000-000000000002" t="o" /></Discussion>
+</rt>
+<rt class="StText" guid="d0000000-0000-0000-0000-000000000001" ownerguid="c0000000-0000-0000-0000-000000000001">
+<Paragraphs>
+<objsur guid="e1000000-0000-0000-0000-000000000001" t="o" />
+<objsur guid="e1000000-0000-0000-0000-000000000002" t="o" />
+</Paragraphs>
+</rt>
+<rt class="StTxtPara" guid="e1000000-0000-0000-0000-000000000001" ownerguid="d0000000-0000-0000-0000-000000000001">
+<Contents><Str><Run ws="en">How it works</Run></Str></Contents>
+<StyleRules><Prop namedStyle="Heading 3"></Prop></StyleRules>
+</rt>
+<rt class="StTxtPara" guid="e1000000-0000-0000-0000-000000000002" ownerguid="d0000000-0000-0000-0000-000000000001">
+<Contents><Str>
+<Run ws="en" bold="on">Outline.</Run>
+<Run ws="en"> The prefix </Run>
+<Run ws="qaa">N-</Run>
+<Run ws="en"> assimilates, see </Run>
+<Run ws="en" externalLink="silfw://localhost/link?database%3dthis%24%26guid%3d7d2c9a10-3e4f-4a5b-8c6d-7e8f9a0b1c2d%26tag%3d" namedStyle="Hyperlink">palit</Run>
+<Run ws="en">.</Run>
+</Str></Contents>
+<StyleRules><Prop namedStyle="Normal"></Prop></StyleRules>
+</rt>
+<rt class="StText" guid="d0000000-0000-0000-0000-000000000002" ownerguid="c0000000-0000-0000-0000-000000000002">
+<Paragraphs>
+<objsur guid="e2000000-0000-0000-0000-000000000001" t="o" />
+<objsur guid="e2000000-0000-0000-0000-000000000002" t="o" />
+<objsur guid="e2000000-0000-0000-0000-000000000003" t="o" />
+<objsur guid="e2000000-0000-0000-0000-000000000004" t="o" />
+<objsur guid="e2000000-0000-0000-0000-000000000005" t="o" />
+<objsur guid="e2000000-0000-0000-0000-000000000006" t="o" />
+</Paragraphs>
+</rt>
+<rt class="StTxtPara" guid="e2000000-0000-0000-0000-000000000001" ownerguid="d0000000-0000-0000-0000-000000000002">
+<Contents><Str><Run ws="en">Grouping commands</Run></Str></Contents>
+<StyleRules><Prop namedStyle="Heading 3"></Prop></StyleRules>
+</rt>
+<rt class="StTxtPara" guid="e2000000-0000-0000-0000-000000000002" ownerguid="d0000000-0000-0000-0000-000000000002">
+<Contents><Str><Run ws="en">```motif-query</Run></Str></Contents>
+</rt>
+<rt class="StTxtPara" guid="e2000000-0000-0000-0000-000000000003" ownerguid="d0000000-0000-0000-0000-000000000002">
+<Contents><Str><Run ws="en">id: nasal-forms</Run></Str></Contents>
+</rt>
+<rt class="StTxtPara" guid="e2000000-0000-0000-0000-000000000004" ownerguid="d0000000-0000-0000-0000-000000000002">
+<Contents><Str><Run ws="en">run: motif query forms --where kind=alternate</Run></Str></Contents>
+</rt>
+<rt class="StTxtPara" guid="e2000000-0000-0000-0000-000000000005" ownerguid="d0000000-0000-0000-0000-000000000002">
+<Contents><Str><Run ws="en">```</Run></Str></Contents>
+</rt>
+<rt class="StTxtPara" guid="e2000000-0000-0000-0000-000000000006" ownerguid="d0000000-0000-0000-0000-000000000002">
+<Contents><Str><Run ws="en">An item with no style at all.</Run></Str></Contents>
+</rt>
+</languageproject>

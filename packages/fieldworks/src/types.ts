@@ -80,11 +80,36 @@ export interface Wordform {
 export interface Run {
   ws: WsId;
   text: string;
+  /** Run properties as stored (`bold`, `namedStyle`, `externalLink`, ...); only when there are any. */
+  attrs?: Record<string, string>;
 }
 
 export interface Paragraph {
   id: string;
   runs: Run[];
+  /** The paragraph's `namedStyle`, when its StyleRules name one. */
+  style?: string;
+  /** The other `<Prop>` attributes of the paragraph's StyleRules. */
+  props?: Record<string, string>;
+}
+
+/** One item of the "Grammar Guide" possibility list: a part (depth 1) or a section below it. */
+export interface GuideItem {
+  id: string;
+  /** The `GDR-n` abbreviation Motif numbers sections with; empty for an unnumbered part. */
+  abbreviation: string;
+  name: MultiStr;
+  depth: number;
+  parentId?: string;
+  /** The item's Discussion text, as FieldWorks paragraphs (styled runs). */
+  paragraphs: Paragraph[];
+}
+
+export interface Guide {
+  listId: string;
+  name: MultiStr;
+  /** Depth-first: a part, then its sections. */
+  items: GuideItem[];
 }
 
 export interface FwText {

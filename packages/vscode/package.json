@@ -55,6 +55,7 @@
   "dependencies": {
     "@vern/engine": "*",
     "@vern/fieldworks": "*",
+    "@vern/fwmd": "*",
     "@vern/ui": "*"
   },
   "devDependencies": {

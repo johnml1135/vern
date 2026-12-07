@@ -14,6 +14,8 @@ export interface RawField {
   runs: Run[];
   /** The `val` attribute of a self-closing scalar such as `<HomographNumber val="1"/>`. */
   val?: string;
+  /** Attributes of the first `<Prop>` of a StyleRules field. */
+  prop?: Record<string, string>;
 }
 
 export interface RawObject {
@@ -45,6 +47,7 @@ export async function readFwdata(
   // ws of the enclosing AStr, used when a Run carries no ws of its own.
   let astrWs = "";
   let inAStr = false;
+  let runAttrs: Record<string, string> | undefined;
 
   parser.on("opentag", (tag) => {
     depth++;
@@ -71,6 +74,9 @@ export async function readFwdata(
     }
     if (!field) return;
     switch (name) {
+      case "Prop":
+        if (!field.prop) field.prop = stringAttrs(tag.attributes);
+        break;
       case "objsur": {
         const g = tag.attributes.guid;
         if (typeof g === "string") field.refs.push(g);
@@ -92,6 +98,7 @@ export async function readFwdata(
       case "Run":
         textKind = "Run";
         textWs = (tag.attributes.ws as string | undefined) ?? astrWs;
+        runAttrs = stringAttrs(tag.attributes, ["ws", "xml:space"]);
         text = "";
         break;
     }
@@ -111,7 +118,8 @@ export async function readFwdata(
         if (textKind === "AUni") field.multi[textWs] = text;
         else if (textKind === "Uni") field.unis.push(text);
         else {
-          field.runs.push({ ws: textWs, text });
+          field.runs.push({ ws: textWs, text, ...(runAttrs && { attrs: runAttrs }) });
+          runAttrs = undefined;
           if (inAStr) field.multi[astrWs] = (field.multi[astrWs] ?? "") + text;
         }
         textKind = undefined;
@@ -157,4 +165,16 @@ export async function readFwdata(
       }
     });
   });
+}
+
+/** The string attributes of a tag minus `skip`; undefined when none are left. */
+function stringAttrs(
+  attributes: Record<string, unknown>,
+  skip: string[] = [],
+): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(attributes)) {
+    if (typeof v === "string" && !skip.includes(k)) out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
 }

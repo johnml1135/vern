@@ -8,5 +8,10 @@
     "types": ["node", "vscode", "mocha"]
   },
   "include": ["src", "webview", "test", "vite.webview.config.ts"],
-  "references": [{ "path": "../engine" }, { "path": "../fieldworks" }, { "path": "../ui" }]
+  "references": [
+    { "path": "../engine" },
+    { "path": "../fieldworks" },
+    { "path": "../fwmd" },
+    { "path": "../ui" }
+  ]
 }

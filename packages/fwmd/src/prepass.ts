@@ -75,7 +75,8 @@ function* symbolPool(avoid: Set<string>): Generator<string> {
 }
 
 function paragraphEnd(src: string, from: number): number {
-  const m = /\n[ \t]*\n/.exec(src.slice(from));
+  // A list item also ends the text before it: "$" in two bullets is not one math span.
+  const m = /\n[ \t]*\n|\n(?:[-*+]|\d{1,9}[.)]) /.exec(src.slice(from));
   return m ? from + m.index : src.length;
 }
 

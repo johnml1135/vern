@@ -8,6 +8,14 @@ export {
   parseFenceBody,
   writeFence,
 } from "./fences.ts";
+export {
+  FRAME_KINDS,
+  FRAME_PART_TITLE,
+  frameSkeleton,
+  GUIDE_HEADINGS,
+  GUIDE_TEMPLATE_SOURCE,
+  sectionSkeleton,
+} from "./guide-template.ts";
 export { alignInterlinear, INTERLINEAR_LABELS } from "./interlinear.ts";
 export { safeHref } from "./links.ts";
 export * from "./model.ts";
@@ -19,4 +27,13 @@ export {
   toParagraphs,
 } from "./paragraphs.ts";
 export { parse } from "./parse.ts";
+export {
+  blocksFromStored,
+  GDR_TABLE_STYLES,
+  type GuideSectionSource,
+  guideHeading,
+  guideText,
+  type StoredParagraph,
+  type StoredRun,
+} from "./stored.ts";
 export { serialize } from "./write.ts";

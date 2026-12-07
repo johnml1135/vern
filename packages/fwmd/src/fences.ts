@@ -29,6 +29,11 @@ export function parseFenceBody(fence: FenceKind, body: string): FenceBlock {
   return { kind: "fence", fence, entries };
 }
 
+/** A FenceBlock from the lines of a fence body (what a stored Guide keeps one paragraph each). */
+export function fenceBlockFromLines(fence: FenceKind, lines: string[]): FenceBlock {
+  return parseFenceBody(fence, lines.join("\n"));
+}
+
 export function writeFence(block: FenceBlock): string {
   const lines = block.entries.map((e) =>
     e.key === "" ? e.value : e.value === "" ? `${e.key}:` : `${e.key}: ${e.value}`,

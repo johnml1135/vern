@@ -5,6 +5,8 @@ import type {
   Allomorph,
   Entry,
   FwText,
+  Guide,
+  GuideItem,
   IndexCounts,
   Msa,
   MultiStr,
@@ -41,7 +43,26 @@ const CLASSES: ReadonlySet<string> = new Set([
   "Text",
   "StText",
   "StTxtPara",
+  "CmPossibilityList",
+  "CmPossibility",
+  "CmCustomItem",
 ]);
+
+/** The name of the custom list Motif keeps the Grammar Guide in (ADR 0005 D1). */
+const GUIDE_LIST_NAME = "Grammar Guide";
+
+interface RawPossibility {
+  id: string;
+  abbreviation: MultiStr;
+  name: MultiStr;
+  discussion?: string;
+  subs: string[];
+}
+interface RawList {
+  id: string;
+  name: MultiStr;
+  possibilities: string[];
+}
 
 interface MorphType {
   name: MultiStr;
@@ -90,6 +111,8 @@ export class ProjectIndex {
   private readonly textObjs = new Map<string, { title: MultiStr; contents?: string }>();
   private readonly stTexts = new Map<string, string[]>();
   private readonly paras = new Map<string, Paragraph>();
+  private readonly lists = new Map<string, RawList>();
+  private readonly possibilities = new Map<string, RawPossibility>();
   private lang = {
     vern: [] as WsId[],
     analysis: [] as WsId[],
@@ -205,8 +228,32 @@ export class ProjectIndex {
       case "StText":
         this.stTexts.set(o.guid, refs("Paragraphs"));
         break;
-      case "StTxtPara":
-        this.paras.set(o.guid, { id: o.guid, runs: f("Contents")?.runs ?? [] });
+      case "StTxtPara": {
+        const { namedStyle, ...rest } = f("StyleRules")?.prop ?? {};
+        this.paras.set(o.guid, {
+          id: o.guid,
+          runs: f("Contents")?.runs ?? [],
+          ...(namedStyle && { style: namedStyle }),
+          ...(Object.keys(rest).length && { props: rest }),
+        });
+        break;
+      }
+      case "CmPossibilityList":
+        this.lists.set(o.guid, {
+          id: o.guid,
+          name: multi("Name"),
+          possibilities: refs("Possibilities"),
+        });
+        break;
+      case "CmPossibility":
+      case "CmCustomItem":
+        this.possibilities.set(o.guid, {
+          id: o.guid,
+          abbreviation: multi("Abbreviation"),
+          name: multi("Name"),
+          discussion: refs("Discussion")[0],
+          subs: refs("SubPossibilities"),
+        });
         break;
     }
   }
@@ -330,6 +377,40 @@ export class ProjectIndex {
     return out;
   }
 
+  /**
+   * The Grammar Guide, read-only (L12): the possibility list named "Grammar Guide", its items depth-first,
+   * each with its Discussion paragraphs. Undefined when the project has no such list.
+   */
+  guide(): Guide | undefined {
+    const list = [...this.lists.values()].find((l) =>
+      Object.values(l.name).some((n) => n.trim() === GUIDE_LIST_NAME),
+    );
+    if (!list) return undefined;
+    const items: GuideItem[] = [];
+    const seen = new Set<string>();
+    const visit = (id: string, depth: number, parentId?: string) => {
+      const p = this.possibilities.get(id);
+      if (!p || seen.has(id)) return;
+      seen.add(id);
+      const paragraphs: Paragraph[] = [];
+      for (const pid of (p.discussion && this.stTexts.get(p.discussion)) || []) {
+        const para = this.paras.get(pid);
+        if (para) paragraphs.push(para);
+      }
+      items.push({
+        id,
+        abbreviation: firstValue(p.abbreviation),
+        name: p.name,
+        depth,
+        ...(parentId && { parentId }),
+        paragraphs,
+      });
+      for (const sub of p.subs) visit(sub, depth + 1, id);
+    };
+    for (const id of list.possibilities) visit(id, 1);
+    return { listId: list.id, name: list.name, items };
+  }
+
   /** Vernacular then analysis writing systems, in project order, with LDML facts. */
   ws(): WsInfo[] {
     return this.wsList;
@@ -382,3 +463,5 @@ const SAFE_WS_TAG = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
 function wsList(field: { unis: string[] } | undefined): WsId[] {
   return (field?.unis ?? []).flatMap((u) => u.split(/\s+/).filter(Boolean));
 }
+
+const firstValue = (m: MultiStr): string => Object.values(m)[0] ?? "";
