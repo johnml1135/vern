@@ -1,0 +1,103 @@
+.vern-guide {
+  color: var(--vern-fg);
+  background: var(--vern-bg);
+  font-family: var(--vern-font);
+  line-height: 1.5;
+  max-width: 48rem;
+}
+.vern-guide h1,
+.vern-guide h2,
+.vern-guide h3 {
+  margin: 1.2em 0 0.4em;
+}
+.vern-guide p {
+  margin: 0.5em 0;
+}
+.vern-guide-empty {
+  min-height: 1em;
+}
+.vern-guide-link {
+  color: var(--vern-focus);
+}
+.vern-guide-div {
+  border-inline-start: 3px solid var(--vern-border);
+  padding-inline-start: 12px;
+  margin: 0.8em 0;
+}
+.vern-guide blockquote {
+  border-inline-start: 3px solid var(--vern-border);
+  margin: 0.8em 0;
+  padding-inline-start: 12px;
+  color: var(--vern-muted);
+}
+.vern-guide-table {
+  border-collapse: collapse;
+  margin: 0.8em 0;
+}
+.vern-guide-table th,
+.vern-guide-table td {
+  border: 1px solid var(--vern-border);
+  padding: 2px 8px;
+  text-align: start;
+}
+.vern-guide-interlinear {
+  margin: 0.8em 0;
+}
+.vern-guide-interlinear-grid {
+  display: grid;
+  column-gap: 16px;
+  row-gap: 2px;
+  justify-content: start;
+}
+.vern-guide-il-cell {
+  white-space: nowrap;
+}
+.vern-guide-il-gloss {
+  color: var(--vern-muted);
+}
+.vern-guide-il-translation {
+  margin-top: 4px;
+  font-style: italic;
+}
+.vern-guide-interlinear[data-misaligned="true"] .vern-guide-interlinear-grid {
+  outline: 1px dashed var(--vern-border);
+}
+.vern-guide-card {
+  border: 1px solid var(--vern-border);
+  border-radius: 4px;
+  padding: 6px 12px;
+  margin: 0.8em 0;
+}
+.vern-guide-card > header {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+.vern-guide-card-kind {
+  color: var(--vern-muted);
+  text-transform: uppercase;
+  font-size: 0.75em;
+  letter-spacing: 0.05em;
+}
+.vern-guide-card-name {
+  font-weight: bold;
+}
+.vern-guide-card dl {
+  margin: 0;
+}
+.vern-guide-card-entry {
+  display: flex;
+  gap: 8px;
+}
+.vern-guide-card dt {
+  color: var(--vern-muted);
+  min-width: 5em;
+}
+.vern-guide-card dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.vern-guide-card code {
+  font-family: var(--vern-mono);
+}
