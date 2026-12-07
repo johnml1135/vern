@@ -113,14 +113,20 @@ export class AnalysisController {
 
   /** A fresh result for `word` at `detail`, from the cache or the engine; used by hover and click. */
   async analyze(word: string, detail: AnalysisDetail = "full"): Promise<WordAnalysis | undefined> {
+    const r = await this.lookup(word, detail);
+    return r?.ok ? r.value : undefined;
+  }
+
+  /** Like `analyze`, but keeps the engine's error; undefined when no engine is available. */
+  async lookup(
+    word: string,
+    detail: AnalysisDetail = "full",
+  ): Promise<Result<WordAnalysis> | undefined> {
     const hit = this.cached(word, detail);
-    if (hit) return hit;
+    if (hit) return { ok: true, value: hit };
     const analyzer = await this.opts.analyzer();
-    if (!analyzer) {
-      return undefined;
-    }
-    const r = await this.get(analyzer, word, detail);
-    return r.ok ? r.value : undefined;
+    if (!analyzer) return undefined;
+    return this.get(analyzer, word, detail);
   }
 
   /** The grammar changed (reload): forget everything computed from the old one. */
@@ -183,7 +189,9 @@ export class AnalysisController {
   /** Starts a new request generation; older ones notice and stop. */
   private supersede(): number {
     this.seq++;
-    // A cursor move ends a selection run's busy state but keeps its list on screen.
+    // A cursor move ends a selection run but keeps its list on screen; the bar must not hang.
+    const sel = this.state.selection;
+    if (sel && sel.done < sel.total) sel.total = sel.done;
     return this.seq;
   }
 

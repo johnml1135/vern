@@ -18,7 +18,13 @@ function App() {
   const [state, setState] = useState<PanelState | undefined>();
   const [error, setError] = useState<string | undefined>();
   const refresh = useCallback(() => {
-    rpc.call("analysis.current", undefined).then(setState, (e: Error) => setError(e.message));
+    rpc.call("analysis.current", undefined).then(
+      (s) => {
+        setState(s);
+        setError(undefined);
+      },
+      (e: Error) => setError(e.message),
+    );
   }, []);
   useEffect(() => {
     refresh();
@@ -35,6 +41,7 @@ function App() {
     <AnalysisPanel
       state={state}
       loadEntry={(id) => rpc.call("entry.get", { id })}
+      onCopyLink={async (link) => void (await rpc.call("link.copy", { link }))}
       onShowWord={(word) => void rpc.call("analysis.show", { word })}
     />
   );

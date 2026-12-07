@@ -20,7 +20,8 @@ export interface EntryCardProps {
   match?: EntryMatch;
   /** A `silfw:` link to the entry; the copy button is hidden without one. */
   link?: string;
-  onCopyLink?: (link: string) => void;
+  /** Copies the link; may reject, which the card reports. */
+  onCopyLink?: (link: string) => void | Promise<void>;
 }
 
 /** FieldWorks link to a lexicon entry; the project name is its database. */
@@ -55,10 +56,17 @@ export function EntryCard({ entry, ws, match, link, onCopyLink }: EntryCardProps
         {p.text}
       </WsText>
     ));
+  const [copyFailed, setCopyFailed] = useState(false);
   const copy = () => {
     if (!link) return;
-    if (onCopyLink) onCopyLink(link);
-    else void navigator.clipboard?.writeText(link);
+    setCopyFailed(false);
+    const fail = () => setCopyFailed(true);
+    try {
+      const done = onCopyLink ? onCopyLink(link) : navigator.clipboard?.writeText(link);
+      void Promise.resolve(done).catch(fail);
+    } catch {
+      fail();
+    }
   };
   const morphType = text(entry.morphType, "analysis");
 
@@ -92,6 +100,7 @@ export function EntryCard({ entry, ws, match, link, onCopyLink }: EntryCardProps
           </button>
         ) : null}
       </header>
+      {copyFailed ? <p role="alert">Could not copy the link.</p> : null}
       {entry.senses.length > 0 ? (
         <ol className="vern-entry-senses" aria-label="Senses">
           {entry.senses.map((s) => {

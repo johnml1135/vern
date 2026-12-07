@@ -14,7 +14,7 @@ export interface AnalysisPanelProps {
   loadEntry: (id: string) => Promise<Entry | undefined>;
   /** Shows one word of the selection in full. */
   onShowWord?: (word: string) => void;
-  onCopyLink?: (link: string) => void;
+  onCopyLink?: (link: string) => void | Promise<void>;
 }
 
 const NULL_MARK = "∅";
@@ -41,8 +41,9 @@ function Block({
 }: {
   analysis: Analysis;
   ws: readonly WsInfo[];
-  picked: Morph | undefined;
-  onPick: (m: Morph) => void;
+  /** Index of the picked morph in this analysis. */
+  picked: number | undefined;
+  onPick: (m: Morph, i: number) => void;
 }) {
   const hasGloss = analysis.morphs.some((m) => m.gloss !== "");
   const hasCat = analysis.morphs.some((m) => m.category);
@@ -62,8 +63,8 @@ function Block({
             className="vern-il-col"
             title={slotTitle(m)}
             data-guessed={m.guessed}
-            aria-pressed={picked === m}
-            onClick={() => onPick(m)}
+            aria-pressed={picked === i}
+            onClick={() => onPick(m, i)}
           >
             <span className="vern-il-form">
               {m.form === "" ? (
@@ -144,25 +145,31 @@ function Detail({
   analysis: WordAnalysis;
   state: PanelState;
   loadEntry: AnalysisPanelProps["loadEntry"];
-  onCopyLink?: ((link: string) => void) | undefined;
+  onCopyLink?: ((link: string) => void | Promise<void>) | undefined;
 }) {
   const [tab, setTab] = useState(0);
-  const [picked, setPicked] = useState<Morph | undefined>();
-  const [entry, setEntry] = useState<{ id: string; value: Entry | undefined } | undefined>();
+  const [pickedAt, setPickedAt] = useState<number | undefined>();
+  const [entry, setEntry] = useState<
+    { id: string; value: Entry | undefined; failed?: boolean } | undefined
+  >();
   const word = analysis.word;
   // A new word starts at its first analysis with no card open.
   // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the word on purpose
   useEffect(() => {
     setTab(0);
-    setPicked(undefined);
+    setPickedAt(undefined);
     setEntry(undefined);
   }, [word]);
 
-  const pick = (m: Morph) => {
-    setPicked(m);
+  const pick = (m: Morph, i: number) => {
+    setPickedAt(i);
     setEntry(undefined);
-    if (!m.entryId) return;
-    void loadEntry(m.entryId).then((value) => setEntry({ id: m.entryId, value }));
+    const id = m.entryId;
+    if (!id) return;
+    loadEntry(id).then(
+      (value) => setEntry({ id, value }),
+      () => setEntry({ id, value: undefined, failed: true }),
+    );
   };
 
   const view = statusView(analysis);
@@ -170,8 +177,11 @@ function Detail({
   const firstMorph = analysis.analyses[0]?.morphs[0];
   const headWs = wsOf(state.ws, firstMorph?.formWs ?? "") ?? vern;
   const shown = analysis.analyses[tab] ?? analysis.analyses[0];
+  // By position, not identity: every refresh brings fresh morph objects.
+  const picked = pickedAt === undefined ? undefined : shown?.morphs[pickedAt];
   const loaded = picked && entry?.id === picked.entryId ? entry.value : undefined;
-  const missing = picked && entry?.id === picked.entryId && !entry.value;
+  const failed = picked && entry?.id === picked.entryId && entry.failed;
+  const missing = picked && entry?.id === picked.entryId && !entry.value && !entry.failed;
 
   return (
     <article className="vern-panel-word-card" aria-label={`Analysis of ${word}`}>
@@ -200,7 +210,7 @@ function Detail({
                   aria-selected={i === tab}
                   onClick={() => {
                     setTab(i);
-                    setPicked(undefined);
+                    setPickedAt(undefined);
                   }}
                 >
                   {a.index + 1}
@@ -211,7 +221,7 @@ function Detail({
           ) : null}
           {shown ? (
             <div role={analysis.analyses.length > 1 ? "tabpanel" : undefined}>
-              <Block analysis={shown} ws={state.ws} picked={picked} onPick={pick} />
+              <Block analysis={shown} ws={state.ws} picked={pickedAt} onPick={pick} />
             </div>
           ) : null}
         </>
@@ -229,6 +239,7 @@ function Detail({
           {...(onCopyLink ? { onCopyLink } : {})}
         />
       ) : null}
+      {failed ? <p role="alert">Could not load this entry.</p> : null}
       {missing ? <p className="vern-panel-note">This entry is not in the project.</p> : null}
     </article>
   );

@@ -172,6 +172,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const old = engine;
       engine = undefined;
       engineStarting = undefined;
+      analysis?.invalidate();
       void old?.dispose().then(render);
     }),
   );
