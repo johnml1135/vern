@@ -7,7 +7,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -41,10 +41,13 @@ const base = { pin, platform: "linux", arch: "x64" };
 let server: Server;
 let origin: string;
 let hits: string[] = [];
+// Takes over a request, to stall or stream forever.
+let custom: ((res: ServerResponse) => void) | undefined;
 let serve: (url: string) => { status: number; body?: Buffer | string } = () => ({ status: 404 });
 beforeAll(async () => {
   server = createServer((req, res) => {
     hits.push(req.url ?? "");
+    if (custom) return custom(res);
     const r = serve(req.url ?? "");
     res.statusCode = r.status;
     res.end(r.body);
@@ -53,7 +56,8 @@ beforeAll(async () => {
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 afterAll(() => new Promise<void>((ok) => server.close(() => ok())));
-const toLocal: typeof fetch = (input) => fetch(String(input).replace("https://github.com", origin));
+const toLocal: typeof fetch = (input, init) =>
+  fetch(String(input).replace("https://github.com", origin), init);
 const RELEASE_PATH = "/sillsdev/PanGloss/releases/download/v9.9.9/fake-binary.txt";
 
 describe("pin file", () => {
@@ -118,6 +122,81 @@ describe("resolvePangloss", () => {
     expect(r).toMatchObject({ kind: "failed", reason: "hash-mismatch" });
     expect(existsSync(target(dir))).toBe(false);
     expect(readdirSync(dirname(target(dir)))).toEqual([]);
+  });
+
+  it("gives up on a server that never answers", async () => {
+    custom = () => {}; // accepts the request and says nothing
+    try {
+      const dir = store();
+      const r = await resolvePangloss({
+        ...base,
+        storageDir: dir,
+        fetch: toLocal,
+        connectTimeoutMs: 150,
+      });
+      expect(r).toMatchObject({ kind: "failed", reason: "download" });
+      expect(existsSync(target(dir))).toBe(false);
+    } finally {
+      custom = undefined;
+    }
+  });
+
+  it("gives up on a body that stalls part way", async () => {
+    custom = (res) => {
+      res.writeHead(200, { "content-length": "27" });
+      res.write("abc"); // then nothing
+    };
+    try {
+      const dir = store();
+      const r = await resolvePangloss({
+        ...base,
+        storageDir: dir,
+        fetch: toLocal,
+        idleTimeoutMs: 150,
+      });
+      expect(r).toMatchObject({ kind: "failed", reason: "download" });
+      expect(readdirSync(dirname(target(dir)))).toEqual([]);
+    } finally {
+      custom = undefined;
+    }
+  });
+
+  it("stops a body longer than the pinned size", async () => {
+    let sent = 0;
+    custom = (res) => {
+      res.writeHead(200);
+      const t = setInterval(() => {
+        sent += 1000;
+        if (!res.write(Buffer.alloc(1000))) return;
+      }, 5);
+      res.on("close", () => clearInterval(t));
+    };
+    try {
+      const dir = store();
+      const r = await resolvePangloss({ ...base, storageDir: dir, fetch: toLocal });
+      expect(r).toMatchObject({ kind: "failed", reason: "download" });
+      expect(sent).toBeLessThan(100_000);
+      expect(readdirSync(dirname(target(dir)))).toEqual([]);
+    } finally {
+      custom = undefined;
+    }
+  });
+
+  it("honours an abort signal", async () => {
+    custom = () => {};
+    try {
+      const ctl = new AbortController();
+      setTimeout(() => ctl.abort(new Error("cancelled")), 100);
+      const r = await resolvePangloss({
+        ...base,
+        storageDir: store(),
+        fetch: toLocal,
+        signal: ctl.signal,
+      });
+      expect(r).toMatchObject({ kind: "failed", reason: "download" });
+    } finally {
+      custom = undefined;
+    }
   });
 
   it("reports an HTTP error", async () => {

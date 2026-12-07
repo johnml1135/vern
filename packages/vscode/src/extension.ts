@@ -81,9 +81,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   async function createEngine(): Promise<ServeEngine | undefined> {
     const cfg = vscode.workspace.getConfiguration("vern");
     const resolved = await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: "Vern: fetching PanGloss" },
-      (progress) => {
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: "Vern: fetching PanGloss",
+        cancellable: true,
+      },
+      (progress, token) => {
         let shown = 0;
+        const abort = new AbortController();
+        token.onCancellationRequested(() => abort.abort(new Error("cancelled")));
         return resolvePangloss({
           pin: parsePin(
             readFileSync(join(context.extensionPath, "dist", "pangloss.pin.json"), "utf8"),
@@ -92,6 +98,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           arch: process.arch,
           storageDir: context.globalStorageUri.fsPath,
           override: cfg.get<string>("pangloss.path"),
+          signal: abort.signal,
           onProgress: (got, total) => {
             const pct = total > 0 ? Math.floor((got / total) * 100) : 0;
             progress.report({ increment: pct - shown, message: `${pct}%` });

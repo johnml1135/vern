@@ -70,7 +70,15 @@ export interface ResolveInput {
   /** Injected in tests; defaults to the global `fetch`. */
   fetch?: typeof fetch;
   onProgress?: (receivedBytes: number, totalBytes: number) => void;
+  /** Cancels the download, e.g. when the user dismisses the progress notification. */
+  signal?: AbortSignal;
+  /** Time to get response headers. Default 30 s. */
+  connectTimeoutMs?: number;
+  /** Longest gap between body chunks. Default 30 s. */
+  idleTimeoutMs?: number;
 }
+
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** What is on disk for this platform, without touching the network. */
 export type Inspection =
@@ -131,10 +139,23 @@ async function download(
   const doFetch = input.fetch ?? fetch;
   const url = downloadUrl(input.pin, asset);
   const tmp = `${finalPath}.${process.pid}-${Date.now()}.partial`;
+  // One controller aborts the request on user cancel, connect timeout or an idle body.
+  const ctl = new AbortController();
+  const onAbort = () => ctl.abort(input.signal?.reason);
+  if (input.signal?.aborted) onAbort();
+  else input.signal?.addEventListener("abort", onAbort, { once: true });
+  const connectMs = input.connectTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const idleMs = input.idleTimeoutMs ?? DEFAULT_TIMEOUT_MS;
+  let watchdog: NodeJS.Timeout | undefined;
+  const arm = (ms: number, what: string) => {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(() => ctl.abort(new Error(`${what} timed out after ${ms} ms`)), ms);
+  };
   try {
     let res: Response;
     try {
-      res = await doFetch(url);
+      arm(connectMs, "connecting");
+      res = await doFetch(url, { signal: ctl.signal });
     } catch (e) {
       return failed("download", `could not reach ${url}: ${msg(e)}`);
     }
@@ -150,8 +171,13 @@ async function download(
         Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>),
         async function* (chunks: AsyncIterable<Buffer>) {
           for await (const c of chunks) {
+            arm(idleMs, "the download");
             hash.update(c);
             received += c.length;
+            // The pin knows the size; a longer body is wrong, so stop before filling the disk.
+            if (received > asset.size) {
+              throw new Error(`more than the pinned ${asset.size} bytes arrived`);
+            }
             input.onProgress?.(received, total);
             yield c;
           }
@@ -176,6 +202,9 @@ async function download(
     }
     return { kind: "ready", path: finalPath, source: "downloaded" };
   } finally {
+    clearTimeout(watchdog);
+    input.signal?.removeEventListener("abort", onAbort);
+    ctl.abort(); // frees the connection on every exit
     await unlink(tmp).catch(() => {});
   }
 }

@@ -177,4 +177,25 @@ describe("ServeEngine lifecycle", () => {
     expect(seen(undefined)).toEqual(["serve", "--project", "/p/x.fwdata", "--guess=false"]);
     expect(seen(true)).toEqual(["serve", "--project", "/p/x.fwdata", "--guess"]);
   });
+
+  it("shares one load between two calls for the same project", async () => {
+    const e = engine();
+    const states: string[] = [];
+    e.onStateChange((s) => states.push(s.kind));
+    const [a, b] = await Promise.all([
+      e.loadProject(fixture("indonesian")),
+      e.loadProject(fixture("indonesian")),
+    ]);
+    expect(a).toEqual({ ok: true, value: undefined });
+    expect(b).toEqual({ ok: true, value: undefined });
+    expect(states).toEqual(["loading", "ready"]);
+  });
+
+  it("stays idle when disposed during a load", async () => {
+    const e = engine();
+    const load = e.loadProject(fixture("indonesian"));
+    await e.dispose();
+    await load;
+    expect(e.state).toEqual({ kind: "idle" });
+  });
 });

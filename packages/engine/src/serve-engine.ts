@@ -41,6 +41,9 @@ export class ServeEngine implements PanGlossEngine {
   #client: ServeClient | undefined;
   #project: string | undefined;
   #loading: Promise<Result<void>> | undefined;
+  #loadingPath: string | undefined;
+  // Bumped by dispose(); a load requested before it is abandoned.
+  #epoch = 0;
   readonly #listeners = new Set<(s: EngineState) => void>();
   readonly #opts: ServeEngineOptions;
 
@@ -69,11 +72,21 @@ export class ServeEngine implements PanGlossEngine {
 
   loadProject(path: string): Promise<Result<void>> {
     if (path === "") return Promise.resolve(fail("bad_request", "empty project path"));
-    // Calls made while a load runs share it when they ask for the same project.
-    const run = (this.#loading ?? Promise.resolve(undefined)).then(() => this.#load(path));
+    // A call for the project already loading shares that load; another project waits for it.
+    if (this.#loading && this.#loadingPath === path) return this.#loading;
+    const epoch = this.#epoch;
+    const run = (this.#loading ?? Promise.resolve(undefined)).then(() =>
+      epoch === this.#epoch
+        ? this.#load(path)
+        : fail<void>("disposed", "the engine was disposed before the load started"),
+    );
     this.#loading = run;
+    this.#loadingPath = path;
     const clear = () => {
-      if (this.#loading === run) this.#loading = undefined;
+      if (this.#loading === run) {
+        this.#loading = undefined;
+        this.#loadingPath = undefined;
+      }
     };
     run.then(clear, clear);
     return run;
@@ -96,10 +109,14 @@ export class ServeEngine implements PanGlossEngine {
     this.#client = client;
     try {
       const ready = await client.start();
+      // dispose() ran during the load: it already set idle, so do not overwrite that.
+      if (this.#client !== client)
+        return fail("disposed", "the engine was disposed during the load");
       this.#set({ kind: "ready", project: path, loadMs: ready.loadMs });
       return { ok: true, value: undefined };
     } catch (e) {
       const error = asError(e);
+      if (this.#client !== client) return { ok: false, error };
       this.#set({ kind: "error", project: path, error });
       return { ok: false, error };
     }
@@ -145,6 +162,7 @@ export class ServeEngine implements PanGlossEngine {
   }
 
   async dispose(): Promise<void> {
+    this.#epoch++;
     const client = this.#client;
     this.#client = undefined;
     this.#project = undefined;
