@@ -30,6 +30,8 @@ export interface Morph {
   formId: string;
   msaId: string;
   inflTypeId?: string;
+  /** The sense the gloss came from (the gloss's `sourceId`), when the engine says. */
+  senseId?: string;
 }
 
 export interface Analysis {

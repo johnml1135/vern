@@ -1,12 +1,11 @@
-import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineState, ServeEngine, type WordAnalysis } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
-import { type Api, createRpcServer, type Handlers } from "@vern/ui/host";
+import type { Api } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
-import { webviewHtml } from "./html.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
@@ -32,9 +31,6 @@ export interface VernApi {
   readonly guide: GuideApi;
 }
 
-// Letters, marks and digits; the vernacular tokenizer (L9) replaces this.
-const WORD = /[\p{L}\p{M}\p{N}]+/u;
-
 export function activate(context: vscode.ExtensionContext): VernApi {
   const rpcCalls: (keyof Api)[] = [];
   const state = context.workspaceState;
@@ -44,9 +40,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   let engine: ServeEngine | undefined;
   // The in-flight creation, so two quick commands share one engine instead of leaking one.
   let engineStarting: Promise<ServeEngine | undefined> | undefined;
-  let last: WordAnalysis | undefined;
-  let panel: vscode.WebviewPanel | undefined;
-  let current: WordAnalysis | undefined;
+  let analysis: AnalysisFeature | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
   const session = new ProjectSession(
@@ -150,33 +144,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return e;
   }
 
-  async function showAnalysis(arg?: { word?: string }): Promise<void> {
-    const word = arg?.word ?? wordAtCursor();
-    if (!word) {
-      void vscode.window.showInformationMessage("Vern: put the cursor in a word.");
-      return;
-    }
-    const e = await ensureEngine();
-    if (!e) return;
-    const r = await e.analyze(word, { detail: "full" });
-    if (!r.ok) {
-      void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
-      return;
-    }
-    last = r.value;
-    current = r.value;
-    if (panel) panel.reveal(vscode.ViewColumn.Beside, true);
-    else
-      panel = openPanel(
-        context,
-        rpcCalls,
-        () => current,
-        () => (panel = undefined),
-      );
-    // A fresh page makes the webview ask for the new analysis.
-    panel.webview.html = html(panel, context);
-  }
-
   context.subscriptions.push(
     output,
     statusItem,
@@ -196,8 +163,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       }
       await session.reload();
     }),
-    vscode.commands.registerCommand("vern.showAnalysis", showAnalysis),
   );
+
+  // A changed binary or guess setting takes effect at the next analysis, on a fresh engine.
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration("vern.pangloss")) return;
+      const old = engine;
+      engine = undefined;
+      engineStarting = undefined;
+      void old?.dispose().then(render);
+    }),
+  );
+
+  analysis = registerAnalysis(context, { ensureEngine, session, rpcCalls });
 
   // Restore the last project quietly; a failure shows once and the user can pick again.
   const lastPick = project();
@@ -247,7 +226,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     checkForChanges: () => session.checkForChanges(),
     rpcCalls,
     engineState,
-    lastAnalysis: () => last,
+    lastAnalysis: () => analysis?.lastAnalysis(),
   };
 }
 
@@ -259,50 +238,6 @@ function repositoryDir(): string | undefined {
   return process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP
     ? "/mnt/c/ProgramData/SIL/WritingSystemRepository"
     : undefined;
-}
-
-function wordAtCursor(): string | undefined {
-  const editor = vscode.window.activeTextEditor;
-  if (!editor) return undefined;
-  const sel = editor.selection;
-  if (!sel.isEmpty) return editor.document.getText(sel).trim() || undefined;
-  const range = editor.document.getWordRangeAtPosition(sel.active, WORD);
-  return range ? editor.document.getText(range) : undefined;
-}
-
-function html(panel: vscode.WebviewPanel, context: vscode.ExtensionContext): string {
-  const dist = vscode.Uri.joinPath(context.extensionUri, "dist", "webview");
-  return webviewHtml({
-    nonce: randomBytes(16).toString("base64"),
-    cspSource: panel.webview.cspSource,
-    scriptUri: panel.webview.asWebviewUri(vscode.Uri.joinPath(dist, "webview.js")).toString(),
-    styleUri: panel.webview.asWebviewUri(vscode.Uri.joinPath(dist, "webview.css")).toString(),
-  });
-}
-
-function openPanel(
-  context: vscode.ExtensionContext,
-  rpcCalls: (keyof Api)[],
-  analysis: () => WordAnalysis | undefined,
-  onDispose: () => void,
-): vscode.WebviewPanel {
-  const dist = vscode.Uri.joinPath(context.extensionUri, "dist", "webview");
-  const panel = vscode.window.createWebviewPanel(
-    "vern.analysis",
-    "Vern: Analysis",
-    vscode.ViewColumn.Beside,
-    { enableScripts: true, localResourceRoots: [dist] },
-  );
-  const handlers: Handlers = {
-    "analysis.current": () => {
-      rpcCalls.push("analysis.current");
-      return analysis();
-    },
-  };
-  const serve = createRpcServer(handlers, (m) => void panel.webview.postMessage(m));
-  panel.webview.onDidReceiveMessage(serve, undefined, context.subscriptions);
-  panel.onDidDispose(onDispose, undefined, context.subscriptions);
-  return panel;
 }
 
 export function deactivate(): void {}

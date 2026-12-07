@@ -1,0 +1,53 @@
+.vern-entry {
+  border: 1px solid var(--vern-border);
+  border-radius: 4px;
+  padding: 8px 12px;
+  margin-top: 12px;
+  color: var(--vern-fg);
+  font-family: var(--vern-font);
+}
+.vern-entry-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vern-entry-headword {
+  margin: 0;
+  font-size: 1.15em;
+}
+.vern-entry-copy {
+  margin-inline-start: auto;
+}
+.vern-entry-senses {
+  margin: 8px 0 0;
+  padding-inline-start: 1.4em;
+}
+.vern-entry-sense {
+  padding: 2px 4px;
+  border-inline-start: 3px solid transparent;
+}
+.vern-entry-sense[data-chosen="true"] {
+  border-inline-start-color: var(--vern-focus);
+  background: color-mix(in srgb, var(--vern-focus) 12%, transparent);
+}
+.vern-entry-gloss {
+  margin-inline-end: 8px;
+}
+.vern-entry-def {
+  margin: 2px 0 0;
+  color: var(--vern-muted);
+}
+.vern-entry-allos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  color: var(--vern-muted);
+}
+.vern-entry-allo[data-matched="true"] {
+  color: var(--vern-fg);
+  font-weight: bold;
+}

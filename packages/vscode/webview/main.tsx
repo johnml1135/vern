@@ -1,6 +1,5 @@
-import type { WordAnalysis } from "@vern/engine";
-import { AnalysisCard, createRpcClient } from "@vern/ui";
-import { useEffect, useState } from "react";
+import { AnalysisPanel, createRpcClient, type PanelState } from "@vern/ui";
+import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 declare function acquireVsCodeApi(): { postMessage(m: unknown): void };
@@ -16,16 +15,29 @@ const rpc = createRpcClient(
 );
 
 function App() {
-  const [analysis, setAnalysis] = useState<WordAnalysis | undefined>();
+  const [state, setState] = useState<PanelState | undefined>();
   const [error, setError] = useState<string | undefined>();
-  useEffect(() => {
-    rpc.call("analysis.current", undefined).then(
-      (a) => (a ? setAnalysis(a) : setError("No analysis yet.")),
-      (e: Error) => setError(e.message),
-    );
+  const refresh = useCallback(() => {
+    rpc.call("analysis.current", undefined).then(setState, (e: Error) => setError(e.message));
   }, []);
+  useEffect(() => {
+    refresh();
+    // The host posts this when the word, selection or progress changed.
+    const on = (e: MessageEvent) => {
+      if ((e.data as { type?: string } | null)?.type === "vern.changed") refresh();
+    };
+    window.addEventListener("message", on);
+    return () => window.removeEventListener("message", on);
+  }, [refresh]);
   if (error) return <p role="alert">{error}</p>;
-  return analysis ? <AnalysisCard analysis={analysis} /> : <p>Loading...</p>;
+  if (!state) return <p>Loading...</p>;
+  return (
+    <AnalysisPanel
+      state={state}
+      loadEntry={(id) => rpc.call("entry.get", { id })}
+      onShowWord={(word) => void rpc.call("analysis.show", { word })}
+    />
+  );
 }
 
 const root = document.getElementById("root");

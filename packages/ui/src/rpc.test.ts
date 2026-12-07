@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createRpcClient, createRpcServer } from "./rpc.ts";
-import { sampleAnalysis } from "./sample.ts";
+import { createRpcClient, createRpcServer, type Handlers } from "./rpc.ts";
+import { sampleState } from "./sample.ts";
 
-function wire(handlers: Parameters<typeof createRpcServer>[0]) {
+function wire(partial: Partial<Handlers>) {
+  const handlers = partial as Handlers;
   let toClient: (m: unknown) => void = () => {};
   const serve = createRpcServer(handlers, (m) => queueMicrotask(() => toClient(m)));
   const client = createRpcClient(
@@ -17,8 +18,8 @@ function wire(handlers: Parameters<typeof createRpcServer>[0]) {
 
 describe("typed rpc", () => {
   it("round-trips a call", async () => {
-    const client = wire({ "analysis.current": () => sampleAnalysis });
-    expect(await client.call("analysis.current", undefined)).toEqual(sampleAnalysis);
+    const client = wire({ "analysis.current": () => sampleState });
+    expect(await client.call("analysis.current", undefined)).toEqual(sampleState);
   });
 
   it("turns a handler failure into a rejection", async () => {

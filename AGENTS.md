@@ -21,7 +21,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 - `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `ServeClient` (JSONL over stdio, serial queue), `ServeEngine`, `fake-pangloss.ts`
   (FakePangloss: replays a transcript; run `node src/fake-pangloss.ts <transcript>`). Node only.
 - `packages/fieldworks` `openProject` (cache copy, L17) and `ProjectIndex` (streaming saxes reader of the .fwdata and LDML). Node only; see its README.
-- `packages/ui`      React components (`AnalysisCard`), `primitives/` wrapping vscode-elements, typed RPC. `ui/host` is the React-free entry.
+- `packages/ui`      React components (`AnalysisPanel`, `EntryCard`, `GuideView`), `primitives/` wrapping vscode-elements, typed RPC. `ui/host` is the React-free entry.
 - `packages/vscode`  extension (`src/`), webview entry (`webview/`), `build.mjs` (esbuild), `vite.webview.config.ts`.
   Package name is `vern` (extension id `johnml1135.vern`).
 - `apps/web`         Vite browser harness for UI iteration; Playwright smoke test in `e2e/`.
@@ -34,6 +34,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 - `npm run test:vscode`  builds, then @vscode/test-cli. Locally ONLY under `xvfb-run -a` (headless). NEVER set `DISPLAY=:0`:
   on WSL it pops VS Code windows on the owner's desktop. No xvfb installed? Let CI run it (push and watch the vscode job).
 - `npm run test:e2e`     Playwright (chromium) against `apps/web`; first `npx playwright install chromium`
+- Live swh test (`packages/vscode/src/analysis-live.test.ts`): also `VERN_TEST_SWH` = a COPY of swh.fwdata.
 - Live test: set `PANGLOSS_BIN` to a real pangloss binary; otherwise `engine/test/live` is skipped.
 - F5 in VS Code (Remote-WSL) runs "Run Extension" from `.vscode/launch.json`.
 

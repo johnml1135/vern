@@ -65,6 +65,9 @@ export function mapMorph(raw: unknown): Morph {
     formId: str(id.formId),
     msaId: str(id.msaId),
     ...(typeof id.inflTypeId === "string" ? { inflTypeId: id.inflTypeId } : {}),
+    ...(isObj(m.gloss) && typeof m.gloss.sourceId === "string"
+      ? { senseId: m.gloss.sourceId }
+      : {}),
   };
 }
 

@@ -1,10 +1,42 @@
 import type { WordAnalysis } from "@vern/engine";
+import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import type { FwmdDocument } from "@vern/fwmd";
+
+/** One word of a selection: light results carry only a status, full ones the morphs. */
+export interface SelectionItem {
+  word: string;
+  analysis: WordAnalysis;
+}
+
+export interface SelectionState {
+  items: SelectionItem[];
+  /** `full` for up to 50 unique words, `light` (status dots only) beyond that. */
+  mode: "full" | "light";
+  done: number;
+  total: number;
+}
+
+/** Everything the analysis panel draws, as plain JSON. */
+export interface PanelState {
+  /** Project name, for `silfw:` links. */
+  project?: string;
+  ws: WsInfo[];
+  /** The word being shown, in full detail. */
+  analysis?: WordAnalysis;
+  selection?: SelectionState;
+  busy?: boolean;
+  /** An engine or project problem, shown instead of an analysis. */
+  message?: string;
+}
 
 /** Typed RPC between a webview and its host. Types only: every host reuses them. */
 export interface Api {
-  /** The analysis the host last computed for this panel, if any. */
-  "analysis.current": { params: undefined; result: WordAnalysis | undefined };
+  /** The state the host last computed for this panel. */
+  "analysis.current": { params: undefined; result: PanelState };
+  /** Entry for a morph click; the host reads it from the project index. */
+  "entry.get": { params: { id: string }; result: Entry | undefined };
+  /** Show one word of a selection in full. */
+  "analysis.show": { params: { word: string }; result: null };
   /** The Guide draft the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
 }

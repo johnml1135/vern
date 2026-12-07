@@ -9,6 +9,7 @@ body.vscode-dark {
   --vscode-editor-font-family: ui-monospace, monospace;
   margin: 16px;
   background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
 }
 body.vscode-light {
   --vscode-foreground: #3b3b3b;
@@ -20,4 +21,5 @@ body.vscode-light {
   --vscode-editor-font-family: ui-monospace, monospace;
   margin: 16px;
   background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
 }

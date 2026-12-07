@@ -1,0 +1,216 @@
+import type { AnalyzeOptions, Result, WordAnalysis } from "@vern/engine";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AnalysisController, type Analyzer } from "./analysis-controller.ts";
+
+const result = (word: string, detail: "full" | "light"): WordAnalysis => ({
+  word,
+  detail,
+  status: "ok",
+  analyses:
+    detail === "full" ? [{ id: "a", index: 0, surface: word, morphs: [], guessed: false }] : [],
+  capped: false,
+  guessed: false,
+  workSteps: 0,
+  elapsedMs: 0,
+});
+
+/** An engine whose replies the test releases one by one. */
+class FakeAnalyzer implements Analyzer {
+  calls: { word: string; detail: string }[] = [];
+  private waiting: (() => void)[] = [];
+  manual = false;
+  failOn: string | undefined;
+
+  async analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>> {
+    const detail = opts?.detail ?? "full";
+    this.calls.push({ word, detail });
+    if (this.manual) await new Promise<void>((r) => this.waiting.push(r));
+    if (word === this.failOn) return { ok: false, error: { code: "boom", message: "engine died" } };
+    return { ok: true, value: result(word, detail) };
+  }
+
+  release(n = 1): void {
+    for (const r of this.waiting.splice(0, n)) r();
+  }
+}
+
+function setup(over: { key?: () => string | undefined; fullLimit?: number } = {}) {
+  const engine = new FakeAnalyzer();
+  const changes: number[] = [];
+  let key: string | undefined = "g1";
+  const c = new AnalysisController({
+    analyzer: async () => engine,
+    grammarKey: over.key ?? (() => key),
+    onChange: () => changes.push(changes.length),
+    ...(over.fullLimit ? { fullLimit: over.fullLimit } : {}),
+  });
+  return { engine, c, changes, setKey: (k: string | undefined) => (key = k) };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe("cursor following", () => {
+  it("waits 150 ms and analyzes only the last word", async () => {
+    const { c, engine } = setup();
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(100);
+    c.cursor("b");
+    await vi.advanceTimersByTimeAsync(149);
+    expect(engine.calls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(engine.calls).toEqual([{ word: "b", detail: "full" }]);
+    expect(c.state.analysis?.word).toBe("b");
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("serves a repeat from the cache with no engine call and no delay", async () => {
+    const { c, engine } = setup();
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    c.cursor("b");
+    await vi.advanceTimersByTimeAsync(150);
+    c.cursor("a");
+    expect(c.state.analysis?.word).toBe("a");
+    expect(engine.calls.map((x) => x.word)).toEqual(["a", "b"]);
+  });
+
+  it("drops a slow result when the cursor has moved on", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    c.cursor("slow");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(c.state.busy).toBe(true);
+    c.cursor("fast");
+    await vi.advanceTimersByTimeAsync(150);
+    engine.release(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state.analysis?.word).toBe("fast");
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("keys the cache by grammar, so a reload re-analyzes", async () => {
+    const { c, engine, setKey } = setup();
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    setKey("g2");
+    c.cursor("b");
+    await vi.advanceTimersByTimeAsync(150);
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(engine.calls.map((x) => x.word)).toEqual(["a", "b", "a"]);
+  });
+
+  it("shows the engine's error as a message", async () => {
+    const { c, engine } = setup();
+    engine.failOn = "bad";
+    c.cursor("bad");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(c.state.message).toBe("engine died");
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("invalidate clears the shown word and the cache", async () => {
+    const { c, engine } = setup();
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    c.invalidate();
+    expect(c.state.analysis).toBeUndefined();
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(engine.calls).toHaveLength(2);
+  });
+});
+
+describe("selection", () => {
+  it("analyzes unique words serially in full detail with progress", async () => {
+    const { c, engine, changes } = setup();
+    engine.manual = true;
+    const done = c.selection(["a", "b", "a", "c"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state.selection).toMatchObject({ mode: "full", done: 0, total: 3 });
+    expect(engine.calls).toHaveLength(1);
+    engine.release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(c.state.selection?.done).toBe(1);
+    expect(engine.calls).toHaveLength(2);
+    engine.release();
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release();
+    await done;
+    expect(c.state.selection?.items.map((i) => i.word)).toEqual(["a", "b", "c"]);
+    expect(c.state.busy).toBe(false);
+    expect(engine.calls.every((x) => x.detail === "full")).toBe(true);
+    expect(changes.length).toBeGreaterThan(3);
+  });
+
+  it("falls back to light detail beyond 50 unique words", async () => {
+    const { c, engine } = setup();
+    const words = Array.from({ length: 51 }, (_, i) => `w${i}`);
+    await c.selection([...words, "w0"]);
+    expect(c.state.selection).toMatchObject({ mode: "light", done: 51, total: 51 });
+    expect(engine.calls.every((x) => x.detail === "light")).toBe(true);
+    expect(c.state.selection?.items[0]?.analysis.detail).toBe("light");
+  });
+
+  it("takes exactly 50 words in full", async () => {
+    const { c } = setup();
+    await c.selection(Array.from({ length: 50 }, (_, i) => `w${i}`));
+    expect(c.state.selection?.mode).toBe("full");
+  });
+
+  it("stops when a newer selection arrives", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const first = c.selection(["a", "b", "c"]);
+    await vi.advanceTimersByTimeAsync(0);
+    const second = c.selection(["x"]);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(5);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(5);
+    await Promise.all([first, second]);
+    expect(c.state.selection?.items.map((i) => i.word)).toEqual(["x"]);
+    expect(engine.calls.map((x) => x.word)).not.toContain("c");
+  });
+
+  it("reuses full results for light requests", async () => {
+    const { c, engine } = setup();
+    c.cursor("w0");
+    await vi.advanceTimersByTimeAsync(150);
+    await c.selection(Array.from({ length: 51 }, (_, i) => `w${i}`));
+    expect(engine.calls.filter((x) => x.word === "w0")).toHaveLength(1);
+  });
+
+  it("stops on an engine error", async () => {
+    const { c, engine } = setup();
+    engine.failOn = "b";
+    await c.selection(["a", "b", "c"]);
+    expect(c.state.message).toBe("engine died");
+    expect(c.state.selection?.items.map((i) => i.word)).toEqual(["a"]);
+  });
+});
+
+describe("showNow and analyze", () => {
+  it("shows a word at once, without the debounce", async () => {
+    const { c } = setup();
+    const a = await c.showNow("a");
+    expect(a?.word).toBe("a");
+    expect(c.state.analysis?.word).toBe("a");
+  });
+
+  it("analyze answers hover from the cache", async () => {
+    const { c, engine } = setup();
+    await c.analyze("a");
+    await c.analyze("a");
+    await c.analyze("a", "light");
+    expect(engine.calls).toHaveLength(1);
+  });
+
+  it("has no cache when no grammar is loaded", async () => {
+    const { c, engine } = setup({ key: () => undefined });
+    await c.analyze("a");
+    await c.analyze("a");
+    expect(engine.calls).toHaveLength(2);
+  });
+});

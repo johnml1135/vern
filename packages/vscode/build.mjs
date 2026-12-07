@@ -1,11 +1,13 @@
-import { copyFileSync, mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { build } from "esbuild";
 
 const tests = process.argv.includes("--tests");
 
 if (tests) {
   await build({
-    entryPoints: ["test/suite/extension.test.ts", "test/suite/guide.test.ts"],
+    entryPoints: readdirSync("test/suite")
+      .filter((f) => f.endsWith(".test.ts"))
+      .map((f) => `test/suite/${f}`),
     outdir: "dist/test",
     outExtension: { ".js": ".cjs" },
     bundle: true,

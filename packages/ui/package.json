@@ -11,12 +11,17 @@
     "./host": {
       "types": "./src/host.ts",
       "default": "./src/host.ts"
+    },
+    "./sample": {
+      "types": "./src/sample.ts",
+      "default": "./src/sample.ts"
     }
   },
   "dependencies": {
     "@vern/engine": "*",
     "@vscode-elements/react-elements": "^2.4.0",
-    "@vern/fwmd": "*"
+    "@vern/fwmd": "*",
+    "@vern/fieldworks": "*"
   },
   "peerDependencies": {
     "react": "^19",

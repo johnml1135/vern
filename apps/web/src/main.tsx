@@ -1,6 +1,7 @@
 import { parse } from "@vern/fwmd";
-import { AnalysisCard, GuideView, sampleAnalysis, sampleGuide } from "@vern/ui";
+import { GuideView, sampleGuide } from "@vern/ui";
 import { createRoot } from "react-dom/client";
+import { AnalysisPage } from "./AnalysisPage.tsx";
 import "./harness-theme.css";
 
 const tableStyles = { header: "GDR Table Header", row: "GDR Table Row" };
@@ -12,7 +13,7 @@ if (root) {
     page === "guide" ? (
       <GuideView document={parse(sampleGuide, { tableStyles })} />
     ) : (
-      <AnalysisCard analysis={sampleAnalysis} />
+      <AnalysisPage />
     ),
   );
 }
