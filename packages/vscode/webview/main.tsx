@@ -19,7 +19,10 @@ function App() {
   const [analysis, setAnalysis] = useState<WordAnalysis | undefined>();
   const [error, setError] = useState<string | undefined>();
   useEffect(() => {
-    rpc.call("analysis.sample", undefined).then(setAnalysis, (e: Error) => setError(e.message));
+    rpc.call("analysis.current", undefined).then(
+      (a) => (a ? setAnalysis(a) : setError("No analysis yet.")),
+      (e: Error) => setError(e.message),
+    );
   }, []);
   if (error) return <p role="alert">{error}</p>;
   return analysis ? <AnalysisCard analysis={analysis} /> : <p>Loading...</p>;

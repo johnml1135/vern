@@ -18,7 +18,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
   `systemd-run --user --scope -p MemoryMax=8G nice -n 10 <cmd>` (4G for the real binary).
 
 ## Layout
-- `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `ServeClient` (JSONL over stdio), `fake-pangloss.ts`
+- `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `ServeClient` (JSONL over stdio, serial queue), `ServeEngine`, `fake-pangloss.ts`
   (FakePangloss: replays a transcript; run `node src/fake-pangloss.ts <transcript>`). Node only.
 - `packages/ui`      React components (`AnalysisCard`), `primitives/` wrapping vscode-elements, typed RPC. `ui/host` is the React-free entry.
 - `packages/vscode`  extension (`src/`), webview entry (`webview/`), `build.mjs` (esbuild), `vite.webview.config.ts`.
@@ -47,7 +47,8 @@ A fix starts as a failing test. Transcripts are golden files; each carries the p
 - TypeScript 7.0.2 works with Vitest 5, Vite 8, esbuild, Biome 2 and @vscode/test-cli. If a tool breaks on TS 7, pin `typescript@^6` and say why here.
 - Source files import with `.ts`/`.tsx` extensions (`allowImportingTsExtensions`, `erasableSyntaxOnly`); Node runs `.ts` directly.
 - VS Code stable 1.149 bundles Node 24.22; esbuild targets node22.
-- The pangloss binary is downloaded on first activation (issue #3). `resolvePangloss()` is only a stub now.
+- The pangloss binary is downloaded on first use into globalStorage and sha256-checked (`resolvePangloss()` in `packages/vscode/src/pangloss-resolve.ts`); `vern.pangloss.path` overrides it.
+- `ServeEngine` (engine) implements `PanGlossEngine` over `pangloss serve`; `analyze` does `full` (traceDetails) and `light` (plain parse). FakePangloss reads its transcript from `--project`; a `{"type":"crash"}` response exits without replying. Live test: `PANGLOSS_BIN` + `VERN_TEST_FWDATA` (a COPY of Motif-J5-Indonesian).
 
 ## Style
 - TypeScript strict, ESM, no default exports in libraries, no `any` without a comment saying why.
