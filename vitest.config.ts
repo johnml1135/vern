@@ -1,0 +1,26 @@
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  test: {
+    projects: [
+      {
+        test: {
+          name: "engine",
+          environment: "node",
+          include: ["packages/engine/**/*.test.ts"],
+          testTimeout: 20_000,
+        },
+      },
+      {
+        test: { name: "ui", environment: "happy-dom", include: ["packages/ui/**/*.test.{ts,tsx}"] },
+      },
+      {
+        test: {
+          name: "vscode",
+          environment: "node",
+          include: ["packages/vscode/src/**/*.test.ts"],
+        },
+      },
+    ],
+  },
+});

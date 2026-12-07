@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "repo": "sillsdev/PanGloss",
+  "tag": "v0.39.17",
+  "assets": {
+    "linux-x64": {
+      "name": "pangloss-linux-x64",
+      "sha256": "faae2974f741a5d4e246e1cb39dc1601fb2e006aa644dd943f9fa48395e7b742",
+      "size": 18081104
+    },
+    "win32-x64": {
+      "name": "pangloss-win-x64.exe",
+      "sha256": "47eaebec5e6c7c2edc40db627605b84a85ba59050a1ace5cbcbf8ee3db85d3b2",
+      "size": 17455616
+    }
+  },
+  "serveSchema": "pangloss.serve/4"
+}

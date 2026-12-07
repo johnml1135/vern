@@ -1,0 +1,29 @@
+{
+  "name": "vern-monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -b && npm run build -w vern && npm run build -w @vern/web",
+    "typecheck": "tsc -b",
+    "lint": "biome ci .",
+    "test:unit": "vitest run",
+    "check": "biome ci . && tsc -b && vitest run",
+    "test:vscode": "npm run test -w vern",
+    "test:e2e": "npm run test:e2e -w @vern/web"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@types/node": "^24",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

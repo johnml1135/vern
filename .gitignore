@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.vscode-test/
+test-results/
+playwright-report/
+*.vsix
+*.fwdata
+*.log
+.env
+.tsc/
