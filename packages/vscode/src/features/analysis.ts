@@ -191,6 +191,12 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       void vscode.window.showInformationMessage("Vern: open a document first.");
       return;
     }
+    if (!isVernDoc(doc)) {
+      void vscode.window.showInformationMessage(
+        "Vern: this is not a vernacular document (see vern.analysis.documentSelector).",
+      );
+      return;
+    }
     const last = doc.lineAt(Math.max(0, doc.lineCount - 1));
     await showWords(
       selectionWords(doc, new vscode.Range(0, 0, last.lineNumber, last.text.length)),

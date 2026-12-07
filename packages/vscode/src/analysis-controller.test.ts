@@ -270,6 +270,36 @@ describe("whole document", () => {
     expect(engine.calls.map((x) => x.word)).not.toContain("b");
   });
 
+  it("falls back to a plain parse beyond 50 words and keeps the cap note after a cursor move", async () => {
+    const c = new AnalysisController({
+      analyzer: async () => new FakeAnalyzer(),
+      grammarKey: () => "g1",
+      onChange: () => {},
+      selectionCap: 51,
+    });
+    const words = Array.from({ length: 60 }, (_, i) => `w${i}`);
+    await c.selection(words, { scope: "document" });
+    expect(c.state.selection).toMatchObject({ mode: "light", total: 51 });
+    c.cursor("w0");
+    expect(c.state.message).toBe("Showing the first 51 of 60 words.");
+  });
+
+  it("is ended by a newer multi-word selection, unlike a cursor move", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const doc = c.selection(["a", "b", "c"], { scope: "document" });
+    await vi.advanceTimersByTimeAsync(0);
+    const sel = c.selection(["x", "y"]);
+    engine.release(10);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(10);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(10);
+    await Promise.all([doc, sel]);
+    expect(c.state.selection?.scope).toBe("selection");
+    expect(engine.calls.map((x) => x.word)).not.toContain("c");
+  });
+
   it("is cancelled by invalidate", async () => {
     const { c, engine } = setup();
     engine.manual = true;

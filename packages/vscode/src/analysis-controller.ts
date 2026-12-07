@@ -45,6 +45,8 @@ export class AnalysisController {
   private seq = 0;
   /** Generation of the selection or document run; a cursor move leaves a document run alone. */
   private runSeq = 0;
+  /** "First N of M" for a capped run; stays while that run's list is shown. */
+  private capNote: string | undefined;
 
   constructor(opts: ControllerOptions) {
     this.opts = { debounceMs: 150, fullLimit: 50, selectionCap: 5000, cacheLimit: 1000, ...opts };
@@ -88,6 +90,7 @@ export class AnalysisController {
     const unique = all.slice(0, this.opts.selectionCap);
     if (unique.length === 0) return;
     const scope = opts.scope ?? "selection";
+    this.capNote = undefined;
     this.supersede(true);
     const run = this.runSeq;
     const mode = scope === "selection" && unique.length <= this.opts.fullLimit ? "full" : "light";
@@ -149,6 +152,7 @@ export class AnalysisController {
     this.cache.clear();
     this.state.analysis = undefined;
     this.state.selection = undefined;
+    this.capNote = undefined;
     this.state.message = undefined;
     this.opts.onChange();
   }
@@ -188,7 +192,7 @@ export class AnalysisController {
   private show(a: WordAnalysis): void {
     this.state.analysis = a;
     this.state.busy = this.running();
-    this.state.message = undefined;
+    this.state.message = this.capNote;
     this.opts.onChange();
   }
 
@@ -215,6 +219,7 @@ export class AnalysisController {
   /**
    * Starts a new request generation; older ones notice and stop. A cursor move (`run` false) ends a
    * selection run but not a document run: clicking in the editor must not abort the whole parse.
+   * A new selection (`run` true) does end a document run: the user asked for something narrower.
    */
   private supersede(run = false): number {
     this.seq++;

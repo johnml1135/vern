@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inVernSpan, selectedWords, wordsOf } from "./vern-spans.ts";
+import { inVernSpan, selectedWords } from "./vern-spans.ts";
 
 describe("inVernSpan", () => {
   const line = 'The prefix [mang-]{.v} and [word]{ws=ar} then [mamalit]{.v custom-style="X"}.';
@@ -11,12 +11,6 @@ describe("inVernSpan", () => {
   it("is false in analysis text and in other writing systems", () => {
     expect(inVernSpan(line, 2)).toBe(false);
     expect(inVernSpan(line, line.indexOf("word") + 1)).toBe(false);
-  });
-});
-
-describe("wordsOf", () => {
-  it("splits on anything that is not a letter, mark or digit", () => {
-    expect(wordsOf("mem-baca, naïve; x2")).toEqual(["mem", "baca", "naïve", "x2"]);
   });
 });
 
@@ -40,5 +34,16 @@ describe("selectedWords", () => {
   });
   it("respects the selected columns", () => {
     expect(selectedWords([{ text: "aa bb cc", from: 3, to: 5 }], false)).toEqual(["bb"]);
+  });
+});
+
+describe("whole-document words in a .fw.md file", () => {
+  it("keeps only words inside .v spans", () => {
+    const text = "plain words [membaca buku]{.v} and [read]{.en} then [baca]{.v lang=id}";
+    expect(selectedWords([{ text, from: 0, to: text.length }], true)).toEqual([
+      "membaca",
+      "buku",
+      "baca",
+    ]);
   });
 });

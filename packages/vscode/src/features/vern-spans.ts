@@ -37,8 +37,3 @@ export function selectedWords(
   }
   return out;
 }
-
-/** The words of a selected text, in order. */
-export function wordsOf(text: string): string[] {
-  return text.match(new RegExp(WORD.source, "gu")) ?? [];
-}
