@@ -31,7 +31,8 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 - `npm run build`        tsc -b, esbuild extension, Vite webview and harness
 - `npm run check`        biome ci + tsc -b + unit tests (the gate before every push)
 - `npm run test:unit`    vitest, all packages
-- `npm run test:vscode`  builds, then @vscode/test-cli; on Linux use `xvfb-run -a npm run test:vscode`
+- `npm run test:vscode`  builds, then @vscode/test-cli. Locally ONLY under `xvfb-run -a` (headless). NEVER set `DISPLAY=:0`:
+  on WSL it pops VS Code windows on the owner's desktop. No xvfb installed? Let CI run it (push and watch the vscode job).
 - `npm run test:e2e`     Playwright (chromium) against `apps/web`; first `npx playwright install chromium`
 - Live test: set `PANGLOSS_BIN` to a real pangloss binary; otherwise `engine/test/live` is skipped.
 - F5 in VS Code (Remote-WSL) runs "Run Extension" from `.vscode/launch.json`.
@@ -59,4 +60,4 @@ A fix starts as a failing test. Transcripts are golden files; each carries the p
 - Engine errors are values (`Result`), shown in the UI; never swallowed.
 
 ## Before saying done
-Run `npm run check`; for extension changes also `npm run test:vscode`. Report what you ran and what you saw.
+Run `npm run check`; for extension changes also the vscode tests (headless xvfb or CI, never DISPLAY=:0). Report what you ran and what you saw.
