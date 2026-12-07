@@ -121,10 +121,8 @@ export class AnalysisController {
     const first = mode === "full" ? items.find((i) => i.analysis.analyses.length > 0) : undefined;
     if (first) this.state.analysis = first.analysis;
     const cut = all.length - unique.length;
-    this.finishRun(
-      run,
-      cut > 0 ? `Showing the first ${unique.length} of ${all.length} words.` : undefined,
-    );
+    if (cut > 0) this.capNote = `Showing the first ${unique.length} of ${all.length} words.`;
+    this.finishRun(run, this.capNote);
   }
 
   /** A fresh result for `word` at `detail`, from the cache or the engine; used by hover and click. */
@@ -199,7 +197,7 @@ export class AnalysisController {
   private finish(seq: number, message?: string): void {
     if (seq !== this.seq) return;
     this.state.busy = this.running();
-    this.state.message = message;
+    this.state.message = message ?? this.capNote;
     this.opts.onChange();
   }
 

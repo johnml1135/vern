@@ -280,7 +280,7 @@ describe("whole document", () => {
     const words = Array.from({ length: 60 }, (_, i) => `w${i}`);
     await c.selection(words, { scope: "document" });
     expect(c.state.selection).toMatchObject({ mode: "light", total: 51 });
-    c.cursor("w0");
+    await c.showNow("w0");
     expect(c.state.message).toBe("Showing the first 51 of 60 words.");
   });
 
