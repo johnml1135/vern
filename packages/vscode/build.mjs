@@ -5,8 +5,9 @@ const tests = process.argv.includes("--tests");
 
 if (tests) {
   await build({
-    entryPoints: ["test/suite/extension.test.ts"],
-    outfile: "dist/test/extension.test.cjs",
+    entryPoints: ["test/suite/extension.test.ts", "test/suite/guide.test.ts"],
+    outdir: "dist/test",
+    outExtension: { ".js": ".cjs" },
     bundle: true,
     platform: "node",
     format: "cjs",
