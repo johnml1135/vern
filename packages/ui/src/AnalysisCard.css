@@ -1,0 +1,38 @@
+.vern-analysis-card {
+  color: var(--vern-fg);
+  background: var(--vern-bg);
+  border: 1px solid var(--vern-border);
+  font-family: var(--vern-font);
+  padding: 8px 12px;
+  border-radius: 4px;
+}
+.vern-analysis-card h2 {
+  font-family: var(--vern-mono);
+  margin: 0 0 8px;
+  font-size: 1.2em;
+}
+.vern-morphemes {
+  display: flex;
+  gap: 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.vern-morpheme {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.vern-morpheme-form {
+  font-family: var(--vern-mono);
+}
+.vern-morpheme-gloss {
+  color: var(--vern-muted);
+}
+.vern-morpheme[data-guessed="true"] .vern-morpheme-form {
+  font-style: italic;
+  text-decoration: underline dotted var(--vern-focus);
+}
+.vern-no-readings {
+  color: var(--vern-muted);
+}

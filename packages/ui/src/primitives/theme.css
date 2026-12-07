@@ -1,0 +1,10 @@
+/* The only place that maps host theme tokens. Other hosts replace this file. */
+:root {
+  --vern-fg: var(--vscode-foreground);
+  --vern-bg: var(--vscode-editor-background);
+  --vern-muted: var(--vscode-descriptionForeground);
+  --vern-border: var(--vscode-panel-border);
+  --vern-focus: var(--vscode-focusBorder);
+  --vern-font: var(--vscode-font-family);
+  --vern-mono: var(--vscode-editor-font-family);
+}
