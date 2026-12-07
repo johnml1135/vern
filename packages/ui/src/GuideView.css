@@ -101,3 +101,8 @@
 .vern-guide-card code {
   font-family: var(--vern-mono);
 }
+
+/* An RTL run inside LTR text must not reorder its neighbours' punctuation. */
+.vern-guide-run[dir] {
+  unicode-bidi: isolate;
+}

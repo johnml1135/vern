@@ -180,3 +180,14 @@ export function linkData(
   if (tool) out.tool = tool;
   return out;
 }
+
+const SAFE_SCHEMES = new Set(["http", "https", "mailto", "silfw"]);
+
+/** The address when it is safe to put in an `href` (http, https, mailto, silfw); otherwise undefined. */
+export function safeHref(address: string): string | undefined {
+  // Control characters and spaces before the scheme are ignored by browsers, so reject them outright.
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: the point is to detect them
+  if (/[\u0000- ]/.test(address.slice(0, 1))) return undefined;
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(address);
+  return m && SAFE_SCHEMES.has((m[1] ?? "").toLowerCase()) ? address : undefined;
+}

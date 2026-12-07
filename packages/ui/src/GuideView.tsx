@@ -6,6 +6,7 @@ import {
   type FwmdDocument,
   type InterlinearBlock,
   type Run,
+  safeHref,
   type WritingSystem,
 } from "@vern/fwmd";
 import { type CSSProperties, Fragment, type ReactNode } from "react";
@@ -23,7 +24,9 @@ function systemOf(systems: Systems, id: string): WritingSystem {
 
 function runStyle(ws: WritingSystem, run: Run): CSSProperties {
   const style: CSSProperties = {};
-  if (ws.font) style.fontFamily = `"${ws.font}", var(--vern-font)`;
+  // A quote or backslash in a font name would end the CSS string early.
+  const font = ws.font.replace(/["\\\p{Cc}]/gu, "");
+  if (font) style.fontFamily = `"${font}", var(--vern-font)`;
   if (run.props?.bold === "on") style.fontWeight = "bold";
   if (run.props?.italic === "on") style.fontStyle = "italic";
   return style;
@@ -70,9 +73,10 @@ function RunView({ run, systems }: { run: Run; systems: Systems }) {
       </a>
     );
   }
-  if (run.objData?.startsWith("\u0004")) {
+  const href = run.objData?.startsWith("\u0004") ? safeHref(run.objData.slice(1)) : undefined;
+  if (href) {
     return (
-      <a className="vern-guide-link" href={run.objData.slice(1)} rel="noreferrer noopener">
+      <a className="vern-guide-link" href={href} rel="noreferrer noopener">
         {span}
       </a>
     );

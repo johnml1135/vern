@@ -67,4 +67,18 @@ describe("GuideView", () => {
     view("::: {.interlinear}\nword: a b\nmorphemes: a\ngloss: x y\n:::\n");
     expect(screen.getByLabelText("Interlinear gloss").getAttribute("data-misaligned")).toBe("true");
   });
+
+  it("renders a javascript: link as text with no href, and keeps an https link", () => {
+    const { container } = view("[x](javascript:alert(1)) and [y](https://example.org/a)\n");
+    const hrefs = [...container.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual(["https://example.org/a"]);
+    expect(container.textContent).toContain("x");
+  });
+
+  it("strips quotes from a font name taken from the front matter", () => {
+    const text = `---\nfwmd: 1\nanalysis: "en"\nvernacular: "qaa"\nwritingSystems:\n  en:\n    lang: "en"\n    dir: "ltr"\n    font: 'Bad"; color: red'\n---\n\nhi\n`;
+    const { container } = view(text);
+    const run = container.querySelector('[data-ws="en"]') as HTMLElement;
+    expect(run.style.color).toBe("");
+  });
 });

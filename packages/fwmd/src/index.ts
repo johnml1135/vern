@@ -9,6 +9,7 @@ export {
   writeFence,
 } from "./fences.ts";
 export { alignInterlinear, INTERLINEAR_LABELS } from "./interlinear.ts";
+export { safeHref } from "./links.ts";
 export * from "./model.ts";
 export {
   DEFAULT_STYLES,
