@@ -1,0 +1,258 @@
+import type { Analysis, Morph, WordAnalysis } from "@vern/engine";
+import type { Entry, WsInfo } from "@vern/fieldworks/types";
+import { useEffect, useState } from "react";
+import "./primitives/theme.css";
+import "./AnalysisPanel.css";
+import { EntryCard, silfwLink } from "./EntryCard.tsx";
+import type { PanelState, SelectionState } from "./protocol.ts";
+import { type StatusView, statusView } from "./status.ts";
+import { defaultVern, WsText, wsOf } from "./ws-text.tsx";
+
+export interface AnalysisPanelProps {
+  state: PanelState;
+  /** Reads an entry for a clicked morph; the host answers from the project index. */
+  loadEntry: (id: string) => Promise<Entry | undefined>;
+  /** Shows one word of the selection in full. */
+  onShowWord?: (word: string) => void;
+  onCopyLink?: (link: string) => void;
+}
+
+const NULL_MARK = "∅";
+
+function Chip({ view }: { view: StatusView }) {
+  return (
+    <span className="vern-chip" data-tone={view.tone}>
+      {view.label}
+    </span>
+  );
+}
+
+function slotTitle(m: Morph): string {
+  if (!m.slot) return m.kind;
+  return `${m.kind}, slot ${m.slot.name}${m.slot.optional ? " (optional)" : ""}`;
+}
+
+/** Interlinear block of one analysis: form, gloss, category, one column per morph. */
+function Block({
+  analysis,
+  ws,
+  picked,
+  onPick,
+}: {
+  analysis: Analysis;
+  ws: readonly WsInfo[];
+  picked: Morph | undefined;
+  onPick: (m: Morph) => void;
+}) {
+  const hasGloss = analysis.morphs.some((m) => m.gloss !== "");
+  const hasCat = analysis.morphs.some((m) => m.category);
+  // The block flows in the direction of its first morph's writing system.
+  const first = wsOf(ws, analysis.morphs[0]?.formWs ?? "");
+  return (
+    <ol
+      className="vern-il"
+      aria-label={`Analysis ${analysis.index + 1}`}
+      dir={first?.rtl ? "rtl" : "ltr"}
+    >
+      {analysis.morphs.map((m, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: a form can repeat within a word
+        <li key={i}>
+          <button
+            type="button"
+            className="vern-il-col"
+            title={slotTitle(m)}
+            data-guessed={m.guessed}
+            aria-pressed={picked === m}
+            onClick={() => onPick(m)}
+          >
+            <span className="vern-il-form">
+              {m.form === "" ? (
+                <span className="vern-il-null">{NULL_MARK}</span>
+              ) : (
+                <WsText ws={wsOf(ws, m.formWs)} id={m.formWs}>
+                  {m.form}
+                </WsText>
+              )}
+            </span>
+            {hasGloss ? (
+              <span className="vern-il-gloss">
+                {m.gloss === "" ? (
+                  <span className="vern-il-null">{NULL_MARK}</span>
+                ) : (
+                  <WsText ws={wsOf(ws, m.glossWs)} id={m.glossWs}>
+                    {m.gloss}
+                  </WsText>
+                )}
+              </span>
+            ) : null}
+            {hasCat ? <span className="vern-il-cat">{m.category?.abbr ?? ""}</span> : null}
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Selection({
+  selection,
+  onShowWord,
+}: {
+  selection: SelectionState;
+  onShowWord?: ((word: string) => void) | undefined;
+}) {
+  const running = selection.done < selection.total;
+  return (
+    <section className="vern-sel" aria-label="Selection">
+      <div>
+        {selection.mode === "full" ? "Selected words" : "Selected words (status only)"}{" "}
+        {running ? (
+          <progress value={selection.done} max={selection.total}>
+            {selection.done}/{selection.total}
+          </progress>
+        ) : (
+          <span className="vern-panel-note">{selection.total}</span>
+        )}
+      </div>
+      <ul className="vern-sel-list">
+        {selection.items.map((it) => {
+          const v = statusView(it.analysis);
+          return (
+            <li key={it.word}>
+              <button
+                type="button"
+                className="vern-sel-item"
+                title={v.label}
+                onClick={() => onShowWord?.(it.word)}
+              >
+                <span className="vern-dot" data-tone={v.tone} />
+                {it.word}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function Detail({
+  analysis,
+  state,
+  loadEntry,
+  onCopyLink,
+}: {
+  analysis: WordAnalysis;
+  state: PanelState;
+  loadEntry: AnalysisPanelProps["loadEntry"];
+  onCopyLink?: ((link: string) => void) | undefined;
+}) {
+  const [tab, setTab] = useState(0);
+  const [picked, setPicked] = useState<Morph | undefined>();
+  const [entry, setEntry] = useState<{ id: string; value: Entry | undefined } | undefined>();
+  const word = analysis.word;
+  // A new word starts at its first analysis with no card open.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the word on purpose
+  useEffect(() => {
+    setTab(0);
+    setPicked(undefined);
+    setEntry(undefined);
+  }, [word]);
+
+  const pick = (m: Morph) => {
+    setPicked(m);
+    setEntry(undefined);
+    if (!m.entryId) return;
+    void loadEntry(m.entryId).then((value) => setEntry({ id: m.entryId, value }));
+  };
+
+  const view = statusView(analysis);
+  const vern = defaultVern(state.ws);
+  const firstMorph = analysis.analyses[0]?.morphs[0];
+  const headWs = wsOf(state.ws, firstMorph?.formWs ?? "") ?? vern;
+  const shown = analysis.analyses[tab] ?? analysis.analyses[0];
+  const loaded = picked && entry?.id === picked.entryId ? entry.value : undefined;
+  const missing = picked && entry?.id === picked.entryId && !entry.value;
+
+  return (
+    <article className="vern-panel-word-card" aria-label={`Analysis of ${word}`}>
+      <header className="vern-panel-head">
+        <h2 className="vern-panel-word">
+          <WsText ws={headWs} id={headWs?.id ?? ""}>
+            {word}
+          </WsText>
+        </h2>
+        <Chip view={view} />
+      </header>
+      {analysis.analyses.length === 0 ? (
+        <p className="vern-panel-note">
+          {analysis.detail === "light" ? "Select the word to see its analyses." : "No analysis."}
+        </p>
+      ) : (
+        <>
+          {analysis.analyses.length > 1 ? (
+            <div className="vern-tabs" role="tablist" aria-label="Analyses">
+              {analysis.analyses.map((a, i) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  role="tab"
+                  className="vern-tab"
+                  aria-selected={i === tab}
+                  onClick={() => {
+                    setTab(i);
+                    setPicked(undefined);
+                  }}
+                >
+                  {a.index + 1}
+                  {a.guessed ? " (guessed)" : ""}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          {shown ? (
+            <div role={analysis.analyses.length > 1 ? "tabpanel" : undefined}>
+              <Block analysis={shown} ws={state.ws} picked={picked} onPick={pick} />
+            </div>
+          ) : null}
+        </>
+      )}
+      {loaded && picked ? (
+        <EntryCard
+          entry={loaded}
+          ws={state.ws}
+          match={{
+            msaId: picked.msaId,
+            formId: picked.formId,
+            ...(picked.senseId ? { senseId: picked.senseId } : {}),
+          }}
+          {...(state.project ? { link: silfwLink(state.project, loaded.id) } : {})}
+          {...(onCopyLink ? { onCopyLink } : {})}
+        />
+      ) : null}
+      {missing ? <p className="vern-panel-note">This entry is not in the project.</p> : null}
+    </article>
+  );
+}
+
+/** The analysis view (#9) with the entry card (#10): follows the cursor word or a selection. */
+export function AnalysisPanel({ state, loadEntry, onShowWord, onCopyLink }: AnalysisPanelProps) {
+  return (
+    <div className="vern-panel">
+      {state.message ? <p role="alert">{state.message}</p> : null}
+      {state.analysis ? (
+        <Detail
+          analysis={state.analysis}
+          state={state}
+          loadEntry={loadEntry}
+          onCopyLink={onCopyLink}
+        />
+      ) : !state.message ? (
+        <p className="vern-panel-note">
+          {state.busy ? "Analyzing..." : "Put the cursor in a word."}
+        </p>
+      ) : null}
+      {state.busy && state.analysis ? <p className="vern-panel-note">Analyzing...</p> : null}
+      {state.selection ? <Selection selection={state.selection} onShowWord={onShowWord} /> : null}
+    </div>
+  );
+}

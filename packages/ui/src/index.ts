@@ -1,6 +1,16 @@
-export { AnalysisCard } from "./AnalysisCard.tsx";
+export { AnalysisPanel, type AnalysisPanelProps } from "./AnalysisPanel.tsx";
+export { EntryCard, type EntryCardProps, type EntryMatch, silfwLink } from "./EntryCard.tsx";
 export { GuideView } from "./GuideView.tsx";
-export type { Api, GuidePreview, Method, RpcRequest, RpcResponse } from "./protocol.ts";
+export type {
+  Api,
+  GuidePreview,
+  Method,
+  PanelState,
+  RpcRequest,
+  RpcResponse,
+  SelectionItem,
+  SelectionState,
+} from "./protocol.ts";
 export {
   createRpcClient,
   createRpcServer,
@@ -9,5 +19,5 @@ export {
   type Post,
   type RpcClient,
 } from "./rpc.ts";
-export { sampleAnalysis } from "./sample.ts";
 export { sampleGuide } from "./sampleGuide.ts";
+export { type StatusView, statusView } from "./status.ts";

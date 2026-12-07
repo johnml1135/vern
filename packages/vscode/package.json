@@ -66,6 +66,32 @@
           "type": "string",
           "default": "guide-drafts",
           "description": "Folder for Guide drafts (*.fw.md): relative to the workspace folder, or absolute."
+        },
+        "vern.analysis.documentSelector": {
+          "type": "array",
+          "default": [
+            {
+              "language": "plaintext"
+            },
+            {
+              "pattern": "**/*.fw.md"
+            }
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "language": {
+                "type": "string"
+              },
+              "scheme": {
+                "type": "string"
+              },
+              "pattern": {
+                "type": "string"
+              }
+            }
+          },
+          "description": "Documents whose words are vernacular, as VS Code document filters. The analysis panel, hover and cursor tracking work on these. In .fw.md files only [text]{.v} spans count. Language per span comes later."
         }
       }
     },
