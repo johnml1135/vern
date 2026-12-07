@@ -71,6 +71,14 @@ describe("EntryCard", () => {
     expect(within(container).queryByTitle("Morph type")).toBeNull();
   });
 
+  it("reports a failed copy instead of failing silently", async () => {
+    const link = silfwLink("P", meN.id);
+    const onCopy = vi.fn().mockRejectedValue(new Error("denied"));
+    render(<EntryCard entry={meN} ws={indonesianWs} link={link} onCopyLink={onCopy} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy silfw link" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
   it("copies the silfw link", () => {
     const onCopy = vi.fn();
     const link = silfwLink("My Project", meN.id);

@@ -149,6 +149,28 @@ describe("AnalysisPanel entry card on click", () => {
     expect(chosen?.textContent).toContain("AV");
   });
 
+  it("shows a note when the entry cannot be loaded", async () => {
+    show(withWord(membaca), async () => {
+      throw new Error("rpc down");
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /baca/ }));
+    });
+    expect(screen.getByRole("alert").textContent).toBe("Could not load this entry.");
+  });
+
+  it("keeps the picked morph highlighted after a refresh with fresh objects", async () => {
+    const { rerender } = show(withWord(membaca), none);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /baca/ }));
+    });
+    const pressed = () =>
+      screen.getAllByRole("button", { pressed: true }).map((b) => b.textContent);
+    expect(pressed()).toHaveLength(1);
+    rerender(<AnalysisPanel state={withWord(structuredClone(membaca))} loadEntry={none} />);
+    expect(pressed()).toHaveLength(1);
+  });
+
   it("says so when the project has no such entry", async () => {
     show(withWord(membaca), none);
     await act(async () => {

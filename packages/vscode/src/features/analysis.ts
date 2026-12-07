@@ -4,10 +4,10 @@ import type { PanGlossEngine, WordAnalysis } from "@vern/engine";
 import { type Api, createRpcServer, type Handlers, type PanelState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { AnalysisController } from "../analysis-controller.ts";
-import { hoverMarkdown } from "../hover-text.ts";
+import { hoverMarkdown, md } from "../hover-text.ts";
 import { webviewHtml } from "../html.ts";
 import type { ProjectSession } from "../project-session.ts";
-import { inVernSpan, WORD, wordsOf } from "./vern-spans.ts";
+import { inVernSpan, selectedWords, WORD, wordsOf } from "./vern-spans.ts";
 
 /** What the feature needs from the extension. */
 export interface AnalysisDeps {
@@ -21,6 +21,8 @@ export interface AnalysisDeps {
 export interface AnalysisFeature {
   /** The last full analysis the panel or a command produced. */
   lastAnalysis(): WordAnalysis | undefined;
+  /** Forget every computed result: the engine or its settings changed. */
+  invalidate(): void;
 }
 
 const SELECTOR_KEY = "analysis.documentSelector";
@@ -103,6 +105,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         deps.rpcCalls.push("entry.get");
         return session.index?.entry(id);
       },
+      "link.copy": async ({ link }) => {
+        deps.rpcCalls.push("link.copy");
+        await vscode.env.clipboard.writeText(link);
+        return null;
+      },
       "analysis.show": async ({ word }) => {
         deps.rpcCalls.push("analysis.show");
         await controller.showNow(word);
@@ -159,7 +166,17 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       if (range) controller.cursor(doc.getText(range));
       return;
     }
-    const words = [...new Set(wordsOf(doc.getText(sel)))];
+    const lines = [];
+    for (let l = sel.start.line; l <= sel.end.line; l++) {
+      const text = doc.lineAt(l).text;
+      lines.push({
+        text,
+        from: l === sel.start.line ? sel.start.character : 0,
+        to: l === sel.end.line ? sel.end.character : text.length,
+      });
+    }
+    const words = [...new Set(selectedWords(lines, doc.fileName.endsWith(".fw.md")))];
+    if (words.length === 0) return;
     if (words.length === 1) controller.cursor(words[0]);
     else void controller.selection(words);
   }
@@ -174,8 +191,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         if (!range) return undefined;
         syncGrammar();
         const word = doc.getText(range);
-        const a = await controller.analyze(word, "full").catch(() => undefined);
-        if (!a || token.isCancellationRequested) return undefined;
+        const r = await controller.lookup(word, "full").catch((e: unknown) => ({
+          ok: false as const,
+          error: { message: e instanceof Error ? e.message : String(e) },
+        }));
+        if (!r || token.isCancellationRequested) return undefined;
+        if (!r.ok)
+          return new vscode.Hover(new vscode.MarkdownString(`Vern: ${md(r.error.message)}`), range);
+        const a = r.value;
         const index = session.index;
         const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word }]))}`;
         const text = new vscode.MarkdownString(
@@ -198,5 +221,5 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }),
   );
 
-  return { lastAnalysis: () => last };
+  return { lastAnalysis: () => last, invalidate: () => controller.invalidate() };
 }

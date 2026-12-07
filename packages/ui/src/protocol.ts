@@ -35,6 +35,8 @@ export interface Api {
   "analysis.current": { params: undefined; result: PanelState };
   /** Entry for a morph click; the host reads it from the project index. */
   "entry.get": { params: { id: string }; result: Entry | undefined };
+  /** Copy a `silfw:` link to the clipboard; the host owns the clipboard. */
+  "link.copy": { params: { link: string }; result: null };
   /** Show one word of a selection in full. */
   "analysis.show": { params: { word: string }; result: null };
   /** The Guide draft the preview shows, parsed by the host from the editor buffer. */

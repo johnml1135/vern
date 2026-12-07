@@ -174,6 +174,21 @@ describe("selection", () => {
     expect(engine.calls.map((x) => x.word)).not.toContain("c");
   });
 
+  it("ends the progress of a selection run that a cursor move supersedes", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const run = c.selection(["a", "b", "c"]);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(1);
+    await vi.advanceTimersByTimeAsync(0);
+    c.cursor("z");
+    await vi.advanceTimersByTimeAsync(150);
+    engine.release(5);
+    await run;
+    const sel = c.state.selection;
+    expect(sel && sel.done >= sel.total).toBe(true);
+  });
+
   it("reuses full results for light requests", async () => {
     const { c, engine } = setup();
     c.cursor("w0");
@@ -188,6 +203,27 @@ describe("selection", () => {
     await c.selection(["a", "b", "c"]);
     expect(c.state.message).toBe("engine died");
     expect(c.state.selection?.items.map((i) => i.word)).toEqual(["a"]);
+  });
+});
+
+describe("invalidate", () => {
+  it("makes the next request ask the engine again (a changed guess setting)", async () => {
+    const { c, engine } = setup();
+    await c.analyze("a");
+    await c.analyze("a");
+    expect(engine.calls).toHaveLength(1);
+    c.invalidate();
+    await c.analyze("a");
+    expect(engine.calls).toHaveLength(2);
+  });
+});
+
+describe("lookup", () => {
+  it("keeps the engine error for the hover", async () => {
+    const { c, engine } = setup();
+    engine.failOn = "b";
+    const r = await c.lookup("b");
+    expect(r).toMatchObject({ ok: false, error: { message: "engine died" } });
   });
 });
 

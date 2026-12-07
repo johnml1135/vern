@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inVernSpan, wordsOf } from "./vern-spans.ts";
+import { inVernSpan, selectedWords, wordsOf } from "./vern-spans.ts";
 
 describe("inVernSpan", () => {
   const line = 'The prefix [mang-]{.v} and [word]{ws=ar} then [mamalit]{.v custom-style="X"}.';
@@ -17,5 +17,28 @@ describe("inVernSpan", () => {
 describe("wordsOf", () => {
   it("splits on anything that is not a letter, mark or digit", () => {
     expect(wordsOf("mem-baca, naïve; x2")).toEqual(["mem", "baca", "naïve", "x2"]);
+  });
+});
+
+describe("selectedWords", () => {
+  const text = "A plain [mamalit]{.v} and [word]{ws=ar}";
+  const all = [{ text, from: 0, to: text.length }];
+  it("takes every word of a plaintext selection", () => {
+    expect(selectedWords(all, false)).toEqual([
+      "A",
+      "plain",
+      "mamalit",
+      "v",
+      "and",
+      "word",
+      "ws",
+      "ar",
+    ]);
+  });
+  it("keeps only words inside .v spans in a .fw.md selection", () => {
+    expect(selectedWords(all, true)).toEqual(["mamalit"]);
+  });
+  it("respects the selected columns", () => {
+    expect(selectedWords([{ text: "aa bb cc", from: 3, to: 5 }], false)).toEqual(["bb"]);
   });
 });
