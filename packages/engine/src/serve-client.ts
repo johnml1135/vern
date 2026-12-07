@@ -41,18 +41,32 @@ export interface ServeClientOptions {
   onLog?: (line: string) => void;
 }
 
-interface Pending {
+interface Job {
+  id: string;
+  line: string;
   resolve: (r: ServeResult) => void;
   reject: (e: Error) => void;
-  timer: NodeJS.Timeout;
+  timer?: NodeJS.Timeout;
 }
 
+type Child = ChildProcessByStdio<Writable, Readable, Readable>;
+
+/**
+ * One `pangloss serve` child. Serve is serial, so requests go out one at a time and stdin stays open
+ * until every reply is in (serve abandons queued requests on EOF, PanGloss #896). If the child dies
+ * or a request times out, every pending request fails with a ServeError and `start()` may be called
+ * again.
+ */
 export class ServeClient {
-  #child: ChildProcessByStdio<Writable, Readable, Readable> | undefined;
+  #child: Child | undefined;
+  #gen = 0;
   #nextId = 1;
-  #pending = new Map<string, Pending>();
+  #queue: Job[] = [];
+  #inflight: Job | undefined;
+  #idleWaiters: (() => void)[] = [];
   #exited: Error | undefined;
   #ready: ServeReady | undefined;
+  #stderrTail: string[] = [];
   readonly #opts: ServeClientOptions;
 
   constructor(opts: ServeClientOptions) {
@@ -63,15 +77,26 @@ export class ServeClient {
     return this.#ready;
   }
 
-  /** Spawn the server and wait for `ready`. Rejects with ServeError on `fatal`. */
+  /** True while a child is running (after `start()`, until it exits or is disposed). */
+  get alive(): boolean {
+    return this.#child !== undefined && this.#exited === undefined;
+  }
+
+  /** Spawn the server and wait for `ready`. Rejects with ServeError on `fatal`, exit or timeout. */
   start(): Promise<ServeReady> {
+    if (this.alive) return Promise.reject(new ServeError("already_started", "server is running"));
     const { command, args, readyTimeoutMs = 60_000, onLog } = this.#opts;
+    const gen = ++this.#gen;
+    this.#exited = undefined;
+    this.#ready = undefined;
+    this.#stderrTail = [];
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
     this.#child = child;
 
-    const startup = new Promise<ServeReady>((resolve, reject) => {
+    return new Promise<ServeReady>((resolve, reject) => {
       const timer = setTimeout(() => {
         reject(new ServeError("ready_timeout", `no ready line within ${readyTimeoutMs} ms`));
+        this.#fail(gen, new ServeError("ready_timeout", "server did not become ready"));
         child.kill();
       }, readyTimeoutMs);
       const settle =
@@ -80,27 +105,36 @@ export class ServeClient {
           clearTimeout(timer);
           fn(v);
         };
-      this.#onReady = settle(resolve);
-      this.#onFatal = settle(reject);
-    });
+      const onReady = settle(resolve);
+      const onFatal = settle(reject);
+      this.#onStartupFailure = onFatal;
 
-    createInterface({ input: child.stdout }).on("line", (line) => this.#onLine(line));
-    if (onLog) createInterface({ input: child.stderr }).on("line", onLog);
-    else child.stderr.resume();
-    child.stdin.on("error", () => {
-      // The exit handler reports the failure.
+      createInterface({ input: child.stdout }).on("line", (line) => {
+        if (gen === this.#gen) this.#onLine(line, onReady, onFatal);
+      });
+      createInterface({ input: child.stderr }).on("line", (line) => {
+        this.#stderrTail.push(line);
+        if (this.#stderrTail.length > 5) this.#stderrTail.shift();
+        onLog?.(line);
+      });
+      child.stdin.on("error", () => {
+        // The close handler reports the failure.
+      });
+      child.on("error", (err) => this.#fail(gen, new ServeError("spawn_failed", err.message)));
+      // `close`, not `exit`: stdout is drained first, so a `fatal` line wins over the exit.
+      child.on("close", (code, signal) => {
+        const tail = this.#stderrTail.length ? `: ${this.#stderrTail.join(" | ")}` : "";
+        this.#fail(
+          gen,
+          new ServeError("exited", `server exited (code ${code}, signal ${signal})${tail}`),
+        );
+      });
     });
-    child.on("error", (err) => this.#onExit(new ServeError("spawn_failed", err.message)));
-    child.on("exit", (code, signal) =>
-      this.#onExit(new ServeError("exited", `server exited (code ${code}, signal ${signal})`)),
-    );
-    return startup;
   }
 
-  #onReady: (r: ServeReady) => void = () => {};
-  #onFatal: (e: Error) => void = () => {};
+  #onStartupFailure: (e: Error) => void = () => {};
 
-  #onLine(line: string): void {
+  #onLine(line: string, onReady: (r: ServeReady) => void, onFatal: (e: Error) => void): void {
     if (line.trim() === "") return;
     let msg: Record<string, unknown>;
     try {
@@ -110,83 +144,118 @@ export class ServeClient {
       return;
     }
     switch (msg.type) {
-      case "ready":
-        this.#ready = msg as unknown as ServeReady;
-        if (
-          this.#ready.schema !== SERVE_SCHEMA ||
-          this.#ready.schemaVersion !== SERVE_SCHEMA_VERSION
-        ) {
-          this.#onFatal(
+      case "ready": {
+        const ready = msg as unknown as ServeReady;
+        if (ready.schema !== SERVE_SCHEMA || ready.schemaVersion !== SERVE_SCHEMA_VERSION) {
+          onFatal(
             new ServeError(
               "schema_mismatch",
-              `expected ${SERVE_SCHEMA} ${SERVE_SCHEMA_VERSION}, got ${this.#ready.schema} ${this.#ready.schemaVersion}`,
+              `expected ${SERVE_SCHEMA} ${SERVE_SCHEMA_VERSION}, got ${ready.schema} ${ready.schemaVersion}`,
             ),
           );
           this.#child?.kill();
           return;
         }
-        this.#onReady(this.#ready);
+        this.#ready = ready;
+        onReady(ready);
+        this.#pump();
         return;
+      }
       case "fatal":
-        this.#onFatal(new ServeError(String(msg.code), String(msg.message)));
+        onFatal(new ServeError(String(msg.code), String(msg.message)));
         return;
       case "result":
-      case "error":
-      case "bye": {
-        const id = String(msg.id);
-        const p = this.#pending.get(id);
-        if (!p) return;
-        this.#pending.delete(id);
-        clearTimeout(p.timer);
-        if (msg.type === "error") p.reject(new ServeError(String(msg.code), String(msg.message)));
-        else p.resolve(msg as unknown as ServeResult);
+      case "error": {
+        const job = this.#inflight;
+        if (!job || job.id !== String(msg.id)) {
+          this.#opts.onLog?.(`reply for unknown request: ${line.slice(0, 200)}`);
+          return;
+        }
+        this.#finish(job);
+        if (msg.type === "error") job.reject(new ServeError(String(msg.code), String(msg.message)));
+        else job.resolve(msg as unknown as ServeResult);
         return;
       }
     }
   }
 
-  #onExit(err: Error): void {
-    if (this.#exited) return;
-    this.#exited = err;
-    this.#onFatal(err);
-    for (const [id, p] of this.#pending) {
-      clearTimeout(p.timer);
-      p.reject(err);
-      this.#pending.delete(id);
+  #finish(job: Job): void {
+    clearTimeout(job.timer);
+    this.#inflight = undefined;
+    this.#pump();
+    if (!this.#inflight) {
+      for (const w of this.#idleWaiters.splice(0)) w();
     }
   }
 
-  /** Send one request. Resolves with the `result` line, rejects with ServeError on `error`. */
-  request(op: string, params: Record<string, unknown> = {}): Promise<ServeResult> {
-    const child = this.#child;
-    if (!child || this.#exited) {
-      return Promise.reject(this.#exited ?? new ServeError("not_started", "server not started"));
+  /** Child gone or unusable: fail startup and every request, in flight or queued. */
+  #fail(gen: number, err: Error): void {
+    if (gen !== this.#gen || this.#exited) return;
+    this.#exited = err;
+    this.#onStartupFailure(err);
+    const jobs = [...(this.#inflight ? [this.#inflight] : []), ...this.#queue];
+    this.#inflight = undefined;
+    this.#queue = [];
+    for (const j of jobs) {
+      clearTimeout(j.timer);
+      j.reject(err);
     }
-    const id = String(this.#nextId++);
+    for (const w of this.#idleWaiters.splice(0)) w();
+  }
+
+  #pump(): void {
+    const child = this.#child;
+    if (!child || this.#exited || !this.#ready || this.#inflight) return;
+    const job = this.#queue.shift();
+    if (!job) return;
+    this.#inflight = job;
     const { requestTimeoutMs = 120_000 } = this.#opts;
+    const gen = this.#gen;
+    job.timer = setTimeout(() => {
+      // Serve is serial and cannot cancel, so a stuck request means a stuck server.
+      const err = new ServeError("request_timeout", `request ${job.id} timed out`);
+      if (this.#inflight === job) {
+        this.#inflight = undefined;
+        job.reject(err);
+      }
+      this.#fail(gen, new ServeError("exited", "server killed after a request timed out"));
+      child.kill();
+    }, requestTimeoutMs);
+    child.stdin.write(job.line);
+  }
+
+  /** Queue one request. Resolves with the `result` line, rejects with ServeError on `error`. */
+  request(op: string, params: Record<string, unknown> = {}): Promise<ServeResult> {
+    if (!this.#child) return Promise.reject(new ServeError("not_started", "server not started"));
+    if (this.#exited) return Promise.reject(this.#exited);
+    const id = String(this.#nextId++);
     return new Promise<ServeResult>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.#pending.delete(id);
-        reject(new ServeError("request_timeout", `request ${id} timed out`));
-      }, requestTimeoutMs);
-      this.#pending.set(id, { resolve, reject, timer });
-      child.stdin.write(`${JSON.stringify({ id, op, ...params })}\n`);
+      this.#queue.push({ id, line: `${JSON.stringify({ id, op, ...params })}\n`, resolve, reject });
+      this.#pump();
     });
   }
 
-  /** Ask the server to shut down; kills it if it does not exit. */
-  async close(): Promise<void> {
+  /**
+   * Drop queued requests, let the one in flight finish, then shut the server down. Stdin stays open
+   * until that reply is in. Safe to call twice or before `start()`.
+   */
+  async dispose(): Promise<void> {
     const child = this.#child;
-    if (!child || this.#exited) return;
-    const done = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-    try {
-      await this.request("shutdown");
-    } catch {
-      // Already gone or unresponsive; fall through to kill.
+    if (!child || this.#exited) {
+      this.#child = undefined;
+      return;
     }
-    child.stdin.end();
-    const killer = setTimeout(() => child.kill(), 2000);
-    await done;
-    clearTimeout(killer);
+    const gone = new Promise<void>((resolve) => child.once("close", () => resolve()));
+    const err = new ServeError("disposed", "engine disposed");
+    for (const j of this.#queue.splice(0)) j.reject(err);
+    if (this.#inflight) await new Promise<void>((resolve) => this.#idleWaiters.push(resolve));
+    if (!this.#exited) {
+      child.stdin.write(`${JSON.stringify({ id: "bye", op: "shutdown" })}\n`);
+      child.stdin.end();
+      const killer = setTimeout(() => child.kill(), 2000);
+      await gone;
+      clearTimeout(killer);
+    }
+    this.#child = undefined;
   }
 }

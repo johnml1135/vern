@@ -16,8 +16,21 @@ describe("AnalysisCard", () => {
     expect(items[2]?.getAttribute("data-guessed")).toBe("true");
   });
 
+  it("explains an invalid-shape word", () => {
+    render(
+      <AnalysisCard
+        analysis={{ ...sampleAnalysis, word: "xq", status: "invalid-shape", analyses: [] }}
+      />,
+    );
+    expect(screen.getByText("Not in the alphabet")).toBeTruthy();
+  });
+
   it("says so when there is no reading", () => {
-    render(<AnalysisCard analysis={{ word: "zzz", readings: [] }} />);
+    render(
+      <AnalysisCard
+        analysis={{ ...sampleAnalysis, word: "zzz", status: "no-parse", analyses: [] }}
+      />,
+    );
     expect(screen.getByText("No analysis")).toBeTruthy();
   });
 });

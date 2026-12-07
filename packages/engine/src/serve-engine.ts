@@ -1,0 +1,154 @@
+import type { PanGlossEngine } from "./engine.ts";
+import { ServeClient, ServeError } from "./serve-client.ts";
+import { mapFull, mapLight } from "./trace-details.ts";
+import type {
+  AnalyzeOptions,
+  EngineError,
+  EngineState,
+  EntryCard,
+  Query,
+  Result,
+  ScreenRow,
+  SearchHit,
+  WordAnalysis,
+} from "./types.ts";
+
+export interface ServeEngineOptions {
+  /** Path to the pangloss binary. */
+  command: string;
+  /** Arguments before `serve`; tests use it to run a script through `node`. */
+  prefixArgs?: string[];
+  /** Let the root guesser run. Off by default (L7): guesses blur known and unknown words. */
+  guess?: boolean;
+  readyTimeoutMs?: number;
+  requestTimeoutMs?: number;
+  onLog?: (line: string) => void;
+}
+
+const fail = <T>(code: string, message: string): Result<T> => ({
+  ok: false,
+  error: { code, message },
+});
+
+const asError = (e: unknown): EngineError =>
+  e instanceof ServeError
+    ? { code: e.code, message: e.message }
+    : { code: "internal", message: e instanceof Error ? e.message : String(e) };
+
+/** `PanGlossEngine` over one resident `pangloss serve --project <path>` child. */
+export class ServeEngine implements PanGlossEngine {
+  #state: EngineState = { kind: "idle" };
+  #client: ServeClient | undefined;
+  #project: string | undefined;
+  #loading: Promise<Result<void>> | undefined;
+  readonly #listeners = new Set<(s: EngineState) => void>();
+  readonly #opts: ServeEngineOptions;
+
+  constructor(opts: ServeEngineOptions) {
+    this.#opts = opts;
+  }
+
+  get state(): EngineState {
+    return this.#state;
+  }
+
+  onStateChange(listener: (state: EngineState) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #set(state: EngineState): void {
+    this.#state = state;
+    for (const l of this.#listeners) l(state);
+  }
+
+  /** The arguments after the binary. `--guess=false` is forced; the flag's default is not relied on. */
+  commandLine(project: string): string[] {
+    return ["serve", "--project", project, this.#opts.guess ? "--guess" : "--guess=false"];
+  }
+
+  loadProject(path: string): Promise<Result<void>> {
+    if (path === "") return Promise.resolve(fail("bad_request", "empty project path"));
+    // Calls made while a load runs share it when they ask for the same project.
+    const run = (this.#loading ?? Promise.resolve(undefined)).then(() => this.#load(path));
+    this.#loading = run;
+    const clear = () => {
+      if (this.#loading === run) this.#loading = undefined;
+    };
+    run.then(clear, clear);
+    return run;
+  }
+
+  async #load(path: string): Promise<Result<void>> {
+    const old = this.#client;
+    this.#client = undefined;
+    await old?.dispose();
+    this.#project = path;
+    this.#set({ kind: "loading", project: path });
+    const { command, readyTimeoutMs, requestTimeoutMs, onLog } = this.#opts;
+    const client = new ServeClient({
+      command,
+      args: [...(this.#opts.prefixArgs ?? []), ...this.commandLine(path)],
+      ...(readyTimeoutMs !== undefined ? { readyTimeoutMs } : {}),
+      ...(requestTimeoutMs !== undefined ? { requestTimeoutMs } : {}),
+      ...(onLog ? { onLog } : {}),
+    });
+    this.#client = client;
+    try {
+      const ready = await client.start();
+      this.#set({ kind: "ready", project: path, loadMs: ready.loadMs });
+      return { ok: true, value: undefined };
+    } catch (e) {
+      const error = asError(e);
+      this.#set({ kind: "error", project: path, error });
+      return { ok: false, error };
+    }
+  }
+
+  async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {
+    if (word === "" || /\s/.test(word)) {
+      return fail("bad_request", "analyze takes one word without whitespace");
+    }
+    if (this.#loading) await this.#loading;
+    // A crashed server restarts on the next call.
+    if (this.#project && (!this.#client?.alive || this.#state.kind === "error")) {
+      const loaded = await this.loadProject(this.#project);
+      if (!loaded.ok) return loaded;
+    }
+    const client = this.#client;
+    if (!client || this.#state.kind !== "ready") return fail("not_loaded", "no project loaded");
+    const detail = opts.detail ?? "full";
+    try {
+      const reply = await client.request("parse", {
+        word,
+        ...(detail === "full" ? { traceDetails: true } : {}),
+      });
+      return detail === "full" ? mapFull(word, reply) : mapLight(word, reply);
+    } catch (e) {
+      const error = asError(e);
+      // A dead server shows in the status bar; a bad request does not change the state.
+      if (!client.alive) this.#set({ kind: "error", project: this.#project, error });
+      return { ok: false, error };
+    }
+  }
+
+  async screen(_words: string[]): Promise<Result<ScreenRow[]>> {
+    return fail("not_implemented", "screen is not built yet");
+  }
+
+  async search(_query: Query): Promise<Result<SearchHit[]>> {
+    return fail("not_implemented", "search is not built yet");
+  }
+
+  async entry(_id: string): Promise<Result<EntryCard>> {
+    return fail("not_implemented", "entry cards are not built yet");
+  }
+
+  async dispose(): Promise<void> {
+    const client = this.#client;
+    this.#client = undefined;
+    this.#project = undefined;
+    await client?.dispose();
+    this.#set({ kind: "idle" });
+  }
+}

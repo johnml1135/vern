@@ -1,0 +1,5 @@
+{"note": "hand-written", "pin": "v0.39.17", "schema": "pangloss.serve", "schemaVersion": 4, "type": "transcript"}
+{"diagnostics": [], "loadMs": 5, "schema": "pangloss.serve", "schemaVersion": 4, "type": "ready"}
+{"request": {"op": "parse", "word": "ok1"}, "response": {"exitCode": 0, "guessed": false, "result": "ok1\t-\n", "status": "ok", "type": "result", "workSteps": 1}}
+{"request": {"op": "parse", "word": "boom"}, "response": {"exitCode": 3, "type": "crash"}}
+{"request": {"op": "parse", "word": "after"}, "response": {"exitCode": 0, "guessed": false, "result": "after\t-\n", "status": "ok", "type": "result", "workSteps": 1}}

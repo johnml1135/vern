@@ -9,4 +9,6 @@ export {
   type ServeReady,
   type ServeResult,
 } from "./serve-client.ts";
+export { ServeEngine, type ServeEngineOptions } from "./serve-engine.ts";
+export { mapFull, mapLight } from "./trace-details.ts";
 export * from "./types.ts";

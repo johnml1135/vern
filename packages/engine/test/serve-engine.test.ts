@@ -1,0 +1,180 @@
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import { type EngineState, ServeEngine } from "../src/index.ts";
+
+const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
+const fixture = (name: string) =>
+  fileURLToPath(new URL(`./fixtures/${name}.transcript.jsonl`, import.meta.url));
+
+// ServeEngine runs `command serve --project <path> --guess=false`. FakePangloss reads the transcript
+// from `--project`, so the fixture path stands in for the project path.
+const engines: ServeEngine[] = [];
+function engine(): ServeEngine {
+  const e = new ServeEngine({
+    command: process.execPath,
+    prefixArgs: [fake],
+    readyTimeoutMs: 10_000,
+    requestTimeoutMs: 5_000,
+  });
+  engines.push(e);
+  return e;
+}
+afterEach(() => Promise.all(engines.splice(0).map((e) => e.dispose())));
+
+async function loaded(name: string): Promise<ServeEngine> {
+  const e = engine();
+  expect(await e.loadProject(fixture(name))).toEqual({ ok: true, value: undefined });
+  return e;
+}
+
+describe("ServeEngine full analysis", () => {
+  it("maps a recorded trace-details reply (Indonesian membaca)", async () => {
+    const e = await loaded("indonesian");
+    const r = await e.analyze("membaca");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value).toMatchObject({
+      word: "membaca",
+      detail: "full",
+      status: "ok",
+      capped: false,
+      guessed: false,
+    });
+    expect(r.value.analyses).toHaveLength(1);
+    const [prefix, root] = r.value.analyses[0]?.morphs ?? [];
+    expect(prefix).toMatchObject({
+      form: "meⁿ",
+      formWs: "id",
+      headword: "meN",
+      gloss: "AV",
+      glossWs: "en",
+      kind: "inflectional",
+      category: { abbr: "v", name: "Verb" },
+      guessed: false,
+      entryId: "c0ea3a41-9c3c-4927-a464-82f99e378e8e",
+    });
+    expect(root).toMatchObject({ form: "baca", gloss: "read", kind: "stem" });
+    expect(r.value.analyses[0]?.surface).toBe("mem+?baca");
+  });
+
+  it("keeps every analysis when a word has two", async () => {
+    const e = await loaded("states");
+    const r = await e.analyze("membacanya");
+    expect(r.ok && r.value.analyses.map((a) => a.id)).toEqual(["analysis-0", "analysis-1"]);
+    expect(r.ok && r.value.analyses[1]?.morphs[0]?.gloss).toBe("AV2");
+  });
+
+  it("reports ok with no analyses as no-parse", async () => {
+    const e = await loaded("indonesian");
+    const r = await e.analyze("waefrathi");
+    expect(r).toMatchObject({ ok: true, value: { status: "no-parse", analyses: [] } });
+  });
+
+  it("reports SKIPPED as invalid-shape", async () => {
+    const e = await loaded("indonesian");
+    const r = await e.analyze("xqzvk");
+    expect(r).toMatchObject({ ok: true, value: { status: "invalid-shape", analyses: [] } });
+  });
+
+  it("reports CAP with the partial analyses", async () => {
+    const e = await loaded("states");
+    const r = await e.analyze("capword");
+    expect(r).toMatchObject({ ok: true, value: { status: "cap", capped: true } });
+    expect(r.ok && r.value.analyses).toHaveLength(1);
+  });
+
+  it("turns a server error into a Result error and stays ready", async () => {
+    const e = await loaded("states");
+    expect(await e.analyze("badparse")).toMatchObject({ ok: false, error: { code: "internal" } });
+    expect(e.state.kind).toBe("ready");
+  });
+});
+
+describe("ServeEngine light analysis", () => {
+  it("returns status and signature without morphs", async () => {
+    const e = await loaded("indonesian");
+    const r = await e.analyze("membaca", { detail: "light" });
+    expect(r).toMatchObject({
+      ok: true,
+      value: { detail: "light", status: "ok", signature: "+|mem+?baca", analyses: [] },
+    });
+  });
+
+  it("maps signature - to no-parse and SKIPPED to invalid-shape", async () => {
+    const e = await loaded("indonesian");
+    expect(await e.analyze("waefrathi", { detail: "light" })).toMatchObject({
+      value: { status: "no-parse", signature: "-" },
+    });
+    expect(await e.analyze("xqzvk", { detail: "light" })).toMatchObject({
+      value: { status: "invalid-shape" },
+    });
+  });
+
+  it("maps TIMEOUT and MEMCAP, and refuses an unknown status", async () => {
+    const e = await loaded("states");
+    expect(await e.analyze("slowword", { detail: "light" })).toMatchObject({
+      value: { status: "timeout" },
+    });
+    expect(await e.analyze("bigword", { detail: "light" })).toMatchObject({
+      value: { status: "memcap" },
+    });
+    expect(await e.analyze("odd", { detail: "light" })).toMatchObject({
+      ok: false,
+      error: { code: "bad_reply" },
+    });
+  });
+});
+
+describe("ServeEngine lifecycle", () => {
+  it("goes loading, ready with the load time", async () => {
+    const e = engine();
+    const seen: EngineState["kind"][] = [];
+    e.onStateChange((s) => seen.push(s.kind));
+    expect(e.state.kind).toBe("idle");
+    await e.loadProject(fixture("indonesian"));
+    expect(seen).toEqual(["loading", "ready"]);
+    expect(e.state).toMatchObject({ kind: "ready", loadMs: expect.any(Number) });
+  });
+
+  it("goes to error on a fatal at load, with the server's code", async () => {
+    const e = engine();
+    const r = await e.loadProject(fixture("fatal"));
+    expect(r).toMatchObject({ ok: false, error: { code: "grammar_load_failed" } });
+    expect(e.state).toMatchObject({ kind: "error", error: { code: "grammar_load_failed" } });
+  });
+
+  it("refuses analyze before a project is loaded and rejects bad input", async () => {
+    const e = engine();
+    expect(await e.analyze("x")).toMatchObject({ ok: false, error: { code: "not_loaded" } });
+    expect(await e.analyze("two words")).toMatchObject({ error: { code: "bad_request" } });
+  });
+
+  it("survives a crash mid-request: error state, then a restart on the next call", async () => {
+    const e = await loaded("crash");
+    expect(await e.analyze("ok1", { detail: "light" })).toMatchObject({ ok: true });
+    const boom = await e.analyze("boom", { detail: "light" });
+    expect(boom).toMatchObject({ ok: false, error: { code: "exited" } });
+    expect(e.state.kind).toBe("error");
+    const again = await e.analyze("ok1", { detail: "light" });
+    expect(again).toMatchObject({ ok: true });
+    expect(e.state.kind).toBe("ready");
+  });
+
+  it("answers concurrent calls in order through the one queue", async () => {
+    const e = await loaded("indonesian");
+    const rs = await Promise.all(
+      ["membaca", "waefrathi", "xqzvk"].map((w) => e.analyze(w, { detail: "light" })),
+    );
+    expect(rs.map((r) => r.ok && r.value.status)).toEqual(["ok", "no-parse", "invalid-shape"]);
+  });
+
+  it("builds the serve command line with --guess=false unless asked", () => {
+    const seen = (guess: boolean | undefined) =>
+      new ServeEngine({
+        command: "pangloss",
+        ...(guess === undefined ? {} : { guess }),
+      }).commandLine("/p/x.fwdata");
+    expect(seen(undefined)).toEqual(["serve", "--project", "/p/x.fwdata", "--guess=false"]);
+    expect(seen(true)).toEqual(["serve", "--project", "/p/x.fwdata", "--guess"]);
+  });
+});
