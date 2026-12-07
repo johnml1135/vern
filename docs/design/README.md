@@ -1,9 +1,10 @@
 # Design research
 
-Research reports from 2026-12-07. They are copied in from the `vern-notes` repo (`research/`); until that lands, the files below are listed but not yet present.
+Research reports from 2026-12-07. They are snapshots: facts were checked against PanGloss 6ce35333 (v0.39.17) and Motif a36a738. Owner and lead decisions taken from them are in [decisions.md](decisions.md), which wins where a report disagrees.
 
 | Report | Topic |
 |---|---|
+| [decisions.md](decisions.md) | Round-1 decisions: owner answers (O1-O7) and lead calls (L1-L19) |
 | [CONTEXT.md](CONTEXT.md) | Shared context for round 1: what vern is, constraints, ground rules |
 | [platform.md](platform.md) | Repo layout, toolchain, React in webviews, test framework, CI, shipping the PanGloss CLI, WSL and Windows dev loop |
 | [analysis.md](analysis.md) | Analysis view: words, morphemes, glosses, entry hover |
