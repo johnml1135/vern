@@ -1,0 +1,60 @@
+{
+  "name": "vern",
+  "displayName": "Vern",
+  "description": "Try the PanGloss parser on a local FieldWorks project.",
+  "publisher": "johnml1135",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "main": "./dist/extension.cjs",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "vern.pickProject",
+        "title": "Vern: Pick FieldWorks Project"
+      },
+      {
+        "command": "vern.showAnalysis",
+        "title": "Vern: Show Analysis"
+      }
+    ],
+    "configuration": {
+      "title": "Vern",
+      "properties": {
+        "vern.projectsFolder": {
+          "type": "string",
+          "default": "",
+          "description": "Folder holding FieldWorks projects. Empty uses C:\\ProgramData\\SIL\\FieldWorks\\Projects on Windows and /mnt/c/ProgramData/SIL/FieldWorks/Projects under WSL."
+        },
+        "vern.pangloss.path": {
+          "type": "string",
+          "default": "",
+          "description": "Developer override: path to a pangloss binary. Skips the download and the pin check."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs && vite build --config vite.webview.config.ts",
+    "test": "npm run build && node build.mjs --tests && vscode-test"
+  },
+  "dependencies": {
+    "@vern/engine": "*",
+    "@vern/ui": "*"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10",
+    "@types/vscode": "^1.100.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "esbuild": "^0.28.2",
+    "react": "^19",
+    "react-dom": "^19",
+    "vite": "^8.4.1"
+  }
+}
