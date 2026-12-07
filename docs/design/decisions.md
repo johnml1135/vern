@@ -71,7 +71,7 @@ Platform
 - Open from round 1: Q1, segmentation ownership. The owner widened it: hosts include Firefox and LibreOffice, and text comes from XML, JSON, Markdown and code strings with escapes. Does PanGloss own the whole stack, or rely on preprocessing?
 
 ## Architecture grilling, round 2 (owner, 2026-12-07)
-- O15 (Q1) Three layers. (1) Extraction is a pluggable extractor library we own. (2) Segmentation and (3) checking/suggestions belong to PanGloss. The extractors emit decoded text spans with a language set and a piecewise-linear offset map: sorted [decodedIndex, rawOffset] checkpoints, only where escapes or skipped syntax occur. Positions are UTF-16 code units.
+- O15 (Q1) Three layers. (1) Extraction is a pluggable extractor library we own. (2) Segmentation and (3) checking/suggestions belong to PanGloss. The extractors emit decoded text spans with a language set and a piecewise-linear offset map: sorted [decodedIndex, rawOffset] checkpoints, only where escapes or skipped syntax occur. Positions are UTF-16 code units. (amended by O56)
   - plain text: identity.
   - Markdown/fwmd: unified/remark (mdast positions) plus fwmd plugins.
   - XML: saxes, with an `xml:lang` element stack and entity unescaping.
@@ -153,3 +153,5 @@ Platform
   - E=2: p50 ≤ 1 s, p99 ≤ 5 s;
   - Incomplete ≤ 10% at E=1 and ≤ 25% at E=2.
   The first measurement may revise them. The owner expects screen pruning to bring the times down. Diacritics (mark units, re-casing) are a whole plan of their own: cascade plan S.2 and S.9.
+
+- O56 (909 review) The PanGloss contract takes no offset map. PanGloss receives decoded text and returns decoded UTF-16 ranges; the extractor that built the map converts them back to raw positions (amends the round-2 Q1 wording; O15's extractor maps stand).
