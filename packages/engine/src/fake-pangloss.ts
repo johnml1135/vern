@@ -1,0 +1,111 @@
+import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { pathToFileURL } from "node:url";
+
+// A stdio server that speaks the pangloss.serve JSONL protocol and answers from a recorded
+// transcript. Run it as `node fake-pangloss.ts <transcript.jsonl>`.
+//
+// Transcript format, one JSON object per line:
+//   {"type":"transcript","pin":"v0.39.17","schema":"pangloss.serve","schemaVersion":4}
+//   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
+//   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
+
+export interface TranscriptEntry {
+  request: Record<string, unknown>;
+  response: Record<string, unknown>;
+}
+
+export interface Transcript {
+  header: Record<string, unknown>;
+  startup: Record<string, unknown>;
+  entries: TranscriptEntry[];
+}
+
+export function parseTranscript(text: string): Transcript {
+  const lines = text
+    .split("\n")
+    .filter((l) => l.trim() !== "")
+    .map((l) => JSON.parse(l) as Record<string, unknown>);
+  const header = lines.shift();
+  const startup = lines.shift();
+  if (header?.type !== "transcript") throw new Error("transcript must start with a header line");
+  if (startup?.type !== "ready" && startup?.type !== "fatal") {
+    throw new Error("transcript line 2 must be ready or fatal");
+  }
+  const entries = lines.map((l) => {
+    if (typeof l.request !== "object" || typeof l.response !== "object") {
+      throw new Error("transcript entry needs request and response");
+    }
+    return l as unknown as TranscriptEntry;
+  });
+  return { header, startup, entries };
+}
+
+/** Stable key: keys sorted, `id` dropped. */
+export function canonical(request: Record<string, unknown>): string {
+  const { id: _id, ...rest } = request;
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(rest).sort(([a], [b]) => (a < b ? -1 : 1))),
+  );
+}
+
+export function runFakePangloss(
+  transcript: Transcript,
+  input: NodeJS.ReadableStream,
+  output: NodeJS.WritableStream,
+  exit: (code: number) => void,
+): void {
+  const send = (obj: unknown) => output.write(`${JSON.stringify(obj)}\n`);
+  send(transcript.startup);
+  if (transcript.startup.type === "fatal") {
+    exit(1);
+    return;
+  }
+  const remaining = [...transcript.entries];
+  createInterface({ input })
+    .on("line", (line) => {
+      if (line.trim() === "") return;
+      let req: Record<string, unknown>;
+      try {
+        req = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        send({ id: null, type: "error", code: "bad_request", message: "invalid JSON" });
+        return;
+      }
+      const id = req.id;
+      if (typeof id !== "string") {
+        send({ id: null, type: "error", code: "bad_request", message: "id must be a string" });
+        return;
+      }
+      if (req.op === "shutdown") {
+        send({ id, type: "bye" });
+        exit(0);
+        return;
+      }
+      const key = canonical(req);
+      const at = remaining.findIndex((e) => canonical(e.request) === key);
+      if (at < 0) {
+        send({
+          id,
+          type: "error",
+          code: "no_transcript_match",
+          message: `no recorded response for ${key}`,
+        });
+        return;
+      }
+      const [entry] = remaining.splice(at, 1);
+      send({ id, ...entry?.response });
+    })
+    .on("close", () => exit(0));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const path = process.argv[2];
+  if (!path) {
+    process.stderr.write("usage: fake-pangloss.ts <transcript.jsonl>\n");
+    process.exit(2);
+  }
+  runFakePangloss(parseTranscript(readFileSync(path, "utf8")), process.stdin, process.stdout, (c) =>
+    process.exit(c),
+  );
+}
