@@ -3,6 +3,7 @@
   "displayName": "Vern",
   "description": "Try the PanGloss parser on a local FieldWorks project.",
   "publisher": "johnml1135",
+  "icon": "media/icon.png",
   "private": true,
   "version": "0.0.0",
   "type": "module",

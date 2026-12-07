@@ -1,4 +1,8 @@
+<p align="center"><img src="docs/assets/vern-the-fern-256.png" alt="Vern the Fern, a green fern with glasses holding a magnifying glass over phonetic symbols" width="200"></p>
+
 # vern
+
+Meet Vern the Fern.
 
 vern is a tech demo. It lets people try [PanGloss](https://github.com/sillsdev/PanGloss) on a local FieldWorks grammar, especially one they built with [Motif](https://github.com/sillsdev/motif). It is also the testbed for deploying PanGloss into editors and the web.
 
