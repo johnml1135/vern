@@ -4,6 +4,7 @@ Research reports from 2026-12-07. They are snapshots: facts were checked against
 
 | Report | Topic |
 |---|---|
+| [pangloss-service-architecture.md](pangloss-service-architecture.md) | Deep research: PanGloss as a spelling + analysis service (engine form, contract, caches, user data, multilingual, configuration, Hunspell); supersedes parts of decisions.md pending the owner grilling |
 | [decisions.md](decisions.md) | Round-1 decisions: owner answers (O1-O7) and lead calls (L1-L24) |
 | [CONTEXT.md](CONTEXT.md) | Shared context for round 1: what vern is, constraints, ground rules |
 | [platform.md](platform.md) | Repo layout, toolchain, React in webviews, test framework, CI, shipping the PanGloss CLI, WSL and Windows dev loop |
