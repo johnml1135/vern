@@ -1,8 +1,18 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   cachePath,
   downloadUrl,
@@ -20,13 +30,35 @@ const realPin = parsePin(readFileSync(join(here, "../../../pangloss.pin.json"), 
 
 const pin: Pin = {
   ...realPin,
+  tag: "v9.9.9",
   assets: { "linux-x64": { name: "fake-binary.txt", sha256: FIXTURE_SHA, size: 27 } },
 };
-const base = { pin, platform: "linux", arch: "x64", exists: existsSync };
+const store = () => mkdtempSync(join(tmpdir(), "vern-store-"));
+const target = (dir: string) => join(dir, "pangloss", "v9.9.9", "fake-binary.txt");
+const base = { pin, platform: "linux", arch: "x64" };
+
+// A local HTTP server stands in for GitHub. `fetch` is injected to point release URLs at it.
+let server: Server;
+let origin: string;
+let hits: string[] = [];
+let serve: (url: string) => { status: number; body?: Buffer | string } = () => ({ status: 404 });
+beforeAll(async () => {
+  server = createServer((req, res) => {
+    hits.push(req.url ?? "");
+    const r = serve(req.url ?? "");
+    res.statusCode = r.status;
+    res.end(r.body);
+  });
+  await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+afterAll(() => new Promise<void>((ok) => server.close(() => ok())));
+const toLocal: typeof fetch = (input) => fetch(String(input).replace("https://github.com", origin));
+const RELEASE_PATH = "/sillsdev/PanGloss/releases/download/v9.9.9/fake-binary.txt";
 
 describe("pin file", () => {
   it("parses the committed pin", () => {
-    expect(realPin.tag).toBe("v0.39.17");
+    expect(realPin.tag).toMatch(/^v\d+\.\d+\.\d+$/);
     expect(realPin.assets["linux-x64"]?.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(realPin.assets["win32-x64"]?.name).toBe("pangloss-win-x64.exe");
   });
@@ -34,9 +66,11 @@ describe("pin file", () => {
     const a = realPin.assets["linux-x64"];
     if (!a) throw new Error("no asset");
     expect(downloadUrl(realPin, a)).toBe(
-      "https://github.com/sillsdev/PanGloss/releases/download/v0.39.17/pangloss-linux-x64",
+      `https://github.com/sillsdev/PanGloss/releases/download/${realPin.tag}/pangloss-linux-x64`,
     );
-    expect(cachePath("/store", realPin, a)).toBe("/store/pangloss/v0.39.17/pangloss-linux-x64");
+    expect(cachePath("/store", realPin, a)).toBe(
+      `/store/pangloss/${realPin.tag}/pangloss-linux-x64`,
+    );
   });
   it("maps platforms", () => {
     expect(platformKey("linux", "x64")).toBe("linux-x64");
@@ -46,48 +80,89 @@ describe("pin file", () => {
 });
 
 describe("resolvePangloss", () => {
-  it("prefers the override and skips every check", async () => {
+  it("prefers the override and does no I/O", async () => {
     const r = await resolvePangloss({ ...base, storageDir: "/none", override: "/my/pangloss" });
-    expect(r).toEqual({ kind: "override", path: "/my/pangloss" });
+    expect(r).toEqual({ kind: "ready", path: "/my/pangloss", source: "override" });
   });
 
-  it("asks for a download when the cache is empty", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "vern-store-"));
-    const r = await resolvePangloss({ ...base, storageDir: dir });
+  it("downloads, verifies, makes executable and caches", async () => {
+    hits = [];
+    serve = (url) =>
+      url === RELEASE_PATH ? { status: 200, body: readFileSync(fixture) } : { status: 404 };
+    const dir = store();
+    const progress: number[] = [];
+    const r = await resolvePangloss({
+      ...base,
+      storageDir: dir,
+      fetch: toLocal,
+      onProgress: (n) => progress.push(n),
+    });
+    expect(r).toEqual({ kind: "ready", path: target(dir), source: "downloaded" });
+    expect(await sha256File(target(dir))).toBe(FIXTURE_SHA);
+    expect(statSync(target(dir)).mode & 0o111).not.toBe(0);
+    expect(progress.at(-1)).toBe(27);
+    // No temp files left behind.
+    expect(readdirSync(dirname(target(dir)))).toEqual(["fake-binary.txt"]);
+
+    // The second call reuses the cache.
+    hits = [];
+    const again = await resolvePangloss({ ...base, storageDir: dir, fetch: toLocal });
+    expect(again).toMatchObject({ kind: "ready", source: "cached" });
+    expect(hits).toEqual([]);
+  });
+
+  it("refuses a download with the wrong hash and leaves nothing on disk", async () => {
+    serve = () => ({ status: 200, body: "not the pinned binary" });
+    const dir = store();
+    const r = await resolvePangloss({ ...base, storageDir: dir, fetch: toLocal });
+    expect(r).toMatchObject({ kind: "failed", reason: "hash-mismatch" });
+    expect(existsSync(target(dir))).toBe(false);
+    expect(readdirSync(dirname(target(dir)))).toEqual([]);
+  });
+
+  it("reports an HTTP error", async () => {
+    serve = () => ({ status: 404 });
+    const r = await resolvePangloss({ ...base, storageDir: store(), fetch: toLocal });
     expect(r).toMatchObject({
-      kind: "needs-download",
-      path: join(dir, "pangloss", "v0.39.17", "fake-binary.txt"),
+      kind: "failed",
+      reason: "download",
+      message: expect.stringContaining("404"),
     });
   });
 
-  it("accepts a cached file whose sha256 matches", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "vern-store-"));
-    mkdirSync(join(dir, "pangloss", "v0.39.17"), { recursive: true });
-    copyFileSync(fixture, join(dir, "pangloss", "v0.39.17", "fake-binary.txt"));
-    expect(await sha256File(fixture)).toBe(FIXTURE_SHA);
-    const r = await resolvePangloss({ ...base, storageDir: dir });
-    expect(r.kind).toBe("cached");
+  it("reports an unreachable network", async () => {
+    const r = await resolvePangloss({
+      ...base,
+      storageDir: store(),
+      fetch: () => Promise.reject(new Error("getaddrinfo ENOTFOUND github.com")),
+    });
+    expect(r).toMatchObject({
+      kind: "failed",
+      reason: "download",
+      message: expect.stringContaining("ENOTFOUND"),
+    });
   });
 
-  it("flags a cached file with the wrong hash", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "vern-store-"));
-    mkdirSync(join(dir, "pangloss", "v0.39.17"), { recursive: true });
-    copyFileSync(fixture, join(dir, "pangloss", "v0.39.17", "fake-binary.txt"));
-    const wrong: Pin = {
-      ...pin,
-      assets: { "linux-x64": { name: "fake-binary.txt", sha256: "0".repeat(64), size: 27 } },
-    };
-    const r = await resolvePangloss({ ...base, pin: wrong, storageDir: dir });
-    expect(r).toMatchObject({ kind: "corrupt", expected: "0".repeat(64), actual: FIXTURE_SHA });
+  it("replaces a cached file whose hash is wrong", async () => {
+    serve = () => ({ status: 200, body: readFileSync(fixture) });
+    const dir = store();
+    mkdirSync(dirname(target(dir)), { recursive: true });
+    writeFileSync(target(dir), "truncat");
+    const r = await resolvePangloss({ ...base, storageDir: dir, fetch: toLocal });
+    expect(r).toMatchObject({ kind: "ready", source: "downloaded" });
+    expect(await sha256File(target(dir))).toBe(FIXTURE_SHA);
   });
 
-  it("reports an unsupported platform", async () => {
+  it("says plainly that a platform is unsupported", async () => {
     const r = await resolvePangloss({
       ...base,
       platform: "darwin",
       arch: "arm64",
       storageDir: "/s",
     });
-    expect(r.kind).toBe("unsupported");
+    expect(r).toMatchObject({
+      kind: "unsupported",
+      message: expect.stringContaining("darwin-arm64"),
+    });
   });
 });

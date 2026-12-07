@@ -1,0 +1,141 @@
+import type {
+  Analysis,
+  AnalysisDetail,
+  EngineError,
+  Morph,
+  MorphKind,
+  ParseStatus,
+  Result,
+  WordAnalysis,
+} from "./types.ts";
+
+// Maps a serve `parse` reply to WordAnalysis. Shapes: docs/design/analysis.md F1 (trace-details
+// schemaVersion 7); a recorded reply is test/fixtures/indonesian.transcript.jsonl.
+
+type Json = Record<string, unknown>;
+
+const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
+const text = (v: unknown): { text: string; ws: string } =>
+  isObj(v) ? { text: str(v.text), ws: str(v.writingSystem) } : { text: "", ws: "" };
+
+const STATUS: Record<string, ParseStatus> = {
+  ok: "ok",
+  SKIPPED: "invalid-shape",
+  CAP: "cap",
+  TIMEOUT: "timeout",
+  MEMCAP: "memcap",
+};
+
+const KINDS: Record<string, MorphKind> = {
+  stem: "stem",
+  inflectional: "inflectional",
+  derivational: "derivational",
+};
+
+function fail(message: string): Result<WordAnalysis> {
+  const error: EngineError = { code: "bad_reply", message };
+  return { ok: false, error };
+}
+
+export function mapMorph(raw: unknown): Morph {
+  const m = isObj(raw) ? raw : {};
+  const form = text(m.form);
+  const gloss = text(m.gloss);
+  const id = isObj(m.identity) ? m.identity : {};
+  const msa = isObj(m.msa) ? m.msa : {};
+  const cat = isObj(msa.category) ? msa.category : undefined;
+  const slot = isObj(msa.slot) ? msa.slot : isObj(m.slot) ? m.slot : undefined;
+  return {
+    form: form.text,
+    formWs: form.ws,
+    headword: text(m.headword).text,
+    gloss: gloss.text,
+    glossWs: gloss.ws,
+    ...(cat
+      ? { category: { abbr: str(cat.abbreviation), name: str(cat.name), id: str(cat.id) } }
+      : {}),
+    kind: KINDS[str(msa.kind)] ?? "other",
+    ...(slot
+      ? { slot: { id: str(slot.id), name: str(slot.name), optional: slot.optional === true } }
+      : {}),
+    // `quality: "guessed"` is the expected spelling; the guesser never fired in the recordings.
+    guessed: (m.guessedString ?? null) !== null || id.quality === "guessed",
+    entryId: str(id.entryId),
+    formId: str(id.formId),
+    msaId: str(id.msaId),
+    ...(typeof id.inflTypeId === "string" ? { inflTypeId: id.inflTypeId } : {}),
+  };
+}
+
+/** `reply` is a serve `result` line for `parse` with `traceDetails:true`. */
+export function mapFull(word: string, reply: Json): Result<WordAnalysis> {
+  const status = STATUS[str(reply.status)];
+  if (!status) return fail(`unknown parse status ${JSON.stringify(reply.status)}`);
+  const detail = reply.result;
+  if (!isObj(detail) || !isObj(detail.result)) return fail("trace-details result is missing");
+  const search = isObj(detail.search) ? detail.search : {};
+  const rawAnalyses = Array.isArray(detail.result.analyses) ? detail.result.analyses : [];
+  const analyses: Analysis[] = rawAnalyses.map((a, i) => {
+    const r = isObj(a) ? a : {};
+    const morphs = (Array.isArray(r.morphs) ? r.morphs : []).map(mapMorph);
+    return {
+      id: str(r.analysisId, `analysis-${i}`),
+      index: typeof r.index === "number" ? r.index : i,
+      surface: str(r.surface),
+      morphs,
+      guessed: morphs.some((x) => x.guessed),
+    };
+  });
+  return {
+    ok: true,
+    value: build(word, "full", status, analyses, {
+      signature: str(detail.result.signature) || undefined,
+      guessed: reply.guessed === true || detail.result.guessed === true,
+      workSteps: num(reply.workSteps),
+      elapsedMs: Math.round(num(search.elapsedNs) / 1e6),
+    }),
+  };
+}
+
+/** `reply` is a serve `result` line for a plain `parse`: `result` is `"<word>\t<signature>\n"`. */
+export function mapLight(word: string, reply: Json): Result<WordAnalysis> {
+  const status = STATUS[str(reply.status)];
+  if (!status) return fail(`unknown parse status ${JSON.stringify(reply.status)}`);
+  if (typeof reply.result !== "string") return fail("plain parse result is not a string");
+  const tab = reply.result.indexOf("\t");
+  const signature = (tab < 0 ? "" : reply.result.slice(tab + 1)).replace(/\r?\n$/, "");
+  return {
+    ok: true,
+    value: build(word, "light", status, [], {
+      signature,
+      guessed: reply.guessed === true,
+      workSteps: num(reply.workSteps),
+      elapsedMs: 0,
+    }),
+  };
+}
+
+const num = (v: unknown): number => (typeof v === "number" ? v : 0);
+
+function build(
+  word: string,
+  detail: AnalysisDetail,
+  status: ParseStatus,
+  analyses: Analysis[],
+  extra: { signature?: string | undefined; guessed: boolean; workSteps: number; elapsedMs: number },
+): WordAnalysis {
+  // `ok` with nothing parsed is no-parse; a plain parse says so with the signature `-`.
+  const parsed = detail === "full" ? analyses.length > 0 : extra.signature !== "-";
+  return {
+    word,
+    detail,
+    status: status === "ok" && !parsed ? "no-parse" : status,
+    analyses,
+    ...(extra.signature !== undefined ? { signature: extra.signature } : {}),
+    capped: status === "cap",
+    guessed: extra.guessed,
+    workSteps: extra.workSteps,
+    elapsedMs: extra.elapsedMs,
+  };
+}

@@ -1,29 +1,66 @@
-// First cut of the engine types. Analysis shapes follow Motif's ParserReading and
-// ParserReadingMorph (src/SIL.Motif.Contract/Responses/ParseAnalysis.cs); screen rows
-// follow PanGloss `screen-row` (index, wordform, outcome, reason).
+// Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
+// ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, outcome, reason).
 
-export interface ParserReadingMorph {
-  /** Allomorph with its morph-type markers, for example `-a`. */
+/** Writing-system id, for example `id` or `en`. */
+export type WsId = string;
+
+/**
+ * How a parse ended. `ok` with no analyses is reported as `no-parse`; PanGloss `SKIPPED` (a word
+ * with characters outside the phoneme inventory) is `invalid-shape`.
+ */
+export type ParseStatus = "ok" | "no-parse" | "invalid-shape" | "cap" | "timeout" | "memcap";
+
+export type MorphKind = "stem" | "inflectional" | "derivational" | "other";
+
+/** One morpheme of one analysis, from a trace-details `morphs[]` item. */
+export interface Morph {
+  /** Underlying allomorph, for example `meⁿ`. */
   form: string;
-  /** Sense gloss. */
+  formWs: WsId;
+  /** The entry headword, for example `meN`. */
+  headword: string;
   gloss: string;
-  /** Interlinear category abbreviation, for example `v` or `v:Any`. */
-  category: string;
-  inflectionType?: string;
+  glossWs: WsId;
+  category?: { abbr: string; name: string; id: string };
+  kind: MorphKind;
+  slot?: { id: string; name: string; optional: boolean };
   /** True when the root was guessed rather than found in the lexicon. */
   guessed: boolean;
-  /** A `silfw:` link to the FieldWorks object. */
-  fieldWorksLink?: string;
+  entryId: string;
+  formId: string;
+  msaId: string;
+  inflTypeId?: string;
 }
 
-export interface ParserReading {
-  morphs: ParserReadingMorph[];
-  signature?: string;
+export interface Analysis {
+  id: string;
+  index: number;
+  /** PanGloss's joined surface string; the `+?` joiner is not parsed. */
+  surface: string;
+  morphs: Morph[];
+  guessed: boolean;
+}
+
+export type AnalysisDetail = "light" | "full";
+
+export interface AnalyzeOptions {
+  /** `full` asks for trace details (morphs); `light` is the plain parse (status and signature). */
+  detail?: AnalysisDetail;
 }
 
 export interface WordAnalysis {
   word: string;
-  readings: ParserReading[];
+  /** What was asked for. A `light` result has a signature and no analyses. */
+  detail: AnalysisDetail;
+  status: ParseStatus;
+  /** Empty for `light`. */
+  analyses: Analysis[];
+  /** The plain-parse signature, for example `+|mem+?baca`; `-` means no parse. */
+  signature?: string;
+  capped: boolean;
+  guessed: boolean;
+  workSteps: number;
+  elapsedMs: number;
 }
 
 export interface EntrySense {
@@ -57,7 +94,7 @@ export interface Query {
 
 export interface SearchHit {
   wordform: string;
-  readings: ParserReading[];
+  analyses: Analysis[];
 }
 
 export type Result<T, E = EngineError> = { ok: true; value: T } | { ok: false; error: E };
@@ -66,3 +103,10 @@ export interface EngineError {
   code: string;
   message: string;
 }
+
+/** What the engine is doing, for the status bar. */
+export type EngineState =
+  | { kind: "idle" }
+  | { kind: "loading"; project: string }
+  | { kind: "ready"; project: string; loadMs: number }
+  | { kind: "error"; project?: string; error: EngineError };

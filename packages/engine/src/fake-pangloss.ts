@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 //   {"type":"transcript","pin":"v0.39.17","schema":"pangloss.serve","schemaVersion":4}
 //   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
 //   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
+//   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying
 
 export interface TranscriptEntry {
   request: Record<string, unknown>;
@@ -94,15 +95,21 @@ export function runFakePangloss(
         return;
       }
       const [entry] = remaining.splice(at, 1);
+      if (entry?.response.type === "crash") {
+        exit(Number(entry.response.exitCode ?? 1));
+        return;
+      }
       send({ id, ...entry?.response });
     })
     .on("close", () => exit(0));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const path = process.argv[2];
+  // Mimics `pangloss serve --project <transcript>`; a bare path works too.
+  const at = process.argv.indexOf("--project");
+  const path = at > 0 ? process.argv[at + 1] : process.argv[2];
   if (!path) {
-    process.stderr.write("usage: fake-pangloss.ts <transcript.jsonl>\n");
+    process.stderr.write("usage: fake-pangloss.ts [serve --project] <transcript.jsonl>\n");
     process.exit(2);
   }
   runFakePangloss(parseTranscript(readFileSync(path, "utf8")), process.stdin, process.stdout, (c) =>

@@ -1,3 +1,4 @@
+import { copyFileSync, mkdirSync } from "node:fs";
 import { build } from "esbuild";
 
 const tests = process.argv.includes("--tests");
@@ -14,6 +15,9 @@ if (tests) {
     sourcemap: true,
   });
 } else {
+  // The extension reads the pin at runtime to know which binary to download.
+  mkdirSync("dist", { recursive: true });
+  copyFileSync("../../pangloss.pin.json", "dist/pangloss.pin.json");
   await build({
     entryPoints: ["src/extension.ts"],
     outfile: "dist/extension.cjs",

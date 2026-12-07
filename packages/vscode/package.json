@@ -34,6 +34,11 @@
           "default": "",
           "description": "Folder holding FieldWorks projects. Empty uses C:\\ProgramData\\SIL\\FieldWorks\\Projects on Windows and /mnt/c/ProgramData/SIL/FieldWorks/Projects under WSL."
         },
+        "vern.pangloss.guess": {
+          "type": "boolean",
+          "default": false,
+          "description": "Let PanGloss guess roots it cannot find in the lexicon. Off by default: guesses blur known and unknown words."
+        },
         "vern.pangloss.path": {
           "type": "string",
           "default": "",

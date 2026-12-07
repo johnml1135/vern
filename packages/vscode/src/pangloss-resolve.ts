@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { join } from "node:path";
+import { createReadStream, createWriteStream } from "node:fs";
+import { chmod, mkdir, rename, stat, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
-// Stub. The real downloader (stream, verify, chmod, atomic rename, progress) is
-// https://github.com/johnml1135/vern/issues/3. This file decides where the binary lives and
-// whether a file on disk is the pinned one.
+// Finds the pinned pangloss binary, or downloads it from the GitHub release into globalStorage
+// (L16). The file is hashed while it streams to a temp name and only renamed into place, and made
+// executable, once the sha256 matches the pin.
 
 export interface PinAsset {
   name: string;
@@ -52,33 +55,134 @@ export function sha256File(path: string): Promise<string> {
 }
 
 export type Resolution =
-  | { kind: "override"; path: string }
-  | { kind: "cached"; path: string }
-  | { kind: "needs-download"; path: string; url: string; asset: PinAsset }
-  | { kind: "unsupported"; platform: string; arch: string }
-  | { kind: "corrupt"; path: string; expected: string; actual: string };
+  | { kind: "ready"; path: string; source: "override" | "cached" | "downloaded" }
+  | { kind: "unsupported"; platform: string; arch: string; message: string }
+  | { kind: "failed"; reason: "download" | "hash-mismatch" | "write"; message: string };
 
 export interface ResolveInput {
   pin: Pin;
   platform: string;
   arch: string;
+  /** The extension's globalStorage directory. */
   storageDir: string;
-  /** `vern.pangloss.path`; empty or undefined means none. */
+  /** `vern.pangloss.path`; empty or undefined means none. Used as is, with no pin check. */
   override?: string;
-  exists: (path: string) => boolean;
-  hash?: (path: string) => Promise<string>;
+  /** Injected in tests; defaults to the global `fetch`. */
+  fetch?: typeof fetch;
+  onProgress?: (receivedBytes: number, totalBytes: number) => void;
 }
 
-export async function resolvePangloss(input: ResolveInput): Promise<Resolution> {
+/** What is on disk for this platform, without touching the network. */
+export type Inspection =
+  | { kind: "override"; path: string }
+  | { kind: "cached"; path: string }
+  | { kind: "needs-download"; path: string; url: string; asset: PinAsset }
+  | { kind: "unsupported"; platform: string; arch: string }
+  | { kind: "corrupt"; path: string; asset: PinAsset; expected: string; actual: string };
+
+export async function inspectPangloss(input: ResolveInput): Promise<Inspection> {
   if (input.override) return { kind: "override", path: input.override };
   const key = platformKey(input.platform, input.arch);
   const asset = key ? input.pin.assets[key] : undefined;
   if (!asset) return { kind: "unsupported", platform: input.platform, arch: input.arch };
   const path = cachePath(input.storageDir, input.pin, asset);
-  if (!input.exists(path)) {
+  if (
+    !(await stat(path).then(
+      () => true,
+      () => false,
+    ))
+  ) {
     return { kind: "needs-download", path, url: downloadUrl(input.pin, asset), asset };
   }
-  const actual = await (input.hash ?? sha256File)(path);
-  if (actual !== asset.sha256) return { kind: "corrupt", path, expected: asset.sha256, actual };
+  const actual = await sha256File(path);
+  if (actual !== asset.sha256)
+    return { kind: "corrupt", path, asset, expected: asset.sha256, actual };
   return { kind: "cached", path };
 }
+
+export async function resolvePangloss(input: ResolveInput): Promise<Resolution> {
+  const found = await inspectPangloss(input);
+  switch (found.kind) {
+    case "override":
+      return { kind: "ready", path: found.path, source: "override" };
+    case "cached":
+      return { kind: "ready", path: found.path, source: "cached" };
+    case "unsupported":
+      return {
+        kind: "unsupported",
+        platform: found.platform,
+        arch: found.arch,
+        message: `Vern has no PanGloss build for ${found.platform}-${found.arch} (Windows x64 and Linux x64 only). Set vern.pangloss.path to use your own binary.`,
+      };
+    case "corrupt":
+      // A truncated or edited cache entry: drop it and fetch it again.
+      await unlink(found.path).catch(() => {});
+      return download(input, found.asset, found.path);
+    case "needs-download":
+      return download(input, found.asset, found.path);
+  }
+}
+
+async function download(
+  input: ResolveInput,
+  asset: PinAsset,
+  finalPath: string,
+): Promise<Resolution> {
+  const doFetch = input.fetch ?? fetch;
+  const url = downloadUrl(input.pin, asset);
+  const tmp = `${finalPath}.${process.pid}-${Date.now()}.partial`;
+  try {
+    let res: Response;
+    try {
+      res = await doFetch(url);
+    } catch (e) {
+      return failed("download", `could not reach ${url}: ${msg(e)}`);
+    }
+    if (!res.ok || !res.body) {
+      return failed("download", `${url} answered HTTP ${res.status}`);
+    }
+    await mkdir(dirname(finalPath), { recursive: true });
+    const hash = createHash("sha256");
+    let received = 0;
+    const total = Number(res.headers.get("content-length")) || asset.size;
+    try {
+      await pipeline(
+        Readable.fromWeb(res.body as import("node:stream/web").ReadableStream<Uint8Array>),
+        async function* (chunks: AsyncIterable<Buffer>) {
+          for await (const c of chunks) {
+            hash.update(c);
+            received += c.length;
+            input.onProgress?.(received, total);
+            yield c;
+          }
+        },
+        createWriteStream(tmp, { mode: 0o600 }),
+      );
+    } catch (e) {
+      return failed("download", `download of ${url} failed: ${msg(e)}`);
+    }
+    const actual = hash.digest("hex");
+    if (actual !== asset.sha256) {
+      return failed(
+        "hash-mismatch",
+        `${asset.name} from ${url} has sha256 ${actual}, but the pin expects ${asset.sha256}; not installed.`,
+      );
+    }
+    try {
+      if (input.platform !== "win32") await chmod(tmp, 0o755);
+      await rename(tmp, finalPath);
+    } catch (e) {
+      return failed("write", `could not install ${finalPath}: ${msg(e)}`);
+    }
+    return { kind: "ready", path: finalPath, source: "downloaded" };
+  } finally {
+    await unlink(tmp).catch(() => {});
+  }
+}
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const failed = (reason: "download" | "hash-mismatch" | "write", message: string): Resolution => ({
+  kind: "failed",
+  reason,
+  message,
+});

@@ -17,16 +17,16 @@ function wire(handlers: Parameters<typeof createRpcServer>[0]) {
 
 describe("typed rpc", () => {
   it("round-trips a call", async () => {
-    const client = wire({ "analysis.sample": () => sampleAnalysis });
-    expect(await client.call("analysis.sample", undefined)).toEqual(sampleAnalysis);
+    const client = wire({ "analysis.current": () => sampleAnalysis });
+    expect(await client.call("analysis.current", undefined)).toEqual(sampleAnalysis);
   });
 
   it("turns a handler failure into a rejection", async () => {
     const client = wire({
-      "analysis.sample": () => {
+      "analysis.current": () => {
         throw new Error("boom");
       },
     });
-    await expect(client.call("analysis.sample", undefined)).rejects.toThrow("boom");
+    await expect(client.call("analysis.current", undefined)).rejects.toThrow("boom");
   });
 });

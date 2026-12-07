@@ -2,7 +2,8 @@ import type { WordAnalysis } from "@vern/engine";
 
 /** Typed RPC between a webview and its host. Types only: every host reuses them. */
 export interface Api {
-  "analysis.sample": { params: undefined; result: WordAnalysis };
+  /** The analysis the host last computed for this panel, if any. */
+  "analysis.current": { params: undefined; result: WordAnalysis | undefined };
 }
 
 export type Method = keyof Api;

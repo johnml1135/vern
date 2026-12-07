@@ -1,26 +1,66 @@
 import * as assert from "node:assert";
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+
+// dist/test/extension.test.cjs -> repo root
+const root = resolve(__dirname, "../../../..");
+const fakePangloss = join(root, "packages/engine/src/fake-pangloss.ts");
+const transcript = join(root, "packages/engine/test/fixtures/indonesian.transcript.jsonl");
 
 const entryXml = (n: number) =>
   `<rt class="LexEntry" guid="e000000${n}-0000-0000-0000-000000000000"><HomographNumber val="0" /></rt>`;
 const project = (entries: number) =>
   `<?xml version="1.0"?><languageproject>${Array.from({ length: entries }, (_, i) => entryXml(i + 1)).join("")}</languageproject>`;
 
+async function until(cond: () => boolean, what: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(cond(), `timed out waiting for ${what}`);
+}
+
+/** The `--project` values the wrapper was started with, in order. */
+function projectArgs(argsLog: string): string[] {
+  if (!existsSync(argsLog)) return [];
+  return readFileSync(argsLog, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split(" ")[line.split(" ").indexOf("--project") + 1] ?? "");
+}
+
 suite("vern extension", () => {
-  test("pickProject remembers the pick and showAnalysis reaches the webview", async () => {
+  test("a picked project is copied and indexed, the engine serves the copy, and a reload restarts it", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext, "extension is installed in the test host");
     const api = await ext.activate();
 
-    // A tmp "project"; the extension only lists and remembers its path.
+    // A tmp "project" the extension copies; `vern.pangloss.path` is a script that runs FakePangloss
+    // on the transcript as if it were `pangloss`, ignoring `--project` but logging it.
     const dir = mkdtempSync(join(tmpdir(), "vern-it-"));
     mkdirSync(join(dir, "Demo"));
     const fwdata = join(dir, "Demo", "Demo.fwdata");
     writeFileSync(fwdata, project(1));
+    const argsLog = join(dir, "args.log");
+    const bin = join(dir, "pangloss");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
+    );
+    chmodSync(bin, 0o755);
+    await vscode.workspace
+      .getConfiguration("vern")
+      .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
+
     assert.strictEqual(
       await vscode.commands.executeCommand("vern.pickProject", { path: fwdata }),
       fwdata,
@@ -28,25 +68,66 @@ suite("vern extension", () => {
     assert.strictEqual(api.getProject(), fwdata);
     assert.strictEqual(api.getIndex()?.counts().entries, 1);
     assert.strictEqual(api.reloadPending, false);
+    assert.strictEqual(api.engineState().kind, "idle", "the engine starts lazily");
+
+    const doc = await vscode.workspace.openTextDocument({ content: "membaca waefrathi" });
+    const editor = await vscode.window.showTextDocument(doc);
+    editor.selection = new vscode.Selection(0, 3, 0, 3);
+    // Two quick commands share one engine.
+    await Promise.all([
+      vscode.commands.executeCommand("vern.showAnalysis"),
+      vscode.commands.executeCommand("vern.showAnalysis"),
+    ]);
+
+    await until(
+      () => api.rpcCalls.includes("analysis.current"),
+      "the webview to ask for the analysis",
+    );
+    const first = api.lastAnalysis();
+    assert.strictEqual(first?.word, "membaca");
+    assert.strictEqual(first?.status, "ok");
+    assert.deepStrictEqual(
+      first?.analyses[0]?.morphs.map((m) => m.gloss),
+      ["AV", "read"],
+    );
+    assert.strictEqual(api.engineState().kind, "ready");
+
+    // L17: the engine serves the cached copy, never the source.
+    const started = projectArgs(argsLog);
+    assert.strictEqual(started.length, 1, "one engine process for two commands");
+    const cachedBefore = started[0] as string;
+    assert.notStrictEqual(cachedBefore, fwdata);
+    assert.notStrictEqual(dirname(cachedBefore), dirname(fwdata));
+    assert.strictEqual(basename(cachedBefore), "Demo.fwdata");
+    assert.ok(existsSync(cachedBefore), "the cached copy exists");
+
+    // A second word reuses the engine.
+    editor.selection = new vscode.Selection(0, 12, 0, 12);
+    await vscode.commands.executeCommand("vern.showAnalysis");
+    assert.strictEqual(api.lastAnalysis()?.word, "waefrathi");
+    assert.strictEqual(api.lastAnalysis()?.status, "no-parse");
+    assert.strictEqual(projectArgs(argsLog).length, 1);
 
     // FieldWorks re-saves: the extension asks, it does not reload by itself.
     writeFileSync(fwdata, project(2));
     utimesSync(fwdata, new Date(), new Date(Date.now() + 10_000));
     void api.checkForChanges(); // resolves only when the notification is answered
-    const until = Date.now() + 5000;
-    while (!api.reloadPending && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-    assert.strictEqual(api.reloadPending, true);
+    await until(() => api.reloadPending, "the reload prompt");
     assert.strictEqual(api.getIndex()?.counts().entries, 1);
+    assert.strictEqual(api.engineState().kind, "ready", "the old engine runs until reload");
     await vscode.commands.executeCommand("vern.reloadProject");
     assert.strictEqual(api.reloadPending, false);
     assert.strictEqual(api.getIndex()?.counts().entries, 2);
+    await until(() => api.engineState().kind === "idle", "the engine to be released on reload");
 
+    // The next analysis restarts it on the new copy.
+    editor.selection = new vscode.Selection(0, 3, 0, 3);
     await vscode.commands.executeCommand("vern.showAnalysis");
-    const deadline = Date.now() + 15_000;
-    while (!api.rpcCalls.includes("analysis.sample") && Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    assert.deepStrictEqual([...api.rpcCalls], ["analysis.sample"]);
+    const after = projectArgs(argsLog);
+    assert.strictEqual(after.length, 2);
+    assert.notStrictEqual(after[1], cachedBefore);
+    assert.notStrictEqual(after[1], fwdata);
+    assert.ok(existsSync(after[1] as string));
     console.log(`node ${process.versions.node}, vscode ${vscode.version}`);
   });
 });
