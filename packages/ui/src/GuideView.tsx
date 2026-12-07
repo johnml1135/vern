@@ -8,7 +8,7 @@ import {
   type Run,
   type WritingSystem,
 } from "@vern/fwmd";
-import type { CSSProperties, ReactNode } from "react";
+import { type CSSProperties, Fragment, type ReactNode } from "react";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
@@ -30,9 +30,15 @@ function runStyle(ws: WritingSystem, run: Run): CSSProperties {
 }
 
 /** Splits text at hard line breaks (U+2028) into pieces and `<br>`s. */
-function withBreaks(text: string): ReactNode[] {
+function withBreaks(text: string): ReactNode {
   const parts = text.split(String.fromCharCode(0x2028));
-  return parts.flatMap((p, i) => (i === 0 ? [p] : [<br key={`br${i}`} />, p]));
+  return parts.map((p, i) => (
+    // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text are positional
+    <Fragment key={i}>
+      {i > 0 ? <br /> : null}
+      {p}
+    </Fragment>
+  ));
 }
 
 function RunView({ run, systems }: { run: Run; systems: Systems }) {

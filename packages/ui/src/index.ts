@@ -10,3 +10,4 @@ export {
   type RpcClient,
 } from "./rpc.ts";
 export { sampleAnalysis } from "./sample.ts";
+export { sampleGuide } from "./sampleGuide.ts";

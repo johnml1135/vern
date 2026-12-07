@@ -9,7 +9,8 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@vern/ui": "*"
+    "@vern/ui": "*",
+    "@vern/fwmd": "*"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
