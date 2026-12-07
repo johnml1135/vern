@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@vern/engine": "*",
-    "@vscode-elements/react-elements": "^2.4.0"
+    "@vscode-elements/react-elements": "^2.4.0",
+    "@vern/fwmd": "*"
   },
   "peerDependencies": {
     "react": "^19",

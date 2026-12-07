@@ -20,6 +20,13 @@ export default defineConfig({
         },
       },
       {
+        test: {
+          name: "fwmd",
+          environment: "node",
+          include: ["packages/fwmd/**/*.test.ts"],
+        },
+      },
+      {
         test: { name: "ui", environment: "happy-dom", include: ["packages/ui/**/*.test.{ts,tsx}"] },
       },
       {
