@@ -541,3 +541,24 @@ export const selectionState: PanelState = {
     items: sampleWords.slice(0, 4).map((analysis) => ({ word: analysis.word, analysis })),
   },
 };
+
+/** A whole document: plain parses only (L1), so no readings, just status and signature. */
+export const documentState: PanelState = {
+  project: "Motif-J5-Indonesian",
+  ws: indonesianWs,
+  selection: {
+    mode: "light",
+    scope: "document",
+    done: 4,
+    total: 4,
+    items: sampleWords.slice(0, 4).map((a) => ({
+      word: a.word,
+      analysis: {
+        ...a,
+        detail: "light",
+        analyses: [],
+        signature: a.status === "ok" ? "+|x+?y" : "-",
+      },
+    })),
+  },
+};

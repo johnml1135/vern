@@ -43,6 +43,8 @@ export class AnalysisController {
   private readonly cache = new Map<string, WordAnalysis>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
+  /** Generation of the selection or document run; a cursor move leaves a document run alone. */
+  private runSeq = 0;
 
   constructor(opts: ControllerOptions) {
     this.opts = { debounceMs: 150, fullLimit: 50, selectionCap: 5000, cacheLimit: 1000, ...opts };
@@ -76,30 +78,37 @@ export class AnalysisController {
     return this.show1(word);
   }
 
-  /** The text selection changed to these words (already split; this dedupes). */
-  async selection(words: string[]): Promise<void> {
+  /**
+   * The text selection changed to these words (already split; this dedupes). `scope: "document"`
+   * is a whole document: always a plain parse (L1), and a cursor move does not cancel it.
+   */
+  async selection(words: string[], opts: { scope?: "selection" | "document" } = {}): Promise<void> {
     this.clearTimer();
-    const unique = [...new Set(words)].slice(0, this.opts.selectionCap);
+    const all = [...new Set(words)];
+    const unique = all.slice(0, this.opts.selectionCap);
     if (unique.length === 0) return;
-    const seq = this.supersede();
-    const mode = unique.length <= this.opts.fullLimit ? "full" : "light";
+    const scope = opts.scope ?? "selection";
+    this.supersede(true);
+    const run = this.runSeq;
+    const mode = scope === "selection" && unique.length <= this.opts.fullLimit ? "full" : "light";
     const items: SelectionItem[] = [];
-    const sel: SelectionState = { items, mode, done: 0, total: unique.length };
+    const sel: SelectionState = { items, mode, scope, done: 0, total: unique.length };
     this.state.selection = sel;
     this.state.message = undefined;
     this.state.busy = true;
     this.opts.onChange();
+    const live = () => run === this.runSeq;
     const analyzer = await this.opts.analyzer();
-    if (seq !== this.seq) return;
+    if (!live()) return;
     if (!analyzer) {
-      this.finish(seq, "No project is open.");
+      this.finishRun(run, "No project is open.");
       return;
     }
     for (const word of unique) {
       const r = await this.get(analyzer, word, mode);
-      if (seq !== this.seq) return;
+      if (!live()) return;
       if (!r.ok) {
-        this.finish(seq, r.error.message);
+        this.finishRun(run, r.error.message);
         return;
       }
       items.push({ word, analysis: r.value });
@@ -108,7 +117,11 @@ export class AnalysisController {
     }
     const first = mode === "full" ? items.find((i) => i.analysis.analyses.length > 0) : undefined;
     if (first) this.state.analysis = first.analysis;
-    this.finish(seq);
+    const cut = all.length - unique.length;
+    this.finishRun(
+      run,
+      cut > 0 ? `Showing the first ${unique.length} of ${all.length} words.` : undefined,
+    );
   }
 
   /** A fresh result for `word` at `detail`, from the cache or the engine; used by hover and click. */
@@ -132,7 +145,7 @@ export class AnalysisController {
   /** The grammar changed (reload): forget everything computed from the old one. */
   invalidate(): void {
     this.clearTimer();
-    this.supersede();
+    this.supersede(true);
     this.cache.clear();
     this.state.analysis = undefined;
     this.state.selection = undefined;
@@ -142,7 +155,7 @@ export class AnalysisController {
 
   dispose(): void {
     this.clearTimer();
-    this.supersede();
+    this.supersede(true);
   }
 
   private async show1(word: string): Promise<WordAnalysis | undefined> {
@@ -174,24 +187,43 @@ export class AnalysisController {
 
   private show(a: WordAnalysis): void {
     this.state.analysis = a;
-    this.state.busy = false;
+    this.state.busy = this.running();
     this.state.message = undefined;
     this.opts.onChange();
   }
 
   private finish(seq: number, message?: string): void {
     if (seq !== this.seq) return;
+    this.state.busy = this.running();
+    this.state.message = message;
+    this.opts.onChange();
+  }
+
+  private finishRun(run: number, message?: string): void {
+    if (run !== this.runSeq) return;
     this.state.busy = false;
     this.state.message = message;
     this.opts.onChange();
   }
 
-  /** Starts a new request generation; older ones notice and stop. */
-  private supersede(): number {
-    this.seq++;
-    // A cursor move ends a selection run but keeps its list on screen; the bar must not hang.
+  /** A selection or document run is still going. */
+  private running(): boolean {
     const sel = this.state.selection;
-    if (sel && sel.done < sel.total) sel.total = sel.done;
+    return sel !== undefined && sel.done < sel.total;
+  }
+
+  /**
+   * Starts a new request generation; older ones notice and stop. A cursor move (`run` false) ends a
+   * selection run but not a document run: clicking in the editor must not abort the whole parse.
+   */
+  private supersede(run = false): number {
+    this.seq++;
+    if (run || this.state.selection?.scope !== "document") {
+      this.runSeq++;
+      // The run's list stays on screen; its progress bar must not hang.
+      const sel = this.state.selection;
+      if (sel && sel.done < sel.total) sel.total = sel.done;
+    }
     return this.seq;
   }
 

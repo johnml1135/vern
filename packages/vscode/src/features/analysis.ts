@@ -1,13 +1,19 @@
 import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import type { PanGlossEngine, WordAnalysis } from "@vern/engine";
-import { type Api, createRpcServer, type Handlers, type PanelState } from "@vern/ui/host";
+import {
+  type Api,
+  createRpcServer,
+  type Handlers,
+  type PanelState,
+  type SelectionState,
+} from "@vern/ui/host";
 import * as vscode from "vscode";
 import { AnalysisController } from "../analysis-controller.ts";
 import { hoverMarkdown, md } from "../hover-text.ts";
 import { webviewHtml } from "../html.ts";
 import type { ProjectSession } from "../project-session.ts";
-import { inVernSpan, selectedWords, WORD, wordsOf } from "./vern-spans.ts";
+import { inVernSpan, selectedWords, WORD } from "./vern-spans.ts";
 
 /** What the feature needs from the extension. */
 export interface AnalysisDeps {
@@ -21,12 +27,15 @@ export interface AnalysisDeps {
 export interface AnalysisFeature {
   /** The last full analysis the panel or a command produced. */
   lastAnalysis(): WordAnalysis | undefined;
+  /** The word list of the last selection or whole-document run. */
+  lastSelection(): SelectionState | undefined;
   /** Forget every computed result: the engine or its settings changed. */
   invalidate(): void;
 }
 
 const SELECTOR_KEY = "analysis.documentSelector";
 const OPEN = "vern.showAnalysis";
+const OPEN_DOCUMENT = "vern.showDocumentAnalysis";
 
 /** The analysis panel (#9), its entry card (#10) and the vernacular hover. */
 export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): AnalysisFeature {
@@ -133,12 +142,33 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const editor = vscode.window.activeTextEditor;
     if (!editor) return undefined;
     const sel = editor.selection;
-    if (!sel.isEmpty) return wordsOf(editor.document.getText(sel))[0];
+    if (!sel.isEmpty) return selectionWords(editor.document, sel)[0];
     const range = editor.document.getWordRangeAtPosition(sel.active, WORD);
     return range ? editor.document.getText(range) : undefined;
   }
 
+  /** The unique vernacular words in a range; `.fw.md` files count only words inside `.v` spans. */
+  function selectionWords(doc: vscode.TextDocument, range: vscode.Range): string[] {
+    const lines = [];
+    for (let l = range.start.line; l <= range.end.line; l++) {
+      const text = doc.lineAt(l).text;
+      lines.push({
+        text,
+        from: l === range.start.line ? range.start.character : 0,
+        to: l === range.end.line ? range.end.character : text.length,
+      });
+    }
+    return [...new Set(selectedWords(lines, doc.fileName.endsWith(".fw.md")))];
+  }
+
   async function showAnalysis(arg?: { word?: string }): Promise<void> {
+    if (!arg?.word) {
+      const editor = vscode.window.activeTextEditor;
+      if (editor && !editor.selection.isEmpty && isVernDoc(editor.document)) {
+        await showWords(selectionWords(editor.document, editor.selection), "selection");
+        return;
+      }
+    }
     const word = arg?.word ?? wordAtCursor();
     if (!word) {
       void vscode.window.showInformationMessage("Vern: put the cursor in a word.");
@@ -154,6 +184,35 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     openPanel();
   }
 
+  /** Every word of the active document in a plain parse (L1). */
+  async function showDocumentAnalysis(): Promise<void> {
+    const doc = vscode.window.activeTextEditor?.document;
+    if (!doc) {
+      void vscode.window.showInformationMessage("Vern: open a document first.");
+      return;
+    }
+    const last = doc.lineAt(Math.max(0, doc.lineCount - 1));
+    await showWords(
+      selectionWords(doc, new vscode.Range(0, 0, last.lineNumber, last.text.length)),
+      "document",
+    );
+  }
+
+  async function showWords(words: string[], scope: "selection" | "document"): Promise<void> {
+    if (!hasProject()) {
+      void vscode.window.showWarningMessage("Vern: pick a FieldWorks project first.");
+      return;
+    }
+    if (words.length === 0) {
+      void vscode.window.showInformationMessage("Vern: no vernacular words there.");
+      return;
+    }
+    syncGrammar();
+    openPanel();
+    if (words.length === 1 && scope === "selection") await controller.showNow(words[0] as string);
+    else await controller.selection(words, { scope });
+  }
+
   /** Cursor or selection moved in a vernacular document while the panel is open. */
   function follow(editor: vscode.TextEditor | undefined): void {
     if (!panel || !editor || !hasProject() || !isVernDoc(editor.document)) return;
@@ -166,16 +225,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       if (range) controller.cursor(doc.getText(range));
       return;
     }
-    const lines = [];
-    for (let l = sel.start.line; l <= sel.end.line; l++) {
-      const text = doc.lineAt(l).text;
-      lines.push({
-        text,
-        from: l === sel.start.line ? sel.start.character : 0,
-        to: l === sel.end.line ? sel.end.character : text.length,
-      });
-    }
-    const words = [...new Set(selectedWords(lines, doc.fileName.endsWith(".fw.md")))];
+    const words = selectionWords(doc, sel);
     if (words.length === 0) return;
     if (words.length === 1) controller.cursor(words[0]);
     else void controller.selection(words);
@@ -214,6 +264,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   context.subscriptions.push(
     { dispose: () => hover?.dispose() },
     vscode.commands.registerCommand(OPEN, showAnalysis),
+    vscode.commands.registerCommand(OPEN_DOCUMENT, showDocumentAnalysis),
     vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
     vscode.window.onDidChangeActiveTextEditor((e) => follow(e)),
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -221,5 +272,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }),
   );
 
-  return { lastAnalysis: () => last, invalidate: () => controller.invalidate() };
+  return {
+    lastAnalysis: () => last,
+    lastSelection: () => controller.state.selection,
+    invalidate: () => controller.invalidate(),
+  };
 }

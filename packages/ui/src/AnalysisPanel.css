@@ -133,3 +133,10 @@
   background: var(--vscode-editorError-foreground, red);
   border-color: transparent;
 }
+.vern-sel-list[data-scope="document"] {
+  flex-direction: column;
+}
+.vern-sel-readings {
+  color: var(--vern-muted);
+  margin-inline-start: 6px;
+}

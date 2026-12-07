@@ -94,6 +94,18 @@ function Block({
   );
 }
 
+function selectionHeading(s: SelectionState): string {
+  if (s.scope === "document") return "Document words (plain parse)";
+  return s.mode === "full" ? "Selected words" : "Selected words (status only)";
+}
+
+/** Full detail lists each reading's surface; a plain parse has only the status and signature. */
+function readings(a: WordAnalysis, label: string): string {
+  if (a.detail === "full" && a.analyses.length > 0)
+    return a.analyses.map((r) => r.surface).join(" | ");
+  return a.signature && a.signature !== "-" ? `${label}: ${a.signature}` : label;
+}
+
 function Selection({
   selection,
   onShowWord,
@@ -105,7 +117,7 @@ function Selection({
   return (
     <section className="vern-sel" aria-label="Selection">
       <div>
-        {selection.mode === "full" ? "Selected words" : "Selected words (status only)"}{" "}
+        {selectionHeading(selection)}{" "}
         {running ? (
           <progress value={selection.done} max={selection.total}>
             {selection.done}/{selection.total}
@@ -114,7 +126,7 @@ function Selection({
           <span className="vern-panel-note">{selection.total}</span>
         )}
       </div>
-      <ul className="vern-sel-list">
+      <ul className="vern-sel-list" data-scope={selection.scope ?? "selection"}>
         {selection.items.map((it) => {
           const v = statusView(it.analysis);
           return (
@@ -128,6 +140,7 @@ function Selection({
                 <span className="vern-dot" data-tone={v.tone} />
                 {it.word}
               </button>
+              <span className="vern-sel-readings">{readings(it.analysis, v.label)}</span>
             </li>
           );
         })}

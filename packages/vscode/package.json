@@ -27,6 +27,10 @@
         "title": "Vern: Show Analysis"
       },
       {
+        "command": "vern.showDocumentAnalysis",
+        "title": "Vern: Show Analysis for Whole Document"
+      },
+      {
         "command": "vern.guide.open",
         "title": "Vern: Open Guide Section (read only)"
       },

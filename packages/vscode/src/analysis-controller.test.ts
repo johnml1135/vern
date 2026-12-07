@@ -206,6 +206,83 @@ describe("selection", () => {
   });
 });
 
+describe("whole document", () => {
+  it("uses a plain parse even for a few words, deduped by wordform", async () => {
+    const { c, engine } = setup();
+    await c.selection(["a", "b", "a"], { scope: "document" });
+    expect(engine.calls).toEqual([
+      { word: "a", detail: "light" },
+      { word: "b", detail: "light" },
+    ]);
+    expect(c.state.selection).toMatchObject({
+      mode: "light",
+      scope: "document",
+      done: 2,
+      total: 2,
+    });
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("says when it stopped at the cap", async () => {
+    const c = new AnalysisController({
+      analyzer: async () => new FakeAnalyzer(),
+      grammarKey: () => "g1",
+      onChange: () => {},
+      selectionCap: 3,
+    });
+    await c.selection(["a", "b", "c", "d", "e"], { scope: "document" });
+    expect(c.state.selection?.total).toBe(3);
+    expect(c.state.message).toBe("Showing the first 3 of 5 words.");
+  });
+
+  it("keeps running when the cursor moves, and the cursor word still shows in full", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const run = c.selection(["a", "b", "c"], { scope: "document" });
+    await vi.advanceTimersByTimeAsync(0);
+    c.cursor("z");
+    await vi.advanceTimersByTimeAsync(150);
+    engine.release(10);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(10);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(10);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(10);
+    await run;
+    expect(c.state.selection).toMatchObject({ done: 3, total: 3 });
+    expect(c.state.analysis?.word).toBe("z");
+    expect(c.state.busy).toBe(false);
+  });
+
+  it("is cancelled by a newer selection", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const first = c.selection(["a", "b", "c"], { scope: "document" });
+    await vi.advanceTimersByTimeAsync(0);
+    const second = c.selection(["x"]);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(10);
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(10);
+    await Promise.all([first, second]);
+    expect(c.state.selection?.items.map((i) => i.word)).toEqual(["x"]);
+    expect(engine.calls.map((x) => x.word)).not.toContain("b");
+  });
+
+  it("is cancelled by invalidate", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const run = c.selection(["a", "b"], { scope: "document" });
+    await vi.advanceTimersByTimeAsync(0);
+    c.invalidate();
+    engine.release(10);
+    await run;
+    expect(engine.calls).toHaveLength(1);
+    expect(c.state.selection).toBeUndefined();
+  });
+});
+
 describe("invalidate", () => {
   it("makes the next request ask the engine again (a changed guess setting)", async () => {
     const { c, engine } = setup();

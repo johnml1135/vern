@@ -8,6 +8,7 @@ import {
   arabicEntries,
   arabicState,
   capword,
+  documentState,
   membaca,
   membacanya,
   membacaz,
@@ -194,5 +195,21 @@ describe("AnalysisPanel selection", () => {
     ]);
     fireEvent.click(items[2] as HTMLElement);
     expect(onShow).toHaveBeenCalledWith("waefrathi");
+  });
+
+  it("lists a whole document as plain-parse words with status and signature", () => {
+    show(documentState, none);
+    const region = screen.getByRole("region", { name: "Selection" });
+    expect(within(region).getByText("Document words (plain parse)")).toBeTruthy();
+    expect(within(region).getAllByText(/parsed: \+\|x\+\?y/).length).toBeGreaterThan(0);
+    expect(within(region).getAllByRole("listitem")).toHaveLength(4);
+  });
+
+  it("lists each reading of a selected word in full detail", () => {
+    show(selectionState, none);
+    const region = screen.getByRole("region", { name: "Selection" });
+    expect(
+      within(region).getByText(membacanya.analyses.map((a) => a.surface).join(" | ")),
+    ).toBeTruthy();
   });
 });

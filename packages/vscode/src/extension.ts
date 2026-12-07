@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type EngineState, ServeEngine, type WordAnalysis } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
-import type { Api } from "@vern/ui/host";
+import type { Api, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
@@ -27,6 +27,8 @@ export interface VernApi {
   engineState(): EngineState;
   /** The last analysis `vern.showAnalysis` produced. */
   lastAnalysis(): WordAnalysis | undefined;
+  /** The word list a selection or the whole-document command produced. */
+  lastSelection(): SelectionState | undefined;
   /** The Grammar Guide viewer, drafting and editor (features/guide.ts). */
   readonly guide: GuideApi;
 }
@@ -228,6 +230,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     rpcCalls,
     engineState,
     lastAnalysis: () => analysis?.lastAnalysis(),
+    lastSelection: () => analysis?.lastSelection(),
   };
 }
 

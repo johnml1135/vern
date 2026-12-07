@@ -131,5 +131,30 @@ suite("vern analysis", () => {
     back.selection = new vscode.Selection(0, 12, 0, 12);
     await until(() => api.lastAnalysis()?.word === "waefrathi", "the panel to follow the cursor");
     assert.strictEqual(api.lastAnalysis()?.status, "no-parse");
+
+    // A selection lists every word; the whole-document command does the same with a plain parse.
+    const multi = await vscode.workspace.openTextDocument({
+      content: "membaca waefrathi\nmembaca",
+    });
+    const ed = await vscode.window.showTextDocument(multi, { viewColumn: editor.viewColumn });
+    ed.selection = new vscode.Selection(0, 0, 0, 17);
+    await vscode.commands.executeCommand("vern.showAnalysis");
+    await until(() => api.lastSelection()?.mode === "full", "the selection list");
+    assert.deepStrictEqual(
+      api.lastSelection()?.items.map((i) => i.word),
+      ["membaca", "waefrathi"],
+    );
+
+    ed.selection = new vscode.Selection(1, 0, 1, 0);
+    await vscode.commands.executeCommand("vern.showDocumentAnalysis");
+    await until(
+      () => api.lastSelection()?.scope === "document" && api.lastSelection()?.done === 2,
+      "the document list",
+    );
+    assert.strictEqual(api.lastSelection()?.mode, "light");
+    assert.deepStrictEqual(
+      api.lastSelection()?.items.map((i) => i.word),
+      ["membaca", "waefrathi"],
+    );
   });
 });

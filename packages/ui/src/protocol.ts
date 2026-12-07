@@ -12,6 +12,8 @@ export interface SelectionState {
   items: SelectionItem[];
   /** `full` for up to 50 unique words, `light` (status dots only) beyond that. */
   mode: "full" | "light";
+  /** A text selection, or a whole document (always `light`, L1). */
+  scope?: "selection" | "document";
   done: number;
   total: number;
 }
