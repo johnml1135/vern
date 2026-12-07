@@ -102,8 +102,8 @@ suite("vern extension", () => {
     assert.ok(existsSync(cachedBefore), "the cached copy exists");
 
     // A second word reuses the engine.
-    editor.selection = new vscode.Selection(0, 12, 0, 12);
-    await vscode.commands.executeCommand("vern.showAnalysis");
+    // By argument: the panel opened beside may have moved the active editor on a slow host.
+    await vscode.commands.executeCommand("vern.showAnalysis", { word: "waefrathi" });
     assert.strictEqual(api.lastAnalysis()?.word, "waefrathi");
     assert.strictEqual(api.lastAnalysis()?.status, "no-parse");
     assert.strictEqual(projectArgs(argsLog).length, 1);
@@ -121,8 +121,7 @@ suite("vern extension", () => {
     await until(() => api.engineState().kind === "idle", "the engine to be released on reload");
 
     // The next analysis restarts it on the new copy.
-    editor.selection = new vscode.Selection(0, 3, 0, 3);
-    await vscode.commands.executeCommand("vern.showAnalysis");
+    await vscode.commands.executeCommand("vern.showAnalysis", { word: "membaca" });
     const after = projectArgs(argsLog);
     assert.strictEqual(after.length, 2);
     assert.notStrictEqual(after[1], cachedBefore);
