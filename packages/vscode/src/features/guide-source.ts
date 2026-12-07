@@ -62,6 +62,18 @@ export function itemText(guide: Guide, id: string, project: Project): string | u
   return it && guideText([source(it, project.analysis)], project);
 }
 
+/** A section on its own, under its part's heading: a valid per-part file holding one section. */
+export function sectionInPartText(guide: Guide, id: string, project: Project): string | undefined {
+  const it = guide.items.find((i) => i.id === id);
+  const part = partOf(guide, id);
+  if (!it || !part) return undefined;
+  if (part.id === it.id) return itemText(guide, id, project);
+  return guideText(
+    [{ ...source(part, project.analysis), paragraphs: [] }, source(it, project.analysis)],
+    project,
+  );
+}
+
 /** A part with all its sections, in order: the per-part layout of Motif's export. */
 export function partText(guide: Guide, partId: string, project: Project): string | undefined {
   const part = guide.items.find((i) => i.id === partId);

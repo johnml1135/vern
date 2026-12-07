@@ -1,0 +1,274 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "FieldWorks Markdown",
+  "scopeName": "text.fwmd",
+  "patterns": [
+    {
+      "include": "#front-matter"
+    },
+    {
+      "include": "#block"
+    }
+  ],
+  "repository": {
+    "front-matter": {
+      "begin": "\\A---[ \\t]*$",
+      "end": "^---[ \\t]*$",
+      "name": "meta.frontmatter.fwmd",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.frontmatter.fwmd"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.frontmatter.fwmd"
+        }
+      },
+      "patterns": [
+        {
+          "match": "^(\\s*)([A-Za-z0-9_.-]+)(:)(?:\\s+(.*))?$",
+          "captures": {
+            "2": {
+              "name": "entity.name.tag.yaml"
+            },
+            "3": {
+              "name": "punctuation.separator.key-value.yaml"
+            },
+            "4": {
+              "name": "string.unquoted.yaml"
+            }
+          }
+        }
+      ]
+    },
+    "block": {
+      "patterns": [
+        {
+          "include": "#motif-fence"
+        },
+        {
+          "include": "#fenced-div"
+        },
+        {
+          "include": "#heading"
+        },
+        {
+          "include": "#list-marker"
+        },
+        {
+          "include": "#quote"
+        },
+        {
+          "include": "#table-row"
+        },
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "heading": {
+      "match": "^(#{1,6})([ \\t]+.*)$",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.heading.fwmd"
+        },
+        "2": {
+          "name": "entity.name.section.fwmd"
+        }
+      },
+      "name": "markup.heading.fwmd"
+    },
+    "list-marker": {
+      "match": "^[ \\t]*([-*+]|\\d+[.)])(?=[ \\t])",
+      "name": "punctuation.definition.list.fwmd"
+    },
+    "quote": {
+      "match": "^>",
+      "name": "punctuation.definition.quote.fwmd"
+    },
+    "table-row": {
+      "match": "^\\|.*\\|[ \\t]*$",
+      "name": "markup.table.fwmd",
+      "captures": {
+        "0": {
+          "patterns": [
+            {
+              "include": "#inline"
+            },
+            {
+              "match": "\\|",
+              "name": "punctuation.separator.table.fwmd"
+            }
+          ]
+        }
+      }
+    },
+    "fenced-div": {
+      "begin": "^(:{3,})[ \\t]*(\\{[^}]*\\})?[ \\t]*$",
+      "end": "^(:{3,})[ \\t]*$",
+      "name": "meta.div.fwmd",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.div.fwmd"
+        },
+        "2": {
+          "patterns": [
+            {
+              "include": "#attributes"
+            }
+          ]
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.div.fwmd"
+        }
+      },
+      "patterns": [
+        {
+          "match": "^(word|morphemes|gloss|translation)(:)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.interlinear-label.fwmd"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.fwmd"
+            }
+          }
+        },
+        {
+          "include": "#inline"
+        }
+      ]
+    },
+    "motif-fence": {
+      "begin": "^(```)(motif-(?:query|claim|show))[ \\t]*$",
+      "end": "^(```)[ \\t]*$",
+      "name": "meta.fence.motif.fwmd",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.fence.fwmd"
+        },
+        "2": {
+          "name": "entity.name.tag.motif-fence.fwmd"
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.fence.fwmd"
+        }
+      },
+      "patterns": [
+        {
+          "match": "^([A-Za-z][\\w-]*)(:)(?:[ \\t]+(.*))?$",
+          "captures": {
+            "1": {
+              "name": "support.type.property-name.motif-key.fwmd"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.fwmd"
+            },
+            "3": {
+              "name": "string.unquoted.motif-value.fwmd"
+            }
+          }
+        }
+      ]
+    },
+    "inline": {
+      "patterns": [
+        {
+          "include": "#escape"
+        },
+        {
+          "include": "#span"
+        },
+        {
+          "include": "#link"
+        },
+        {
+          "include": "#attributes"
+        }
+      ]
+    },
+    "escape": {
+      "match": "\\\\.|&#[xX]?[0-9A-Fa-f]+;",
+      "name": "constant.character.escape.fwmd"
+    },
+    "span": {
+      "match": "(\\[)([^\\]]*)(\\])(?=\\{)",
+      "name": "meta.span.fwmd",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.span.begin.fwmd"
+        },
+        "2": {
+          "name": "markup.span.text.fwmd"
+        },
+        "3": {
+          "name": "punctuation.definition.span.end.fwmd"
+        }
+      }
+    },
+    "link": {
+      "match": "(!?\\[)([^\\]]*)(\\])(\\()(<[^>]*>|(?:[^()\\s]|\\([^()\\s]*\\))*)(\\))",
+      "name": "meta.link.fwmd",
+      "captures": {
+        "1": {
+          "name": "punctuation.definition.link.begin.fwmd"
+        },
+        "2": {
+          "name": "string.other.link.title.fwmd"
+        },
+        "3": {
+          "name": "punctuation.definition.link.end.fwmd"
+        },
+        "4": {
+          "name": "punctuation.definition.metadata.fwmd"
+        },
+        "5": {
+          "name": "markup.underline.link.fwmd"
+        },
+        "6": {
+          "name": "punctuation.definition.metadata.fwmd"
+        }
+      }
+    },
+    "attributes": {
+      "begin": "\\{",
+      "end": "\\}",
+      "name": "meta.attributes.fwmd",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.attributes.begin.fwmd"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.attributes.end.fwmd"
+        }
+      },
+      "patterns": [
+        {
+          "match": "\\.[A-Za-z0-9_-]+",
+          "name": "entity.other.attribute-class.fwmd"
+        },
+        {
+          "match": "([A-Za-z][A-Za-z0-9_-]*)(=)(\"[^\"]*\"|[^\\s}]*)",
+          "captures": {
+            "1": {
+              "name": "entity.other.attribute-name.fwmd"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.fwmd"
+            },
+            "3": {
+              "name": "string.unquoted.attribute-value.fwmd"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

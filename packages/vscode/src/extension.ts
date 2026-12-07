@@ -5,6 +5,7 @@ import { type EngineState, ServeEngine, type WordAnalysis } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import { type Api, createRpcServer, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { webviewHtml } from "./html.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { ProjectSession } from "./project-session.ts";
@@ -27,6 +28,8 @@ export interface VernApi {
   engineState(): EngineState;
   /** The last analysis `vern.showAnalysis` produced. */
   lastAnalysis(): WordAnalysis | undefined;
+  /** The Grammar Guide viewer, drafting and editor (features/guide.ts). */
+  readonly guide: GuideApi;
 }
 
 // Letters, marks and digits; the vernacular tokenizer (L9) replaces this.
@@ -49,10 +52,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const session = new ProjectSession(
     context.globalStorageUri.fsPath,
     { repositoryDir: repositoryDir() },
-    () => void releaseEngine(),
+    () => {
+      void releaseEngine();
+      projectChanged.fire();
+    },
   );
   context.subscriptions.push(session);
 
+  const projectChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(projectChanged);
   const project = () => state.get<string>(PROJECT_KEY);
   const engineState = (): EngineState => engine?.state ?? { kind: "idle" };
   const render = () => {
@@ -178,6 +186,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const pick = await pickProject(arg);
       if (!pick || !(await openPicked(pick))) return undefined;
       await releaseEngine();
+      projectChanged.fire();
       return pick;
     }),
     vscode.commands.registerCommand("vern.reloadProject", async () => {
@@ -222,7 +231,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return item?.detail;
   }
 
+  const guide = registerGuide(context, {
+    index: () => session.index,
+    projectPath: project,
+    onProjectChanged: projectChanged.event,
+  });
+
   return {
+    guide,
     getProject: project,
     getIndex: () => session.index,
     get reloadPending() {

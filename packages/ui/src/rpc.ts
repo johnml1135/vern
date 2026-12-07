@@ -32,8 +32,9 @@ export function createRpcClient(post: Post, listen: Listen): RpcClient {
   };
 }
 
+/** A host serves the methods its webview calls; the others answer "unknown method". */
 export type Handlers = {
-  [K in Method]: (params: Api[K]["params"]) => Promise<Api[K]["result"]> | Api[K]["result"];
+  [K in Method]?: (params: Api[K]["params"]) => Promise<Api[K]["result"]> | Api[K]["result"];
 };
 
 /** Returns a function to feed incoming messages to; replies go through `post`. */

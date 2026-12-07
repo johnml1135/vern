@@ -7,7 +7,7 @@
     "jsx": "react-jsx",
     "types": ["node", "vscode", "mocha"]
   },
-  "include": ["src", "webview", "test", "vite.webview.config.ts"],
+  "include": ["src", "webview", "test", "vite.webview.config.ts", "vite.guide.config.ts"],
   "references": [
     { "path": "../engine" },
     { "path": "../fieldworks" },

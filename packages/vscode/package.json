@@ -25,6 +25,23 @@
       {
         "command": "vern.showAnalysis",
         "title": "Vern: Show Analysis"
+      },
+      {
+        "command": "vern.guide.open",
+        "title": "Vern: Open Guide Section (read only)"
+      },
+      {
+        "command": "vern.guide.startDraft",
+        "title": "Vern: Start draft from this section"
+      },
+      {
+        "command": "vern.guide.newDraft",
+        "title": "Vern: New Guide draft"
+      },
+      {
+        "command": "vern.guide.openPreview",
+        "title": "Vern: Open Guide Preview to the Side",
+        "icon": "$(open-preview)"
       }
     ],
     "configuration": {
@@ -44,12 +61,74 @@
           "type": "string",
           "default": "",
           "description": "Developer override: path to a pangloss binary. Skips the download and the pin check."
+        },
+        "vern.guide.draftFolder": {
+          "type": "string",
+          "default": "guide-drafts",
+          "description": "Folder for Guide drafts (*.fw.md): relative to the workspace folder, or absolute."
         }
       }
+    },
+    "languages": [
+      {
+        "id": "fwmd",
+        "aliases": [
+          "FieldWorks Markdown",
+          "fwmd"
+        ],
+        "filenamePatterns": [
+          "*.fw.md"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "fwmd",
+        "scopeName": "text.fwmd",
+        "path": "./syntaxes/fwmd.tmLanguage.json"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "vern.guide",
+          "name": "Grammar Guide",
+          "contextualTitle": "Vern"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "vern.guide",
+        "contents": "No Grammar Guide yet. Pick a FieldWorks project that has one.\n[Pick Project](command:vern.pickProject)\n[New Guide draft](command:vern.guide.newDraft)"
+      }
+    ],
+    "menus": {
+      "view/item/context": [
+        {
+          "command": "vern.guide.startDraft",
+          "when": "view == vern.guide",
+          "group": "inline"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "vern.guide.openPreview",
+          "when": "resourceFilename =~ /\\.fw\\.md$/",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "vern.guide.open",
+          "when": "false"
+        }
+      ]
     }
   },
   "scripts": {
-    "build": "node build.mjs && vite build --config vite.webview.config.ts",
+    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.guide.config.ts",
     "test": "npm run build && node build.mjs --tests && vscode-test"
   },
   "dependencies": {
@@ -67,6 +146,8 @@
     "esbuild": "^0.28.2",
     "react": "^19",
     "react-dom": "^19",
-    "vite": "^8.4.1"
+    "vite": "^8.4.1",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
   }
 }

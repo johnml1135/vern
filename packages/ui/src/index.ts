@@ -1,6 +1,6 @@
 export { AnalysisCard } from "./AnalysisCard.tsx";
 export { GuideView } from "./GuideView.tsx";
-export type { Api, Method, RpcRequest, RpcResponse } from "./protocol.ts";
+export type { Api, GuidePreview, Method, RpcRequest, RpcResponse } from "./protocol.ts";
 export {
   createRpcClient,
   createRpcServer,

@@ -1,0 +1,387 @@
+// The Grammar Guide in VS Code (issues #12, #13): a read-only tree and `vern-guide:` documents (L12), drafting
+// into the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
+import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
+import type { ProjectIndex } from "@vern/fieldworks";
+import {
+  canonicalize,
+  type Finding,
+  frameSkeleton,
+  GDR_TABLE_STYLES,
+  type Project,
+  parse,
+  sectionSkeleton,
+} from "@vern/fwmd";
+import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
+import * as vscode from "vscode";
+import { webviewHtml } from "../html.ts";
+import {
+  type GuideNode,
+  guideNodes,
+  itemText,
+  partOf,
+  partText,
+  projectOf,
+  sectionInPartText,
+  sha256,
+  slug,
+} from "./guide-source.ts";
+
+export interface GuideDeps {
+  index(): ProjectIndex | undefined;
+  /** The source `.fwdata` path of the open project (kept in the draft sidecar, never written to). */
+  projectPath(): string | undefined;
+  /** Fires after a project is picked or reloaded. */
+  onProjectChanged: vscode.Event<void>;
+}
+
+/** What the integration test can observe. */
+export interface GuideApi {
+  /** RPC methods the preview webview has called, in order. */
+  readonly rpcCalls: readonly string[];
+  /** The last document the preview was given. */
+  lastPreview(): GuidePreview | undefined;
+  nodes(): GuideNode[];
+}
+
+const SCHEME = "vern-guide";
+const PARSE = { tableStyles: GDR_TABLE_STYLES };
+const FALLBACK_PROJECT: Project = {
+  analysis: "en",
+  vernacular: "qaa",
+  writingSystems: {
+    en: { lang: "en", dir: "ltr", font: "Charis SIL" },
+    qaa: { lang: "qaa", dir: "ltr", font: "Charis SIL" },
+  },
+};
+
+const DEBOUNCE_MS = 150;
+
+function debounced(fn: () => void): () => void {
+  let t: NodeJS.Timeout | undefined;
+  return () => {
+    if (t) clearTimeout(t);
+    t = setTimeout(fn, DEBOUNCE_MS);
+  };
+}
+
+const severity = (f: Finding) =>
+  f.severity === "error"
+    ? vscode.DiagnosticSeverity.Error
+    : f.severity === "warning"
+      ? vscode.DiagnosticSeverity.Warning
+      : vscode.DiagnosticSeverity.Hint;
+
+const toRange = (r: Finding["range"]) =>
+  new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+
+export function register(context: vscode.ExtensionContext, deps: GuideDeps): GuideApi {
+  const rpcCalls: string[] = [];
+  let lastPreview: GuidePreview | undefined;
+  let panel: vscode.WebviewPanel | undefined;
+  let previewDoc: vscode.TextDocument | undefined;
+
+  const guide = () => deps.index()?.guide();
+  const project = (): Project => {
+    const ix = deps.index();
+    return ix ? projectOf(ix) : FALLBACK_PROJECT;
+  };
+  const nodes = (): GuideNode[] => {
+    const g = guide();
+    return g ? guideNodes(g, project().analysis) : [];
+  };
+
+  // ---- tree and virtual documents ----
+  const treeChanged = new vscode.EventEmitter<void>();
+  const docChanged = new vscode.EventEmitter<vscode.Uri>();
+  const label = (n: GuideNode) => (n.abbreviation ? `${n.abbreviation} ${n.title}` : n.title);
+
+  const tree: vscode.TreeDataProvider<GuideNode> = {
+    onDidChangeTreeData: treeChanged.event as vscode.Event<GuideNode | undefined>,
+    getChildren: (n) => nodes().filter((x) => (n ? x.parentId === n.id : !x.parentId)),
+    getTreeItem: (n) => {
+      const hasChildren = nodes().some((x) => x.parentId === n.id);
+      const item = new vscode.TreeItem(
+        label(n),
+        hasChildren
+          ? vscode.TreeItemCollapsibleState.Expanded
+          : vscode.TreeItemCollapsibleState.None,
+      );
+      item.id = n.id;
+      item.contextValue = n.level === 1 ? "vernGuidePart" : "vernGuideSection";
+      item.command = { command: "vern.guide.open", title: "Open", arguments: [{ id: n.id }] };
+      return item;
+    },
+  };
+
+  const uriFor = (n: GuideNode) =>
+    vscode.Uri.from({
+      scheme: SCHEME,
+      path: `/${slug(n.abbreviation || n.title)}.fw.md`,
+      query: n.id,
+    });
+
+  const textOf = (id: string): string | undefined => {
+    const g = guide();
+    const n = nodes().find((x) => x.id === id);
+    if (!g || !n) return undefined;
+    return n.level === 1 ? partText(g, id, project()) : itemText(g, id, project());
+  };
+
+  const idOf = (arg: unknown): string | undefined =>
+    typeof arg === "object" && arg !== null && "id" in arg
+      ? String((arg as { id: unknown }).id)
+      : undefined;
+
+  const draftFolder = (): string | undefined => {
+    const configured =
+      vscode.workspace.getConfiguration("vern").get<string>("guide.draftFolder") || "guide-drafts";
+    if (isAbsolute(configured)) return configured;
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return root ? join(root, configured) : undefined;
+  };
+
+  async function writeDraft(
+    file: string,
+    text: string,
+    sidecar: Record<string, unknown>,
+  ): Promise<string | undefined> {
+    if (existsSync(file)) {
+      void vscode.window.showWarningMessage(
+        `Vern: ${file} already exists; opening it instead of overwriting.`,
+      );
+      return file;
+    }
+    await mkdir(join(file, ".."), { recursive: true });
+    // The text is a draft in the workspace; nothing is written to FieldWorks (O2).
+    await writeFile(file, text, "utf8");
+    await writeFile(
+      `${file}.json`,
+      `${JSON.stringify({ ...sidecar, baseHash: sha256(text) }, null, 2)}\n`,
+      "utf8",
+    );
+    return file;
+  }
+
+  async function startDraft(arg: unknown): Promise<string | undefined> {
+    const g = guide();
+    const id = idOf(arg);
+    const n = nodes().find((x) => x.id === id);
+    const dir = draftFolder();
+    if (!g || !n) {
+      void vscode.window.showWarningMessage(
+        "Vern: pick a project with a Grammar Guide and a section first.",
+      );
+      return undefined;
+    }
+    if (!dir) {
+      void vscode.window.showWarningMessage("Vern: open a folder to hold the draft.");
+      return undefined;
+    }
+    const proj = project();
+    const part = partOf(g, n.id);
+    const partTitle = nodes().find((x) => x.id === part?.id)?.title ?? n.title;
+    const text = n.level === 1 ? partText(g, n.id, proj) : sectionInPartText(g, n.id, proj);
+    if (text === undefined) return undefined;
+    const name =
+      n.level === 1 ? slug(partTitle) : `${slug(partTitle)}-${slug(n.abbreviation || n.title)}`;
+    const file = join(dir, `${name}.fw.md`);
+    const covered = nodes().filter((x) => x.id === n.id || (n.level === 1 && x.parentId === n.id));
+    const written = await writeDraft(file, text, {
+      vern: 1,
+      project: deps.projectPath(),
+      from: "project",
+      items: covered.map((x) => ({
+        guid: x.id,
+        id: x.abbreviation,
+        baseHash: sha256(itemText(g, x.id, proj) ?? ""),
+      })),
+    });
+    if (written) await vscode.window.showTextDocument(vscode.Uri.file(written));
+    return written;
+  }
+
+  async function newDraft(arg?: {
+    title?: string;
+    kind?: "section" | "frame";
+  }): Promise<string | undefined> {
+    const dir = draftFolder();
+    if (!dir) {
+      void vscode.window.showWarningMessage("Vern: open a folder to hold the draft.");
+      return undefined;
+    }
+    let kind = arg?.kind;
+    if (!kind) {
+      const pick = await vscode.window.showQuickPick(
+        [
+          { label: "Part with one section", draft: "section" as const },
+          { label: "Frame (the names the grammar may use)", draft: "frame" as const },
+        ],
+        { placeHolder: "What do you want to draft?" },
+      );
+      kind = pick?.draft;
+    }
+    if (!kind) return undefined;
+    let title = arg?.title;
+    if (kind === "section" && title === undefined)
+      title = await vscode.window.showInputBox({
+        prompt: "Title of the new Guide part",
+        value: "New part",
+      });
+    if (kind === "section" && !title) return undefined;
+    const proj = project();
+    const skeleton =
+      kind === "frame" ? frameSkeleton() : sectionSkeleton(title as string, "New section");
+    const text = canonicalize(`${skeleton}\n`, {
+      ...PARSE,
+      project: { ...proj, tableStyles: GDR_TABLE_STYLES },
+      analysis: proj.analysis,
+      vernacular: proj.vernacular,
+    });
+    const file = join(dir, `${kind === "frame" ? "frame" : slug(title as string)}.fw.md`);
+    const written = await writeDraft(file, text, {
+      vern: 1,
+      project: deps.projectPath(),
+      from: "template",
+      items: [],
+    });
+    if (written) await vscode.window.showTextDocument(vscode.Uri.file(written));
+    return written;
+  }
+
+  // ---- diagnostics and formatter ----
+  const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
+  const refreshDiagnostics = (doc: vscode.TextDocument) => {
+    if (doc.languageId !== "fwmd") return;
+    const found = parse(doc.getText(), PARSE).findings;
+    diagnostics.set(
+      doc.uri,
+      found.map((f) => {
+        const d = new vscode.Diagnostic(toRange(f.range), f.message, severity(f));
+        d.code = f.id;
+        d.source = "fwmd";
+        return d;
+      }),
+    );
+  };
+
+  const formatter: vscode.DocumentFormattingEditProvider = {
+    provideDocumentFormattingEdits(doc) {
+      const text = doc.getText();
+      // A document with errors would lose the markup the reader cannot keep; leave it for the user to fix.
+      if (parse(text, PARSE).findings.some((f) => f.severity === "error")) return [];
+      const out = canonicalize(text, PARSE);
+      if (out === text) return [];
+      return [
+        vscode.TextEdit.replace(
+          new vscode.Range(doc.positionAt(0), doc.positionAt(text.length)),
+          out,
+        ),
+      ];
+    },
+  };
+
+  // ---- preview ----
+  const notify = () => void panel?.webview.postMessage({ type: "guide.changed" });
+  const handlers: Handlers = {
+    "guide.current": () => {
+      rpcCalls.push("guide.current");
+      if (!previewDoc) return undefined;
+      const document = parse(previewDoc.getText(), PARSE);
+      lastPreview = {
+        document,
+        revision: previewDoc.version,
+        name: previewDoc.uri.path.split("/").pop() ?? "",
+      };
+      return lastPreview;
+    },
+  };
+
+  function openPreview(): void {
+    const editor = vscode.window.activeTextEditor;
+    if (editor?.document.languageId === "fwmd") previewDoc = editor.document;
+    if (!previewDoc) {
+      void vscode.window.showInformationMessage("Vern: open a Guide draft (*.fw.md) first.");
+      return;
+    }
+    if (panel) {
+      panel.reveal(vscode.ViewColumn.Beside, true);
+      notify();
+      return;
+    }
+    const dist = vscode.Uri.joinPath(context.extensionUri, "dist", "guide");
+    const p = vscode.window.createWebviewPanel(
+      "vern.guidePreview",
+      "Vern: Guide Preview",
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      {
+        enableScripts: true,
+        localResourceRoots: [dist],
+      },
+    );
+    panel = p;
+    p.webview.html = webviewHtml({
+      nonce: randomBytes(16).toString("base64"),
+      cspSource: p.webview.cspSource,
+      scriptUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "guide.js")).toString(),
+      styleUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "guide.css")).toString(),
+    });
+    const serve = createRpcServer(handlers, (m) => void p.webview.postMessage(m));
+    p.webview.onDidReceiveMessage(serve, undefined, context.subscriptions);
+    p.onDidDispose(() => (panel = undefined), undefined, context.subscriptions);
+  }
+
+  const onChange = new Map<string, () => void>();
+  context.subscriptions.push(
+    treeChanged,
+    docChanged,
+    diagnostics,
+    vscode.window.registerTreeDataProvider("vern.guide", tree),
+    vscode.workspace.registerTextDocumentContentProvider(SCHEME, {
+      onDidChange: docChanged.event,
+      provideTextDocumentContent: (uri) => textOf(uri.query) ?? "",
+    }),
+    vscode.languages.registerDocumentFormattingEditProvider("fwmd", formatter),
+    deps.onProjectChanged(() => {
+      treeChanged.fire();
+      for (const n of nodes()) docChanged.fire(uriFor(n));
+    }),
+    vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),
+    vscode.workspace.onDidCloseTextDocument((d) => diagnostics.delete(d.uri)),
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      const key = e.document.uri.toString();
+      let run = onChange.get(key);
+      if (!run) {
+        run = debounced(() => {
+          refreshDiagnostics(e.document);
+          if (previewDoc?.uri.toString() === key) notify();
+        });
+        onChange.set(key, run);
+      }
+      run();
+    }),
+    vscode.window.onDidChangeActiveTextEditor((ed) => {
+      if (ed?.document.languageId === "fwmd" && panel) {
+        previewDoc = ed.document;
+        notify();
+      }
+    }),
+    vscode.commands.registerCommand("vern.guide.open", async (arg: unknown) => {
+      const n = nodes().find((x) => x.id === idOf(arg));
+      if (!n) return undefined;
+      const uri = uriFor(n);
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(uri), {
+        preview: true,
+      });
+      return uri.toString();
+    }),
+    vscode.commands.registerCommand("vern.guide.startDraft", startDraft),
+    vscode.commands.registerCommand("vern.guide.newDraft", newDraft),
+    vscode.commands.registerCommand("vern.guide.openPreview", openPreview),
+  );
+  for (const d of vscode.workspace.textDocuments) refreshDiagnostics(d);
+
+  return { rpcCalls, lastPreview: () => lastPreview, nodes };
+}
