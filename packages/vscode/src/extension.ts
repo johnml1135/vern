@@ -243,6 +243,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   const guide = registerGuide(context, {
     index: () => session.index,
+    engine: async () => (session.index ? await ensureEngine() : undefined),
     projectPath: project,
     onProjectChanged: projectChanged.event,
   });

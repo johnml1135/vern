@@ -4,7 +4,9 @@ import {
   type Cell,
   type FenceBlock,
   type FwmdDocument,
+  type GuideChecks,
   type InterlinearBlock,
+  type InterlinearCheck,
   type Run,
   safeHref,
   type WritingSystem,
@@ -130,7 +132,23 @@ function tokensOf(runs: Run[]): Piece[][] {
   return out;
 }
 
-function Interlinear({ block, systems }: { block: InterlinearBlock; systems: Systems }) {
+const STATUS_LABEL: Record<string, string> = {
+  agrees: "agrees with the engine",
+  "morphemes-differ": "no analysis uses these morphemes",
+  "glosses-differ": "morphemes found, glosses differ",
+  "not-parsing": "no analysis",
+  unchecked: "not checked",
+};
+
+function Interlinear({
+  block,
+  systems,
+  check,
+}: {
+  block: InterlinearBlock;
+  systems: Systems;
+  check: InterlinearCheck | undefined;
+}) {
   const line = (label: string) => block.lines.find((l) => l.label === label);
   const rows = ["word", "morphemes", "gloss"].map((label) => ({
     label,
@@ -168,6 +186,18 @@ function Interlinear({ block, systems }: { block: InterlinearBlock; systems: Sys
             </span>
           )),
         )}
+        {check?.columns.map((c) => (
+          <span
+            key={`check${c.index}`}
+            className="vern-guide-il-check"
+            data-line="check"
+            data-status={c.status}
+            style={{ gridRow: 4, gridColumn: c.index + 1 }}
+            title={c.reason ?? STATUS_LABEL[c.status]}
+            role="img"
+            aria-label={STATUS_LABEL[c.status]}
+          />
+        ))}
       </div>
       {translation ? (
         <figcaption className="vern-guide-il-translation">
@@ -175,6 +205,68 @@ function Interlinear({ block, systems }: { block: InterlinearBlock; systems: Sys
         </figcaption>
       ) : null}
     </figure>
+  );
+}
+
+const joinMorphs = (r: { morphemes: string[]; glosses: string[] }) =>
+  `${r.morphemes.join("-")} / ${r.glosses.join("-")}`;
+
+/** The engine's verdict on one example. It is not part of the Guide: its own aside, labelled so. */
+function EngineCheck({ check, state }: { check: InterlinearCheck; state: GuideChecks["state"] }) {
+  const total = check.columns.length;
+  const agree = check.columns.filter((c) => c.status === "agrees").length;
+  const differ = check.columns.filter((c) =>
+    ["morphemes-differ", "glosses-differ", "not-parsing"].includes(c.status),
+  ).length;
+  const summary =
+    state === "no-engine"
+      ? "Engine check: no project is open"
+      : `Engine check: ${agree} of ${total} word(s) agree${differ ? `, ${differ} differ` : ""}`;
+  const clean = state === "checked" && check.findings.length === 0 && differ === 0;
+  return (
+    <aside
+      className="vern-guide-check"
+      aria-label="Engine check"
+      data-source="engine"
+      data-clean={clean ? "true" : undefined}
+    >
+      <details open={!clean}>
+        <summary>
+          {summary}
+          <span className="vern-guide-check-note"> (not Guide text; read only)</span>
+        </summary>
+        {check.findings.length === 0 ? null : (
+          <ul className="vern-guide-check-findings">
+            {check.findings.map((f, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: findings are positional
+              <li key={i}>
+                <code>{f.code}</code> {f.message}
+              </li>
+            ))}
+          </ul>
+        )}
+        {check.columns
+          .filter((c) => c.engine.length > 0 && c.status !== "agrees")
+          .map((c) => (
+            <div key={c.index} className="vern-guide-check-readings">
+              <strong>{c.word}</strong> in the engine:
+              <ul>
+                {c.engine.map((r, i) => (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: readings are positional
+                  <li key={i}>{joinMorphs(r)}</li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        {check.columns
+          .filter((c) => c.status === "unchecked" && c.reason)
+          .map((c) => (
+            <p key={c.index} className="vern-guide-check-reason">
+              {c.word || `word ${c.index + 1}`}: not checked ({c.reason})
+            </p>
+          ))}
+      </details>
+    </aside>
   );
 }
 
@@ -232,7 +324,17 @@ function Cells({ cells, systems, as: Tag }: { cells: Cell[]; systems: Systems; a
   );
 }
 
-function BlockView({ block, systems }: { block: Block; systems: Systems }) {
+function BlockView({
+  block,
+  systems,
+  index,
+  checks,
+}: {
+  block: Block;
+  systems: Systems;
+  index: number;
+  checks: GuideChecks | undefined;
+}) {
   switch (block.kind) {
     case "paragraph":
       return <Paragraph runs={block.runs} systems={systems} />;
@@ -290,25 +392,50 @@ function BlockView({ block, systems }: { block: Block; systems: Systems }) {
           </tbody>
         </table>
       );
-    case "interlinear":
-      return <Interlinear block={block} systems={systems} />;
-    case "fence":
-      return <FenceCard block={block} />;
+    case "interlinear": {
+      const check = checks?.interlinears.find((c) => c.block === index);
+      return (
+        <>
+          <Interlinear block={block} systems={systems} check={check} />
+          {check && checks ? <EngineCheck check={check} state={checks.state} /> : null}
+        </>
+      );
+    }
+    case "fence": {
+      const why = checks?.unsupported.find((u) => u.block === index);
+      return (
+        <>
+          <FenceCard block={block} />
+          {why ? (
+            <aside className="vern-guide-check" aria-label="Not run in Vern" data-source="engine">
+              <strong>Not run in Vern.</strong> {why.reason}
+            </aside>
+          ) : null}
+        </>
+      );
+    }
   }
 }
 
 /**
  * Renders a Guide: the typed fwmd model with the language, direction and font of each writing system taken
- * from the front matter. Query, claim and show blocks are definition cards; nothing here runs a query.
+ * from the front matter. Query, claim and show blocks are definition cards; nothing here runs a query. `checks` adds read-only engine verdicts.
  */
-export function GuideView({ document }: { document: FwmdDocument }) {
+export function GuideView({
+  document,
+  checks,
+}: {
+  document: FwmdDocument;
+  /** The engine's read-only verdicts on the examples; drawn beside the blocks, never in them. */
+  checks?: GuideChecks | undefined;
+}) {
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
   return (
     <article className="vern-guide" aria-label="Guide">
       {document.blocks.map((b, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
         <div key={i} className="vern-guide-block" data-block={i}>
-          <BlockView block={b} systems={systems} />
+          <BlockView block={b} systems={systems} index={i} checks={checks} />
         </div>
       ))}
     </article>

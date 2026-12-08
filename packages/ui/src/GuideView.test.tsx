@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { parse } from "@vern/fwmd";
+import { checkInterlinears, parse } from "@vern/fwmd";
 import { afterEach, describe, expect, it } from "vitest";
 import { GuideView } from "./GuideView.tsx";
 import { sampleGuide } from "./sampleGuide.ts";
@@ -80,5 +80,68 @@ describe("GuideView", () => {
     const { container } = view(text);
     const run = container.querySelector('[data-ws="en"]') as HTMLElement;
     expect(run.style.color).toBe("");
+  });
+
+  describe("engine checks", () => {
+    const text = `::: {.interlinear}
+word: [bakhanhun bamoso]{.v}
+morphemes: [ba-khanhu-n ba-moso]{.v}
+gloss: PL-house-LOC PL-child
+:::
+
+\`\`\`motif-query
+id: q
+run: motif query forms --where kind=plural
+\`\`\`
+`;
+    const morph = (form: string, gloss: string) => ({ form, headword: form, gloss });
+    const checks = async () =>
+      checkInterlinears(parse(text, { tableStyles }), {
+        analyze: async (w) => ({
+          ok: true,
+          value:
+            w === "bamoso"
+              ? {
+                  status: "ok",
+                  capped: false,
+                  analyses: [{ morphs: [morph("ba", "PL"), morph("mosu", "child")] }],
+                }
+              : { status: "no-parse", capped: false, analyses: [] },
+        }),
+      });
+
+    it("shows nothing extra without checks", () => {
+      view(text);
+      expect(screen.queryByLabelText("Engine check")).toBeNull();
+    });
+
+    it("puts the result in a labelled aside outside the Guide text, with Motif's codes", async () => {
+      const c = await checks();
+      render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
+      const il = screen.getByLabelText("Interlinear gloss");
+      const aside = screen.getByLabelText("Engine check");
+      expect(il.contains(aside)).toBe(false);
+      expect(aside.getAttribute("data-source")).toBe("engine");
+      expect(aside.textContent).toContain("guide.example-not-parsing");
+      expect(aside.textContent).toContain("guide.example-analysis-changed");
+      expect(aside.textContent).toContain("not Guide text");
+      expect(il.querySelectorAll('[data-line="check"]')).toHaveLength(2);
+      expect(
+        [...il.querySelectorAll('[data-line="check"]')].map((e) => e.getAttribute("data-status")),
+      ).toEqual(["not-parsing", "morphemes-differ"]);
+    });
+
+    it("says why a query block is not run", async () => {
+      const c = await checks();
+      render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
+      const note = screen.getByLabelText("Not run in Vern");
+      expect(note.textContent).toContain("corpus");
+    });
+
+    it("says when there is no project to check against", async () => {
+      const c = await checkInterlinears(parse(text, { tableStyles }), {});
+      render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
+      expect(screen.getByLabelText("Engine check").textContent).toContain("no project");
+    });
   });
 });

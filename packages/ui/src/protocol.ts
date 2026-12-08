@@ -1,6 +1,6 @@
 import type { WordAnalysis } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
-import type { FwmdDocument } from "@vern/fwmd";
+import type { FwmdDocument, GuideChecks } from "@vern/fwmd";
 
 /** One word of a selection: light results carry only a status, full ones the morphs. */
 export interface SelectionItem {
@@ -43,6 +43,8 @@ export interface Api {
   "analysis.show": { params: { word: string }; result: null };
   /** The Guide draft the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
+  /** Read-only checks of the draft's `{.interlinear}` examples against the engine (vern #14); slower than `guide.current`, so asked separately. */
+  "guide.checks": { params: undefined; result: GuideChecks | undefined };
   /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the draft is not visible in an editor. */
   "guide.reveal": { params: { block: number }; result: null };
 }

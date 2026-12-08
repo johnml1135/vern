@@ -1,0 +1,43 @@
+import { ServeEngine } from "@vern/engine";
+import { ProjectIndex } from "@vern/fieldworks";
+import { parse } from "@vern/fwmd";
+import { describe, expect, it } from "vitest";
+import { runGuideChecks } from "./features/guide-checks.ts";
+
+// Needs the pinned binary and a COPY of Motif-J5-Indonesian: PANGLOSS_BIN and VERN_TEST_FWDATA (see AGENTS.md).
+const bin = process.env.PANGLOSS_BIN;
+const fwdata = process.env.VERN_TEST_FWDATA;
+
+const GUIDE = `---
+fwmd: 1
+analysis: "en"
+vernacular: "id"
+---
+
+::: {.interlinear}
+word: [membaca xyzzy]{.v}
+morphemes: [meN-baca xyzzy]{.v}
+gloss: AV-read thing
+:::
+`;
+
+describe.skipIf(!bin || !fwdata)("live Guide example checks", () => {
+  it("compares an example with the real engine's analyses", async () => {
+    const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000 });
+    try {
+      expect((await engine.loadProject(fwdata as string)).ok).toBe(true);
+      const index = await ProjectIndex.build(fwdata as string, {});
+      const r = await runGuideChecks(parse(GUIDE), engine, index);
+      if (process.env.VERN_LIVE_OUT)
+        (await import("node:fs")).writeFileSync(
+          process.env.VERN_LIVE_OUT,
+          JSON.stringify(r, null, 1),
+        );
+      const cols = r.interlinears[0]?.columns ?? [];
+      expect(cols[1]?.status).toBe("not-parsing");
+      expect(cols[0]?.status).toBe("agrees"); // meN is the entry headword of the engine's meⁿ
+    } finally {
+      await engine.dispose();
+    }
+  }, 120_000);
+});

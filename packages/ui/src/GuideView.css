@@ -106,3 +106,46 @@
 .vern-guide-run[dir] {
   unicode-bidi: isolate;
 }
+
+/* The engine's verdict: visibly not the Guide's own text. */
+.vern-guide-check {
+  margin: 4px 0 0.8em;
+  padding: 4px 10px;
+  border-left: 3px solid var(--vern-border);
+  background: transparent;
+  color: var(--vern-muted);
+  font-family: var(--vern-font);
+  font-size: 0.85em;
+}
+.vern-guide-check[data-clean="true"] {
+  border-left-style: dotted;
+}
+.vern-guide-check code {
+  font-family: var(--vern-mono);
+}
+.vern-guide-check-findings,
+.vern-guide-check-readings ul {
+  margin: 4px 0;
+  padding-left: 1.4em;
+}
+.vern-guide-check-note {
+  font-style: italic;
+}
+.vern-guide-il-check {
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: var(--vern-muted);
+}
+.vern-guide-il-check[data-status="agrees"] {
+  background: var(--vscode-testing-iconPassed, var(--vern-muted));
+}
+.vern-guide-il-check[data-status="morphemes-differ"],
+.vern-guide-il-check[data-status="glosses-differ"],
+.vern-guide-il-check[data-status="not-parsing"] {
+  background: var(--vscode-editorWarning-foreground, var(--vern-muted));
+}
+.vern-guide-il-check[data-status="unchecked"] {
+  background: none;
+  border: 1px dashed var(--vern-border);
+}

@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import type { PanGlossEngine } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   canonicalize,
@@ -17,6 +18,7 @@ import {
 import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
+import { runGuideChecks } from "./guide-checks.ts";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 import {
   type GuideNode,
@@ -35,6 +37,8 @@ export interface GuideDeps {
   index(): ProjectIndex | undefined;
   /** The source `.fwdata` path of the open project (kept in the draft sidecar, never written to). */
   projectPath(): string | undefined;
+  /** The open project's engine, or undefined when none is open; never prompts. */
+  engine(): Promise<PanGlossEngine | undefined>;
   /** Fires after a project is picked or reloaded. */
   onProjectChanged: vscode.Event<void>;
 }
@@ -330,6 +334,14 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       revealBlock(block);
       return null;
     },
+    // Read only: compares the examples with engine analyses; the draft is never touched.
+    "guide.checks": async () => {
+      rpcCalls.push("guide.checks");
+      if (!previewDoc) return undefined;
+      const document = parse(previewDoc.getText(), PARSE);
+      const ix = deps.index();
+      return runGuideChecks(document, ix ? await deps.engine() : undefined, ix);
+    },
     "guide.current": () => {
       rpcCalls.push("guide.current");
       if (!previewDoc) return undefined;
@@ -452,6 +464,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     }),
     vscode.languages.registerDocumentFormattingEditProvider("fwmd", formatter),
     deps.onProjectChanged(() => {
+      notify();
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));
     }),

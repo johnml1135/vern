@@ -1,3 +1,4 @@
+import type { GuideChecks } from "@vern/fwmd";
 import { createRpcClient, type GuidePreview, GuideView } from "@vern/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -23,6 +24,7 @@ const quiet = () => {
   quietUntil = Date.now() + 250;
 };
 
+let seq = 0;
 let pendingBlock: number | undefined;
 function applyPending(): void {
   if (pendingBlock === undefined) return;
@@ -35,12 +37,25 @@ function applyPending(): void {
 
 function App() {
   const [preview, setPreview] = useState<GuidePreview | undefined>();
+  const [checks, setChecks] = useState<GuideChecks | undefined>();
   const [error, setError] = useState<string | undefined>();
   const load = useCallback(() => {
     rpc.call("guide.current", undefined).then(
       (p) => {
         setPreview(p);
         setError(p ? undefined : "Open a Guide draft (*.fw.md) to preview it.");
+        // The engine's checks are slower than the text; the preview shows first and they follow.
+        if (p) {
+          const mine = ++seq;
+          // Block numbers of an older draft would mark the wrong blocks.
+          setChecks(undefined);
+          rpc.call("guide.checks", undefined).then(
+            (c) => {
+              if (mine === seq) setChecks(c);
+            },
+            () => setChecks(undefined),
+          );
+        }
       },
       (e: Error) => setError(e.message),
     );
@@ -85,7 +100,7 @@ function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   if (error) return <p role="status">{error}</p>;
-  return preview ? <GuideView document={preview.document} /> : <p>Loading...</p>;
+  return preview ? <GuideView document={preview.document} checks={checks} /> : <p>Loading...</p>;
 }
 
 const root = document.getElementById("root");
