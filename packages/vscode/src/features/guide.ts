@@ -48,6 +48,10 @@ export interface GuideApi {
   nodes(): GuideNode[];
   /** The first source line of each top-level block of the last preview (zero-based). */
   blockLines(): readonly number[];
+  /** What `guide.reveal` does: scroll the editor to a block, returning its line (undefined if not visible). */
+  reveal(block: number): number | undefined;
+  /** How many `guide.scroll` messages the editor's scrolling has sent to the preview. */
+  scrollsPosted(): number;
 }
 
 const SCHEME = "vern-guide";
@@ -292,6 +296,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   // Scroll sync: the first line of each block of the previewed document, cached per document version.
   let starts: { uri: string; version: number; lines: number[] } | undefined;
   let sentBlock = -1;
+  let scrollsPosted = 0;
   // A reveal the host did itself fires the visible-range event; it is not the reader scrolling.
   let quietUntil = 0;
   const linesOf = (doc: vscode.TextDocument): number[] => {
@@ -307,17 +312,22 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     return starts.lines;
   };
 
+  /** Scrolls the previewed editor to a block; the source line, or undefined when the editor is not visible. */
+  function revealBlock(block: number): number | undefined {
+    const doc = previewDoc;
+    const editor = doc && vscode.window.visibleTextEditors.find((e) => e.document === doc);
+    const line = doc && lineOfBlock(linesOf(doc), block);
+    if (!editor || line === undefined) return undefined;
+    quietUntil = Date.now() + 300;
+    sentBlock = block;
+    editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.AtTop);
+    return line;
+  }
+
   const handlers: Handlers = {
     "guide.reveal": ({ block }) => {
       rpcCalls.push("guide.reveal");
-      const doc = previewDoc;
-      const editor = doc && vscode.window.visibleTextEditors.find((e) => e.document === doc);
-      const line = doc && lineOfBlock(linesOf(doc), block);
-      if (!editor || line === undefined) return null;
-      quietUntil = Date.now() + 300;
-      sentBlock = block;
-      const at = new vscode.Range(line, 0, line, 0);
-      editor.revealRange(at, vscode.TextEditorRevealType.AtTop);
+      revealBlock(block);
       return null;
     },
     "guide.current": () => {
@@ -340,11 +350,38 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const block = blockAtLine(linesOf(e.textEditor.document), top);
     if (block === sentBlock) return;
     sentBlock = block;
+    scrollsPosted++;
     void panel.webview.postMessage({ type: "guide.scroll", block });
   }
 
   // ---- link picker ----
   const quickLabel = (c: LinkCandidate) => ({ label: c.name, description: c.description, c });
+
+  // The list is searched as the user types and capped, so a large lexicon never fills the pick.
+  function pickCandidate(ix: ProjectIndex, proj: Project): Promise<LinkCandidate | undefined> {
+    const qp = vscode.window.createQuickPick<ReturnType<typeof quickLabel>>();
+    qp.placeholder = "Link to a Guide section, text or lexicon entry (type to search)";
+    const refresh = () => {
+      qp.items = linkCandidates(ix, proj, qp.value).map((c) => ({
+        ...quickLabel(c),
+        // The list is already filtered; VS Code must not filter it again by its own rules.
+        alwaysShow: true,
+      }));
+    };
+    refresh();
+    return new Promise((resolve) => {
+      qp.onDidChangeValue(refresh);
+      qp.onDidAccept(() => {
+        resolve(qp.selectedItems[0]?.c);
+        qp.hide();
+      });
+      qp.onDidHide(() => {
+        resolve(undefined);
+        qp.dispose();
+      });
+      qp.show();
+    });
+  }
 
   async function insertLink(arg?: { guid?: string }): Promise<string | undefined> {
     const editor = vscode.window.activeTextEditor;
@@ -358,15 +395,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       return undefined;
     }
     const proj = project();
-    const all = linkCandidates(ix, proj);
     const chosen = arg?.guid
-      ? all.find((c) => c.guid === arg.guid)
-      : (
-          await vscode.window.showQuickPick(all.map(quickLabel), {
-            placeHolder: "Link to a Guide section, text, part of speech or lexicon entry",
-            matchOnDescription: true,
-          })
-        )?.c;
+      ? linkCandidates(ix, proj, "", Number.POSITIVE_INFINITY).find((c) => c.guid === arg.guid)
+      : await pickCandidate(ix, proj);
     if (!chosen) return undefined;
     const markup = linkMarkup(chosen, proj);
     await editor.edit((b) => {
@@ -467,5 +498,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     lastPreview: () => lastPreview,
     nodes,
     blockLines: () => (previewDoc ? linesOf(previewDoc) : []),
+    reveal: revealBlock,
+    scrollsPosted: () => scrollsPosted,
   };
 }
