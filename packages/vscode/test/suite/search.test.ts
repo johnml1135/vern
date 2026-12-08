@@ -38,7 +38,7 @@ if [ "$1" = screen ]; then
   words="$3"; shift 3
   exec node "${fakeScreen}" screen "${screenFixture}" "$words" "$@"
 fi
-exec node "${fakePangloss}" "${transcript}" "$@"
+exec node "${fakePangloss}" "${transcript}"
 `,
     );
     chmodSync(bin, 0o755);
