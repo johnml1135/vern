@@ -109,9 +109,13 @@ export function stripNestedMarkers(units: readonly Unit[]): Unit[] {
 }
 
 const HTML_ELEMENTS =
-  "a|abbr|article|aside|b|blockquote|body|br|button|caption|code|dd|div|dl|dt|em|figure|footer|form|h[1-6]|head|header|hr|html|i|img|input|label|li|link|main|meta|nav|ol|option|p|pre|script|section|select|small|span|strong|style|sub|sup|table|tbody|td|textarea|th|thead|title|tr|u|ul";
-// Known elements only, so `Vector<int>` and `List<string>` in a message stay text.
-const HTML_TAG = new RegExp(`</?(?:${HTML_ELEMENTS})(?:\\s[^<>]*)?/?>`, "gi");
+  "a|abbr|article|aside|b|blockquote|body|br|button|caption|center|code|dd|del|div|dl|dt|em|figure|font|footer|form|h[1-6]|head|header|hr|html|i|iframe|img|input|ins|kbd|label|li|link|main|mark|meta|nav|ol|p|pre|samp|script|section|small|span|strong|style|sub|sup|svg|table|tbody|td|textarea|th|thead|title|tr|u|ul";
+// Well-formed known elements only (attributes are name=value pairs), so `Vector<int>`, `a<b and c>d`
+// and "the <select> element" stay text.
+const HTML_TAG = new RegExp(
+  `</?(?:${HTML_ELEMENTS})(?:\\s+[\\w:-]+=(?:"[^"]*"|'[^']*'|[^\\s<>"']+))*\\s*/?>`,
+  "gi",
+);
 
 /**
  * Markup inside a string literal: tags (with their attributes) are dropped so the text between them

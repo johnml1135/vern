@@ -302,6 +302,21 @@ describe("code extractor golden cases", () => {
     expect(texts("rust", "/// let x = 1;\nfn f() {}")).toEqual(["let x = 1;"]);
   });
 
+  it("keeps lowercase prose comments that start or end like code", () => {
+    const lines = [
+      "for example:",
+      "import the data from the server",
+      "using the cache;",
+      "Placeholders are {name} and {count}",
+    ];
+    const src = lines.map((l) => `// ${l}\nconst a = 1;`).join("\n");
+    expect(texts("typescript", src)).toEqual(lines);
+    expect(texts("python", "# if needed:\nx = 1\n# from the user\ny = 2")).toEqual([
+      "if needed:",
+      "from the user",
+    ]);
+  });
+
   it("csharp /// keeps generic text but drops XML doc tags", () => {
     const src =
       '/// <summary>Returns a List<string> of <see cref="X"/> names.</summary>\nclass A {}';
