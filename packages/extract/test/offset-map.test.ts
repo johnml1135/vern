@@ -223,10 +223,19 @@ describe("usfm content invariant (seeded)", () => {
           raw += pick([" ", "\n", " ", "\r\n"]);
         }
       }
-      const joined = usfmExtractor
-        .extract(raw)
-        .spans.map((s) => s.text)
+      const spans = usfmExtractor.extract(raw).spans;
+      // Notes are their own spans; the rest (prose, labels, captions) must keep every token and no noise.
+      const joined = spans
+        .filter((s) => s.role !== "note")
+        .map((s) => s.text)
         .join("\n");
+      const notes = spans
+        .filter((s) => s.role === "note")
+        .map((s) => s.text)
+        .join("\n");
+      expect(notes, `seed ${seed} note leaked a reference in ${JSON.stringify(raw)}`).not.toMatch(
+        /ZZx|ZZfig|ZZior|ZZattr/,
+      );
       for (const t of tokens) {
         expect(joined, `seed ${seed} missing ${t} in ${JSON.stringify(raw)}`).toMatch(
           new RegExp(`(?<![A-Za-z0-9])${t}(?![A-Za-z0-9])`),

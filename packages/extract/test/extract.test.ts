@@ -177,20 +177,27 @@ describe("usfm", () => {
     '\\qt-s |sid="q1"\\*Quoted\\qt-e\\*',
   ].join("\n");
 
-  it("skips markers and non-prose, one span per paragraph", () => {
+  it("skips markers and non-prose, one span per paragraph, with roles and note bodies", () => {
     const spans = usfmExtractor.extract(raw).spans;
-    expect(texts(spans)).toEqual([
-      "Genesis",
-      "The Book",
-      "In the beginning",
-      "God made\u00A0the heaven and earth.\nIt was dark.",
-      "Poem line",
-      "cap",
-      "end ing",
-      "Quoted",
+    // Document order; a note span follows the paragraph that holds it.
+    expect(spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["label", "Genesis"],
+      ["prose", "The Book"],
+      ["prose", "In the beginning"],
+      ["prose", "God made\u00A0the heaven and earth.\nIt was dark."],
+      ["note", "a note"],
+      ["prose", "Poem line"],
+      ["caption", "cap"],
+      ["prose", "end ing"],
+      ["prose", "Quoted"],
     ]);
-    // spans[3]: "Poem line" + "end //ing" -> fig dropped; `//` is a skipped optional break.
-    expect(spans[5]?.text).toBe("cap");
+    // Every span's raw range is inside the file and starts at its first character.
+    for (const s of spans) {
+      expect(s.raw[0]).toBeLessThanOrEqual(s.map.toRaw(0));
+      expect(raw[s.map.toRaw(0)]).toBe(s.text[0] === "\u00A0" ? "~" : s.text[0]);
+    }
+    const note = spans[4];
+    expect(raw.slice(...(note?.map.rangeToRaw([0, 6]) ?? [0, 0]))).toBe("a note");
   });
 
   it("maps decoded ranges back across skipped notes", () => {
@@ -204,13 +211,17 @@ describe("usfm", () => {
   });
 
   it("copes with CRLF, unclosed notes and an empty file", () => {
-    expect(texts(usfmExtractor.extract("\\p\r\nHello \\f + note").spans)).toEqual(["Hello"]);
+    expect(texts(usfmExtractor.extract("\\p\r\nHello \\f + note").spans)).toEqual([
+      "Hello",
+      "note",
+    ]);
     // An unclosed note ends at the next verse, chapter or paragraph marker.
     expect(
       texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\v 2 Kept verse\n\\v 3 more").spans),
-    ).toEqual(["Hi Kept verse\nmore"]);
+    ).toEqual(["Hi Kept verse\nmore", "oops"]);
     expect(texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\q1 Poem").spans)).toEqual([
       "Hi",
+      "oops",
       "Poem",
     ]);
     expect(usfmExtractor.extract("").spans).toEqual([]);
@@ -261,12 +272,12 @@ describe("usfm", () => {
   it("extracts \\h, \\toc1, \\toc2 and \\cl as own spans, drops \\toc3 and references", () => {
     const raw =
       "\\id GEN\n\\h Genesis\n\\toc1 The Book of Genesis\n\\toc2 Genesis\n\\toc3 Gen\n\\mr (1-2)\n\\c 1\n\\cl Chapter One\n\\p Text\n\\r (Jn 1.1)\n";
-    expect(texts(usfmExtractor.extract(raw).spans)).toEqual([
-      "Genesis",
-      "The Book of Genesis",
-      "Genesis",
-      "Chapter One",
-      "Text",
+    expect(usfmExtractor.extract(raw).spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["label", "Genesis"],
+      ["label", "The Book of Genesis"],
+      ["label", "Genesis"],
+      ["label", "Chapter One"],
+      ["prose", "Text"],
     ]);
   });
 
@@ -278,5 +289,35 @@ describe("usfm", () => {
     const legacy = "\\p x \\fig DESC|a.jpg|col|1:1|(c)|The caption|1.1\\fig* y";
     expect(texts(usfmExtractor.extract(legacy).spans)).toEqual(["x", "The caption", "y"]);
     expect(texts(usfmExtractor.extract('\\p \\fig |src="a.jpg"\\fig* z').spans)).toEqual(["z"]);
+  });
+  it("extracts footnote and cross-reference bodies as note spans, without callers or references", () => {
+    const raw =
+      "\\p A\\f + \\fr 1.1 \\ft Or \\+nd Lord\\+nd* said \\fq quoted\\f* b\\x - \\xo 1.1 \\xta see also \\xt Jn 1.1\\x* c" +
+      "\\fe \\ft end\\fe*\\ef - \\fr 2 \\fv 3\\fv* \\ft extra\\ef*\\x - \\xo 1.1 \\xt Jn 1.1\\x*";
+    const spans = usfmExtractor.extract(raw).spans;
+    expect(spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["prose", "A b c"],
+      ["note", "Or Lord said quoted"],
+      ["note", "see also"],
+      ["note", "end"],
+      ["note", "extra"],
+    ]);
+    const n = spans[1];
+    const at = n?.text.indexOf("Lord") ?? 0;
+    expect(raw.slice(...(n?.map.rangeToRaw([at, at + 4]) ?? [0, 0]))).toBe("Lord");
+    expect(raw.slice(...(spans[2]?.map.rangeToRaw([0, 3]) ?? [0, 0]))).toBe("see");
+  });
+
+  it("reports unclosed notes and figures as warnings pointing at the marker", () => {
+    const raw = '\\p Hi \\f + \\ft oops\n\\q1 Poem \\fig cap|src="a"';
+    const { diagnostics } = usfmExtractor.extract(raw);
+    expect(diagnostics.map((d) => [d.severity, d.code, raw.slice(d.raw[0], d.raw[0] + 2)])).toEqual(
+      [
+        ["warning", "usfm.unclosed-note", "\\f"],
+        ["warning", "usfm.unclosed-marker", "\\f"],
+      ],
+    );
+    expect(diagnostics[0]?.message).toMatch(/\\f/);
+    expect(usfmExtractor.extract("\\p Hi \\f + \\ft ok\\f* there").diagnostics).toEqual([]);
   });
 });

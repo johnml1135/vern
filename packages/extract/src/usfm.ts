@@ -1,6 +1,13 @@
 import { spanFromUnits, type Unit } from "./offset-map.ts";
-import type { Extractor, Span } from "./types.ts";
-import { isCharacter, SKIP_LINE, SKIP_SPAN } from "./usfm-markers.ts";
+import type { Diagnostic, Extractor, Span, SpanRole } from "./types.ts";
+import {
+  isCharacter,
+  LABEL_SPAN,
+  NOTE_MARKERS,
+  NOTE_REFERENCE_MARKERS,
+  SKIP_LINE,
+  SKIP_SPAN,
+} from "./usfm-markers.ts";
 
 /**
  * USFM extractor: a small custom lexer, no word tokenizing. One span per paragraph-level block
@@ -15,13 +22,18 @@ import { isCharacter, SKIP_LINE, SKIP_SPAN } from "./usfm-markers.ts";
  * - milestones (`\qt-s |sid="x"\*`, `\ts\*`) and `\zNamespace` markers (their text is kept).
  *
  * Marker categories come from usfm.sty v3.0.11 (see usfm-markers.ts for the derivation and licence note).
- * Extracted as their own spans: `\h \toc1 \toc2 \cl` lines and `\fig` captions (USFM 3: the text
- * before the first `|`; legacy `DESC|file|size|loc|copy|CAP|ref`: field 6), per the lead's decision on #24.
+ * Extracted as their own spans: `\h \toc1 \toc2 \cl` lines (role `label`) and `\fig` captions (role
+ * `caption`; USFM 3: the text before the first `|`; legacy `DESC|file|size|loc|copy|CAP|ref`: field 6),
+ * per the lead's decision on #24. Footnote and cross-reference bodies (`\f \fe \ef \efe \x \ex`) are
+ * one span each with role `note`: the text without the caller and without `\fr \fv \fm \xo \xt`
+ * style references. Spans come in document order; a note span follows the paragraph that holds it.
+ * An unclosed note or figure still yields its span (it ends at the next verse, chapter or paragraph
+ * marker) and a warning diagnostic.
  * Non-prose, dropped with their content (see SKIP_LINE and SKIP_SPAN):
  * - line markers to end of line: `\id \ide \usfm \sts \rem \toc3 \ib \r \mr \sr
  *   \periph \cat \esbe \cp \restore \pubinfo \toca1-3 \ie`;
- * - enclosed notes and references, to their closing marker: footnotes `\f \fe \ef \efe`, cross references
- *   `\x \ex`, alternate numbers `\ca \va \vp`, quotation references `\rq`, `\ior`.
+ * - enclosed references, to their closing marker: alternate numbers `\ca \va \vp`, quotation
+ *   references `\rq`, `\ior`.
  *
  * `~` decodes to a no-break space (one unit, raw length 1). A marker not in the tables is a character
  * marker when its `\name*` closer appears before the next paragraph-level marker; otherwise it is a
@@ -57,7 +69,7 @@ function figCaption(
   from: number,
   end: number,
   push: (text: string, at: number) => void,
-  flush: () => void,
+  flush: (as?: SpanRole) => void,
 ): void {
   const back = raw.lastIndexOf("\\", end - 1);
   const closed = back >= from && /^\\\+?fig\*$/.test(raw.slice(back, end));
@@ -73,7 +85,53 @@ function figCaption(
   }
   flush();
   for (let k = a; k < b; k++) push(body[k] as string, from + k);
-  flush();
+  flush("caption");
+}
+
+/**
+ * The body of a note, `[from, end)` (after the marker, before the closer): drops the caller token and
+ * the text of reference markers, keeps the rest. Returns its units; the caller builds the span.
+ */
+function noteUnits(raw: string, from: number, end: number): Unit[] {
+  const units: Unit[] = [];
+  let i = from;
+  while (i < end && isSpace(raw[i])) i++;
+  if (i < end && raw[i] !== "\\") while (i < end && !isSpace(raw[i])) i++; // the caller: `+`, `-` or a char
+  let skipping: string | undefined; // a reference marker whose text is dropped
+  let attrs = false;
+  while (i < end) {
+    const c = raw[i] as string;
+    if (c === "\\") {
+      const m = /^\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/.exec(
+        raw.slice(i, Math.min(end, i + 40)),
+      );
+      attrs = false;
+      if (!m) {
+        i++;
+        continue;
+      }
+      i += m[0].length;
+      const name = m[2] as string;
+      if (m[3]) {
+        const k = raw.indexOf("\\*", i);
+        i = k < 0 || k >= end ? end : k + 2;
+        continue;
+      }
+      if (m[4] === "*") {
+        if (name === skipping) skipping = undefined;
+        continue;
+      }
+      if (isSpace(raw[i])) i += raw[i] === "\r" && raw[i + 1] === "\n" ? 2 : 1;
+      skipping = NOTE_REFERENCE_MARKERS.has(name) || SKIP_SPAN.has(name) ? name : undefined;
+      continue;
+    }
+    if (c === "|") attrs = true;
+    if (!skipping && !attrs) {
+      units.push({ text: c === "~" ? "\u00A0" : c, raw: i, rawLength: 1 });
+    }
+    i++;
+  }
+  return units;
 }
 
 export const usfmExtractor: Extractor = {
@@ -81,17 +139,19 @@ export const usfmExtractor: Extractor = {
   kinds: ["usfm", "sfm"],
   extract(raw) {
     const spans: Span[] = [];
+    const diagnostics: Diagnostic[] = [];
+    let role: SpanRole = "prose"; // role of the paragraph being read
     let units: Unit[] = [];
     let open: string[] = []; // open character markers, for `|` attribute lists
     let boundary: { raw: number; length: number } | undefined; // a skipped verse number
-    const flush = () => {
+    const flush = (as: SpanRole = role) => {
       let a = 0;
       let b = units.length;
       while (a < b && isSpace((units[a] as Unit).text)) a++;
       while (b > a && isSpace((units[b - 1] as Unit).text)) b--;
       if (b > a) {
         const { text, map, raw: r } = spanFromUnits(units.slice(a, b));
-        spans.push({ text, raw: r, map });
+        spans.push(as === "prose" ? { text, raw: r, map } : { text, raw: r, map, role: as });
       }
       units = [];
       open = [];
@@ -104,6 +164,29 @@ export const usfmExtractor: Extractor = {
       }
       boundary = undefined;
       units.push({ text, raw: at, rawLength: 1 });
+    };
+    const note = (name: string, start: number, from: number): number => {
+      const { end, closed } = scan(raw, from, name);
+      const stop = closed ? raw.lastIndexOf("\\", end - 1) : end;
+      const u = noteUnits(raw, from, stop);
+      let a = 0;
+      let b = u.length;
+      while (a < b && isSpace((u[a] as Unit).text)) a++;
+      while (b > a && isSpace((u[b - 1] as Unit).text)) b--;
+      if (b > a) {
+        const { text, map, raw: r } = spanFromUnits(u.slice(a, b));
+        spans.push({ text, raw: r, map, role: "note" });
+      }
+      if (!closed) {
+        const isNote = NOTE_MARKERS.has(name);
+        diagnostics.push({
+          severity: "warning",
+          code: isNote ? "usfm.unclosed-note" : "usfm.unclosed-marker",
+          raw: [start, end],
+          message: `\\${name} has no closing \\${name}*; it ends at the next verse, chapter or paragraph marker`,
+        });
+      }
+      return end;
     };
     const n = raw.length;
     const eol = (from: number) => {
@@ -140,18 +223,34 @@ export const usfmExtractor: Extractor = {
         if (isSpace(raw[i])) i += raw[i] === "\r" && raw[i + 1] === "\n" ? 2 : 1;
         if (SKIP_LINE.has(name)) {
           flush();
+          role = "prose";
           i = eol(i);
         } else if (name === "fig") {
-          const end = scan(raw, i, "fig").end;
+          const { end, closed } = scan(raw, i, "fig");
+          if (!closed) {
+            diagnostics.push({
+              severity: "warning",
+              code: "usfm.unclosed-marker",
+              raw: [start, end],
+              message:
+                "\\fig has no closing \\fig*; it ends at the next verse, chapter or paragraph marker",
+            });
+          }
           figCaption(raw, i, end, (text, at) => push(text, at), flush);
           i = end;
+        } else if (NOTE_MARKERS.has(name)) {
+          i = note(name, start, i);
         } else if (SKIP_SPAN.has(name)) {
           i = scan(raw, i, name).end;
         } else if (name === "ts") {
           i = raw.startsWith("\\*", i) ? i + 2 : i;
           flush();
+          role = "prose";
         } else if (name === "v" || name === "c") {
-          if (name === "c") flush();
+          if (name === "c") {
+            flush();
+            role = "prose";
+          }
           while (i < n && !isSpace(raw[i]) && raw[i] !== "\\") i++;
           if (isSpace(raw[i])) i += 1;
           if (name === "v") boundary = { raw: start, length: i - start };
@@ -161,6 +260,7 @@ export const usfmExtractor: Extractor = {
           open.push(name); // unknown marker with a closer: a character marker
         } else {
           flush();
+          role = LABEL_SPAN.has(name) ? "label" : "prose";
         }
         continue;
       }
@@ -181,6 +281,7 @@ export const usfmExtractor: Extractor = {
       i++;
     }
     flush();
-    return { spans, diagnostics: [] };
+    spans.sort((x, y) => x.raw[0] - y.raw[0] || y.raw[1] - x.raw[1]); // document order, notes after their paragraph
+    return { spans, diagnostics };
   },
 };

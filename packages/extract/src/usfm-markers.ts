@@ -27,6 +27,14 @@ const LABEL_LINES = [
 /** `\StyleType Note` (usfm.sty: f fe x) plus USFM 3.1 `ef ex efe`: dropped to the closing marker. */
 const NOTES = ["f", "fe", "x", "ef", "ex", "efe"];
 
+/**
+ * Inside a note, these character markers hold references, verse numbers or caller marks, not words:
+ * the text up to the next marker is dropped (vern policy). Everything else in a note is its body.
+ */
+const NOTE_REFERENCE = [
+  "fr", "fv", "fm", "xo", "xop", "xt", "xot", "xnt", "xdc", "xtSee", "xtSeeAlso",
+]; // biome-ignore format: a table
+
 /** `\StyleType Character` markers that hold references or figures, not prose (vern policy). */
 const NON_PROSE_CHARACTER = ["ca", "va", "vp", "rq", "ior"];
 
@@ -41,6 +49,9 @@ const CHARACTER = [
 /** Numbered character families: `th1..12`, `tc1..12`, `thr`, `tcr`, `thc`, `tcc`, `liv1..5`. */
 const NUMBERED_CHARACTER = /^(?:th|thr|thc|tc|tcr|tcc|liv)\d+$/;
 
+export const LABEL_SPAN = new Set(["h", "toc1", "toc2", "cl"]);
+export const NOTE_MARKERS = new Set(NOTES);
+export const NOTE_REFERENCE_MARKERS = new Set(NOTE_REFERENCE);
 export const SKIP_LINE = new Set([...NONPUBLISHABLE, ...LABEL_LINES]);
 /** `\fig` is handled apart: only its caption is kept. */
 export const SKIP_SPAN = new Set([...NOTES, ...NON_PROSE_CHARACTER]);
