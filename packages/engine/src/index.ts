@@ -1,6 +1,7 @@
 export * from "./config/index.ts";
 export type { PanGlossEngine } from "./engine.ts";
 export { FakeEngine, type FakeEngineData } from "./fake-engine.ts";
+export * from "./language/index.ts";
 export {
   readyInfo,
   SERVE_SCHEMA,
