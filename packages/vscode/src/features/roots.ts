@@ -96,7 +96,8 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
       const stem = arg?.stem ?? (await vscode.window.showInputBox({ prompt: "Root (stem)" }));
       if (!stem) return undefined;
       const gloss =
-        arg?.gloss ?? (await vscode.window.showInputBox({ prompt: "Gloss (optional)" })) ?? "";
+        // With arguments (tests) the gloss is optional and never prompted for.
+        (arg ? arg.gloss : await vscode.window.showInputBox({ prompt: "Gloss (optional)" })) ?? "";
       const choice = arg?.classId
         ? choices.find((c) => c.signature.pos?.id === arg.classId)
         : await pickClass(choices);
