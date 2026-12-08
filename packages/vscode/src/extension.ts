@@ -1,15 +1,24 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type EngineState, ServeEngine, type WordAnalysis } from "@vern/engine";
+import {
+  createRouter,
+  EnginePool,
+  type EngineRouter,
+  type EngineState,
+  type PanGlossEngine,
+  ServeEngine,
+  type WordAnalysis,
+} from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import type { Api, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
+import { poolOptions } from "./pool-settings.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
-import { statusView } from "./status.ts";
+import { type LoadedState, statusView } from "./status.ts";
 
 const PROJECT_KEY = "vern.project";
 
@@ -25,6 +34,10 @@ export interface VernApi {
   /** Methods the webview has called, in order. */
   readonly rpcCalls: readonly (keyof Api)[];
   engineState(): EngineState;
+  /** Every project whose serve is resident, least recently used first, with its state. */
+  loadedProjects(): readonly LoadedState[];
+  /** The status bar's current text. */
+  statusText(): string;
   /** The last analysis `vern.showAnalysis` produced. */
   lastAnalysis(): WordAnalysis | undefined;
   /** The word list a selection or the whole-document command produced. */
@@ -39,17 +52,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const output = vscode.window.createOutputChannel("Vern");
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   statusItem.command = "vern.pickProject";
-  let engine: ServeEngine | undefined;
-  // The in-flight creation, so two quick commands share one engine instead of leaking one.
-  let engineStarting: Promise<ServeEngine | undefined> | undefined;
+  // One serve per project behind the router; built once the binary is resolved, rebuilt when settings change.
+  let pool: EnginePool | undefined;
+  // The in-flight creation, so two quick commands share one pool instead of leaking one.
+  let poolStarting: Promise<EngineRouter | undefined> | undefined;
   let analysis: AnalysisFeature | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
   const session = new ProjectSession(
     context.globalStorageUri.fsPath,
     { repositoryDir: repositoryDir() },
-    () => {
-      void releaseEngine();
+    (previousCachedPath) => {
+      // The reload made a new cached copy; the serve on the old one is of no further use.
+      void releaseEngine(previousCachedPath);
       projectChanged.fire();
     },
   );
@@ -58,31 +73,40 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const projectChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(projectChanged);
   const project = () => state.get<string>(PROJECT_KEY);
-  const engineState = (): EngineState => engine?.state ?? { kind: "idle" };
+  const cachedPath = () => session.project?.cachedPath;
+  const engineState = (): EngineState => {
+    const cached = cachedPath();
+    return (cached && pool?.stateOf(cached)) || { kind: "idle" };
+  };
+  const loadedStates = (): LoadedState[] =>
+    (pool?.loaded() ?? []).map((l) => ({
+      project: l.project,
+      state: pool?.stateOf(l.project) ?? { kind: "idle" },
+    }));
   const render = () => {
-    const v = statusView(engineState(), project());
+    const v = statusView(loadedStates(), project());
     statusItem.text = v.text;
     statusItem.tooltip = v.tooltip;
     statusItem.show();
   };
   render();
 
-  /** Stops the resident `pangloss serve`; the next analysis starts it again. */
-  async function releaseEngine(): Promise<void> {
-    if (engine && engine.state.kind !== "idle") await engine.dispose();
+  /** Stops one project's serve; the next analysis starts it again. */
+  async function releaseEngine(cached: string | undefined): Promise<void> {
+    if (cached) await pool?.release(cached);
     render();
   }
 
-  /** Resolves the binary once and builds the engine. It does not load a project. */
-  function getEngine(): Promise<ServeEngine | undefined> {
-    engineStarting ??= createEngine().then((e) => {
-      if (!e) engineStarting = undefined; // let the next call retry a failed download
-      return e;
+  /** Resolves the binary once and builds the pool and router. It does not start a serve. */
+  function getRouter(): Promise<EngineRouter | undefined> {
+    poolStarting ??= createPool().then((r) => {
+      if (!r) poolStarting = undefined; // let the next call retry a failed download
+      return r;
     });
-    return engineStarting;
+    return poolStarting;
   }
 
-  async function createEngine(): Promise<ServeEngine | undefined> {
+  async function createPool(): Promise<EngineRouter | undefined> {
     const cfg = vscode.workspace.getConfiguration("vern");
     const resolved = await vscode.window.withProgress(
       {
@@ -116,33 +140,38 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       void vscode.window.showErrorMessage(`Vern: ${resolved.message}`);
       return undefined;
     }
-    const e = new ServeEngine({
-      command: resolved.path,
-      guess: cfg.get<boolean>("pangloss.guess") === true,
-      onLog: (line) => output.appendLine(line),
+    const p = new EnginePool({
+      ...poolOptions(cfg.get<number>("engine.maxResident"), cfg.get<number>("engine.idleMinutes")),
+      create: () => {
+        const e = new ServeEngine({
+          command: resolved.path,
+          guess: cfg.get<boolean>("pangloss.guess") === true,
+          onLog: (line) => output.appendLine(line),
+        });
+        e.onStateChange(render);
+        return e;
+      },
     });
-    e.onStateChange(render);
-    engine = e;
-    return e;
+    pool = p;
+    return createRouter(p);
   }
 
-  /** The engine, loaded on the open project's cached copy (L17), never on the source. */
-  async function ensureEngine(): Promise<ServeEngine | undefined> {
+  /** The open project's engine, loaded on its cached copy (L17), never on the source. */
+  async function ensureEngine(): Promise<PanGlossEngine | undefined> {
     await restoring;
-    const cached = session.project?.cachedPath;
+    const cached = cachedPath();
     if (!cached) {
       void vscode.window.showWarningMessage("Vern: pick a FieldWorks project first.");
       return undefined;
     }
-    const e = await getEngine();
-    if (!e) return undefined;
-    const s = e.state;
-    if (s.kind === "idle" || s.kind === "error" || s.project !== cached) {
-      const r = await e.loadProject(cached);
-      if (!r.ok) {
-        void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
-        return undefined;
-      }
+    const route = await getRouter();
+    if (!route) return undefined;
+    const e = route({ project: cached });
+    const r = await e.loadProject(cached);
+    render();
+    if (!r.ok) {
+      void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
+      return undefined;
     }
     return e;
   }
@@ -150,12 +179,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(
     output,
     statusItem,
-    { dispose: () => void engine?.dispose() },
+    { dispose: () => void pool?.dispose() },
     // `vern.pickProject` takes an optional `{ path }` so tests can skip the QuickPick.
     vscode.commands.registerCommand("vern.pickProject", async (arg?: { path?: string }) => {
       const pick = await pickProject(arg);
       if (!pick || !(await openPicked(pick))) return undefined;
-      await releaseEngine();
+      // The previous project's serve stays resident until idle or evicted, so going back to it is instant.
+      render();
       projectChanged.fire();
       return pick;
     }),
@@ -168,13 +198,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     }),
   );
 
-  // A changed binary or guess setting takes effect at the next analysis, on a fresh engine.
+  // A changed binary, guess or pool setting takes effect at the next analysis, on a fresh pool.
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (!e.affectsConfiguration("vern.pangloss")) return;
-      const old = engine;
-      engine = undefined;
-      engineStarting = undefined;
+      if (!e.affectsConfiguration("vern.pangloss") && !e.affectsConfiguration("vern.engine"))
+        return;
+      const old = pool;
+      pool = undefined;
+      poolStarting = undefined;
       analysis?.invalidate();
       void old?.dispose().then(render);
     }),
@@ -230,6 +261,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     checkForChanges: () => session.checkForChanges(),
     rpcCalls,
     engineState,
+    loadedProjects: loadedStates,
+    statusText: () => String(statusItem.text),
     lastAnalysis: () => analysis?.lastAnalysis(),
     lastSelection: () => analysis?.lastSelection(),
   };

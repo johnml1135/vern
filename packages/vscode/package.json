@@ -74,6 +74,18 @@
           "default": "",
           "description": "Developer override: path to a pangloss binary. Skips the download and the pin check."
         },
+        "vern.engine.maxResident": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "description": "Most projects whose PanGloss serve stays loaded at once. Starting another stops the least recently used one. Each loaded project costs memory (about 100 MB to 400 MB)."
+        },
+        "vern.engine.idleMinutes": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "description": "A project's serve that has been unused this many minutes is stopped; the next analysis starts it again."
+        },
         "vern.guide.draftFolder": {
           "type": "string",
           "default": "guide-drafts",
