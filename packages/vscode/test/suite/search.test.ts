@@ -30,13 +30,32 @@ suite("vern morpheme search", () => {
     mkdirSync(join(dir, "Indo"));
     const path = join(dir, "Indo", "Indo.fwdata");
     writeFileSync(path, fwdata);
+    // The workspace holds other words (its README), so the screen's rows are built from the words it is sent:
+    // the recorded rows for membaca, bacaan and baca, and "no" for the rest.
+    const screenShim = join(dir, "screen.cjs");
+    writeFileSync(
+      screenShim,
+      `const fs = require("fs");
+const { spawnSync } = require("child_process");
+const [, , grammar, wordsPath, ...rest] = process.argv;
+const fx = JSON.parse(fs.readFileSync(${JSON.stringify(screenFixture)}, "utf8"));
+const byWord = Object.fromEntries(fx.rows.map((r) => [r.wordform, r]));
+const no = byWord.xqzvk;
+const words = fs.readFileSync(wordsPath, "utf8").split("\\n").filter(Boolean);
+fx.rows = words.map((w, index) => ({ ...(byWord[w] ?? no), index, wordform: w }));
+const own = ${JSON.stringify(dir)} + "/screen-fixture.json";
+fs.writeFileSync(own, JSON.stringify(fx));
+const r = spawnSync(process.execPath, [${JSON.stringify(fakeScreen)}, "screen", own, wordsPath, ...rest], { stdio: "inherit" });
+process.exit(r.status ?? 1);
+`,
+    );
     const bin = join(dir, "pangloss");
     writeFileSync(
       bin,
       `#!/bin/sh
 if [ "$1" = screen ]; then
-  words="$3"; shift 3
-  exec node "${fakeScreen}" screen "${screenFixture}" "$words" "$@"
+  shift
+  exec node "${screenShim}" "$@"
 fi
 exec node "${fakePangloss}" "${transcript}"
 `,
@@ -61,7 +80,8 @@ exec node "${fakePangloss}" "${transcript}"
       membaca?.occurrences.map((o) => [o.path.endsWith("indonesian.txt"), o.line, o.column]),
       [[true, 0, 0]],
     );
-    assert.strictEqual(state.outcome?.counts.no, 1, "xqzvk cannot use it");
+    assert.ok(!state.outcome?.hits.some((h) => h.wordform === "xqzvk"), "xqzvk cannot use it");
+    assert.ok((state.outcome?.counts.no ?? 0) >= 1);
 
     await until(() => api.rpcCalls.includes("search.current"), "the page to ask for its state");
     assert.strictEqual(api.searchState().status, "done");
