@@ -101,6 +101,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           platform: process.platform,
           arch: process.arch,
           storageDir: context.globalStorageUri.fsPath,
+          bundledDir: join(context.extensionPath, "dist", "bin"),
           override: cfg.get<string>("pangloss.path"),
           signal: abort.signal,
           onProgress: (got, total) => {

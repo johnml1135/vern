@@ -1,0 +1,26 @@
+# Getting started
+
+Vern is a tech demo, so these steps cover only what works today.
+
+## Install
+
+1. Download the `.vsix` for your machine from the [releases page](https://github.com/johnml1135/vern/releases): `vern-win32-x64`, `vern-linux-x64`, `vern-linux-arm64`, `vern-darwin-x64` or `vern-darwin-arm64`.
+2. In VS Code run `Extensions: Install from VSIX...` and pick the file, or run `code --install-extension vern-<target>.vsix`.
+
+The vsix carries the PanGloss binary that vern is pinned to (`pangloss.pin.json`), so no download happens at first use. To try a different binary, set `vern.pangloss.path`.
+
+## Open a project
+
+Vern reads a FieldWorks project's `.fwdata` file. It never writes to it. It sees the file as last saved, so save in FLEx first.
+
+1. Run `Vern: Pick FieldWorks Project`. The list comes from the folder in `vern.projectsFolder`. When that is empty, vern looks in `C:\ProgramData\SIL\FieldWorks\Projects` (on WSL, `/mnt/c/ProgramData/SIL/FieldWorks/Projects`).
+2. To use a project elsewhere, copy it into a folder and set `vern.projectsFolder` to that folder.
+
+The status bar shows the open project; click it to pick another.
+
+## What you see
+
+- `Vern: Show Analysis` opens the analysis panel for the word at the cursor in a plain-text file or a `*.fw.md` file. `Vern: Show Analysis for Whole Document` analyses every word. In `*.fw.md` files only `[text]{.v}` spans count as vernacular.
+- The Grammar Guide view in the Explorer lists the project's Guide sections, if it has one. `Vern: Open Guide Section`, `Vern: Start draft from this section` and `Vern: New Guide draft` work on `*.fw.md` drafts in `vern.guide.draftFolder`.
+
+Spell checking and morpheme search are not built yet.

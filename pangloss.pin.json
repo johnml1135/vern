@@ -3,6 +3,21 @@
   "repo": "sillsdev/PanGloss",
   "tag": "v0.39.21",
   "assets": {
+    "darwin-arm64": {
+      "name": "pangloss-osx-arm64",
+      "sha256": "b36f8d6516d54e7a0e43b596571737d2f9af2c1aa64b230047f26c245802dcc3",
+      "size": 15487152
+    },
+    "darwin-x64": {
+      "name": "pangloss-osx-x64",
+      "sha256": "d280aee365f603be2ac71f589fa30437d5aa12cf74a188895c5000d457d67b81",
+      "size": 17150184
+    },
+    "linux-arm64": {
+      "name": "pangloss-linux-arm64",
+      "sha256": "5b3fa691f5648a64515929b61b38e2a65156b17e77ab948ce50cdc66cbc845df",
+      "size": 16442464
+    },
     "linux-x64": {
       "name": "pangloss-linux-x64",
       "sha256": "97d4b65b16ccccc19485698bad9e623b52357b0858215ac7aefa21bc78bf28af",
