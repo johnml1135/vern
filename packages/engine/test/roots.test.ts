@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,9 +15,11 @@ import { describe, expect, test } from "vitest";
 import type { ClassSignature, LexiconDocument, SuppliedEntry } from "../src/roots/index.ts";
 import {
   addRoot,
+  checkAgainstProject,
   classPickerFromCatalog,
   classPickerFromIndex,
   emptyDocument,
+  encodeSignature,
   fieldWorksLocationProblem,
   guidFromEntryId,
   newEntryId,
@@ -49,6 +52,7 @@ function doc(over: Partial<LexiconDocument> = {}): LexiconDocument {
   return { ...r.value.document, ...over };
 }
 
+const MISSING = { expectedRevision: "missing" };
 const D = doc();
 
 describe("document validation", () => {
@@ -172,7 +176,7 @@ describe("read and write", () => {
     const ws = tmp();
     expect(readRoots(ws, "xx")).toEqual({ ok: true, value: undefined });
     const d = doc();
-    expect(writeRoots(ws, "xx", d)).toEqual({ ok: true, value: rootsPath(ws, "xx") });
+    expect(writeRoots(ws, "xx", d, MISSING)).toEqual({ ok: true, value: rootsPath(ws, "xx") });
     expect(readRoots(ws, "xx")).toEqual({ ok: true, value: d });
     expect(readdirSync(join(ws, ".pangloss"))).toEqual(["roots.xx.json"]);
   });
@@ -180,10 +184,10 @@ describe("read and write", () => {
   test("an invalid document is not written and an existing file is kept", () => {
     const ws = tmp();
     const d = doc();
-    writeRoots(ws, "xx", d);
+    writeRoots(ws, "xx", d, MISSING);
     const before = readFileSync(rootsPath(ws, "xx"), "utf8");
     const bad = { ...d, entries: [{ ...(d.entries[0] as SuppliedEntry), stem: "" }] };
-    expect(writeRoots(ws, "xx", bad).ok).toBe(false);
+    expect(writeRoots(ws, "xx", bad, { expectedRevision: rootsRevision(ws, "xx") }).ok).toBe(false);
     expect(readFileSync(rootsPath(ws, "xx"), "utf8")).toBe(before);
   });
 
@@ -279,6 +283,13 @@ describe("class picker", () => {
   });
 });
 
+function validateRoundTrip(s: ClassSignature): boolean {
+  const r = addRoot(emptyDocument("G", "fp", null), { stem: "x", gloss: "", signatures: [s] });
+  if (!r.ok) return false;
+  const back = parseLexiconDocument(serializeLexiconDocument(r.value.document));
+  return back.ok && JSON.stringify(back.value.signatures) === JSON.stringify([s]);
+}
+
 describe("PanGloss vector", () => {
   // From pg-lexicon tests/class_catalog.rs at v0.39.21 (`canonical_encoding_and_signature_id_are_golden`).
   const encoding =
@@ -297,6 +308,51 @@ describe("PanGloss vector", () => {
     canonical_encoding: encoding,
     entry_count: 1,
   };
+
+  test("encodeSignature reproduces the PanGloss encoding and id from the authored parts", () => {
+    const made = encodeSignature({
+      pos: pgSig.pos,
+      features: [
+        {
+          feature: { id: "__pos__", label: "pos" },
+          value: { symbolic: [{ id: "posN", label: "noun" }] },
+        },
+      ],
+      mpr: [{ id: "mprA", label: "same" }],
+      entryCount: 1,
+    });
+    expect(made.canonical_encoding).toBe(encoding);
+    expect(made.id).toBe(id);
+    expect(made).toEqual(pgSig);
+  });
+
+  test("encodeSignature sorts rows and values by id, nests complex features, and encodes no POS as null", () => {
+    const r = (x: string) => ({ id: x, label: x.toUpperCase() });
+    const a = encodeSignature({
+      pos: null,
+      features: [
+        { feature: r("b"), value: { symbolic: [r("y"), r("x")] } },
+        {
+          feature: r("a"),
+          value: { complex: [{ feature: r("d"), value: { symbolic: [r("v")] } }] },
+        },
+      ],
+      mpr: [r("m2"), r("m1")],
+      entryCount: 2,
+    });
+    expect(a.canonical_encoding).toBe(
+      '{"pos":null,"features":[{"id":"a","complex":[{"id":"d","symbolic":["v"]}]},{"id":"b","symbolic":["x","y"]}],"mpr":["m1","m2"]}',
+    );
+    expect(a.mpr.map((m) => m.id)).toEqual(["m1", "m2"]);
+    expect(a.id).toBe(`sig_${createHash("sha256").update(a.canonical_encoding).digest("hex")}`);
+    expect(validateRoundTrip(a)).toBe(true);
+  });
+
+  test("a POS-only class encodes the same through posSignature and encodeSignature", () => {
+    expect(
+      encodeSignature({ pos: { id: "p", label: "p" }, features: [], mpr: [], entryCount: 1 }),
+    ).toEqual(sig("p"));
+  });
 
   test("the id is sha256 of the canonical encoding", () => {
     expect(`sig_${createHash("sha256").update(encoding).digest("hex")}`).toBe(id);
@@ -325,17 +381,17 @@ describe("workspace guard and revision", () => {
     expect(fieldWorksLocationProblem(ws, join(ws, "P.fwdata"))).toBeDefined();
     writeFileSync(join(ws, "P.fwdata"), "<x/>");
     expect(fieldWorksLocationProblem(ws)).toBeDefined();
-    const r = writeRoots(ws, "xx", doc());
+    const r = writeRoots(ws, "xx", doc(), MISSING);
     expect(r).toMatchObject({ ok: false, error: { code: "fieldworks_location" } });
     expect(existsSync(join(ws, ".pangloss"))).toBe(false);
   });
 
   test("a write after the file changed is refused and keeps the other edit", () => {
     const ws = tmp();
-    writeRoots(ws, "xx", doc());
+    writeRoots(ws, "xx", doc(), MISSING);
     const rev = rootsRevision(ws, "xx");
     const other = emptyDocument("Demo", "fp1", "en");
-    writeRoots(ws, "xx", other); // another writer
+    writeRoots(ws, "xx", other, { expectedRevision: rev }); // another writer
     const r = writeRoots(ws, "xx", doc(), { expectedRevision: rev });
     expect(r).toMatchObject({ ok: false, error: { code: "revision_conflict" } });
     expect(readRoots(ws, "xx")).toEqual({ ok: true, value: other });
@@ -348,5 +404,135 @@ describe("workspace guard and revision", () => {
     const ws = tmp();
     expect(rootsRevision(ws, "xx")).toBe("missing");
     expect(writeRoots(ws, "xx", doc(), { expectedRevision: "missing" }).ok).toBe(true);
+  });
+});
+
+describe("revision is required and re-checked at the rename", () => {
+  test("a write between the check and the rename is refused and the other edit survives", () => {
+    const ws = tmp();
+    writeRoots(ws, "xx", doc(), MISSING);
+    const rev = rootsRevision(ws, "xx");
+    const other = emptyDocument("Demo", "fp9", "en");
+    const r = writeRoots(ws, "xx", doc(), {
+      expectedRevision: rev,
+      beforeRename: () => {
+        writeFileSync(rootsPath(ws, "xx"), serializeLexiconDocument(other));
+      },
+    });
+    expect(r).toMatchObject({ ok: false, error: { code: "revision_conflict" } });
+    expect(readRoots(ws, "xx")).toEqual({ ok: true, value: other });
+    expect(readdirSync(join(ws, ".pangloss"))).toEqual(["roots.xx.json"]);
+  });
+
+  test("expectedRevision cannot be omitted", () => {
+    const ws = tmp();
+    // @ts-expect-error expectedRevision is required
+    const r = writeRoots(ws, "xx", doc(), {});
+    expect(r).toMatchObject({ ok: false, error: { code: "revision_required" } });
+    expect(existsSync(join(ws, ".pangloss"))).toBe(false);
+  });
+});
+
+describe("FieldWorks guard depth", () => {
+  test("a symlink into a FieldWorks projects folder is refused", () => {
+    const base = tmp();
+    const target = join(base, "ProgramData", "SIL", "FieldWorks", "Projects", "P");
+    mkdirSync(target, { recursive: true });
+    const link = join(base, "innocent");
+    symlinkSync(target, link);
+    expect(fieldWorksLocationProblem(link)).toBeDefined();
+    expect(writeRoots(link, "xx", doc(), MISSING)).toMatchObject({
+      ok: false,
+      error: { code: "fieldworks_location" },
+    });
+    expect(readdirSync(target)).toEqual([]);
+  });
+
+  test("a symlink to the open project's folder is refused, as is a subfolder of it", () => {
+    const base = tmp();
+    const proj = join(base, "elsewhere", "P");
+    mkdirSync(join(proj, "sub", "deeper"), { recursive: true });
+    const fw = join(proj, "P.fwdata");
+    const link = join(base, "ws");
+    symlinkSync(proj, link);
+    expect(fieldWorksLocationProblem(link, fw)).toBeDefined();
+    expect(fieldWorksLocationProblem(join(proj, "sub"), fw)).toBeDefined();
+    expect(fieldWorksLocationProblem(join(proj, "sub", "deeper", "new"), fw)).toBeDefined();
+    expect(fieldWorksLocationProblem(join(base, "elsewhere", "P2"), fw)).toBeUndefined();
+  });
+
+  test("a .fwdata a few levels down, or in a parent, is found; a very deep one is out of bounds", () => {
+    const ws = tmp();
+    const deep = join(ws, "a", "b");
+    mkdirSync(deep, { recursive: true });
+    expect(fieldWorksLocationProblem(ws)).toBeUndefined();
+    writeFileSync(join(deep, "P.fwdata"), "<x/>");
+    expect(fieldWorksLocationProblem(ws)).toBeDefined();
+
+    const outer = tmp();
+    const inner = join(outer, "work", "ws");
+    mkdirSync(inner, { recursive: true });
+    writeFileSync(join(outer, "P.fwdata"), "<x/>");
+    expect(fieldWorksLocationProblem(inner)).toBeDefined();
+
+    const far = tmp();
+    const farDir = join(far, "1", "2", "3", "4", "5", "6", "7");
+    mkdirSync(farDir, { recursive: true });
+    writeFileSync(join(farDir, "P.fwdata"), "<x/>");
+    expect(fieldWorksLocationProblem(far)).toBeUndefined();
+  });
+
+  test("node_modules and .git are not scanned", () => {
+    const ws = tmp();
+    mkdirSync(join(ws, "node_modules", "x"), { recursive: true });
+    writeFileSync(join(ws, "node_modules", "x", "P.fwdata"), "<x/>");
+    expect(fieldWorksLocationProblem(ws)).toBeUndefined();
+  });
+});
+
+describe("checkAgainstProject", () => {
+  const project = [sig(NOUN, "Noun")];
+
+  test("classes the project has are 'in project', never 'usable'", () => {
+    const r = checkAgainstProject(doc(), project);
+    expect(r).toEqual({ inProject: 1, notInProject: [], unchecked: 0 });
+  });
+
+  test("a POS the project lacks is reported by stem and class", () => {
+    const d = doc();
+    const r = checkAgainstProject(d, [sig(VERB, "Verb")]);
+    expect(r.inProject).toBe(0);
+    expect(r.notInProject).toEqual([
+      {
+        id: d.entries[0]?.id,
+        stem: "kitab",
+        missingSignatures: [{ id: sig(NOUN).id, label: "Noun" }],
+      },
+    ]);
+  });
+
+  test("a feature or MPR class cannot be checked against parts of speech", () => {
+    const rich = encodeSignature({
+      pos: { id: NOUN, label: "Noun" },
+      features: [],
+      mpr: [{ id: "mprA", label: "A" }],
+      entryCount: 1,
+    });
+    const a = addRoot(emptyDocument("Demo", "", "en"), {
+      stem: "q",
+      gloss: "",
+      signatures: [rich],
+    });
+    if (!a.ok) throw new Error(a.error.message);
+    expect(checkAgainstProject(a.value.document, project)).toEqual({
+      inProject: 0,
+      notInProject: [],
+      unchecked: 1,
+    });
+    expect(checkAgainstProject(a.value.document, [])).toEqual({
+      inProject: 0,
+      notInProject: [],
+      unchecked: 1,
+    });
   });
 });

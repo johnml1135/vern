@@ -47,11 +47,16 @@ suite("vern roots", () => {
       await vscode.commands.executeCommand("vern.addRoot", { stem: "rumah", classId: NOUN });
       assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).entries.length, 2);
 
-      // The report: both roots use a class the project has, so none is inactive.
-      const report = await vscode.commands.executeCommand<{ inactive: unknown[]; active: number }>(
-        "vern.checkRoots",
+      // The report: both roots use a part of speech the project has; nothing claims they are usable.
+      const report = await vscode.commands.executeCommand<{
+        inProject: number;
+        notInProject: unknown[];
+        unchecked: number;
+      }>("vern.checkRoots");
+      assert.deepStrictEqual(
+        [report?.inProject, report?.notInProject.length, report?.unchecked],
+        [2, 0, 0],
       );
-      assert.deepStrictEqual([report?.active, report?.inactive.length], [2, 0]);
 
       // An unknown class adds nothing.
       assert.strictEqual(

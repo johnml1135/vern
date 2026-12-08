@@ -4,10 +4,10 @@ import { basename } from "node:path";
 import {
   addRoot,
   type ClassChoice,
+  checkAgainstProject,
   classPickerFromIndex,
   emptyDocument,
   readRoots,
-  reconcile,
   rootsRevision,
   UNCHECKED_NOTE,
   writeRoots,
@@ -31,8 +31,8 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
   const report = vscode.window.createOutputChannel("Vern Roots");
   context.subscriptions.push(
     report,
-    // Reconciles the workspace roots against the project's parts of speech. The grammar's own
-    // catalog is not available yet (PanGloss #915), so this says "unchecked", not "valid".
+    // Compares the workspace roots with the project's parts of speech only. The grammar's own
+    // catalog is not available yet (PanGloss #915), so this never says "usable" or "valid".
     vscode.commands.registerCommand("vern.checkRoots", () => {
       const ix = deps.index();
       const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -51,26 +51,24 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         return undefined;
       }
       const analysis = ix.ws().find((w) => w.kind === "analysis" && w.isDefault)?.id ?? "en";
-      const result = reconcile(read.value, {
-        grammarName: read.value.grammarName,
-        fingerprint: read.value.sourceGrammarFingerprint,
-        signatures: classPickerFromIndex(ix, analysis).map((c) => c.signature),
-      });
-      if (!result.ok) {
-        void vscode.window.showErrorMessage(`Vern: ${result.error.message}`);
-        return undefined;
-      }
+      const result = checkAgainstProject(
+        read.value,
+        classPickerFromIndex(ix, analysis).map((c) => c.signature),
+      );
       report.clear();
       report.appendLine(
-        `Roots in ${read.value.entries.length} entries: ${result.value.active} usable, ${result.value.inactive.length} inactive (${UNCHECKED_NOTE}; checked against the project's parts of speech only).`,
+        `Roots: ${read.value.entries.length} entries. ${result.inProject} use only parts of speech the project has, ${result.notInProject.length} use a part of speech it lacks, ${result.unchecked} use a feature or MPR class that cannot be checked here.`,
       );
-      for (const r of result.value.inactive) {
+      report.appendLine(
+        "Not checked: whether the grammar has these classes, and so whether any root is usable or inactive. That needs the grammar's class catalog (PanGloss #915).",
+      );
+      for (const r of result.notInProject) {
         report.appendLine(
-          `  ${r.stem}: missing class ${r.missingSignatures.map((m) => m.label).join(", ")}`,
+          `  ${r.stem}: part of speech not in the project: ${r.missingSignatures.map((m) => m.label).join(", ")}`,
         );
       }
       report.show(true);
-      return result.value;
+      return result;
     }),
     vscode.commands.registerCommand("vern.addRoot", async (arg?: AddRootArgs) => {
       const ix = deps.index();

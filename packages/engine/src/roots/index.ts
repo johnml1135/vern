@@ -1,6 +1,7 @@
 export {
   addRoot,
   emptyDocument,
+  encodeSignature,
   guidFromEntryId,
   type NewRoot,
   newEntryId,
@@ -18,8 +19,10 @@ export {
   UNCHECKED_NOTE,
 } from "./picker.ts";
 export {
+  checkAgainstProject,
   type GrammarCatalog,
   type InactiveRoot,
+  type ProjectCheck,
   type ReconciliationReport,
   reconcile,
 } from "./reconcile.ts";

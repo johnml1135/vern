@@ -77,17 +77,67 @@ export function nowDate(d: Date = new Date()): string {
   return d.toISOString().replace("T", " ").replace("Z", "");
 }
 
-/** The signature of a class named only by its part of speech (no features, no MPR). */
-export function posSignature(pos: AuthoredRef, entryCount: number): ClassSignature {
-  const encoding = JSON.stringify({ pos: pos.id, features: [], mpr: [] });
+const ref = (r: AuthoredRef): AuthoredRef => ({ id: r.id, label: r.label });
+
+/** PanGloss orders ids by Rust `String` comparison, i.e. UTF-8 byte order (not UTF-16 code units). */
+const byBytes = (a: string, b: string) => Buffer.compare(Buffer.from(a), Buffer.from(b));
+const byRefId = (a: AuthoredRef, b: AuthoredRef) => byBytes(a.id, b.id);
+
+function sortFeature(f: CanonicalFeature): CanonicalFeature {
+  return {
+    feature: ref(f.feature),
+    value:
+      "symbolic" in f.value
+        ? { symbolic: f.value.symbolic.map(ref).sort(byRefId) }
+        : { complex: sortFeatures(f.value.complex) },
+  };
+}
+const sortFeatures = (fs: CanonicalFeature[]): CanonicalFeature[] =>
+  fs.map(sortFeature).sort((a, b) => byBytes(a.feature.id, b.feature.id));
+
+interface IdentityFeature {
+  id: string;
+  symbolic?: string[];
+  complex?: IdentityFeature[];
+}
+const identityFeature = (f: CanonicalFeature): IdentityFeature =>
+  "symbolic" in f.value
+    ? { id: f.feature.id, symbolic: f.value.symbolic.map((v) => v.id) }
+    : { id: f.feature.id, complex: f.value.complex.map(identityFeature) };
+
+/**
+ * A class signature from its authored parts, as PanGloss builds it (pg-lexicon `signature.rs`):
+ * the identity is the JSON `{"pos":<id|null>,"features":[...],"mpr":[...]}` with feature rows and
+ * symbolic/MPR ids sorted by authored id; labels are carried but never hashed; the id is `sig_` +
+ * sha256 of that text. Reproduces the golden vector of `tests/class_catalog.rs` at v0.39.21.
+ */
+export function encodeSignature(parts: {
+  pos: AuthoredRef | null;
+  features: CanonicalFeature[];
+  mpr: AuthoredRef[];
+  entryCount: number;
+}): ClassSignature {
+  const pos = parts.pos ? ref(parts.pos) : null;
+  const features = sortFeatures(parts.features);
+  const mpr = parts.mpr.map(ref).sort(byRefId);
+  const encoding = JSON.stringify({
+    pos: pos?.id ?? null,
+    features: features.map(identityFeature),
+    mpr: mpr.map((m) => m.id),
+  });
   return {
     id: `sig_${createHash("sha256").update(encoding).digest("hex")}`,
     pos,
-    features: [],
-    mpr: [],
+    features,
+    mpr,
     canonical_encoding: encoding,
-    entry_count: entryCount,
+    entry_count: parts.entryCount,
   };
+}
+
+/** The signature of a class named only by its part of speech (no features, no MPR). */
+export function posSignature(pos: AuthoredRef, entryCount: number): ClassSignature {
+  return encodeSignature({ pos, features: [], mpr: [], entryCount });
 }
 
 export function emptyDocument(
@@ -119,7 +169,6 @@ export function normalizeDocument(d: LexiconDocument): LexiconDocument {
   };
 }
 
-const ref = (r: AuthoredRef): AuthoredRef => ({ id: r.id, label: r.label });
 const feature = (f: CanonicalFeature): CanonicalFeature => ({
   feature: ref(f.feature),
   value:
