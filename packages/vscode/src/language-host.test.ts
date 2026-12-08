@@ -12,9 +12,9 @@ const index = (
   ],
 ) => ({ ws: () => ws }) as unknown as ProjectIndex;
 
-function folder(map: object): string {
-  const dir = mkdtempSync(join(tmpdir(), "vern-lh-"));
-  mkdirSync(join(dir, ".pangloss"));
+function folder(map: object, dir = mkdtempSync(join(tmpdir(), "vern-lh-"))): string {
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(dir, ".pangloss"), { recursive: true });
   writeFileSync(
     join(dir, ".pangloss", "pangloss.config.json"),
     JSON.stringify({ version: 1, languageMap: map }),
@@ -35,6 +35,57 @@ describe("LanguageHost", () => {
     expect(await r(join(b, "docs", "x", "f.txt"))).toEqual({ languages: ["de"], source: "folder" });
     // Not in either folder: no map applies, so the project default.
     expect(await r(join(tmpdir(), "docs", "f.txt"))).toEqual({
+      languages: ["id"],
+      source: "default",
+    });
+  });
+
+  it("nested workspace folders: the innermost owning folder wins", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vern-lh-"));
+    const outer = folder({ docs: ["fr"], "": ["fr"] }, join(root, "ws"));
+    const inner = folder({ "": ["sw"] }, join(root, "ws", "sub"));
+    // Order must not matter.
+    for (const folders of [
+      [outer, inner],
+      [inner, outer],
+    ]) {
+      const host = createLanguageHost({ index, folders: () => folders, userRoot: empty() });
+      const r = (p: string) => host.resolve({ path: p, text: "" }, none);
+      expect(await r(join(inner, "docs", "f.txt"))).toEqual({
+        languages: ["sw"],
+        source: "folder",
+      });
+      expect(await r(join(outer, "docs", "f.txt"))).toEqual({
+        languages: ["fr"],
+        source: "folder",
+      });
+    }
+  });
+
+  it("a sibling folder sharing a name prefix (/ws vs /ws2) does not own the file", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vern-lh-"));
+    const ws = folder({ "": ["fr"] }, join(root, "ws"));
+    const ws2 = join(root, "ws2");
+    mkdirSync(ws2);
+    const host = createLanguageHost({ index, folders: () => [ws, ws2], userRoot: empty() });
+    const r = (p: string) => host.resolve({ path: p, text: "" }, none);
+    expect(await r(join(ws, "a.txt"))).toEqual({ languages: ["fr"], source: "folder" });
+    expect(await r(join(ws2, "a.txt"))).toEqual({ languages: ["id"], source: "default" });
+  });
+
+  it("a languageMap key matches whole path segments only (foo vs foobar)", async () => {
+    const dir = folder({ foo: ["fr"] });
+    const host = createLanguageHost({ index, folders: () => [dir], userRoot: empty() });
+    const r = (p: string) => host.resolve({ path: join(dir, p), text: "" }, none);
+    expect(await r(join("foo", "a.txt"))).toEqual({ languages: ["fr"], source: "folder" });
+    expect(await r(join("foobar", "a.txt"))).toEqual({ languages: ["id"], source: "default" });
+  });
+
+  it("a file outside every workspace folder gets the project default, not a folder's config", async () => {
+    const dir = folder({ "": ["fr"] });
+    const elsewhere = mkdtempSync(join(tmpdir(), "vern-out-"));
+    const host = createLanguageHost({ index, folders: () => [dir], userRoot: empty() });
+    expect(await host.resolve({ path: join(elsewhere, "a.txt"), text: "" }, none)).toEqual({
       languages: ["id"],
       source: "default",
     });
