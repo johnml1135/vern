@@ -142,10 +142,12 @@ suite("vern guide", () => {
     );
     const posted = api.guide.scrollsPosted();
     assert.strictEqual(api.guide.reveal(2), lines[2]);
-    await until(
-      () => vscode.window.activeTextEditor?.visibleRanges[0]?.start.line === lines[2],
-      "the editor to show block 2 at the top",
-    );
+    const topLine = () =>
+      vscode.window.visibleTextEditors.find((e) => e.document === doc)?.visibleRanges[0]?.start
+        .line;
+    for (let i = 0; i < 60 && topLine() !== lines[2]; i++)
+      await new Promise((r) => setTimeout(r, 50));
+    assert.strictEqual(topLine(), lines[2], "the editor shows block 2 at the top");
     // The reveal is the host's own scroll; it must not be sent back to the preview.
     await new Promise((r) => setTimeout(r, 700));
     assert.strictEqual(api.guide.scrollsPosted(), posted, "no echo to the preview");
