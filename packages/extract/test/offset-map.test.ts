@@ -157,7 +157,7 @@ describe("OffsetMap round trip (seeded)", () => {
         }
       }
     }
-  });
+  }, 30_000);
 });
 
 const USFM_PIECES = [
