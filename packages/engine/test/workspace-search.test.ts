@@ -131,6 +131,35 @@ describe("findWordforms", () => {
     expect(o?.line).toBe(3);
   });
 
+  it("keeps apostrophes and hyphens inside words, not at their edges", () => {
+    const { wordforms } = findWordforms([
+      { path: "a.txt", text: "ka'bar rata-rata don\u2019t 'quoted' -dash- a--b" },
+    ]);
+    expect([...wordforms.keys()]).toEqual([
+      "ka'bar",
+      "rata-rata",
+      "don\u2019t",
+      "quoted",
+      "dash",
+      "a",
+      "b",
+    ]);
+  });
+
+  it("skips spans whose language set excludes the vernacular and counts spans with none", () => {
+    const text = "The [kitabu]{ws=qaa} and [كتاب]{ws=ar}\n";
+    const { wordforms } = findWordforms([{ path: "a.fw.md", text }], { vernacular: ["qaa"] });
+    expect([...wordforms.keys()].sort()).toEqual(["The", "and", "kitabu"].sort());
+    const all = findWordforms([{ path: "a.fw.md", text }]);
+    expect(all.wordforms.has("كتاب")).toBe(true);
+  });
+
+  it("matches a language tag by its primary subtag", () => {
+    const text = "[kitabu]{ws=id-ID} [buku]{ws=en}\n";
+    const { wordforms } = findWordforms([{ path: "a.fw.md", text }], { vernacular: ["id"] });
+    expect([...wordforms.keys()]).toEqual(["kitabu"]);
+  });
+
   it("caps kept occurrences but counts all, and lists files it cannot read", () => {
     const { wordforms, skipped } = findWordforms(
       [
@@ -244,6 +273,40 @@ describe("searchWorkspace", () => {
     );
     expect(asked.words).toEqual(["aa", "bb"]);
     expect(r.ok && r.value).toMatchObject({ wordforms: 3, truncated: 1 });
+  });
+
+  it("tries the lowercase form of a capitalised word the grammar does not accept", async () => {
+    const { screen, asked } = screenOf({ membaca: "maybe" });
+    const r = await searchWorkspace(
+      { screen, engine: await engine(), lexicon },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
+      [{ path: "a.txt", text: "Membaca buku\nXqzvk" }],
+    );
+    expect(asked.words).toEqual(["Membaca", "buku", "Xqzvk", "membaca", "xqzvk"]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    // Reported under the surface form as written, with its place.
+    expect(r.value.hits).toHaveLength(1);
+    expect(r.value.hits[0]).toMatchObject({
+      wordform: "Membaca",
+      answer: "confirmed",
+      occurrenceCount: 1,
+      occurrences: [{ path: "a.txt", line: 0, column: 0 }],
+    });
+    expect(r.value.counts).toEqual({ confirmed: 1, maybe: 0, no: 2, undecided: 0 });
+    expect(r.value.wordforms).toBe(3);
+  });
+
+  it("keeps a capitalised word's own answer when the grammar accepts it", async () => {
+    const { screen } = screenOf({ Bacaan: "undecided", bacaan: "maybe" });
+    const r = await searchWorkspace(
+      { screen, engine: await engine(), lexicon },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
+      [{ path: "a.txt", text: "Bacaan" }],
+    );
+    expect(r.ok && r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([
+      ["Bacaan", "undecided"],
+    ]);
   });
 
   it("finds no words in files with nothing readable and still answers", async () => {

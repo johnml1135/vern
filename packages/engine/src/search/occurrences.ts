@@ -10,6 +10,7 @@ import {
   xliffExtractor,
   xmlExtractor,
 } from "@vern/extract";
+import { resolveSpanLanguages } from "../language/index.ts";
 
 /** A file the host read: `path` is the host's name for it, kept in every occurrence. */
 export interface SourceFile {
@@ -57,12 +58,23 @@ export function extractorForPath(path: string): Extractor | undefined {
   return BY_EXTENSION.find(([ext]) => p.endsWith(ext))?.[1];
 }
 
-/** Letters, marks and digits; the vernacular tokenizer (L9) replaces this, as it does in the extension. */
-const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+/**
+ * Letters, marks and digits, with an apostrophe (' or \u2019) or a hyphen kept when it sits between two of them.
+ * TODO(#913): replace with PanGloss's segment op; this is the placeholder (L9).
+ */
+const WORD = /[\p{L}\p{M}\p{N}]+(?:['\u2019-][\p{L}\p{M}\p{N}]+)*/gu;
+
+const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
 
 export interface FindOptions {
   /** Occurrences kept per wordform; the rest are counted. */
   maxOccurrences?: number;
+  /**
+   * The project's vernacular writing systems. A span whose declared languages (`resolveSpanLanguages`,
+   * #20) include none of them is skipped; a span with no language information counts. Tags match by
+   * primary subtag (`id` accepts `id-ID`). Absent: every span counts.
+   */
+  vernacular?: readonly string[];
 }
 
 export interface FoundWordforms {
@@ -98,6 +110,7 @@ export function findWordforms(files: SourceFile[], opts: FindOptions = {}): Foun
   const max = opts.maxOccurrences ?? 100;
   const wordforms = new Map<string, WordformOccurrences>();
   const skipped: string[] = [];
+  const vern = opts.vernacular && opts.vernacular.length > 0 ? opts.vernacular : undefined;
   for (const file of files) {
     const extractor = extractorForPath(file.path);
     if (!extractor) {
@@ -106,6 +119,13 @@ export function findWordforms(files: SourceFile[], opts: FindOptions = {}): Foun
     }
     const starts = lineStarts(file.text);
     for (const span of extractor.extract(file.text).spans) {
+      if (
+        vern &&
+        !resolveSpanLanguages(span, { default: vern[0] as string }).languages.some((l) =>
+          vern.some((v) => primary(v) === primary(l)),
+        )
+      )
+        continue;
       for (const m of span.text.matchAll(WORD)) {
         const [start, end] = span.map.rangeToRaw([m.index, m.index + m[0].length]);
         const entry = wordforms.get(m[0]) ?? { occurrences: [], count: 0 };

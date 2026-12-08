@@ -16,6 +16,8 @@ export interface WorkspaceSearchOptions extends SearchOptions {
   /** Distinct wordforms screened at most; the rest are not searched and are counted in `truncated`. */
   maxWordforms?: number;
   maxOccurrences?: number;
+  /** Passed to `findWordforms`: spans in another language are not searched. */
+  vernacular?: readonly string[];
 }
 
 export interface WorkspaceHit extends SearchHit {
@@ -55,23 +57,42 @@ export async function searchWorkspace(
   if (!resolved.ok) return resolved;
   const found = findWordforms(files, {
     ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
+    ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),
   });
   const all = [...found.wordforms.keys()];
   const cap = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
   const words = all.slice(0, cap);
-  const r = await searchMorphemes(deps, resolved.value.query, words, opts);
+  // Spell-checker case policy: a capitalised word is also screened in lowercase, and the lowercase
+  // answer stands for it when its own is `no`. The extra forms are screened, never reported.
+  const lower = (w: string) => w.toLowerCase();
+  const sent = [...new Set([...words, ...words.map(lower)])];
+  const r = await searchMorphemes(deps, resolved.value.query, sent, opts);
   if (!r.ok) return r;
-  const hits = r.value.hits
-    .map((h): WorkspaceHit => {
-      const w = found.wordforms.get(h.wordform);
-      return { ...h, occurrences: w?.occurrences ?? [], occurrenceCount: w?.count ?? 0 };
-    })
-    .sort((a, b) => ORDER[a.answer] - ORDER[b.answer]);
+  const answered = new Map(r.value.hits.map((h) => [h.wordform, h]));
+  const hits: WorkspaceHit[] = [];
+  const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
+  for (const w of words) {
+    const own = answered.get(w);
+    const hit = own ?? answered.get(lower(w));
+    if (!hit) {
+      counts.no++;
+      continue;
+    }
+    const f = found.wordforms.get(w);
+    counts[hit.answer]++;
+    hits.push({
+      ...hit,
+      wordform: w,
+      occurrences: f?.occurrences ?? [],
+      occurrenceCount: f?.count ?? 0,
+    });
+  }
+  hits.sort((a, b) => ORDER[a.answer] - ORDER[b.answer]);
   return {
     ok: true,
     value: {
       hits,
-      counts: r.value.counts,
+      counts,
       files: files.length - found.skipped.length,
       skipped: found.skipped,
       wordforms: all.length,

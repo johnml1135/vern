@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import {
+  extractorForPath,
   type Occurrence,
   parseQueryText,
   type Result,
@@ -38,20 +39,40 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   /** The files of the last run, by the name the engine reported, so a click can open one. */
   let uris = new Map<string, vscode.Uri>();
 
+  /**
+   * The workspace's searchable files. An open document's text (unsaved edits included) stands in for
+   * its disk copy; open documents the listing missed (beyond its limit) are added.
+   */
   async function readFiles(signal: AbortSignal): Promise<SourceFile[]> {
     const glob = `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`;
     const found = await vscode.workspace.findFiles(glob, EXCLUDE, MAX_FILES);
+    const open = new Map<string, vscode.TextDocument>();
+    for (const d of vscode.workspace.textDocuments) {
+      if (d.uri.scheme === "file" && !d.isClosed && extractorForPath(d.fileName)) {
+        open.set(d.uri.toString(), d);
+      }
+    }
+    const listed = new Set(found.map((u) => u.toString()));
+    const extra = [...open.values()]
+      .filter((d) => !listed.has(d.uri.toString()) && vscode.workspace.getWorkspaceFolder(d.uri))
+      .map((d) => d.uri);
     const files: SourceFile[] = [];
     const next = new Map<string, vscode.Uri>();
     const decoder = new TextDecoder("utf-8");
-    for (const uri of found) {
+    for (const uri of [...found, ...extra]) {
       if (signal.aborted) break;
       try {
-        const bytes = await vscode.workspace.fs.readFile(uri);
-        if (bytes.byteLength > MAX_FILE_BYTES) continue;
+        const doc = open.get(uri.toString());
+        let text: string;
+        if (doc) text = doc.getText();
+        else {
+          const bytes = await vscode.workspace.fs.readFile(uri);
+          if (bytes.byteLength > MAX_FILE_BYTES) continue;
+          text = decoder.decode(bytes);
+        }
         const path = vscode.workspace.asRelativePath(uri, true);
         next.set(path, uri);
-        files.push({ path, text: decoder.decode(bytes) });
+        files.push({ path, text });
       } catch {
         // Gone or unreadable between the listing and the read: not a search failure.
       }
@@ -67,7 +88,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       const search = await deps.ensureSearch();
       if (!search.ok) return search;
       const files = await readFiles(signal);
-      return searchWorkspace(search.value, q.value, files, { signal });
+      const vernacular = deps.session.index
+        ?.ws()
+        .filter((w) => w.kind === "vern")
+        .map((w) => w.id);
+      return searchWorkspace(search.value, q.value, files, {
+        signal,
+        ...(vernacular?.length ? { vernacular } : {}),
+      });
     },
     () => void panel?.webview.postMessage({ type: "vern.changed" }),
   );
@@ -166,7 +194,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         (await vscode.window.showInputBox({
           title: "Vern: Search Morphemes",
           prompt:
-            "Gloss, root.class:Category, entry:ID or msa:ID; separate several with |; or a JSON query",
+            "Items: a gloss (AV), root.class:Category, entry:ID or msa:ID. Separate several with | (any of them). Or paste a JSON query.",
           value: context.workspaceState.get<string>(LAST_QUERY, ""),
           ignoreFocusOut: true,
         }));
