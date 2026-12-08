@@ -79,6 +79,6 @@ export const jsonExtractor: Extractor = {
       },
       { allowTrailingComma: true },
     );
-    return spans;
+    return { spans, diagnostics: [] };
   },
 };

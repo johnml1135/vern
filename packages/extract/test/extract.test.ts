@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 describe("plain text", () => {
   it("splits paragraphs and keeps CRLF inside them", () => {
     const raw = "One two\r\nthree.\r\n\r\n  Four  \n\n\nFive";
-    const spans = plainTextExtractor.extract(raw);
+    const spans = plainTextExtractor.extract(raw).spans;
     expect(texts(spans)).toEqual(["One two\r\nthree.", "Four", "Five"]);
     for (const s of spans) expect(raw.slice(...s.raw)).toBe(s.text);
     expect(spans[1]?.map.toRaw(0)).toBe(raw.indexOf("Four"));
@@ -24,7 +24,7 @@ describe("plain text", () => {
 
   it("counts UTF-16 units for astral characters and combining marks", () => {
     const raw = "a😀éz";
-    const [s] = plainTextExtractor.extract(raw);
+    const [s] = plainTextExtractor.extract(raw).spans;
     expect(s?.text.length).toBe(6);
     expect(s?.map.toRaw(3)).toBe(3);
     expect(s?.map.rangeToRaw([1, 3])).toEqual([1, 3]);
@@ -34,7 +34,7 @@ describe("plain text", () => {
 describe("markdown", () => {
   it("joins inline markup into one span with a correct map", () => {
     const raw = "x **wo**rd y";
-    const [s] = markdownExtractor.extract(raw);
+    const [s] = markdownExtractor.extract(raw).spans;
     expect(s?.text).toBe("x word y");
     expect(s?.map.rangeToRaw([2, 6])).toEqual([4, 10]); // "word" spans "wo**rd"
     expect(s?.map.rangeToRaw([2, 4])).toEqual([4, 6]); // "wo" stops before "**"
@@ -43,14 +43,14 @@ describe("markdown", () => {
 
   it("handles nested emphasis", () => {
     const raw = "a *b **c** d* e";
-    const [s] = markdownExtractor.extract(raw);
+    const [s] = markdownExtractor.extract(raw).spans;
     expect(s?.text).toBe("a b c d e");
     expect(raw[s?.map.toRaw(4) ?? 0]).toBe("c");
   });
 
   it("decodes entities and escapes with ranges covering the whole escape", () => {
     const raw = "R&amp;D \\*not\\* em &#x1F600; ok";
-    const [s] = markdownExtractor.extract(raw);
+    const [s] = markdownExtractor.extract(raw).spans;
     expect(s?.text).toBe("R&D *not* em \u{1F600} ok");
     expect(s?.map.rangeToRaw([1, 2])).toEqual([1, 6]);
     expect(s?.map.rangeToRaw([4, 9])).toEqual([raw.indexOf("\\*not"), raw.indexOf("\\* em") + 2]);
@@ -76,7 +76,7 @@ describe("markdown", () => {
       "",
       "![alt text](pic.png) tail",
     ].join("\n");
-    const spans = markdownExtractor.extract(raw);
+    const spans = markdownExtractor.extract(raw).spans;
     expect(texts(spans)).toEqual([
       "Heading here",
       "See the guide and",
@@ -92,7 +92,7 @@ describe("markdown", () => {
 
   it("does not drift on CRLF", () => {
     const raw = "first line\r\nsecond line\r\n\r\nthird";
-    const spans = markdownExtractor.extract(raw);
+    const spans = markdownExtractor.extract(raw).spans;
     expect(spans).toHaveLength(2);
     const [a, b] = spans;
     expect(raw[a?.map.toRaw(a.text.indexOf("second")) ?? 0]).toBe("s");
@@ -102,7 +102,7 @@ describe("markdown", () => {
 
   it("keeps astral characters and combining marks aligned", () => {
     const raw = "**😀**é *x*";
-    const [s] = markdownExtractor.extract(raw);
+    const [s] = markdownExtractor.extract(raw).spans;
     expect(s?.text).toBe("😀é x");
     expect(s?.map.toRaw(2)).toBe(raw.indexOf("e"));
     expect(s?.map.rangeToRaw([0, 2])).toEqual([2, 4]);
@@ -112,7 +112,7 @@ describe("markdown", () => {
 describe("fwmd", () => {
   it("extracts the mixed-scripts guide with language runs and no attribute syntax", () => {
     const raw = readFileSync(join(here, "../../fwmd/test/guides/mixed-scripts.fw.md"), "utf8");
-    const spans = fwmdExtractor.extract(raw);
+    const spans = fwmdExtractor.extract(raw).spans;
     const find = (t: string) => spans.find((s) => s.text === t);
     expect(find("GDR-30 Loanwords from Arabic")).toBeDefined();
     expect(find("كتاب")?.languages).toEqual(["ar"]);
@@ -132,10 +132,10 @@ describe("fwmd", () => {
   });
 
   it("does not treat escaped brackets as markup", () => {
-    const [a] = fwmdExtractor.extract("[\\[x\\]]{ws=ar}");
+    const [a] = fwmdExtractor.extract("[\\[x\\]]{ws=ar}").spans;
     expect(a?.text).toBe("[x]");
     expect(a?.languages).toEqual(["ar"]);
-    const [b] = fwmdExtractor.extract("\\[a\\]\\{ws=x\\} done");
+    const [b] = fwmdExtractor.extract("\\[a\\]\\{ws=x\\} done").spans;
     expect(b?.text).toBe("[a]{ws=x} done");
     expect(b?.languages).toBeUndefined();
   });
@@ -143,20 +143,20 @@ describe("fwmd", () => {
 
 describe("robustness", () => {
   it("keeps text after a NUL", () => {
-    const spans = markdownExtractor.extract("a\u0000b more words");
+    const spans = markdownExtractor.extract("a\u0000b more words").spans;
     expect(spans.map((s) => s.text)).toEqual(["a\uFFFDb more words"]);
   });
 
   it("emits one span per table cell, never a pipe", () => {
     const raw = "| a | b |\n|---|---|\n| c d | e\\|f |";
-    const spans = markdownExtractor.extract(raw);
+    const spans = markdownExtractor.extract(raw).spans;
     expect(texts(spans)).toEqual(["a", "b", "c d", "e|f"]);
     expect(raw.slice(...(spans[0]?.raw ?? [0, 0]))).toBe("a");
     expect(spans[3]?.map.rangeToRaw([1, 2])).toEqual([raw.indexOf("\\|"), raw.indexOf("\\|") + 2]);
   });
 
   it("rejects ranges past the end", () => {
-    const [s] = plainTextExtractor.extract("abc");
+    const [s] = plainTextExtractor.extract("abc").spans;
     expect(() => s?.map.rangeToRaw([0, 4])).toThrow(RangeError);
   });
 });
@@ -178,7 +178,7 @@ describe("usfm", () => {
   ].join("\n");
 
   it("skips markers and non-prose, one span per paragraph", () => {
-    const spans = usfmExtractor.extract(raw);
+    const spans = usfmExtractor.extract(raw).spans;
     expect(texts(spans)).toEqual([
       "Genesis",
       "The Book",
@@ -194,7 +194,7 @@ describe("usfm", () => {
   });
 
   it("maps decoded ranges back across skipped notes", () => {
-    const spans = usfmExtractor.extract(raw);
+    const spans = usfmExtractor.extract(raw).spans;
     const p = spans[3];
     const at = p?.text.indexOf("earth") ?? 0;
     expect(raw.slice(...(p?.map.rangeToRaw([at, at + 5]) ?? [0, 0]))).toBe("earth");
@@ -204,44 +204,46 @@ describe("usfm", () => {
   });
 
   it("copes with CRLF, unclosed notes and an empty file", () => {
-    expect(texts(usfmExtractor.extract("\\p\r\nHello \\f + note"))).toEqual(["Hello"]);
+    expect(texts(usfmExtractor.extract("\\p\r\nHello \\f + note").spans)).toEqual(["Hello"]);
     // An unclosed note ends at the next verse, chapter or paragraph marker.
     expect(
-      texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\v 2 Kept verse\n\\v 3 more")),
+      texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\v 2 Kept verse\n\\v 3 more").spans),
     ).toEqual(["Hi Kept verse\nmore"]);
-    expect(texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\q1 Poem"))).toEqual([
+    expect(texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\q1 Poem").spans)).toEqual([
       "Hi",
       "Poem",
     ]);
-    expect(usfmExtractor.extract("")).toEqual([]);
-    expect(usfmExtractor.extract("\\id MAT\r\n\\p\r\nA\r\nB")[0]?.text).toBe("A\r\nB");
+    expect(usfmExtractor.extract("").spans).toEqual([]);
+    expect(usfmExtractor.extract("\\id MAT\r\n\\p\r\nA\r\nB").spans[0]?.text).toBe("A\r\nB");
   });
 
   it("keeps prose after a \\cp line and drops the label", () => {
-    expect(texts(usfmExtractor.extract("\\c 1\n\\cp A\n\\p\n\\v 1 Hello world."))).toEqual([
+    expect(texts(usfmExtractor.extract("\\c 1\n\\cp A\n\\p\n\\v 1 Hello world.").spans)).toEqual([
       "Hello world.",
     ]);
   });
 
   it("applies | attribute skipping only inside an open character marker", () => {
-    expect(texts(usfmExtractor.extract("\\p a|b \\nd Lord\\nd* c"))).toEqual(["a|b Lord c"]);
-    expect(texts(usfmExtractor.extract('\\p \\w gloss|lemma="x"\\w* y'))).toEqual(["gloss y"]);
+    expect(texts(usfmExtractor.extract("\\p a|b \\nd Lord\\nd* c").spans)).toEqual(["a|b Lord c"]);
+    expect(texts(usfmExtractor.extract('\\p \\w gloss|lemma="x"\\w* y').spans)).toEqual([
+      "gloss y",
+    ]);
   });
 
   it("keeps // inside words and URLs, drops the optional break", () => {
-    expect(texts(usfmExtractor.extract("\\p see http://example.org/x end //next"))).toEqual([
+    expect(texts(usfmExtractor.extract("\\p see http://example.org/x end //next").spans)).toEqual([
       "see http://example.org/x end next",
     ]);
   });
 
   it("treats a marker with a matching closer as a character marker; \\ior is dropped", () => {
-    expect(texts(usfmExtractor.extract("\\p A \\xyz foo\\xyz* c"))).toEqual(["A foo c"]);
-    expect(texts(usfmExtractor.extract("\\p A \\ior 1:1\\ior* c"))).toEqual(["A  c"]);
+    expect(texts(usfmExtractor.extract("\\p A \\xyz foo\\xyz* c").spans)).toEqual(["A foo c"]);
+    expect(texts(usfmExtractor.extract("\\p A \\ior 1:1\\ior* c").spans)).toEqual(["A  c"]);
   });
 
   it("keeps verse boundaries between words and drops \\restore", () => {
     const raw = "\\p ok\\v 2 Next. \\v 3 \\w Third\\w*\n\\v 4 Four\n\\restore note\n\\p Z";
-    const [s, z] = usfmExtractor.extract(raw);
+    const [s, z] = usfmExtractor.extract(raw).spans;
     expect(s?.text).toBe("ok Next. Third\nFour");
     expect(z?.text).toBe("Z");
     const i = s?.text.indexOf(" Next") ?? 0;
@@ -249,7 +251,7 @@ describe("usfm", () => {
   });
 
   it("treats \\lit as a paragraph marker", () => {
-    expect(texts(usfmExtractor.extract("\\p text\n\\lit Amen\n\\p more"))).toEqual([
+    expect(texts(usfmExtractor.extract("\\p text\n\\lit Amen\n\\p more").spans)).toEqual([
       "text",
       "Amen",
       "more",
@@ -259,7 +261,7 @@ describe("usfm", () => {
   it("extracts \\h, \\toc1, \\toc2 and \\cl as own spans, drops \\toc3 and references", () => {
     const raw =
       "\\id GEN\n\\h Genesis\n\\toc1 The Book of Genesis\n\\toc2 Genesis\n\\toc3 Gen\n\\mr (1-2)\n\\c 1\n\\cl Chapter One\n\\p Text\n\\r (Jn 1.1)\n";
-    expect(texts(usfmExtractor.extract(raw))).toEqual([
+    expect(texts(usfmExtractor.extract(raw).spans)).toEqual([
       "Genesis",
       "The Book of Genesis",
       "Genesis",
@@ -270,11 +272,11 @@ describe("usfm", () => {
 
   it("extracts the \\fig caption as its own span: USFM 3 text before |, legacy sixth field", () => {
     const v3 = '\\p Before \\fig A lamb|src="a.jpg" size="col"\\fig* after.';
-    const spans = usfmExtractor.extract(v3);
+    const spans = usfmExtractor.extract(v3).spans;
     expect(texts(spans)).toEqual(["Before", "A lamb", "after."]);
     expect(v3.slice(...(spans[1]?.map.rangeToRaw([2, 6]) ?? [0, 0]))).toBe("lamb");
     const legacy = "\\p x \\fig DESC|a.jpg|col|1:1|(c)|The caption|1.1\\fig* y";
-    expect(texts(usfmExtractor.extract(legacy))).toEqual(["x", "The caption", "y"]);
-    expect(texts(usfmExtractor.extract('\\p \\fig |src="a.jpg"\\fig* z'))).toEqual(["z"]);
+    expect(texts(usfmExtractor.extract(legacy).spans)).toEqual(["x", "The caption", "y"]);
+    expect(texts(usfmExtractor.extract('\\p \\fig |src="a.jpg"\\fig* z').spans)).toEqual(["z"]);
   });
 });

@@ -23,6 +23,6 @@ export const plainTextExtractor: Extractor = {
       from = m.index + m[0].length;
     }
     emit(from, raw.length);
-    return spans;
+    return { spans, diagnostics: [] };
   },
 };

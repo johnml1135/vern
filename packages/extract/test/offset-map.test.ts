@@ -148,7 +148,7 @@ describe("OffsetMap round trip (seeded)", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const raw = randomDoc(rng(seed));
       for (const ex of [plainTextExtractor, markdownExtractor, fwmdExtractor]) {
-        for (const span of ex.extract(raw)) {
+        for (const span of ex.extract(raw).spans) {
           try {
             checkRoundTrip(raw, span);
           } catch (e) {
@@ -173,7 +173,7 @@ describe("usfm extractor round trip (seeded)", () => {
       let raw = "";
       const n = 1 + Math.floor(r() * 25);
       for (let i = 0; i < n; i++) raw += USFM_PIECES[Math.floor(r() * USFM_PIECES.length)];
-      for (const span of usfmExtractor.extract(raw)) {
+      for (const span of usfmExtractor.extract(raw).spans) {
         try {
           checkRoundTrip(raw, span);
         } catch (e) {
@@ -225,7 +225,7 @@ describe("usfm content invariant (seeded)", () => {
       }
       const joined = usfmExtractor
         .extract(raw)
-        .map((s) => s.text)
+        .spans.map((s) => s.text)
         .join("\n");
       for (const t of tokens) {
         expect(joined, `seed ${seed} missing ${t} in ${JSON.stringify(raw)}`).toMatch(
@@ -439,7 +439,7 @@ describe("XML and JSON offset maps round trip (seeded)", () => {
         [androidStringsExtractor, ga, undefined],
       ] as const) {
         try {
-          checkGenerated(g, ex.extract(g.raw), lang);
+          checkGenerated(g, ex.extract(g.raw).spans, lang);
         } catch (e) {
           throw new Error(`${ex.id} seed ${seed} raw ${JSON.stringify(g.raw)}: ${e}`);
         }
@@ -450,7 +450,7 @@ describe("XML and JSON offset maps round trip (seeded)", () => {
   it("json extractor recovers every string value exactly and round-trips", () => {
     for (let seed = 1; seed <= 400; seed++) {
       const { raw, strings } = randomJson(rng(seed));
-      const spans = jsonExtractor.extract(raw);
+      const spans = jsonExtractor.extract(raw).spans;
       try {
         expect(spans.map((s) => s.text)).toEqual(strings.filter((s) => s.trim() !== ""));
         for (const span of spans) {

@@ -8,7 +8,15 @@ export {
   type Unit,
 } from "./offset-map.ts";
 export { plainTextExtractor } from "./plain.ts";
-export type { Extractor, OffsetMap, Span } from "./types.ts";
+export type {
+  Diagnostic,
+  DiagnosticSeverity,
+  Extraction,
+  Extractor,
+  OffsetMap,
+  Span,
+  SpanRole,
+} from "./types.ts";
 export { usfmExtractor } from "./usfm.ts";
 export {
   androidStringsExtractor,

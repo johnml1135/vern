@@ -228,7 +228,7 @@ export function createXmlExtractor(opts: XmlOptions): Extractor {
         failed = true;
       }
       flush();
-      return spans;
+      return { spans, diagnostics: [] };
     },
   };
 }

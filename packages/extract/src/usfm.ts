@@ -181,6 +181,6 @@ export const usfmExtractor: Extractor = {
       i++;
     }
     flush();
-    return spans;
+    return { spans, diagnostics: [] };
   },
 };

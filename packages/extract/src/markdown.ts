@@ -272,7 +272,7 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
           );
         }
       }
-      return spans;
+      return { spans, diagnostics: [] };
     },
   };
 }
