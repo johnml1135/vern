@@ -289,7 +289,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const problems = vscode.languages.createDiagnosticCollection("vern-guide-checks");
   const problemRuns = new Map<string, number>();
   async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
-    if (doc.languageId !== "fwmd") return;
+    // Drafts only: the vern-guide: views are read-only projections of the project.
+    if (doc.languageId !== "fwmd" || doc.uri.scheme !== "file") return;
     const key = doc.uri.toString();
     const version = doc.version;
     const run = (problemRuns.get(key) ?? 0) + 1;
