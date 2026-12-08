@@ -56,7 +56,7 @@ export interface Entry {
 
 export interface Msa {
   id: string;
-  kind: "stem" | "inflectional" | "derivational";
+  kind: "stem" | "inflectional" | "derivational" | "affix";
   partOfSpeech?: string;
   fromPartOfSpeech?: string;
   toPartOfSpeech?: string;

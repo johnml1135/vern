@@ -22,6 +22,8 @@ export interface FileOmissions {
   oversize: number;
   /** Files that would take the total past its limit. */
   overTotal: number;
+  /** The host's listing stopped at its own cap, so there may be more files than were offered. */
+  listingCapped: boolean;
 }
 
 export const DEFAULT_FILE_LIMITS = {
@@ -30,7 +32,12 @@ export const DEFAULT_FILE_LIMITS = {
   maxTotalBytes: 100_000_000,
 } as const;
 
-export const noOmissions = (): FileOmissions => ({ files: 0, oversize: 0, overTotal: 0 });
+export const noOmissions = (): FileOmissions => ({
+  files: 0,
+  oversize: 0,
+  overTotal: 0,
+  listingCapped: false,
+});
 
 /** Lets timers and I/O run; used between files so a large workspace cannot freeze the host. */
 export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -43,12 +50,13 @@ export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r,
 export async function collectFiles(
   candidates: Iterable<FileCandidate>,
   limits: FileLimits = {},
-  opts: { signal?: AbortSignal; sliceMs?: number } = {},
+  opts: { signal?: AbortSignal; sliceMs?: number; listingCapped?: boolean } = {},
 ): Promise<{ files: SourceFile[]; omitted: FileOmissions }> {
   const { maxFiles, maxFileBytes, maxTotalBytes } = { ...DEFAULT_FILE_LIMITS, ...limits };
   const slice = opts.sliceMs ?? 15;
   const files: SourceFile[] = [];
   const omitted = noOmissions();
+  omitted.listingCapped = opts.listingCapped === true;
   let total = 0;
   let sliceStart = Date.now();
   for (const c of candidates) {

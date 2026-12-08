@@ -46,7 +46,7 @@ const outcome: WorkspaceOutcome = {
   wordforms: 7,
   truncated: 0,
   resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 2 }],
-  omitted: { files: 0, oversize: 0, overTotal: 0 },
+  omitted: { files: 0, oversize: 0, overTotal: 0, listingCapped: false },
 };
 const view = (state: Partial<SearchState>, extra = {}) => {
   const props = { onRun: vi.fn(), onCancel: vi.fn(), onOpen: vi.fn(), ...extra };
@@ -104,7 +104,10 @@ describe("SearchView", () => {
   it("says which files the limits left out", () => {
     view({
       status: "done",
-      outcome: { ...outcome, omitted: { files: 12, oversize: 2, overTotal: 3 } },
+      outcome: {
+        ...outcome,
+        omitted: { files: 12, oversize: 2, overTotal: 3, listingCapped: true },
+      },
     });
     expect(screen.getByText(/12 files were left out: over the file limit/)).toBeTruthy();
     expect(screen.getByText(/2 files were skipped: over the size limit/)).toBeTruthy();

@@ -34,6 +34,7 @@ export interface SearchFeature {
 const COMMAND = "vern.searchMorphemes";
 const EXCLUDED_DIRS = ["node_modules", ".git", "dist", "out", ".vscode-test"];
 const EXCLUDE = `**/{${EXCLUDED_DIRS.join(",")}}/**`;
+const LISTING_CAP = DEFAULT_FILE_LIMITS.maxFiles * 5;
 /** The same exclusion for a path (an open document the glob did not filter). */
 const isExcluded = (path: string): boolean =>
   path.split(/[\\/]/).some((seg) => EXCLUDED_DIRS.includes(seg));
@@ -55,7 +56,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   ): Promise<{ files: SourceFile[]; omitted: FileOmissions }> {
     const glob = `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`;
     // Listing is cheap; the limits apply when reading, so the overflow can be counted.
-    const found = await vscode.workspace.findFiles(glob, EXCLUDE, DEFAULT_FILE_LIMITS.maxFiles * 5);
+    const found = await vscode.workspace.findFiles(glob, EXCLUDE, LISTING_CAP + 1);
     const open = new Map<string, vscode.TextDocument>();
     for (const d of vscode.workspace.textDocuments) {
       if (d.uri.scheme === "file" && !d.isClosed && extractorForPath(d.fileName)) {
@@ -97,7 +98,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         },
       });
     }
-    const r = await collectFiles(candidates, {}, { signal });
+    const r = await collectFiles(
+      candidates,
+      {},
+      { signal, listingCapped: found.length > LISTING_CAP },
+    );
     // A superseded or cancelled run must not replace the map a newer run built.
     if (!signal.aborted) uris = next;
     return r;

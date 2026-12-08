@@ -482,7 +482,7 @@ describe("searchWorkspace", () => {
 
   it("passes the omitted files through and does not search a cancelled run's files", async () => {
     const { screen } = screenOf({});
-    const omitted = { files: 3, oversize: 1, overTotal: 2 };
+    const omitted = { files: 3, oversize: 1, overTotal: 2, listingCapped: false };
     const r = await searchWorkspace(
       { screen, engine: await engine(), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
@@ -503,7 +503,7 @@ describe("collectFiles", () => {
     );
     // big is over the size limit; c would take the total past 100; d fits; e is past the count.
     expect(r.files.map((f) => f.path)).toEqual(["a", "b", "d"]);
-    expect(r.omitted).toEqual({ files: 1, oversize: 1, overTotal: 1 });
+    expect(r.omitted).toEqual({ files: 1, oversize: 1, overTotal: 1, listingCapped: false });
   });
 
   it("does not read what it leaves out", async () => {
@@ -522,7 +522,7 @@ describe("collectFiles", () => {
   it("counts files past the count limit", async () => {
     const r = await collectFiles([cand("a", 1), cand("b", 1), cand("c", 1)], { maxFiles: 1 });
     expect(r.files).toHaveLength(1);
-    expect(r.omitted).toEqual({ files: 2, oversize: 0, overTotal: 0 });
+    expect(r.omitted).toEqual({ files: 2, oversize: 0, overTotal: 0, listingCapped: false });
   });
 
   it("skips a file that cannot be read without failing", async () => {
@@ -546,5 +546,26 @@ describe("collectFiles", () => {
     const ac = new AbortController();
     ac.abort();
     expect((await collectFiles([cand("a", 1)], {}, { signal: ac.signal })).files).toEqual([]);
+  });
+});
+
+describe("collectFiles, listing and yielding", () => {
+  it("reports a listing that hit the host's cap", async () => {
+    const r = await collectFiles([], {}, { listingCapped: true });
+    expect(r.omitted.listingCapped).toBe(true);
+    expect((await collectFiles([], {})).omitted.listingCapped).toBe(false);
+  });
+
+  it("yields to the event loop between files", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 0);
+    const cands = Array.from({ length: 20 }, (_, i) => ({
+      path: `f${i}`,
+      size: 1,
+      read: () => "x",
+    }));
+    await collectFiles(cands, {}, { sliceMs: 0 });
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(0);
   });
 });

@@ -125,6 +125,9 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
           {o.omitted.oversize > 0 ? (
             <p role="note">{o.omitted.oversize} files were skipped: over the size limit.</p>
           ) : null}
+          {o.omitted.listingCapped ? (
+            <p role="note">The workspace listing was cut short; some files were not searched.</p>
+          ) : null}
           {o.omitted.overTotal > 0 ? (
             <p role="note">{o.omitted.overTotal} files were left out: over the total size limit.</p>
           ) : null}

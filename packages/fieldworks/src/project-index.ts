@@ -44,6 +44,7 @@ const CLASSES: ReadonlySet<string> = new Set([
   "MoStemMsa",
   "MoInflAffMsa",
   "MoDerivAffMsa",
+  "MoUnclassifiedAffixMsa",
   "PartOfSpeech",
   "MoInflClass",
   "WfiWordform",
@@ -211,6 +212,11 @@ export class ProjectIndex {
           kind: o.cls === "MoStemMsa" ? "stem" : "inflectional",
           partOfSpeech: refs("PartOfSpeech")[0],
         });
+        break;
+      case "MoUnclassifiedAffixMsa":
+        // Motif reads these too (FwdataLexicon.cs, kind affix): an affix whose category is not known.
+        if (o.ownerGuid) this.msaOwner.set(o.guid, o.ownerGuid);
+        this.msas.set(o.guid, { id: o.guid, kind: "affix" });
         break;
       case "MoDerivAffMsa":
         if (o.ownerGuid) this.msaOwner.set(o.guid, o.ownerGuid);

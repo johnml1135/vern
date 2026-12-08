@@ -122,3 +122,89 @@ describe("classToken", () => {
     expect(ix.classToken("read")).toBeUndefined();
   });
 });
+
+/** A one-entry project: the analysis writing systems, and the entry's MSA and senses as XML. */
+async function indexOf(
+  wss: { cur: string; analysis: string },
+  entry: { msa: string; senses: string },
+): Promise<ProjectIndex> {
+  const xml = `<?xml version="1.0" encoding="utf-8"?>
+<languageproject version="7000072">
+<rt class="LangProject" guid="${g(1)}">
+<AnalysisWss><Uni>${wss.analysis}</Uni></AnalysisWss><CurAnalysisWss><Uni>${wss.cur}</Uni></CurAnalysisWss>
+<CurVernWss><Uni>id</Uni></CurVernWss><VernWss><Uni>id</Uni></VernWss>
+</rt>
+<rt class="MoMorphType" guid="${STEM}" ownerguid="${g(2)}"><Name><AUni ws="en">stem</AUni></Name></rt>
+<rt class="LexEntry" guid="${g(100)}"><LexemeForm><objsur guid="${g(101)}" t="o" /></LexemeForm>
+<MorphoSyntaxAnalyses><objsur guid="${g(102)}" t="o" /></MorphoSyntaxAnalyses>
+<Senses><objsur guid="${g(103)}" t="o" /><objsur guid="${g(104)}" t="o" /></Senses></rt>
+<rt class="MoStemAllomorph" guid="${g(101)}" ownerguid="${g(100)}"><Form><AUni ws="id">x</AUni></Form><MorphType><objsur guid="${STEM}" t="r" /></MorphType></rt>
+${entry.msa}
+${entry.senses}
+</languageproject>`;
+  const path = join(mkdtempSync(join(tmpdir(), "vern-morph-")), "P.fwdata");
+  writeFileSync(path, xml);
+  return ProjectIndex.build(path);
+}
+const link = `<MorphoSyntaxAnalysis><objsur guid="${g(102)}" t="r" /></MorphoSyntaxAnalysis>`;
+const stemMsa = `<rt class="MoStemMsa" guid="${g(102)}" ownerguid="${g(100)}"></rt>`;
+const sense = (n: number, gloss: string, linked = true) =>
+  `<rt class="LexSense" guid="${g(n)}" ownerguid="${g(100)}"><Gloss>${gloss}</Gloss>${linked ? link : ""}</rt>`;
+const hit = [{ entryId: g(100), msaIds: [g(102)] }];
+
+describe("gloss rules, one writing-system order at a time", () => {
+  test("an unclassified affix's gloss is found (Motif reads MoUnclassifiedAffixMsa, kind affix)", async () => {
+    const x = await indexOf(
+      { cur: "en", analysis: "en" },
+      {
+        msa: `<rt class="MoUnclassifiedAffixMsa" guid="${g(102)}" ownerguid="${g(100)}"></rt>`,
+        senses:
+          sense(103, `<AUni ws="en">RECIP</AUni>`) +
+          sense(104, `<AUni ws="en">other</AUni>`, false),
+      },
+    );
+    expect(x.msasByGloss("RECIP")).toEqual(hit);
+    expect(x.stemMsasByCategory("RECIP")).toEqual([]);
+  });
+
+  test("English is read last even when it is not listed as an analysis writing system", async () => {
+    const x = await indexOf(
+      { cur: "fr", analysis: "fr" },
+      { msa: stemMsa, senses: sense(103, `<AUni ws="en">read</AUni>`) },
+    );
+    expect(x.msasByGloss("read")).toEqual(hit);
+  });
+
+  test("the first writing system that has a gloss wins, wherever it is in the order", async () => {
+    // fr is current but empty, es is listed second: es is the gloss; the later en one is not.
+    const x = await indexOf(
+      { cur: "fr", analysis: "fr es" },
+      { msa: stemMsa, senses: sense(103, `<AUni ws="es">leer</AUni><AUni ws="en">read</AUni>`) },
+    );
+    expect(x.msasByGloss("leer")).toEqual(hit);
+    expect(x.msasByGloss("read")).toEqual([]);
+  });
+
+  test("a sense not linked to the MSA still supplies the gloss: the entry's first sense", async () => {
+    const x = await indexOf(
+      { cur: "en", analysis: "en" },
+      {
+        msa: stemMsa,
+        senses:
+          sense(103, `<AUni ws="en">first</AUni>`, false) +
+          sense(104, `<AUni ws="en">second</AUni>`, false),
+      },
+    );
+    expect(x.msasByGloss("first")).toEqual(hit);
+    expect(x.msasByGloss("second")).toEqual([]);
+  });
+
+  test("a *** gloss is no gloss, and does not fall through to a later writing system", async () => {
+    const x = await indexOf(
+      { cur: "en", analysis: "en fr" },
+      { msa: stemMsa, senses: sense(103, `<AUni ws="en">***</AUni><AUni ws="fr">lire</AUni>`) },
+    );
+    expect(x.msasByGloss("***")).toEqual([]);
+    expect(x.msasByGloss("lire")).toEqual([]);
+  });
+});

@@ -85,6 +85,8 @@ export async function searchWorkspace(
   const words = all.slice(0, cap);
   // Spell-checker case policy: a capitalised word is also screened in lowercase, and the lowercase
   // answer stands for it when its own is `no`. The extra forms are screened, never reported.
+  // The first vernacular writing system's tag decides the casing rules for the whole run; a project
+  // with several vernaculars (one Turkic, one not) would need the tag per span (#20), not per run.
   const tag = opts.vernacular?.[0];
   const lower = (w: string) => lowerCase(w, tag);
   const sent = [...new Set([...words, ...words.map(lower)])];
