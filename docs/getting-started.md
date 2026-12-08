@@ -18,7 +18,7 @@ Vern reads a FieldWorks project's `.fwdata` file. It never writes to it. It sees
 1. Run `Vern: Pick FieldWorks Project`. The list comes from the folder in `vern.projectsFolder`. When that is empty, vern looks in `C:\ProgramData\SIL\FieldWorks\Projects` (on WSL, `/mnt/c/ProgramData/SIL/FieldWorks/Projects`).
 2. To use a project elsewhere, copy it into a folder and set `vern.projectsFolder` to that folder.
 
-The status bar shows the open project; click it to pick another.
+The status bar shows each loaded project and its state; click it to pick another. Up to `vern.engine.maxResident` (2) projects stay loaded; one idle for `vern.engine.idleMinutes` (10) is stopped.
 
 ## What you see
 
