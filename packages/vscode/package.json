@@ -43,6 +43,10 @@
         "title": "Vern: Show Analysis for Whole Document"
       },
       {
+        "command": "vern.searchMorphemes",
+        "title": "Vern: Search Morphemes"
+      },
+      {
         "command": "vern.guide.open",
         "title": "Vern: Open Guide Section (read only)"
       },
@@ -193,7 +197,7 @@
     }
   },
   "scripts": {
-    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.guide.config.ts",
+    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.guide.config.ts && vite build --config vite.search.config.ts",
     "test": "npm run build && node build.mjs --tests && vscode-test"
   },
   "dependencies": {

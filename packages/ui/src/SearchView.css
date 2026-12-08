@@ -1,0 +1,42 @@
+.vern-search {
+  color: var(--vern-fg);
+  background: var(--vern-bg);
+  font-family: var(--vern-font);
+  padding: 8px 12px;
+}
+.vern-search-form {
+  display: flex;
+  gap: 8px;
+}
+.vern-search-form input {
+  flex: 1;
+  font-family: var(--vern-mono);
+}
+.vern-search-error {
+  border: 1px solid var(--vern-focus);
+  padding: 4px 12px;
+}
+.vern-search h3 {
+  margin-bottom: 0;
+}
+.vern-muted {
+  color: var(--vern-muted);
+}
+.vern-hit {
+  margin-bottom: 8px;
+}
+.vern-hit-word {
+  font-weight: 600;
+}
+.vern-hit-analysis {
+  color: var(--vern-muted);
+}
+.vern-link {
+  background: none;
+  border: none;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font-family: var(--vern-mono);
+  padding: 0 6px 0 0;
+}

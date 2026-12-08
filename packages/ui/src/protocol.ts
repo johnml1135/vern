@@ -1,4 +1,4 @@
-import type { WordAnalysis } from "@vern/engine";
+import type { Occurrence, WordAnalysis, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import type { FwmdDocument, GuideChecks } from "@vern/fwmd";
 
@@ -50,6 +50,25 @@ export interface Api {
   };
   /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the draft is not visible in an editor. */
   "guide.reveal": { params: { block: number }; result: null };
+  /** What the search view shows now. */
+  "search.current": { params: undefined; result: SearchState };
+  /** Start a search from the query text; a running one is cancelled first. The host posts `vern.changed` as the state moves. */
+  "search.run": { params: { query: string }; result: null };
+  /** Stop the running search; the state becomes `cancelled`. */
+  "search.cancel": { params: undefined; result: null };
+  /** Reveal an occurrence in an editor. */
+  "occurrence.open": { params: { occurrence: Occurrence }; result: null };
+}
+
+/** The search view's whole state as plain JSON; `outcome` is the last finished search's. */
+export interface SearchState {
+  /** The query text as typed. */
+  query: string;
+  status: "idle" | "running" | "done" | "cancelled" | "error";
+  /** Why the last search failed: the engine's stable code and message. */
+  error?: { code: string; message: string };
+  outcome?: WorkspaceOutcome;
+  project?: string;
 }
 
 /** The checks of one draft revision; the view shows them only against that revision. */

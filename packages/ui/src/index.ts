@@ -10,6 +10,7 @@ export type {
   PanelState,
   RpcRequest,
   RpcResponse,
+  SearchState,
   SelectionItem,
   SelectionState,
 } from "./protocol.ts";
@@ -21,5 +22,6 @@ export {
   type Post,
   type RpcClient,
 } from "./rpc.ts";
+export { SearchView, type SearchViewProps } from "./SearchView.tsx";
 export { sampleGuide } from "./sampleGuide.ts";
 export { type StatusView, statusView } from "./status.ts";

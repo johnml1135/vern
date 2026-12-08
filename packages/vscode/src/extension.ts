@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  CliQueryScreen,
   createRouter,
   EnginePool,
   type EngineRouter,
@@ -8,13 +9,15 @@ import {
   type PanGlossEngine,
   ServeEngine,
   type WordAnalysis,
+  type WorkspaceDeps,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
-import type { Api, SelectionState } from "@vern/ui/host";
+import type { Api, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
+import { register as registerSearch, type SearchFeature } from "./features/search.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
@@ -46,6 +49,8 @@ export interface VernApi {
   lastSelection(): SelectionState | undefined;
   /** The Grammar Guide viewer, drafting and editor (features/guide.ts). */
   readonly guide: GuideApi;
+  /** The morpheme search page's state (features/search.ts). */
+  searchState(): SearchState;
 }
 
 export function activate(context: vscode.ExtensionContext): VernApi {
@@ -59,6 +64,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const poolHolder = new PoolHolder<EnginePool, EngineRouter>(createPool);
   const pool = () => poolHolder.current();
   let analysis: AnalysisFeature | undefined;
+  /** The binary `createPool` resolved; the search screen runs it too. */
+  let panglossPath: string | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
   const session = new ProjectSession(
@@ -141,6 +148,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       void vscode.window.showErrorMessage(`Vern: ${resolved.message}`);
       return undefined;
     }
+    panglossPath = resolved.path;
     const p = new EnginePool({
       ...poolOptions(cfg.get<number>("engine.maxResident"), cfg.get<number>("engine.idleMinutes")),
       create: () => {
@@ -217,6 +225,22 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   analysis = registerAnalysis(context, { ensureEngine, session, rpcCalls });
 
+  /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
+  async function ensureSearch(): Promise<WorkspaceDeps | undefined> {
+    const engine = await ensureEngine();
+    const grammar = cachedPath();
+    const lexicon = session.index;
+    // ensureEngine resolved the binary through the pool, so panglossPath is set once it returns an engine.
+    if (!engine || !grammar || !lexicon || !panglossPath) return undefined;
+    const screen = new CliQueryScreen({
+      command: panglossPath,
+      grammar,
+      guess: vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
+    });
+    return { screen, engine, lexicon };
+  }
+  const search: SearchFeature = registerSearch(context, { ensureSearch, session, rpcCalls });
+
   // Restore the last project quietly; a failure shows once and the user can pick again.
   const lastPick = project();
   const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
@@ -266,6 +290,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   return {
     guide,
+    searchState: () => search.state(),
     getProject: project,
     getIndex: () => session.index,
     get reloadPending() {

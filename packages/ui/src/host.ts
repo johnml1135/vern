@@ -6,6 +6,7 @@ export type {
   PanelState,
   RpcRequest,
   RpcResponse,
+  SearchState,
   SelectionItem,
   SelectionState,
 } from "./protocol.ts";
