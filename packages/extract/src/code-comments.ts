@@ -1,4 +1,4 @@
-import { hasLetter, isDirective } from "./code-prose.ts";
+import { hasLetter, isDirective, looksLikeCode } from "./code-prose.ts";
 import { literalUnits, stripNestedMarkers, stripXmlDoc, trimLines } from "./code-units.ts";
 import type { Unit } from "./offset-map.ts";
 
@@ -37,10 +37,10 @@ function blockUnits(raw: string, n: CommentNode): Unit[] {
     while (eol < b && raw[eol] !== "\n" && raw[eol] !== "\r") eol++;
     let s = a;
     if (!first) {
-      // leading blanks then one `*` that is not the start of `*/`
+      // leading blanks then one `*` followed by a blank or the line end; "*bold*" is emphasis
       let k = s;
       while (k < eol && (raw[k] === " " || raw[k] === "\t")) k++;
-      if (raw[k] === "*") s = k + 1;
+      if (raw[k] === "*" && (k + 1 >= eol || raw[k + 1] === " " || raw[k + 1] === "\t")) s = k + 1;
     }
     out.push(...literalUnits(raw, s, eol));
     if (eol >= b) break;
@@ -90,7 +90,8 @@ export function commentGroups(
   const result: Unit[][] = [];
   const push = (units: Unit[], doc: boolean) => {
     const cleaned = trimLines(doc && xmlDoc ? stripXmlDoc(units) : units);
-    if (hasLetter(cleaned.map((u) => u.text).join(""))) result.push(cleaned);
+    const text = cleaned.map((u) => u.text).join("");
+    if (hasLetter(text) && (doc || !looksLikeCode(text))) result.push(cleaned);
   };
   let group: LineComment[] = [];
   const flush = () => {

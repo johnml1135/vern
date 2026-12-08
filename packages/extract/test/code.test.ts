@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createCodeExtractors, type Extractor, MAX_CODE_LENGTH, type Span } from "../src/index.ts";
-import { nodeModulesLoader } from "./code-wasm.ts";
+import { allExtractors, nodeModulesLoader } from "./code-wasm.ts";
 
 let ex: Record<string, Extractor>;
 beforeAll(async () => {
-  ex = await createCodeExtractors(nodeModulesLoader);
+  ex = await allExtractors();
 }, 60_000);
 
 const texts = (lang: string, src: string) =>
@@ -220,13 +220,100 @@ describe("code extractor golden cases", () => {
     expect(big.diagnostics[0]?.code).toBe("code.too-large");
   });
 
-  it("does not cache a failed runtime load", async () => {
-    const { createCodeExtractors: create } = await import("../src/index.ts");
-    // The runtime is already initialised by beforeAll, so a failing loader for a grammar must throw
-    // without breaking the next call.
-    await expect(create(async () => Promise.reject(new Error("boom")), ["python"])).rejects.toThrow(
-      "boom",
-    );
-    await expect(create(nodeModulesLoader, ["python"])).resolves.toHaveProperty("python");
+  it("does not cache a failed load", async () => {
+    await expect(
+      createCodeExtractors(async () => Promise.reject(new Error("boom"))).get("python"),
+    ).rejects.toThrow("boom");
+    const set = createCodeExtractors(nodeModulesLoader);
+    await expect(set.get("python")).resolves.toHaveProperty("id", "code-python");
+  });
+
+  it("loads each grammar only when its language is first asked for", async () => {
+    const loaded: string[] = [];
+    const set = createCodeExtractors(async (file) => {
+      // the runtime is initialised once per process; only grammar loads are counted
+      if (file !== "web-tree-sitter") loaded.push(file);
+      return nodeModulesLoader(file);
+    });
+    expect(loaded).toEqual([]);
+    await set.get("python");
+    expect(loaded).toEqual(["tree-sitter-python"]);
+    await Promise.all([set.get("python"), set.get("python")]);
+    expect(loaded).toEqual(["tree-sitter-python"]);
+    await set.get("csharp");
+    expect(loaded).toEqual(["tree-sitter-python", "tree-sitter-c-sharp"]);
+  });
+
+  it("html strings: the text content is prose, tags and attributes are markup", () => {
+    const src = [
+      "a(\"<div class='x'>Hello world</div>\");",
+      'a("<p>Save <b>all</b> files now</p>");',
+      'a("<br/>"); a("<div class=\'x\'></div>");',
+      'a("Use a Vector<int> for the list");',
+    ].join("\n");
+    expect(texts("typescript", src)).toEqual([
+      "Hello world",
+      "Save all files now",
+      "Use a Vector<int> for the list",
+    ]);
+    const s = (ex.typescript as Extractor).extract(src).spans[0] as Span;
+    expect(rawOf(src, s, 0, 5)).toBe("Hello");
+    expect(s.raw[0]).toBe(src.indexOf("Hello"));
+  });
+
+  it("drops code-shaped strings: SQL, HTTP headers, MIME lists", () => {
+    const src = [
+      'a("SELECT name FROM users WHERE id = 1");',
+      'a("INSERT INTO users VALUES (1, 2)");',
+      'a("Content-Type: application/json");',
+      'a("application/json, text/plain");',
+      'a("Cache-Control: no-cache, no-store");',
+      // kept: prose that shares words with the decoys
+      'a("Select a file from the list"); a("Update your settings now");',
+      'a("Note: the file is saved");',
+    ].join("\n");
+    expect(texts("typescript", src)).toEqual([
+      "Select a file from the list",
+      "Update your settings now",
+      "Note: the file is saved",
+    ]);
+  });
+
+  it("skips commented-out code but keeps comments that mention code", () => {
+    const src = [
+      "// const x = foo(bar);",
+      "// if (x) {",
+      "//   y = 2;",
+      "// }",
+      "const a = 1;",
+      "// call foo() to reset the counter.",
+      "const b = 1;",
+      "/* return total; */",
+      "/* The total = sum of parts. */",
+    ].join("\n");
+    expect(texts("typescript", src)).toEqual([
+      "call foo() to reset the counter.",
+      "The total = sum of parts.",
+    ]);
+    expect(texts("python", "# x = compute(1)\n# print(x)\n\n# Print the result here.\n")).toEqual([
+      "Print the result here.",
+    ]);
+    // doc comments are always prose
+    expect(texts("rust", "/// let x = 1;\nfn f() {}")).toEqual(["let x = 1;"]);
+  });
+
+  it("csharp /// keeps generic text but drops XML doc tags", () => {
+    const src =
+      '/// <summary>Returns a List<string> of <see cref="X"/> names.</summary>\nclass A {}';
+    expect(texts("csharp", src)).toEqual(["Returns a List<string> of  names."]);
+  });
+
+  it("block comments: a leading * is markup only before whitespace", () => {
+    expect(texts("typescript", "/* *bold* start\n*bold* second */")).toEqual([
+      "*bold* start\n*bold* second",
+    ]);
+    expect(texts("typescript", "/**\n * Doc line one.\n * Doc line two.\n */")).toEqual([
+      "Doc line one.\nDoc line two.",
+    ]);
   });
 });

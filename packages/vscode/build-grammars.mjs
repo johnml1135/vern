@@ -22,11 +22,14 @@ export function copyGrammars(dist) {
 }
 
 /**
- * esbuild options that make @vern/extract bundle into the CJS extension: jsonc-parser's UMD "main"
- * has dynamic requires, so prefer its ESM build; web-tree-sitter's ESM entry uses import.meta.url,
- * which is empty in CJS, so alias it to its CommonJS entry.
+ * esbuild options that make @vern/extract bundle into the CJS extension. Two aliases, nothing
+ * bundle-wide: jsonc-parser's UMD "main" has dynamic requires, so point it at its ESM build;
+ * web-tree-sitter's ESM entry uses import.meta.url, which is empty in CJS, so point it at its
+ * CommonJS entry.
  */
 export const extractBundleOptions = {
-  mainFields: ["module", "main"],
-  alias: { "web-tree-sitter": require.resolve("web-tree-sitter") },
+  alias: {
+    "jsonc-parser": require.resolve("jsonc-parser/lib/esm/main.js"),
+    "web-tree-sitter": require.resolve("web-tree-sitter"),
+  },
 };

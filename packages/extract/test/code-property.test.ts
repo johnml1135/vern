@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { createCodeExtractors, type Extractor } from "../src/index.ts";
-import { nodeModulesLoader } from "./code-wasm.ts";
+import type { Extractor } from "../src/index.ts";
+import { allExtractors } from "./code-wasm.ts";
 
 /**
  * Independent oracle: the generator writes each file from pieces whose decoded text and raw
@@ -349,7 +349,7 @@ const RUST: Lang = {
 
 let ex: Record<string, Extractor>;
 beforeAll(async () => {
-  ex = await createCodeExtractors(nodeModulesLoader);
+  ex = await allExtractors();
 }, 60_000);
 
 describe.each([TS, PY, CS, RUST])("code extractor oracle: $id", (lang) => {

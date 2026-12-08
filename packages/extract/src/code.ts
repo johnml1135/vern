@@ -2,6 +2,7 @@ import { Language, Parser, Query, type Node as SyntaxNode } from "web-tree-sitte
 import { type CommentFamily, commentGroups } from "./code-comments.ts";
 import { looksLikeProse } from "./code-prose.ts";
 import { type StringKind, type StringNode, stringUnits } from "./code-strings.ts";
+import { stripHtmlTags } from "./code-units.ts";
 import { spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Diagnostic, Extraction, Extractor, Span } from "./types.ts";
 
@@ -185,7 +186,7 @@ function createOne(lang: CodeLanguage, language: Language): Extractor {
           };
           const decoded = stringUnits(raw, sn, syn.kind);
           if (!decoded) continue;
-          const { units } = decoded;
+          const units = sn.docstring ? decoded.units : stripHtmlTags(decoded.units);
           if (!decoded.terminated) {
             diagnostics.push({
               severity: "warning",
@@ -265,16 +266,28 @@ function outermost(nodes: SyntaxNode[]): [number, number][] {
   return out;
 }
 
-/** Loads the runtime and grammars through `load` and returns one extractor per language. */
-export async function createCodeExtractors(
-  load: WasmLoader,
-  languages: readonly CodeLanguage[] = CODE_LANGUAGES,
-): Promise<Record<string, Extractor>> {
-  await ensureRuntime(load);
-  const out: Record<string, Extractor> = {};
-  for (const lang of languages) {
-    const language = await Language.load(await load(grammarFile(lang)));
-    out[lang] = createOne(lang, language);
-  }
-  return out;
+/** Extractors per language; a grammar is read and compiled only when its language is first asked for. */
+export interface CodeExtractors {
+  get(lang: CodeLanguage): Promise<Extractor>;
+}
+
+/** Nothing is loaded until `get`; each language is loaded once, and a failed load is retried next time. */
+export function createCodeExtractors(load: WasmLoader): CodeExtractors {
+  const loaded = new Map<CodeLanguage, Promise<Extractor>>();
+  return {
+    get(lang) {
+      let p = loaded.get(lang);
+      if (!p) {
+        p = ensureRuntime(load)
+          .then(() => load(grammarFile(lang)))
+          .then((bytes) => Language.load(bytes))
+          .then((language) => createOne(lang, language));
+        loaded.set(lang, p);
+        p.catch(() => {
+          if (loaded.get(lang) === p) loaded.delete(lang);
+        });
+      }
+      return p;
+    },
+  };
 }

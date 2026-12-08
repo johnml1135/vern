@@ -10,8 +10,11 @@
  *  - it is not a date or time pattern ("yyyy-MM-dd HH:mm");
  *  - at least 60% of its non-space characters are letters, which drops code fragments and
  *    expressions ("a === b").
- * Known false positives: SQL, HTML and header strings built from prose-shaped words. Known false
- * negatives: single-word labels ("Cancel", they cannot be told from identifiers) and a one-word
+ *  - it is not code-shaped (see {@link isCodeShaped}): SQL statements, HTTP header lines and MIME
+ *    types. HTML is handled earlier: its tags are markup and the text between them is checked.
+ * Accepted false positives: other code with prose-shaped words (shell commands, log formats). Accepted
+ * false negatives: prose that quotes a MIME type ("Use text/plain"), prose that opens like a header
+ * ("Self-help: read this"), and single-word labels ("Cancel", they cannot be told from identifiers) and a one-word
  * half of a concatenation ("Hello, " "world").
  * Comments and docstrings are always prose unless they hold no letter or are tool directives.
  */
@@ -29,11 +32,50 @@ export function looksLikeProse(text: string, skipped = 0): boolean {
   const stripped = trimmed.replace(PLACEHOLDER, " ");
   if (!(skipped > 0 ? /\s/.test(text) : /\S\s+\S/.test(trimmed))) return false;
   if (PATH_START.test(stripped) || DATE_PATTERN.test(stripped.trim())) return false;
+  if (isCodeShaped(stripped.trim())) return false;
   const words = stripped.match(WORD) ?? [];
   if (words.length < (placeholders > 0 ? 1 : 2)) return false;
   const nonSpace = stripped.replace(/\s/g, "");
   const letters = (nonSpace.match(/\p{L}/gu) ?? []).length;
   return letters / [...nonSpace].length >= 0.6;
+}
+
+const SQL =
+  /^(?:SELECT\s.+\sFROM\s|INSERT\s+INTO\s|UPDATE\s+\S+\s+SET\s|DELETE\s+FROM\s|(?:CREATE|ALTER|DROP)\s+(?:TABLE|INDEX|VIEW|DATABASE)\s)/;
+const HTTP_HEADER = /^[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+\s*:\s*\S/;
+const MIME = /\b(?:application|text|image|audio|video|multipart|font|message|model)\/[\w.+*-]+/;
+
+/**
+ * Strings that read as words but are code: SQL (upper-case keywords, so "Select a file from the
+ * list" stays prose), a hyphenated HTTP header line ("Content-Type: application/json") and anything
+ * holding a MIME type.
+ */
+export function isCodeShaped(text: string): boolean {
+  return SQL.test(text) || HTTP_HEADER.test(text) || MIME.test(text);
+}
+
+const CODE_LINE = [
+  /[;{}]$/,
+  /^[})\]]/,
+  /^(?:if|for|while|switch|catch)\s*\(.*\)\s*\{?$/,
+  /^(?:def|class|if|elif|else|for|while|try|except|finally|with|fn|impl)\b[^.!?]*:$/,
+  /^(?:import|from)\s+[\w.*{}, ]+(?:\s+(?:import|from)\b.*)?$/,
+  /^[\w.$]+\([^()]*\)$/,
+  /^[\w.$]+(?:\[[^\]]*\])?\s*(?:[-+*/|&]|\?\?)?=\s*[^=\s].*[([{"'`;\d]/,
+];
+
+/**
+ * Commented-out code: every non-blank line of a plain (not doc) comment looks like a statement
+ * (ends in `;`, `{` or `}`, a call or assignment without sentence punctuation, a block header).
+ * A comment that merely mentions code ("call foo() to reset the counter.") ends in a period and stays.
+ */
+export function looksLikeCode(text: string): boolean {
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  if (lines.length === 0) return false;
+  return lines.every((l) => CODE_LINE.some((re, i) => re.test(l) && (i < 2 || !/[.!?]$/.test(l))));
 }
 
 /** Linter, type-checker, region and source-map directives. Anchored so "global state is shared" stays prose. */

@@ -1,5 +1,6 @@
 export {
   CODE_LANGUAGES,
+  type CodeExtractors,
   type CodeLanguage,
   createCodeExtractors,
   grammarFile,

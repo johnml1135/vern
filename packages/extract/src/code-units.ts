@@ -88,16 +88,36 @@ function rewrite(
   return out;
 }
 
+/** Tags C# documentation comments define; anything else (`List<string>`) is text. */
+const XML_DOC_TAGS =
+  "summary|remarks|returns|param|paramref|typeparam|typeparamref|see|seealso|c|code|para|list|listheader|item|term|description|value|example|exception|inheritdoc|include|permission|b|i|u|br";
+
 const ENT: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
 
 /** Drops `<tag ...>` and decodes the five XML entities in literal units (C# `///` documentation). */
 export function stripXmlDoc(units: readonly Unit[]): Unit[] {
-  return rewrite(units, /<\/?[A-Za-z][^<>\n]*>|&(lt|gt|amp|quot|apos);/g, (m) =>
-    m[1] ? ENT[m[1]] : undefined,
+  return rewrite(
+    units,
+    new RegExp(`<\\/?(?:${XML_DOC_TAGS})\\b[^<>\\n]*>|&(lt|gt|amp|quot|apos);`, "g"),
+    (m) => (m[1] ? ENT[m[1]] : undefined),
   );
 }
 
 /** Drops inner `/*` and `*\/` of a nested block comment (Rust) so they do not read as text. */
 export function stripNestedMarkers(units: readonly Unit[]): Unit[] {
   return rewrite(units, /\/\*|\*\//g);
+}
+
+const HTML_ELEMENTS =
+  "a|abbr|article|aside|b|blockquote|body|br|button|caption|code|dd|div|dl|dt|em|figure|footer|form|h[1-6]|head|header|hr|html|i|img|input|label|li|link|main|meta|nav|ol|option|p|pre|script|section|select|small|span|strong|style|sub|sup|table|tbody|td|textarea|th|thead|title|tr|u|ul";
+// Known elements only, so `Vector<int>` and `List<string>` in a message stay text.
+const HTML_TAG = new RegExp(`</?(?:${HTML_ELEMENTS})(?:\\s[^<>]*)?/?>`, "gi");
+
+/**
+ * Markup inside a string literal: tags (with their attributes) are dropped so the text between them
+ * is what gets checked ("<div class='x'>Hello world</div>" gives "Hello world"). Dropped units still
+ * count in raw offsets.
+ */
+export function stripHtmlTags(units: readonly Unit[]): Unit[] {
+  return rewrite(units, HTML_TAG);
 }
