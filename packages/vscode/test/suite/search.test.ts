@@ -102,6 +102,36 @@ exec node "${fakePangloss}" "${transcript}"
       cap?.occurrences.map((o) => [o.line, o.column]),
       [[2, 0]],
     );
+    // A comment in a .ts file is searched through the code extractor, and its code is not.
+    const bacaan = state.outcome?.hits.find((h) => h.wordform === "bacaan");
+    assert.ok(bacaan, "bacaan in src/sample.ts's comment is found");
+    assert.deepStrictEqual(
+      bacaan.occurrences.map((o) => [o.path.replace(/\\/g, "/"), o.line, o.column]),
+      [["src/sample.ts", 0, 13]],
+    );
+    assert.ok(!state.outcome?.hits.some((h) => h.wordform === "unrelated"));
+
+    // The malformed .xml read for the search is on the Problems panel, as information or a
+    // warning from "vern extract"; the search still finished, and editing the file clears it.
+    const broken = (await vscode.workspace.findFiles("notes/broken.xml"))[0];
+    assert.ok(broken);
+    const found = vscode.languages.getDiagnostics(broken);
+    assert.ok(found.length > 0, "extractor diagnostics shown");
+    assert.ok(found.every((d) => d.source === "vern extract"));
+    assert.ok(
+      found.every(
+        (d) =>
+          d.severity === vscode.DiagnosticSeverity.Warning ||
+          d.severity === vscode.DiagnosticSeverity.Information,
+      ),
+    );
+    await vscode.workspace.openTextDocument(broken);
+    const fix = new vscode.WorkspaceEdit();
+    fix.insert(broken, new vscode.Position(0, 0), " ");
+    await vscode.workspace.applyEdit(fix);
+    await until(() => vscode.languages.getDiagnostics(broken).length === 0, "diagnostics to clear");
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+
     await vscode.window.showTextDocument(doc);
     await vscode.commands.executeCommand("workbench.action.files.revert");
 

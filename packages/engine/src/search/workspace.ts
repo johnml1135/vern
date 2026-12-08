@@ -1,6 +1,11 @@
 import type { Result, SearchHit } from "../types.ts";
 import { type FileOmissions, noOmissions } from "./files.ts";
-import { findWordforms, type Occurrence, type SourceFile } from "./occurrences.ts";
+import {
+  type FindOptions,
+  findWordforms,
+  type Occurrence,
+  type SourceFile,
+} from "./occurrences.ts";
 import { type Lexicon, type ResolvedToken, resolveQuery } from "./resolve.ts";
 import {
   type SearchCounts,
@@ -19,6 +24,9 @@ export interface WorkspaceSearchOptions extends SearchOptions {
   maxOccurrences?: number;
   /** Passed to `findWordforms`: spans in another language are not searched. */
   vernacular?: readonly string[];
+  /** Passed to `findWordforms`: code extractors and the diagnostics callback. */
+  code?: FindOptions["code"];
+  onDiagnostics?: FindOptions["onDiagnostics"];
   /** What the host's file limits left out; reported back in the outcome. */
   omitted?: FileOmissions;
 }
@@ -77,6 +85,8 @@ export async function searchWorkspace(
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
     ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),
+    ...(opts.code ? { code: opts.code } : {}),
+    ...(opts.onDiagnostics ? { onDiagnostics: opts.onDiagnostics } : {}),
   });
   if (opts.signal?.aborted)
     return { ok: false, error: { code: "cancelled", message: "search cancelled" } };

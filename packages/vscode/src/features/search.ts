@@ -3,9 +3,9 @@ import { basename } from "node:path";
 import {
   collectFiles,
   DEFAULT_FILE_LIMITS,
-  extractorForPath,
   type FileCandidate,
   type FileOmissions,
+  isSearchable,
   type Occurrence,
   parseQueryText,
   type Result,
@@ -14,8 +14,11 @@ import {
   searchWorkspace,
   type WorkspaceDeps,
 } from "@vern/engine";
+import type { Diagnostic } from "@vern/extract";
 import { type Api, createRpcServer, type Handlers, type SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { loadCodeExtractors } from "../code-extractors.ts";
+import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import { webviewHtml } from "../html.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { SearchController } from "../search-controller.ts";
@@ -45,6 +48,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   let panel: vscode.WebviewPanel | undefined;
   /** The files of the last run, by the name the engine reported, so a click can open one. */
   let uris = new Map<string, vscode.Uri>();
+  // Grammars load per language on first use, from dist/grammars next to extension.cjs.
+  const code = loadCodeExtractors(context.extensionPath);
+  // Extractor problems for files read by a search; cleared when the file changes or closes.
+  const problems = vscode.languages.createDiagnosticCollection("vern-extract");
 
   /**
    * The workspace's searchable files, within the engine's limits (reported, not silent). An open
@@ -59,7 +66,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     const found = await vscode.workspace.findFiles(glob, EXCLUDE, LISTING_CAP + 1);
     const open = new Map<string, vscode.TextDocument>();
     for (const d of vscode.workspace.textDocuments) {
-      if (d.uri.scheme === "file" && !d.isClosed && extractorForPath(d.fileName)) {
+      if (d.uri.scheme === "file" && !d.isClosed && isSearchable(d.fileName, d.languageId)) {
         open.set(d.uri.toString(), d);
       }
     }
@@ -89,6 +96,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       candidates.push({
         path,
         size,
+        ...(doc ? { languageId: doc.languageId } : {}),
         async read() {
           const text = doc
             ? doc.getText()
@@ -108,6 +116,35 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     return r;
   }
 
+  function showProblems(file: SourceFile, found: readonly Diagnostic[]): void {
+    const uri = uris.get(file.path);
+    if (!uri) return;
+    if (found.length === 0) {
+      problems.delete(uri);
+      return;
+    }
+    problems.set(
+      uri,
+      extractProblems(file.text, found).map((p) => {
+        const d = new vscode.Diagnostic(
+          new vscode.Range(
+            p.range.start.line,
+            p.range.start.character,
+            p.range.end.line,
+            p.range.end.character,
+          ),
+          p.message,
+          p.severity === "warning"
+            ? vscode.DiagnosticSeverity.Warning
+            : vscode.DiagnosticSeverity.Information,
+        );
+        d.source = EXTRACT_SOURCE;
+        d.code = p.code;
+        return d;
+      }),
+    );
+  }
+
   const controller = new SearchController(
     async (text, signal) => {
       const q = parseQueryText(text);
@@ -121,6 +158,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         .map((w) => w.id);
       return searchWorkspace(search.value, q.value, files, {
         signal,
+        code,
+        onDiagnostics: showProblems,
         omitted,
         ...(vernacular?.length ? { vernacular } : {}),
       });
@@ -216,6 +255,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   }
 
   context.subscriptions.push(
+    problems,
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.contentChanges.length > 0) problems.delete(e.document.uri);
+    }),
+    vscode.workspace.onDidCloseTextDocument((d) => problems.delete(d.uri)),
     vscode.commands.registerCommand(COMMAND, async (arg?: { query?: string }) => {
       const query =
         arg?.query ??

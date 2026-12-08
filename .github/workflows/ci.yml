@@ -33,6 +33,11 @@ jobs:
       - run: node scripts/fetch-pangloss.mjs linux-x64
       - run: npm run package -- linux-x64 0.0.0
       - run: ls -l out/ && unzip -l out/vern-linux-x64.vsix | grep 'extension/dist/bin/pangloss-'
+      - name: Check the code grammars are inside the vsix
+        run: |
+          for f in web-tree-sitter tree-sitter-typescript tree-sitter-javascript tree-sitter-python tree-sitter-c-sharp tree-sitter-rust; do
+            unzip -l out/vern-linux-x64.vsix | grep "extension/dist/grammars/$f.wasm"
+          done
 
   vscode:
     runs-on: ubuntu-latest

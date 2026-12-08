@@ -5,6 +5,8 @@ export interface FileCandidate {
   path: string;
   /** Bytes on disk, or of the open buffer. */
   size: number;
+  /** The editor's language id for an open buffer. */
+  languageId?: string;
   read(): string | Promise<string>;
 }
 
@@ -70,7 +72,11 @@ export async function collectFiles(
     else if (total + c.size > maxTotalBytes) omitted.overTotal++;
     else {
       try {
-        files.push({ path: c.path, text: await c.read() });
+        files.push({
+          path: c.path,
+          text: await c.read(),
+          ...(c.languageId ? { languageId: c.languageId } : {}),
+        });
         total += c.size;
       } catch {
         // Gone or unreadable between the listing and the read: not a search failure.

@@ -1,4 +1,7 @@
 import {
+  type CodeExtractors,
+  type CodeLanguage,
+  type Diagnostic,
   type Extractor,
   fwmdExtractor,
   jsonExtractor,
@@ -17,6 +20,8 @@ import { yieldToLoop } from "./files.ts";
 export interface SourceFile {
   path: string;
   text: string;
+  /** The editor's language id for an open buffer; used when the path's extension names no format. */
+  languageId?: string;
 }
 
 /** Where a wordform sits in a file. Line and column are 0-based UTF-16 positions; start and end are raw offsets. */
@@ -34,29 +39,74 @@ export interface WordformOccurrences {
   count: number;
 }
 
-const BY_EXTENSION: [string, Extractor][] = [
-  [".fw.md", fwmdExtractor],
-  [".md", markdownExtractor],
-  [".markdown", markdownExtractor],
-  [".txt", plainTextExtractor],
-  [".usfm", usfmExtractor],
-  [".sfm", usfmExtractor],
-  [".json", jsonExtractor],
-  [".xml", xmlExtractor],
-  [".xlf", xliffExtractor],
-  [".xliff", xliffExtractor],
-  [".tmx", tmxExtractor],
-  [".resx", resxExtractor],
+/** How a format is read: a ready extractor, or a code language whose grammar loads on first use. */
+type Reader = { extractor: Extractor } | { code: CodeLanguage };
+
+interface Format {
+  extensions: string[];
+  /** VS Code language ids that select this format when the file name does not. */
+  languageIds?: string[];
+  reader: Reader;
+}
+
+/** The one table of searchable formats: extension and language id to reader. */
+const FORMATS: Format[] = [
+  { extensions: [".fw.md"], reader: { extractor: fwmdExtractor } },
+  {
+    extensions: [".md", ".markdown"],
+    languageIds: ["markdown"],
+    reader: { extractor: markdownExtractor },
+  },
+  { extensions: [".txt"], languageIds: ["plaintext"], reader: { extractor: plainTextExtractor } },
+  { extensions: [".usfm", ".sfm"], reader: { extractor: usfmExtractor } },
+  { extensions: [".json"], languageIds: ["json"], reader: { extractor: jsonExtractor } },
+  { extensions: [".xml"], languageIds: ["xml"], reader: { extractor: xmlExtractor } },
+  { extensions: [".xlf", ".xliff"], reader: { extractor: xliffExtractor } },
+  { extensions: [".tmx"], reader: { extractor: tmxExtractor } },
+  { extensions: [".resx"], reader: { extractor: resxExtractor } },
+  { extensions: [".ts"], languageIds: ["typescript"], reader: { code: "typescript" } },
+  { extensions: [".js"], languageIds: ["javascript"], reader: { code: "javascript" } },
+  { extensions: [".py"], languageIds: ["python"], reader: { code: "python" } },
+  { extensions: [".cs"], languageIds: ["csharp"], reader: { code: "csharp" } },
+  { extensions: [".rs"], languageIds: ["rust"], reader: { code: "rust" } },
 ];
 
 /** The glob the host lists to find files this module reads. */
 export const SEARCHABLE_EXTENSIONS: readonly string[] = [
-  ...new Set(BY_EXTENSION.map(([e]) => e.slice(e.lastIndexOf(".") + 1))),
+  ...new Set(FORMATS.flatMap((f) => f.extensions.map((e) => e.slice(e.lastIndexOf(".") + 1)))),
 ];
 
-export function extractorForPath(path: string): Extractor | undefined {
+/** By the longest matching extension, else by language id. */
+function formatFor(path: string, languageId?: string): Reader | undefined {
   const p = path.toLowerCase();
-  return BY_EXTENSION.find(([ext]) => p.endsWith(ext))?.[1];
+  let best: { len: number; reader: Reader } | undefined;
+  for (const f of FORMATS)
+    for (const e of f.extensions)
+      if (p.endsWith(e) && (!best || e.length > best.len))
+        best = { len: e.length, reader: f.reader };
+  if (best) return best.reader;
+  return languageId ? FORMATS.find((f) => f.languageIds?.includes(languageId))?.reader : undefined;
+}
+
+/** Whether a file of this name (or language id) is read for search. */
+export function isSearchable(path: string, languageId?: string): boolean {
+  return formatFor(path, languageId) !== undefined;
+}
+
+/** A failed grammar load is not a search failure: the file is skipped. */
+async function extractorFor(
+  file: SourceFile,
+  code: CodeExtractors | undefined,
+): Promise<Extractor | undefined> {
+  const reader = formatFor(file.path, file.languageId);
+  if (!reader) return undefined;
+  if ("extractor" in reader) return reader.extractor;
+  if (!code) return undefined;
+  try {
+    return await code.get(reader.code);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -76,6 +126,14 @@ export interface FindOptions {
    * primary subtag (`id` accepts `id-ID`). Absent: every span counts.
    */
   vernacular?: readonly string[];
+  /** Code extractors, loaded per language on first use; without them code files are skipped. */
+  code?: CodeExtractors;
+  /**
+   * Called for every file that was read, with what its extractor noticed (an empty list when it
+   * noticed nothing, so the host can clear). Informational: a throw is ignored, and it never
+   * changes what is found.
+   */
+  onDiagnostics?: (file: SourceFile, diagnostics: readonly Diagnostic[]) => void;
   /** Checked between files; an abort returns the words found so far. */
   signal?: AbortSignal;
   /** Work this long (ms) before yielding to the event loop. Default 15. */
@@ -127,13 +185,19 @@ export async function findWordforms(
       await yieldToLoop();
       sliceStart = Date.now();
     }
-    const extractor = extractorForPath(file.path);
+    const extractor = await extractorFor(file, opts.code);
     if (!extractor) {
       skipped.push(file.path);
       continue;
     }
     const starts = lineStarts(file.text);
-    for (const span of extractor.extract(file.text).spans) {
+    const extraction = extractor.extract(file.text);
+    try {
+      opts.onDiagnostics?.(file, extraction.diagnostics);
+    } catch {
+      // Diagnostics are advisory; the search goes on.
+    }
+    for (const span of extraction.spans) {
       if (
         vern &&
         !resolveSpanLanguages(span, { default: vern[0] as string }).languages.some((l) =>

@@ -8,10 +8,10 @@ export {
   noOmissions,
 } from "./files.ts";
 export {
-  extractorForPath,
   type FindOptions,
   type FoundWordforms,
   findWordforms,
+  isSearchable,
   type Occurrence,
   SEARCHABLE_EXTENSIONS,
   type SourceFile,

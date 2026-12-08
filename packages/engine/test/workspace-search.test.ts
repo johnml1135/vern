@@ -1,14 +1,19 @@
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createCodeExtractors, RUNTIME_FILE } from "@vern/extract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   collectFiles,
-  extractorForPath,
   findWordforms,
+  isSearchable,
   type Lexicon,
   parseQueryText,
   type QueryScreen,
   type QueryScreenRow,
   resolveQuery,
+  SEARCHABLE_EXTENSIONS,
   ServeEngine,
   searchWorkspace,
 } from "../src/index.ts";
@@ -258,8 +263,13 @@ describe("findWordforms", () => {
   });
 
   it("chooses the extractor by the longest known extension", async () => {
-    expect(extractorForPath("Notes.FW.MD")?.id).not.toBe(extractorForPath("notes.md")?.id);
-    expect(extractorForPath("a.exe")).toBeUndefined();
+    const a = await findWordforms([{ path: "Notes.FW.MD", text: "[kitabu]{ws=qaa}" }], {
+      vernacular: ["qaa"],
+    });
+    expect([...a.wordforms.keys()]).toEqual(["kitabu"]);
+    expect(isSearchable("a.exe")).toBe(false);
+    expect(isSearchable("A.TS")).toBe(true);
+    expect(SEARCHABLE_EXTENSIONS).toEqual(expect.arrayContaining(["ts", "js", "py", "cs", "rs"]));
   });
 });
 
@@ -567,5 +577,104 @@ describe("collectFiles, listing and yielding", () => {
     await collectFiles(cands, {}, { sliceMs: 0 });
     clearInterval(timer);
     expect(ticks).toBeGreaterThan(0);
+  });
+});
+
+describe("code files in findWordforms", () => {
+  const require = createRequire(import.meta.url);
+  const code = createCodeExtractors(async (file) => {
+    const path =
+      file === RUNTIME_FILE
+        ? require.resolve("web-tree-sitter/web-tree-sitter.wasm")
+        : join(
+            dirname(require.resolve("@vscode/tree-sitter-wasm/package.json")),
+            "wasm",
+            `${file}.wasm`,
+          );
+    return new Uint8Array(await readFile(path));
+  });
+  const samples: [string, string, string][] = [
+    ["a.ts", "// membaca buku\nconst x = 1;\n", "membaca"],
+    ["a.js", "/* membaca buku */\nlet x;\n", "membaca"],
+    ["a.py", "# membaca buku\nx = 1\n", "membaca"],
+    ["a.cs", "// membaca buku\nint x;\n", "membaca"],
+    ["a.rs", "// membaca buku\nfn f() {}\n", "membaca"],
+  ];
+
+  for (const [path, text, word] of samples) {
+    it(`finds a comment word in ${path} at its raw place`, async () => {
+      const { wordforms, skipped } = await findWordforms([{ path, text }], { code });
+      expect(skipped).toEqual([]);
+      const o = wordforms.get(word)?.occurrences[0];
+      expect(o && text.slice(o.start, o.end)).toBe(word);
+      expect(wordforms.has("const")).toBe(false);
+    });
+  }
+
+  it("picks the extractor by languageId when the name says nothing", async () => {
+    const text = "# membaca buku\n";
+    const { wordforms } = await findWordforms(
+      [{ path: "Untitled-1", text, languageId: "python" }],
+      { code },
+    );
+    expect(wordforms.has("membaca")).toBe(true);
+  });
+
+  it("skips a code file when no code extractors are given", async () => {
+    const { skipped } = await findWordforms([{ path: "a.ts", text: "// membaca\n" }]);
+    expect(skipped).toEqual(["a.ts"]);
+  });
+
+  it("a grammar that fails to load skips the file and never throws", async () => {
+    const broken = createCodeExtractors(async () => {
+      throw new Error("no wasm");
+    });
+    const { wordforms, skipped } = await findWordforms(
+      [
+        { path: "a.ts", text: "// membaca\n" },
+        { path: "b.txt", text: "baca" },
+      ],
+      { code: broken },
+    );
+    expect(skipped).toEqual(["a.ts"]);
+    expect(wordforms.has("baca")).toBe(true);
+  });
+
+  it("loads only the grammars of the languages searched", async () => {
+    const asked: string[] = [];
+    const lazy = createCodeExtractors(async (file) => {
+      asked.push(file);
+      return new Uint8Array(0);
+    });
+    await findWordforms([{ path: "a.txt", text: "baca" }], { code: lazy });
+    expect(asked).toEqual([]);
+  });
+
+  it("reports each read file's diagnostics, an empty list when it is clean, and never blocks", async () => {
+    const seen: [string, string[]][] = [];
+    const { wordforms } = await findWordforms(
+      [
+        { path: "bad.json", text: '{"a": "membaca buku"' },
+        { path: "ok.txt", text: "baca" },
+        { path: "x.exe", text: "zzz" },
+      ],
+      {
+        onDiagnostics: (file, diagnostics) =>
+          seen.push([file.path, diagnostics.map((d) => d.code)]),
+      },
+    );
+    expect(seen.map(([p]) => p)).toEqual(["bad.json", "ok.txt"]);
+    expect(seen[0]?.[1][0]).toMatch(/^json\./);
+    expect(seen[1]?.[1]).toEqual([]);
+    expect(wordforms.has("baca")).toBe(true);
+  });
+
+  it("a throwing diagnostics callback does not stop the search", async () => {
+    const { wordforms } = await findWordforms([{ path: "a.txt", text: "baca" }], {
+      onDiagnostics: () => {
+        throw new Error("boom");
+      },
+    });
+    expect(wordforms.has("baca")).toBe(true);
   });
 });
