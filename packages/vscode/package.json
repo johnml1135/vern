@@ -27,6 +27,10 @@
         "title": "Vern: Add a Root"
       },
       {
+        "command": "vern.checkRoots",
+        "title": "Vern: Check Added Roots"
+      },
+      {
         "command": "vern.reloadProject",
         "title": "Vern: Reload Project"
       },

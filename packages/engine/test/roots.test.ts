@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
@@ -9,6 +17,7 @@ import {
   classPickerFromCatalog,
   classPickerFromIndex,
   emptyDocument,
+  fieldWorksLocationProblem,
   guidFromEntryId,
   newEntryId,
   parseLexiconDocument,
@@ -16,6 +25,7 @@ import {
   readRoots,
   reconcile,
   rootsPath,
+  rootsRevision,
   serializeLexiconDocument,
   writeRoots,
 } from "../src/roots/index.ts";
@@ -133,18 +143,13 @@ describe("stable ordering", () => {
       id: newEntryId(() => new Uint8Array(16).fill(n)),
     });
     const items = [mk("x", sN, 3), mk("y", sV, 1), mk("z", sN, 2)];
-    for (const i of items)
-      a = (
-        addRoot(a, i, { now: "2026-12-08 10:00:00.000" }) as {
-          value: { document: LexiconDocument };
-        }
-      ).value.document;
-    for (const i of [...items].reverse())
-      b = (
-        addRoot(b, i, { now: "2026-12-08 10:00:00.000" }) as {
-          value: { document: LexiconDocument };
-        }
-      ).value.document;
+    const add = (d: LexiconDocument, i: ReturnType<typeof mk>) => {
+      const r = addRoot(d, i, { now: "2026-12-08 10:00:00.000" });
+      if (!r.ok) throw new Error(r.error.message);
+      return r.value.document;
+    };
+    for (const i of items) a = add(a, i);
+    for (const i of [...items].reverse()) b = add(b, i);
     expect(serializeLexiconDocument(a)).toBe(serializeLexiconDocument(b));
     expect(a.entries.map((e) => e.id)).toEqual([...a.entries.map((e) => e.id)].sort());
     expect(a.signatures.map((s) => s.id)).toEqual([...a.signatures.map((s) => s.id)].sort());
@@ -218,13 +223,18 @@ describe("reconcile", () => {
     ]);
   });
 
-  test("an entry with one surviving class stays active", () => {
-    let d = emptyDocument("Demo", "fp1", null);
-    const a = addRoot(d, { stem: "a", gloss: "", signatures: [sig(NOUN), sig(VERB)] });
+  test("one missing class makes the entry inactive, as in PanGloss's import", () => {
+    const a = addRoot(emptyDocument("Demo", "fp1", null), {
+      stem: "a",
+      gloss: "",
+      signatures: [sig(NOUN, "Noun"), sig(VERB, "Verb")],
+    });
     if (!a.ok) throw new Error();
-    d = a.value.document;
-    const r = reconcile(d, catalog([sig(VERB)]));
-    expect(r).toMatchObject({ ok: true, value: { active: 1, inactive: [] } });
+    const r = reconcile(a.value.document, catalog([sig(VERB, "Verb")]));
+    expect(r).toMatchObject({
+      ok: true,
+      value: { active: 0, inactive: [{ stem: "a", missingSignatures: [{ label: "Noun" }] }] },
+    });
   });
 
   test("another grammar's document is a hard stop", () => {
@@ -246,6 +256,7 @@ describe("class picker", () => {
       [NOUN, "Noun", 1],
       [VERB, "Verb", 1],
     ]);
+    expect(items.every((i) => !i.checkedAgainstGrammar)).toBe(true);
     expect(items[0]?.signature.id).toBe(posSignature({ id: NOUN, label: "Noun" }, 1).id);
   });
 
@@ -255,11 +266,87 @@ describe("class picker", () => {
       mpr: [{ id: "m1", label: "class-1" }],
     };
     const items = classPickerFromCatalog([s]);
-    expect(items[0]).toMatchObject({ label: "Noun [class-1]", signature: s });
+    expect(items[0]).toMatchObject({
+      label: "Noun [class-1]",
+      signature: s,
+      checkedAgainstGrammar: true,
+    });
   });
 
   test("posSignature uses the PanGloss canonical encoding", () => {
     expect(sig("p").canonical_encoding).toBe('{"pos":"p","features":[],"mpr":[]}');
     expect(sig("p").id).toMatch(/^sig_[0-9a-f]{64}$/);
+  });
+});
+
+describe("PanGloss vector", () => {
+  // From pg-lexicon tests/class_catalog.rs at v0.39.21 (`canonical_encoding_and_signature_id_are_golden`).
+  const encoding =
+    '{"pos":"posN","features":[{"id":"__pos__","symbolic":["posN"]}],"mpr":["mprA"]}';
+  const id = "sig_2db1c5e06e900a88b0f2440b82a04be8172f36de6b32f25ad4fe64471c2c1f4c";
+  const pgSig: ClassSignature = {
+    id,
+    pos: { id: "posN", label: "noun" },
+    features: [
+      {
+        feature: { id: "__pos__", label: "pos" },
+        value: { symbolic: [{ id: "posN", label: "noun" }] },
+      },
+    ],
+    mpr: [{ id: "mprA", label: "same" }],
+    canonical_encoding: encoding,
+    entry_count: 1,
+  };
+
+  test("the id is sha256 of the canonical encoding", () => {
+    expect(`sig_${createHash("sha256").update(encoding).digest("hex")}`).toBe(id);
+  });
+
+  test("a document carrying a feature and MPR signature validates and round trips", () => {
+    const r = addRoot(emptyDocument("G", "fp", null), {
+      stem: "x",
+      gloss: "",
+      signatures: [pgSig],
+    });
+    if (!r.ok) throw new Error(r.error.message);
+    const back = parseLexiconDocument(serializeLexiconDocument(r.value.document));
+    expect(back.ok && back.value.signatures).toEqual([pgSig]);
+  });
+});
+
+describe("workspace guard and revision", () => {
+  test("a FieldWorks location is refused", () => {
+    const ws = tmp();
+    expect(fieldWorksLocationProblem("/mnt/c/ProgramData/SIL/FieldWorks/Projects/X")).toBeDefined();
+    expect(
+      fieldWorksLocationProblem("C:\\ProgramData\\SIL\\FieldWorks\\Projects\\X"),
+    ).toBeDefined();
+    expect(fieldWorksLocationProblem(ws)).toBeUndefined();
+    expect(fieldWorksLocationProblem(ws, join(ws, "P.fwdata"))).toBeDefined();
+    writeFileSync(join(ws, "P.fwdata"), "<x/>");
+    expect(fieldWorksLocationProblem(ws)).toBeDefined();
+    const r = writeRoots(ws, "xx", doc());
+    expect(r).toMatchObject({ ok: false, error: { code: "fieldworks_location" } });
+    expect(existsSync(join(ws, ".pangloss"))).toBe(false);
+  });
+
+  test("a write after the file changed is refused and keeps the other edit", () => {
+    const ws = tmp();
+    writeRoots(ws, "xx", doc());
+    const rev = rootsRevision(ws, "xx");
+    const other = emptyDocument("Demo", "fp1", "en");
+    writeRoots(ws, "xx", other); // another writer
+    const r = writeRoots(ws, "xx", doc(), { expectedRevision: rev });
+    expect(r).toMatchObject({ ok: false, error: { code: "revision_conflict" } });
+    expect(readRoots(ws, "xx")).toEqual({ ok: true, value: other });
+    expect(writeRoots(ws, "xx", doc(), { expectedRevision: rootsRevision(ws, "xx") }).ok).toBe(
+      true,
+    );
+  });
+
+  test("a missing file has the revision 'missing'", () => {
+    const ws = tmp();
+    expect(rootsRevision(ws, "xx")).toBe("missing");
+    expect(writeRoots(ws, "xx", doc(), { expectedRevision: "missing" }).ok).toBe(true);
   });
 });

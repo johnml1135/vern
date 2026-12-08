@@ -7,7 +7,14 @@ export interface ClassChoice {
   signature: ClassSignature;
   /** Stem entries in the project (index) or in the grammar (catalog) that have this class. */
   entryCount: number;
+  /**
+   * True when the signature comes from the grammar's catalog. False for project-derived classes:
+   * the grammar may have no such class, and then the root is inactive.
+   */
+  checkedAgainstGrammar: boolean;
 }
+
+export const UNCHECKED_NOTE = "not yet checked against the grammar";
 
 /**
  * Classes from the FieldWorks project: one per part of speech that stem entries use. These are
@@ -32,7 +39,12 @@ export function classPickerFromIndex(
     const p = ix.partOfSpeech(id);
     const label =
       p?.name[analysisWs] || p?.abbreviation[analysisWs] || Object.values(p?.name ?? {})[0] || id;
-    out.push({ label, signature: posSignature({ id, label }, n), entryCount: n });
+    out.push({
+      label,
+      signature: posSignature({ id, label }, n),
+      entryCount: n,
+      checkedAgainstGrammar: false,
+    });
   }
   return out.sort((a, b) => (a.signature.pos?.id ?? "").localeCompare(b.signature.pos?.id ?? ""));
 }
@@ -51,7 +63,7 @@ export function classPickerFromCatalog(signatures: readonly ClassSignature[]): C
     .map((s) => {
       const extra = [...s.features.map(featureText), ...s.mpr.map((m) => m.label)];
       const label = `${s.pos?.label ?? "(no part of speech)"}${extra.length ? ` [${extra.join(", ")}]` : ""}`;
-      return { label, signature: s, entryCount: s.entry_count };
+      return { label, signature: s, entryCount: s.entry_count, checkedAgainstGrammar: true };
     })
     .sort((a, b) => a.label.localeCompare(b.label) || (a.signature.id < b.signature.id ? -1 : 1));
 }

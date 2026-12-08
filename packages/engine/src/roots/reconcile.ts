@@ -17,15 +17,14 @@ export interface ReconciliationReport {
   /** The document was written against this exact grammar fingerprint. */
   exactMatch: boolean;
   active: number;
-  /** Entries none of whose classes exist in the grammar any more. */
+  /** Entries with at least one class the grammar no longer has (PanGloss marks them inactive). */
   inactive: InactiveRoot[];
-  /** Entries that lost some classes but keep at least one. */
-  partial: InactiveRoot[];
 }
 
 /**
- * Compare a document to the current grammar. An entry stays active while any of its classes exists
- * (PanGloss's rule); it is inactive when none does. Never edits the document.
+ * Compare a document to the current grammar. As in PanGloss's import (`runtime.rs`), a single
+ * missing class makes the whole entry inactive. PanGloss's other verdicts (`invalidShape`,
+ * superseded by an official entry) need the grammar and are not visible here. Never edits the document.
  */
 export function reconcile(
   doc: LexiconDocument,
@@ -46,7 +45,6 @@ export function reconcile(
     exactMatch: doc.sourceGrammarFingerprint === catalog.fingerprint,
     active: 0,
     inactive: [],
-    partial: [],
   };
   for (const e of doc.entries) {
     const missing = e.signatures.filter((s) => !live.has(s));
@@ -55,11 +53,8 @@ export function reconcile(
       stem: e.stem,
       missingSignatures: missing.map((id) => ({ id, label: labels.get(id) ?? id })),
     };
-    if (missing.length === e.signatures.length) report.inactive.push(row);
-    else {
-      report.active++;
-      if (missing.length > 0) report.partial.push(row);
-    }
+    if (missing.length > 0) report.inactive.push(row);
+    else report.active++;
   }
   return { ok: true, value: report };
 }
