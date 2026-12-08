@@ -113,10 +113,6 @@ export function splitGuideExport(text: string): GuideExportSection[] {
   return sections;
 }
 
-// Motif wraps each fenced block in an unnamed paragraph style; the fence is a top-level block in a document.
-const WRAPPED_FENCE =
-  /^:{3,}[ \t]*\{custom-style=""\}[ \t]*\n(```motif-[a-z]+[ \t]*\n[\s\S]*?\n```)[ \t]*\n:{3,}[ \t]*$/gm;
-
 const heading = (s: GuideExportSection) =>
   s.title.replace(/\s+/g, " ").trim() || s.record.split("/").pop() || s.record || "Section";
 
@@ -131,7 +127,7 @@ function convert(text: string): {
     // Level 1, so the discussion's own headings (levels 2 and 3) nest below it.
     out += `# ${heading(s)}\n\n`;
     if (s.description) out += `${s.description}\n\n`;
-    if (s.discussion) out += `${s.discussion.replace(WRAPPED_FENCE, "$1")}\n\n`;
+    if (s.discussion) out += `${s.discussion}\n\n`;
   }
   return { text: `${out.trimEnd()}\n`, sections: at };
 }

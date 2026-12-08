@@ -37,13 +37,11 @@ const section = (n: number, discussion: string, title = `Section ${n}`, desc = "
 const query = [
   "### Queries",
   "",
-  '::: {custom-style=""}',
   "```motif-query",
   "id: q1",
   "title: Forms",
   "run: motif query forms",
   "```",
-  ":::",
 ].join("\n");
 const example = [
   "### Examples",
@@ -82,6 +80,21 @@ describe("Guide export (record files, one per section)", () => {
     expect(unsupportedBlocks(doc).map((u) => u.fence)).toEqual(["motif-query"]);
     const checks = await checkInterlinears(doc, { unavailable: "no-project" });
     expect(checks.interlinears[0]?.findings).toEqual([]);
+  });
+
+  it("treats an old export's empty custom-style div around a fence as an ordinary div, flagged not hidden", () => {
+    const wrapped = [
+      '::: {custom-style=""}',
+      "```motif-query",
+      "id: q1",
+      "run: x",
+      "```",
+      ":::",
+    ].join("\n");
+    const doc = parseGuideExport(section(1, `${wrapped}\n\nAfter.`));
+    expect(doc.blocks.some((b) => b.kind === "div")).toBe(true);
+    expect(doc.findings.map((f) => f.id)).toEqual(["fwmd.syntax.unsupported-markup"]);
+    expect(JSON.stringify(doc.blocks)).toContain("After.");
   });
 
   it("keeps description text and collapses a title's whitespace", () => {
