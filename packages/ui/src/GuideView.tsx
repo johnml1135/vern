@@ -150,7 +150,7 @@ function Interlinear({
   systems: Systems;
   check: InterlinearCheck | undefined;
 }) {
-  const line = (label: string) => block.lines.find((l) => l.label === label);
+  const line = (label: string) => block.lines.find((l) => l.label.toLowerCase() === label);
   const rows = ["word", "morphemes", "gloss"].map((label) => ({
     label,
     tokens: tokensOf(line(label)?.runs ?? []),

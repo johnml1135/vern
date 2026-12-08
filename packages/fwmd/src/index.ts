@@ -10,6 +10,12 @@ export {
 } from "./fences.ts";
 export { parseFrontMatter } from "./frontmatter.ts";
 export {
+  type GuideExportSection,
+  guideExportToDocument,
+  isGuideExport,
+  splitGuideExport,
+} from "./guide-export.ts";
+export {
   FRAME_KINDS,
   FRAME_PART_TITLE,
   frameSkeleton,

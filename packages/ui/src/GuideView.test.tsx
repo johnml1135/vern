@@ -161,4 +161,15 @@ run: motif query forms --where kind=plural
       expect(screen.getByLabelText("Engine check").textContent).toContain("engine not loaded");
     });
   });
+
+  it("renders an interlinear whose labels are capitalised", () => {
+    const text =
+      "---\nfwmd: 1\n---\n\n::: {.interlinear}\nWord: ab cd\nMorphemes: a-b c-d\nGloss: x-y z-w\n:::\n";
+    view(text);
+    const il = screen.getByLabelText("Interlinear gloss");
+    expect([...il.querySelectorAll('[data-line="word"]')].map((c) => c.textContent)).toEqual([
+      "ab",
+      "cd",
+    ]);
+  });
 });

@@ -21,7 +21,7 @@ export function alignInterlinear(lines: InterlinearLine[]): {
   translation?: string;
   misaligned: boolean;
 } {
-  const get = (label: string) => lines.find((l) => l.label === label);
+  const get = (label: string) => lines.find((l) => l.label.toLowerCase() === label);
   const words = tokens(plain(get("word")?.runs ?? []));
   const morphs = tokens(plain(get("morphemes")?.runs ?? []));
   const glosses = tokens(plain(get("gloss")?.runs ?? []));
