@@ -187,6 +187,8 @@ suite("vern guide", () => {
     for (const h of ["How it works", "Examples", "In the grammar"])
       assert.ok(text.includes(`### ${h}`), h);
     assert.ok(text.includes("# Verbs"));
+    // Open drafts are checked when an engine becomes ready; later tests must not find this one open.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
   test("interlinear findings reach the Problems panel without starting the engine, and clear on change and close", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
