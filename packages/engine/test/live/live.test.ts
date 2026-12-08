@@ -1,6 +1,13 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CliQueryScreen, ServeEngine, searchMorphemes } from "../../src/index.ts";
+import { parseTranscript } from "../../src/fake-pangloss.ts";
+import {
+  CliQueryScreen,
+  type SegmentRequest,
+  ServeEngine,
+  searchMorphemes,
+} from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
 const bin = process.env.PANGLOSS_BIN;
@@ -111,4 +118,31 @@ describe.skipIf(!bin || !fwdata)("live morpheme search", () => {
       await engine.dispose();
     }
   });
+});
+
+// The segment transcript (O41) was recorded from this binary on the same project; replaying each
+// request live and mapping it the way the engine does must give the recorded answer.
+describe.skipIf(!bin || !fwdata)("live segment", () => {
+  it("answers every recorded request as recorded", async () => {
+    const entries = parseTranscript(
+      readFileSync(new URL("../fixtures/segment.transcript.jsonl", import.meta.url), "utf8"),
+    ).entries;
+    const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000 });
+    try {
+      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      for (const { request, response } of entries) {
+        const { op: _op, ...req } = request;
+        const r = await engine.segment(req as unknown as SegmentRequest);
+        if (response.type === "error") {
+          expect(r).toMatchObject({ ok: false, error: { code: response.code } });
+        } else if (response.mode === "words") {
+          expect(r).toMatchObject({ ok: true, value: { words: response.words } });
+        } else {
+          expect(r).toMatchObject({ ok: true, value: { results: response.results } });
+        }
+      }
+    } finally {
+      await engine.dispose();
+    }
+  }, 120_000);
 });

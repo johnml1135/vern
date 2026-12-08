@@ -156,3 +156,51 @@ export type EngineState =
   | { kind: "loading"; project: string }
   | ({ kind: "ready"; project: string; loadMs: number } & ReadyInfo)
   | { kind: "error"; project?: string; error: EngineError };
+
+/** A stretch of the text to segment: UTF-16 code units of `text`, half-open. `lang` is a writing system tag of the project. */
+export interface SegmentSpan {
+  start: number;
+  end: number;
+  lang?: string;
+}
+
+/** `[decodedIndex, rawOffset]` or `[decodedIndex, rawOffset, skippedBefore]`; see serve-protocol.md, "offsetMap". */
+export type OffsetCheckpoint = readonly [number, number] | readonly [number, number, number];
+
+/**
+ * A `segment` request (PanGloss serve op, v0.39.22). `isWordForming` and `joinsWords` ask about single
+ * characters (one Unicode scalar value each, at most 4096) in the writing system `lang` (default: the
+ * default vernacular one). `words` splits `text` (at most 1 MiB of UTF-8) into words; `spans` limits it
+ * and names each span's writing system, `offsetMap` makes the answer's offsets raw instead of decoded.
+ */
+export type SegmentRequest =
+  | { mode: "isWordForming" | "joinsWords"; chars: string[]; lang?: string }
+  | {
+      mode: "words";
+      text: string;
+      spans?: SegmentSpan[];
+      offsetMap?: readonly OffsetCheckpoint[];
+    };
+
+/** One word: UTF-16 range (decoded, or raw with an offsetMap), its writing system when the grammar has any, and its text as sent. */
+export interface SegmentWord {
+  start: number;
+  end: number;
+  lang?: string;
+  text: string;
+}
+
+/** The answer to a character mode: one boolean per character, and the writing system that judged them. */
+export interface SegmentCharsResult {
+  results: boolean[];
+  lang?: string;
+}
+
+/** The answer to `words`, in text order. */
+export interface SegmentWordsResult {
+  words: SegmentWord[];
+}
+
+export type SegmentResult<R extends SegmentRequest> = R extends { mode: "words" }
+  ? SegmentWordsResult
+  : SegmentCharsResult;

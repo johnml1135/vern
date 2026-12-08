@@ -5,6 +5,8 @@ import type {
   EntryCard,
   Result,
   ScreenRow,
+  SegmentRequest,
+  SegmentResult,
   WordAnalysis,
 } from "./types.ts";
 
@@ -329,6 +331,10 @@ class PooledEngine implements PanGlossEngine {
 
   entry(id: string): Promise<Result<EntryCard>> {
     return this.#pool.use(this.#project, (e) => e.entry(id));
+  }
+
+  segment<R extends SegmentRequest>(request: R): Promise<Result<SegmentResult<R>>> {
+    return this.#pool.use(this.#project, (e) => e.segment(request));
   }
 
   dispose(): Promise<void> {

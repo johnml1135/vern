@@ -4,6 +4,8 @@ import type {
   EntryCard,
   Result,
   ScreenRow,
+  SegmentRequest,
+  SegmentResult,
   WordAnalysis,
 } from "./types.ts";
 
@@ -18,5 +20,10 @@ export interface PanGlossEngine {
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>>;
   screen(words: string[]): Promise<Result<ScreenRow[]>>;
   entry(id: string): Promise<Result<EntryCard>>;
+  /**
+   * PanGloss's `segment` op: which characters form or join words, and the words of a text, judged by
+   * the loaded project's writing systems. The answer type follows `request.mode`.
+   */
+  segment<R extends SegmentRequest>(request: R): Promise<Result<SegmentResult<R>>>;
   dispose(): Promise<void>;
 }

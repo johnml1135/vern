@@ -66,6 +66,7 @@ export interface ServeResult {
 /** Request fields serve accepts, per op that vern sends. An op not listed is not checked. */
 const KNOWN_FIELDS: Record<string, readonly string[]> = {
   parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans"],
+  segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
 };
 
 function unknownFields(op: string, params: Record<string, unknown>): string | undefined {

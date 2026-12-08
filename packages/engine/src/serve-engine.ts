@@ -1,4 +1,5 @@
 import type { PanGlossEngine } from "./engine.ts";
+import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
@@ -8,6 +9,8 @@ import type {
   EntryCard,
   Result,
   ScreenRow,
+  SegmentRequest,
+  SegmentResult,
   WordAnalysis,
 } from "./types.ts";
 
@@ -120,18 +123,32 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
-  async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {
-    if (word === "" || /\s/.test(word)) {
-      return fail("bad_request", "analyze takes one word without whitespace");
-    }
+  /** The client of a loaded project; a crashed server restarts on the next call. */
+  async #ready(): Promise<Result<ServeClient>> {
     if (this.#loading) await this.#loading;
-    // A crashed server restarts on the next call.
     if (this.#project && (!this.#client?.alive || this.#state.kind === "error")) {
       const loaded = await this.loadProject(this.#project);
       if (!loaded.ok) return loaded;
     }
     const client = this.#client;
     if (!client || this.#state.kind !== "ready") return fail("not_loaded", "no project loaded");
+    return { ok: true, value: client };
+  }
+
+  /** A dead server shows in the status bar; a bad request does not change the state. */
+  #failed(client: ServeClient, e: unknown): { ok: false; error: EngineError } {
+    const error = asError(e);
+    if (!client.alive && this.#project) this.#set({ kind: "error", project: this.#project, error });
+    return { ok: false, error };
+  }
+
+  async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {
+    if (word === "" || /\s/.test(word)) {
+      return fail("bad_request", "analyze takes one word without whitespace");
+    }
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    const client = ready.value;
     const detail = opts.detail ?? "full";
     try {
       const reply = await client.request("parse", {
@@ -140,10 +157,20 @@ export class ServeEngine implements PanGlossEngine {
       });
       return detail === "full" ? mapFull(word, reply) : mapLight(word, reply);
     } catch (e) {
-      const error = asError(e);
-      // A dead server shows in the status bar; a bad request does not change the state.
-      if (!client.alive) this.#set({ kind: "error", project: this.#project, error });
-      return { ok: false, error };
+      return this.#failed(client, e);
+    }
+  }
+
+  async segment<R extends SegmentRequest>(request: R): Promise<Result<SegmentResult<R>>> {
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    const client = ready.value;
+    try {
+      const reply = await client.request("segment", { ...request });
+      // `mapSegment` returns the shape of `request.mode`, which `R` names.
+      return mapSegment(request.mode, reply) as Result<SegmentResult<R>>;
+    } catch (e) {
+      return this.#failed(client, e);
     }
   }
 
