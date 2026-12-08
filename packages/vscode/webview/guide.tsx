@@ -23,6 +23,16 @@ const quiet = () => {
   quietUntil = Date.now() + 250;
 };
 
+let pendingBlock: number | undefined;
+function applyPending(): void {
+  if (pendingBlock === undefined) return;
+  const el = document.querySelector<HTMLElement>(`[data-block="${pendingBlock}"]`);
+  if (!el) return;
+  pendingBlock = undefined;
+  quiet();
+  window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY });
+}
+
 function App() {
   const [preview, setPreview] = useState<GuidePreview | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -49,14 +59,16 @@ function App() {
     const on = (m: unknown) => {
       const msg = m as { type?: string; block?: number } | null;
       if (msg?.type !== "guide.scroll" || typeof msg.block !== "number") return;
-      const el = document.querySelector<HTMLElement>(`[data-block="${msg.block}"]`);
-      if (!el) return;
-      quiet();
-      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY });
+      pendingBlock = msg.block;
+      applyPending();
     };
     listeners.add(on);
     return () => void listeners.delete(on);
   }, []);
+  // A scroll that arrives before the document has rendered waits for it.
+  useEffect(() => {
+    if (preview) applyPending();
+  }, [preview]);
   useEffect(() => {
     // Preview -> editor: report the first block still on screen once the scrolling pauses.
     let t: ReturnType<typeof setTimeout> | undefined;

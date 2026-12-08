@@ -60,7 +60,7 @@ describe("link text", () => {
   });
 
   test("an item with no path is written as an object alias", () => {
-    const c: LinkCandidate = { kind: "pos", guid: GUID, name: "Noun", ws: "en", description: "" };
+    const c: LinkCandidate = { kind: "guide", guid: GUID, name: "Noun", ws: "en", description: "" };
     expect(linkMarkup(c, project)).toBe(`[Noun](/objects/${GUID}){.name}`);
   });
 
@@ -81,5 +81,47 @@ describe("link text", () => {
       mode: "inline",
     });
     expect(doc.findings.filter((f) => f.severity === "error")).toEqual([]);
+  });
+});
+
+// Only the four methods linkCandidates calls.
+function fakeIndex(texts: string[], entries: number): ProjectIndex {
+  return {
+    guide: () => undefined,
+    texts: () =>
+      texts.map((t, i) => ({
+        id: `0000000${i}-0000-4000-8000-000000000000`,
+        title: { en: t },
+        paragraphs: [],
+      })),
+    entryIds: () => Array.from({ length: entries }, (_, i) => `e${i}`),
+    entry: (id: string) => ({
+      id,
+      headword: { qaa: `word${id.slice(1)}` },
+      lexemeForm: {},
+      morphType: {},
+      allomorphs: [],
+      senses: [],
+      entryRefs: [],
+    }),
+  } as unknown as ProjectIndex;
+}
+
+describe("link picker search", () => {
+  test("two texts with one title get GUID digits in their paths", () => {
+    const items = linkCandidates(fakeIndex(["Kuwento", "Kuwento", "Other"], 0), project);
+    expect(items.map((i) => i.path)).toEqual([
+      "/texts/Kuwento(00000000)",
+      "/texts/Kuwento(00000001)",
+      "/texts/Other",
+    ]);
+  });
+
+  test("a large lexicon is capped and searched, not listed", () => {
+    const ix = fakeIndex([], 50_000);
+    expect(linkCandidates(ix, project)).toHaveLength(200);
+    const hit = linkCandidates(ix, project, "word49999");
+    expect(hit.map((i) => i.name)).toEqual(["word49999"]);
+    expect(linkCandidates(ix, project, "word4999", 5)).toHaveLength(5);
   });
 });

@@ -127,7 +127,36 @@ suite("vern guide", () => {
 
     // Scroll sync: every block has a source line, in order.
     const lines = api.guide.blockLines();
-    assert.ok(lines.length > 0 && lines.every((l, i) => i === 0 || l >= (lines[i - 1] ?? 0)));
+    assert.ok(lines.length > 3 && lines.every((l, i) => i === 0 || l >= (lines[i - 1] ?? 0)));
+    // Long enough to scroll, so a reveal can put a block at the top of the editor.
+    await vscode.window.showTextDocument(doc);
+    await editor.edit((b) =>
+      b.insert(
+        new vscode.Position(doc.lineCount, 0),
+        `\n${Array.from({ length: 300 }, (_, i) => `Filler ${i}.`).join("\n\n")}\n`,
+      ),
+    );
+    await until(
+      () => api.guide.blockLines().length > lines.length + 100,
+      "the preview mapping to see the filler",
+    );
+    const posted = api.guide.scrollsPosted();
+    assert.strictEqual(api.guide.reveal(2), lines[2]);
+    await until(
+      () => vscode.window.activeTextEditor?.visibleRanges[0]?.start.line === lines[2],
+      "the editor to show block 2 at the top",
+    );
+    // The reveal is the host's own scroll; it must not be sent back to the preview.
+    await new Promise((r) => setTimeout(r, 700));
+    assert.strictEqual(api.guide.scrollsPosted(), posted, "no echo to the preview");
+    // A scroll the reader makes is sent: reveal far down the file by hand.
+    const last = api.guide.blockLines().length - 1;
+    editor.revealRange(
+      new vscode.Range(doc.lineCount - 1, 0, doc.lineCount - 1, 0),
+      vscode.TextEditorRevealType.AtTop,
+    );
+    await until(() => api.guide.scrollsPosted() > posted, "the preview to be told of the scroll");
+    assert.ok(last > 2);
 
     // The link picker inserts a canonical link to a Guide section (the guid skips the quick pick).
     await vscode.window.showTextDocument(doc);

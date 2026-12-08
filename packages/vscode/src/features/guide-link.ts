@@ -4,7 +4,7 @@ import type { ProjectIndex } from "@vern/fieldworks";
 import { type FwmdDocument, type Project, serialize } from "@vern/fwmd";
 import { guideNodes } from "./guide-source.ts";
 
-export type LinkKind = "guide" | "lexicon" | "text" | "pos";
+export type LinkKind = "guide" | "lexicon" | "text";
 
 export interface LinkCandidate {
   kind: LinkKind;
@@ -23,7 +23,6 @@ const KIND_LABEL: Record<LinkKind, string> = {
   guide: "Guide",
   lexicon: "Lexicon",
   text: "Text",
-  pos: "Part of speech",
 };
 
 /** The first non-empty form, preferring the given writing systems in order. */
@@ -38,11 +37,15 @@ function pick(
   return undefined;
 }
 
-/**
- * Everything a draft may link to, in picker order: Guide sections, parts of speech, texts, then lexicon entries.
- * Guide items and parts of speech have no stable root path, so they link by GUID.
- */
-export function linkCandidates(index: ProjectIndex, project: Project): LinkCandidate[] {
+/** The most items one picker request returns; a large lexicon is searched, not listed. */
+export const LINK_LIMIT = 200;
+
+const cache = new WeakMap<ProjectIndex, LinkCandidate[]>();
+
+/** Guide sections, texts and lexicon entries of an index, built once per index. Guide items link by GUID. */
+function allCandidates(index: ProjectIndex, project: Project): LinkCandidate[] {
+  const hit = cache.get(index);
+  if (hit) return hit;
   const prefer = [project.analysis, project.vernacular];
   const out: LinkCandidate[] = [];
   const guide = index.guide();
@@ -60,17 +63,23 @@ export function linkCandidates(index: ProjectIndex, project: Project): LinkCandi
       });
     }
   }
-  for (const text of index.texts()) {
-    const p = pick(text.title, prefer);
-    if (p)
-      out.push({
-        kind: "text",
-        guid: text.id,
-        name: p.text,
-        ws: p.ws,
-        path: `/texts/${p.text}`,
-        description: KIND_LABEL.text,
-      });
+  const texts = index.texts().flatMap((t) => {
+    const p = pick(t.title, prefer);
+    return p ? [{ id: t.id, ...p }] : [];
+  });
+  const titleCount = new Map<string, number>();
+  for (const t of texts) titleCount.set(t.text, (titleCount.get(t.text) ?? 0) + 1);
+  for (const t of texts) {
+    // Texts that share a title get eight GUID digits, as the path rules say for siblings.
+    const suffix = (titleCount.get(t.text) ?? 0) > 1 ? `(${t.id.slice(0, 8).toLowerCase()})` : "";
+    out.push({
+      kind: "text",
+      guid: t.id,
+      name: t.text,
+      ws: t.ws,
+      path: `/texts/${t.text}${suffix}`,
+      description: KIND_LABEL.text,
+    });
   }
   for (const id of index.entryIds()) {
     const e = index.entry(id);
@@ -87,6 +96,27 @@ export function linkCandidates(index: ProjectIndex, project: Project): LinkCandi
       path: `/lexicon/${p.text}${n}`,
       description: [KIND_LABEL.lexicon, g?.text].filter(Boolean).join(" "),
     });
+  }
+  cache.set(index, out);
+  return out;
+}
+
+/**
+ * What a draft may link to that matches `query` (a case-insensitive substring of the name or description),
+ * Guide sections first, then texts, then lexicon entries; at most `limit`.
+ */
+export function linkCandidates(
+  index: ProjectIndex,
+  project: Project,
+  query = "",
+  limit = LINK_LIMIT,
+): LinkCandidate[] {
+  const q = query.trim().toLowerCase();
+  const out: LinkCandidate[] = [];
+  for (const c of allCandidates(index, project)) {
+    if (q && !`${c.name} ${c.description}`.toLowerCase().includes(q)) continue;
+    out.push(c);
+    if (out.length >= limit) break;
   }
   return out;
 }
