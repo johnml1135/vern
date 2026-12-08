@@ -3,7 +3,9 @@ import { mergeConfigs } from "./merge.ts";
 import {
   type ConfigDiagnostic,
   type ConfigFileSystem,
+  type FileScope,
   type PartialConfig,
+  type ProjectConfigProvider,
   type ResolveResult,
   SCOPES,
   type ScopeRoots,
@@ -14,20 +16,38 @@ import { parseConfigText } from "./validate.ts";
 export const CONFIG_FILE = join(".pangloss", "pangloss.config.json");
 
 /**
- * Read each scope's `.pangloss/pangloss.config.json` and merge. Never throws: a missing scope is
+ * Derive the project layer (O14, no file), then read each file scope's `.pangloss/pangloss.config.json` and merge. Never throws: a missing scope is
  * skipped silently; an unreadable or invalid file is skipped with a diagnostic so the editor keeps
  * working with the remaining scopes.
  */
 export async function resolveConfig(
   fs: ConfigFileSystem,
   roots: ScopeRoots,
+  project?: ProjectConfigProvider,
 ): Promise<ResolveResult> {
   const diagnostics: ConfigDiagnostic[] = [];
   const used: ResolveResult["used"] = [];
   const layers: PartialConfig[] = [];
 
+  if (project) {
+    try {
+      const derived = await project.derive();
+      if (derived) {
+        layers.push(derived);
+        used.push({ scope: "project", path: "" });
+      }
+    } catch (e) {
+      diagnostics.push({
+        severity: "error",
+        scope: "project",
+        path: "",
+        message: `cannot derive project config: ${e instanceof Error ? e.message : String(e)}`,
+      });
+    }
+  }
   for (const scope of SCOPES) {
-    const root = roots[scope];
+    if (scope === "project") continue;
+    const root = roots[scope as FileScope];
     if (!root) continue;
     const path = join(root, CONFIG_FILE);
     let text: string | undefined;

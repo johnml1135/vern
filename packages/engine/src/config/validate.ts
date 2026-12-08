@@ -1,6 +1,7 @@
 import {
   CONFIG_VERSION,
   type ConfigDiagnostic,
+  type ConfigLimits,
   type ConfigScope,
   type PartialConfig,
   type WritingSystemOverride,
@@ -74,9 +75,10 @@ export function parseConfigText(
 type Diag = (severity: "error" | "warning", message: string) => void;
 
 function parseLimits(value: Obj, diag: Diag) {
-  const limits: { maxCandidates?: number; timeoutMs?: number } = {};
+  const limits: ConfigLimits = {};
   for (const [k, v] of Object.entries(value)) {
-    if ((k === "maxCandidates" || k === "timeoutMs") && isCount(v)) limits[k] = v;
+    if ((k === "workSteps" || k === "timeMs" || k === "memMib" || k === "maxItems") && isCount(v))
+      limits[k] = v;
     else diag("warning", `limits.${k} is not a known positive integer limit; ignored`);
   }
   return limits;

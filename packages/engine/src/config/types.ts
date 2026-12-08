@@ -5,9 +5,16 @@ import type { WsId } from "../types.ts";
 
 export const CONFIG_VERSION = 1;
 
-/** Scopes, lowest precedence first. Project is read-only data that travels with the FieldWorks project (O14). */
-export const SCOPES = ["machine", "user", "workspace", "project"] as const;
+/**
+ * Scopes, lowest precedence first (lead decision on O14/O17). Project is read-only (O14): it has
+ * no config file and contributes only values derived from the FieldWorks project through a
+ * provider. The other three each read `.pangloss/pangloss.config.json` (O17); the workspace file
+ * is the one vern writes. Multi-root workspaces: one resolved config per workspace folder.
+ */
+export const SCOPES = ["project", "machine", "user", "workspace"] as const;
 export type ConfigScope = (typeof SCOPES)[number];
+/** Scopes that read a file; project does not. */
+export type FileScope = Exclude<ConfigScope, "project">;
 
 /** Case policy of a language (O28, L7). */
 export type CasePolicy = "exact" | "lower-on-reject";
@@ -24,10 +31,16 @@ export interface WritingSystemOverride {
   direction?: "ltr" | "rtl";
 }
 
-/** Bounds from O35 (candidate count and time per word). */
+/**
+ * Bounds (O35). Names are PanGloss's `limits` request fields (design-909-dispatcher.md,
+ * serve-protocol.md). PROVISIONAL: every other field name in this file (languages, writingSystems,
+ * packs, casePolicy, segmentation) is ours until PanGloss publishes the `pangloss.config` schema.
+ */
 export interface ConfigLimits {
-  maxCandidates?: number;
-  timeoutMs?: number;
+  workSteps?: number;
+  timeMs?: number;
+  memMib?: number;
+  maxItems?: number;
 }
 
 /** A single scope's file after validation: every field optional. */
@@ -62,8 +75,16 @@ export interface ConfigFileSystem {
   readFile(path: string): Promise<string | undefined>;
 }
 
-/** Directory per scope that holds `.pangloss/`; a missing scope is skipped. */
-export type ScopeRoots = Partial<Record<ConfigScope, string>>;
+/** Directory per file scope that holds `.pangloss/`; a missing scope is skipped. */
+export type ScopeRoots = Partial<Record<FileScope, string>>;
+
+/**
+ * Project scope (O14): values derived from the read-only FieldWorks project, such as writing-system
+ * definitions and the vernacular and analysis languages. May throw; resolveConfig reports it.
+ */
+export interface ProjectConfigProvider {
+  derive(): Promise<PartialConfig | undefined>;
+}
 
 export interface ResolveResult {
   config: ResolvedConfig;

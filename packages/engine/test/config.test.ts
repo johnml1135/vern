@@ -20,7 +20,13 @@ function fakeFs(files: Record<string, string | Error>): ConfigFileSystem {
 }
 const at = (root: string) => join(root, CONFIG_FILE);
 const doc = (o: object) => JSON.stringify({ version: 1, ...o });
-const roots = { machine: "/m", user: "/u", workspace: "/w", project: "/p" };
+const roots = { machine: "/m", user: "/u", workspace: "/w" };
+const project = (cfg: object | Error) => ({
+  async derive() {
+    if (cfg instanceof Error) throw cfg;
+    return cfg;
+  },
+});
 
 describe("resolveConfig", () => {
   it("merges all four scopes in precedence order", async () => {
@@ -28,26 +34,34 @@ describe("resolveConfig", () => {
       [at("/m")]: doc({
         languages: ["en", "id"],
         packs: ["en-hunspell"],
-        limits: { maxCandidates: 10, timeoutMs: 100 },
+        limits: { workSteps: 10, timeMs: 100 },
         writingSystems: { id: { casePolicy: "exact", font: "A" } },
       }),
-      [at("/u")]: doc({ packs: ["user-words", "en-hunspell"], limits: { timeoutMs: 200 } }),
+      [at("/u")]: doc({ packs: ["user-words", "en-hunspell"], limits: { timeMs: 200 } }),
       [at("/w")]: doc({
         languages: ["id", "en"],
         packs: ["ws-pack"],
         writingSystems: { id: { font: "B", packs: ["id-grammar"] } },
       }),
-      [at("/p")]: doc({ writingSystems: { id: { casePolicy: "lower-on-reject" } } }),
     });
-    const r = await resolveConfig(fs, roots);
+    const r = await resolveConfig(
+      fs,
+      roots,
+      project({
+        languages: ["xx"],
+        packs: ["proj-pack"],
+        writingSystems: { id: { casePolicy: "lower-on-reject", font: "P", direction: "ltr" } },
+      }),
+    );
     expect(r.diagnostics).toEqual([]);
-    expect(r.used.map((u) => u.scope)).toEqual(["machine", "user", "workspace", "project"]);
+    expect(r.used.map((u) => u.scope)).toEqual(["project", "machine", "user", "workspace"]);
     expect(r.config.languages).toEqual(["id", "en"]); // workspace overrides, order kept
-    expect(r.config.packs).toEqual(["en-hunspell", "user-words", "ws-pack"]); // append, first kept
-    expect(r.config.limits).toEqual({ maxCandidates: 10, timeoutMs: 200 });
+    expect(r.config.packs).toEqual(["proj-pack", "en-hunspell", "user-words", "ws-pack"]); // append, first kept
+    expect(r.config.limits).toEqual({ workSteps: 10, timeMs: 200 });
     expect(r.config.writingSystems.id).toEqual({
-      casePolicy: "lower-on-reject", // project beats machine
+      casePolicy: "exact", // machine beats project-derived
       font: "B", // workspace beats machine
+      direction: "ltr", // only project-derived sets it
       packs: ["id-grammar"],
     });
   });
@@ -76,22 +90,21 @@ describe("resolveConfig", () => {
       [at("/m")]: doc({ languages: ["en"] }),
       [at("/u")]: "{ not json",
       [at("/w")]: doc({ version: 1 }).replace("1", "2"),
-      [at("/p")]: new Error("EACCES"),
     });
-    const r = await resolveConfig(fs, roots);
+    const r = await resolveConfig(fs, roots, project(new Error("no fwdata")));
     expect(r.config.languages).toEqual(["en"]);
     expect(r.used.map((u) => u.scope)).toEqual(["machine"]);
     expect(r.diagnostics.map((d) => [d.scope, d.severity])).toEqual([
+      ["project", "error"],
       ["user", "error"],
       ["workspace", "error"],
-      ["project", "error"],
     ]);
-    expect(r.diagnostics[0]?.message).toMatch(/invalid JSON/);
+    expect(r.diagnostics[0]?.message).toMatch(/cannot derive/);
   });
 
   it("drops a bad field with a warning and keeps the rest of the file", async () => {
     const fs = fakeFs({
-      [at("/w")]: doc({ languages: "id", packs: ["a", "a"], extra: 1, limits: { timeoutMs: -1 } }),
+      [at("/w")]: doc({ languages: "id", packs: ["a", "a"], extra: 1, limits: { timeMs: -1 } }),
     });
     const r = await resolveConfig(fs, { workspace: "/w" });
     expect(r.config.languages).toEqual([]);
