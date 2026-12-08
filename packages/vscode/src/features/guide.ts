@@ -336,7 +336,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     },
     // Read only: compares the examples with engine analyses; the draft is never touched.
     "guide.checks": async () => {
-      rpcCalls.push("guide.checks");
+      // Not in rpcCalls: it follows every guide.current, and the tests count reloads by that list.
       if (!previewDoc) return undefined;
       const document = parse(previewDoc.getText(), PARSE);
       const ix = deps.index();
