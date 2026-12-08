@@ -30,6 +30,8 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 ## Commands (repo root; Node 24, npm workspaces; install from WSL only)
 - `npm run build`        tsc -b, esbuild extension, Vite webview and harness
 - `npm run check`        biome ci + tsc -b + unit tests (the gate before every push)
+- New worktrees: `.stile/on-worktree-new` runs `npm ci --prefer-offline` (~8 s) so `npm run build` works at once; it fails loudly
+  if node/npm is missing or the Node major differs from `.nvmrc`. `VERN_WORKTREE_INSTALL=0` skips it. (stile runs main's copy of the hook.)
 - `npm run test:unit`    vitest, all packages
 - `npm run test:vscode`  builds, then @vscode/test-cli. Locally ONLY under `xvfb-run -a` (headless). NEVER set `DISPLAY=:0`:
   on WSL it pops VS Code windows on the owner's desktop. No xvfb installed? Let CI run it (push and watch the vscode job).

@@ -1,0 +1,27 @@
+#!/bin/bash
+# Run by `stile worktree new` in the new worktree (stile runs the default branch's copy with sh, so re-exec under bash).
+# Installs dependencies so the worktree builds with no manual step: `npm ci` is ~8 s with a warm ~/.npm, so there is no
+# build seed. Any failure fails the hook (stile keeps the worktree). VERN_WORKTREE_INSTALL=0 opts out.
+[ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
+set -euo pipefail
+
+if [ "${VERN_WORKTREE_INSTALL:-}" = "0" ]; then
+    echo "npm ci: skipped (VERN_WORKTREE_INSTALL=0); run 'npm ci' here before building"
+    exit 0
+fi
+if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+    echo "npm ci FAILED: node/npm not on PATH; install Node $(cat .nvmrc) (nvm install), or set VERN_WORKTREE_INSTALL=0 to skip"
+    exit 1
+fi
+want=$(tr -d '[:space:]v' < .nvmrc)
+have=$(node -p 'process.versions.node.split(".")[0]')
+if [ "${have}" != "${want%%.*}" ]; then
+    echo "npm ci FAILED: node $(node -v) but .nvmrc wants ${want}; run 'nvm use', or set VERN_WORKTREE_INSTALL=0 to skip"
+    exit 1
+fi
+if ! out=$(nice -n 10 npm ci --prefer-offline --no-audit --no-fund 2>&1); then
+    printf '%s\n' "$out" | tail -n 8
+    echo "npm ci FAILED: see the output above; fix it and run 'npm ci' here, or set VERN_WORKTREE_INSTALL=0 to skip"
+    exit 1
+fi
+echo "npm ci: ok (node $(node -v))"
