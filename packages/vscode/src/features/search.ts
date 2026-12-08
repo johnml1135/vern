@@ -177,7 +177,17 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       const languages = await deps.languages.settings();
       const r = await searchWorkspace(search.value, q.value, files, {
         signal,
-        ...(languages ? { languages: (file) => languageSourcesFor(languages, file) } : {}),
+        ...(languages
+          ? {
+              // The folder map is keyed by the path inside the workspace folder; `file.path` also
+              // carries the folder's name.
+              languages: (file) => {
+                const uri = uris.get(file.path);
+                const path = uri ? vscode.workspace.asRelativePath(uri, false) : file.path;
+                return languageSourcesFor(languages, { path, text: file.text });
+              },
+            }
+          : {}),
         code,
         onDiagnostics: showProblems,
         omitted,
