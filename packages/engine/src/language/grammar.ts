@@ -12,18 +12,33 @@ export interface GrammarChoice {
 }
 
 const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
+/** The script subtag (four letters after the language), lowercased; undefined when the tag has none. */
+const script = (tag: string): string | undefined =>
+  tag
+    .toLowerCase()
+    .split("-")
+    .slice(1)
+    .find((t) => /^[a-z]{4}$/.test(t));
 
-/** Projects whose vernacular includes the tag: an exact match (case-folded) first, else by primary subtag (`id` and `id-ID`, as the search filter does). */
-function projectsFor(tag: string, catalog: readonly CatalogProject[]): CatalogProject[] {
+const exact = (tag: string, catalog: readonly CatalogProject[]): CatalogProject[] => {
   const t = tag.toLowerCase();
-  const exact = catalog.filter((p) => p.vernacular.some((v) => v.toLowerCase() === t));
-  if (exact.length > 0) return exact;
-  return catalog.filter((p) => p.vernacular.some((v) => primary(v) === primary(tag)));
-}
+  return catalog.filter((p) => p.vernacular.some((v) => v.toLowerCase() === t));
+};
+
+/** Same language by primary subtag, but never across scripts: sr-Latn is not sr-Cyrl. A tag without a script may match either. */
+const byPrimary = (tag: string, catalog: readonly CatalogProject[]): CatalogProject[] => {
+  const sc = script(tag);
+  return catalog.filter((p) =>
+    p.vernacular.some((v) => {
+      const vs = script(v);
+      return primary(v) === primary(tag) && !(sc && vs && sc !== vs);
+    }),
+  );
+};
 
 /**
  * The project for a span (#21). Walks the span's ordered languages (the first is its primary, O24)
- * and takes the first one a project's vernacular writing systems include; when several projects
+ * and takes the first one (exact tags across the whole set first, then primary-subtag matches, never across scripts) a project's vernacular writing systems include; when several projects
  * include it, the default project if it is one of them, else the first in catalog order. An empty
  * language set goes to the default project. A set that no project matches has no choice: the span
  * is skipped (not sent to the default project, whose grammar does not know the language).
@@ -34,10 +49,13 @@ export function chooseGrammar(
   defaultProject?: string,
 ): GrammarChoice | undefined {
   if (languages.length === 0) return defaultProject ? { project: defaultProject } : undefined;
-  for (const language of languages) {
-    const found = projectsFor(language, catalog);
-    const pick = found.find((p) => p.project === defaultProject) ?? found[0];
-    if (pick) return { project: pick.project, language };
+  // An exact tag anywhere in the set beats a primary-subtag match on an earlier language.
+  for (const match of [exact, byPrimary]) {
+    for (const language of languages) {
+      const found = match(language, catalog);
+      const pick = found.find((p) => p.project === defaultProject) ?? found[0];
+      if (pick) return { project: pick.project, language };
+    }
   }
   return undefined;
 }

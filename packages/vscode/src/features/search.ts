@@ -144,7 +144,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   function unroutedNote(spans: number): vscode.Diagnostic {
     const d = new vscode.Diagnostic(
       new vscode.Range(0, 0, 0, 0),
-      `${spans} span${spans === 1 ? "" : "s"} in a language none of the Vern projects has: skipped by the search.`,
+      `${spans} span${spans === 1 ? "" : "s"} with no language, or in a language no Vern project has: skipped by the search.`,
       vscode.DiagnosticSeverity.Information,
     );
     d.source = EXTRACT_SOURCE;

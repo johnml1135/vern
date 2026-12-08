@@ -195,16 +195,23 @@ export async function searchWorkspaceRouted(
   for (const [path, spans] of routing.unrouted) opts.onUnrouted?.(path, spans);
   const { onUnrouted: _, ...rest } = opts;
   let merged: WorkspaceOutcome | undefined;
+  // One wordform budget for the whole run, not one per project.
+  let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
   for (const project of routing.projects) {
+    // A cancelled run must not start another serve.
+    if (opts.signal?.aborted)
+      return { ok: false, error: { code: "cancelled", message: "search cancelled" } };
     const d = await deps.depsFor(project);
     if (!d.ok) return d;
     const r = await searchWorkspace(d.value, query, files, {
       ...rest,
+      maxWordforms: budget,
       // Every run extracts the same files; their problems are shown once.
       ...(merged ? { onDiagnostics: undefined } : {}),
       vernacular: { tags: [], sources: deps.sources, route: { project, choose } },
     } as WorkspaceSearchOptions);
     if (!r.ok) return r;
+    budget -= r.value.wordforms - r.value.truncated;
     const tagged = r.value.hits.map((h) => ({ ...h, project }));
     if (!merged) {
       merged = { ...r.value, hits: tagged };

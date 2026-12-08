@@ -15,6 +15,8 @@ export interface GrammarProjectsDeps {
   reindex(cachedPath: string): Promise<ProjectIndex>;
   /** Runs with the path of a cached copy a refresh replaced, so its serve can be stopped. */
   onReplaced?(previousCachedPath: string): void;
+  /** Runs with the cached path of a project dropped from the setting, so its serve can be stopped. */
+  onRemoved?(cachedPath: string): void;
   /** A project that cannot be opened is reported here and left out; the others still route. */
   onError?(source: string, error: unknown): void;
 }
@@ -26,16 +28,30 @@ export interface GrammarProjectsDeps {
 export class GrammarProjects {
   readonly #deps: GrammarProjectsDeps;
   readonly #open = new Map<string, GrammarProject>();
+  #chain: Promise<void> = Promise.resolve();
 
   constructor(deps: GrammarProjectsDeps) {
     this.#deps = deps;
   }
 
   /** Makes the open set equal `sources` (in order), opening new ones and refreshing changed ones. */
-  async sync(sources: readonly string[]): Promise<GrammarProject[]> {
+  sync(sources: readonly string[]): Promise<GrammarProject[]> {
+    // One at a time: an older run must not refresh a project or start a serve under a newer one.
+    const run = this.#chain.then(() => this.#sync(sources));
+    this.#chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  async #sync(sources: readonly string[]): Promise<GrammarProject[]> {
     const wanted = [...new Set(sources.filter((s) => s !== ""))];
-    for (const source of [...this.#open.keys()])
-      if (!wanted.includes(source)) this.#open.delete(source);
+    for (const [source, p] of [...this.#open])
+      if (!wanted.includes(source)) {
+        this.#open.delete(source);
+        this.#deps.onRemoved?.(p.handle.cachedPath);
+      }
     const out: GrammarProject[] = [];
     for (const source of wanted) {
       try {

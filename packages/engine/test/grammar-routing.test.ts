@@ -41,6 +41,27 @@ describe("chooseGrammar", () => {
     expect(chooseGrammar(["sw-KE"], two)?.project).toBe("b");
   });
 
+  it("never routes across scripts, but a tag without a script may match either", () => {
+    const sr: CatalogProject[] = [
+      { project: "cyr", vernacular: ["sr-Cyrl"] },
+      { project: "zht", vernacular: ["zh-Hant"] },
+    ];
+    expect(chooseGrammar(["sr-Latn"], sr)).toBeUndefined();
+    expect(chooseGrammar(["zh-Hans"], sr)).toBeUndefined();
+    expect(chooseGrammar(["sr"], sr)?.project).toBe("cyr");
+    expect(chooseGrammar(["sr-RS"], sr)?.project).toBe("cyr");
+    expect(chooseGrammar(["sr-Cyrl-RS"], sr)?.project).toBe("cyr");
+  });
+
+  it("lets an exact match later in the set beat a primary-subtag match on an earlier language", () => {
+    const two: CatalogProject[] = [
+      { project: "a", vernacular: ["sr"] },
+      { project: "b", vernacular: ["swh"] },
+    ];
+    expect(chooseGrammar(["sr-RS", "swh"], two)).toEqual({ project: "b", language: "swh" });
+    expect(chooseGrammar(["sr-RS"], two)?.project).toBe("a");
+  });
+
   it("breaks a tie with the default project, else catalog order", () => {
     const both: CatalogProject[] = [
       { project: "a", vernacular: ["sw"] },
@@ -230,5 +251,39 @@ describe("searchWorkspaceRouted", () => {
     expect(spans.projects).toEqual([SWH, IND]);
     expect(spans.unrouted.get("mixed.xml")).toBe(1);
     void t;
+  });
+});
+
+describe("searchWorkspaceRouted limits", () => {
+  it("starts no further serve once the run is aborted", async () => {
+    const t = routed();
+    const ac = new AbortController();
+    const started: string[] = [];
+    const base = t.deps();
+    const r = await searchWorkspaceRouted(
+      {
+        ...base,
+        depsFor: async (p) => {
+          started.push(p);
+          ac.abort();
+          return base.depsFor(p);
+        },
+      },
+      query,
+      [MIXED],
+      { signal: ac.signal },
+    );
+    expect(started).toEqual([SWH]);
+    expect(t.created).not.toContain(IND);
+    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+  });
+
+  it("shares one wordform cap across projects and reports what was left out", async () => {
+    const t = routed();
+    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { maxWordforms: 2 });
+    expect(t.asked[SWH]).toEqual(["kitabu", "mtoto"]);
+    expect(t.asked[IND]).toEqual([]);
+    expect(r.ok && r.value.truncated).toBe(1);
+    expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["kitabu", "mtoto"]);
   });
 });

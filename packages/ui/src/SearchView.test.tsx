@@ -179,3 +179,31 @@ describe("SearchView", () => {
     expect(alert.textContent).toContain(code);
   });
 });
+
+describe("SearchView hits from several projects", () => {
+  it("shows each hit's project and keeps the same wordform from two projects as two rows", () => {
+    const hit = (project: string): WorkspaceOutcome["hits"][number] => ({
+      wordform: "baca",
+      answer: "maybe",
+      analyses: [],
+      occurrences: [],
+      occurrenceCount: 0,
+      project,
+    });
+    const errors: unknown[] = [];
+    const spy = vi.spyOn(console, "error").mockImplementation((...a) => void errors.push(a));
+    view({
+      status: "done",
+      query: "x",
+      outcome: {
+        ...outcome,
+        hits: [hit("/cache/a1/Indonesian.fwdata"), hit("/cache/b2/Malay.fwdata")],
+      },
+    });
+    spy.mockRestore();
+    expect(screen.getAllByText("baca")).toHaveLength(2);
+    expect(screen.getByText("Indonesian")).toBeTruthy();
+    expect(screen.getByText("Malay")).toBeTruthy();
+    expect(errors).toEqual([]);
+  });
+});

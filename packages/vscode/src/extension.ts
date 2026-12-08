@@ -198,6 +198,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),
     onReplaced: (previous) => void releaseEngine(previous),
+    onRemoved: (cached) => void releaseEngine(cached),
     onError: (source, e) =>
       void vscode.window.showErrorMessage(
         `Vern: cannot open grammar project "${source}": ${String(e)}`,

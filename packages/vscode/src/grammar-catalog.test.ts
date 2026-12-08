@@ -12,6 +12,7 @@ function setup() {
   const opened: string[] = [];
   const replaced: string[] = [];
   const errors: string[] = [];
+  const removed: string[] = [];
   const projects = new GrammarProjects({
     open: async (source) => {
       if (source === "bad") throw new Error("nope");
@@ -34,9 +35,10 @@ function setup() {
     },
     reindex: async () => index("swh", "swh-Latn"),
     onReplaced: (p) => replaced.push(p),
+    onRemoved: (p) => removed.push(p),
     onError: (s) => errors.push(s),
   });
-  return { projects, stale, opened, replaced, errors };
+  return { projects, stale, opened, replaced, errors, removed };
 }
 
 describe("GrammarProjects", () => {
@@ -65,6 +67,17 @@ describe("GrammarProjects", () => {
     const t = setup();
     await t.projects.sync(["swh", "ind"]);
     expect((await t.projects.sync(["ind"])).map((p) => p.source)).toEqual(["ind"]);
+    expect(t.removed).toEqual(["swh#1"]);
+  });
+});
+
+describe("GrammarProjects.sync serialization", () => {
+  it("runs overlapping syncs one after the other, so a project is refreshed once", async () => {
+    const t = setup();
+    await t.projects.sync(["swh"]);
+    t.stale.add("swh");
+    await Promise.all([t.projects.sync(["swh"]), t.projects.sync(["swh"])]);
+    expect(t.replaced).toEqual(["swh#1"]);
   });
 });
 

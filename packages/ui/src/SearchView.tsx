@@ -40,11 +40,16 @@ function morphLine(a: Analysis): string {
   return a.morphs.map((m) => (m.gloss ? `${m.headword} (${m.gloss})` : m.headword)).join(" + ");
 }
 
+/** A hit's project is its cached copy's path; show the project's name. */
+const projectName = (path: string): string =>
+  (path.split(/[\\/]/).pop() ?? path).replace(/\.fwdata$/i, "");
+
 function Hit({ hit, onOpen }: { hit: WorkspaceHit; onOpen: (o: Occurrence) => void }) {
   const shown = hit.occurrences.slice(0, MAX_SHOWN);
   return (
     <li className="vern-hit" data-answer={hit.answer}>
       <span className="vern-hit-word">{hit.wordform}</span>
+      {hit.project ? <span className="vern-muted"> {projectName(hit.project)}</span> : null}
       {hit.reason ? <span className="vern-hit-reason"> {hit.reason}</span> : null}
       {hit.via === "lowercase" ? <span className="vern-muted"> found as lowercase</span> : null}
       {hit.analyses.map((a) => (
@@ -179,7 +184,7 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
                 {hits.length > 0 ? (
                   <ul>
                     {hits.map((h) => (
-                      <Hit key={h.wordform} hit={h} onOpen={onOpen} />
+                      <Hit key={`${h.project ?? ""}\u0000${h.wordform}`} hit={h} onOpen={onOpen} />
                     ))}
                   </ul>
                 ) : null}
