@@ -1,3 +1,4 @@
+export { CachingEngine, DEFAULT_CACHE_LIMIT } from "./caching-engine.ts";
 export * from "./config/index.ts";
 export type { PanGlossEngine } from "./engine.ts";
 export { FakeEngine, type FakeEngineData } from "./fake-engine.ts";

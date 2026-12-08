@@ -17,7 +17,6 @@ describe.skipIf(!bin || !swh)("live swh analysis and entry cards", () => {
       const index = await ProjectIndex.build(swh as string);
       const controller = new AnalysisController({
         analyzer: async () => engine,
-        grammarKey: () => swh,
         onChange: () => {},
       });
       const full = async (w: string) => {

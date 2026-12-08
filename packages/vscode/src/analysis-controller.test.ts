@@ -1,4 +1,5 @@
 import type { AnalyzeOptions, Result, WordAnalysis } from "@vern/engine";
+import { CachingEngine, FakeEngine } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnalysisController, type Analyzer } from "./analysis-controller.ts";
 
@@ -34,17 +35,15 @@ class FakeAnalyzer implements Analyzer {
   }
 }
 
-function setup(over: { key?: () => string | undefined; fullLimit?: number } = {}) {
+function setup(over: { fullLimit?: number } = {}) {
   const engine = new FakeAnalyzer();
   const changes: number[] = [];
-  let key: string | undefined = "g1";
   const c = new AnalysisController({
     analyzer: async () => engine,
-    grammarKey: over.key ?? (() => key),
     onChange: () => changes.push(changes.length),
     ...(over.fullLimit ? { fullLimit: over.fullLimit } : {}),
   });
-  return { engine, c, changes, setKey: (k: string | undefined) => (key = k) };
+  return { engine, c, changes };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -64,28 +63,6 @@ describe("cursor following", () => {
     expect(c.state.busy).toBe(false);
   });
 
-  it("sends one request when a hover and the cursor ask for the same word at once", async () => {
-    const { c, engine } = setup();
-    engine.manual = true;
-    const hover = c.analyze("a");
-    const click = c.showNow("a");
-    await vi.advanceTimersByTimeAsync(0);
-    engine.release(5);
-    await Promise.all([hover, click]);
-    expect(engine.calls.map((x) => x.word)).toEqual(["a"]);
-  });
-
-  it("serves a repeat from the cache with no engine call and no delay", async () => {
-    const { c, engine } = setup();
-    c.cursor("a");
-    await vi.advanceTimersByTimeAsync(150);
-    c.cursor("b");
-    await vi.advanceTimersByTimeAsync(150);
-    c.cursor("a");
-    expect(c.state.analysis?.word).toBe("a");
-    expect(engine.calls.map((x) => x.word)).toEqual(["a", "b"]);
-  });
-
   it("drops a slow result when the cursor has moved on", async () => {
     const { c, engine } = setup();
     engine.manual = true;
@@ -100,18 +77,6 @@ describe("cursor following", () => {
     expect(c.state.busy).toBe(false);
   });
 
-  it("keys the cache by grammar, so a reload re-analyzes", async () => {
-    const { c, engine, setKey } = setup();
-    c.cursor("a");
-    await vi.advanceTimersByTimeAsync(150);
-    setKey("g2");
-    c.cursor("b");
-    await vi.advanceTimersByTimeAsync(150);
-    c.cursor("a");
-    await vi.advanceTimersByTimeAsync(150);
-    expect(engine.calls.map((x) => x.word)).toEqual(["a", "b", "a"]);
-  });
-
   it("shows the engine's error as a message", async () => {
     const { c, engine } = setup();
     engine.failOn = "bad";
@@ -121,15 +86,13 @@ describe("cursor following", () => {
     expect(c.state.busy).toBe(false);
   });
 
-  it("invalidate clears the shown word and the cache", async () => {
-    const { c, engine } = setup();
+  it("invalidate clears the shown word", async () => {
+    const { c } = setup();
     c.cursor("a");
     await vi.advanceTimersByTimeAsync(150);
     c.invalidate();
     expect(c.state.analysis).toBeUndefined();
-    c.cursor("a");
-    await vi.advanceTimersByTimeAsync(150);
-    expect(engine.calls).toHaveLength(2);
+    expect(c.state.analysis).toBeUndefined();
   });
 });
 
@@ -200,14 +163,6 @@ describe("selection", () => {
     expect(sel && sel.done >= sel.total).toBe(true);
   });
 
-  it("reuses full results for light requests", async () => {
-    const { c, engine } = setup();
-    c.cursor("w0");
-    await vi.advanceTimersByTimeAsync(150);
-    await c.selection(Array.from({ length: 51 }, (_, i) => `w${i}`));
-    expect(engine.calls.filter((x) => x.word === "w0")).toHaveLength(1);
-  });
-
   it("stops on an engine error", async () => {
     const { c, engine } = setup();
     engine.failOn = "b";
@@ -237,7 +192,6 @@ describe("whole document", () => {
   it("says when it stopped at the cap", async () => {
     const c = new AnalysisController({
       analyzer: async () => new FakeAnalyzer(),
-      grammarKey: () => "g1",
       onChange: () => {},
       selectionCap: 3,
     });
@@ -284,7 +238,6 @@ describe("whole document", () => {
   it("falls back to a plain parse beyond 50 words and keeps the cap note after a cursor move", async () => {
     const c = new AnalysisController({
       analyzer: async () => new FakeAnalyzer(),
-      grammarKey: () => "g1",
       onChange: () => {},
       selectionCap: 51,
     });
@@ -324,18 +277,6 @@ describe("whole document", () => {
   });
 });
 
-describe("invalidate", () => {
-  it("makes the next request ask the engine again (a changed guess setting)", async () => {
-    const { c, engine } = setup();
-    await c.analyze("a");
-    await c.analyze("a");
-    expect(engine.calls).toHaveLength(1);
-    c.invalidate();
-    await c.analyze("a");
-    expect(engine.calls).toHaveLength(2);
-  });
-});
-
 describe("lookup", () => {
   it("keeps the engine error for the hover", async () => {
     const { c, engine } = setup();
@@ -352,19 +293,31 @@ describe("showNow and analyze", () => {
     expect(a?.word).toBe("a");
     expect(c.state.analysis?.word).toBe("a");
   });
+});
 
-  it("analyze answers hover from the cache", async () => {
-    const { c, engine } = setup();
-    await c.analyze("a");
-    await c.analyze("a");
-    await c.analyze("a", "light");
-    expect(engine.calls).toHaveLength(1);
-  });
-
-  it("has no cache when no grammar is loaded", async () => {
-    const { c, engine } = setup({ key: () => undefined });
-    await c.analyze("a");
-    await c.analyze("a");
-    expect(engine.calls).toHaveLength(2);
+describe("the panel over the engine's memo (#74)", () => {
+  it("does not serve an old analysis after a root or config change under the same project path", async () => {
+    let grammar = { grammarId: "g1", configHash: "h1", cacheable: true };
+    let calls = 0;
+    class Inner extends FakeEngine {
+      override get state() {
+        const st = super.state;
+        return st.kind === "ready" ? { ...st, grammar } : st;
+      }
+      override analyze(w: string, o?: AnalyzeOptions) {
+        calls++;
+        return super.analyze(w, o);
+      }
+    }
+    const inner = new Inner({ analyses: {}, entries: {}, known: [] });
+    await inner.loadProject("/cached/p");
+    const engine = new CachingEngine(inner);
+    const c = new AnalysisController({ analyzer: async () => engine, onChange: () => {} });
+    await c.showNow("a");
+    await c.showNow("a");
+    expect(calls).toBe(1);
+    grammar = { grammarId: "g1", configHash: "h2", cacheable: true };
+    await c.showNow("a");
+    expect(calls).toBe(2);
   });
 });

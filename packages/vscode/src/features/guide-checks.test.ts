@@ -2,7 +2,7 @@ import { FakeEngine } from "@vern/engine";
 import type { Entry } from "@vern/fieldworks";
 import { parse } from "@vern/fwmd";
 import { describe, expect, test } from "vitest";
-import { formIds, guideChecksReply, runGuideChecks, VerdictCache } from "./guide-checks.ts";
+import { formIds, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 
 const entry = (id: string, lex: string, allo: string[] = []): Entry =>
   ({
@@ -82,27 +82,6 @@ describe("runGuideChecks", () => {
     );
   });
 
-  test("keeps a verdict per grammar and word, so a second run does not parse again", async () => {
-    const e = await engine();
-    let calls = 0;
-    const counting = {
-      analyze: (w: string, o?: Parameters<typeof e.analyze>[1]) => {
-        calls++;
-        return e.analyze(w, o);
-      },
-    };
-    const cache = new VerdictCache();
-    const deps = { engine: counting, index: index(LEX), grammarKey: "/g1", cache };
-    await runGuideChecks(DOC, deps);
-    await runGuideChecks(DOC, deps);
-    expect(calls).toBe(1);
-    await runGuideChecks(DOC, { ...deps, grammarKey: "/g2" });
-    expect(calls).toBe(2);
-    cache.clear();
-    await runGuideChecks(DOC, deps);
-    expect(calls).toBe(3);
-  });
-
   test("stops when the draft is no longer current", async () => {
     const r = await runGuideChecks(DOC, {
       engine: await engine(),
@@ -110,52 +89,6 @@ describe("runGuideChecks", () => {
       isCurrent: () => false,
     });
     expect(r.state).toBe("cancelled");
-  });
-});
-
-describe("verdict cache keys and contents", () => {
-  const counting = (e: FakeEngine, state?: unknown) => {
-    const c = {
-      calls: 0,
-      state,
-      analyze: (w: string, o?: Parameters<typeof e.analyze>[1]) => {
-        c.calls++;
-        return e.analyze(w, o);
-      },
-    };
-    return c;
-  };
-
-  test("a changed grammarId or configHash starts a fresh cache", async () => {
-    const e = await engine();
-    const cache = new VerdictCache();
-    const ready = (grammarId: string, configHash: string) => ({
-      kind: "ready",
-      project: "/p",
-      loadMs: 0,
-      grammar: { grammarId, configHash, cacheable: true },
-    });
-    for (const [g, h] of [
-      ["g1", "h1"],
-      ["g1", "h1"],
-      ["g1", "h2"],
-      ["g2", "h2"],
-    ] as const) {
-      const c = counting(e, ready(g, h));
-      await runGuideChecks(DOC, { engine: c as never, index: index(LEX), grammarKey: "/p", cache });
-    }
-    expect(cache.for("/p|g1|h1").size).toBe(1);
-    expect(cache.for("/p|g1|h2").size).toBe(1);
-    expect(cache.for("/p|g2|h2").size).toBe(1);
-  });
-
-  test("a capped or unfinished parse is not kept", async () => {
-    const capped = { ...(membaca as object), capped: true, status: "cap", analyses: [] } as never;
-    const e = new FakeEngine({ analyses: { membaca: capped }, known: [] });
-    await e.loadProject("/tmp/x");
-    const cache = new VerdictCache();
-    await runGuideChecks(DOC, { engine: e, index: index(LEX), grammarKey: "/p", cache });
-    expect(cache.for("/p||").size).toBe(0);
   });
 });
 

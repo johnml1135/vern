@@ -20,7 +20,7 @@ import {
 import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
-import { guideChecksReply, runGuideChecks, VerdictCache } from "./guide-checks.ts";
+import { guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 import { guideProblems } from "./guide-problems.ts";
 import { guideReferences } from "./guide-references.ts";
@@ -45,8 +45,6 @@ export interface GuideDeps {
   loadedEngine(): PanGlossEngine | undefined;
   /** Fires when the open project's engine becomes ready, so the preview can check what it could not. */
   onEngineReady: vscode.Event<void>;
-  /** Identifies the loaded grammar (the cached copy's path). */
-  grammarKey(): string | undefined;
   /** Fires after a project is picked or reloaded. */
   onProjectChanged: vscode.Event<void>;
 }
@@ -311,8 +309,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const checks = await runGuideChecks(document, {
       engine: deps.loadedEngine(),
       index: deps.index(),
-      grammarKey: deps.grammarKey(),
-      cache: verdicts,
       isCurrent: current,
     });
     if (checks.state === "cancelled" || !current()) return;
@@ -397,8 +393,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     return line;
   }
 
-  const verdicts = new VerdictCache();
-
   const handlers: Handlers = {
     "guide.reveal": ({ block }) => {
       rpcCalls.push("guide.reveal");
@@ -415,8 +409,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         {
           engine: () => deps.loadedEngine(),
           index: deps.index(),
-          grammarKey: deps.grammarKey(),
-          cache: verdicts,
         },
       ),
     "guide.current": () => {
@@ -551,7 +543,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       refreshAllProblems();
     }),
     deps.onProjectChanged(() => {
-      verdicts.clear();
       refreshAllProblems();
       notify();
       treeChanged.fire();

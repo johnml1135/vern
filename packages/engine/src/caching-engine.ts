@@ -1,0 +1,138 @@
+import type { PanGlossEngine } from "./engine.ts";
+import type {
+  AnalysisDetail,
+  AnalyzeOptions,
+  EngineState,
+  EntryCard,
+  RequestOptions,
+  Result,
+  ScreenRow,
+  SegmentRequest,
+  SegmentResult,
+  WordAnalysis,
+} from "./types.ts";
+
+/** A parse that says something about the word; an error, a cap or an unfinished parse is asked again. */
+const FINISHED = ["ok", "no-parse", "invalid-shape"];
+
+export const DEFAULT_CACHE_LIMIT = 5000;
+
+/**
+ * The in-session memo of word analyses (#74), at the engine seam: wraps any engine and answers `analyze` from
+ * memory while the grammar it reports is unchanged. This is the only place that decides when an analysis may be
+ * reused; the panel, hover, Guide checks and search all take their engine through it.
+ *
+ * - Key: the project, `grammarId` and `configHash` from the engine's `ready` state (O10), so a root or config
+ *   change, or a reload, can never serve an old answer. An engine that is not ready, reports no grammar, or says
+ *   it is not `cacheable` (a `+unknown` build) is passed through uncached.
+ * - Stores only finished, uncapped, successful parses; one request per word and detail is in flight at a time;
+ *   a `full` result satisfies a `light` request.
+ *
+ * It keeps breakdowns and lives for the session. It is not the persistent verdict store of O21/O47, which lives in
+ * PanGloss and holds surface-form verdicts only.
+ */
+export class CachingEngine implements PanGlossEngine {
+  readonly #inner: PanGlossEngine;
+  readonly #limit: number;
+  readonly #cache = new Map<string, WordAnalysis>();
+  readonly #inflight = new Map<string, Promise<Result<WordAnalysis>>>();
+  #grammar: string | undefined;
+
+  constructor(inner: PanGlossEngine, opts: { limit?: number } = {}) {
+    this.#inner = inner;
+    this.#limit = opts.limit ?? DEFAULT_CACHE_LIMIT;
+  }
+
+  get state(): EngineState {
+    return this.#inner.state;
+  }
+
+  onStateChange(listener: (state: EngineState) => void): () => void {
+    return this.#inner.onStateChange(listener);
+  }
+
+  loadProject(path: string): Promise<Result<void>> {
+    return this.#inner.loadProject(path);
+  }
+
+  screen(words: string[]): Promise<Result<ScreenRow[]>> {
+    return this.#inner.screen(words);
+  }
+
+  entry(id: string): Promise<Result<EntryCard>> {
+    return this.#inner.entry(id);
+  }
+
+  segment<R extends SegmentRequest>(
+    request: R,
+    opts?: RequestOptions,
+  ): Promise<Result<SegmentResult<R>>> {
+    return this.#inner.segment(request, opts);
+  }
+
+  dispose(): Promise<void> {
+    this.#cache.clear();
+    this.#inflight.clear();
+    return this.#inner.dispose();
+  }
+
+  /** The identity of the grammar in force now, or undefined when answers must not be reused. */
+  #identity(): string | undefined {
+    const st = this.#inner.state;
+    const g = st.kind === "ready" ? st.grammar : undefined;
+    const id = g?.cacheable
+      ? `${st.kind === "ready" ? st.project : ""}\0${g.grammarId}\0${g.configHash ?? ""}`
+      : undefined;
+    if (id !== this.#grammar) {
+      this.#cache.clear();
+      this.#inflight.clear();
+      this.#grammar = id;
+    }
+    return id;
+  }
+
+  async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {
+    const identity = this.#identity();
+    if (identity === undefined) return this.#inner.analyze(word, opts);
+    const detail: AnalysisDetail = opts.detail ?? "full";
+    const hit =
+      this.#cache.get(keyOf(word, "full")) ??
+      (detail === "light" ? this.#cache.get(keyOf(word, "light")) : undefined);
+    if (hit) return { ok: true, value: hit };
+    const key = keyOf(word, detail);
+    // A request with its own signal must be cancellable on its own, so it never shares one.
+    const shared = opts.signal ? undefined : this.#inflight.get(key);
+    if (shared) return shared;
+    const run = this.#inner.analyze(word, { ...opts, detail }).then((r) => {
+      // Only what the grammar in force at the start produced.
+      if (
+        r.ok &&
+        !r.value.capped &&
+        FINISHED.includes(r.value.status) &&
+        identity === this.#identity()
+      )
+        this.#remember(key, r.value);
+      return r;
+    });
+    if (!opts.signal) {
+      this.#inflight.set(key, run);
+      const done = () => {
+        if (this.#inflight.get(key) === run) this.#inflight.delete(key);
+      };
+      run.then(done, done);
+    }
+    return run;
+  }
+
+  #remember(key: string, value: WordAnalysis): void {
+    this.#cache.delete(key);
+    this.#cache.set(key, value);
+    while (this.#cache.size > this.#limit) {
+      const oldest = this.#cache.keys().next().value;
+      if (oldest === undefined) break;
+      this.#cache.delete(oldest);
+    }
+  }
+}
+
+const keyOf = (word: string, detail: AnalysisDetail) => `${detail}\0${word}`;
