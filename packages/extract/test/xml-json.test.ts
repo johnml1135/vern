@@ -119,8 +119,7 @@ describe("xliff", () => {
   it("reads XLIFF 1.2 languages from the file and skips placeholders and notes", () => {
     const spans = xliffExtractor.extract(v12).spans;
     expect(view(spans)).toEqual([
-      ["Hello big world &", "en"],
-      ["more", "en"],
+      ["Hello big world & more", "en"],
       ["Habari kubwa dunia", "sw"],
       ["Colour", "en-GB"],
     ]);
@@ -143,8 +142,7 @@ describe("tmx", () => {
 <tu><tuv xml:lang="en"><seg>Save <bpt i="1">&lt;b&gt;</bpt>file<ept i="1">&lt;/b&gt;</ept></seg></tuv>
 <tuv xml:lang="de"><seg>Datei &amp; mehr</seg></tuv></tu></body></tmx>`;
     expect(view(tmxExtractor.extract(raw).spans)).toEqual([
-      ["Save", "en"],
-      ["file", "en"],
+      ["Save file", "en"],
       ["Datei & mehr", "de"],
     ]);
   });
@@ -273,7 +271,10 @@ describe("malformed xml", () => {
     expect(
       xmlExtractor.extract("<r><p>one</p><p>two</p></q><p>after</p></r>").spans.map((s) => s.text),
     ).toEqual(["one", "two"]);
-    expect(xmlExtractor.extract("<r><p>one</p><p>two").spans.map((s) => s.text)).toEqual(["one"]);
+    expect(xmlExtractor.extract("<r><p>one</p><p>two").spans.map((s) => s.text)).toEqual([
+      "one",
+      "two",
+    ]);
     expect(xmlExtractor.extract("just words, no markup").spans).toEqual([]);
     expect(xmlExtractor.extract("").spans).toEqual([]);
   });
@@ -328,5 +329,170 @@ describe("AnnotatedTextBuilder", () => {
     expect(s.raw).toEqual([3, 17]);
     expect(raw.slice(...s.map.rangeToRaw([3, 4]))).toBe("&eacute;");
     expect(raw[s.map.toRaw(4)]).toBe(" ");
+  });
+});
+
+const codes = (xs: { severity: string; code: string }[]) => xs.map((d) => [d.severity, d.code]);
+
+describe("xml diagnostics", () => {
+  it("reports structural errors as errors pointing into the file, and clean files as none", () => {
+    const raw = "<r><p>one</p><p>two</p></q><p>after</p></r>";
+    const { diagnostics } = xmlExtractor.extract(raw);
+    expect(codes(diagnostics)).toEqual([["error", "xml.malformed"]]);
+    const [a, b] = diagnostics[0]?.raw ?? [-1, -1];
+    expect(a).toBeGreaterThanOrEqual(raw.indexOf("</q>"));
+    expect(b).toBeLessThanOrEqual(raw.indexOf("</q>") + 5);
+    expect(diagnostics[0]?.message).toMatch(/\S/);
+    expect(xmlExtractor.extract("<r><p>fine</p></r>").diagnostics).toEqual([]);
+    expect(codes(xmlExtractor.extract("<r><p>one</p><p>two").diagnostics)).toEqual([
+      ["error", "xml.malformed"],
+    ]);
+  });
+
+  it("reports recoverable errors as warnings and keeps the text", () => {
+    const raw = "<r><p>x &nbsp; y</p></r>";
+    const r = xmlExtractor.extract(raw);
+    expect(r.spans.map((s) => s.text)).toEqual(["x &nbsp; y"]);
+    expect(codes(r.diagnostics)).toEqual([["warning", "xml.recoverable"]]);
+    expect(raw.slice(...(r.diagnostics[0]?.raw ?? [0, 0]))).toContain("&nbsp;");
+  });
+
+  it("warns about a bare ampersand, but not inside CDATA or comments", () => {
+    const raw = "<r><p>a & b</p><p><![CDATA[c & d]]><!-- e & f --></p></r>";
+    const r = xmlExtractor.extract(raw);
+    expect(r.diagnostics.map((d) => [d.code, raw.slice(...d.raw)])).toEqual([
+      ["xml.recoverable", "&"],
+    ]);
+  });
+});
+
+describe("xml final text node", () => {
+  it("keeps text at end of file with no closing tag", () => {
+    const t = (raw: string) => xmlExtractor.extract(raw).spans.map((s) => s.text);
+    expect(t("<r>abc")).toEqual(["abc"]);
+    expect(t("<r>abc&amp;d")).toEqual(["abc&d"]);
+    expect(t("<r><a>x</a> tail")).toEqual(["x", "tail"]);
+    const raw = "<r>x &amp; y";
+    const [s] = xmlExtractor.extract(raw).spans;
+    expect(raw.slice(...(s?.map.rangeToRaw([2, 3]) ?? [0, 0]))).toBe("&amp;");
+  });
+});
+
+describe("android quote state, entities and markup", () => {
+  const one = (inner: string) =>
+    androidStringsExtractor.extract(`<resources><string name="a">${inner}</string></resources>`);
+  it("keeps the quote state across inline elements", () => {
+    expect(one('"two  <b>spaced</b>  words"  out').spans.map((s) => s.text)).toEqual([
+      "two  spaced  words out",
+    ]);
+  });
+  it("treats &quot; like a quote character and \\&quot; as an escaped one", () => {
+    expect(one("&quot;a   b&quot;  c").spans.map((s) => s.text)).toEqual(["a   b c"]);
+    const raw = '<resources><string name="a">say \\&quot;hi\\&quot;</string></resources>';
+    const [s] = androidStringsExtractor.extract(raw).spans;
+    expect(s?.text).toBe('say "hi"');
+    const at = s?.text.indexOf('"') ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([at, at + 1]) ?? [0, 0]))).toBe("\\&quot;");
+  });
+  it("keeps an escaped &lt;b&gt; as text but drops a real tag", () => {
+    expect(one("a&lt;b&gt;c").spans.map((s) => s.text)).toEqual(["a<b>c"]);
+    expect(one("x<b>y</b>").spans.map((s) => s.text)).toEqual(["xy"]);
+  });
+  it("does not read a specifier glued to a word", () => {
+    expect(one("20%off today").spans.map((s) => s.text)).toEqual(["20%off today"]);
+    expect(one("Hi %s and %1$d, 5%d%%").spans.map((s) => s.text)).toEqual(["Hi  and , 5"]);
+  });
+});
+
+describe("inline codes do not fragment", () => {
+  it("keeps one XLIFF span around x, ph, bpt and ept codes", () => {
+    const raw =
+      '<xliff version="1.2"><file source-language="en"><body><trans-unit id="1"><source>Click <x id="1"/>here <bpt id="2">&lt;b&gt;</bpt>to<ept id="2">&lt;/b&gt;</ept> go</source><note>n</note></trans-unit></body></file></xliff>';
+    expect(view(xliffExtractor.extract(raw).spans)).toEqual([["Click here to go", "en"]]);
+  });
+  it("reads TMX sub text inside bpt and ept as part of the segment", () => {
+    const raw =
+      '<tmx version="1.4"><body><tu><tuv xml:lang="en"><seg>Click <bpt i="1">&lt;a&gt;<sub>Menu</sub></bpt> now<ept i="1">&lt;/a&gt;</ept></seg></tuv></tu></body></tmx>';
+    expect(view(tmxExtractor.extract(raw).spans)).toEqual([["Click Menu now", "en"]]);
+  });
+});
+
+describe("resx WinForms values", () => {
+  it("skips designer names, type-qualified values, sizes and booleans", () => {
+    const raw = `<root>
+<data name="&gt;&gt;button1.Name"><value>button1</value></data>
+<data name="&gt;&gt;button1.Type"><value>System.Windows.Forms.Button, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></data>
+<data name="$this.Name"><value>Form1</value></data>
+<data name="button1.Location"><value>12, 34</value></data>
+<data name="button1.Size"><value>75, 23</value></data>
+<data name="button1.TabIndex"><value>0</value></data>
+<data name="button1.Visible"><value>True</value></data>
+<data name="X"><value>System.Drawing.Point, System.Drawing, Version=4.0.0.0, Culture=neutral</value></data>
+<data name="button1.Text"><value>Save &amp; close</value></data>
+<data name="Greeting"><value>Hello, world</value></data>
+</root>`;
+    expect(resxExtractor.extract(raw).spans.map((s) => s.text)).toEqual([
+      "Save & close",
+      "Hello, world",
+    ]);
+  });
+});
+
+describe("xml attribute and role rules", () => {
+  const ex = createXmlExtractor({
+    id: "cfg",
+    kinds: ["cfg"],
+    rules: [
+      { path: "img", attrs: ["alt", "title"], role: "caption" },
+      { path: "heading", role: "label" },
+    ],
+  });
+  it("extracts listed attributes as their own spans, in document order, with roles", () => {
+    const raw = '<p>See <img alt="A &amp; B" title="T"/> now <heading>Top</heading></p>';
+    const spans = ex.extract(raw).spans;
+    expect(spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["prose", "See"],
+      ["caption", "A & B"],
+      ["caption", "T"],
+      ["prose", "now"],
+      ["label", "Top"],
+    ]);
+    const a = spans[1];
+    expect(raw.slice(...(a?.map.rangeToRaw([2, 3]) ?? [0, 0]))).toBe("&amp;");
+    expect(raw.slice(...(a?.raw ?? [0, 0]))).toBe("A &amp; B");
+    expect(raw.slice(...(spans[2]?.raw ?? [0, 0]))).toBe("T");
+  });
+  it("leaves roles off the other extractors' spans", () => {
+    expect(xmlExtractor.extract("<r>a</r>").spans[0]?.role).toBeUndefined();
+    expect(jsonExtractor.extract('["a"]').spans[0]?.role).toBeUndefined();
+  });
+});
+
+describe("json diagnostics, JSON Lines and raw newlines", () => {
+  const t = (raw: string) => jsonExtractor.extract(raw).spans.map((s) => s.text);
+  it("reports syntax errors and keeps the strings before them", () => {
+    const raw = '{"a": "x", "b": ';
+    const r = jsonExtractor.extract(raw);
+    expect(r.spans.map((s) => s.text)).toEqual(["x"]);
+    expect(r.diagnostics.length).toBeGreaterThan(0);
+    expect(
+      codes(r.diagnostics).every(([sev, code]) => sev === "error" && code === "json.syntax"),
+    ).toBe(true);
+    expect(jsonExtractor.extract('{"a": "x"}').diagnostics).toEqual([]);
+  });
+  it("reads every value of a JSON Lines file with exact offsets", () => {
+    const raw = '{"a":"one"}\n{"b":["two"]}\r\n"three" "four"\n';
+    const r = jsonExtractor.extract(raw);
+    expect(r.spans.map((s) => s.text)).toEqual(["one", "two", "three", "four"]);
+    expect(r.diagnostics).toEqual([]);
+    expect(raw.slice(...(r.spans[3]?.raw ?? [0, 0]))).toBe("four");
+  });
+  it("keeps a raw newline inside a string, with a warning at the newline", () => {
+    const raw = '{"a":"x\ny","b":"z"}';
+    const r = jsonExtractor.extract(raw);
+    expect(r.spans.map((s) => s.text)).toEqual(["x\ny", "z"]);
+    expect(codes(r.diagnostics)).toEqual([["warning", "json.raw-newline"]]);
+    expect(r.diagnostics[0]?.raw).toEqual([raw.indexOf("\n"), raw.indexOf("\n") + 1]);
+    expect(t('{"a":"p\r\nq"}')).toEqual(["p\r\nq"]);
   });
 });

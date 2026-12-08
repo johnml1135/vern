@@ -309,8 +309,12 @@ const ANDROID_PIECES: Seg[][] = [
   lit("\\@", "@"),
   lit("\\u00e9", "é"),
   lit("&amp;", "&"),
-  lit("&lt;b&gt;", ""),
-  lit("&lt;/b&gt;", ""),
+  // An escaped tag is markup only when it pairs up (a lone `&lt;b&gt;` is text, see the Android tests).
+  [
+    { r: "&lt;b&gt;", d: "" },
+    { r: "z", d: "z" },
+    { r: "&lt;/b&gt;", d: "" },
+  ],
   lit("%1$s", ""),
   lit("%%", ""),
   lit("😀"),
