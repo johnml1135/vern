@@ -278,6 +278,12 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       if (e.contentChanges.length > 0) problems.delete(e.document.uri);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => problems.delete(d.uri)),
+    // VS Code keeps a document loaded for a while after its editor closes, so its close event is
+    // late; the tab closing is the moment the file stops being open for the user.
+    vscode.window.tabGroups.onDidChangeTabs((e) => {
+      for (const tab of e.closed)
+        if (tab.input instanceof vscode.TabInputText) problems.delete(tab.input.uri);
+    }),
     vscode.commands.registerCommand(COMMAND, async (arg?: { query?: string }) => {
       const query =
         arg?.query ??
