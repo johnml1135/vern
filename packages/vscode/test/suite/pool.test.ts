@@ -80,6 +80,7 @@ suite("vern engine pool", () => {
       await analyze(beta);
       assert.deepStrictEqual(names(api), ["Beta"], "the least recently used project was stopped");
     } finally {
+      await cfg.update("pangloss.path", undefined, vscode.ConfigurationTarget.Global);
       await cfg.update("engine.maxResident", undefined, vscode.ConfigurationTarget.Global);
     }
   });

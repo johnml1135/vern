@@ -15,6 +15,7 @@ import * as vscode from "vscode";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
+import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
@@ -53,9 +54,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   statusItem.command = "vern.pickProject";
   // One serve per project behind the router; built once the binary is resolved, rebuilt when settings change.
-  let pool: EnginePool | undefined;
-  // The in-flight creation, so two quick commands share one pool instead of leaking one.
-  let poolStarting: Promise<EngineRouter | undefined> | undefined;
+  // The holder shares one in-flight creation and drops a pool built for settings that changed meanwhile.
+  const poolHolder = new PoolHolder<EnginePool, EngineRouter>(createPool);
+  const pool = () => poolHolder.current();
   let analysis: AnalysisFeature | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
@@ -64,6 +65,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     { repositoryDir: repositoryDir() },
     (previousCachedPath) => {
       // The reload made a new cached copy; the serve on the old one is of no further use.
+      // An analysis still holding a handle on the old path may start it again; that serve is
+      // stopped by idleMinutes or eviction, and the pruned copy makes its load fail, which the
+      // user sees as an error on a request they had already superseded. Not worth a retire list in a demo.
       void releaseEngine(previousCachedPath);
       projectChanged.fire();
     },
@@ -76,12 +80,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const cachedPath = () => session.project?.cachedPath;
   const engineState = (): EngineState => {
     const cached = cachedPath();
-    return (cached && pool?.stateOf(cached)) || { kind: "idle" };
+    return (cached && pool()?.stateOf(cached)) || { kind: "idle" };
   };
   const loadedStates = (): LoadedState[] =>
-    (pool?.loaded() ?? []).map((l) => ({
+    (pool()?.loaded() ?? []).map((l) => ({
       project: l.project,
-      state: pool?.stateOf(l.project) ?? { kind: "idle" },
+      state: pool()?.stateOf(l.project) ?? { kind: "idle" },
     }));
   const render = () => {
     const v = statusView(loadedStates(), project());
@@ -93,20 +97,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   /** Stops one project's serve; the next analysis starts it again. */
   async function releaseEngine(cached: string | undefined): Promise<void> {
-    if (cached) await pool?.release(cached);
+    if (cached) await pool()?.release(cached);
     render();
   }
 
   /** Resolves the binary once and builds the pool and router. It does not start a serve. */
-  function getRouter(): Promise<EngineRouter | undefined> {
-    poolStarting ??= createPool().then((r) => {
-      if (!r) poolStarting = undefined; // let the next call retry a failed download
-      return r;
-    });
-    return poolStarting;
-  }
+  const getRouter = () => poolHolder.get();
 
-  async function createPool(): Promise<EngineRouter | undefined> {
+  async function createPool(): Promise<{ pool: EnginePool; router: EngineRouter } | undefined> {
     const cfg = vscode.workspace.getConfiguration("vern");
     const resolved = await vscode.window.withProgress(
       {
@@ -152,8 +150,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return e;
       },
     });
-    pool = p;
-    return createRouter(p);
+    return { pool: p, router: createRouter(p) };
   }
 
   /** The open project's engine, loaded on its cached copy (L17), never on the source. */
@@ -179,7 +176,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(
     output,
     statusItem,
-    { dispose: () => void pool?.dispose() },
+    { dispose: () => void poolHolder.reset() },
     // `vern.pickProject` takes an optional `{ path }` so tests can skip the QuickPick.
     vscode.commands.registerCommand("vern.pickProject", async (arg?: { path?: string }) => {
       const pick = await pickProject(arg);
@@ -203,11 +200,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("vern.pangloss") && !e.affectsConfiguration("vern.engine"))
         return;
-      const old = pool;
-      pool = undefined;
-      poolStarting = undefined;
       analysis?.invalidate();
-      void old?.dispose().then(render);
+      void poolHolder.reset().then(render);
     }),
   );
 

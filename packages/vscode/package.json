@@ -67,24 +67,24 @@
         "vern.pangloss.guess": {
           "type": "boolean",
           "default": false,
-          "description": "Let PanGloss guess roots it cannot find in the lexicon. Off by default: guesses blur known and unknown words."
+          "description": "Let PanGloss guess roots it cannot find in the lexicon. Off by default: guesses blur known and unknown words. Changing it stops all loaded projects; they restart at the next analysis."
         },
         "vern.pangloss.path": {
           "type": "string",
           "default": "",
-          "description": "Developer override: path to a pangloss binary. Skips the download and the pin check."
+          "description": "Developer override: path to a pangloss binary. Skips the download and the pin check. Changing it stops all loaded projects; they restart at the next analysis."
         },
         "vern.engine.maxResident": {
           "type": "number",
           "default": 2,
           "minimum": 1,
-          "description": "Most projects whose PanGloss serve stays loaded at once. Starting another stops the least recently used one. Each loaded project costs memory (about 100 MB to 400 MB)."
+          "description": "Most projects whose PanGloss serve stays loaded at once. Starting another stops the least recently used one. Each loaded project costs memory (about 100 MB to 400 MB). Changing it stops all loaded projects; they restart at the next analysis."
         },
         "vern.engine.idleMinutes": {
           "type": "number",
           "default": 10,
           "minimum": 1,
-          "description": "A project's serve that has been unused this many minutes is stopped; the next analysis starts it again."
+          "description": "A project's serve that has been unused this many minutes is stopped; the next analysis starts it again. Changing it stops all loaded projects; they restart at the next analysis."
         },
         "vern.guide.draftFolder": {
           "type": "string",
