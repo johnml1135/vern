@@ -8,17 +8,19 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **sample grammar**: A demo grammar from johnml1135/motif-sample-grammars, a separate download with its own data licence. Avoid: "demo pack" for the grammar itself.
 
-**span**: A stretch of text in a document that carries one language set. Language is declared per span, never detected.
+**span**: A stretch of text in a document that carries one language set. Declared languages (markup, front matter, folder map, settings) always win; detection only fills a gap.
 
 **language set**: The ordered list of languages a span may be in, usually two to four. Avoid: "language list", "locale".
 
-**project**: A FieldWorks project: the lexicon and settings vern reads, never writes. Avoid: "workspace" for this; a workspace is the editor's folder.
+**project**: A FieldWorks project: the lexicon, grammar, texts and Grammar Guide that vern reads and never writes. Avoid: "workspace" for this; a workspace is the editor's folder.
 
-**grammar**: The compiled description of one language's morphology that the engine uses to check and parse words. Avoid: "pack" except for the file that carries it.
+**grammar**: The description of one language's morphology, taken from a project, that the engine uses to check and parse words.
+
+**dictionary pack**: A Hunspell dictionary vern can use for a language that has no grammar. Avoid: "pack" for a grammar.
 
 **Grammar Guide**: The sections of prose in a FieldWorks project that explain the grammar's choices. Avoid: "Guide" alone where it could mean a user manual.
 
-**Draft**: A Motif proposal for a change, started from a Grammar Guide section, which nothing applies until a person approves it.
+**Draft**: A set of proposed changes to a project, prepared in Motif. Nothing in the project changes until a person Applies it.
 
 **Apply**: The person's act, in Motif, of accepting a Draft so the change is made. Avoid: "commit", "merge".
 
