@@ -266,7 +266,7 @@ describe("findWordforms", () => {
       const text = `${"word ".repeat(100_000)}end`;
       const w = await found(text);
       expect(recorded.length).toBeGreaterThan(1);
-      for (const t of recorded) expect(t.length).toBeLessThanOrEqual(300_001);
+      for (const t of recorded) expect(t.length).toBeLessThanOrEqual(170_001);
       expect(w.get("word")?.count).toBe(100_000);
       expect(w.get("end")?.occurrences[0]).toMatchObject({ start: 500_000, end: 500_003 });
     });

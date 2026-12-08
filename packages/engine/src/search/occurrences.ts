@@ -128,8 +128,12 @@ async function extractorFor(file: SourceFile, code: CodeExtractors | undefined):
   }
 }
 
-/** Most UTF-16 units sent in one `segment` request: three UTF-8 bytes each stays under serve's 1 MiB text limit. */
-const MAX_REQUEST_UNITS = 300_000;
+/**
+ * Most UTF-16 units sent in one `segment` request. serve refuses a request line over 1,048,576 bytes
+ * (`request_too_large`) and JSON spends up to six bytes on a unit (a control character), so 170,000
+ * units stay under it whatever the text holds.
+ */
+const MAX_REQUEST_UNITS = 170_000;
 /** Most spans per request is 65,536; stay well below it. */
 const MAX_REQUEST_PIECES = 60_000;
 

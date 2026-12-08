@@ -147,7 +147,16 @@ export interface ReadyInfo {
   grammarIdParts?: { semantic?: string; writingSystems?: string; engineBuild?: string };
   capabilities?: string[];
   engine?: { version?: string; build?: string };
-  limits?: Record<string, number>;
+  limits?: ReadyLimits;
+}
+
+/** `ready.limits`: the per-word ceilings the server's flags set; a bound that is off is absent. */
+export interface ReadyLimits {
+  /** `--work-cap`: work steps per word. */
+  workSteps?: number;
+  /** `--word-mem-cap-mib`: retained MiB per word. */
+  memMib?: number;
+  [bound: string]: number | undefined;
 }
 
 /** What the engine is doing, for the status bar. */
