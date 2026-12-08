@@ -125,6 +125,20 @@ suite("vern guide", () => {
     await until(() => api.guide.rpcCalls.length > calls, "the preview to reload after an edit");
     assert.ok((api.guide.lastPreview()?.revision ?? 0) > (rev ?? 0));
 
+    // Scroll sync: every block has a source line, in order.
+    const lines = api.guide.blockLines();
+    assert.ok(lines.length > 0 && lines.every((l, i) => i === 0 || l >= (lines[i - 1] ?? 0)));
+
+    // The link picker inserts a canonical link to a Guide section (the guid skips the quick pick).
+    await vscode.window.showTextDocument(doc);
+    const at = new vscode.Position(doc.lineCount, 0);
+    editor.selection = new vscode.Selection(at, at);
+    const markup = await vscode.commands.executeCommand<string>("vern.guide.insertLink", {
+      guid: section.id,
+    });
+    assert.strictEqual(markup, `[Nasal assimilation](/objects/${section.id}){.name}`);
+    assert.ok(doc.getText().includes(markup));
+
     // A brand new draft from the template.
     const created = await vscode.commands.executeCommand<string>("vern.guide.newDraft", {
       title: "Verbs",
