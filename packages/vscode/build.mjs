@@ -1,5 +1,6 @@
 import { copyFileSync, mkdirSync, readdirSync } from "node:fs";
 import { build } from "esbuild";
+import { copyGrammars, extractBundleOptions } from "./build-grammars.mjs";
 
 const tests = process.argv.includes("--tests");
 
@@ -15,12 +16,15 @@ if (tests) {
     format: "cjs",
     target: "node22",
     external: ["vscode"],
+    ...extractBundleOptions,
     sourcemap: true,
   });
 } else {
   // The extension reads the pin at runtime to know which binary to download.
   mkdirSync("dist", { recursive: true });
   copyFileSync("../../pangloss.pin.json", "dist/pangloss.pin.json");
+  // Tree-sitter WASM for the code extractors; esbuild cannot bundle .wasm usefully, so ship the files.
+  copyGrammars("dist");
   await build({
     entryPoints: ["src/extension.ts"],
     outfile: "dist/extension.cjs",
@@ -29,6 +33,7 @@ if (tests) {
     format: "cjs",
     target: "node22",
     external: ["vscode"],
+    ...extractBundleOptions,
     sourcemap: true,
   });
 }

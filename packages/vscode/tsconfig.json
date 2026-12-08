@@ -10,6 +10,7 @@
   "include": ["src", "webview", "test", "vite.webview.config.ts", "vite.guide.config.ts"],
   "references": [
     { "path": "../engine" },
+    { "path": "../extract" },
     { "path": "../fieldworks" },
     { "path": "../fwmd" },
     { "path": "../ui" }

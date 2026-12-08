@@ -10,3 +10,4 @@
 !dist/webview/**
 !dist/guide/**
 !dist/bin/**
+!dist/grammars/*.wasm

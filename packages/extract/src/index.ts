@@ -1,3 +1,11 @@
+export {
+  CODE_LANGUAGES,
+  type CodeLanguage,
+  createCodeExtractors,
+  grammarFile,
+  RUNTIME_FILE,
+  type WasmLoader,
+} from "./code.ts";
 export { jsonExtractor } from "./json.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown.ts";
 export {

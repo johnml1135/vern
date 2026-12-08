@@ -198,6 +198,7 @@
   },
   "dependencies": {
     "@vern/engine": "*",
+    "@vern/extract": "*",
     "@vern/fieldworks": "*",
     "@vern/fwmd": "*",
     "@vern/ui": "*"
@@ -208,6 +209,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
+    "@vscode/tree-sitter-wasm": "^0.3.1",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "react": "^19",
