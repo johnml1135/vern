@@ -307,7 +307,9 @@ export function GuideView({ document }: { document: FwmdDocument }) {
     <article className="vern-guide" aria-label="Guide">
       {document.blocks.map((b, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
-        <BlockView key={i} block={b} systems={systems} />
+        <div key={i} className="vern-guide-block" data-block={i}>
+          <BlockView block={b} systems={systems} />
+        </div>
       ))}
     </article>
   );

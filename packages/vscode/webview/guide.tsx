@@ -17,6 +17,12 @@ const rpc = createRpcClient(
   },
 );
 
+// A scroll the host asked for must not be reported back as the reader's own.
+let quietUntil = 0;
+const quiet = () => {
+  quietUntil = Date.now() + 250;
+};
+
 function App() {
   const [preview, setPreview] = useState<GuidePreview | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -38,6 +44,34 @@ function App() {
     listeners.add(on);
     return () => void listeners.delete(on);
   }, [load]);
+  useEffect(() => {
+    // Editor -> preview: the host names the top-level block at the top of the editor.
+    const on = (m: unknown) => {
+      const msg = m as { type?: string; block?: number } | null;
+      if (msg?.type !== "guide.scroll" || typeof msg.block !== "number") return;
+      const el = document.querySelector<HTMLElement>(`[data-block="${msg.block}"]`);
+      if (!el) return;
+      quiet();
+      window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY });
+    };
+    listeners.add(on);
+    return () => void listeners.delete(on);
+  }, []);
+  useEffect(() => {
+    // Preview -> editor: report the first block still on screen once the scrolling pauses.
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onScroll = () => {
+      if (Date.now() < quietUntil) return;
+      if (t) clearTimeout(t);
+      t = setTimeout(() => {
+        const blocks = [...document.querySelectorAll<HTMLElement>("[data-block]")];
+        const first = blocks.find((b) => b.getBoundingClientRect().bottom > 1);
+        if (first) void rpc.call("guide.reveal", { block: Number(first.dataset.block) });
+      }, 80);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
   if (error) return <p role="status">{error}</p>;
   return preview ? <GuideView document={preview.document} /> : <p>Loading...</p>;
 }

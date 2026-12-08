@@ -43,6 +43,8 @@ export interface Api {
   "analysis.show": { params: { word: string }; result: null };
   /** The Guide draft the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
+  /** The preview was scrolled: reveal the source of this top-level block in the editor. */
+  "guide.reveal": { params: { block: number }; result: null };
 }
 
 export interface GuidePreview {

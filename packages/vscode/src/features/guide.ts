@@ -17,6 +17,7 @@ import {
 import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
+import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 import {
   type GuideNode,
   guideNodes,
@@ -28,6 +29,7 @@ import {
   sha256,
   slug,
 } from "./guide-source.ts";
+import { blockAtLine, blockStartLines, lineOfBlock } from "./guide-sync.ts";
 
 export interface GuideDeps {
   index(): ProjectIndex | undefined;
@@ -44,6 +46,8 @@ export interface GuideApi {
   /** The last document the preview was given. */
   lastPreview(): GuidePreview | undefined;
   nodes(): GuideNode[];
+  /** The first source line of each top-level block of the last preview (zero-based). */
+  blockLines(): readonly number[];
 }
 
 const SCHEME = "vern-guide";
@@ -285,7 +289,37 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
 
   // ---- preview ----
   const notify = () => void panel?.webview.postMessage({ type: "guide.changed" });
+  // Scroll sync: the first line of each block of the previewed document, cached per document version.
+  let starts: { uri: string; version: number; lines: number[] } | undefined;
+  let sentBlock = -1;
+  // A reveal the host did itself fires the visible-range event; it is not the reader scrolling.
+  let quietUntil = 0;
+  const linesOf = (doc: vscode.TextDocument): number[] => {
+    const key = doc.uri.toString();
+    if (starts?.uri !== key || starts.version !== doc.version) {
+      const text = doc.getText();
+      starts = {
+        uri: key,
+        version: doc.version,
+        lines: blockStartLines(text, parse(text, PARSE).blocks),
+      };
+    }
+    return starts.lines;
+  };
+
   const handlers: Handlers = {
+    "guide.reveal": ({ block }) => {
+      rpcCalls.push("guide.reveal");
+      const doc = previewDoc;
+      const editor = doc && vscode.window.visibleTextEditors.find((e) => e.document === doc);
+      const line = doc && lineOfBlock(linesOf(doc), block);
+      if (!editor || line === undefined) return null;
+      quietUntil = Date.now() + 300;
+      sentBlock = block;
+      const at = new vscode.Range(line, 0, line, 0);
+      editor.revealRange(at, vscode.TextEditorRevealType.AtTop);
+      return null;
+    },
     "guide.current": () => {
       rpcCalls.push("guide.current");
       if (!previewDoc) return undefined;
@@ -298,6 +332,48 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       return lastPreview;
     },
   };
+
+  function onVisibleRanges(e: vscode.TextEditorVisibleRangesChangeEvent): void {
+    if (!panel || e.textEditor.document !== previewDoc || Date.now() < quietUntil) return;
+    const top = e.visibleRanges[0]?.start.line;
+    if (top === undefined) return;
+    const block = blockAtLine(linesOf(e.textEditor.document), top);
+    if (block === sentBlock) return;
+    sentBlock = block;
+    void panel.webview.postMessage({ type: "guide.scroll", block });
+  }
+
+  // ---- link picker ----
+  const quickLabel = (c: LinkCandidate) => ({ label: c.name, description: c.description, c });
+
+  async function insertLink(arg?: { guid?: string }): Promise<string | undefined> {
+    const editor = vscode.window.activeTextEditor;
+    if (editor?.document.languageId !== "fwmd") {
+      void vscode.window.showInformationMessage("Vern: open a Guide draft (*.fw.md) first.");
+      return undefined;
+    }
+    const ix = deps.index();
+    if (!ix) {
+      void vscode.window.showWarningMessage("Vern: pick a FieldWorks project to link into first.");
+      return undefined;
+    }
+    const proj = project();
+    const all = linkCandidates(ix, proj);
+    const chosen = arg?.guid
+      ? all.find((c) => c.guid === arg.guid)
+      : (
+          await vscode.window.showQuickPick(all.map(quickLabel), {
+            placeHolder: "Link to a Guide section, text, part of speech or lexicon entry",
+            matchOnDescription: true,
+          })
+        )?.c;
+    if (!chosen) return undefined;
+    const markup = linkMarkup(chosen, proj);
+    await editor.edit((b) => {
+      for (const s of editor.selections) b.replace(s, markup);
+    });
+    return markup;
+  }
 
   function openPreview(): void {
     const editor = vscode.window.activeTextEditor;
@@ -365,6 +441,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.window.onDidChangeActiveTextEditor((ed) => {
       if (ed?.document.languageId === "fwmd" && panel) {
         previewDoc = ed.document;
+        sentBlock = -1;
         notify();
       }
     }),
@@ -380,8 +457,15 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.commands.registerCommand("vern.guide.startDraft", startDraft),
     vscode.commands.registerCommand("vern.guide.newDraft", newDraft),
     vscode.commands.registerCommand("vern.guide.openPreview", openPreview),
+    vscode.commands.registerCommand("vern.guide.insertLink", insertLink),
+    vscode.window.onDidChangeTextEditorVisibleRanges(onVisibleRanges),
   );
   for (const d of vscode.workspace.textDocuments) refreshDiagnostics(d);
 
-  return { rpcCalls, lastPreview: () => lastPreview, nodes };
+  return {
+    rpcCalls,
+    lastPreview: () => lastPreview,
+    nodes,
+    blockLines: () => (previewDoc ? linesOf(previewDoc) : []),
+  };
 }
