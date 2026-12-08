@@ -73,6 +73,16 @@ describe("LanguageHost", () => {
     expect(await r(join(ws2, "a.txt"))).toEqual({ languages: ["id"], source: "default" });
   });
 
+  it("a file in a sibling that is not a workspace folder (/ws2 with only /ws open) is outside", async () => {
+    const root = mkdtempSync(join(tmpdir(), "vern-lh-"));
+    const ws = folder({ "": ["fr"] }, join(root, "ws"));
+    const host = createLanguageHost({ index, folders: () => [ws], userRoot: empty() });
+    expect(await host.resolve({ path: join(root, "ws2", "a.txt"), text: "" }, none)).toEqual({
+      languages: ["id"],
+      source: "default",
+    });
+  });
+
   it("a languageMap key matches whole path segments only (foo vs foobar)", async () => {
     const dir = folder({ foo: ["fr"] });
     const host = createLanguageHost({ index, folders: () => [dir], userRoot: empty() });
