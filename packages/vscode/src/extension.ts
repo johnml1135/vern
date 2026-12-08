@@ -172,24 +172,39 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return { pool: p, router: createRouter(p) };
   }
 
-  /** The open project's engine, loaded on its cached copy (L17), never on the source. */
-  async function ensureEngine(): Promise<PanGlossEngine | undefined> {
+  /** The open project's engine, loaded on its cached copy (L17), never on the source; or why there is none. */
+  async function engineFor(): Promise<Result<PanGlossEngine>> {
     await restoring;
     const cached = cachedPath();
-    if (!cached) {
-      void vscode.window.showWarningMessage("Vern: pick a FieldWorks project first.");
-      return undefined;
-    }
+    if (!cached)
+      return {
+        ok: false,
+        error: { code: "no_project", message: "pick a FieldWorks project first" },
+      };
     const route = await getRouter();
-    if (!route) return undefined;
+    if (!route)
+      return {
+        ok: false,
+        error: { code: "no_binary", message: "the pangloss binary could not be prepared" },
+        quiet: true,
+      };
     const e = route({ project: cached });
     const r = await e.loadProject(cached);
     render();
-    if (!r.ok) {
+    if (!r.ok) return r;
+    return { ok: true, value: e };
+  }
+
+  /** `engineFor`, telling the user about a failure with a popup. */
+  async function ensureEngine(): Promise<PanGlossEngine | undefined> {
+    const r = await engineFor();
+    if (r.ok) return r.value;
+    // The binary's own failure was already shown while it was prepared.
+    if (r.error.code === "no_project")
+      void vscode.window.showWarningMessage(`Vern: ${r.error.message}.`);
+    else if (r.error.code !== "no_binary")
       void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
-      return undefined;
-    }
-    return e;
+    return undefined;
   }
 
   context.subscriptions.push(
@@ -228,19 +243,18 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
-    const engine = await ensureEngine();
+    const loaded = await engineFor();
+    if (!loaded.ok) return loaded;
+    const engine = loaded.value;
     const grammar = cachedPath();
     const lexicon = session.index;
-    if (!engine || !grammar || !lexicon) {
+    if (!grammar || !lexicon) {
       return {
         ok: false,
-        error: {
-          code: "no_engine",
-          message: `no engine for the open project (${grammar ? "the engine did not load it" : "no project is open"}); see the Vern output`,
-        },
+        error: { code: "no_project", message: "pick a FieldWorks project first" },
       };
     }
-    // ensureEngine resolved the binary through the pool, so panglossPath is set once it returns an engine.
+    // engineFor resolved the binary through the pool, so panglossPath is set once it returns an engine.
     if (!panglossPath) {
       return {
         ok: false,
