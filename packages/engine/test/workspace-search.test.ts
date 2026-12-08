@@ -9,6 +9,7 @@ import {
   findWordforms,
   isSearchable,
   type Lexicon,
+  type PanGlossEngine,
   parseQueryText,
   type QueryScreen,
   type QueryScreenRow,
@@ -17,6 +18,7 @@ import {
   ServeEngine,
   searchWorkspace,
 } from "../src/index.ts";
+import { segmenter } from "./segmenter.ts";
 
 /** A vernacular filter where every span with no declared language is the one given. */
 const vern = (tag: string) => ({ tags: [tag], sources: () => ({ default: tag }) });
@@ -151,7 +153,7 @@ describe("resolveQuery", () => {
 describe("findWordforms", () => {
   it("finds words with line, column and raw range, over CRLF too", async () => {
     const text = "membaca baca\r\nBaca membaca\r\n";
-    const { wordforms } = await findWordforms([{ path: "a.txt", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.txt", text }], { segmenter });
     expect([...wordforms.keys()]).toEqual(["membaca", "baca", "Baca"]);
     const m = wordforms.get("membaca");
     expect(m?.count).toBe(2);
@@ -164,7 +166,7 @@ describe("findWordforms", () => {
 
   it("reads prose only: Markdown code and markup are not words", async () => {
     const text = "Saya **membaca** buku.\n\n```\nxqzvk\n```\n";
-    const { wordforms } = await findWordforms([{ path: "a.md", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.md", text }], { segmenter });
     expect([...wordforms.keys()]).toEqual(["Saya", "membaca", "buku"]);
     const o = wordforms.get("membaca")?.occurrences[0];
     expect(text.slice(o?.start, o?.end)).toBe("membaca");
@@ -172,16 +174,17 @@ describe("findWordforms", () => {
 
   it("maps words in USFM back to the raw file", async () => {
     const text = "\\id MAT\n\\c 1\n\\p\n\\v 1 membaca \\w baca|x\\w* buku\n";
-    const { wordforms } = await findWordforms([{ path: "a.usfm", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.usfm", text }], { segmenter });
     const o = wordforms.get("membaca")?.occurrences[0];
     expect(o && text.slice(o.start, o.end)).toBe("membaca");
     expect(o?.line).toBe(3);
   });
 
   it("keeps apostrophes and hyphens inside words, not at their edges", async () => {
-    const { wordforms } = await findWordforms([
-      { path: "a.txt", text: "ka'bar rata-rata don\u2019t 'quoted' -dash- a--b" },
-    ]);
+    const { wordforms } = await findWordforms(
+      [{ path: "a.txt", text: "ka'bar rata-rata don\u2019t 'quoted' -dash- a--b" }],
+      { segmenter },
+    );
     expect([...wordforms.keys()]).toEqual([
       "ka'bar",
       "rata-rata",
@@ -193,19 +196,104 @@ describe("findWordforms", () => {
     ]);
   });
 
+  describe("words come from the segment op", () => {
+    // `segment` ends a word at a hyphen; vern joins a single hyphen between two words back.
+    const recorded: string[] = [];
+    const spy: Pick<PanGlossEngine, "segment"> = {
+      segment: (request) => {
+        if (request.mode === "words") recorded.push(request.text);
+        return segmenter.segment(request);
+      },
+    };
+    const found = async (text: string, path = "a.txt") => {
+      const { wordforms, errors } = await findWordforms([{ path, text }], { segmenter: spy });
+      expect(errors).toEqual([]);
+      return wordforms;
+    };
+
+    it("asks segment once per file and uses its answer", async () => {
+      recorded.length = 0;
+      await found("aa bb");
+      expect(recorded).toEqual(["aa bb\n"]);
+      const only = {
+        segment: async () => ({
+          ok: true as const,
+          value: { words: [{ start: 3, end: 5, text: "bb" }] },
+        }),
+      };
+      const r = await findWordforms([{ path: "a.txt", text: "aa bb" }], {
+        segmenter: only as never,
+      });
+      expect([...r.wordforms.keys()]).toEqual(["bb"]);
+    });
+
+    it("still joins a hyphen between words, and an apostrophe or joiner segment keeps", async () => {
+      const w = await found("rata-rata a-b-c ka'bar-x don\u2019t a\u200db-c");
+      expect([...w.keys()]).toEqual(["rata-rata", "a-b-c", "ka'bar-x", "don\u2019t", "a\u200db-c"]);
+    });
+
+    it("does not join across a double hyphen or a hyphen at an edge", async () => {
+      const w = await found("-dash- a--b 'quoted' a- -b");
+      expect([...w.keys()]).toEqual(["dash", "a", "b", "quoted"]);
+    });
+
+    it("does not join a hyphen between two spans", async () => {
+      const w = await found("[aa]{ws=x}-[bb]{ws=x}", "a.fw.md");
+      expect([...w.keys()]).toEqual(["aa", "bb"]);
+    });
+
+    it("keeps raw ranges right across astral letters, and joined words span the hyphen", async () => {
+      const text = "x\u{1d49c}y rata-rata \u{1f600} z";
+      const w = await found(text);
+      for (const [word, o] of [...w].map(([k, v]) => [k, v.occurrences[0]] as const))
+        expect(text.slice(o?.start, o?.end), word).toBe(word);
+      expect(w.get("rata-rata")?.occurrences[0]).toMatchObject({ start: 5, end: 14, column: 5 });
+    });
+
+    it("survives a lone surrogate, which JSON could not carry", async () => {
+      const w = await found("aa \ud800 bb");
+      expect([...w.keys()]).toEqual(["aa", "bb"]);
+    });
+
+    it("sends text over the request limit in pieces, cut on whitespace", async () => {
+      recorded.length = 0;
+      const text = `${"word ".repeat(100_000)}end`;
+      const w = await found(text);
+      expect(recorded.length).toBeGreaterThan(1);
+      for (const t of recorded) expect(t.length).toBeLessThanOrEqual(300_001);
+      expect(w.get("word")?.count).toBe(100_000);
+      expect(w.get("end")?.occurrences[0]).toMatchObject({ start: 500_000, end: 500_003 });
+    });
+
+    it("reports a file whose segmentation failed, and goes on", async () => {
+      const failing = {
+        segment: async () => ({
+          ok: false as const,
+          error: { code: "bad_request", message: "no" },
+        }),
+      };
+      const r = await findWordforms([{ path: "a.txt", text: "aa" }], {
+        segmenter: failing as never,
+      });
+      expect(r.errors).toEqual([{ path: "a.txt", message: "word segmentation failed: no" }]);
+    });
+  });
+
   it("skips spans whose language set excludes the vernacular and counts spans with none", async () => {
     const text = "The [kitabu]{ws=qaa} and [كتاب]{ws=ar}\n";
     const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], {
+      segmenter,
       vernacular: vern("qaa"),
     });
     expect([...wordforms.keys()].sort()).toEqual(["The", "and", "kitabu"].sort());
-    const all = await findWordforms([{ path: "a.fw.md", text }]);
+    const all = await findWordforms([{ path: "a.fw.md", text }], { segmenter });
     expect(all.wordforms.has("كتاب")).toBe(true);
   });
 
   it("matches a language tag by its primary subtag", async () => {
     const text = "[kitabu]{ws=id-ID} [buku]{ws=en}\n";
     const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], {
+      segmenter,
       vernacular: vern("id"),
     });
     expect([...wordforms.keys()]).toEqual(["kitabu"]);
@@ -217,7 +305,7 @@ describe("findWordforms", () => {
         { path: "a.txt", text: "x x x x" },
         { path: "b.bin", text: "x" },
       ],
-      { maxOccurrences: 2 },
+      { segmenter, maxOccurrences: 2 },
     );
     expect(wordforms.get("x")).toMatchObject({ count: 4 });
     expect(wordforms.get("x")?.occurrences).toHaveLength(2);
@@ -226,7 +314,7 @@ describe("findWordforms", () => {
 
   it("splits lines on a lone CR, on LF and on CRLF alike", async () => {
     const text = "aa\rbb\ncc\r\ndd";
-    const { wordforms } = await findWordforms([{ path: "a.txt", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.txt", text }], { segmenter });
     const at = (w: string) => wordforms.get(w)?.occurrences[0];
     expect([at("aa")?.line, at("bb")?.line, at("cc")?.line, at("dd")?.line]).toEqual([0, 1, 2, 3]);
     expect([at("bb")?.column, at("dd")?.column]).toEqual([0, 0]);
@@ -234,7 +322,7 @@ describe("findWordforms", () => {
 
   it("maps a word after an escape and a surrogate pair back to the raw file", async () => {
     const text = '{"a": "caf\\u00e9 \\ud83d\\ude00 membaca"}';
-    const { wordforms } = await findWordforms([{ path: "a.json", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.json", text }], { segmenter });
     const o = wordforms.get("membaca")?.occurrences[0];
     expect(o && text.slice(o.start, o.end)).toBe("membaca");
     const w = wordforms.get("caf\u00e9")?.occurrences[0];
@@ -245,6 +333,7 @@ describe("findWordforms", () => {
     const ac = new AbortController();
     ac.abort();
     const { wordforms } = await findWordforms([{ path: "a.txt", text: "aa" }], {
+      segmenter,
       signal: ac.signal,
     });
     expect(wordforms.size).toBe(0);
@@ -255,7 +344,7 @@ describe("findWordforms", () => {
     const files = Array.from({ length: 5 }, (_, i) => ({ path: `f${i}.txt`, text: `w${i}` }));
     // Aborts as soon as the loop first yields to the event loop.
     setTimeout(() => ac.abort(), 0);
-    const { wordforms } = await findWordforms(files, { signal: ac.signal, sliceMs: 0 });
+    const { wordforms } = await findWordforms(files, { segmenter, signal: ac.signal, sliceMs: 0 });
     expect(wordforms.size).toBeLessThan(5);
   });
 
@@ -263,13 +352,14 @@ describe("findWordforms", () => {
     let ticks = 0;
     const timer = setInterval(() => ticks++, 0);
     const files = Array.from({ length: 20 }, (_, i) => ({ path: `f${i}.txt`, text: `w${i}` }));
-    await findWordforms(files, { sliceMs: 0 });
+    await findWordforms(files, { segmenter, sliceMs: 0 });
     clearInterval(timer);
     expect(ticks).toBeGreaterThan(0);
   });
 
   it("chooses the extractor by the longest known extension", async () => {
     const a = await findWordforms([{ path: "Notes.FW.MD", text: "[kitabu]{ws=qaa}" }], {
+      segmenter,
       vernacular: vern("qaa"),
     });
     expect([...a.wordforms.keys()]).toEqual(["kitabu"]);
@@ -611,7 +701,7 @@ describe("code files in findWordforms", () => {
 
   for (const [path, text, word] of samples) {
     it(`finds a comment word in ${path} at its raw place`, async () => {
-      const { wordforms, skipped } = await findWordforms([{ path, text }], { code });
+      const { wordforms, skipped } = await findWordforms([{ path, text }], { segmenter, code });
       expect(skipped).toEqual([]);
       const o = wordforms.get(word)?.occurrences[0];
       expect(o && text.slice(o.start, o.end)).toBe(word);
@@ -623,13 +713,15 @@ describe("code files in findWordforms", () => {
     const text = "# membaca buku\n";
     const { wordforms } = await findWordforms(
       [{ path: "Untitled-1", text, languageId: "python" }],
-      { code },
+      { segmenter, code },
     );
     expect(wordforms.has("membaca")).toBe(true);
   });
 
   it("skips a code file when no code extractors are given", async () => {
-    const { skipped } = await findWordforms([{ path: "a.ts", text: "// membaca\n" }]);
+    const { skipped } = await findWordforms([{ path: "a.ts", text: "// membaca\n" }], {
+      segmenter,
+    });
     expect(skipped).toEqual(["a.ts"]);
   });
 
@@ -644,7 +736,7 @@ describe("code files in findWordforms", () => {
         { path: "c.exe", text: "x" },
         { path: "d.cs", text: "// x\n" },
       ],
-      { code: broken },
+      { segmenter, code: broken },
     );
     expect(skipped).toEqual(["c.exe"]);
     expect(errors).toEqual([
@@ -669,17 +761,20 @@ describe("code files in findWordforms", () => {
         { path: "a.ts", text: "// membaca\n" },
         { path: "b.txt", text: "baca" },
       ],
-      { code: throwing },
+      { segmenter, code: throwing },
     );
     expect(errors).toEqual([{ path: "a.ts", message: "extraction failed: parse blew up" }]);
     expect(wordforms.has("baca")).toBe(true);
   });
 
   it("lists the files whose extractor had something to say", async () => {
-    const { diagnosed } = await findWordforms([
-      { path: "bad.json", text: '{"a": "membaca buku"' },
-      { path: "ok.txt", text: "baca" },
-    ]);
+    const { diagnosed } = await findWordforms(
+      [
+        { path: "bad.json", text: '{"a": "membaca buku"' },
+        { path: "ok.txt", text: "baca" },
+      ],
+      { segmenter },
+    );
     expect(diagnosed).toEqual(["bad.json"]);
   });
 
@@ -689,7 +784,7 @@ describe("code files in findWordforms", () => {
       asked.push(file);
       return new Uint8Array(0);
     });
-    await findWordforms([{ path: "a.txt", text: "baca" }], { code: lazy });
+    await findWordforms([{ path: "a.txt", text: "baca" }], { segmenter, code: lazy });
     expect(asked).toEqual([]);
   });
 
@@ -702,6 +797,7 @@ describe("code files in findWordforms", () => {
         { path: "x.exe", text: "zzz" },
       ],
       {
+        segmenter,
         onDiagnostics: (file, diagnostics) =>
           seen.push([file.path, diagnostics.map((d) => d.code)]),
       },
@@ -714,6 +810,7 @@ describe("code files in findWordforms", () => {
 
   it("a throwing diagnostics callback does not stop the search", async () => {
     const { wordforms } = await findWordforms([{ path: "a.txt", text: "baca" }], {
+      segmenter,
       onDiagnostics: () => {
         throw new Error("boom");
       },

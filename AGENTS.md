@@ -19,8 +19,8 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 
 ## Layout
 - `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `ServeClient` (JSONL over stdio, serial queue), `ServeEngine`, `fake-pangloss.ts`
-  (FakePangloss: replays a transcript; run `node src/fake-pangloss.ts <transcript>`). Node only.
-  `search/`: morpheme search (`searchMorphemes`, `searchWorkspace`: gloss/category resolved to entry ids with a `Lexicon`, wordforms found with `@vern/extract` (one format table in `occurrences.ts`: extension or languageId to extractor, code grammars lazy from `dist/grammars`; extractor diagnostics shown as "vern extract" problems), `CliQueryScreen` over `pangloss screen --query`).
+  (FakePangloss: replays a transcript, and answers an unrecorded `segment` with `fake-segment.ts`; run `node src/fake-pangloss.ts <transcript>`). Node only.
+  `search/`: morpheme search (`searchMorphemes`, `searchWorkspace`: gloss/category resolved to entry ids with a `Lexicon`, wordforms found with `@vern/extract` and split into words by PanGloss's `segment` op (`PanGlossEngine.segment`; vern adds the single-hyphen join; one format table in `occurrences.ts`: extension or languageId to extractor, code grammars lazy from `dist/grammars`; extractor diagnostics shown as "vern extract" problems), `CliQueryScreen` over `pangloss screen --query`).
 - `packages/engine/src/language/`: language per span (#20). `languageSourcesFor` is the only place sources are assembled (markup, file front matter, `languageMap` and `languages` from the merged `pangloss.config`, project default); features never call it directly but go through the host's `LanguageHost` (`vscode/src/language-host.ts`, config per owning workspace folder).
 - `packages/fieldworks` `openProject` (cache copy, L17) and `ProjectIndex` (streaming saxes reader of the .fwdata and LDML). Node only; see its README.
 - `packages/ui`      React components (`AnalysisPanel`, `EntryCard`, `GuideView`), `primitives/` wrapping vscode-elements, typed RPC. `ui/host` is the React-free entry.

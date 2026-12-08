@@ -12,6 +12,7 @@ import {
   resolveConfig,
   resolveSpanLanguages,
 } from "../src/index.ts";
+import { segmenter } from "./segmenter.ts";
 
 const FWMD = `---
 fwmd: 1
@@ -169,6 +170,7 @@ describe("the language map in pangloss.config", () => {
 describe("the search's vernacular filter uses every source", () => {
   const find = (path: string, text: string, s: LanguageSettings, vernacular = ["swh"]) =>
     findWordforms([{ path, text }], {
+      segmenter,
       vernacular: { tags: vernacular, sources: (file) => languageSourcesFor(s, file) },
     }).then((r) => [...r.wordforms.keys()]);
   const config = { languages: [], languageMap: { sw: ["swh"], en: ["en"] } };

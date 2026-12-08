@@ -1,3 +1,4 @@
+import type { PanGlossEngine } from "../engine.ts";
 import type { Result, SearchHit } from "../types.ts";
 import { type FileOmissions, noOmissions } from "./files.ts";
 import {
@@ -17,6 +18,8 @@ import {
 
 export interface WorkspaceDeps extends SearchDeps {
   lexicon: Lexicon;
+  /** Also finds the words of the files (`segment`), with the grammar's own writing systems. */
+  engine: Pick<PanGlossEngine, "analyze" | "state" | "segment">;
 }
 
 export interface WorkspaceSearchOptions extends SearchOptions {
@@ -87,6 +90,7 @@ export async function searchWorkspace(
   const resolved = resolveQuery(query, deps.lexicon);
   if (!resolved.ok) return resolved;
   const found = await findWordforms(files, {
+    segmenter: deps.engine,
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
     ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),

@@ -14,7 +14,9 @@ import {
   xliffExtractor,
   xmlExtractor,
 } from "@vern/extract";
+import type { PanGlossEngine } from "../engine.ts";
 import { type LanguageSources, resolveSpanLanguages } from "../language/index.ts";
+import type { Result } from "../types.ts";
 import { yieldToLoop } from "./files.ts";
 
 /** A file the host read: `path` is the host's name for it, kept in every occurrence. */
@@ -125,11 +127,100 @@ async function extractorFor(file: SourceFile, code: CodeExtractors | undefined):
   }
 }
 
+/** Most UTF-16 units sent in one `segment` request: three UTF-8 bytes each stays under serve's 1 MiB text limit. */
+const MAX_REQUEST_UNITS = 300_000;
+/** Most spans per request is 65,536; stay well below it. */
+const MAX_REQUEST_PIECES = 60_000;
+
+/** A run of one span's decoded text, as sent to `segment`; `at` is its start in the span. */
+interface Piece {
+  span: Extraction["spans"][number];
+  at: number;
+  text: string;
+}
+
 /**
- * Letters, marks and digits, with an apostrophe (' or \u2019) or a hyphen kept when it sits between two of them.
- * TODO(#913): replace with PanGloss's segment op; this is the placeholder (L9).
+ * One span as pieces short enough for one request. A cut falls on whitespace (no word spans it) when
+ * there is some near the limit, else between code units, never inside a surrogate pair.
  */
-const WORD = /[\p{L}\p{M}\p{N}]+(?:['\u2019-][\p{L}\p{M}\p{N}]+)*/gu;
+function* piecesOf(span: Extraction["spans"][number]): Generator<Piece> {
+  const text = span.text;
+  let at = 0;
+  while (text.length - at > MAX_REQUEST_UNITS) {
+    let cut = at + MAX_REQUEST_UNITS;
+    const ws = text.slice(cut - 1000, cut).search(/\s\S*$/);
+    if (ws >= 0) cut = cut - 1000 + ws + 1;
+    else if (isHighSurrogate(text.charCodeAt(cut - 1))) cut--;
+    yield { span, at, text: text.slice(at, cut) };
+    at = cut;
+  }
+  yield { span, at, text: text.slice(at) };
+}
+
+const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
+
+/** JSON cannot carry a lone surrogate to serve; U+FFFD has the same length and is not a letter. */
+const wellFormed = (s: string): string =>
+  s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
+
+/** The pieces in requests of bounded size. */
+function* batches(pieces: Piece[]): Generator<Piece[]> {
+  let batch: Piece[] = [];
+  let units = 0;
+  for (const p of pieces) {
+    if (
+      batch.length > 0 &&
+      (units + p.text.length + 1 > MAX_REQUEST_UNITS || batch.length >= MAX_REQUEST_PIECES)
+    ) {
+      yield batch;
+      batch = [];
+      units = 0;
+    }
+    batch.push(p);
+    units += p.text.length + 1;
+  }
+  if (batch.length > 0) yield batch;
+}
+
+/** A word found in a piece: UTF-16 range within the piece's text. */
+interface PieceWord {
+  piece: Piece;
+  start: number;
+  end: number;
+}
+
+/**
+ * The words of the pieces by PanGloss's `segment` op, with vern's one addition: a single hyphen
+ * between two words joins them (`rata-rata`), where `segment` ends a word at a hyphen. The pieces go
+ * out as one text, a newline apart (not word-forming, so no word crosses pieces), and each word's
+ * range, in UTF-16 units of that text, is placed back in its piece.
+ */
+async function segmentPieces(
+  segmenter: Pick<PanGlossEngine, "segment">,
+  batch: Piece[],
+): Promise<Result<PieceWord[]>> {
+  const starts: number[] = [];
+  let sent = "";
+  for (const p of batch) {
+    starts.push(sent.length);
+    sent += `${wellFormed(p.text)}\n`;
+  }
+  const r = await segmenter.segment({ mode: "words", text: sent });
+  if (!r.ok) return r;
+  const out: PieceWord[] = [];
+  let i = 0;
+  for (const w of r.value.words) {
+    while (i + 1 < batch.length && (starts[i + 1] as number) <= w.start) i++;
+    const piece = batch[i] as Piece;
+    const base = starts[i] as number;
+    const word = { piece, start: w.start - base, end: w.end - base };
+    const prev = out.at(-1);
+    if (prev && prev.piece === piece && word.start === prev.end + 1 && piece.text[prev.end] === "-")
+      prev.end = word.end;
+    else out.push(word);
+  }
+  return { ok: true, value: out };
+}
 
 const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
 
@@ -140,6 +231,8 @@ export interface VernacularFilter {
 }
 
 export interface FindOptions {
+  /** Finds the words of a text (`segment`); the loaded project's writing systems decide what a letter is. */
+  segmenter: Pick<PanGlossEngine, "segment">;
   /** Occurrences kept per wordform; the rest are counted. */
   maxOccurrences?: number;
   /**
@@ -197,7 +290,7 @@ function lineOf(starts: number[], offset: number): number {
  */
 export async function findWordforms(
   files: SourceFile[],
-  opts: FindOptions = {},
+  opts: FindOptions,
 ): Promise<FoundWordforms> {
   const max = opts.maxOccurrences ?? 100;
   const wordforms = new Map<string, WordformOccurrences>();
@@ -238,18 +331,33 @@ export async function findWordforms(
       // Diagnostics are advisory; the search goes on.
     }
     const sources = filter?.sources(file);
-    for (const span of extraction.spans) {
-      if (
-        vern &&
-        sources &&
-        !resolveSpanLanguages(span, sources).languages.some((l) =>
-          vern.some((v) => primary(v) === primary(l)),
-        )
+    const pieces = extraction.spans
+      .filter(
+        (span) =>
+          !(
+            vern &&
+            sources &&
+            !resolveSpanLanguages(span, sources).languages.some((l) =>
+              vern.some((v) => primary(v) === primary(l)),
+            )
+          ),
       )
-        continue;
-      for (const m of span.text.matchAll(WORD)) {
-        const [start, end] = span.map.rangeToRaw([m.index, m.index + m[0].length]);
-        const entry = wordforms.get(m[0]) ?? { occurrences: [], count: 0 };
+      .flatMap((span) => [...piecesOf(span)]);
+    let failed: string | undefined;
+    for (const batch of batches(pieces)) {
+      if (opts.signal?.aborted) break;
+      const r = await segmentPieces(opts.segmenter, batch);
+      if (!r.ok) {
+        failed = `word segmentation failed: ${r.error.message}`;
+        break;
+      }
+      for (const w of r.value) {
+        const word = w.piece.text.slice(w.start, w.end);
+        const [start, end] = w.piece.span.map.rangeToRaw([
+          w.piece.at + w.start,
+          w.piece.at + w.end,
+        ]);
+        const entry = wordforms.get(word) ?? { occurrences: [], count: 0 };
         entry.count++;
         if (entry.occurrences.length < max) {
           const line = lineOf(starts, start);
@@ -261,9 +369,10 @@ export async function findWordforms(
             end,
           });
         }
-        wordforms.set(m[0], entry);
+        wordforms.set(word, entry);
       }
     }
+    if (failed) errors.push({ path: file.path, message: failed });
   }
   return { wordforms, skipped, errors, diagnosed };
 }

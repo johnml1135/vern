@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { fakeSegment } from "./fake-segment.ts";
+import type { SegmentRequest } from "./types.ts";
 
 // A stdio server that speaks the pangloss.serve JSONL protocol and answers from a recorded
 // transcript. Run it as `node fake-pangloss.ts <transcript.jsonl>`.
@@ -10,6 +12,7 @@ import { pathToFileURL } from "node:url";
 //   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
 //   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
 //   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying
+// A `segment` request with no recorded entry is answered by `fakeSegment` (texts a test cannot know in advance).
 
 export interface TranscriptEntry {
   request: Record<string, unknown>;
@@ -85,6 +88,12 @@ export function runFakePangloss(
       }
       const key = canonical(req);
       const at = remaining.findIndex((e) => canonical(e.request) === key);
+      if (at < 0 && req.op === "segment") {
+        const r = fakeSegment(req as unknown as SegmentRequest);
+        if (r.ok) send({ id, type: "result", op: "segment", mode: req.mode, ...r.value });
+        else send({ id, type: "error", code: r.error.code, message: r.error.message });
+        return;
+      }
       if (at < 0) {
         send({
           id,
