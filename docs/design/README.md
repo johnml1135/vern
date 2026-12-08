@@ -18,3 +18,4 @@ Research reports from 2026-12-07. They are snapshots: facts were checked against
 | [cache-store.md](cache-store.md) | Persistent verdict cache: store format options (FST map plus log, SQLite), sizing and preseeding |
 | [wasm-morpheme-search-cost.md](wasm-morpheme-search-cost.md) | Cost of putting the screen runtime in WASM for in-browser morpheme search |
 | [cascade-speller-status.md](cascade-speller-status.md) | Real status of the cascade speller track and its kill checks |
+| [correction-data.md](correction-data.md) | Correction-data design (issue #23): what to record, scope, keying, caps, PanGloss error model, routes back to FieldWorks; owner questions open |
