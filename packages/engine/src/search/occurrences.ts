@@ -9,6 +9,7 @@ import {
   markdownExtractor,
   plainTextExtractor,
   resxExtractor,
+  type Span,
   tmxExtractor,
   usfmExtractor,
   xliffExtractor,
@@ -224,10 +225,65 @@ async function segmentPieces(
 
 const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
 
+function spanCounts(
+  span: Pick<Span, "languages">,
+  sources: LanguageSources,
+  filter: VernacularFilter,
+): boolean {
+  const { languages } = resolveSpanLanguages(span, sources);
+  if (filter.route) return filter.route.choose(languages) === filter.route.project;
+  return languages.some((l) => filter.tags.some((v) => primary(v) === primary(l)));
+}
+
+/** Where each span of the files goes, without reading its words (#21). */
+export interface SpanRouting {
+  /** Projects that at least one span goes to, in order of first span. */
+  projects: string[];
+  /** Per file, the spans no project matches: skipped, and worth one info diagnostic per file. */
+  unrouted: Map<string, number>;
+}
+
+/** Extracts every file and routes its spans with `choose`; nothing is segmented or screened, so no grammar loads. */
+export async function routeSpans(
+  files: SourceFile[],
+  opts: {
+    sources: (file: SourceFile) => LanguageSources;
+    choose(languages: readonly string[]): string | undefined;
+    code?: CodeExtractors;
+    signal?: AbortSignal;
+  },
+): Promise<SpanRouting> {
+  const projects = new Set<string>();
+  const unrouted = new Map<string, number>();
+  for (const file of files) {
+    if (opts.signal?.aborted) break;
+    const found = await extractorFor(file, opts.code);
+    if (!("extractor" in found)) continue;
+    let extraction: Extraction;
+    try {
+      extraction = found.extractor.extract(file.text);
+    } catch {
+      continue; // findWordforms reports it
+    }
+    const sources = opts.sources(file);
+    for (const span of extraction.spans) {
+      const project = opts.choose(resolveSpanLanguages(span, sources).languages);
+      if (project) projects.add(project);
+      else unrouted.set(file.path, (unrouted.get(file.path) ?? 0) + 1);
+    }
+  }
+  return { projects: [...projects], unrouted };
+}
+
 /** The vernacular writing systems and the declared language sources of each file (the host's `languageSourcesFor`). */
 export interface VernacularFilter {
   readonly tags: readonly string[];
   readonly sources: (file: SourceFile) => LanguageSources;
+  /**
+   * Several projects (#21): a span counts for this run only when `choose` (`chooseGrammar` over the
+   * catalog) picks `project` for its languages. Replaces the `tags` test.
+   */
+  readonly route?: { project: string; choose(languages: readonly string[]): string | undefined };
 }
 
 export interface FindOptions {
@@ -297,8 +353,11 @@ export async function findWordforms(
   const skipped: string[] = [];
   const errors: ReadError[] = [];
   const diagnosed: string[] = [];
-  const filter = opts.vernacular && opts.vernacular.tags.length > 0 ? opts.vernacular : undefined;
-  const vern = filter?.tags;
+  const filter =
+    opts.vernacular && (opts.vernacular.tags.length > 0 || opts.vernacular.route)
+      ? opts.vernacular
+      : undefined;
+  const vern = filter;
   const slice = opts.sliceMs ?? 15;
   let sliceStart = Date.now();
   for (const file of files) {
@@ -332,16 +391,7 @@ export async function findWordforms(
     }
     const sources = filter?.sources(file);
     const pieces = extraction.spans
-      .filter(
-        (span) =>
-          !(
-            vern &&
-            sources &&
-            !resolveSpanLanguages(span, sources).languages.some((l) =>
-              vern.some((v) => primary(v) === primary(l)),
-            )
-          ),
-      )
+      .filter((span) => !(vern && sources && !spanCounts(span, sources, filter)))
       .flatMap((span) => [...piecesOf(span)]);
     let failed: string | undefined;
     for (const batch of batches(pieces)) {

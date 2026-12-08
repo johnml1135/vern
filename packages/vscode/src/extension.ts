@@ -8,17 +8,19 @@ import {
   type EngineState,
   type PanGlossEngine,
   type Result,
+  type RoutedSearchDeps,
   ServeEngine,
   type WordAnalysis,
   type WorkspaceDeps,
 } from "@vern/engine";
-import type { ProjectIndex } from "@vern/fieldworks";
+import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
+import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost } from "./language-host.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { PoolHolder } from "./pool-holder.ts";
@@ -72,9 +74,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   let panglossPath: string | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
+  const indexOptions = { repositoryDir: repositoryDir() };
   const session = new ProjectSession(
     context.globalStorageUri.fsPath,
-    { repositoryDir: repositoryDir() },
+    indexOptions,
     (previousCachedPath) => {
       // The reload made a new cached copy; the serve on the old one is of no further use.
       // An analysis still holding a handle on the old path may start it again; that serve is
@@ -172,13 +175,37 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return e;
       },
     });
-    return { pool: p, router: createRouter(p) };
+    return {
+      pool: p,
+      router: createRouter(p, {
+        catalog: () => catalogOf(openGrammar(), extraProjects),
+        defaultProject: cachedPath,
+      }),
+    };
   }
 
-  /** The open project's engine, loaded on its cached copy (L17), never on the source; or why there is none. */
-  async function engineFor(): Promise<Result<PanGlossEngine>> {
-    await restoring;
-    const cached = cachedPath();
+  /** The open project's cached copy and index, as a catalog entry. */
+  const openGrammar = () =>
+    session.project && session.index
+      ? { cachedPath: session.project.cachedPath, index: session.index }
+      : undefined;
+  /** The projects of `vern.grammarProjects` besides the open one, as of the last search. */
+  let extraProjects: GrammarProject[] = [];
+  const grammarProjects = new GrammarProjects({
+    open: async (source) => {
+      const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
+      return { handle, index: await ProjectIndex.build(handle.cachedPath, indexOptions) };
+    },
+    reindex: (cached) => ProjectIndex.build(cached, indexOptions),
+    onReplaced: (previous) => void releaseEngine(previous),
+    onError: (source, e) =>
+      void vscode.window.showErrorMessage(
+        `Vern: cannot open grammar project "${source}": ${String(e)}`,
+      ),
+  });
+
+  /** The engine of one project, loaded on its cached copy (L17), never on the source; or why there is none. */
+  async function engineOf(cached: string | undefined): Promise<Result<PanGlossEngine>> {
     if (!cached)
       return {
         ok: false,
@@ -195,6 +222,48 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     render();
     if (!r.ok) return r;
     return { ok: true, value: e };
+  }
+
+  /** The open project's engine. */
+  async function engineFor(): Promise<Result<PanGlossEngine>> {
+    await restoring;
+    return engineOf(cachedPath());
+  }
+
+  /** What a routed search needs, or undefined when `vern.grammarProjects` adds no project to the open one. */
+  async function routing(): Promise<Omit<RoutedSearchDeps, "sources"> | undefined> {
+    await restoring;
+    const configured =
+      vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+    extraProjects = await grammarProjects.sync(configured);
+    const catalog = catalogOf(openGrammar(), extraProjects);
+    if (catalog.length < 2) return undefined;
+    const indexes = new Map<string, ProjectIndex>([
+      ...extraProjects.map((p): [string, ProjectIndex] => [p.handle.cachedPath, p.index]),
+    ]);
+    const openIndex = session.index;
+    const open = cachedPath();
+    if (open && openIndex) indexes.set(open, openIndex);
+    return {
+      catalog,
+      ...(open ? { defaultProject: open } : {}),
+      depsFor: async (project) => {
+        const engine = await engineOf(project);
+        const lexicon = indexes.get(project);
+        if (!engine.ok) return engine;
+        if (!lexicon || !panglossPath)
+          return {
+            ok: false,
+            error: { code: "no_project", message: `project ${project} is not open` },
+          };
+        const screen = new CliQueryScreen({
+          command: panglossPath,
+          grammar: project,
+          guess: vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
+        });
+        return { ok: true, value: { screen, engine: engine.value, lexicon } };
+      },
+    };
   }
 
   /** `engineFor`, telling the user about a failure with a popup. */
@@ -278,6 +347,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
   const search: SearchFeature = registerSearch(context, {
     ensureSearch,
+    routing,
     session,
     languages,
     rpcCalls,

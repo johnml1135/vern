@@ -230,7 +230,6 @@ describe("createRouter", () => {
     const { pool } = setup();
     const route = createRouter(pool);
     const a: PanGlossEngine = route({ project: A });
-    expect(route({ project: A, language: "swh" })).toBe(a);
     expect(route({ project: B })).not.toBe(a);
   });
 });

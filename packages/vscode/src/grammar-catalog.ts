@@ -1,0 +1,81 @@
+import type { CatalogProject } from "@vern/engine";
+import type { ProjectHandle, ProjectIndex } from "@vern/fieldworks";
+
+/** A project the router can send spans to: its cached copy (the pool key) and its index. */
+export interface GrammarProject {
+  /** Source `.fwdata` path as configured. */
+  source: string;
+  handle: Pick<ProjectHandle, "cachedPath" | "isStale" | "refresh">;
+  index: ProjectIndex;
+}
+
+export interface GrammarProjectsDeps {
+  open(source: string): Promise<{ handle: GrammarProject["handle"]; index: ProjectIndex }>;
+  /** Rebuilds an index after a refresh moved the cached copy. */
+  reindex(cachedPath: string): Promise<ProjectIndex>;
+  /** Runs with the path of a cached copy a refresh replaced, so its serve can be stopped. */
+  onReplaced?(previousCachedPath: string): void;
+  /** A project that cannot be opened is reported here and left out; the others still route. */
+  onError?(source: string, error: unknown): void;
+}
+
+/**
+ * The extra projects (`vern.grammarProjects`) a span can be routed to besides the open one (#21).
+ * Each is opened once (a cached copy, L17, never the source) and kept in step with its source by mtime.
+ */
+export class GrammarProjects {
+  readonly #deps: GrammarProjectsDeps;
+  readonly #open = new Map<string, GrammarProject>();
+
+  constructor(deps: GrammarProjectsDeps) {
+    this.#deps = deps;
+  }
+
+  /** Makes the open set equal `sources` (in order), opening new ones and refreshing changed ones. */
+  async sync(sources: readonly string[]): Promise<GrammarProject[]> {
+    const wanted = [...new Set(sources.filter((s) => s !== ""))];
+    for (const source of [...this.#open.keys()])
+      if (!wanted.includes(source)) this.#open.delete(source);
+    const out: GrammarProject[] = [];
+    for (const source of wanted) {
+      try {
+        let p = this.#open.get(source);
+        if (!p) {
+          p = { source, ...(await this.#deps.open(source)) };
+          this.#open.set(source, p);
+        } else if (await p.handle.isStale()) {
+          const previous = p.handle.cachedPath;
+          if (await p.handle.refresh()) {
+            p.index = await this.#deps.reindex(p.handle.cachedPath);
+            this.#deps.onReplaced?.(previous);
+          }
+        }
+        out.push(p);
+      } catch (e) {
+        this.#open.delete(source);
+        this.#deps.onError?.(source, e);
+      }
+    }
+    return out;
+  }
+}
+
+/** The vernacular writing-system tags of a project's index. */
+export const vernacularOf = (index: Pick<ProjectIndex, "ws">): string[] =>
+  index
+    .ws()
+    .filter((w) => w.kind === "vern")
+    .map((w) => w.id);
+
+/** The catalog the router reads: the open project first (it is the default), then the extras, skipping a second copy of the same project. */
+export function catalogOf(
+  open: { cachedPath: string; index: Pick<ProjectIndex, "ws"> } | undefined,
+  extras: readonly GrammarProject[],
+): CatalogProject[] {
+  const out: CatalogProject[] = [];
+  if (open) out.push({ project: open.cachedPath, vernacular: vernacularOf(open.index) });
+  for (const p of extras)
+    if (!out.some((c) => c.project === p.handle.cachedPath))
+      out.push({ project: p.handle.cachedPath, vernacular: vernacularOf(p.index) });
+  return out;
+}

@@ -9,9 +9,11 @@ import {
   type Occurrence,
   parseQueryText,
   type Result,
+  type RoutedSearchDeps,
   SEARCHABLE_EXTENSIONS,
   type SourceFile,
   searchWorkspace,
+  searchWorkspaceRouted,
   type WorkspaceDeps,
 } from "@vern/engine";
 import type { Diagnostic } from "@vern/extract";
@@ -27,6 +29,12 @@ import { SearchController } from "../search-controller.ts";
 export interface SearchDeps {
   /** The engine, screen and lexicon for the open project, or why there are none. */
   ensureSearch(): Promise<Result<WorkspaceDeps>>;
+  /**
+   * When more than one project is configured (`vern.grammarProjects`): the catalog, default and
+   * per-project deps a routed search needs, less the file sources the feature supplies. Undefined:
+   * the open project alone (`ensureSearch`).
+   */
+  routing(): Promise<Omit<RoutedSearchDeps, "sources"> | undefined>;
   session: ProjectSession;
   /** Language per span from every declared source (#20). */
   languages: LanguageHost;
@@ -130,15 +138,40 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     return r;
   }
 
+  /** Spans no project matched, per file of the current run: one info diagnostic per file (#21). */
+  const unrouted = new Map<string, number>();
+
+  function unroutedNote(spans: number): vscode.Diagnostic {
+    const d = new vscode.Diagnostic(
+      new vscode.Range(0, 0, 0, 0),
+      `${spans} span${spans === 1 ? "" : "s"} in a language none of the Vern projects has: skipped by the search.`,
+      vscode.DiagnosticSeverity.Information,
+    );
+    d.source = EXTRACT_SOURCE;
+    d.code = "vern.no-grammar";
+    return d;
+  }
+
+  /** Files whose spans all went nowhere never reach `showProblems`; they still get their one note. */
+  function showUnrouted(): void {
+    for (const [path, n] of unrouted) {
+      const uri = uris.get(path);
+      if (!uri || !openPaths.has(path) || shown.has(path)) continue;
+      shown.add(path);
+      problems.set(uri, [unroutedNote(n)]);
+    }
+  }
+
   function showProblems(file: SourceFile, found: readonly Diagnostic[]): void {
     // Open files only: a search must not flood Problems with every file it read. The others are
     // counted in the results, with their names.
     const uri = uris.get(file.path);
-    if (!uri || !openPaths.has(file.path) || found.length === 0) return;
+    const skipped = unrouted.get(file.path) ?? 0;
+    if (!uri || !openPaths.has(file.path) || (found.length === 0 && skipped === 0)) return;
     shown.add(file.path);
-    problems.set(
-      uri,
-      extractProblems(file.text, found.slice(0, MAX_PROBLEMS_PER_FILE)).map((p) => {
+    const skippedNote = skipped ? [unroutedNote(skipped)] : [];
+    problems.set(uri, [
+      ...extractProblems(file.text, found.slice(0, MAX_PROBLEMS_PER_FILE)).map((p) => {
         const d = new vscode.Diagnostic(
           new vscode.Range(
             p.range.start.line,
@@ -155,16 +188,51 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         d.code = p.code;
         return d;
       }),
-    );
+      ...skippedNote,
+    ]);
   }
+
+  const noProject = () => ({
+    ok: false as const,
+    error: { code: "no_project", message: "pick a FieldWorks project first" },
+  });
 
   const controller = new SearchController(
     async (text, signal) => {
       // The collection is this search's output: start empty so nothing stale outlives its search.
       problems.clear();
       shown.clear();
+      unrouted.clear();
       const q = parseQueryText(text);
       if (!q.ok) return q;
+      const routing = await deps.routing();
+      if (routing) {
+        const { files, omitted } = await readFiles(signal);
+        const sources = await deps.languages.sourcesResolver();
+        if (!sources) return noProject();
+        const r = await searchWorkspaceRouted(
+          {
+            ...routing,
+            sources: (file) =>
+              sources({ path: uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
+          },
+          q.value,
+          files,
+          {
+            signal,
+            code,
+            omitted,
+            onDiagnostics: showProblems,
+            onUnrouted: (path, n) => unrouted.set(path, n),
+          },
+        );
+        showUnrouted();
+        if (!r.ok) return r;
+        return {
+          ok: true,
+          value: { ...r.value, problemFiles: r.value.problemFiles.filter((p) => !shown.has(p)) },
+        };
+      }
       const search = await deps.ensureSearch();
       if (!search.ok) return search;
       const { files, omitted } = await readFiles(signal);

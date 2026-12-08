@@ -1,4 +1,5 @@
 import type { PanGlossEngine } from "./engine.ts";
+import { type CatalogProject, chooseGrammar } from "./language/grammar.ts";
 import type {
   AnalyzeOptions,
   EngineState,
@@ -342,20 +343,28 @@ class PooledEngine implements PanGlossEngine {
   }
 }
 
-/** What the router is asked for. */
-export interface RouteRequest {
-  project: string;
-  /**
-   * The language of the span being analysed. Unused until grammar choice by language lands.
-   * TODO(johnml1135/vern#20): choose the grammar from this; until then the project decides.
-   */
-  language?: string;
+/** What the router is asked for: a project, or the languages of a span (its primary first). */
+export type RouteRequest = { project: string } | { languages: readonly string[] };
+
+export interface EngineRouter {
+  (req: { project: string }): PanGlossEngine;
+  /** The engine of the project whose vernacular writing systems match the span's languages; undefined when none does (skip the span). */
+  (req: { languages: readonly string[] }): PanGlossEngine | undefined;
 }
 
-export type EngineRouter = (req: RouteRequest) => PanGlossEngine;
+export interface RouterOptions {
+  /** The projects a span may go to; read per call so a reload or a setting change is seen. */
+  catalog(): readonly CatalogProject[];
+  /** The configured default project: takes spans with no language, and wins a tie. */
+  defaultProject(): string | undefined;
+}
 
-/** The router: one engine per project, from the pool. */
-export function createRouter(pool: EnginePool): EngineRouter {
-  // TODO(johnml1135/vern#20): map (project, language) to the grammar's project here.
-  return (req) => pool.engine(req.project);
+/** The router: one engine per project, from the pool; by language it picks the project with `chooseGrammar`. */
+export function createRouter(pool: EnginePool, opts?: RouterOptions): EngineRouter {
+  const route = (req: RouteRequest): PanGlossEngine | undefined => {
+    if ("project" in req) return pool.engine(req.project);
+    const choice = opts && chooseGrammar(req.languages, opts.catalog(), opts.defaultProject());
+    return choice ? pool.engine(choice.project) : undefined;
+  };
+  return route as EngineRouter;
 }

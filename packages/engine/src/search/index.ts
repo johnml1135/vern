@@ -14,8 +14,10 @@ export {
   isSearchable,
   type Occurrence,
   type ReadError,
+  routeSpans,
   SEARCHABLE_EXTENSIONS,
   type SourceFile,
+  type SpanRouting,
   type VernacularFilter,
   type WordformOccurrences,
 } from "./occurrences.ts";
@@ -48,7 +50,10 @@ export {
 } from "./search.ts";
 export {
   DEFAULT_MAX_WORDFORMS,
+  type RoutedSearchDeps,
+  type RoutedSearchOptions,
   searchWorkspace,
+  searchWorkspaceRouted,
   type WorkspaceDeps,
   type WorkspaceHit,
   type WorkspaceOutcome,

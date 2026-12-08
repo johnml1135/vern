@@ -1,0 +1,234 @@
+import { describe, expect, it } from "vitest";
+import {
+  type CatalogProject,
+  chooseGrammar,
+  createRouter,
+  EnginePool,
+  FakeEngine,
+  type Lexicon,
+  type PanGlossEngine,
+  type QueryScreen,
+  routeSpans,
+  type SourceFile,
+  searchWorkspaceRouted,
+} from "../src/index.ts";
+
+const SWH = "/cache/swh.fwdata";
+const IND = "/cache/ind.fwdata";
+const SME = "/cache/sme.fwdata";
+const catalog: CatalogProject[] = [
+  { project: SWH, vernacular: ["swh", "swh-Latn"] },
+  { project: IND, vernacular: ["id"] },
+];
+
+describe("chooseGrammar", () => {
+  it("takes the first language a project's vernacular includes", () => {
+    expect(chooseGrammar(["id", "swh"], catalog)).toEqual({ project: IND, language: "id" });
+    expect(chooseGrammar(["en", "swh"], catalog)).toEqual({ project: SWH, language: "swh" });
+  });
+
+  it("matches case-folded and by primary subtag", () => {
+    expect(chooseGrammar(["ID"], catalog)?.project).toBe(IND);
+    expect(chooseGrammar(["id-ID"], catalog)?.project).toBe(IND);
+    expect(chooseGrammar(["swh-KE"], catalog)?.project).toBe(SWH);
+  });
+
+  it("prefers an exact tag over a primary-subtag match", () => {
+    const two: CatalogProject[] = [
+      { project: "a", vernacular: ["sw"] },
+      { project: "b", vernacular: ["sw-KE"] },
+    ];
+    expect(chooseGrammar(["sw-KE"], two)?.project).toBe("b");
+  });
+
+  it("breaks a tie with the default project, else catalog order", () => {
+    const both: CatalogProject[] = [
+      { project: "a", vernacular: ["sw"] },
+      { project: "b", vernacular: ["sw"] },
+    ];
+    expect(chooseGrammar(["sw"], both)?.project).toBe("a");
+    expect(chooseGrammar(["sw"], both, "b")?.project).toBe("b");
+  });
+
+  it("sends an empty set to the default project and a set nothing matches nowhere", () => {
+    expect(chooseGrammar([], catalog, IND)).toEqual({ project: IND });
+    expect(chooseGrammar([], catalog)).toBeUndefined();
+    expect(chooseGrammar(["fr", "en"], catalog, IND)).toBeUndefined();
+  });
+});
+
+function setup(maxLoaded = 2) {
+  const created: string[] = [];
+  const disposed: string[] = [];
+  const pool = new EnginePool({
+    maxLoaded,
+    create: (project) => {
+      created.push(project);
+      const e = new FakeEngine({ analyses: {}, entries: {}, known: [] });
+      const dispose = e.dispose.bind(e);
+      e.dispose = async () => {
+        disposed.push(project);
+        await dispose();
+      };
+      return e;
+    },
+  });
+  return { pool, created, disposed };
+}
+
+describe("createRouter by language", () => {
+  it("returns the pool's engine for the chosen project and undefined for no match", () => {
+    const { pool } = setup();
+    const route = createRouter(pool, { catalog: () => catalog, defaultProject: () => SWH });
+    expect(route({ languages: ["id", "swh"] })).toBe(pool.engine(IND));
+    expect(route({ languages: ["en", "swh"] })).toBe(pool.engine(SWH));
+    expect(route({ languages: ["fr"] })).toBeUndefined();
+    expect(route({ project: SME })).toBe(pool.engine(SME));
+  });
+
+  it("starts nothing until an engine is used, and keeps at most 2 loaded (LRU) across three projects", async () => {
+    const { pool, created, disposed } = setup(2);
+    const three = [...catalog, { project: SME, vernacular: ["se"] }];
+    const route = createRouter(pool, { catalog: () => three, defaultProject: () => SWH });
+    const engines = [["swh"], ["id"], ["se"]].map((l) => route({ languages: l }));
+    expect(created).toEqual([]);
+    for (const e of engines) await e?.analyze("x");
+    expect(created).toEqual([SWH, IND, SME]);
+    expect(disposed).toEqual([SWH]);
+    expect(pool.loaded().map((l) => l.project)).toEqual([IND, SME]);
+  });
+});
+
+const lexicon: Lexicon = {
+  msasByGloss: () => [{ entryId: "e1", msaIds: ["m1"] }],
+  stemMsasByCategory: () => [],
+  classToken: () => undefined,
+};
+const query = { version: "motif.query.v2", from: "wordforms", where: { morph: "gloss" } };
+const file = (path: string, body: string): SourceFile => ({ path, text: `<r>${body}</r>` });
+const MIXED = file(
+  "mixed.xml",
+  '<p xml:lang="swh">kitabu</p><p xml:lang="id">buku</p><p xml:lang="fr">livre</p><p xml:lang="swh">mtoto</p>',
+);
+
+/** The pool's engine for segmenting; confirmation is stubbed to fail so every screened word stays a hit. */
+const pooled = (e: PanGlossEngine) => ({
+  get state() {
+    return e.state;
+  },
+  segment: e.segment.bind(e),
+  analyze: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
+});
+
+function routed(maxLoaded = 2) {
+  const { pool, created, disposed } = setup(maxLoaded);
+  const asked: Record<string, string[]> = {};
+  const screenFor = (project: string): QueryScreen => ({
+    async screen(_objects, words) {
+      asked[project] = words;
+      return {
+        ok: true,
+        value: {
+          rows: words.map((wordform, index) => ({
+            index,
+            wordform,
+            answer: "undecided" as const,
+            reason: "test",
+          })),
+          status: { state: "followed", members: [] },
+        },
+      };
+    },
+  });
+  return {
+    pool,
+    created,
+    disposed,
+    asked,
+    deps: (extra: Partial<Parameters<typeof searchWorkspaceRouted>[0]> = {}) => ({
+      catalog,
+      defaultProject: SWH,
+      sources: () => ({ default: "swh" }),
+      depsFor: async (project: string) => ({
+        ok: true as const,
+        value: { screen: screenFor(project), engine: pooled(pool.engine(project)), lexicon },
+      }),
+      ...extra,
+    }),
+  };
+}
+
+describe("searchWorkspaceRouted", () => {
+  it("sends each span to the project of its language and tags the hits", async () => {
+    const t = routed();
+    const unrouted: [string, number][] = [];
+    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], {
+      onUnrouted: (p, n) => unrouted.push([p, n]),
+    });
+    expect(t.asked[SWH]).toEqual(["kitabu", "mtoto"]);
+    expect(t.asked[IND]).toEqual(["buku"]);
+    expect(r.ok && r.value.hits.map((h) => [h.wordform, h.project])).toEqual([
+      ["kitabu", SWH],
+      ["mtoto", SWH],
+      ["buku", IND],
+    ]);
+    // livre (fr) matches no project: skipped, reported once for the file, not an error.
+    expect(unrouted).toEqual([["mixed.xml", 1]]);
+    expect(r.ok && r.value.readErrors).toEqual([]);
+  });
+
+  it("falls back through the ordered set", async () => {
+    const t = routed();
+    // Markup lists en first, which no project has; the second language decides.
+    const f = file("a.xml", '<p xml:lang="en">buku</p>');
+    const sources = (x: SourceFile) => ({
+      file: x.path === "a.md" ? ["en", "id"] : undefined,
+      default: "swh",
+    });
+    const md: SourceFile = { path: "a.md", text: "buku" };
+    const r = await searchWorkspaceRouted(t.deps({ sources }), query, [md, f]);
+    expect(t.asked[IND]).toEqual(["buku"]);
+    expect(t.asked[SWH]).toBeUndefined();
+    expect(r.ok && r.value.hits.map((h) => h.project)).toEqual([IND]);
+  });
+
+  it("uses the default project for the file default and skips a span nothing matches without loading", async () => {
+    const t = routed();
+    const only = file("b.xml", '<p xml:lang="fr">livre</p><p xml:lang="en">book</p>');
+    const unrouted: number[] = [];
+    const r = await searchWorkspaceRouted(t.deps(), query, [only], {
+      onUnrouted: (_p, n) => unrouted.push(n),
+    });
+    expect(r).toMatchObject({ ok: true, value: { hits: [], wordforms: 0 } });
+    expect(unrouted).toEqual([2]);
+    expect(t.created).toEqual([]);
+    const plain: SourceFile = { path: "c.xml", text: "<r>kitabu</r>" };
+    await searchWorkspaceRouted(t.deps(), query, [plain]);
+    expect(t.asked[SWH]).toEqual(["kitabu"]);
+  });
+
+  it("loads only the projects that have spans and respects the pool limit with three projects", async () => {
+    const t = routed(2);
+    const three = [...catalog, { project: SME, vernacular: ["se"] }];
+    const f = file(
+      "m.xml",
+      '<p xml:lang="swh">kitabu</p><p xml:lang="id">buku</p><p xml:lang="se">girji</p>',
+    );
+    const r = await searchWorkspaceRouted(t.deps({ catalog: three }), query, [f]);
+    expect(r.ok && r.value.hits.map((h) => h.project)).toEqual([SWH, IND, SME]);
+    expect(t.created).toEqual([SWH, IND, SME]);
+    expect(t.pool.loaded()).toHaveLength(2);
+    expect(t.disposed).toEqual([SWH]);
+  });
+
+  it("reports the files that have no span in a project once, not per project", async () => {
+    const t = routed();
+    const spans = await routeSpans([MIXED], {
+      sources: () => ({ default: "swh" }),
+      choose: (l) => chooseGrammar(l, catalog)?.project,
+    });
+    expect(spans.projects).toEqual([SWH, IND]);
+    expect(spans.unrouted.get("mixed.xml")).toBe(1);
+    void t;
+  });
+});

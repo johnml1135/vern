@@ -98,6 +98,14 @@
           "minimum": 1,
           "description": "A project's serve that has been unused this many minutes is stopped; the next analysis starts it again. Changing it stops all loaded projects; they restart at the next analysis."
         },
+        "vern.grammarProjects": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "description": "Further FieldWorks projects (.fwdata paths), each with its own grammar. A span goes to the project whose vernacular writing systems include the span's language (its first language, then the rest of its set); the open project is the default. Spans in a language no project has are skipped. At most vern.engine.maxResident projects stay loaded; the least recently used is stopped. Morpheme search routes this way; the analysis panel and hover use the open project."
+        },
         "vern.guide.draftFolder": {
           "type": "string",
           "default": "guide-drafts",

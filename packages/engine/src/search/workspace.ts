@@ -1,4 +1,5 @@
 import type { PanGlossEngine } from "../engine.ts";
+import { type CatalogProject, chooseGrammar, type LanguageSources } from "../language/index.ts";
 import type { Result, SearchHit } from "../types.ts";
 import { type FileOmissions, noOmissions } from "./files.ts";
 import {
@@ -6,6 +7,7 @@ import {
   findWordforms,
   type Occurrence,
   type ReadError,
+  routeSpans,
   type SourceFile,
 } from "./occurrences.ts";
 import { type Lexicon, type ResolvedToken, resolveQuery } from "./resolve.ts";
@@ -36,6 +38,8 @@ export interface WorkspaceSearchOptions extends SearchOptions {
 }
 
 export interface WorkspaceHit extends SearchHit {
+  /** Set by `searchWorkspaceRouted`: the project whose grammar answered. */
+  project?: string;
   occurrences: Occurrence[];
   /** Occurrences in all, of which `occurrences` keeps the first few. */
   occurrenceCount: number;
@@ -150,5 +154,102 @@ export async function searchWorkspace(
       omitted: opts.omitted ?? noOmissions(),
       resolved: resolved.value.resolved,
     },
+  };
+}
+
+export interface RoutedSearchDeps {
+  /** The projects a span may go to, with their vernacular writing systems. */
+  catalog: readonly CatalogProject[];
+  defaultProject?: string;
+  /** The declared language sources of a file (the host's `LanguageHost`). */
+  sources(file: SourceFile): LanguageSources;
+  /** Engine, screen and lexicon for one project; loads it on first use, so only projects with spans are asked. */
+  depsFor(project: string): Promise<Result<WorkspaceDeps>>;
+}
+
+export interface RoutedSearchOptions extends Omit<WorkspaceSearchOptions, "vernacular"> {
+  /** Once per file with spans no project matches (skipped, never an error): the host shows one info diagnostic. */
+  onUnrouted?: (path: string, spans: number) => void;
+}
+
+/**
+ * Morpheme search over files whose spans are in different languages (#21): each span goes to the
+ * project whose vernacular includes its language (`chooseGrammar`), each project is searched with its
+ * own grammar and lexicon, one after another so the pool's resident limit holds, and the hits are
+ * merged with the project that answered. Spans no project matches are skipped.
+ */
+export async function searchWorkspaceRouted(
+  deps: RoutedSearchDeps,
+  query: unknown,
+  files: SourceFile[],
+  opts: RoutedSearchOptions = {},
+): Promise<Result<WorkspaceOutcome>> {
+  const choose = (languages: readonly string[]) =>
+    chooseGrammar(languages, deps.catalog, deps.defaultProject)?.project;
+  const routing = await routeSpans(files, {
+    sources: deps.sources,
+    choose,
+    ...(opts.code ? { code: opts.code } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  for (const [path, spans] of routing.unrouted) opts.onUnrouted?.(path, spans);
+  const { onUnrouted: _, ...rest } = opts;
+  let merged: WorkspaceOutcome | undefined;
+  for (const project of routing.projects) {
+    const d = await deps.depsFor(project);
+    if (!d.ok) return d;
+    const r = await searchWorkspace(d.value, query, files, {
+      ...rest,
+      // Every run extracts the same files; their problems are shown once.
+      ...(merged ? { onDiagnostics: undefined } : {}),
+      vernacular: { tags: [], sources: deps.sources, route: { project, choose } },
+    } as WorkspaceSearchOptions);
+    if (!r.ok) return r;
+    const tagged = r.value.hits.map((h) => ({ ...h, project }));
+    if (!merged) {
+      merged = { ...r.value, hits: tagged };
+      continue;
+    }
+    merged = mergeOutcome(merged, { ...r.value, hits: tagged });
+  }
+  if (merged) return { ok: true, value: merged };
+  // No span goes anywhere: nothing was loaded, nothing was found.
+  return {
+    ok: true,
+    value: {
+      hits: [],
+      counts: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
+      files: 0,
+      skipped: [],
+      readErrors: [],
+      problemFiles: [],
+      wordforms: 0,
+      truncated: 0,
+      omitted: opts.omitted ?? noOmissions(),
+      resolved: [],
+    },
+  };
+}
+
+function mergeOutcome(a: WorkspaceOutcome, b: WorkspaceOutcome): WorkspaceOutcome {
+  const readErrors = [...a.readErrors];
+  for (const e of b.readErrors)
+    if (!readErrors.some((x) => x.path === e.path && x.message === e.message)) readErrors.push(e);
+  return {
+    hits: [...a.hits, ...b.hits].sort((x, y) => ORDER[x.answer] - ORDER[y.answer]),
+    counts: {
+      confirmed: a.counts.confirmed + b.counts.confirmed,
+      maybe: a.counts.maybe + b.counts.maybe,
+      no: a.counts.no + b.counts.no,
+      undecided: a.counts.undecided + b.counts.undecided,
+    },
+    files: a.files,
+    skipped: a.skipped,
+    readErrors,
+    problemFiles: [...new Set([...a.problemFiles, ...b.problemFiles])],
+    wordforms: a.wordforms + b.wordforms,
+    truncated: a.truncated + b.truncated,
+    omitted: a.omitted,
+    resolved: a.resolved,
   };
 }

@@ -12,6 +12,7 @@ export {
   type LoadedGrammar,
   type PoolClock,
   type RouteRequest,
+  type RouterOptions,
   systemClock,
 } from "./pool.ts";
 export * from "./roots/index.ts";
