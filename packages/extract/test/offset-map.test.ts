@@ -73,6 +73,8 @@ function checkRoundTrip(raw: string, span: Span): void {
       // USFM `~` decodes to a no-break space.
       expect(piece === "~" ? "\u00A0" : piece).toBe(text[i]);
     } else {
+      // A USFM verse boundary: one inserted space mapped to the `\\v` marker.
+      if (piece.startsWith("\\v ") && text[i] === " ") continue;
       // An escape: backslash or character reference, decoding to this unit's code point.
       expect(ch === "\\" || ch === "&").toBe(true);
       if (ch === "\\") expect(piece).toBe(`\\${text[i]}`);
@@ -174,6 +176,58 @@ describe("usfm extractor round trip (seeded)", () => {
           throw new Error(`usfm seed ${seed} raw ${JSON.stringify(raw)}: ${e}`);
         }
       }
+    }
+  });
+});
+
+/** Prose is never lost: unique tokens placed in prose contexts all survive; non-prose tokens never do. */
+describe("usfm content invariant (seeded)", () => {
+  it("keeps every prose token and drops every noise token", () => {
+    for (let seed = 1; seed <= 600; seed++) {
+      const r = rng(seed);
+      const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)] as T;
+      let raw = "\\id ZZid\n\\h ZZh\n";
+      const tokens: string[] = [];
+      let k = 0;
+      const next = () => {
+        const t = `Pw${seed}x${k++}`;
+        tokens.push(t);
+        return t;
+      };
+      const n = 1 + Math.floor(r() * 12);
+      for (let i = 0; i < n; i++) {
+        raw += pick(["\\p ", "\\q1 ", "\\v 1 ", "\\c 2\n\\cp ZZcp\n\\p ", "\\m\n"]);
+        const m = 1 + Math.floor(r() * 4);
+        for (let j = 0; j < m; j++) {
+          const t = next();
+          raw += pick([
+            () => t,
+            () => `\\nd ${t}\\nd*`,
+            () => `\\w ${t}|lemma="ZZattr"\\w*`,
+            () => `a|${t}`,
+            () => `http://ex.org/${t}`,
+            () => `\\xyz ${t}\\xyz*`,
+            () => `${t}\\v 7 ${next()}`,
+            () => `${t}\\f + \\ft ZZf\\f*`,
+            () => `${t}\\x - \\xo ZZx\\x*`,
+            () => `${t}\\fig ZZfig|a\\fig*`,
+            () => `${t}\\ior ZZior\\ior*`,
+            () => `${t}\\f + \\ft ZZunclosed\n\\v 8 ${next()}`,
+            () => `${t}\n\\rem ZZrem\n\\restore ZZres\n\\p`,
+          ])();
+          raw += pick([" ", "\n", " ", "\r\n"]);
+        }
+      }
+      const joined = usfmExtractor
+        .extract(raw)
+        .map((s) => s.text)
+        .join("\n");
+      for (const t of tokens) {
+        expect(joined, `seed ${seed} missing ${t} in ${JSON.stringify(raw)}`).toMatch(
+          new RegExp(`(?<![A-Za-z0-9])${t}(?![A-Za-z0-9])`),
+        );
+      }
+      expect(joined, `seed ${seed} leaked noise in ${JSON.stringify(raw)}`).not.toMatch(/ZZ/);
     }
   });
 });

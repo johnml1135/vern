@@ -1,0 +1,48 @@
+/**
+ * USFM marker categories for the extractor.
+ *
+ * Derived by hand from `usfm.sty` v3.0.11 (ubsicap/usfm, `sty/usfm.sty`): `\StyleType` gives the
+ * Paragraph / Character / Note split and `\TextProperties nonpublishable` gives NONPUBLISHABLE.
+ * Not vendored and not generated: the ubsicap/usfm repository carries no LICENSE file (GitHub
+ * reports none), so the licence is unclear; this table lists marker names and categories only.
+ * Cross-checked against usfm-js `USFM_PROPERTIES` (src/js/USFM.js), which has entries for the
+ * same notes and references (`f fe ef ex x fig ca va vp ior rq`). usfm.sty predates `ef`, `ex`,
+ * `efe`, `cat` and `esbe` (USFM 3.1); they are added here. Research: vern-notes/research-extractor-prior-art.md.
+ *
+ * Policy on top of the sty (vern, not from the sty): prose is what a checker should read, so some
+ * publishable markers still carry reference, label or figure content and are dropped.
+ */
+
+/** `\TextProperties` includes `nonpublishable` (usfm.sty): file and publication metadata. */
+const NONPUBLISHABLE = ["id", "usfm", "ide", "rem", "sts", "restore", "periph", "pubinfo"];
+
+/** Paragraph-level label, heading-of-file and reference lines: dropped to end of line (vern policy). */
+const LABEL_LINES = [
+  "h", "h1", "h2", "h3", "toc1", "toc2", "toc3", "toca1", "toca2", "toca3", "cl", "cp", "ib", "ie",
+  "r", "mr", "sr", "cat", "esbe",
+]; // biome-ignore format: a table
+
+/** `\StyleType Note` (usfm.sty: f fe x) plus USFM 3.1 `ef ex efe`: dropped to the closing marker. */
+const NOTES = ["f", "fe", "x", "ef", "ex", "efe"];
+
+/** `\StyleType Character` markers that hold references or figures, not prose (vern policy). */
+const NON_PROSE_CHARACTER = ["fig", "ca", "va", "vp", "rq", "ior"];
+
+/** `\StyleType Character` in usfm.sty minus the dropped ones above; the text stays in its paragraph. */
+const CHARACTER = [
+  "iqt", "qs", "qac", "litl", "lik", "liv", "fr", "ft", "fk", "fq", "fqa", "fl", "fw", "fp", "fv",
+  "fdc", "fm", "fs", "xo", "xop", "xt", "xta", "xk", "xq", "xot", "xnt", "xdc", "xtSee",
+  "xtSeeAlso", "qt", "nd", "tl", "dc", "bk", "sig", "pn", "png", "addpn", "wj", "k", "sls", "ord",
+  "add", "no", "it", "bd", "bdit", "em", "sc", "sup", "jmp", "pro", "rb", "w", "wh", "wg", "wa",
+  "wr", "ndx", "lit",
+]; // biome-ignore format: a table
+/** Numbered character families: `th1..12`, `tc1..12`, `thr`, `tcr`, `thc`, `tcc`, `liv1..5`. */
+const NUMBERED_CHARACTER = /^(?:th|thr|thc|tc|tcr|tcc|liv)\d+$/;
+
+export const SKIP_LINE = new Set([...NONPUBLISHABLE, ...LABEL_LINES]);
+export const SKIP_SPAN = new Set([...NOTES, ...NON_PROSE_CHARACTER]);
+const CHAR = new Set(CHARACTER);
+
+/** Character markers whose text stays in the paragraph (custom `\z...` markers included). */
+export const isCharacter = (name: string): boolean =>
+  CHAR.has(name) || NUMBERED_CHARACTER.test(name) || name.startsWith("z");

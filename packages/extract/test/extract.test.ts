@@ -172,7 +172,7 @@ describe("usfm", () => {
     "\\p",
     '\\v 1 God made~the \\w heaven|lemma="sky"\\w* and\\f + \\fr 1.1 \\ft a note\\f* earth.',
     "\\v 2 It was \\+nd dark\\+nd*.\\x - \\xo 1.1 \\xt Jn 1.1\\x*",
-    '\\q1 Poem line\\fig cap|src="a.jpg"\\fig* end//ing',
+    '\\q1 Poem line\\fig cap|src="a.jpg"\\fig* end //ing',
     "\\ts\\*",
     '\\qt-s |sid="q1"\\*Quoted\\qt-e\\*',
   ].join("\n");
@@ -183,11 +183,11 @@ describe("usfm", () => {
       "The Book",
       "In the beginning",
       "God made\u00A0the heaven and earth.\nIt was dark.",
-      "Poem line ending",
+      "Poem line end ing",
       "Quoted",
     ]);
-    // spans[3]: "Poem line" + "end//ing" -> fig dropped; `//` is a skipped optional break.
-    expect(spans[3]?.text).toBe("Poem line ending");
+    // spans[3]: "Poem line" + "end //ing" -> fig dropped; `//` is a skipped optional break.
+    expect(spans[3]?.text).toBe("Poem line end ing");
   });
 
   it("maps decoded ranges back across skipped notes", () => {
@@ -202,7 +202,46 @@ describe("usfm", () => {
 
   it("copes with CRLF, unclosed notes and an empty file", () => {
     expect(texts(usfmExtractor.extract("\\p\r\nHello \\f + note"))).toEqual(["Hello"]);
+    // An unclosed note ends at the next verse, chapter or paragraph marker.
+    expect(
+      texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\v 2 Kept verse\n\\v 3 more")),
+    ).toEqual(["Hi Kept verse\nmore"]);
+    expect(texts(usfmExtractor.extract("\\p Hi \\f + \\ft oops\n\\q1 Poem"))).toEqual([
+      "Hi",
+      "Poem",
+    ]);
     expect(usfmExtractor.extract("")).toEqual([]);
     expect(usfmExtractor.extract("\\id MAT\r\n\\p\r\nA\r\nB")[0]?.text).toBe("A\r\nB");
+  });
+
+  it("keeps prose after a \\cp line and drops the label", () => {
+    expect(texts(usfmExtractor.extract("\\c 1\n\\cp A\n\\p\n\\v 1 Hello world."))).toEqual([
+      "Hello world.",
+    ]);
+  });
+
+  it("applies | attribute skipping only inside an open character marker", () => {
+    expect(texts(usfmExtractor.extract("\\p a|b \\nd Lord\\nd* c"))).toEqual(["a|b Lord c"]);
+    expect(texts(usfmExtractor.extract('\\p \\w gloss|lemma="x"\\w* y'))).toEqual(["gloss y"]);
+  });
+
+  it("keeps // inside words and URLs, drops the optional break", () => {
+    expect(texts(usfmExtractor.extract("\\p see http://example.org/x end //next"))).toEqual([
+      "see http://example.org/x end next",
+    ]);
+  });
+
+  it("treats a marker with a matching closer as a character marker; \\ior is dropped", () => {
+    expect(texts(usfmExtractor.extract("\\p A \\xyz foo\\xyz* c"))).toEqual(["A foo c"]);
+    expect(texts(usfmExtractor.extract("\\p A \\ior 1:1\\ior* c"))).toEqual(["A  c"]);
+  });
+
+  it("keeps verse boundaries between words and drops \\restore", () => {
+    const raw = "\\p ok\\v 2 Next. \\v 3 \\w Third\\w*\n\\v 4 Four\n\\restore note\n\\p Z";
+    const [s, z] = usfmExtractor.extract(raw);
+    expect(s?.text).toBe("ok Next. Third\nFour");
+    expect(z?.text).toBe("Z");
+    const i = s?.text.indexOf(" Next") ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([i, i + 1]) ?? [0, 0]))).toBe("\\v 2 ");
   });
 });

@@ -1,5 +1,6 @@
 import { spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Extractor, Span } from "./types.ts";
+import { isCharacter, SKIP_LINE, SKIP_SPAN } from "./usfm-markers.ts";
 
 /**
  * USFM extractor: a small custom lexer, no word tokenizing. One span per paragraph-level block
@@ -7,34 +8,43 @@ import type { Extractor, Span } from "./types.ts";
  *
  * Skipped syntax (never in a span, gaps in the offset map):
  * - every marker itself (`\w`, `\+nd`, `\nd*`, `\v`) and the single whitespace after it;
- * - verse and chapter numbers (`\v 1-2`, `\c 3`) and the optional `//` line break;
+ * - verse and chapter numbers (`\v 1-2`, `\c 3`); a verse marker between two words leaves one space
+ *   (mapped to the marker) so they do not glue;
+ * - the optional line break `//`, only when whitespace or an edge touches it (`http://x` is kept);
  * - attribute lists in character markers (`\w word|lemma="x"\w*` keeps `word`);
  * - milestones (`\qt-s |sid="x"\*`, `\ts\*`) and `\zNamespace` markers (their text is kept).
  *
+ * Marker categories come from usfm.sty v3.0.11 (see usfm-markers.ts for the derivation and licence note).
  * Non-prose, dropped with their content (see SKIP_LINE and SKIP_SPAN):
  * - line markers to end of line: `\id \ide \usfm \sts \rem \h \toc1-3 \tocN \cl \ib \r \mr \sr
- *   \periph \cat \esbe`;
- * - enclosed notes and references, to their closing marker: footnotes `\f \fe \ef`, cross references
- *   `\x \ex`, figures `\fig`, alternate numbers `\ca \cp \va \vp`, quotation references `\rq`.
+ *   \periph \cat \esbe \cp \restore \pubinfo \toca1-3 \ie`;
+ * - enclosed notes and references, to their closing marker: footnotes `\f \fe \ef \efe`, cross references
+ *   `\x \ex`, figures `\fig`, alternate numbers `\ca \va \vp`, quotation references `\rq`, `\ior`.
  *
- * `~` decodes to a no-break space (one unit, raw length 1). Unknown markers are treated as paragraph
- * breaks and dropped, so their text becomes its own span.
+ * `~` decodes to a no-break space (one unit, raw length 1). A marker not in the tables is a character
+ * marker when its `\name*` closer appears before the next paragraph-level marker; otherwise it is a
+ * paragraph break and dropped, so its text becomes its own span. `|` starts an attribute list only
+ * inside an open character marker.
  */
 
-const SKIP_LINE = new Set([
-  "id", "ide", "usfm", "sts", "rem", "h", "h1", "h2", "h3", "toc1", "toc2", "toc3", "tocN",
-  "cl", "ib", "r", "mr", "sr", "periph", "cat", "esbe",
-]); // biome-ignore format: a table
-const SKIP_SPAN = new Set(["f", "fe", "ef", "x", "ex", "fig", "ca", "cp", "va", "vp", "rq"]);
-const NUMBERED = new Set(["v", "c"]);
-const CHAR = new Set([
-  "add", "bk", "dc", "em", "jmp", "k", "nd", "ord", "pn", "png", "qt", "sig", "sls", "tl", "wj",
-  "w", "wg", "wh", "wa", "bd", "it", "bdit", "no", "sc", "sup", "rb", "pro", "qac", "qs", "ndx",
-  "litl", "lik", "liv", "fr", "fq", "fqa", "fk", "fl", "fw", "fp", "fv", "fdc", "fm", "ft",
-  "xo", "xk", "xq", "xt", "xta", "xop", "xot", "xnt", "xdc", "th", "thr", "tc", "tcr", "va", "vp",
-]); // biome-ignore format: a table
-
 const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r";
+const inline = (name: string) => isCharacter(name) || SKIP_SPAN.has(name);
+
+/**
+ * Scans forward from `from` for `\name*` (or `\+name*`). Stops without consuming at the next `\v`,
+ * `\c` or paragraph-level marker. `end` is after the closer, or where the scan stopped.
+ */
+function scan(raw: string, from: number, name: string): { end: number; closed: boolean } {
+  const re = /\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/g;
+  re.lastIndex = from;
+  for (let m = re.exec(raw); m; m = re.exec(raw)) {
+    const mn = m[2] as string;
+    if (m[4] === "*" && mn === name) return { end: m.index + m[0].length, closed: true };
+    if (m[4] === "*" || m[3] || m[1] || inline(mn)) continue;
+    return { end: m.index, closed: false }; // \v, \c or a paragraph-level marker
+  }
+  return { end: raw.length, closed: false };
+}
 
 export const usfmExtractor: Extractor = {
   id: "usfm",
@@ -42,6 +52,8 @@ export const usfmExtractor: Extractor = {
   extract(raw) {
     const spans: Span[] = [];
     let units: Unit[] = [];
+    let open: string[] = []; // open character markers, for `|` attribute lists
+    let boundary: { raw: number; length: number } | undefined; // a skipped verse number
     const flush = () => {
       let a = 0;
       let b = units.length;
@@ -52,6 +64,16 @@ export const usfmExtractor: Extractor = {
         spans.push({ text, raw: r, map });
       }
       units = [];
+      open = [];
+      boundary = undefined;
+    };
+    const push = (text: string, at: number) => {
+      const last = units[units.length - 1];
+      if (boundary && last && !isSpace(last.text) && !isSpace(text)) {
+        units.push({ text: " ", raw: boundary.raw, rawLength: boundary.length });
+      }
+      boundary = undefined;
+      units.push({ text, raw: at, rawLength: 1 });
     };
     const n = raw.length;
     const eol = (from: number) => {
@@ -59,38 +81,30 @@ export const usfmExtractor: Extractor = {
       while (j < n && raw[j] !== "\n" && raw[j] !== "\r") j++;
       return j;
     };
-    /** Position after the closing `\name*` (or `\*` when name is empty), or end of input. */
-    const closer = (from: number, name: string) => {
-      const marks = name === "" ? ["\\*"] : [`\\${name}*`, `\\+${name}*`];
-      let best = n;
-      for (const m of marks) {
-        const k = raw.indexOf(m, from);
-        if (k >= 0 && k + m.length < best) best = k + m.length;
-      }
-      return best;
-    };
     let i = 0;
     while (i < n) {
       const c = raw[i] as string;
       if (c === "\\") {
-        const m = /^\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/.exec(raw.slice(i, i + 40));
         if (raw[i + 1] === "*") {
           i += 2;
           continue;
         }
+        const start = i;
+        const m = /^\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/.exec(raw.slice(i, i + 40));
         if (!m) {
           i += 1; // a lone backslash is skipped
           continue;
         }
         const name = m[2] as string;
-        const closing = m[4] === "*";
         i += m[0].length;
         if (m[3]) {
-          // Milestone: skip through its `\*`.
-          i = closer(i, "");
+          const k = raw.indexOf("\\*", i); // milestone: through its `\*`
+          i = k < 0 ? n : k + 2;
           continue;
         }
-        if (closing) {
+        if (m[4] === "*") {
+          const k = open.lastIndexOf(name);
+          if (k >= 0) open.length = k;
           continue;
         }
         if (isSpace(raw[i])) i += raw[i] === "\r" && raw[i + 1] === "\n" ? 2 : 1;
@@ -98,32 +112,38 @@ export const usfmExtractor: Extractor = {
           flush();
           i = eol(i);
         } else if (SKIP_SPAN.has(name)) {
-          i = closer(i, name);
+          i = scan(raw, i, name).end;
         } else if (name === "ts") {
           i = raw.startsWith("\\*", i) ? i + 2 : i;
           flush();
-        } else if (NUMBERED.has(name)) {
+        } else if (name === "v" || name === "c") {
           if (name === "c") flush();
           while (i < n && !isSpace(raw[i]) && raw[i] !== "\\") i++;
           if (isSpace(raw[i])) i += 1;
-        } else if (CHAR.has(name) || name.startsWith("z") || m[1] === "+") {
-          // Character or custom marker: text stays in the current span.
+          if (name === "v") boundary = { raw: start, length: i - start };
+        } else if (isCharacter(name) || m[1] === "+") {
+          open.push(name);
+        } else if (scan(raw, i, name).closed) {
+          open.push(name); // unknown marker with a closer: a character marker
         } else {
           flush();
         }
         continue;
       }
-      if (c === "|" && units.length > 0 && /\\\+?[A-Za-z0-9]+\*/.test(raw.slice(i, i + 200))) {
+      if (c === "|" && open.length > 0) {
         // Attribute list of a character marker: skip to the next marker.
         while (i < n && raw[i] !== "\\") i++;
         continue;
       }
-      if (c === "/" && raw[i + 1] === "/") {
+      if (
+        c === "/" &&
+        raw[i + 1] === "/" &&
+        (i === 0 || isSpace(raw[i - 1]) || i + 2 >= n || isSpace(raw[i + 2]))
+      ) {
         i += 2;
         continue;
       }
-      if (c === "~") units.push({ text: " ", raw: i, rawLength: 1 });
-      else units.push({ text: c, raw: i, rawLength: 1 });
+      push(c === "~" ? "\u00A0" : c, i);
       i++;
     }
     flush();
