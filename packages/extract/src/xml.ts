@@ -100,6 +100,13 @@ export function alignXmlText(
   return out;
 }
 
+/** XLIFF 1.2 `ctype="lb"`, XLIFF 2 `subType="xlf:lb"`, TMX `type="lb"` or `x-html-br`. */
+const isLineBreak = (attrs: Record<string, string>) =>
+  attrs.ctype === "lb" ||
+  attrs.subType === "xlf:lb" ||
+  attrs.type === "lb" ||
+  attrs.type === "x-html-br";
+
 const local = (name: string) => name.slice(name.indexOf(":") + 1);
 
 function matches(pattern: string, path: readonly string[]): boolean {
@@ -177,8 +184,21 @@ export function createXmlExtractor(opts: XmlOptions): Extractor {
         emit(units, runLang, runRole, opts.dropSpan);
       };
 
+      let afterCode = false; // an inline code sits between the run's end and the next text
       const add = (units: Unit[], frame: Frame) => {
         if (run.length > 0 && (runLang !== frame.lang || runRole !== frame.role)) flush();
+        if (afterCode && run.length > 0 && /^\s$/.test((run[run.length - 1] as Unit).text)) {
+          // `Click <x/> here` reads with one space.
+          let k = 0;
+          while (
+            k < units.length &&
+            /^\s$/.test((units[k] as Unit).text) &&
+            !(units[k] as Unit).keep
+          )
+            k++;
+          units = units.slice(k);
+        }
+        afterCode = false;
         runLang = frame.lang;
         runRole = frame.role;
         run.push(...units);
@@ -284,7 +304,9 @@ export function createXmlExtractor(opts: XmlOptions): Extractor {
         const code = !!parent?.code || rule?.action === "code";
         const inline = !skip && rule?.action === "inline" && !!parent?.prose;
         const prose = matchedOnly ? !!parent?.prose || rule?.action === "text" : true;
-        if (!inline && !code) flush();
+        // A line-break code ends the span; any other inline code keeps its sentence together.
+        if ((!inline && !code) || (rule?.action === "code" && isLineBreak(attrs))) flush();
+        if (code) afterCode = true;
         let lang = parent?.lang;
         if (rule?.language && !("xml:lang" in attrs)) lang = rule.language;
         else if ("xml:lang" in attrs)
@@ -429,10 +451,27 @@ function androidEscapes(units: Unit[]): Unit[] {
 }
 
 // HTML tags (from CDATA or escaped as &lt;b&gt;) and printf-style specifiers are not prose. A bare
-// specifier (`%d`) is not read when glued to a following letter (`20%off`); `%1$s` always is.
+// specifier (`%d`) is not read when glued to a preceding word (`20%off`); `%1$s` always is.
 const TAG = /<\/?[A-Za-z][^<>]*>/g;
 const SPECIFIER =
-  /%%|%\d+\$[-#+0,(]*\d*(?:\.\d+)?[sSdDfFxXoOeEgGcCbBhHn]|%[-#+0,(]*\d*(?:\.\d+)?[sSdDfFxXoOeEgGcCbBhHn](?![\p{L}\p{N}])/gu;
+  /%%|%\d+\$[-#+0,(]*\d*(?:\.\d+)?[sSdDfFxXoOeEgGcCbBhHn]|%[-#+0,(]*\d*(?:\.\d+)?[sSdDfFxXoOeEgGcCbBhHn]/g;
+
+/**
+ * Specifier ranges. A bare one (`%d`) is markup unless the `%` is glued to a letter or digit before it
+ * (`20%off`), except right after another specifier (`%d%s`). What follows does not matter (`%dKB`).
+ */
+function specifiers(decoded: string): [number, number][] {
+  const out: [number, number][] = [];
+  let last = -1;
+  for (const m of decoded.matchAll(SPECIFIER)) {
+    const bare = !m[0].startsWith("%%") && !m[0].includes("$");
+    const prev = decoded[m.index - 1];
+    if (bare && m.index !== last && prev !== undefined && /[\p{L}\p{N}]/u.test(prev)) continue;
+    last = m.index + m[0].length;
+    out.push([m.index, last]);
+  }
+  return out;
+}
 const VOID = /^(?:br|hr|img|wbr)$/i;
 
 /**
@@ -494,12 +533,9 @@ export function unescapeAndroid(input: Unit[]): Unit[] {
       b.interpret(u.text, u.rawLength, u.keep);
     }
   };
-  const ranges: [number, number][] = [
-    ...markupTags(decoded),
-    ...[...decoded.matchAll(SPECIFIER)].map(
-      (m) => [m.index, m.index + m[0].length] as [number, number],
-    ),
-  ].sort((x, y) => x[0] - y[0]);
+  const ranges: [number, number][] = [...markupTags(decoded), ...specifiers(decoded)].sort(
+    (x, y) => x[0] - y[0],
+  );
   for (const [from0, to0] of ranges) {
     if (from0 < (starts[k] ?? decoded.length)) continue; // overlaps what was just skipped
     copy(from0);

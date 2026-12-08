@@ -398,9 +398,14 @@ describe("android quote state, entities and markup", () => {
     expect(one("a&lt;b&gt;c").spans.map((s) => s.text)).toEqual(["a<b>c"]);
     expect(one("x<b>y</b>").spans.map((s) => s.text)).toEqual(["xy"]);
   });
-  it("does not read a specifier glued to a word", () => {
-    expect(one("20%off today").spans.map((s) => s.text)).toEqual(["20%off today"]);
-    expect(one("Hi %s and %1$d, 5%d%%").spans.map((s) => s.text)).toEqual(["Hi  and , 5"]);
+  it("keeps a word glued before the %, and reads a specifier whatever follows it", () => {
+    const t = (x: string) => one(x).spans.map((s) => s.text);
+    expect(t("20%off today")).toEqual(["20%off today"]);
+    expect(t("5%d%%")).toEqual(["5%d"]);
+    expect(t("%dm ago")).toEqual(["m ago"]);
+    expect(t("%dKB free, %dMB %s%s used")).toEqual(["KB free, MB  used"]);
+    expect(t("Open %sfile")).toEqual(["Open file"]);
+    expect(t("%d KB and %1$s")).toEqual(["KB and"]);
   });
 });
 
@@ -409,6 +414,25 @@ describe("inline codes do not fragment", () => {
     const raw =
       '<xliff version="1.2"><file source-language="en"><body><trans-unit id="1"><source>Click <x id="1"/>here <bpt id="2">&lt;b&gt;</bpt>to<ept id="2">&lt;/b&gt;</ept> go</source><note>n</note></trans-unit></body></file></xliff>';
     expect(view(xliffExtractor.extract(raw).spans)).toEqual([["Click here to go", "en"]]);
+  });
+  it("pins how codes meet text: glued, one space, kept punctuation", () => {
+    const t = (inner: string) =>
+      xliffExtractor
+        .extract(
+          `<xliff version="1.2"><file source-language="en"><body><trans-unit id="1"><source>${inner}</source></trans-unit></body></file></xliff>`,
+        )
+        .spans.map((s) => s.text);
+    expect(t("Click<x id='1'/>here")).toEqual(["Clickhere"]);
+    expect(t("Click <x id='1'/> here")).toEqual(["Click here"]);
+    expect(t("Hello <ph id='1'>{0}</ph>, bye")).toEqual(["Hello , bye"]);
+  });
+  it("breaks the span at a line-break code", () => {
+    const raw =
+      '<xliff version="1.2"><file source-language="en"><body><trans-unit id="1"><source>Line one<x id="1" ctype="lb"/>line two<x id="2" ctype="bold"/>more</source></trans-unit></body></file></xliff>';
+    expect(xliffExtractor.extract(raw).spans.map((s) => s.text)).toEqual([
+      "Line one",
+      "line twomore",
+    ]);
   });
   it("reads TMX sub text inside bpt and ept as part of the segment", () => {
     const raw =
@@ -486,6 +510,16 @@ describe("json diagnostics, JSON Lines and raw newlines", () => {
     expect(r.spans.map((s) => s.text)).toEqual(["one", "two", "three", "four"]);
     expect(r.diagnostics).toEqual([]);
     expect(raw.slice(...(r.spans[3]?.raw ?? [0, 0]))).toBe("four");
+  });
+  it("ends a string at a raw newline when the next line starts a value, so later lines survive", () => {
+    const raw = '{"a":"line one\n{"b":"two"}\n{"c":"three"}\n';
+    const r = jsonExtractor.extract(raw);
+    expect(r.spans.map((s) => s.text)).toEqual(["line one", "two", "three"]);
+    expect(r.spans.some((s) => s.text.includes("{"))).toBe(false);
+    expect(r.diagnostics.map((d) => d.code)).toContain("json.raw-newline");
+    expect(raw.slice(...(r.spans[1]?.raw ?? [0, 0]))).toBe("two");
+    const r2 = jsonExtractor.extract('{"a":"x"}\n{"b":"two\n{"c":"three"}\n{"d":"four"}\n');
+    expect(r2.spans.map((s) => s.text)).toEqual(["x", "two", "three", "four"]);
   });
   it("keeps a raw newline inside a string, with a warning at the newline", () => {
     const raw = '{"a":"x\ny","b":"z"}';

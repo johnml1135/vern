@@ -98,14 +98,21 @@ function noteUnits(raw: string, from: number, end: number): Unit[] {
   while (i < end && isSpace(raw[i])) i++;
   if (i < end && raw[i] !== "\\") while (i < end && !isSpace(raw[i])) i++; // the caller: `+`, `-` or a char
   let skipping: string | undefined; // a reference marker whose text is dropped
+  const open: string[] = []; // character markers with a closer, for `|` attribute lists
   let attrs = false;
+  let gap = false; // something was dropped since the last kept unit
   while (i < end) {
     const c = raw[i] as string;
     if (c === "\\") {
+      if (raw[i + 1] === "*") {
+        i += 2; // a stray closer
+        continue;
+      }
       const m = /^\\(\+?)([A-Za-z][A-Za-z0-9]*)(-[se])?(\*?)/.exec(
         raw.slice(i, Math.min(end, i + 40)),
       );
       attrs = false;
+      gap = true;
       if (!m) {
         i++;
         continue;
@@ -119,15 +126,30 @@ function noteUnits(raw: string, from: number, end: number): Unit[] {
       }
       if (m[4] === "*") {
         if (name === skipping) skipping = undefined;
+        const k = open.lastIndexOf(name);
+        if (k >= 0) open.length = k;
         continue;
       }
       if (isSpace(raw[i])) i += raw[i] === "\r" && raw[i + 1] === "\n" ? 2 : 1;
       skipping = NOTE_REFERENCE_MARKERS.has(name) || SKIP_SPAN.has(name) ? name : undefined;
+      const closer = raw.indexOf(`\\${m[1]}${name}*`, i);
+      if (closer >= 0 && closer < end) open.push(name);
       continue;
     }
-    if (c === "|") attrs = true;
-    if (!skipping && !attrs) {
+    if (c === "|" && open.length > 0) attrs = true;
+    if (skipping || attrs) {
+      gap = true;
+    } else if (
+      c === "/" &&
+      raw[i + 1] === "/" &&
+      (i === from || isSpace(raw[i - 1]) || i + 2 >= end || isSpace(raw[i + 2]))
+    ) {
+      i += 2; // the optional line break
+      gap = true;
+      continue;
+    } else if (!(gap && isSpace(c) && isSpace(units[units.length - 1]?.text))) {
       units.push({ text: c === "~" ? "\u00A0" : c, raw: i, rawLength: 1 });
+      gap = false;
     }
     i++;
   }
@@ -178,10 +200,9 @@ export const usfmExtractor: Extractor = {
         spans.push({ text, raw: r, map, role: "note" });
       }
       if (!closed) {
-        const isNote = NOTE_MARKERS.has(name);
         diagnostics.push({
           severity: "warning",
-          code: isNote ? "usfm.unclosed-note" : "usfm.unclosed-marker",
+          code: "usfm.unclosed-note",
           raw: [start, end],
           message: `\\${name} has no closing \\${name}*; it ends at the next verse, chapter or paragraph marker`,
         });

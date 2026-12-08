@@ -320,4 +320,26 @@ describe("usfm", () => {
     expect(diagnostics[0]?.message).toMatch(/\\f/);
     expect(usfmExtractor.extract("\\p Hi \\f + \\ft ok\\f* there").diagnostics).toEqual([]);
   });
+  it("skips | only inside a character marker with a closer in a note", () => {
+    const note = (raw: string) =>
+      usfmExtractor
+        .extract(raw)
+        .spans.filter((s) => s.role === "note")
+        .map((s) => s.text);
+    expect(note("\\p A\\f + \\ft Use a | bar in text.\\f* B")).toEqual(["Use a | bar in text."]);
+    expect(note('\\p A\\f + \\ft see \\w word|lemma="x"\\w* here\\f* B')).toEqual([
+      "see word here",
+    ]);
+  });
+
+  it("drops // breaks, stray closers and doubled spaces in notes", () => {
+    const note = (raw: string) =>
+      usfmExtractor
+        .extract(raw)
+        .spans.filter((s) => s.role === "note")
+        .map((s) => s.text);
+    expect(note("\\p A\\f + \\ft one//two and // three\\f* B")).toEqual(["one//two and three"]);
+    expect(note("\\p A\\f + \\ft see\\*\\f* B")).toEqual(["see"]);
+    expect(note("\\p A\\x - \\xta see \\xt Gen 1:2\\xt* done\\x* B")).toEqual(["see done"]);
+  });
 });
