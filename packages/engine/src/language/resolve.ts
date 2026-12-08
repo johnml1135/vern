@@ -15,10 +15,7 @@ export interface LanguageSources {
   readonly file?: readonly string[];
   /** Already looked up in the folder map, see `lookupFolderLanguages`. */
   readonly folder?: readonly string[];
-  /**
-   * Ordered `languages` from the resolved config.
-   * TODO(#29): read this from packages/engine/src/config once it lands; callers inject it until then.
-   */
+  /** Ordered `languages` from the merged `pangloss.config` (src/config). */
   readonly config?: readonly string[];
   /** Last resort, the project default. */
   readonly default: string;

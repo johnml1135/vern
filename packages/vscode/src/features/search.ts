@@ -6,6 +6,7 @@ import {
   type FileCandidate,
   type FileOmissions,
   isSearchable,
+  languageSourcesFor,
   type Occurrence,
   parseQueryText,
   type Result,
@@ -20,6 +21,7 @@ import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import { webviewHtml } from "../html.ts";
+import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { SearchController } from "../search-controller.ts";
 
@@ -27,6 +29,8 @@ export interface SearchDeps {
   /** The engine, screen and lexicon for the open project, or why there are none. */
   ensureSearch(): Promise<Result<WorkspaceDeps>>;
   session: ProjectSession;
+  /** Language per span from every declared source (#20). */
+  languages: LanguageHost;
   rpcCalls: (keyof Api)[];
 }
 
@@ -169,8 +173,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ?.ws()
         .filter((w) => w.kind === "vern")
         .map((w) => w.id);
+      // The same settings serve every file of this run: sources are looked up per file, not re-read.
+      const languages = await deps.languages.settings();
       const r = await searchWorkspace(search.value, q.value, files, {
         signal,
+        ...(languages ? { languages: (file) => languageSourcesFor(languages, file) } : {}),
         code,
         onDiagnostics: showProblems,
         omitted,

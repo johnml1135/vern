@@ -5,6 +5,14 @@ export {
   resolveSentenceLanguages,
   type SentenceDetector,
 } from "./detect.ts";
+export { fileLanguages } from "./file.ts";
+export {
+  type LanguageFile,
+  type LanguageSettings,
+  languageSourcesFor,
+  projectDefaultLanguage,
+  resolveFileSpanLanguages,
+} from "./host.ts";
 export {
   type DocumentLanguage,
   documentLanguage,

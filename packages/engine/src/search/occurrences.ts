@@ -14,7 +14,7 @@ import {
   xliffExtractor,
   xmlExtractor,
 } from "@vern/extract";
-import { resolveSpanLanguages } from "../language/index.ts";
+import { type LanguageSources, resolveSpanLanguages } from "../language/index.ts";
 import { yieldToLoop } from "./files.ts";
 
 /** A file the host read: `path` is the host's name for it, kept in every occurrence. */
@@ -142,6 +142,11 @@ export interface FindOptions {
    * primary subtag (`id` accepts `id-ID`). Absent: every span counts.
    */
   vernacular?: readonly string[];
+  /**
+   * The declared language sources of a file (`languageSourcesFor`); absent: markup only, with the
+   * first vernacular writing system as the default.
+   */
+  languages?: (file: SourceFile) => LanguageSources;
   /** Code extractors, loaded per language on first use; without them code files are skipped. */
   code?: CodeExtractors;
   /**
@@ -230,10 +235,12 @@ export async function findWordforms(
     } catch {
       // Diagnostics are advisory; the search goes on.
     }
+    const sources = vern ? (opts.languages?.(file) ?? { default: vern[0] as string }) : undefined;
     for (const span of extraction.spans) {
       if (
         vern &&
-        !resolveSpanLanguages(span, { default: vern[0] as string }).languages.some((l) =>
+        sources &&
+        !resolveSpanLanguages(span, sources).languages.some((l) =>
           vern.some((v) => primary(v) === primary(l)),
         )
       )

@@ -95,9 +95,39 @@ exec node "${fakePangloss}" "${transcript}"
     const membaca = state.outcome?.hits.find((h) => h.wordform === "membaca");
     assert.strictEqual(membaca?.answer, "confirmed");
     assert.strictEqual(membaca?.analyses[0]?.morphs[1]?.entryId, ID.bacaEntry);
+    // Declared sources (#20): other/english.txt is mapped to `en` by the workspace's
+    // .pangloss/pangloss.config.json folder map, so its "membaca" is not searched; other/indonesian.md
+    // declares `languages: [id]` in its front matter, which beats that folder map.
     assert.deepStrictEqual(
-      membaca?.occurrences.map((o) => [o.path.endsWith("indonesian.txt"), o.line, o.column]),
-      [[true, 0, 0]],
+      membaca?.occurrences
+        .map((o) => [o.path.replace(/\\/g, "/").split("/").pop(), o.line, o.column])
+        .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
+      [
+        ["indonesian.md", 4, 0],
+        ["indonesian.txt", 0, 0],
+      ],
+    );
+    assert.ok(
+      !membaca?.occurrences.some((o) => o.path.endsWith("english.txt")),
+      "the folder map keeps the English folder out",
+    );
+    // The one host function resolves the same sources for later features.
+    const none = { languages: undefined };
+    assert.deepStrictEqual(await api.languages.resolve({ path: "other/x.txt", text: "x" }, none), {
+      languages: ["en"],
+      source: "folder",
+    });
+    assert.deepStrictEqual(await api.languages.resolve({ path: "notes/x.txt", text: "x" }, none), {
+      languages: ["id"],
+      source: "default",
+    });
+    assert.deepStrictEqual(
+      await api.languages.resolve({ path: "other/x.md", text: "---\nlang: sw\n---\nx" }, none),
+      { languages: ["sw"], source: "file" },
+    );
+    assert.deepStrictEqual(
+      await api.languages.resolve({ path: "other/x.md", text: "x" }, { languages: ["ar"] }),
+      { languages: ["ar"], source: "markup" },
     );
     assert.ok(!state.outcome?.hits.some((h) => h.wordform === "xqzvk"), "xqzvk cannot use it");
     assert.ok((state.outcome?.counts.no ?? 0) >= 1);
@@ -166,12 +196,12 @@ exec node "${fakePangloss}" "${transcript}"
     assert.strictEqual(api.searchState().status, "done");
 
     // A gloss nothing has is an error the page can show, not an empty result.
-    const none = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+    const nonesuch = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
       "vern.searchMorphemes",
       { query: "nonesuch" },
     );
-    assert.strictEqual(none?.status, "error");
-    assert.strictEqual(none.error?.code, "no_match");
+    assert.strictEqual(nonesuch?.status, "error");
+    assert.strictEqual(nonesuch.error?.code, "no_match");
     // Every search starts with an empty Problems collection, so what the first one showed is gone.
     assert.strictEqual(
       vscode.languages.getDiagnostics(clear1).length,

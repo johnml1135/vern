@@ -25,6 +25,8 @@ export interface WorkspaceSearchOptions extends SearchOptions {
   maxOccurrences?: number;
   /** Passed to `findWordforms`: spans in another language are not searched. */
   vernacular?: readonly string[];
+  /** Passed to `findWordforms`: the declared language sources per file. */
+  languages?: FindOptions["languages"];
   /** Passed to `findWordforms`: code extractors and the diagnostics callback. */
   code?: FindOptions["code"];
   onDiagnostics?: FindOptions["onDiagnostics"];
@@ -90,6 +92,7 @@ export async function searchWorkspace(
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
     ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),
+    ...(opts.languages ? { languages: opts.languages } : {}),
     ...(opts.code ? { code: opts.code } : {}),
     ...(opts.onDiagnostics ? { onDiagnostics: opts.onDiagnostics } : {}),
   });

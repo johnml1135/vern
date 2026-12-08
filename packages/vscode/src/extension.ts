@@ -19,6 +19,7 @@ import { type AnalysisFeature, register as registerAnalysis } from "./features/a
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
+import { createLanguageHost, type LanguageHost } from "./language-host.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
@@ -50,6 +51,8 @@ export interface VernApi {
   lastSelection(): SelectionState | undefined;
   /** The Grammar Guide viewer, drafting and editor (features/guide.ts). */
   readonly guide: GuideApi;
+  /** The one language-per-span resolution (language-host.ts); later features reuse it. */
+  readonly languages: LanguageHost;
   /** The morpheme search page's state (features/search.ts). */
   searchState(): SearchState;
 }
@@ -267,7 +270,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     });
     return { ok: true, value: { screen, engine, lexicon } };
   }
-  const search: SearchFeature = registerSearch(context, { ensureSearch, session, rpcCalls });
+  const languages = createLanguageHost({ index: () => session.index });
+  const search: SearchFeature = registerSearch(context, {
+    ensureSearch,
+    session,
+    languages,
+    rpcCalls,
+  });
 
   // Restore the last project quietly; a failure shows once and the user can pick again.
   const lastPick = project();
@@ -318,6 +327,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   return {
     guide,
+    languages,
     searchState: () => search.state(),
     getProject: project,
     getIndex: () => session.index,

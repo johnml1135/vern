@@ -58,6 +58,10 @@ export function parseConfigText(
         if (isStrings(value)) config[key] = orderedSet(value);
         else diag("warning", `${key} must be an array of non-empty strings; ignored`);
         break;
+      case "folderLanguages":
+        if (isObj(value)) config.folderLanguages = parseFolderLanguages(value, diag);
+        else diag("warning", "folderLanguages must be an object; ignored");
+        break;
       case "writingSystems":
         if (isObj(value)) config.writingSystems = parseWritingSystems(value, diag);
         else diag("warning", "writingSystems must be an object; ignored");
@@ -74,6 +78,16 @@ export function parseConfigText(
 }
 
 type Diag = (severity: "error" | "warning", message: string) => void;
+
+function parseFolderLanguages(value: Obj, diag: Diag) {
+  // Null prototype so a `__proto__` key from JSON stays a plain entry.
+  const out: Record<string, string[]> = Object.create(null);
+  for (const [folder, langs] of Object.entries(value)) {
+    if (isStrings(langs) && langs.length > 0) out[folder] = orderedSet(langs);
+    else diag("warning", `folderLanguages.${folder} must be a non-empty array of strings; ignored`);
+  }
+  return out;
+}
 
 function parseLimits(value: Obj, diag: Diag) {
   const limits: ConfigLimits = {};

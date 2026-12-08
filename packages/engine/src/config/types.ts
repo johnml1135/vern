@@ -45,6 +45,8 @@ export interface ConfigLimits {
 /** A single scope's file after validation: every field optional. */
 export interface PartialConfig {
   languages?: WsId[];
+  /** Folder map (L21, O18): workspace-relative folder to its ordered languages. */
+  folderLanguages?: Record<string, WsId[]>;
   writingSystems?: Record<WsId, WritingSystemOverride>;
   packs?: string[];
   limits?: ConfigLimits;
@@ -55,6 +57,8 @@ export interface ResolvedConfig {
   version: typeof CONFIG_VERSION;
   /** Priority order (O24): first language wins when several accept a word. */
   languages: WsId[];
+  /** Folder map, see `lookupFolderLanguages` (longest folder prefix wins). */
+  folderLanguages: Record<string, WsId[]>;
   writingSystems: Record<WsId, WritingSystemOverride>;
   packs: string[];
   limits: ConfigLimits;
