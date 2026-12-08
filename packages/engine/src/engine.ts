@@ -2,6 +2,7 @@ import type {
   AnalyzeOptions,
   EngineState,
   EntryCard,
+  RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
@@ -22,8 +23,13 @@ export interface PanGlossEngine {
   entry(id: string): Promise<Result<EntryCard>>;
   /**
    * PanGloss's `segment` op: which characters form or join words, and the words of a text, judged by
-   * the loaded project's writing systems. The answer type follows `request.mode`.
+   * the loaded project's writing systems. The answer type follows `request.mode`. An aborted
+   * `opts.signal` cancels the request in PanGloss and returns the error code `cancelled`; a segmentation a
+   * bound stopped (`work_limit`, `deadline`, ...) is an error with that code, never a partial list.
    */
-  segment<R extends SegmentRequest>(request: R): Promise<Result<SegmentResult<R>>>;
+  segment<R extends SegmentRequest>(
+    request: R,
+    opts?: RequestOptions,
+  ): Promise<Result<SegmentResult<R>>>;
   dispose(): Promise<void>;
 }

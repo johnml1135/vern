@@ -4,6 +4,7 @@ import type {
   AnalyzeOptions,
   EngineState,
   EntryCard,
+  RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
@@ -51,6 +52,7 @@ export class FakeEngine implements PanGlossEngine {
 
   async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const known = this.#data.analyses[word];
     return {
       ok: true,
@@ -83,8 +85,12 @@ export class FakeEngine implements PanGlossEngine {
     return card ? { ok: true, value: card } : fail("not_found", `no entry ${id}`);
   }
 
-  async segment<R extends SegmentRequest>(request: R): Promise<Result<SegmentResult<R>>> {
+  async segment<R extends SegmentRequest>(
+    request: R,
+    opts: RequestOptions = {},
+  ): Promise<Result<SegmentResult<R>>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const r = fakeSegment(request);
     // The caller's `R` names the shape of `request.mode`, which `fakeSegment` returns.
     return r as Result<SegmentResult<R>>;

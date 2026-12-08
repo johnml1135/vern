@@ -45,7 +45,13 @@ export interface Analysis {
 
 export type AnalysisDetail = "light" | "full";
 
-export interface AnalyzeOptions {
+/** Per-call options of an engine request. */
+export interface RequestOptions {
+  /** Aborting cancels the request in PanGloss (`cancel` op); the call then returns the error code `cancelled`. */
+  signal?: AbortSignal;
+}
+
+export interface AnalyzeOptions extends RequestOptions {
   /** `full` asks for trace details (morphs); `light` is the plain parse (status and signature). */
   detail?: AnalysisDetail;
 }

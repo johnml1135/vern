@@ -12,6 +12,8 @@ import type { SegmentRequest } from "./types.ts";
 //   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
 //   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
 //   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying
+//   {"request":{...},"response":{"type":"hold"}}   no reply until a `cancel` names the request, then the
+//     cancelled reply serve gives (`stopReason: "cancelled"`; status CANCELLED for parse, no words for segment)
 // A `segment` request with no recorded entry is answered by `fakeSegment` (texts a test cannot know in advance).
 
 export interface TranscriptEntry {
@@ -66,10 +68,31 @@ export function runFakePangloss(
     return;
   }
   const remaining = [...transcript.entries];
+  // Requests held for a cancel, by id (op and mode kept to shape the cancelled reply).
+  const held = new Map<string, Record<string, unknown>>();
+  const pendingCancels = new Set<string>();
+  const answered = new Set<string>();
+  const cancelled = (id: string, req: Record<string, unknown>) =>
+    send({
+      id,
+      type: "result",
+      op: req.op,
+      stopReason: "cancelled",
+      ...(req.op === "segment"
+        ? {
+            mode: req.mode,
+            ...(req.mode === "words" ? { words: [] } : { lang: req.lang ?? "id", results: [] }),
+          }
+        : { status: "CANCELLED", exitCode: 0, result: "", workSteps: 0, guessed: false }),
+    });
   createInterface({ input })
     .on("line", (line) => {
       if (line.trim() === "") return;
       let req: Record<string, unknown>;
+      if (Buffer.byteLength(line) > 1_048_576) {
+        send({ id: null, type: "error", code: "request_too_large", message: "line too large" });
+        return;
+      }
       try {
         req = JSON.parse(line) as Record<string, unknown>;
       } catch {
@@ -86,12 +109,38 @@ export function runFakePangloss(
         exit(0);
         return;
       }
+      if (req.op === "cancel") {
+        const extra = Object.keys(req).filter((k) => !["id", "op", "target"].includes(k));
+        if (typeof req.target !== "string" || extra.length > 0) {
+          send({ id, type: "error", code: "bad_request", message: "cancel takes only target" });
+          return;
+        }
+        const target = String(req.target);
+        const hold = held.get(target);
+        send({
+          id,
+          type: "result",
+          op: "cancel",
+          target,
+          state: hold ? "running" : answered.has(target) ? "finished" : "pending",
+        });
+        if (hold) {
+          held.delete(target);
+          cancelled(target, hold);
+        } else pendingCancels.add(target);
+        return;
+      }
+      if (pendingCancels.delete(id)) {
+        cancelled(id, req);
+        return;
+      }
       const key = canonical(req);
       const at = remaining.findIndex((e) => canonical(e.request) === key);
       if (at < 0 && req.op === "segment") {
         const r = fakeSegment(req as unknown as SegmentRequest);
         if (r.ok) send({ id, type: "result", op: "segment", mode: req.mode, ...r.value });
         else send({ id, type: "error", code: r.error.code, message: r.error.message });
+        answered.add(id);
         return;
       }
       if (at < 0) {
@@ -108,6 +157,11 @@ export function runFakePangloss(
         exit(Number(entry.response.exitCode ?? 1));
         return;
       }
+      if (entry?.response.type === "hold") {
+        held.set(id, req);
+        return;
+      }
+      answered.add(id);
       send({ id, ...entry?.response });
     })
     .on("close", () => exit(0));

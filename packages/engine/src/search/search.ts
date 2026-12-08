@@ -102,8 +102,12 @@ export async function searchMorphemes(
       continue;
     }
     budget--;
-    const parsed = await deps.engine.analyze(row.wordform, { detail: "full" });
+    const parsed = await deps.engine.analyze(row.wordform, {
+      detail: "full",
+      ...(signal ? { signal } : {}),
+    });
     if (!parsed.ok) {
+      if (signal?.aborted) return fail("cancelled", "search cancelled");
       keep(row.wordform, answer, `confirm.${parsed.error.code}`);
       continue;
     }

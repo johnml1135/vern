@@ -7,6 +7,7 @@ import type {
   EngineError,
   EngineState,
   EntryCard,
+  RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
@@ -151,22 +152,34 @@ export class ServeEngine implements PanGlossEngine {
     const client = ready.value;
     const detail = opts.detail ?? "full";
     try {
-      const reply = await client.request("parse", {
-        word,
-        ...(detail === "full" ? { traceDetails: true } : {}),
-      });
+      const reply = await client.request(
+        "parse",
+        { word, ...(detail === "full" ? { traceDetails: true } : {}) },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      // A cancelled parse is a `result` with status CANCELLED and no analyses.
+      if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
+        return fail("cancelled", "analysis cancelled");
+      }
       return detail === "full" ? mapFull(word, reply) : mapLight(word, reply);
     } catch (e) {
       return this.#failed(client, e);
     }
   }
 
-  async segment<R extends SegmentRequest>(request: R): Promise<Result<SegmentResult<R>>> {
+  async segment<R extends SegmentRequest>(
+    request: R,
+    opts: RequestOptions = {},
+  ): Promise<Result<SegmentResult<R>>> {
     const ready = await this.#ready();
     if (!ready.ok) return ready;
     const client = ready.value;
     try {
-      const reply = await client.request("segment", { ...request });
+      const reply = await client.request(
+        "segment",
+        { ...request },
+        opts.signal ? { signal: opts.signal } : {},
+      );
       // `mapSegment` returns the shape of `request.mode`, which `R` names.
       return mapSegment(request.mode, reply) as Result<SegmentResult<R>>;
     } catch (e) {

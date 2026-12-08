@@ -4,6 +4,7 @@ import type {
   AnalyzeOptions,
   EngineState,
   EntryCard,
+  RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
@@ -334,8 +335,11 @@ class PooledEngine implements PanGlossEngine {
     return this.#pool.use(this.#project, (e) => e.entry(id));
   }
 
-  segment<R extends SegmentRequest>(request: R): Promise<Result<SegmentResult<R>>> {
-    return this.#pool.use(this.#project, (e) => e.segment(request));
+  segment<R extends SegmentRequest>(
+    request: R,
+    opts?: RequestOptions,
+  ): Promise<Result<SegmentResult<R>>> {
+    return this.#pool.use(this.#project, (e) => e.segment(request, opts));
   }
 
   dispose(): Promise<void> {

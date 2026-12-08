@@ -1,5 +1,6 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
 import {
@@ -141,6 +142,65 @@ describe.skipIf(!bin || !fwdata)("live segment", () => {
           expect(r).toMatchObject({ ok: true, value: { results: response.results } });
         }
       }
+    } finally {
+      await engine.dispose();
+    }
+  }, 120_000);
+});
+
+// The cancel exchanges (O41) were recorded from this binary; replaying them must give the same
+// replies, and an aborted engine call must reach serve as a `cancel`.
+describe.skipIf(!bin || !fwdata)("live cancel", () => {
+  it("answers every recorded exchange as recorded", async () => {
+    const exchanges = readFileSync(
+      new URL("../fixtures/cancel.wire.jsonl", import.meta.url),
+      "utf8",
+    )
+      .split("\n")
+      .filter(Boolean)
+      .slice(1)
+      .map((l) => JSON.parse(l) as { send: object[]; recv: object[] });
+    const child = spawn(bin as string, ["serve", "--project", fwdata as string, "--guess=false"], {
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    const lines: string[] = [];
+    const waiting: (() => void)[] = [];
+    createInterface({ input: child.stdout }).on("line", (l) => {
+      lines.push(l);
+      waiting.shift()?.();
+    });
+    const next = async () => {
+      while (lines.length === 0) await new Promise<void>((r) => waiting.push(r));
+      return JSON.parse(lines.shift() as string) as object;
+    };
+    try {
+      await next(); // ready
+      for (const ex of exchanges) {
+        for (const m of ex.send) child.stdin.write(`${JSON.stringify(m)}\n`);
+        const got = [];
+        for (let i = 0; i < ex.recv.length; i++) got.push(await next());
+        expect(got).toEqual(ex.recv);
+      }
+    } finally {
+      child.kill();
+    }
+  }, 120_000);
+
+  it("an aborted segment call returns cancelled and the engine goes on", async () => {
+    const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000 });
+    try {
+      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      const ctl = new AbortController();
+      const text = "kata lagi dan ".repeat(70_000);
+      const p = engine.segment({ mode: "words", text }, { signal: ctl.signal });
+      ctl.abort();
+      const r = await p;
+      // Serve may have finished before the cancel arrived; either way the call ends cleanly.
+      expect(r.ok || r.error.code === "cancelled").toBe(true);
+      expect(await engine.segment({ mode: "words", text: "kata" })).toMatchObject({
+        ok: true,
+        value: { words: [{ text: "kata" }] },
+      });
     } finally {
       await engine.dispose();
     }

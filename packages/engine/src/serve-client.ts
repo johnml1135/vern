@@ -69,6 +69,9 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
 };
 
+/** serve discards a request line longer than this (newline excluded) and answers `request_too_large` with a null id. */
+export const MAX_REQUEST_LINE_BYTES = 1_048_576;
+
 function unknownFields(op: string, params: Record<string, unknown>): string | undefined {
   if (op === "") return "empty op";
   const known = KNOWN_FIELDS[op];
@@ -102,6 +105,13 @@ interface Job {
   resolve: (r: ServeResult) => void;
   reject: (e: Error) => void;
   timer?: NodeJS.Timeout;
+  /** Removes the abort listener once the job is settled. */
+  detach?: () => void;
+}
+
+export interface RequestOptions {
+  /** Aborting stops the request: a queued one is dropped, one in flight is cancelled in serve (`cancel` op). */
+  signal?: AbortSignal;
 }
 
 type Child = ChildProcessByStdio<Writable, Readable, Readable>;
@@ -116,6 +126,9 @@ export class ServeClient {
   #child: Child | undefined;
   #gen = 0;
   #nextId = 1;
+  #nextCancel = 1;
+  // Ids of the `cancel` requests sent; their replies are not a job's.
+  #cancelIds = new Set<string>();
   #queue: Job[] = [];
   #inflight: Job | undefined;
   #idleWaiters: (() => void)[] = [];
@@ -145,6 +158,7 @@ export class ServeClient {
     this.#exited = undefined;
     this.#ready = undefined;
     this.#stderrTail = [];
+    this.#cancelIds.clear();
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
     this.#child = child;
 
@@ -221,7 +235,19 @@ export class ServeClient {
         return;
       case "result":
       case "error": {
+        if (typeof msg.id === "string" && this.#cancelIds.delete(msg.id)) {
+          // `cancel` answers at once with its state; the target answers separately.
+          if (msg.type === "error") this.#opts.onLog?.(`cancel refused: ${String(msg.message)}`);
+          return;
+        }
         const job = this.#inflight;
+        if (msg.type === "error" && msg.id === null && job) {
+          // serve discards a line it cannot read (`malformed_json`, `request_too_large`), so the
+          // request in flight gets no reply of its own.
+          this.#finish(job);
+          job.reject(new ServeError(String(msg.code), String(msg.message)));
+          return;
+        }
         if (!job || job.id !== String(msg.id)) {
           this.#opts.onLog?.(`reply for unknown request: ${line.slice(0, 200)}`);
           return;
@@ -236,6 +262,7 @@ export class ServeClient {
 
   #finish(job: Job): void {
     clearTimeout(job.timer);
+    job.detach?.();
     this.#inflight = undefined;
     this.#pump();
     if (!this.#inflight) {
@@ -253,6 +280,7 @@ export class ServeClient {
     this.#queue = [];
     for (const j of jobs) {
       clearTimeout(j.timer);
+      j.detach?.();
       j.reject(err);
     }
     for (const w of this.#idleWaiters.splice(0)) w();
@@ -267,7 +295,7 @@ export class ServeClient {
     const { requestTimeoutMs = 120_000 } = this.#opts;
     const gen = this.#gen;
     job.timer = setTimeout(() => {
-      // Serve is serial and cannot cancel, so a stuck request means a stuck server.
+      // Serve did not answer in time, not even after a cancel: treat the server as stuck.
       const err = new ServeError("request_timeout", `request ${job.id} timed out`);
       if (this.#inflight === job) {
         this.#inflight = undefined;
@@ -280,17 +308,55 @@ export class ServeClient {
   }
 
   /** Queue one request. Resolves with the `result` line, rejects with ServeError on `error`. */
-  request(op: string, params: Record<string, unknown> = {}): Promise<ServeResult> {
+  request(
+    op: string,
+    params: Record<string, unknown> = {},
+    opts: RequestOptions = {},
+  ): Promise<ServeResult> {
     if (!this.#child) return Promise.reject(new ServeError("not_started", "server not started"));
     if (this.#exited) return Promise.reject(this.#exited);
     // PanGloss refuses an empty op, an empty id and any unknown field as bad_request.
     const unknown = unknownFields(op, params);
     if (unknown) return Promise.reject(new ServeError("bad_request", unknown));
+    const { signal } = opts;
+    if (signal?.aborted) return Promise.reject(new ServeError("cancelled", "request cancelled"));
     const id = String(this.#nextId++);
+    const line = `${JSON.stringify({ id, op, ...params })}\n`;
+    // Counted before sending: serve would discard the line and answer with a null id.
+    if (Buffer.byteLength(line) - 1 > MAX_REQUEST_LINE_BYTES) {
+      return Promise.reject(
+        new ServeError(
+          "request_too_large",
+          `the ${op} request is ${Buffer.byteLength(line) - 1} bytes; serve accepts ${MAX_REQUEST_LINE_BYTES}`,
+        ),
+      );
+    }
     return new Promise<ServeResult>((resolve, reject) => {
-      this.#queue.push({ id, line: `${JSON.stringify({ id, op, ...params })}\n`, resolve, reject });
+      const job: Job = { id, line, resolve, reject };
+      if (signal) {
+        const onAbort = () => this.#abort(job);
+        signal.addEventListener("abort", onAbort, { once: true });
+        job.detach = () => signal.removeEventListener("abort", onAbort);
+      }
+      this.#queue.push(job);
       this.#pump();
     });
+  }
+
+  /** A queued job is dropped; the one in flight is cancelled in serve, which still answers it (`stopReason: "cancelled"`). */
+  #abort(job: Job): void {
+    const at = this.#queue.indexOf(job);
+    if (at >= 0) {
+      this.#queue.splice(at, 1);
+      job.detach?.();
+      job.reject(new ServeError("cancelled", "request cancelled"));
+      return;
+    }
+    const child = this.#child;
+    if (this.#inflight !== job || !child || this.#exited) return;
+    const cid = `c${this.#nextCancel++}`;
+    this.#cancelIds.add(cid);
+    child.stdin.write(`${JSON.stringify({ id: cid, op: "cancel", target: job.id })}\n`);
   }
 
   /**

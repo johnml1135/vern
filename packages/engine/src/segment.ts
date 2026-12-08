@@ -33,6 +33,19 @@ export function mapSegment(
   mode: SegmentRequest["mode"],
   reply: ServeResult,
 ): Result<SegmentWordsResult | SegmentCharsResult> {
+  // A stopped run keeps the words done so far and names why; vern never takes that for the whole answer.
+  if (typeof reply.stopReason === "string") {
+    return {
+      ok: false,
+      error: {
+        code: reply.stopReason,
+        message:
+          reply.stopReason === "cancelled"
+            ? "segment cancelled"
+            : `segment stopped early: ${reply.stopReason}`,
+      },
+    };
+  }
   if (reply.mode !== mode) return bad(`answered mode ${String(reply.mode)}, asked ${mode}`);
   if (mode === "words") {
     if (!Array.isArray(reply.words)) return bad("no words array");

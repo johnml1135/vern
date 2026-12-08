@@ -203,6 +203,7 @@ interface PieceWord {
 async function segmentPieces(
   segmenter: Pick<PanGlossEngine, "segment">,
   batch: Piece[],
+  signal?: AbortSignal,
 ): Promise<Result<PieceWord[]>> {
   const starts: number[] = [];
   let sent = "";
@@ -210,7 +211,7 @@ async function segmentPieces(
     starts.push(sent.length);
     sent += `${wellFormed(p.text)}\n`;
   }
-  const r = await segmenter.segment({ mode: "words", text: sent });
+  const r = await segmenter.segment({ mode: "words", text: sent }, signal ? { signal } : {});
   if (!r.ok) return r;
   const out: PieceWord[] = [];
   let i = 0;
@@ -400,8 +401,10 @@ export async function findWordforms(
     let failed: string | undefined;
     for (const batch of batches(pieces)) {
       if (opts.signal?.aborted) break;
-      const r = await segmentPieces(opts.segmenter, batch);
+      const r = await segmentPieces(opts.segmenter, batch, opts.signal);
       if (!r.ok) {
+        // An aborted search is not a failed file; the caller reports the cancel.
+        if (opts.signal?.aborted) break;
         failed = `word segmentation failed: ${r.error.message}`;
         break;
       }
