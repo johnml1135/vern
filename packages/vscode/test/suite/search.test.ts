@@ -66,6 +66,16 @@ exec node "${fakePangloss}" "${transcript}"
       .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand("vern.pickProject", { path });
 
+    // Open buffers stand in for disk, unsaved edits included: a capitalised word typed into the
+    // open notes file is found at its place, under the surface form, without saving. (The stand-in
+    // serve replays each recorded parse once, so this is the one search that confirms membaca.)
+    const notes = (await vscode.workspace.findFiles("notes/indonesian.txt"))[0];
+    assert.ok(notes);
+    const doc = await vscode.workspace.openTextDocument(notes);
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(notes, new vscode.Position(2, 0), "Membaca\n");
+    await vscode.workspace.applyEdit(edit);
+    assert.ok(doc.isDirty);
     // "read" is the gloss of baca; the workspace holds test/workspace/notes/indonesian.txt.
     const state = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
       "vern.searchMorphemes",
@@ -83,30 +93,17 @@ exec node "${fakePangloss}" "${transcript}"
     assert.ok(!state.outcome?.hits.some((h) => h.wordform === "xqzvk"), "xqzvk cannot use it");
     assert.ok((state.outcome?.counts.no ?? 0) >= 1);
 
-    await until(() => api.rpcCalls.includes("search.current"), "the page to ask for its state");
-    assert.strictEqual(api.searchState().status, "done");
-
-    // Open buffers stand in for disk, unsaved edits included: a capitalised word typed into the
-    // open notes file is found at its place, under the surface form, without saving.
-    const notes = (await vscode.workspace.findFiles("notes/indonesian.txt"))[0];
-    assert.ok(notes);
-    const doc = await vscode.workspace.openTextDocument(notes);
-    const edit = new vscode.WorkspaceEdit();
-    edit.insert(notes, new vscode.Position(2, 0), "Membaca\n");
-    await vscode.workspace.applyEdit(edit);
-    assert.ok(doc.isDirty);
-    const dirty = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
-      "vern.searchMorphemes",
-      { query: "read" },
-    );
-    const cap = dirty?.outcome?.hits.find((h) => h.wordform === "Membaca");
-    assert.strictEqual(cap?.answer, "confirmed", JSON.stringify(dirty?.error));
+    const cap = state.outcome?.hits.find((h) => h.wordform === "Membaca");
+    assert.strictEqual(cap?.answer, "confirmed");
     assert.deepStrictEqual(
       cap?.occurrences.map((o) => [o.line, o.column]),
       [[2, 0]],
     );
     await vscode.window.showTextDocument(doc);
     await vscode.commands.executeCommand("workbench.action.files.revert");
+
+    await until(() => api.rpcCalls.includes("search.current"), "the page to ask for its state");
+    assert.strictEqual(api.searchState().status, "done");
 
     // A gloss nothing has is an error the page can show, not an empty result.
     const none = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
