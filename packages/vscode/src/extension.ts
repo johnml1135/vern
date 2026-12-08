@@ -28,6 +28,7 @@ import { poolOptions } from "./pool-settings.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
 import { type LoadedState, statusView } from "./status.ts";
+import { notifyUnsaved } from "./unsaved-notice.ts";
 
 const PROJECT_KEY = "vern.project";
 
@@ -290,6 +291,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       // The previous project's serve stays resident until idle or evicted, so going back to it is instant.
       render();
       projectChanged.fire();
+      notifyUnsaved((m) => vscode.window.showInformationMessage(m));
       return pick;
     }),
     vscode.commands.registerCommand("vern.reloadProject", async () => {
@@ -298,6 +300,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return;
       }
       await session.reload();
+      notifyUnsaved((m) => vscode.window.showInformationMessage(m));
     }),
   );
 

@@ -96,7 +96,7 @@
           "type": "number",
           "default": 10,
           "minimum": 1,
-          "description": "A project's serve that has been unused this many minutes is stopped; the next analysis starts it again. Changing it stops all loaded projects; they restart at the next analysis."
+          "description": "A project's serve that has been unused this many minutes is stopped (at least 1; a smaller value is treated as 1); the next analysis starts it again. Changing it stops all loaded projects; they restart at the next analysis."
         },
         "vern.grammarProjects": {
           "type": "array",
