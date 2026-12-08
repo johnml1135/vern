@@ -3,6 +3,7 @@ export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
   #pool: P | undefined;
   #starting: Promise<R | undefined> | undefined;
   #generation = 0;
+  #closed = false;
   readonly #build: () => Promise<{ pool: P; router: R } | undefined>;
 
   constructor(build: () => Promise<{ pool: P; router: R } | undefined>) {
@@ -13,20 +14,30 @@ export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
     return this.#pool;
   }
 
-  /** The router, building the pool on first use; undefined when the build failed (the next call retries). */
+  /** The router, building the pool on first use; undefined when the build failed or the holder is closed (the next call retries unless closed). */
   get(): Promise<R | undefined> {
+    if (this.#closed) return Promise.resolve(undefined);
     if (this.#starting) return this.#starting;
-    const gen = this.#generation;
-    const starting = this.#start(gen);
+    const starting = this.#start(this.#generation);
     this.#starting = starting;
     return starting;
   }
 
   async #start(gen: number): Promise<R | undefined> {
-    const built = await this.#build();
-    if (gen !== this.#generation) {
-      // Settings changed while this was building: it was made for the old settings, so drop it.
-      await built?.pool.dispose();
+    let built: { pool: P; router: R } | undefined;
+    try {
+      built = await this.#build();
+    } catch (err) {
+      if (gen === this.#generation) this.#starting = undefined; // let the next call retry
+      throw err;
+    }
+    if (gen !== this.#generation || this.#closed) {
+      // Settings changed (or the extension shut down) while this was building: drop it.
+      try {
+        await built?.pool.dispose();
+      } catch {
+        // a stale pool that fails to stop must not fail the caller who wants a fresh one
+      }
       return this.get();
     }
     if (!built) {
@@ -44,5 +55,11 @@ export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
     this.#starting = undefined;
     this.#generation++;
     await old?.dispose();
+  }
+
+  /** Terminal: drops the pool and every build in flight, and `get` never builds again. */
+  async dispose(): Promise<void> {
+    this.#closed = true;
+    await this.reset();
   }
 }

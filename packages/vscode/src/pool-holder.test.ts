@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { PoolHolder } from "./pool-holder.ts";
 
 interface FakePool {
@@ -41,8 +41,9 @@ describe("PoolHolder", () => {
     const first = holder.get();
     await holder.reset(); // a setting changed during the first creation
     const second = holder.get();
+    await vi.waitFor(() => expect(gates).toHaveLength(2)); // both builds are in flight
     gates[0]?.(); // the stale build finishes
-    await Promise.resolve();
+    await vi.waitFor(() => expect(pools[0]?.disposed).toBe(true));
     gates[1]?.();
     expect(await first).toBe(1); // the stale caller is handed the fresh pool
     expect(await second).toBe(1);
@@ -72,6 +73,29 @@ describe("PoolHolder", () => {
         : { pool: { id: 1, disposed: false, dispose: async () => {} }, router: 7 },
     );
     expect(await holder.get()).toBeUndefined();
+    expect(await holder.get()).toBe(7);
+  });
+
+  it("dispose is terminal: a build in flight is disposed, not rebuilt", async () => {
+    const { holder, pools, gates } = setup();
+    const first = holder.get();
+    await holder.dispose();
+    gates[0]?.();
+    expect(await first).toBeUndefined();
+    expect(pools).toHaveLength(1);
+    expect(pools[0]?.disposed).toBe(true);
+    expect(holder.current()).toBeUndefined();
+    expect(await holder.get()).toBeUndefined();
+    expect(pools).toHaveLength(1);
+  });
+
+  it("a rejected build is not cached: the next get builds again", async () => {
+    let n = 0;
+    const holder = new PoolHolder<FakePool, number>(async () => {
+      if (n++ === 0) throw new Error("download failed");
+      return { pool: { id: 1, disposed: false, dispose: async () => {} }, router: 7 };
+    });
+    await expect(holder.get()).rejects.toThrow("download failed");
     expect(await holder.get()).toBe(7);
   });
 });

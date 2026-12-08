@@ -66,8 +66,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     (previousCachedPath) => {
       // The reload made a new cached copy; the serve on the old one is of no further use.
       // An analysis still holding a handle on the old path may start it again; that serve is
-      // stopped by idleMinutes or eviction, and the pruned copy makes its load fail, which the
-      // user sees as an error on a request they had already superseded. Not worth a retire list in a demo.
+      // stopped by idleMinutes or eviction, and the pruned copy makes its load fail once the cache
+      // grace period (pruneGraceMs) has passed (a quick restart often still loads), which the user sees
+      // as an error on a request they had already superseded. Not worth a retire list in a demo.
       void releaseEngine(previousCachedPath);
       projectChanged.fire();
     },
@@ -176,7 +177,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(
     output,
     statusItem,
-    { dispose: () => void poolHolder.reset() },
+    { dispose: () => void poolHolder.dispose() },
     // `vern.pickProject` takes an optional `{ path }` so tests can skip the QuickPick.
     vscode.commands.registerCommand("vern.pickProject", async (arg?: { path?: string }) => {
       const pick = await pickProject(arg);
