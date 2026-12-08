@@ -1,0 +1,4 @@
+{
+  "exitCode": 2,
+  "error": { "type": "error", "code": "bad_request", "message": "query name repeated" }
+}

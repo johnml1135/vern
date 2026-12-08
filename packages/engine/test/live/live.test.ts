@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { ServeEngine } from "../../src/index.ts";
+import { CliQueryScreen, ServeEngine, searchMorphemes } from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
 const bin = process.env.PANGLOSS_BIN;
@@ -61,4 +61,40 @@ describe.skipIf(!bin || !fwdata)("live ServeEngine", () => {
       await engine.dispose();
     }
   }, 120_000);
+});
+
+// `screen --query` then analyze: the root baca (entry id from the Indonesian transcript) is used by
+// membaca and not by xqzvk. Same copy of the project, same binary.
+describe.skipIf(!bin || !fwdata)("live morpheme search", () => {
+  it("confirms membaca for the root baca", async () => {
+    const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000 });
+    try {
+      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      const r = await searchMorphemes(
+        {
+          screen: new CliQueryScreen({
+            command: bin as string,
+            grammar: fwdata as string,
+            timeoutMs: 120_000,
+          }),
+          engine,
+        },
+        {
+          version: "motif.query.v2",
+          from: "uses",
+          where: {
+            and: [
+              { field: "target-kind", op: "eq", value: "root" },
+              { field: "target", op: "eq", value: "22821834-bee9-4902-a6bc-8507ab88dfc4" },
+            ],
+          },
+        },
+        ["membaca", "xqzvk"],
+      );
+      if (!r.ok) throw new Error(r.error.message);
+      expect(r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([["membaca", "confirmed"]]);
+    } finally {
+      await engine.dispose();
+    }
+  });
 });

@@ -1,0 +1,42 @@
+{
+  "_note": "shape of pangloss screen --query rows (docs/formats/screen.md, pin v0.39.21); hand-written for the Indonesian transcript words",
+  "rows": [
+    {
+      "type": "screen-row",
+      "index": 0,
+      "wordform": "membaca",
+      "outcome": "yes",
+      "queries": { "q": "maybe" },
+      "uses": ["q"],
+      "affected": "maybe"
+    },
+    {
+      "type": "screen-row",
+      "index": 1,
+      "wordform": "waefrathi",
+      "outcome": "no",
+      "queries": { "q": "no" },
+      "affected": "no"
+    },
+    {
+      "type": "screen-row",
+      "index": 2,
+      "wordform": "xqzvk",
+      "outcome": "no",
+      "reason": "shape.invalid",
+      "queries": { "q": "no" },
+      "affected": "no"
+    },
+    {
+      "type": "screen-row",
+      "index": 3,
+      "wordform": "bacaan",
+      "outcome": "undecided",
+      "reason": "construct.phonology-rules",
+      "queries": { "q": "undecided" },
+      "affected": "undecided",
+      "queryReasons": { "q": "construct.phonology-rules" }
+    }
+  ],
+  "summary": { "type": "screen", "queries": { "q": { "status": "followed" } } }
+}

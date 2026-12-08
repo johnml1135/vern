@@ -1,4 +1,5 @@
 import type { PanGlossEngine } from "./engine.ts";
+import { compileQuery, matchingAnalyses } from "./search/query.ts";
 import type {
   AnalyzeOptions,
   EngineState,
@@ -79,9 +80,13 @@ export class FakeEngine implements PanGlossEngine {
 
   async search(query: Query): Promise<Result<SearchHit[]>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
-    const hits = Object.values(this.#data.analyses)
-      .filter((a) => a.word.includes(query.text))
-      .map((a) => ({ wordform: a.word, analyses: a.analyses }));
+    const compiled = compileQuery(query);
+    if (!compiled.ok) return compiled;
+    const hits: SearchHit[] = [];
+    for (const a of Object.values(this.#data.analyses)) {
+      const used = matchingAnalyses(a.analyses, compiled.value);
+      if (used.length > 0) hits.push({ wordform: a.word, answer: "confirmed", analyses: used });
+    }
     return { ok: true, value: hits };
   }
 

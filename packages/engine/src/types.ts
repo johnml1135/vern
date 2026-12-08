@@ -92,13 +92,40 @@ export interface ScreenRow {
   reason?: string;
 }
 
-/** A search query. v0 carries the text form; the `motif.query.v2` AST comes later. */
-export interface Query {
-  text: string;
+/** One field predicate of a query; the `field`, `op` and `value` of motif.query.v2's `field` node. */
+export interface FieldPredicate {
+  field: string;
+  op: "eq" | "in";
+  value: string | string[];
 }
+
+/** The `and` / `or` / field part of motif.query.v2's `expr`. `not`, `phon`, `env` and the rest are refused. */
+export type QueryExpr = { and: QueryExpr[] } | { or: QueryExpr[] } | FieldPredicate;
+
+/**
+ * A search query: a subset of Motif `motif.query.v2` (ADR 0036, query.schema.json). The `uses` source
+ * reads as "wordforms whose analyses use the matched target"; the columns are `target-kind` and
+ * `target` (an object id). Everything else in the schema is refused with `unsupported_query`.
+ */
+export interface Query {
+  version: "motif.query.v2";
+  from: "uses";
+  where?: QueryExpr;
+}
+
+/**
+ * How one wordform answers a query. `confirmed`: an analysis uses a queried object. `maybe` and
+ * `undecided` are the screen's answers where the parse could not settle it (`reason` says why); `no`
+ * is the screen's `no`, or a parse with no analysis using the object.
+ */
+export type SearchAnswer = "confirmed" | "maybe" | "no" | "undecided";
 
 export interface SearchHit {
   wordform: string;
+  answer: SearchAnswer;
+  /** A stable code when `answer` is `maybe` or `undecided`. */
+  reason?: string;
+  /** The analyses that use a queried object; empty unless `confirmed`. */
   analyses: Analysis[];
 }
 
