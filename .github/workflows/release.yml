@@ -1,6 +1,6 @@
 name: release
 # Builds one vsix per pinned platform, each holding the pinned PanGloss binary (sha256-checked
-# against pangloss.pin.json), and attaches them to a GitHub release. Does not publish to the Marketplace.
+# against pangloss.pin.json), and attaches them to a draft GitHub release. Does not publish to the Marketplace.
 # Dry run: Actions > release > Run workflow; this builds and uploads the vsix files as workflow
 # artifacts and creates no release.
 on:
@@ -62,9 +62,9 @@ jobs:
           pattern: vsix-*
           path: out
           merge-multiple: true
-      - name: Attach to the GitHub release
+      - name: Attach to a draft GitHub release (publish it by hand)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" out/*.vsix --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" --generate-notes
+            --title "$GITHUB_REF_NAME" --generate-notes --draft

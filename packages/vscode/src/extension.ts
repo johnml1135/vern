@@ -87,7 +87,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     const resolved = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: "Vern: fetching PanGloss",
+        title: "Vern: preparing PanGloss",
         cancellable: true,
       },
       (progress, token) => {

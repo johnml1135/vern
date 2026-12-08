@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { chmod, mkdir, rename, stat, unlink } from "node:fs/promises";
+import { constants, createReadStream, createWriteStream } from "node:fs";
+import { access, chmod, mkdir, rename, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -119,13 +119,16 @@ export async function inspectPangloss(input: ResolveInput): Promise<Inspection> 
 }
 
 export async function resolvePangloss(input: ResolveInput): Promise<Resolution> {
-  const found = await inspectPangloss(input);
+  let found = await inspectPangloss(input);
+  if (found.kind === "bundled" && !(await makeExecutable(found.path, input.platform))) {
+    // Unpacking a vsix can drop the executable bit and chmod can fail (read-only install);
+    // use the download path rather than end in EACCES at spawn time.
+    found = await inspectPangloss({ ...input, bundledDir: undefined });
+  }
   switch (found.kind) {
     case "override":
       return { kind: "ready", path: found.path, source: "override" };
     case "bundled":
-      // Unpacking a vsix can drop the executable bit.
-      if (input.platform !== "win32") await chmod(found.path, 0o755).catch(() => {});
       return { kind: "ready", path: found.path, source: "bundled" };
     case "cached":
       return { kind: "ready", path: found.path, source: "cached" };
@@ -143,6 +146,15 @@ export async function resolvePangloss(input: ResolveInput): Promise<Resolution> 
     case "needs-download":
       return download(input, found.asset, found.path);
   }
+}
+
+async function makeExecutable(path: string, platform: string): Promise<boolean> {
+  if (platform === "win32") return true;
+  await chmod(path, 0o755).catch(() => {});
+  return access(path, constants.X_OK).then(
+    () => true,
+    () => false,
+  );
 }
 
 async function download(
