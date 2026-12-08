@@ -1,6 +1,7 @@
 export type { PanGlossEngine } from "./engine.ts";
 export { FakeEngine, type FakeEngineData } from "./fake-engine.ts";
 export {
+  readyInfo,
   SERVE_SCHEMA,
   SERVE_SCHEMA_VERSION,
   ServeClient,

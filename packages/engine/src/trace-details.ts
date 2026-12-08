@@ -93,6 +93,7 @@ export function mapFull(word: string, reply: Json): Result<WordAnalysis> {
   return {
     ok: true,
     value: build(word, "full", status, analyses, {
+      ...identity(reply),
       signature: str(detail.result.signature) || undefined,
       guessed: reply.guessed === true || detail.result.guessed === true,
       workSteps: num(reply.workSteps),
@@ -111,6 +112,7 @@ export function mapLight(word: string, reply: Json): Result<WordAnalysis> {
   return {
     ok: true,
     value: build(word, "light", status, [], {
+      ...identity(reply),
       signature,
       guessed: reply.guessed === true,
       workSteps: num(reply.workSteps),
@@ -119,6 +121,11 @@ export function mapLight(word: string, reply: Json): Result<WordAnalysis> {
   };
 }
 
+const identity = (reply: Json): { grammarId?: string; configHash?: string } => ({
+  ...(typeof reply.grammarId === "string" ? { grammarId: reply.grammarId } : {}),
+  ...(typeof reply.configHash === "string" ? { configHash: reply.configHash } : {}),
+});
+
 const num = (v: unknown): number => (typeof v === "number" ? v : 0);
 
 function build(
@@ -126,7 +133,14 @@ function build(
   detail: AnalysisDetail,
   status: ParseStatus,
   analyses: Analysis[],
-  extra: { signature?: string | undefined; guessed: boolean; workSteps: number; elapsedMs: number },
+  extra: {
+    signature?: string | undefined;
+    guessed: boolean;
+    workSteps: number;
+    elapsedMs: number;
+    grammarId?: string;
+    configHash?: string;
+  },
 ): WordAnalysis {
   // `ok` with nothing parsed is no-parse; a plain parse says so with the signature `-`.
   const parsed = detail === "full" ? analyses.length > 0 : extra.signature !== "-";
@@ -140,5 +154,7 @@ function build(
     guessed: extra.guessed,
     workSteps: extra.workSteps,
     elapsedMs: extra.elapsedMs,
+    ...(extra.grammarId !== undefined ? { grammarId: extra.grammarId } : {}),
+    ...(extra.configHash !== undefined ? { configHash: extra.configHash } : {}),
   };
 }

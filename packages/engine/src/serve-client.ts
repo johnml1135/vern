@@ -1,6 +1,7 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
+import type { ReadyInfo } from "./types.ts";
 
 // JSONL over stdio, per docs/formats/serve-protocol.md in PanGloss (pangloss.serve, schemaVersion 4).
 
@@ -13,12 +14,65 @@ export interface ServeReady {
   schemaVersion: number;
   loadMs: number;
   diagnostics: unknown[];
+  // Additive within schemaVersion 4; any of these may be absent.
+  grammarId?: string;
+  grammarIdParts?: unknown;
+  configHash?: string;
+  capabilities?: unknown;
+  engine?: unknown;
+  limits?: unknown;
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Reads the identity fields of `ready`. Absent or mistyped fields are left out, never defaulted. */
+export function readyInfo(ready: ServeReady): ReadyInfo {
+  const out: ReadyInfo = {};
+  if (typeof ready.grammarId === "string") {
+    out.grammar = {
+      grammarId: ready.grammarId,
+      cacheable: !ready.grammarId.endsWith("+unknown"),
+      ...(typeof ready.configHash === "string" ? { configHash: ready.configHash } : {}),
+    };
+  }
+  const strings = (o: Record<string, unknown>, keys: string[]) =>
+    Object.fromEntries(keys.flatMap((k) => (typeof o[k] === "string" ? [[k, o[k]]] : [])));
+  if (isObj(ready.grammarIdParts)) {
+    out.grammarIdParts = strings(ready.grammarIdParts, [
+      "semantic",
+      "writingSystems",
+      "engineBuild",
+    ]);
+  }
+  if (Array.isArray(ready.capabilities)) {
+    out.capabilities = ready.capabilities.filter((c): c is string => typeof c === "string");
+  }
+  if (isObj(ready.engine)) out.engine = strings(ready.engine, ["version", "build"]);
+  if (isObj(ready.limits)) {
+    out.limits = Object.fromEntries(
+      Object.entries(ready.limits).filter((e): e is [string, number] => typeof e[1] === "number"),
+    );
+  }
+  return out;
 }
 
 export interface ServeResult {
   id: string;
   type: "result";
   [key: string]: unknown;
+}
+
+/** Request fields serve accepts, per op that vern sends. An op not listed is not checked. */
+const KNOWN_FIELDS: Record<string, readonly string[]> = {
+  parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans"],
+};
+
+function unknownFields(op: string, params: Record<string, unknown>): string | undefined {
+  if (op === "") return "empty op";
+  const known = KNOWN_FIELDS[op];
+  const bad = known ? Object.keys(params).filter((k) => !known.includes(k)) : [];
+  return bad.length ? `unknown request field ${bad.join(", ")} for ${op}` : undefined;
 }
 
 export class ServeError extends Error {
@@ -228,6 +282,9 @@ export class ServeClient {
   request(op: string, params: Record<string, unknown> = {}): Promise<ServeResult> {
     if (!this.#child) return Promise.reject(new ServeError("not_started", "server not started"));
     if (this.#exited) return Promise.reject(this.#exited);
+    // PanGloss refuses an empty op, an empty id and any unknown field as bad_request.
+    const unknown = unknownFields(op, params);
+    if (unknown) return Promise.reject(new ServeError("bad_request", unknown));
     const id = String(this.#nextId++);
     return new Promise<ServeResult>((resolve, reject) => {
       this.#queue.push({ id, line: `${JSON.stringify({ id, op, ...params })}\n`, resolve, reject });

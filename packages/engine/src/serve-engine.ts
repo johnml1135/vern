@@ -1,5 +1,5 @@
 import type { PanGlossEngine } from "./engine.ts";
-import { ServeClient, ServeError } from "./serve-client.ts";
+import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
@@ -112,7 +112,7 @@ export class ServeEngine implements PanGlossEngine {
       // dispose() ran during the load: it already set idle, so do not overwrite that.
       if (this.#client !== client)
         return fail("disposed", "the engine was disposed during the load");
-      this.#set({ kind: "ready", project: path, loadMs: ready.loadMs });
+      this.#set({ kind: "ready", project: path, loadMs: ready.loadMs, ...readyInfo(ready) });
       return { ok: true, value: undefined };
     } catch (e) {
       const error = asError(e);

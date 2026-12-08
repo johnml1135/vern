@@ -225,3 +225,16 @@ describe("ServeClient against FakePangloss", () => {
     await expect(c.request("parse", { word: "x" })).rejects.toMatchObject({ code: "not_started" });
   });
 });
+
+describe("ServeClient request guards", () => {
+  it("never sends an unknown parse field or an empty op; matches on code", async () => {
+    const c = client("basic");
+    await c.start();
+    await expect(c.request("parse", { word: "x", bogus: 1 })).rejects.toMatchObject({
+      code: "bad_request",
+    });
+    await expect(c.request("")).rejects.toMatchObject({ code: "bad_request" });
+    // The queue is intact: ids stay non-empty and the next request goes out.
+    await expect(c.request("parse", { word: "bakhanhun" })).resolves.toMatchObject({ id: "1" });
+  });
+});

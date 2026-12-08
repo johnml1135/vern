@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Entry } from "@vern/fieldworks/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AnalysisPanel } from "./AnalysisPanel.tsx";
+import { AnalysisPanel, shortGrammarId } from "./AnalysisPanel.tsx";
 import type { PanelState } from "./protocol.ts";
 import {
   arabicEntries,
@@ -211,5 +211,21 @@ describe("AnalysisPanel selection", () => {
     expect(
       within(region).getByText(membacanya.analyses.map((a) => a.surface).join(" | ")),
     ).toBeTruthy();
+  });
+});
+
+describe("grammar id", () => {
+  it("shows the short form, muted, with the full id as the title", () => {
+    const id = "pg1:8f3a0c5e1b7d4a96c2e0f1d3b5a79e48:2c1d9e0a47b3f5d6:0.39.21+55253ad82f7b";
+    const { container } = show(withWord({ ...membaca, grammarId: id }));
+    const el = container.querySelector(".vern-panel-grammar") as HTMLElement;
+    expect(el.textContent).toBe("8f3a0c5e 0.39.21+55253ad82f7b");
+    expect(el.getAttribute("title")).toBe(id);
+  });
+
+  it("shows nothing without one, and falls back to the raw text for an odd id", () => {
+    const { container } = show(withWord(membaca));
+    expect(container.querySelector(".vern-panel-grammar")).toBeNull();
+    expect(shortGrammarId("odd")).toBe("odd");
   });
 });

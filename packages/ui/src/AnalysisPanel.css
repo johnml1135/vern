@@ -140,3 +140,9 @@
   color: var(--vern-muted);
   margin-inline-start: 6px;
 }
+.vern-panel-grammar {
+  display: block;
+  margin-top: 8px;
+  color: var(--vern-muted);
+  font-size: 0.85em;
+}

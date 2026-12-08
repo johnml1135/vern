@@ -63,6 +63,9 @@ export interface WordAnalysis {
   guessed: boolean;
   workSteps: number;
   elapsedMs: number;
+  /** Echoed from the serve `result`; absent when the binary does not send it. */
+  grammarId?: string;
+  configHash?: string;
 }
 
 export interface EntrySense {
@@ -106,9 +109,26 @@ export interface EngineError {
   message: string;
 }
 
+/** Which grammar answers, from serve `ready`. Opaque ids: compare for equality only. */
+export interface GrammarInfo {
+  grammarId: string;
+  configHash?: string;
+  /** False when the build cannot tell itself apart (`grammarId` ends with `+unknown`). */
+  cacheable: boolean;
+}
+
+/** The rest of the `ready` identity, as sent. */
+export interface ReadyInfo {
+  grammar?: GrammarInfo;
+  grammarIdParts?: { semantic?: string; writingSystems?: string; engineBuild?: string };
+  capabilities?: string[];
+  engine?: { version?: string; build?: string };
+  limits?: Record<string, number>;
+}
+
 /** What the engine is doing, for the status bar. */
 export type EngineState =
   | { kind: "idle" }
   | { kind: "loading"; project: string }
-  | { kind: "ready"; project: string; loadMs: number }
+  | ({ kind: "ready"; project: string; loadMs: number } & ReadyInfo)
   | { kind: "error"; project?: string; error: EngineError };

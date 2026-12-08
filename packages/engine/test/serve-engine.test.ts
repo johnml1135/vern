@@ -136,6 +136,35 @@ describe("ServeEngine lifecycle", () => {
     expect(e.state).toMatchObject({ kind: "ready", loadMs: expect.any(Number) });
   });
 
+  it("exposes the grammar identity from ready, and echoes it on results", async () => {
+    const e = engine();
+    await e.loadProject(fixture("indonesian"));
+    expect(e.state).toMatchObject({
+      kind: "ready",
+      grammar: {
+        grammarId: expect.stringMatching(/^pg1:[0-9a-f]{32}:[0-9a-f]{16}:0\.39\.21\+/),
+        configHash: "76a74073e9e5bdb7",
+        cacheable: true,
+      },
+      grammarIdParts: { semantic: expect.any(String), engineBuild: expect.any(String) },
+      capabilities: expect.arrayContaining(["parse"]),
+      engine: { version: "0.39.21" },
+      limits: { workSteps: 5000000000, memMib: 100 },
+    });
+    const r = await e.analyze("membaca");
+    expect(r).toMatchObject({ ok: true, value: { configHash: "76a74073e9e5bdb7" } });
+    if (r.ok && e.state.kind === "ready") {
+      expect(r.value.grammarId).toBe(e.state.grammar?.grammarId);
+    }
+  });
+
+  it("leaves identity out when ready does not carry it", async () => {
+    const e = engine();
+    await e.loadProject(fixture("old-schema-free"));
+    expect(e.state.kind).toBe("ready");
+    expect(e.state).not.toHaveProperty("grammar");
+  });
+
   it("goes to error on a fatal at load, with the server's code", async () => {
     const e = engine();
     const r = await e.loadProject(fixture("fatal"));

@@ -149,6 +149,14 @@ function Selection({
   );
 }
 
+/** `pg1:<semantic>:<ws>:<build>` as the semantic prefix and the build, for example `8f3a0c5e 0.39.21+55253ad82f7b`. */
+export function shortGrammarId(id: string): string {
+  const parts = id.split(":");
+  const semantic = parts[1];
+  const build = parts[3];
+  return semantic && build ? `${semantic.slice(0, 8)} ${build}` : id;
+}
+
 function Detail({
   analysis,
   state,
@@ -254,6 +262,11 @@ function Detail({
       ) : null}
       {failed ? <p role="alert">Could not load this entry.</p> : null}
       {missing ? <p className="vern-panel-note">This entry is not in the project.</p> : null}
+      {analysis.grammarId ? (
+        <small className="vern-panel-grammar" title={analysis.grammarId}>
+          {shortGrammarId(analysis.grammarId)}
+        </small>
+      ) : null}
     </article>
   );
 }
