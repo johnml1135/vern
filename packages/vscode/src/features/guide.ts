@@ -23,6 +23,7 @@ import { webviewHtml } from "../html.ts";
 import { guideChecksReply, runGuideChecks, VerdictCache } from "./guide-checks.ts";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 import { guideProblems } from "./guide-problems.ts";
+import { guideReferences } from "./guide-references.ts";
 import {
   type GuideNode,
   guideNodes,
@@ -424,11 +425,13 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       // A whole-Guide export (record files) is shown as one document; its Problems squiggles are not mapped back.
       const shown = previewDoc.getText();
       const document = isGuideExport(shown) ? parseGuideExport(shown, PARSE) : parse(shown, PARSE);
+      const refs = guideReferences(document, deps.index());
       lastPreview = {
         document,
         revision: previewDoc.version,
         name: previewDoc.uri.path.split("/").pop() ?? "",
         uri: previewDoc.uri.toString(),
+        ...(refs && { references: refs }),
       };
       return lastPreview;
     },

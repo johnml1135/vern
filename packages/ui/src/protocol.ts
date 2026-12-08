@@ -78,6 +78,17 @@ export interface GuideChecksReply {
   checks: GuideChecks;
 }
 
+/** A paragraph of a FieldWorks text, shown read-only: FieldWorks owns it, a change goes through Motif Draft and a person's Apply. */
+export interface GuideReference {
+  guid: string;
+  kind: "text" | "paragraph" | "segment";
+  /** Where it comes from, e.g. `Kuwento, paragraph 3, segment 2`. */
+  source: string;
+  paragraphs: { runs: { ws: string; text: string }[] }[];
+  /** Paragraphs of a text left out to keep the preview short. */
+  omitted: number;
+}
+
 export interface GuidePreview {
   document: FwmdDocument;
   /** The editor document's version; it grows with every edit. */
@@ -86,6 +97,8 @@ export interface GuidePreview {
   name: string;
   /** The draft's document uri; checks are shown only for the draft they were made for. */
   uri: string;
+  /** The texts, paragraphs and segments the draft's links name, by lower-case guid. Absent without an open project. */
+  references?: Record<string, GuideReference>;
 }
 
 export type Method = keyof Api;

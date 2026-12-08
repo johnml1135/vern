@@ -182,6 +182,12 @@
 <rt class="StTxtPara" guid="72000000-0000-0000-0000-000000000003" ownerguid="71000000-0000-0000-0000-000000000001">
 <Contents><Str><Run ws="ar">كتاب جديد</Run></Str></Contents>
 </rt>
+<rt class="Segment" guid="73000000-0000-0000-0000-000000000001" ownerguid="72000000-0000-0000-0000-000000000001">
+<BeginOffset val="0" />
+</rt>
+<rt class="Segment" guid="73000000-0000-0000-0000-000000000002" ownerguid="72000000-0000-0000-0000-000000000001">
+<BeginOffset val="9" />
+</rt>
 <!-- A paragraph in a note, not under a Text: must not appear in texts(). -->
 <rt class="StTxtPara" guid="72000000-0000-0000-0000-0000000000ff" ownerguid="71000000-0000-0000-0000-0000000000ff">
 <Contents><Str><Run ws="en">a note</Run></Str></Contents>

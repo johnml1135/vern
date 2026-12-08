@@ -118,6 +118,21 @@ export interface FwText {
   paragraphs: Paragraph[];
 }
 
+/** A text, paragraph or segment a Guide link names, read from the project; never written back. */
+export interface FwReference {
+  guid: string;
+  kind: "text" | "paragraph" | "segment";
+  textId: string;
+  textTitle: MultiStr;
+  /** 1-based, for a paragraph or segment. */
+  paragraphNumber?: number;
+  /** 1-based within its paragraph. */
+  segmentNumber?: number;
+  paragraphs: Paragraph[];
+  /** Paragraphs of a Text left out to keep the preview short. */
+  omitted: number;
+}
+
 export interface IndexCounts {
   entries: number;
   senses: number;

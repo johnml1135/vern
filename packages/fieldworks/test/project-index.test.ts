@@ -143,3 +143,34 @@ test("a ws tag with path separators never reads outside the store", async () => 
   const bad = await ProjectIndex.build(h.cachedPath);
   expect(bad.ws().find((w) => w.id === "../evil")).toMatchObject({ ldml: "none" });
 });
+
+describe("resolveReference()", () => {
+  test("a Text gives its paragraphs, capped, with the omitted count", () => {
+    const r = ix.resolveReference("70000000-0000-0000-0000-000000000001", 2);
+    expect(r).toMatchObject({ kind: "text", textTitle: { en: "First text" }, omitted: 1 });
+    expect(r?.paragraphs).toHaveLength(2);
+  });
+
+  test("a paragraph names its text and number", () => {
+    const r = ix.resolveReference("72000000-0000-0000-0000-000000000003");
+    expect(r).toMatchObject({ kind: "paragraph", paragraphNumber: 3, omitted: 0 });
+    expect(r?.paragraphs[0]?.runs[0]?.text).toBe("كتاب جديد");
+  });
+
+  test("a segment is its slice of the paragraph, keeping each run's writing system", () => {
+    const first = ix.resolveReference("73000000-0000-0000-0000-000000000001");
+    expect(first).toMatchObject({ kind: "segment", paragraphNumber: 1, segmentNumber: 1 });
+    expect(first?.paragraphs[0]?.runs).toEqual([{ ws: "xx", text: "ba memba " }]);
+    const second = ix.resolveReference("73000000-0000-0000-0000-000000000002");
+    expect(second?.segmentNumber).toBe(2);
+    expect(second?.paragraphs[0]?.runs).toEqual([
+      { ws: "en", text: "and" },
+      { ws: "xx", text: " bamu" },
+    ]);
+  });
+
+  test("a note's paragraph, a lexicon entry and an unknown guid are not references", () => {
+    expect(ix.resolveReference("72000000-0000-0000-0000-0000000000ff")).toBeUndefined();
+    expect(ix.resolveReference("00000000-0000-0000-0000-00000000dead")).toBeUndefined();
+  });
+});

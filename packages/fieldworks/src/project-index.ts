@@ -4,6 +4,7 @@ import { type LdmlInfo, readLdml } from "./ldml.ts";
 import type {
   Allomorph,
   Entry,
+  FwReference,
   FwText,
   Guide,
   GuideItem,
@@ -12,6 +13,7 @@ import type {
   MultiStr,
   Paragraph,
   PartOfSpeech,
+  Run,
   Sense,
   SpellingStatus,
   Wordform,
@@ -51,6 +53,7 @@ const CLASSES: ReadonlySet<string> = new Set([
   "Text",
   "StText",
   "StTxtPara",
+  "Segment",
   "CmPossibilityList",
   "CmPossibility",
   "CmCustomItem",
@@ -123,6 +126,10 @@ export class ProjectIndex {
   private readonly textObjs = new Map<string, { title: MultiStr; contents?: string }>();
   private readonly stTexts = new Map<string, string[]>();
   private readonly paras = new Map<string, Paragraph>();
+  /** Segment guid to its paragraph and start offset. */
+  private readonly segments = new Map<string, { para: string; begin: number }>();
+  /** StText guid to the Text that owns it. */
+  private readonly stTextOwner = new Map<string, string>();
   private readonly lists = new Map<string, RawList>();
   private readonly possibilities = new Map<string, RawPossibility>();
   private lang = {
@@ -255,6 +262,7 @@ export class ProjectIndex {
         break;
       case "StText":
         this.stTexts.set(o.guid, refs("Paragraphs"));
+        if (o.ownerGuid) this.stTextOwner.set(o.guid, o.ownerGuid);
         break;
       case "StTxtPara": {
         const { namedStyle, ...rest } = f("StyleRules")?.prop ?? {};
@@ -266,6 +274,14 @@ export class ProjectIndex {
         });
         break;
       }
+      case "Segment":
+        if (o.ownerGuid) {
+          this.segments.set(o.guid, {
+            para: o.ownerGuid,
+            begin: Number.parseInt(f("BeginOffset")?.val ?? "0", 10) || 0,
+          });
+        }
+        break;
       case "CmPossibilityList":
         this.lists.set(o.guid, {
           id: o.guid,
@@ -490,6 +506,77 @@ export class ProjectIndex {
     return this.wordformList;
   }
 
+  /**
+   * What a Guide link's guid names in a text, read only: a Text (its first `maxParagraphs` paragraphs), one
+   * paragraph, or one segment of a paragraph. Undefined for any other object.
+   */
+  resolveReference(guid: string, maxParagraphs = 5): FwReference | undefined {
+    const key = guid.toLowerCase();
+    const find = <T>(m: Map<string, T>): [string, T] | undefined => {
+      for (const e of m) if (e[0].toLowerCase() === key) return e;
+      return undefined;
+    };
+    const textOf = (stText: string | undefined) => {
+      const owner = stText && this.stTextOwner.get(stText);
+      const text = owner ? this.textObjs.get(owner) : undefined;
+      return owner && text ? { id: owner, title: text.title, stText: stText as string } : undefined;
+    };
+    const stOfPara = (para: string) => {
+      for (const [st, ps] of this.stTexts) if (ps.includes(para)) return st;
+      return undefined;
+    };
+    const text = find(this.textObjs);
+    if (text) {
+      const all = (text[1].contents && this.stTexts.get(text[1].contents)) || [];
+      const shown = all.slice(0, maxParagraphs).flatMap((id) => this.paras.get(id) ?? []);
+      return {
+        guid: text[0],
+        kind: "text",
+        textId: text[0],
+        textTitle: text[1].title,
+        paragraphs: shown,
+        omitted: Math.max(0, all.length - maxParagraphs),
+      };
+    }
+    const para = find(this.paras);
+    if (para) {
+      const t = textOf(stOfPara(para[0]));
+      if (!t) return undefined;
+      return {
+        guid: para[0],
+        kind: "paragraph",
+        textId: t.id,
+        textTitle: t.title,
+        paragraphNumber: (this.stTexts.get(t.stText) ?? []).indexOf(para[0]) + 1,
+        paragraphs: [para[1]],
+        omitted: 0,
+      };
+    }
+    const seg = find(this.segments);
+    if (seg) {
+      const p = this.paras.get(seg[1].para);
+      const t = textOf(stOfPara(seg[1].para));
+      if (!p || !t) return undefined;
+      const begins = [...this.segments.values()]
+        .filter((x) => x.para === seg[1].para)
+        .map((x) => x.begin)
+        .sort((a, b) => a - b);
+      const at = begins.indexOf(seg[1].begin);
+      const end = begins[at + 1] ?? Number.POSITIVE_INFINITY;
+      return {
+        guid: seg[0],
+        kind: "segment",
+        textId: t.id,
+        textTitle: t.title,
+        paragraphNumber: (this.stTexts.get(t.stText) ?? []).indexOf(seg[1].para) + 1,
+        segmentNumber: at + 1,
+        paragraphs: [{ ...p, runs: sliceRuns(p.runs, seg[1].begin, end) }],
+        omitted: 0,
+      };
+    }
+    return undefined;
+  }
+
   texts(): FwText[] {
     const out: FwText[] = [];
     for (const [id, t] of this.textObjs) {
@@ -591,3 +678,16 @@ function wsList(field: { unis: string[] } | undefined): WsId[] {
 }
 
 const firstValue = (m: MultiStr): string => Object.values(m)[0] ?? "";
+
+/** The runs' text from `begin` to `end` (UTF-16 offsets into the paragraph), each run keeping its writing system and attributes. */
+function sliceRuns(runs: Run[], begin: number, end: number): Run[] {
+  const out: Run[] = [];
+  let at = 0;
+  for (const r of runs) {
+    const from = Math.max(begin, at);
+    const to = Math.min(end, at + r.text.length);
+    if (to > from) out.push({ ...r, text: r.text.slice(from - at, to - at) });
+    at += r.text.length;
+  }
+  return out;
+}

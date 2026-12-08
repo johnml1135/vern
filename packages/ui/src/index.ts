@@ -6,6 +6,7 @@ export type {
   Api,
   GuideChecksReply,
   GuidePreview,
+  GuideReference,
   Method,
   PanelState,
   RpcRequest,

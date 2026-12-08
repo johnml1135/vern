@@ -1,6 +1,7 @@
 import {
   alignInterlinear,
   type Block,
+  blockLinkGuids,
   type Cell,
   type FenceBlock,
   type FwmdDocument,
@@ -12,6 +13,7 @@ import {
   type WritingSystem,
 } from "@vern/fwmd";
 import { type CSSProperties, Fragment, type ReactNode } from "react";
+import type { GuideReference } from "./protocol.ts";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
@@ -428,6 +430,49 @@ function BlockView({
   }
 }
 
+/** A FieldWorks text the Guide links to: its own aside, read only, with where it comes from. */
+function ReferenceView({ reference, systems }: { reference: GuideReference; systems: Systems }) {
+  return (
+    <aside
+      className="vern-guide-fw"
+      aria-label="FieldWorks text"
+      data-source="fieldworks"
+      data-kind={reference.kind}
+    >
+      <header>
+        <span className="vern-guide-fw-source">{reference.source}</span>
+        <span className="vern-guide-fw-note">
+          {" "}
+          (FieldWorks text; read only. Changes go through Motif.)
+        </span>
+      </header>
+      {reference.paragraphs.map((p, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs are positional
+        <p key={i}>
+          {p.runs.map((r, j) => {
+            const ws = systemOf(systems, r.ws);
+            return (
+              <span
+                // biome-ignore lint/suspicious/noArrayIndexKey: runs are positional
+                key={j}
+                data-ws={r.ws}
+                lang={ws.lang}
+                dir={ws.dir}
+                style={runStyle(ws, { ...r })}
+              >
+                {withBreaks(r.text)}
+              </span>
+            );
+          })}
+        </p>
+      ))}
+      {reference.omitted > 0 ? (
+        <p className="vern-guide-fw-more">{reference.omitted} more paragraph(s) not shown</p>
+      ) : null}
+    </aside>
+  );
+}
+
 /**
  * Renders a Guide: the typed fwmd model with the language, direction and font of each writing system taken
  * from the front matter. Query, claim and show blocks are definition cards; nothing here runs a query. `checks` adds read-only engine verdicts.
@@ -435,10 +480,13 @@ function BlockView({
 export function GuideView({
   document,
   checks,
+  references,
 }: {
   document: FwmdDocument;
   /** The engine's read-only verdicts on the examples; drawn beside the blocks, never in them. */
   checks?: GuideChecks | undefined;
+  /** FieldWorks text the links name, by lower-case guid; shown read only after the block that links to it. */
+  references?: Record<string, GuideReference> | undefined;
 }) {
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
   return (
@@ -452,6 +500,12 @@ export function GuideView({
         // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
         <div key={i} className="vern-guide-block" data-block={i}>
           <BlockView block={b} systems={systems} index={i} checks={checks} />
+          {references
+            ? blockLinkGuids(b).flatMap((g) => {
+                const r = references[g.toLowerCase()];
+                return r ? [<ReferenceView key={g} reference={r} systems={systems} />] : [];
+              })
+            : null}
         </div>
       ))}
     </article>

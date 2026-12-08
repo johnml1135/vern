@@ -158,3 +158,25 @@
 .vern-guide-check li[data-severity="low"] {
   opacity: 0.8;
 }
+.vern-guide-fw {
+  margin: 0.5em 0 1em;
+  padding: 0.4em 0.8em;
+  border: 1px dashed var(--vern-border);
+  border-left: 3px solid var(--vscode-textLink-foreground, var(--vern-muted));
+  background: var(--vscode-textBlockQuote-background, transparent);
+  user-select: text;
+}
+.vern-guide-fw header {
+  font-size: 0.85em;
+  color: var(--vern-muted);
+}
+.vern-guide-fw-source {
+  font-weight: bold;
+}
+.vern-guide-fw p {
+  margin: 0.3em 0;
+}
+.vern-guide-fw-more {
+  font-size: 0.85em;
+  color: var(--vern-muted);
+}

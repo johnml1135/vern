@@ -26,6 +26,7 @@ export {
 } from "./guide-template.ts";
 export { alignInterlinear, INTERLINEAR_LABELS } from "./interlinear.ts";
 export * from "./interlinear-check.ts";
+export { blockLinkGuids, documentLinkGuids } from "./link-guids.ts";
 export { safeHref } from "./links.ts";
 export * from "./model.ts";
 export {

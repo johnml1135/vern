@@ -116,7 +116,7 @@ function App() {
   return (
     <>
       {checkError ? <p role="status">Engine check failed: {checkError}</p> : null}
-      <GuideView document={preview.document} checks={current} />
+      <GuideView document={preview.document} checks={current} references={preview.references} />
     </>
   );
 }

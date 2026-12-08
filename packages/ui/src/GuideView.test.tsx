@@ -181,3 +181,33 @@ run: motif query forms --where kind=plural
     expect(container.querySelector("h1")?.id).toBe("guid-abc-1");
   });
 });
+
+describe("GuideView FieldWorks references", () => {
+  const guid = "70000000-0000-0000-0000-000000000001";
+  const doc = parse(`See [the text](/objects/${guid}){.name guid=${guid}}.\n`);
+  const references = {
+    [guid]: {
+      guid,
+      kind: "text" as const,
+      source: "First text, paragraph 1",
+      paragraphs: [{ runs: [{ ws: "xx", text: "ba memba" }] }],
+      omitted: 2,
+    },
+  };
+
+  it("shows the linked FieldWorks text after its block, read only and with its source", () => {
+    render(<GuideView document={doc} references={references} />);
+    const fw = screen.getByLabelText("FieldWorks text");
+    expect(fw.getAttribute("data-source")).toBe("fieldworks");
+    expect(within(fw).getByText("First text, paragraph 1")).toBeTruthy();
+    expect(within(fw).getByText("ba memba")).toBeTruthy();
+    expect(within(fw).getByText(/read only\. Changes go through Motif/)).toBeTruthy();
+    expect(within(fw).getByText("2 more paragraph(s) not shown")).toBeTruthy();
+    expect(fw.querySelector("[contenteditable], input, textarea")).toBeNull();
+  });
+
+  it("shows nothing for a link that is not a FieldWorks text", () => {
+    render(<GuideView document={doc} references={{}} />);
+    expect(screen.queryByLabelText("FieldWorks text")).toBeNull();
+  });
+});
