@@ -207,6 +207,25 @@ describe("ServeEngine lifecycle", () => {
     expect(seen(true)).toEqual(["serve", "--project", "/p/x.fwdata", "--guess"]);
   });
 
+  it("maps the config's limits to serve's flags", () => {
+    const line = new ServeEngine({
+      command: "pangloss",
+      limits: { workSteps: 1000, timeMs: 2000, memMib: 64 },
+    }).commandLine("/p/x.fwdata");
+    expect(line).toEqual([
+      "serve",
+      "--project",
+      "/p/x.fwdata",
+      "--guess=false",
+      "--work-cap",
+      "1000",
+      "--word-timeout-ms",
+      "2000",
+      "--word-mem-cap-mib",
+      "64",
+    ]);
+  });
+
   it("shares one load between two calls for the same project", async () => {
     const e = engine();
     const states: string[] = [];

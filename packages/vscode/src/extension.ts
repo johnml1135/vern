@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   CliQueryScreen,
@@ -9,6 +10,7 @@ import {
   type PanGlossEngine,
   type Result,
   type RoutedSearchDeps,
+  resolveConfig,
   ServeEngine,
   type WordAnalysis,
   type WorkspaceDeps,
@@ -21,7 +23,7 @@ import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
-import { createLanguageHost, type LanguageHost } from "./language-host.ts";
+import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
@@ -157,12 +159,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       return undefined;
     }
     panglossPath = resolved.path;
+    // Serve takes limits as flags and no other config; read at pool creation, so a change applies on the next pool.
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const { config } = await resolveConfig(nodeFs, {
+      user: process.env.VERN_USER_CONFIG_ROOT ?? homedir(),
+      ...(folder ? { workspace: folder } : {}),
+    });
     const p = new EnginePool({
       ...poolOptions(cfg.get<number>("engine.maxResident"), cfg.get<number>("engine.idleMinutes")),
       create: () => {
         const e = new ServeEngine({
           command: resolved.path,
           guess: cfg.get<boolean>("pangloss.guess") === true,
+          limits: config.limits,
           onLog: (line) => output.appendLine(line),
         });
         let wasReady = false;
@@ -299,8 +308,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         void vscode.window.showWarningMessage("Vern: no project is open. Run Pick Project first.");
         return;
       }
-      await session.reload();
-      notifyUnsaved((m) => vscode.window.showInformationMessage(m));
+      if (await session.reload()) notifyUnsaved((m) => vscode.window.showInformationMessage(m));
     }),
   );
 

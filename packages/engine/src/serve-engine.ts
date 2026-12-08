@@ -1,3 +1,4 @@
+import type { ConfigLimits } from "./config/types.ts";
 import type { PanGlossEngine } from "./engine.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
@@ -22,6 +23,8 @@ export interface ServeEngineOptions {
   prefixArgs?: string[];
   /** Let the root guesser run. Off by default (L7): guesses blur known and unknown words. */
   guess?: boolean;
+  /** The resolved config's limits, passed as serve flags; serve takes no other config (v0.39.23). */
+  limits?: ConfigLimits;
   readyTimeoutMs?: number;
   requestTimeoutMs?: number;
   onLog?: (line: string) => void;
@@ -36,6 +39,15 @@ const asError = (e: unknown): EngineError =>
   e instanceof ServeError
     ? { code: e.code, message: e.message }
     : { code: "internal", message: e instanceof Error ? e.message : String(e) };
+
+/** workSteps -> --work-cap, timeMs -> --word-timeout-ms, memMib -> --word-mem-cap-mib. */
+export function limitFlags(limits: ConfigLimits | undefined): string[] {
+  const out: string[] = [];
+  if (limits?.workSteps !== undefined) out.push("--work-cap", String(limits.workSteps));
+  if (limits?.timeMs !== undefined) out.push("--word-timeout-ms", String(limits.timeMs));
+  if (limits?.memMib !== undefined) out.push("--word-mem-cap-mib", String(limits.memMib));
+  return out;
+}
 
 /** `PanGlossEngine` over one resident `pangloss serve --project <path>` child. */
 export class ServeEngine implements PanGlossEngine {
@@ -69,7 +81,13 @@ export class ServeEngine implements PanGlossEngine {
 
   /** The arguments after the binary. `--guess=false` is forced; the flag's default is not relied on. */
   commandLine(project: string): string[] {
-    return ["serve", "--project", project, this.#opts.guess ? "--guess" : "--guess=false"];
+    return [
+      "serve",
+      "--project",
+      project,
+      this.#opts.guess ? "--guess" : "--guess=false",
+      ...limitFlags(this.#opts.limits),
+    ];
   }
 
   loadProject(path: string): Promise<Result<void>> {

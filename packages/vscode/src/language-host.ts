@@ -14,7 +14,7 @@ import {
 import type { Span } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 
-const nodeFs: ConfigFileSystem = {
+export const nodeFs: ConfigFileSystem = {
   async readFile(path) {
     try {
       return await readFile(path, "utf8");

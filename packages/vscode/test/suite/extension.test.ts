@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { UNSAVED_NOTICE } from "../../src/unsaved-notice.ts";
 
 // dist/test/extension.test.cjs -> repo root
 const root = resolve(__dirname, "../../../..");
@@ -128,5 +129,40 @@ suite("vern extension", () => {
     assert.notStrictEqual(after[1], fwdata);
     assert.ok(existsSync(after[1] as string));
     console.log(`node ${process.versions.node}, vscode ${vscode.version}`);
+  });
+
+  test("picking and reloading a project tell the user FieldWorks may hold unsaved edits", async () => {
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext, "extension is installed in the test host");
+    await ext.activate();
+    const dir = mkdtempSync(join(tmpdir(), "vern-notice-"));
+    mkdirSync(join(dir, "Demo"));
+    const fwdata = join(dir, "Demo", "Demo.fwdata");
+    writeFileSync(fwdata, project(1));
+    const bin = join(dir, "pangloss");
+    writeFileSync(bin, `#!/bin/sh\nexec node "${fakePangloss}" "${transcript}"\n`);
+    chmodSync(bin, 0o755);
+    await vscode.workspace
+      .getConfiguration("vern")
+      .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
+
+    // No call-through: a real notification would wait for an answer. Filter, since other prompts use it too.
+    const original = vscode.window.showInformationMessage;
+    const seen: string[] = [];
+    (vscode.window as { showInformationMessage: unknown }).showInformationMessage = (
+      message: string,
+    ) => {
+      seen.push(message);
+      return Promise.resolve(undefined);
+    };
+    try {
+      await vscode.commands.executeCommand("vern.pickProject", { path: fwdata });
+      assert.ok(seen.includes(UNSAVED_NOTICE), "pick shows the notice");
+      seen.length = 0;
+      await vscode.commands.executeCommand("vern.reloadProject");
+      assert.ok(seen.includes(UNSAVED_NOTICE), "reload shows the notice");
+    } finally {
+      (vscode.window as { showInformationMessage: unknown }).showInformationMessage = original;
+    }
   });
 });

@@ -44,16 +44,19 @@ export class ProjectSession implements vscode.Disposable {
     }
   }
 
-  async reload(): Promise<void> {
-    if (!this.project) return;
+  /** True when the project reloaded; a failure is shown to the user and returns false. */
+  async reload(): Promise<boolean> {
+    if (!this.project) return false;
     try {
       const previous = this.project.cachedPath;
       await this.project.refresh();
       this.index = await ProjectIndex.build(this.project.cachedPath, this.indexOpts);
       this.reloadPending = false;
       this.onReloaded?.(previous);
+      return true;
     } catch (e) {
       void vscode.window.showErrorMessage(`Vern: reload failed: ${String(e)}`);
+      return false;
     }
   }
 
