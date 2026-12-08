@@ -119,10 +119,11 @@ suite("vern guide", () => {
     );
     const rev = api.guide.lastPreview()?.revision;
     assert.ok(api.guide.lastPreview()?.document.blocks.some((b) => b.kind === "heading"));
-    const calls = api.guide.rpcCalls.length;
+    const reloads = () => api.guide.rpcCalls.filter((c) => c === "guide.current").length;
+    const calls = reloads();
     await vscode.window.showTextDocument(doc);
     await editor.edit((b) => b.insert(new vscode.Position(doc.lineCount, 0), "\nMore text.\n"));
-    await until(() => api.guide.rpcCalls.length > calls, "the preview to reload after an edit");
+    await until(() => reloads() > calls, "the preview to reload after an edit");
     assert.ok((api.guide.lastPreview()?.revision ?? 0) > (rev ?? 0));
 
     // Scroll sync: every block has a source line, in order.
