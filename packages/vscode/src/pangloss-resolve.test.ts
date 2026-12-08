@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -79,7 +80,17 @@ describe("pin file", () => {
   it("maps platforms", () => {
     expect(platformKey("linux", "x64")).toBe("linux-x64");
     expect(platformKey("win32", "x64")).toBe("win32-x64");
-    expect(platformKey("darwin", "arm64")).toBeUndefined();
+    expect(platformKey("linux", "arm64")).toBe("linux-arm64");
+    expect(platformKey("darwin", "arm64")).toBe("darwin-arm64");
+    expect(platformKey("darwin", "x64")).toBe("darwin-x64");
+    expect(platformKey("win32", "arm64")).toBeUndefined();
+    expect(platformKey("linux", "ia32")).toBeUndefined();
+    expect(platformKey("freebsd", "x64")).toBeUndefined();
+  });
+  it("pins every platform the vsix targets", () => {
+    for (const k of ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64"]) {
+      expect(realPin.assets[k]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 });
 
@@ -87,6 +98,34 @@ describe("resolvePangloss", () => {
   it("prefers the override and does no I/O", async () => {
     const r = await resolvePangloss({ ...base, storageDir: "/none", override: "/my/pangloss" });
     expect(r).toEqual({ kind: "ready", path: "/my/pangloss", source: "override" });
+  });
+
+  it("uses a bundled binary that matches the pin, with no network", async () => {
+    hits = [];
+    const bundled = store();
+    copyFileSync(fixture, join(bundled, "fake-binary.txt"));
+    const r = await resolvePangloss({
+      ...base,
+      storageDir: "/none",
+      bundledDir: bundled,
+      fetch: toLocal,
+    });
+    expect(r).toEqual({ kind: "ready", path: join(bundled, "fake-binary.txt"), source: "bundled" });
+    expect(hits).toEqual([]);
+  });
+
+  it("ignores a bundled binary whose hash differs and downloads instead", async () => {
+    serve = (url) =>
+      url === RELEASE_PATH ? { status: 200, body: readFileSync(fixture) } : { status: 404 };
+    const bundled = store();
+    writeFileSync(join(bundled, "fake-binary.txt"), "tampered");
+    const r = await resolvePangloss({
+      ...base,
+      storageDir: store(),
+      bundledDir: bundled,
+      fetch: toLocal,
+    });
+    expect(r).toMatchObject({ kind: "ready", source: "downloaded" });
   });
 
   it("downloads, verifies, makes executable and caches", async () => {

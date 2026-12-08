@@ -1,0 +1,70 @@
+name: release
+# Builds one vsix per pinned platform, each holding the pinned PanGloss binary (sha256-checked
+# against pangloss.pin.json), and attaches them to a GitHub release. Does not publish to the Marketplace.
+# Dry run: Actions > release > Run workflow; this builds and uploads the vsix files as workflow
+# artifacts and creates no release.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Extension version for a dry run, e.g. 0.1.0"
+        required: false
+        default: "0.0.0"
+
+permissions:
+  contents: read
+
+jobs:
+  vsix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, win32-x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Fetch the pinned PanGloss binary (sha256-verified)
+        run: node scripts/fetch-pangloss.mjs ${{ matrix.target }}
+      - name: Package
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
+        run: |
+          mkdir -p out
+          npx vsce package "${VERSION#v}" --no-dependencies --target ${{ matrix.target }} \
+            --out ../../out/vern-${{ matrix.target }}.vsix
+        working-directory: packages/vscode
+      - name: Check the binary is inside the vsix
+        run: unzip -l out/vern-${{ matrix.target }}.vsix | grep 'extension/dist/bin/pangloss-'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix-${{ matrix.target }}
+          path: out/*.vsix
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: vsix
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vsix-*
+          path: out
+          merge-multiple: true
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/*.vsix --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --generate-notes

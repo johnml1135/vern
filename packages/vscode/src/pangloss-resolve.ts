@@ -30,10 +30,10 @@ export function parsePin(json: string): Pin {
 }
 
 export function platformKey(platform: string, arch: string): string | undefined {
-  if (arch !== "x64") return undefined;
-  if (platform === "linux") return "linux-x64";
-  if (platform === "win32") return "win32-x64";
-  return undefined;
+  if (platform === "win32") return arch === "x64" ? "win32-x64" : undefined;
+  if (platform !== "linux" && platform !== "darwin") return undefined;
+  if (arch !== "x64" && arch !== "arm64") return undefined;
+  return `${platform}-${arch}`;
 }
 
 export function cachePath(storageDir: string, pin: Pin, asset: PinAsset): string {
@@ -55,7 +55,7 @@ export function sha256File(path: string): Promise<string> {
 }
 
 export type Resolution =
-  | { kind: "ready"; path: string; source: "override" | "cached" | "downloaded" }
+  | { kind: "ready"; path: string; source: "override" | "bundled" | "cached" | "downloaded" }
   | { kind: "unsupported"; platform: string; arch: string; message: string }
   | { kind: "failed"; reason: "download" | "hash-mismatch" | "write"; message: string };
 
@@ -65,6 +65,8 @@ export interface ResolveInput {
   arch: string;
   /** The extension's globalStorage directory. */
   storageDir: string;
+  /** Folder of a vsix-bundled binary (`dist/bin`); used when the file is there and matches the pin. */
+  bundledDir?: string;
   /** `vern.pangloss.path`; empty or undefined means none. Used as is, with no pin check. */
   override?: string;
   /** Injected in tests; defaults to the global `fetch`. */
@@ -83,6 +85,7 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 /** What is on disk for this platform, without touching the network. */
 export type Inspection =
   | { kind: "override"; path: string }
+  | { kind: "bundled"; path: string }
   | { kind: "cached"; path: string }
   | { kind: "needs-download"; path: string; url: string; asset: PinAsset }
   | { kind: "unsupported"; platform: string; arch: string }
@@ -93,6 +96,13 @@ export async function inspectPangloss(input: ResolveInput): Promise<Inspection> 
   const key = platformKey(input.platform, input.arch);
   const asset = key ? input.pin.assets[key] : undefined;
   if (!asset) return { kind: "unsupported", platform: input.platform, arch: input.arch };
+  if (input.bundledDir) {
+    const bundled = join(input.bundledDir, asset.name);
+    // A bundled file that fails the hash is ignored; the download path below takes over.
+    if ((await sha256File(bundled).catch(() => "")) === asset.sha256) {
+      return { kind: "bundled", path: bundled };
+    }
+  }
   const path = cachePath(input.storageDir, input.pin, asset);
   if (
     !(await stat(path).then(
@@ -113,6 +123,10 @@ export async function resolvePangloss(input: ResolveInput): Promise<Resolution> 
   switch (found.kind) {
     case "override":
       return { kind: "ready", path: found.path, source: "override" };
+    case "bundled":
+      // Unpacking a vsix can drop the executable bit.
+      if (input.platform !== "win32") await chmod(found.path, 0o755).catch(() => {});
+      return { kind: "ready", path: found.path, source: "bundled" };
     case "cached":
       return { kind: "ready", path: found.path, source: "cached" };
     case "unsupported":
@@ -120,7 +134,7 @@ export async function resolvePangloss(input: ResolveInput): Promise<Resolution> 
         kind: "unsupported",
         platform: found.platform,
         arch: found.arch,
-        message: `Vern has no PanGloss build for ${found.platform}-${found.arch} (Windows x64 and Linux x64 only). Set vern.pangloss.path to use your own binary.`,
+        message: `Vern has no PanGloss build for ${found.platform}-${found.arch} (Windows x64, Linux x64 and arm64, macOS x64 and arm64 only). Set vern.pangloss.path to use your own binary.`,
       };
     case "corrupt":
       // A truncated or edited cache entry: drop it and fetch it again.

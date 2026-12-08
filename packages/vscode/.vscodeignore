@@ -1,0 +1,12 @@
+# Ship only the built output and the manifest assets.
+**
+!package.json
+!language-configuration.json
+!LICENSE
+!media/**
+!syntaxes/**
+!dist/extension.cjs
+!dist/pangloss.pin.json
+!dist/webview/**
+!dist/guide/**
+!dist/bin/**
