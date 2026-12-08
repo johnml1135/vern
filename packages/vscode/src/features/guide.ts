@@ -18,7 +18,7 @@ import {
 import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
-import { runGuideChecks } from "./guide-checks.ts";
+import { runGuideChecks, VerdictCache } from "./guide-checks.ts";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 import {
   type GuideNode,
@@ -37,8 +37,10 @@ export interface GuideDeps {
   index(): ProjectIndex | undefined;
   /** The source `.fwdata` path of the open project (kept in the draft sidecar, never written to). */
   projectPath(): string | undefined;
-  /** The open project's engine, or undefined when none is open; never prompts. */
-  engine(): Promise<PanGlossEngine | undefined>;
+  /** The open project's engine only when it is already loaded; never starts, downloads or prompts. */
+  loadedEngine(): PanGlossEngine | undefined;
+  /** Identifies the loaded grammar (the cached copy's path). */
+  grammarKey(): string | undefined;
   /** Fires after a project is picked or reloaded. */
   onProjectChanged: vscode.Event<void>;
 }
@@ -328,19 +330,29 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     return line;
   }
 
+  const verdicts = new VerdictCache();
+
   const handlers: Handlers = {
     "guide.reveal": ({ block }) => {
       rpcCalls.push("guide.reveal");
       revealBlock(block);
       return null;
     },
-    // Read only: compares the examples with engine analyses; the draft is never touched.
-    "guide.checks": async () => {
-      // Not in rpcCalls: it follows every guide.current, and the tests count reloads by that list.
-      if (!previewDoc) return undefined;
-      const document = parse(previewDoc.getText(), PARSE);
+    // Read only: checks the revision the view rendered, and stops when the buffer moves on.
+    "guide.checks": async ({ revision }) => {
+      const shown = lastPreview;
+      if (!shown || shown.revision !== revision || previewDoc?.version !== revision)
+        return undefined;
+      const hasExamples = shown.document.blocks.some((b) => b.kind === "interlinear");
       const ix = deps.index();
-      return runGuideChecks(document, ix ? await deps.engine() : undefined, ix);
+      const checks = await runGuideChecks(shown.document, {
+        engine: hasExamples ? deps.loadedEngine() : undefined,
+        index: ix,
+        grammarKey: deps.grammarKey(),
+        cache: verdicts,
+        isCurrent: () => lastPreview === shown && previewDoc?.version === revision,
+      });
+      return checks.state === "cancelled" ? undefined : { revision, checks };
     },
     "guide.current": () => {
       rpcCalls.push("guide.current");
@@ -464,6 +476,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     }),
     vscode.languages.registerDocumentFormattingEditProvider("fwmd", formatter),
     deps.onProjectChanged(() => {
+      verdicts.clear();
       notify();
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));

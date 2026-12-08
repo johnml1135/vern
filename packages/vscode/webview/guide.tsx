@@ -1,5 +1,10 @@
-import type { GuideChecks } from "@vern/fwmd";
-import { createRpcClient, type GuidePreview, GuideView } from "@vern/ui";
+import {
+  checksForRevision,
+  createRpcClient,
+  type GuideChecksReply,
+  type GuidePreview,
+  GuideView,
+} from "@vern/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -37,7 +42,8 @@ function applyPending(): void {
 
 function App() {
   const [preview, setPreview] = useState<GuidePreview | undefined>();
-  const [checks, setChecks] = useState<GuideChecks | undefined>();
+  const [checks, setChecks] = useState<GuideChecksReply | undefined>();
+  const [checkError, setCheckError] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const load = useCallback(() => {
     rpc.call("guide.current", undefined).then(
@@ -47,13 +53,17 @@ function App() {
         // The engine's checks are slower than the text; the preview shows first and they follow.
         if (p) {
           const mine = ++seq;
+          const revision = p.revision;
           // Block numbers of an older draft would mark the wrong blocks.
           setChecks(undefined);
-          rpc.call("guide.checks", undefined).then(
+          setCheckError(undefined);
+          rpc.call("guide.checks", { revision }).then(
             (c) => {
               if (mine === seq) setChecks(c);
             },
-            () => setChecks(undefined),
+            (e: Error) => {
+              if (mine === seq) setCheckError(e.message);
+            },
           );
         }
       },
@@ -100,7 +110,15 @@ function App() {
     return () => window.removeEventListener("scroll", onScroll);
   }, []);
   if (error) return <p role="status">{error}</p>;
-  return preview ? <GuideView document={preview.document} checks={checks} /> : <p>Loading...</p>;
+  if (!preview) return <p>Loading...</p>;
+  // Checks of another revision would mark the wrong blocks.
+  const current = checksForRevision(checks, preview.revision);
+  return (
+    <>
+      {checkError ? <p role="status">Engine check failed: {checkError}</p> : null}
+      <GuideView document={preview.document} checks={current} />
+    </>
+  );
 }
 
 const root = document.getElementById("root");

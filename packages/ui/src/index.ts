@@ -1,8 +1,10 @@
 export { AnalysisPanel, type AnalysisPanelProps } from "./AnalysisPanel.tsx";
 export { EntryCard, type EntryCardProps, type EntryMatch, silfwLink } from "./EntryCard.tsx";
 export { GuideView } from "./GuideView.tsx";
+export { checksForRevision } from "./guide-checks.ts";
 export type {
   Api,
+  GuideChecksReply,
   GuidePreview,
   Method,
   PanelState,

@@ -43,10 +43,16 @@ export interface Api {
   "analysis.show": { params: { word: string }; result: null };
   /** The Guide draft the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
-  /** Read-only checks of the draft's `{.interlinear}` examples against the engine (vern #14); slower than `guide.current`, so asked separately. */
-  "guide.checks": { params: undefined; result: GuideChecks | undefined };
+  /** Read-only checks of the previewed draft's `{.interlinear}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the draft's. */
+  "guide.checks": { params: { revision: number }; result: GuideChecksReply | undefined };
   /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the draft is not visible in an editor. */
   "guide.reveal": { params: { block: number }; result: null };
+}
+
+/** The checks of one draft revision; the view shows them only against that revision. */
+export interface GuideChecksReply {
+  revision: number;
+  checks: GuideChecks;
 }
 
 export interface GuidePreview {

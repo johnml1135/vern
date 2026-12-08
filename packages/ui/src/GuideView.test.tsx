@@ -122,9 +122,10 @@ run: motif query forms --where kind=plural
       const aside = screen.getByLabelText("Engine check");
       expect(il.contains(aside)).toBe(false);
       expect(aside.getAttribute("data-source")).toBe("engine");
-      expect(aside.textContent).toContain("guide.example-not-parsing");
-      expect(aside.textContent).toContain("guide.example-analysis-changed");
+      expect(aside.textContent).toContain("vern.guide.interlinear-not-parsing");
+      expect(aside.textContent).toContain("vern.guide.interlinear-analysis-differs");
       expect(aside.textContent).toContain("not Guide text");
+      expect(aside.textContent).toContain("vern check");
       expect(il.querySelectorAll('[data-line="check"]')).toHaveLength(2);
       expect(
         [...il.querySelectorAll('[data-line="check"]')].map((e) => e.getAttribute("data-status")),
@@ -138,10 +139,26 @@ run: motif query forms --where kind=plural
       expect(note.textContent).toContain("corpus");
     });
 
-    it("says when there is no project to check against", async () => {
-      const c = await checkInterlinears(parse(text, { tableStyles }), {});
-      render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
+    it("shows the cap note and the no-project state", async () => {
+      const c = await checkInterlinears(parse(text, { tableStyles }), {
+        unavailable: "no-project",
+      });
+      render(
+        <GuideView
+          document={parse(text, { tableStyles })}
+          checks={{ ...c, note: "Only the first 1 distinct words were analyzed." }}
+        />,
+      );
+      expect(screen.getByLabelText("Engine check note").textContent).toContain("first 1");
       expect(screen.getByLabelText("Engine check").textContent).toContain("no project");
+    });
+
+    it("says when the engine is not loaded", async () => {
+      const c = await checkInterlinears(parse(text, { tableStyles }), {
+        unavailable: "engine-not-loaded",
+      });
+      render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
+      expect(screen.getByLabelText("Engine check").textContent).toContain("engine not loaded");
     });
   });
 });

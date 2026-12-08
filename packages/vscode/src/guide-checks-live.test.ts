@@ -19,6 +19,12 @@ word: [membaca xyzzy]{.v}
 morphemes: [meN-baca xyzzy]{.v}
 gloss: AV-read thing
 :::
+
+::: {.interlinear}
+word: [membaca]{.v}
+morphemes: [mem-baca]{.v}
+gloss: AV-read
+:::
 `;
 
 describe.skipIf(!bin || !fwdata)("live Guide example checks", () => {
@@ -27,7 +33,7 @@ describe.skipIf(!bin || !fwdata)("live Guide example checks", () => {
     try {
       expect((await engine.loadProject(fwdata as string)).ok).toBe(true);
       const index = await ProjectIndex.build(fwdata as string, {});
-      const r = await runGuideChecks(parse(GUIDE), engine, index);
+      const r = await runGuideChecks(parse(GUIDE), { engine, index });
       if (process.env.VERN_LIVE_OUT)
         (await import("node:fs")).writeFileSync(
           process.env.VERN_LIVE_OUT,
@@ -35,6 +41,10 @@ describe.skipIf(!bin || !fwdata)("live Guide example checks", () => {
         );
       const cols = r.interlinears[0]?.columns ?? [];
       expect(cols[1]?.status).toBe("not-parsing");
+      // This project holds no allomorph "mem-": a cited surface form with no entry is unknown-morpheme only.
+      expect(r.interlinears[1]?.findings.map((f) => f.code)).toEqual([
+        "guide.interlinear-unknown-morpheme",
+      ]);
       expect(cols[0]?.status).toBe("agrees"); // meN is the entry headword of the engine's meⁿ
     } finally {
       await engine.dispose();

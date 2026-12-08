@@ -139,6 +139,7 @@ const STATUS_LABEL: Record<string, string> = {
   "not-parsing": "no analysis",
   unchecked: "not checked",
 };
+const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
 
 function Interlinear({
   block,
@@ -193,9 +194,9 @@ function Interlinear({
             data-line="check"
             data-status={c.status}
             style={{ gridRow: 4, gridColumn: c.index + 1 }}
-            title={c.reason ?? STATUS_LABEL[c.status]}
+            title={c.reason ?? statusLabel(c.status)}
             role="img"
-            aria-label={STATUS_LABEL[c.status]}
+            aria-label={statusLabel(c.status)}
           />
         ))}
       </div>
@@ -219,9 +220,11 @@ function EngineCheck({ check, state }: { check: InterlinearCheck; state: GuideCh
     ["morphemes-differ", "glosses-differ", "not-parsing"].includes(c.status),
   ).length;
   const summary =
-    state === "no-engine"
+    state === "no-project"
       ? "Engine check: no project is open"
-      : `Engine check: ${agree} of ${total} word(s) agree${differ ? `, ${differ} differ` : ""}`;
+      : state === "engine-not-loaded"
+        ? "Engine check: engine not loaded"
+        : `Engine check: ${agree} of ${total} word(s) agree${differ ? `, ${differ} differ` : ""}`;
   const clean = state === "checked" && check.findings.length === 0 && differ === 0;
   return (
     <aside
@@ -239,7 +242,15 @@ function EngineCheck({ check, state }: { check: InterlinearCheck; state: GuideCh
           <ul className="vern-guide-check-findings">
             {check.findings.map((f, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: findings are positional
-              <li key={i}>
+              <li key={i} data-source={f.source} data-severity={f.severity}>
+                {f.source === "vern" ? (
+                  <span
+                    className="vern-guide-check-tag"
+                    title="Vern's own live-parse check; Motif has no such check"
+                  >
+                    vern check
+                  </span>
+                ) : null}{" "}
                 <code>{f.code}</code> {f.message}
               </li>
             ))}
@@ -432,6 +443,11 @@ export function GuideView({
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
   return (
     <article className="vern-guide" aria-label="Guide">
+      {checks?.note ? (
+        <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">
+          {checks.note}
+        </aside>
+      ) : null}
       {document.blocks.map((b, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
         <div key={i} className="vern-guide-block" data-block={i}>

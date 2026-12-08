@@ -149,3 +149,12 @@
   background: none;
   border: 1px dashed var(--vern-border);
 }
+.vern-guide-check-tag {
+  border: 1px solid var(--vern-border);
+  border-radius: 3px;
+  padding: 0 4px;
+  font-size: 0.85em;
+}
+.vern-guide-check li[data-severity="low"] {
+  opacity: 0.8;
+}
