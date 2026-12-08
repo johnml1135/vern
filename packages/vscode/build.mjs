@@ -25,6 +25,7 @@ if (tests) {
   copyFileSync("../../pangloss.pin.json", "dist/pangloss.pin.json");
   // Tree-sitter WASM for the code extractors; esbuild cannot bundle .wasm usefully, so ship the files.
   copyGrammars("dist");
+  copyFileSync("../../THIRD-PARTY-NOTICES.md", "dist/THIRD-PARTY-NOTICES.md");
   await build({
     entryPoints: ["src/extension.ts"],
     outfile: "dist/extension.cjs",

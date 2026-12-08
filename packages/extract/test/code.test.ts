@@ -1,8 +1,14 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { createCodeExtractors, type Extractor, type Span } from "../src/index.ts";
+import {
+  type CodeExtractor,
+  createCodeExtractors,
+  type Extractor,
+  MAX_CODE_LENGTH,
+  type Span,
+} from "../src/index.ts";
 import { nodeModulesLoader } from "./code-wasm.ts";
 
-let ex: Record<string, Extractor>;
+let ex: Record<string, CodeExtractor>;
 beforeAll(async () => {
   ex = await createCodeExtractors(nodeModulesLoader);
 }, 60_000);
@@ -121,7 +127,7 @@ describe("code extractor golden cases", () => {
       'raw "quoted" text',
       "hello {} and {name:?}",
       "long continued line",
-      "outer /* nested */ end",
+      "outer  nested  end",
     ]);
   });
 
@@ -150,5 +156,83 @@ describe("code extractor golden cases", () => {
     expect(texts("typescript", "")).toEqual([]);
     expect(() => texts("python", 'x = "never closed')).not.toThrow();
     expect(() => texts("rust", "/* open")).not.toThrow();
+  });
+
+  it("keeps ordinary comments that start like a directive word", () => {
+    const src = [
+      "// global state is shared between calls",
+      "const a = 1;",
+      "// region of the map is set here",
+      "const b = 2;",
+      "// eslint-disable-next-line no-console",
+      "const c = 3;",
+      "/* global foo, bar */",
+      "//#region Helpers",
+      "//# sourceMappingURL=a.js.map",
+    ].join("\n");
+    expect(texts("typescript", src)).toEqual([
+      "global state is shared between calls",
+      "region of the map is set here",
+    ]);
+  });
+
+  it("keeps messages with one prose word plus placeholders or an ellipsis", () => {
+    const src = [
+      'a("Hello, {name}!"); a("{} files"); a("%d files"); a("Loading..."); a("Loading\u2026");',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: JS source text under test
+      "a(`${n} files`);",
+      // not prose: placeholder-only, format-only, identifiers with a placeholder
+      'a("{0}"); a("%d/%d"); a("{} {}"); a("user_{id}"); a("{n}"); a("Cancel");',
+    ].join("\n");
+    expect(texts("typescript", src)).toEqual([
+      "Hello, {name}!",
+      "{} files",
+      "%d files",
+      "Loading...",
+      "Loading\u2026",
+      " files",
+    ]);
+    expect(texts("rust", 'let a = "Hello, {name}!"; let b = "{} files"; let c = "{0}";')).toEqual([
+      "Hello, {name}!",
+      "{} files",
+    ]);
+    expect(texts("python", 'a = f"Hello, {name}!"\nb = "%d files"\nc = "%s"')).toEqual([
+      "Hello, !",
+      "%d files",
+    ]);
+  });
+
+  it("uses one line-break convention: CRLF decodes to a newline in comments and strings", () => {
+    const src = "const t = `one two\r\nthree four`;\r\n";
+    const [s] = (ex.typescript as Extractor).extract(src) as Span[];
+    expect(s?.text).toBe("one two\nthree four");
+    expect(rawOf(src, s as Span, 7, 8)).toBe("\r\n");
+  });
+
+  it("reports unterminated strings and comments and oversize input as diagnostics", () => {
+    const ts = ex.typescript as CodeExtractor;
+    expect(
+      ts.extractWithDiagnostics("const s = 'Dear user wait now;\n").diagnostics.map((d) => d.code),
+    ).toContain("code.unterminated-string");
+    const cs = ex.csharp as CodeExtractor;
+    expect(
+      cs.extractWithDiagnostics('var s = "Dear user wait now;\n').diagnostics.map((d) => d.code),
+    ).toContain("code.unterminated-string");
+    expect(
+      ts.extractWithDiagnostics("/* never closed here").diagnostics.map((d) => d.code),
+    ).toContain("code.unterminated-comment");
+    const big = ts.extractWithDiagnostics(`// a note\n${" ".repeat(MAX_CODE_LENGTH)}`);
+    expect(big.spans).toEqual([]);
+    expect(big.diagnostics[0]?.code).toBe("code.too-large");
+  });
+
+  it("does not cache a failed runtime load", async () => {
+    const { createCodeExtractors: create } = await import("../src/index.ts");
+    // The runtime is already initialised by beforeAll, so a failing loader for a grammar must throw
+    // without breaking the next call.
+    await expect(create(async () => Promise.reject(new Error("boom")), ["python"])).rejects.toThrow(
+      "boom",
+    );
+    await expect(create(nodeModulesLoader, ["python"])).resolves.toHaveProperty("python");
   });
 });

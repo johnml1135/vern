@@ -1,8 +1,11 @@
 export {
   CODE_LANGUAGES,
+  type CodeDiagnostic,
+  type CodeExtractor,
   type CodeLanguage,
   createCodeExtractors,
   grammarFile,
+  MAX_CODE_LENGTH,
   RUNTIME_FILE,
   type WasmLoader,
 } from "./code.ts";

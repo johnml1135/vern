@@ -164,16 +164,30 @@ interface Scan {
   doubleQuote: boolean;
   /** Reflow lines like a comment (C# raw strings). */
   reflow: boolean;
+  /** The closing quote is present. */
+  terminated: boolean;
 }
 
 /** Reads the literal's prefix and quotes; undefined means "not prose-bearing" (byte strings). */
 function scanOf(raw: string, n: StringNode, kind: StringKind): Scan | undefined {
   const text = raw.slice(n.start, n.end);
-  const base = { esc: undefined, doubleBraces: false, doubleQuote: false, reflow: false };
+  const base = {
+    esc: undefined,
+    doubleBraces: false,
+    doubleQuote: false,
+    reflow: false,
+    terminated: true,
+  };
   if (kind === "js") {
     const q = text[0] as string;
-    const bodyEnd = text.length >= 2 && text.endsWith(q) ? n.end - 1 : n.end;
-    return { ...base, bodyStart: n.start + 1, bodyEnd, esc: jsEscape };
+    const closed = text.length >= 2 && text.endsWith(q);
+    return {
+      ...base,
+      bodyStart: n.start + 1,
+      bodyEnd: closed ? n.end - 1 : n.end,
+      esc: jsEscape,
+      terminated: closed,
+    };
   }
   if (kind === "py") {
     const m = /^([rRbBuUfFtT]{0,2})('''|"""|'|")/.exec(text);
@@ -181,12 +195,12 @@ function scanOf(raw: string, n: StringNode, kind: StringKind): Scan | undefined 
     const prefix = (m[1] as string).toLowerCase();
     if (prefix.includes("b")) return undefined;
     const q = (m[2] as string).length;
-    const bodyEnd =
-      text.endsWith(m[2] as string) && text.length >= m[0].length + q ? n.end - q : n.end;
+    const closed = text.endsWith(m[2] as string) && text.length >= m[0].length + q;
     return {
       ...base,
       bodyStart: n.start + m[0].length,
-      bodyEnd,
+      bodyEnd: closed ? n.end - q : n.end,
+      terminated: closed,
       esc: prefix.includes("r") ? undefined : pyEscape,
       doubleBraces: prefix.includes("f") || prefix.includes("t"),
     };
@@ -199,17 +213,24 @@ function scanOf(raw: string, n: StringNode, kind: StringKind): Scan | undefined 
     const quotes = (m[2] as string).length;
     if (quotes >= 3) {
       // Raw string: no escapes; the closing run is as long as the opening one.
-      const bodyEnd = text.endsWith('"'.repeat(quotes)) ? n.end - quotes : n.end;
-      return { ...base, bodyStart: n.start + m[0].length, bodyEnd, reflow: true };
+      const closed = text.length >= m[0].length + quotes && text.endsWith('"'.repeat(quotes));
+      return {
+        ...base,
+        bodyStart: n.start + m[0].length,
+        bodyEnd: closed ? n.end - quotes : n.end,
+        reflow: true,
+        terminated: closed,
+      };
     }
     if (quotes === 2 && !dollars && !verbatim && text === '""') {
       return { ...base, bodyStart: n.end, bodyEnd: n.end };
     }
-    const bodyEnd = text.length > m[0].length && text.endsWith('"') ? n.end - 1 : n.end;
+    const closed = text.length > m[0].length && text.endsWith('"');
     return {
       ...base,
       bodyStart: n.start + m[0].length,
-      bodyEnd,
+      bodyEnd: closed ? n.end - 1 : n.end,
+      terminated: closed,
       esc: verbatim ? undefined : csEscape,
       doubleBraces: dollars,
       doubleQuote: verbatim,
@@ -220,18 +241,25 @@ function scanOf(raw: string, n: StringNode, kind: StringKind): Scan | undefined 
   if (!m || m[1] === "b") return undefined;
   const hashes = (m[3] as string).length;
   const closer = `"${"#".repeat(hashes)}`;
-  const bodyEnd =
-    text.length >= m[0].length + closer.length - 1 && text.endsWith(closer)
-      ? n.end - closer.length
-      : n.end;
-  return { ...base, bodyStart: n.start + m[0].length, bodyEnd, esc: m[2] ? undefined : rustEscape };
+  const closed = text.length >= m[0].length + closer.length && text.endsWith(closer);
+  return {
+    ...base,
+    bodyStart: n.start + m[0].length,
+    bodyEnd: closed ? n.end - closer.length : n.end,
+    esc: m[2] ? undefined : rustEscape,
+    terminated: closed,
+  };
 }
 
 /**
  * Decodes one string literal to units; quotes, prefixes, interpolations and escapes that decode to
  * nothing are markup. Returns undefined for literals that carry no text (Python bytes, Rust b"").
  */
-export function stringUnits(raw: string, n: StringNode, kind: StringKind): Unit[] | undefined {
+export function stringUnits(
+  raw: string,
+  n: StringNode,
+  kind: StringKind,
+): { units: Unit[]; terminated: boolean } | undefined {
   const s = scanOf(raw, n, kind);
   if (!s) return undefined;
   const skips = [...n.skips].sort((a, b) => a[0] - b[0]);
@@ -264,9 +292,15 @@ export function stringUnits(raw: string, n: StringNode, kind: StringKind): Unit[
         continue;
       }
     }
+    if (c === "\r" && raw[i + 1] === "\n" && i + 2 <= s.bodyEnd) {
+      // One line break convention with comments: CRLF decodes to "\n".
+      out.push({ text: "\n", raw: i, rawLength: 2 });
+      i += 2;
+      continue;
+    }
     const step = (raw.codePointAt(i) as number) > 0xffff && i + 2 <= s.bodyEnd ? 2 : 1;
     out.push(...literalUnits(raw, i, i + step));
     i += step;
   }
-  return n.docstring || s.reflow ? trimLines(out) : out;
+  return { units: n.docstring || s.reflow ? trimLines(out) : out, terminated: s.terminated };
 }

@@ -48,20 +48,21 @@ export function trimLines(units: readonly Unit[]): Unit[] {
   return out;
 }
 
-/** Drops `<tag ...>` and decodes the five XML entities in literal units (C# `///` documentation). */
-export function stripXmlDoc(units: readonly Unit[]): Unit[] {
+/** Drops the literal units of every match of `re`; a replacement turns a match into one decoded unit. */
+function rewrite(
+  units: readonly Unit[],
+  re: RegExp,
+  replace?: (m: RegExpMatchArray) => string | undefined,
+): Unit[] {
   const starts: number[] = [];
   let joined = "";
   for (const u of units) {
     starts.push(joined.length);
     joined += u.text;
   }
-  const ENT: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
   const out: Unit[] = [];
-  const re = /<\/?[A-Za-z][^<>\n]*>|&(lt|gt|amp|quot|apos);/g;
   let k = 0; // next unit
   const unitAt = (charIndex: number) => {
-    // first unit whose start >= charIndex
     let lo = k;
     let hi = units.length;
     while (lo < hi) {
@@ -75,18 +76,28 @@ export function stripXmlDoc(units: readonly Unit[]): Unit[] {
     const from = unitAt(m.index);
     const to = unitAt(m.index + m[0].length);
     out.push(...units.slice(k, from));
-    const first = units[from] as Unit;
-    const lastU = units[to - 1] as Unit;
-    const ent = m[1];
-    if (ent) {
-      out.push({
-        text: ENT[ent] as string,
-        raw: first.raw,
-        rawLength: lastU.raw + lastU.rawLength - first.raw,
-      });
+    const text = replace?.(m);
+    if (text !== undefined) {
+      const first = units[from] as Unit;
+      const last = units[to - 1] as Unit;
+      out.push({ text, raw: first.raw, rawLength: last.raw + last.rawLength - first.raw });
     }
     k = to;
   }
   out.push(...units.slice(k));
   return out;
+}
+
+const ENT: Record<string, string> = { lt: "<", gt: ">", amp: "&", quot: '"', apos: "'" };
+
+/** Drops `<tag ...>` and decodes the five XML entities in literal units (C# `///` documentation). */
+export function stripXmlDoc(units: readonly Unit[]): Unit[] {
+  return rewrite(units, /<\/?[A-Za-z][^<>\n]*>|&(lt|gt|amp|quot|apos);/g, (m) =>
+    m[1] ? ENT[m[1]] : undefined,
+  );
+}
+
+/** Drops inner `/*` and `*\/` of a nested block comment (Rust) so they do not read as text. */
+export function stripNestedMarkers(units: readonly Unit[]): Unit[] {
+  return rewrite(units, /\/\*|\*\//g);
 }

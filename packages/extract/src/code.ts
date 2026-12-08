@@ -96,11 +96,37 @@ const SYNTAX: Record<CodeLanguage, Syntax> = {
 let runtimeReady: Promise<void> | undefined;
 
 function ensureRuntime(load: WasmLoader): Promise<void> {
-  runtimeReady ??= load(RUNTIME_FILE).then((wasmBinary) => Parser.init({ wasmBinary }));
+  if (!runtimeReady) {
+    const p = load(RUNTIME_FILE).then((wasmBinary) => Parser.init({ wasmBinary }));
+    // A failed load must not poison later calls (a transient read error, a second loader).
+    p.catch(() => {
+      if (runtimeReady === p) runtimeReady = undefined;
+    });
+    runtimeReady = p;
+  }
   return runtimeReady;
 }
 
-function createOne(lang: CodeLanguage, language: Language): Extractor {
+/** Inputs above this many UTF-16 units are not parsed (minified bundles, generated code). */
+export const MAX_CODE_LENGTH = 2_000_000;
+
+export interface CodeDiagnostic {
+  code:
+    | "code.unterminated-string"
+    | "code.unterminated-comment"
+    | "code.syntax-error"
+    | "code.too-large";
+  message: string;
+  /** Raw range `[start, end)` the diagnostic is about. */
+  range: readonly [number, number];
+}
+
+/** An Extractor that also says what it could not read; PR #53's `{spans, diagnostics}` result wraps this. */
+export interface CodeExtractor extends Extractor {
+  extractWithDiagnostics(raw: string): { spans: Span[]; diagnostics: CodeDiagnostic[] };
+}
+
+function createOne(lang: CodeLanguage, language: Language): CodeExtractor {
   const syn = SYNTAX[lang];
   const parser = new Parser();
   parser.setLanguage(language);
@@ -112,10 +138,23 @@ function createOne(lang: CodeLanguage, language: Language): Extractor {
     id: `code-${lang}`,
     kinds: syn.fileKinds,
     extract(raw: string): Span[] {
+      return this.extractWithDiagnostics(raw).spans;
+    },
+    extractWithDiagnostics(raw: string) {
+      const diagnostics: CodeDiagnostic[] = [];
+      if (raw.length > MAX_CODE_LENGTH) {
+        diagnostics.push({
+          code: "code.too-large",
+          message: `Not parsed: ${raw.length} characters is over the ${MAX_CODE_LENGTH} limit.`,
+          range: [0, raw.length],
+        });
+        return { spans: [], diagnostics };
+      }
       const tree = parser.parse(raw);
-      if (!tree) return [];
+      if (!tree) return { spans: [], diagnostics };
       try {
         const root = tree.rootNode;
+        diagnostics.push(...errorDiagnostics(raw, root));
         const spans: Span[] = [];
         const add = (units: Unit[]) => {
           if (units.length > 0) spans.push(spanFromUnits(units));
@@ -134,7 +173,18 @@ function createOne(lang: CodeLanguage, language: Language): Extractor {
           .captures(root)
           .map((c) => ({ start: c.node.startIndex, end: c.node.endIndex }))
           .sort((a, b) => a.start - b.start);
-        for (const g of commentGroups(raw, comments, syn.family, syn.xmlDoc)) add(g);
+        const copts = {
+          family: syn.family,
+          xmlDoc: syn.xmlDoc,
+          nested: lang === "rust",
+          onUnterminated: (c: { start: number; end: number }) =>
+            diagnostics.push({
+              code: "code.unterminated-comment" as const,
+              message: "Block comment has no closing */.",
+              range: [c.start, c.end],
+            }),
+        };
+        for (const g of commentGroups(raw, comments, copts)) add(g);
 
         // Strings: outermost nodes only (an f-string's nested strings are inside an interpolation).
         const nodes = [...stringQuery.captures(root).map((c) => c.node), ...docNodes]
@@ -150,17 +200,73 @@ function createOne(lang: CodeLanguage, language: Language): Extractor {
             skips: outermost(n.descendantsOfType(syn.interpolations)),
             docstring: docs.has(n.startIndex),
           };
-          const units = stringUnits(raw, sn, syn.kind);
-          if (!units) continue;
+          const decoded = stringUnits(raw, sn, syn.kind);
+          if (!decoded) continue;
+          const { units } = decoded;
+          if (!decoded.terminated) {
+            diagnostics.push({
+              code: "code.unterminated-string",
+              message: "String literal has no closing quote.",
+              range: [sn.start, sn.end],
+            });
+          }
           const text = units.map((u) => u.text).join("");
-          if (sn.docstring ? /\p{L}/u.test(text) : looksLikeProse(text)) add(units);
+          if (sn.docstring ? /\p{L}/u.test(text) : looksLikeProse(text, sn.skips.length))
+            add(units);
         }
-        return spans.sort((a, b) => a.raw[0] - b.raw[0]);
+        return { spans: spans.sort((a, b) => a.raw[0] - b.raw[0]), diagnostics };
       } finally {
         tree.delete();
       }
     },
   };
+}
+
+/** True when a quote opened in `text` is still open at its end (escapes honoured). */
+function endsInsideString(text: string): boolean {
+  let open: string | undefined;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i] as string;
+    if (open) {
+      if (c === "\\") i++;
+      else if (c === open) open = undefined;
+    } else if (c === '"' || c === "'" || c === "`") open = c;
+  }
+  return open !== undefined;
+}
+
+/**
+ * Grammars recover from an unterminated string or comment as an ERROR node with no string node, so
+ * the unterminated cases are found by looking at the error region itself.
+ */
+function errorDiagnostics(raw: string, root: SyntaxNode): CodeDiagnostic[] {
+  const out: CodeDiagnostic[] = [];
+  for (const [a, b] of outermost(root.descendantsOfType("ERROR"))) {
+    let eol = raw.indexOf("\n", b);
+    if (eol < 0) eol = raw.length;
+    const text = raw.slice(a, eol);
+    const range: [number, number] = [a, eol];
+    if (/\/\*(?![\s\S]*\*\/)/.test(text)) {
+      out.push({
+        code: "code.unterminated-comment",
+        message: "Block comment has no closing */.",
+        range,
+      });
+    } else if (endsInsideString(text)) {
+      out.push({
+        code: "code.unterminated-string",
+        message: "String literal has no closing quote.",
+        range,
+      });
+    } else {
+      out.push({
+        code: "code.syntax-error",
+        message: "Could not parse this region; comments and strings inside it may be missed.",
+        range,
+      });
+    }
+  }
+  return out;
 }
 
 function outermost(nodes: SyntaxNode[]): [number, number][] {
@@ -176,9 +282,9 @@ function outermost(nodes: SyntaxNode[]): [number, number][] {
 export async function createCodeExtractors(
   load: WasmLoader,
   languages: readonly CodeLanguage[] = CODE_LANGUAGES,
-): Promise<Record<string, Extractor>> {
+): Promise<Record<string, CodeExtractor>> {
   await ensureRuntime(load);
-  const out: Record<string, Extractor> = {};
+  const out: Record<string, CodeExtractor> = {};
   for (const lang of languages) {
     const language = await Language.load(await load(grammarFile(lang)));
     out[lang] = createOne(lang, language);

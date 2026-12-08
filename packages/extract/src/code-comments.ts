@@ -1,5 +1,5 @@
 import { hasLetter, isDirective } from "./code-prose.ts";
-import { literalUnits, stripXmlDoc, trimLines } from "./code-units.ts";
+import { literalUnits, stripNestedMarkers, stripXmlDoc, trimLines } from "./code-units.ts";
 import type { Unit } from "./offset-map.ts";
 
 export type CommentFamily = "c" | "hash";
@@ -72,11 +72,20 @@ function lineComment(raw: string, n: CommentNode, family: CommentFamily): LineCo
  * on adjacent lines are one paragraph block; their markers and indentation are markup, and the line
  * breaks between them stay as "\n". Block comments drop `/*`, `*\/` and the leading `*` of each line.
  */
+export interface CommentOptions {
+  family: CommentFamily;
+  /** C# `///`: tags are markup and entities decode. */
+  xmlDoc: boolean;
+  /** Rust: block comments nest, so inner markers are markup. */
+  nested: boolean;
+  /** Called for a block comment with no closing `*\/`. */
+  onUnterminated?: (node: CommentNode) => void;
+}
+
 export function commentGroups(
   raw: string,
   nodes: readonly CommentNode[],
-  family: CommentFamily,
-  xmlDoc: boolean,
+  { family, xmlDoc, nested, onUnterminated }: CommentOptions,
 ): Unit[][] {
   const result: Unit[][] = [];
   const push = (units: Unit[], doc: boolean) => {
@@ -107,7 +116,9 @@ export function commentGroups(
     if (family === "hash" && n.start === 0 && text.startsWith("#!")) continue;
     if (family === "c" && text.startsWith("/*")) {
       flush();
-      const units = blockUnits(raw, n);
+      if (!/^\/\*+\/$/.test(text) && !text.endsWith("*/")) onUnterminated?.(n);
+      let units = blockUnits(raw, n);
+      if (nested) units = stripNestedMarkers(units);
       const first = units.map((u) => u.text).join("");
       if (!isDirective(first)) push(units, /^\/\*[*!]/.test(text));
       continue;

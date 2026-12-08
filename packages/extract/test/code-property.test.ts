@@ -42,6 +42,7 @@ const WORDS = [
   "Baraka",
   "ngombe",
 ];
+const LETTER_WORDS = WORDS.filter((w) => w !== "😀");
 const LITERALS: Piece[] = [
   ["é", "é"],
   ["😀", "😀"],
@@ -63,9 +64,13 @@ class Gen_ {
     return Math.floor(this.r() * n);
   }
   /** Prose of 3-8 words, with escapes and special pieces from `table` between them. */
-  prose(table: readonly Piece[], allowApostrophe: boolean): Piece[] {
+  prose(table: readonly Piece[], allowApostrophe: boolean, nest = false): Piece[] {
+    const first = this.pick(LETTER_WORDS);
+    const second = this.pick(LETTER_WORDS);
     const out: Piece[] = [
-      ["Hello", "Hello"],
+      [first, first],
+      [" ", " "],
+      [second, second],
       [" ", " "],
     ];
     const n = 2 + this.int(5);
@@ -76,8 +81,14 @@ class Gen_ {
       if (this.r() < 0.2) out.push(this.pick(LITERALS));
       if (allowApostrophe && this.r() < 0.1) out.push(["'", "'"]);
       out.push([" ", " "]);
+      if (nest && this.r() < 0.3) {
+        // Rust nests block comments: the inner markers are markup, the inner words are prose.
+        const inner = this.pick(LETTER_WORDS);
+        out.push(["", "/*"], [" ", " "], [inner, inner], [" ", " "], ["", "*/"], [" ", " "]);
+      }
     }
-    out.push(["world", "world"]);
+    const last = this.pick(LETTER_WORDS);
+    out.push([last, last]);
     return out;
   }
 }
@@ -128,10 +139,10 @@ function lineComments(g: Gen_, marker: string, join_ = "\n"): Gen {
   return { src, expect: [{ pieces }] };
 }
 
-function blockComment(g: Gen_, doc: boolean): Gen {
+function blockComment(g: Gen_, doc: boolean, nest = false): Gen {
   const lines = 1 + g.int(3);
   const text: Piece[][] = [];
-  for (let i = 0; i < lines; i++) text.push(g.prose([], true));
+  for (let i = 0; i < lines; i++) text.push(g.prose([], true, nest));
   const open = doc ? "/**" : "/*";
   let src: string;
   if (lines === 1 && g.r() < 0.5) src = `${open} ${raw(text[0] as Piece[])} */`;
@@ -248,7 +259,7 @@ const CS: Lang = {
       else if (k === 6)
         items.push({ src: g.pick(DECOYS_C.map((d) => d.replace("const", "var"))), expect: [] });
       else {
-        const style = g.pick(["plain", "verbatim", "interp"]);
+        const style = g.pick(["plain", "verbatim", "interp", "raw"]);
         const table: Piece[] = [
           ["\n", "\\n"],
           ["\t", "\\t"],
@@ -259,6 +270,17 @@ const CS: Lang = {
         ];
         let tbl = table;
         let pre = "";
+        if (style === "raw") {
+          const ps = g.prose(
+            [
+              ['"', '"'],
+              ["\\", "\\"],
+            ],
+            true,
+          );
+          items.push({ src: `var s = """${raw(ps)}""";`, expect: [{ pieces: ps }] });
+          continue;
+        }
         if (style === "verbatim") {
           pre = "@";
           tbl = [
@@ -286,7 +308,7 @@ const RUST: Lang = {
     for (let i = 0; i < 6; i++) {
       const k = g.int(7);
       if (k === 0) items.push(lineComments(g, g.pick(["//", "///", "//!"])));
-      else if (k === 1) items.push(blockComment(g, g.r() < 0.5));
+      else if (k === 1) items.push(blockComment(g, g.r() < 0.5, true));
       else if (k === 6)
         items.push({
           src: g.pick([
@@ -334,7 +356,15 @@ describe.each([TS, PY, CS, RUST])("code extractor oracle: $id", (lang) => {
   it("finds exactly the generated prose and maps every character back to its raw spelling", () => {
     for (let seed = 1; seed <= 150; seed++) {
       const g = new Gen_(rng(seed * 7919));
-      const { src, expect: want } = lang.gen(g);
+      const gen = lang.gen(g);
+      // Every third file uses CRLF line ends; a decoded "\n" then spells "\r\n" in the raw file.
+      const crlf = seed % 3 === 0;
+      const src = crlf ? gen.src.replace(/\n/g, "\r\n") : gen.src;
+      const want: Expect[] = crlf
+        ? gen.expect.map((e) => ({
+            pieces: e.pieces.map(([d, r]) => [d, r.replace(/\n/g, "\r\n")] as Piece),
+          }))
+        : gen.expect;
       const spans = (ex[lang.id] as Extractor).extract(src);
       const ctx = `seed ${seed}\n${src}`;
       expect(
