@@ -1,0 +1,130 @@
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  buildConfigPayload,
+  CONFIG_FILE,
+  type ConfigFileSystem,
+  canonicalize,
+  mergeConfigs,
+  resolveConfig,
+} from "../src/index.ts";
+
+function fakeFs(files: Record<string, string | Error>): ConfigFileSystem {
+  return {
+    async readFile(path) {
+      const f = files[path];
+      if (f instanceof Error) throw f;
+      return f;
+    },
+  };
+}
+const at = (root: string) => join(root, CONFIG_FILE);
+const doc = (o: object) => JSON.stringify({ version: 1, ...o });
+const roots = { machine: "/m", user: "/u", workspace: "/w", project: "/p" };
+
+describe("resolveConfig", () => {
+  it("merges all four scopes in precedence order", async () => {
+    const fs = fakeFs({
+      [at("/m")]: doc({
+        languages: ["en", "id"],
+        packs: ["en-hunspell"],
+        limits: { maxCandidates: 10, timeoutMs: 100 },
+        writingSystems: { id: { casePolicy: "exact", font: "A" } },
+      }),
+      [at("/u")]: doc({ packs: ["user-words", "en-hunspell"], limits: { timeoutMs: 200 } }),
+      [at("/w")]: doc({
+        languages: ["id", "en"],
+        packs: ["ws-pack"],
+        writingSystems: { id: { font: "B", packs: ["id-grammar"] } },
+      }),
+      [at("/p")]: doc({ writingSystems: { id: { casePolicy: "lower-on-reject" } } }),
+    });
+    const r = await resolveConfig(fs, roots);
+    expect(r.diagnostics).toEqual([]);
+    expect(r.used.map((u) => u.scope)).toEqual(["machine", "user", "workspace", "project"]);
+    expect(r.config.languages).toEqual(["id", "en"]); // workspace overrides, order kept
+    expect(r.config.packs).toEqual(["en-hunspell", "user-words", "ws-pack"]); // append, first kept
+    expect(r.config.limits).toEqual({ maxCandidates: 10, timeoutMs: 200 });
+    expect(r.config.writingSystems.id).toEqual({
+      casePolicy: "lower-on-reject", // project beats machine
+      font: "B", // workspace beats machine
+      packs: ["id-grammar"],
+    });
+  });
+
+  it("skips a missing scope and an unset root without a diagnostic", async () => {
+    const fs = fakeFs({ [at("/u")]: doc({ languages: ["sw"] }) });
+    const r = await resolveConfig(fs, { machine: "/m", user: "/u" });
+    expect(r.diagnostics).toEqual([]);
+    expect(r.used.map((u) => u.scope)).toEqual(["user"]);
+    expect(r.config.languages).toEqual(["sw"]);
+  });
+
+  it("gives defaults when nothing exists", async () => {
+    const r = await resolveConfig(fakeFs({}), roots);
+    expect(r.config).toEqual({
+      version: 1,
+      languages: [],
+      writingSystems: {},
+      packs: [],
+      limits: {},
+    });
+  });
+
+  it("reports an invalid file and keeps the other scopes", async () => {
+    const fs = fakeFs({
+      [at("/m")]: doc({ languages: ["en"] }),
+      [at("/u")]: "{ not json",
+      [at("/w")]: doc({ version: 1 }).replace("1", "2"),
+      [at("/p")]: new Error("EACCES"),
+    });
+    const r = await resolveConfig(fs, roots);
+    expect(r.config.languages).toEqual(["en"]);
+    expect(r.used.map((u) => u.scope)).toEqual(["machine"]);
+    expect(r.diagnostics.map((d) => [d.scope, d.severity])).toEqual([
+      ["user", "error"],
+      ["workspace", "error"],
+      ["project", "error"],
+    ]);
+    expect(r.diagnostics[0]?.message).toMatch(/invalid JSON/);
+  });
+
+  it("drops a bad field with a warning and keeps the rest of the file", async () => {
+    const fs = fakeFs({
+      [at("/w")]: doc({ languages: "id", packs: ["a", "a"], extra: 1, limits: { timeoutMs: -1 } }),
+    });
+    const r = await resolveConfig(fs, { workspace: "/w" });
+    expect(r.config.languages).toEqual([]);
+    expect(r.config.packs).toEqual(["a"]);
+    expect(r.diagnostics.every((d) => d.severity === "warning")).toBe(true);
+    expect(r.diagnostics).toHaveLength(3);
+  });
+});
+
+describe("canonical serialisation", () => {
+  it("is stable under key reordering but keeps array order", () => {
+    const a = mergeConfigs([
+      {
+        languages: ["id", "en"],
+        writingSystems: { id: { font: "x", casePolicy: "exact" }, en: {} },
+      },
+    ]);
+    const b = {
+      limits: {},
+      packs: [],
+      writingSystems: { en: {}, id: { casePolicy: "exact", font: "x" } },
+      languages: ["id", "en"],
+      version: 1,
+    } as typeof a;
+    expect(canonicalize(a)).toBe(canonicalize(b));
+    expect(buildConfigPayload(a)).toBe(canonicalize(a));
+    expect(canonicalize({ ...a, languages: ["en", "id"] })).not.toBe(canonicalize(a));
+  });
+
+  it("has no whitespace and sorted keys", () => {
+    const c = mergeConfigs([{ languages: ["id"], packs: ["p"] }]);
+    expect(canonicalize(c)).toBe(
+      '{"languages":["id"],"limits":{},"packs":["p"],"version":1,"writingSystems":{}}',
+    );
+  });
+});
