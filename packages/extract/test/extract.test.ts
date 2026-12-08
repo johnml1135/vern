@@ -200,6 +200,27 @@ describe("usfm", () => {
     expect(raw.slice(...(note?.map.rangeToRaw([0, 6]) ?? [0, 0]))).toBe("a note");
   });
 
+  it("handles markers new in USFM 3.1: \\ef \\efe \\ex notes, \\cat tags, \\efm, \\liv1-5", () => {
+    const study =
+      "\\p A\\ef + \\cat people\\cat*\\fr 1.1 \\ft study note\\ef* B\\efe + \\ft end\\efe* C";
+    const spans = usfmExtractor.extract(study).spans;
+    expect(spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["prose", "A B C"],
+      ["note", "study note"],
+      ["note", "end"],
+    ]);
+    expect(
+      usfmExtractor.extract("\\p X\\ex - \\xo 1.1 \\ft extra\\ex* Y").spans.map((s) => s.text),
+    ).toEqual(["X Y", "extra"]);
+    expect(texts(usfmExtractor.extract("\\p A \\ef + \\efm 1.1 \\ft n\\ef* b").spans)).toEqual([
+      "A  b",
+      "n",
+    ]);
+    expect(
+      texts(usfmExtractor.extract("\\li1 \\liv1 one\\liv1* two \\liv5 five\\liv5*").spans),
+    ).toEqual(["one two five"]);
+  });
+
   it("maps decoded ranges back across skipped notes", () => {
     const spans = usfmExtractor.extract(raw).spans;
     const p = spans[3];

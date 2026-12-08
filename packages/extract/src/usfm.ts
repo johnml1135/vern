@@ -21,7 +21,7 @@ import {
  * - attribute lists in character markers (`\w word|lemma="x"\w*` keeps `word`);
  * - milestones (`\qt-s |sid="x"\*`, `\ts\*`) and `\zNamespace` markers (their text is kept).
  *
- * Marker categories come from usfm.sty v3.0.11 (see usfm-markers.ts for the derivation and licence note).
+ * Marker categories come from the generated 3.1 table (see usfm-markers.ts).
  * Extracted as their own spans: `\h \toc1 \toc2 \cl` lines (role `label`) and `\fig` captions (role
  * `caption`; USFM 3: the text before the first `|`; legacy `DESC|file|size|loc|copy|CAP|ref`: field 6),
  * per the lead's decision on #24. Footnote and cross-reference bodies (`\f \fe \ef \efe \x \ex`) are
@@ -31,9 +31,9 @@ import {
  * marker) and a warning diagnostic.
  * Non-prose, dropped with their content (see SKIP_LINE and SKIP_SPAN):
  * - line markers to end of line: `\id \ide \usfm \sts \rem \toc3 \ib \r \mr \sr
- *   \periph \cat \esbe \cp \restore \pubinfo \toca1-3 \ie`;
+ *   \periph \esbe \cp \restore \pubinfo \toca1-3 \ie`;
  * - enclosed references, to their closing marker: alternate numbers `\ca \va \vp`, quotation
- *   references `\rq`, `\ior`.
+ *   references `\rq`, `\ior`, and the note category `\cat`.
  *
  * `~` decodes to a no-break space (one unit, raw length 1). A marker not in the tables is a character
  * marker when its `\name*` closer appears before the next paragraph-level marker; otherwise it is a

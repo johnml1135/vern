@@ -1,62 +1,53 @@
 /**
  * USFM marker categories for the extractor.
  *
- * Derived by hand from `usfm.sty` v3.0.11 (ubsicap/usfm, `sty/usfm.sty`): `\StyleType` gives the
- * Paragraph / Character / Note split and `\TextProperties nonpublishable` gives NONPUBLISHABLE.
- * Not vendored and not generated: the ubsicap/usfm repository carries no LICENSE file (GitHub
- * reports none), so the licence is unclear; this table lists marker names and categories only.
- * Cross-checked against usfm-js `USFM_PROPERTIES` (src/js/USFM.js), which has entries for the
- * same notes and references (`f fe ef ex x fig ca va vp ior rq`). usfm.sty predates `ef`, `ex`,
- * `efe`, `cat` and `esbe` (USFM 3.1); they are added here. Research: vern-notes/research-extractor-prior-art.md.
- *
- * Policy on top of the sty (vern, not from the sty): prose is what a checker should read, so some
- * publishable markers still carry reference, label or figure content and are dropped.
+ * Marker names and their types (`char`, `note`) come from `usfm-markers.generated.ts`, generated
+ * from the vendored paranext/usfm-tools `markers-3.1.json` (MIT; see THIRD-PARTY-NOTICES.md and
+ * `vendor/usfm-tools/PROVENANCE.json`). That file has no "non-prose" or "nonpublishable" notion,
+ * so the tables below are vern's own policy on top of it: prose is what a checker should read, so
+ * some markers that carry references, labels, metadata or figures are dropped.
  */
+import { CHAR_MARKERS, NOTE_TYPE_MARKERS } from "./usfm-markers.generated.ts";
 
-/** `\TextProperties` includes `nonpublishable` (usfm.sty): file and publication metadata. */
-const NONPUBLISHABLE = ["id", "usfm", "ide", "rem", "sts", "restore", "periph", "pubinfo"];
+/** File and publication metadata (vern policy): dropped to end of line. */
+const METADATA_LINES = ["id", "usfm", "ide", "rem", "sts", "restore", "periph", "pubinfo"];
 
 /**
  * Abbreviation, alternate-label and reference lines: dropped to end of line (vern policy). `h`, `toc1`,
  * `toc2` and `cl` are extracted as their own spans, and `\fig` captions too (lead decision on #24).
  */
 const LABEL_LINES = [
-  "toc3", "toca1", "toca2", "toca3", "cp", "ib", "ie", "r", "mr", "sr", "cat", "esbe",
+  "toc3", "toca1", "toca2", "toca3", "cp", "ib", "ie", "r", "mr", "sr", "esbe",
 ]; // biome-ignore format: a table
-
-/** `\StyleType Note` (usfm.sty: f fe x) plus USFM 3.1 `ef ex efe`: dropped to the closing marker. */
-const NOTES = ["f", "fe", "x", "ef", "ex", "efe"];
 
 /**
  * Inside a note, these character markers hold references, verse numbers or caller marks, not words:
  * the text up to the next marker is dropped (vern policy). Everything else in a note is its body.
  */
 const NOTE_REFERENCE = [
-  "fr", "fv", "fm", "xo", "xop", "xt", "xot", "xnt", "xdc", "xtSee", "xtSeeAlso",
+  "fr", "fv", "fm", "efm", "xo", "xop", "xt", "xot", "xnt", "xdc", "xtSee", "xtSeeAlso",
 ]; // biome-ignore format: a table
 
-/** `\StyleType Character` markers that hold references or figures, not prose (vern policy). */
-const NON_PROSE_CHARACTER = ["ca", "va", "vp", "rq", "ior"];
+/**
+ * `char` markers that hold references, note categories or figures, not prose (vern policy): the
+ * span is dropped with its content. `cat` is the 3.1 category tag of a note.
+ */
+const NON_PROSE_CHARACTER = ["ca", "va", "vp", "rq", "ior", "cat"];
 
-/** `\StyleType Character` in usfm.sty minus the dropped ones above; the text stays in its paragraph. */
-const CHARACTER = [
-  "iqt", "qs", "qac", "litl", "lik", "liv", "fr", "ft", "fk", "fq", "fqa", "fl", "fw", "fp", "fv",
-  "fdc", "fm", "fs", "xo", "xop", "xt", "xta", "xk", "xq", "xot", "xnt", "xdc", "xtSee",
-  "xtSeeAlso", "qt", "nd", "tl", "dc", "bk", "sig", "pn", "png", "addpn", "wj", "k", "sls", "ord",
-  "add", "no", "it", "bd", "bdit", "em", "sc", "sup", "jmp", "pro", "rb", "w", "wh", "wg", "wa",
-  "wr", "ndx",
-]; // biome-ignore format: a table
-/** Numbered character families: `th1..12`, `tc1..12`, `thr`, `tcr`, `thc`, `tcc`, `liv1..5`. */
-const NUMBERED_CHARACTER = /^(?:th|thr|thc|tc|tcr|tcc|liv)\d+$/;
+/**
+ * Numbered table-cell families, which markers-3.1.json does not list (it has only `table` and `tr`):
+ * `th1..12`, `tc1..12`, `thr`, `tcr`, `thc`, `tcc` (vern-owned).
+ */
+const TABLE_CELL = /^(?:th|thr|thc|tc|tcr|tcc)\d+$/;
 
 export const LABEL_SPAN = new Set(["h", "toc1", "toc2", "cl"]);
-export const NOTE_MARKERS = new Set(NOTES);
+export const NOTE_MARKERS = new Set(NOTE_TYPE_MARKERS);
 export const NOTE_REFERENCE_MARKERS = new Set(NOTE_REFERENCE);
-export const SKIP_LINE = new Set([...NONPUBLISHABLE, ...LABEL_LINES]);
+export const SKIP_LINE = new Set([...METADATA_LINES, ...LABEL_LINES]);
 /** `\fig` is handled apart: only its caption is kept. */
-export const SKIP_SPAN = new Set([...NOTES, ...NON_PROSE_CHARACTER]);
-const CHAR = new Set(CHARACTER);
+export const SKIP_SPAN = new Set([...NOTE_TYPE_MARKERS, ...NON_PROSE_CHARACTER]);
+const CHAR = new Set(CHAR_MARKERS.filter((m) => !NON_PROSE_CHARACTER.includes(m)));
 
 /** Character markers whose text stays in the paragraph (custom `\z...` markers included). */
 export const isCharacter = (name: string): boolean =>
-  CHAR.has(name) || NUMBERED_CHARACTER.test(name) || name.startsWith("z");
+  CHAR.has(name) || TABLE_CELL.test(name) || name.startsWith("z");

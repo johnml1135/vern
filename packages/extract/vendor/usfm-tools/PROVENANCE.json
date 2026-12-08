@@ -1,0 +1,7 @@
+{
+  "source": "https://github.com/paranext/usfm-tools",
+  "path": "src/markers-3.1.json",
+  "commit": "e33ce54d1d66564898369c0a250108894bcf060f",
+  "sha256": "704bb474f9193584138a69632639297cbb52c6e83ab9e55aa7054256195f0599",
+  "licence": "MIT (LICENSE in this folder)"
+}
