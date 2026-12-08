@@ -13,7 +13,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   cachePath,
   downloadUrl,
@@ -23,6 +23,19 @@ import {
   resolvePangloss,
   sha256File,
 } from "./pangloss-resolve.ts";
+
+let chmodFailsIn = "";
+// ESM exports cannot be spied on, so wrap chmod once and switch it per test.
+vi.mock("node:fs/promises", async (orig) => {
+  const real = await orig<typeof import("node:fs/promises")>();
+  return {
+    ...real,
+    chmod: (...a: Parameters<typeof real.chmod>) =>
+      chmodFailsIn && String(a[0]).startsWith(chmodFailsIn)
+        ? Promise.reject(new Error("EPERM"))
+        : real.chmod(...a),
+  };
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = join(here, "../test/fixtures/fake-binary.txt");
@@ -126,6 +139,26 @@ describe("resolvePangloss", () => {
       fetch: toLocal,
     });
     expect(r).toMatchObject({ kind: "ready", source: "downloaded" });
+  });
+
+  it("downloads instead when the bundled binary cannot be made executable", async () => {
+    serve = (url) =>
+      url === RELEASE_PATH ? { status: 200, body: readFileSync(fixture) } : { status: 404 };
+    const bundled = store();
+    const file = join(bundled, "fake-binary.txt");
+    copyFileSync(fixture, file);
+    chmodFailsIn = bundled;
+    try {
+      const r = await resolvePangloss({
+        ...base,
+        storageDir: store(),
+        bundledDir: bundled,
+        fetch: toLocal,
+      });
+      expect(r).toMatchObject({ kind: "ready", source: "downloaded" });
+    } finally {
+      chmodFailsIn = "";
+    }
   });
 
   it("downloads, verifies, makes executable and caches", async () => {

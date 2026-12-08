@@ -9,6 +9,8 @@ Vern is a tech demo, so these steps cover only what works today.
 
 The vsix carries the PanGloss binary that vern is pinned to (`pangloss.pin.json`), so no download happens at first use. To try a different binary, set `vern.pangloss.path`.
 
+macOS builds are untested: the macOS PanGloss binaries are unsigned and have not been run on a Mac, so Gatekeeper may block them.
+
 ## Open a project
 
 Vern reads a FieldWorks project's `.fwdata` file. It never writes to it. It sees the file as last saved, so save in FLEx first.

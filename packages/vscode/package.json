@@ -3,6 +3,10 @@
   "displayName": "Vern",
   "description": "Try the PanGloss parser on a local FieldWorks project.",
   "publisher": "johnml1135",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/johnml1135/vern.git"
+  },
   "icon": "media/icon.png",
   "private": true,
   "version": "0.0.0",
