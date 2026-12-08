@@ -27,6 +27,13 @@ export default defineConfig({
         },
       },
       {
+        test: {
+          name: "extract",
+          environment: "node",
+          include: ["packages/extract/**/*.test.ts"],
+        },
+      },
+      {
         test: { name: "ui", environment: "happy-dom", include: ["packages/ui/**/*.test.{ts,tsx}"] },
       },
       {

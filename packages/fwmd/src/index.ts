@@ -8,6 +8,7 @@ export {
   parseFenceBody,
   writeFence,
 } from "./fences.ts";
+export { parseFrontMatter } from "./frontmatter.ts";
 export {
   FRAME_KINDS,
   FRAME_PART_TITLE,

@@ -1,0 +1,21 @@
+{
+  "name": "@vern/extract",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Text extractors: files to decoded spans with language sets and offset maps back to the raw file.",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "dependencies": {
+    "@vern/fwmd": "*",
+    "decode-named-character-reference": "^1.3.0",
+    "mdast-util-from-markdown": "^2.0.2"
+  },
+  "devDependencies": {
+    "@types/mdast": "^4.0.4"
+  }
+}

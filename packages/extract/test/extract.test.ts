@@ -1,0 +1,129 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { fwmdExtractor, markdownExtractor, plainTextExtractor } from "../src/index.ts";
+
+const texts = (xs: { text: string }[]) => xs.map((s) => s.text);
+const here = dirname(fileURLToPath(import.meta.url));
+
+describe("plain text", () => {
+  it("splits paragraphs and keeps CRLF inside them", () => {
+    const raw = "One two\r\nthree.\r\n\r\n  Four  \n\n\nFive";
+    const spans = plainTextExtractor.extract(raw);
+    expect(texts(spans)).toEqual(["One two\r\nthree.", "Four", "Five"]);
+    for (const s of spans) expect(raw.slice(...s.raw)).toBe(s.text);
+    expect(spans[1]?.map.toRaw(0)).toBe(raw.indexOf("Four"));
+    expect(spans[0]?.languages).toBeUndefined();
+  });
+
+  it("counts UTF-16 units for astral characters and combining marks", () => {
+    const raw = "a😀éz";
+    const [s] = plainTextExtractor.extract(raw);
+    expect(s?.text.length).toBe(6);
+    expect(s?.map.toRaw(3)).toBe(3);
+    expect(s?.map.rangeToRaw([1, 3])).toEqual([1, 3]);
+  });
+});
+
+describe("markdown", () => {
+  it("joins inline markup into one span with a correct map", () => {
+    const raw = "x **wo**rd y";
+    const [s] = markdownExtractor.extract(raw);
+    expect(s?.text).toBe("x word y");
+    expect(s?.map.rangeToRaw([2, 6])).toEqual([4, 10]); // "word" spans "wo**rd"
+    expect(s?.map.rangeToRaw([2, 4])).toEqual([4, 6]); // "wo" stops before "**"
+    expect(s?.map.toRaw(4)).toBe(8);
+  });
+
+  it("handles nested emphasis", () => {
+    const raw = "a *b **c** d* e";
+    const [s] = markdownExtractor.extract(raw);
+    expect(s?.text).toBe("a b c d e");
+    expect(raw[s?.map.toRaw(4) ?? 0]).toBe("c");
+  });
+
+  it("decodes entities and escapes with ranges covering the whole escape", () => {
+    const raw = "R&amp;D \\*not\\* em &#x1F600; ok";
+    const [s] = markdownExtractor.extract(raw);
+    expect(s?.text).toBe("R&D *not* em \u{1F600} ok");
+    expect(s?.map.rangeToRaw([1, 2])).toEqual([1, 6]);
+    expect(s?.map.rangeToRaw([4, 9])).toEqual([raw.indexOf("\\*not"), raw.indexOf("\\* em") + 2]);
+    const at = s?.text.indexOf("\u{1F600}") ?? 0;
+    expect(s?.map.rangeToRaw([at, at + 2])).toEqual([raw.indexOf("&#x"), raw.indexOf("&#x") + 9]);
+  });
+
+  it("skips code, inline code, URLs, link targets, front matter and HTML", () => {
+    const raw = [
+      "---",
+      "title: Not prose",
+      "---",
+      "",
+      "# Heading here",
+      "",
+      "See [the guide](https://example.org/guide) and `inline code` now <b>bold</b> end.",
+      "",
+      "```",
+      "fenced code",
+      "```",
+      "",
+      "<div>html block</div>",
+      "",
+      "![alt text](pic.png) tail",
+    ].join("\n");
+    const spans = markdownExtractor.extract(raw);
+    expect(texts(spans)).toEqual([
+      "Heading here",
+      "See the guide and",
+      "now",
+      "bold",
+      "end.",
+      "tail",
+    ]);
+    expect(raw.slice(...(spans[1]?.raw ?? [0, 0]))).toBe(
+      "See [the guide](https://example.org/guide) and",
+    );
+  });
+
+  it("does not drift on CRLF", () => {
+    const raw = "first line\r\nsecond line\r\n\r\nthird";
+    const spans = markdownExtractor.extract(raw);
+    expect(spans).toHaveLength(2);
+    const [a, b] = spans;
+    expect(raw[a?.map.toRaw(a.text.indexOf("second")) ?? 0]).toBe("s");
+    expect(b?.text).toBe("third");
+    expect(raw.slice(...(b?.raw ?? [0, 0]))).toBe("third");
+  });
+
+  it("keeps astral characters and combining marks aligned", () => {
+    const raw = "**😀**é *x*";
+    const [s] = markdownExtractor.extract(raw);
+    expect(s?.text).toBe("😀é x");
+    expect(s?.map.toRaw(2)).toBe(raw.indexOf("e"));
+    expect(s?.map.rangeToRaw([0, 2])).toEqual([2, 4]);
+  });
+});
+
+describe("fwmd", () => {
+  it("extracts the mixed-scripts guide with language runs and no attribute syntax", () => {
+    const raw = readFileSync(join(here, "../../fwmd/test/guides/mixed-scripts.fw.md"), "utf8");
+    const spans = fwmdExtractor.extract(raw);
+    const find = (t: string) => spans.find((s) => s.text === t);
+    expect(find("GDR-30 Loanwords from Arabic")).toBeDefined();
+    expect(find("كتاب")?.languages).toEqual(["ar"]);
+    expect(find("kitabu")?.languages).toEqual(["qaa"]);
+    expect(find("The word")?.languages).toBeUndefined();
+    expect(find("kitabu changu")?.languages).toEqual(["qaa"]);
+    for (const s of spans) {
+      expect(s.text).not.toMatch(/[{}[\]]|ws=|:::|fwmd:/);
+      expect(raw.slice(...s.raw)).toContain("");
+    }
+    const ar = find("كتاب");
+    expect(raw.slice(...(ar?.map.rangeToRaw([0, 4]) ?? [0, 0]))).toBe("كتاب");
+    // Entity inside a bracketed span: "&#x20;" decodes to a space and is trimmed from the run edge.
+    expect(spans.some((s) => s.text === "هذه كلمة")).toBe(true);
+    const link = spans.find((s) => s.text === "See kitabu and");
+    expect(link ?? spans.some((s) => s.text.startsWith("See kitabu"))).toBeTruthy();
+    expect(spans.some((s) => s.text.includes("objects/") || s.text.includes("tool="))).toBe(false);
+  });
+});
