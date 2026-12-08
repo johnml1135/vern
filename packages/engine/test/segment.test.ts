@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseTranscript } from "../src/fake-pangloss.ts";
+import { fakeSegment } from "../src/fake-segment.ts";
 import { FakeEngine, type PanGlossEngine, type SegmentRequest, ServeEngine } from "../src/index.ts";
 
 // Acceptance transcript for the `segment` op (O41): test/fixtures/segment.transcript.jsonl was
@@ -139,5 +140,24 @@ describe("FakeEngine segment follows the recorded answers it can", () => {
         expect((r.value as { results: boolean[] }).results, `request ${i}`).toEqual(want.results);
       }
     }
+  });
+});
+
+describe("fakeSegment refuses what the binary refuses", () => {
+  it("refuses a lone surrogate, too much text, too many spans and too many chars", () => {
+    expect(fakeSegment({ mode: "words", text: "a\ud800b" })).toMatchObject({
+      ok: false,
+      error: { code: "malformed_json" },
+    });
+    expect(fakeSegment({ mode: "words", text: "a😀b" }).ok).toBe(true);
+    expect(fakeSegment({ mode: "words", text: "a".repeat(1_048_577) })).toMatchObject({
+      ok: false,
+      error: { code: "bad_request" },
+    });
+    const spans = Array.from({ length: 65_537 }, () => ({ start: 0, end: 0 }));
+    expect(fakeSegment({ mode: "words", text: "a", spans })).toMatchObject({ ok: false });
+    expect(fakeSegment({ mode: "joinsWords", chars: Array(4097).fill("a") })).toMatchObject({
+      ok: false,
+    });
   });
 });

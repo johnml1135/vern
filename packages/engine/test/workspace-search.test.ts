@@ -255,6 +255,12 @@ describe("findWordforms", () => {
       expect([...w.keys()]).toEqual(["aa", "bb"]);
     });
 
+    it("does not join a hyphen across two pieces of one request", async () => {
+      // The second span has "-" where the first span's last word ends and its word starts one later (".." keeps the extractor from trimming it).
+      const w = await found("[ab]{ws=x} [..-c]{ws=x}", "a.fw.md");
+      expect([...w.keys()]).toEqual(["ab", "c"]);
+    });
+
     it("sends text over the request limit in pieces, cut on whitespace", async () => {
       recorded.length = 0;
       const text = `${"word ".repeat(100_000)}end`;
