@@ -4,6 +4,7 @@ import {
   type FindOptions,
   findWordforms,
   type Occurrence,
+  type ReadError,
   type SourceFile,
 } from "./occurrences.ts";
 import { type Lexicon, type ResolvedToken, resolveQuery } from "./resolve.ts";
@@ -46,6 +47,10 @@ export interface WorkspaceOutcome {
   /** Files searched, files with no extractor, distinct wordforms found, and wordforms not searched. */
   files: number;
   skipped: string[];
+  /** Files with a reader that failed (grammar load, extractor throw); never silent. */
+  readErrors: ReadError[];
+  /** Files whose extractor reported problems; the host narrows this to those it did not show itself. */
+  problemFiles: string[];
   wordforms: number;
   truncated: number;
   /** Files the limits left out; zero everywhere when none were. */
@@ -132,8 +137,10 @@ export async function searchWorkspace(
     value: {
       hits,
       counts,
-      files: files.length - found.skipped.length,
+      files: files.length - found.skipped.length - found.errors.length,
       skipped: found.skipped,
+      readErrors: found.errors,
+      problemFiles: found.diagnosed,
       wordforms: all.length,
       truncated: all.length - words.length,
       omitted: opts.omitted ?? noOmissions(),

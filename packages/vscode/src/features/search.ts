@@ -41,6 +41,8 @@ const LISTING_CAP = DEFAULT_FILE_LIMITS.maxFiles * 5;
 /** The same exclusion for a path (an open document the glob did not filter). */
 const isExcluded = (path: string): boolean =>
   path.split(/[\\/]/).some((seg) => EXCLUDED_DIRS.includes(seg));
+/** More than this in one file is noise; the first ones say what is wrong. */
+const MAX_PROBLEMS_PER_FILE = 50;
 const LAST_QUERY = "vern.search.lastQuery";
 
 /** Morpheme search (#11): a command with a query input, and a results page with cancel. */
@@ -48,6 +50,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   let panel: vscode.WebviewPanel | undefined;
   /** The files of the last run, by the name the engine reported, so a click can open one. */
   let uris = new Map<string, vscode.Uri>();
+  /** Files of the current run that are open in an editor (the only ones shown in Problems). */
+  let openPaths = new Set<string>();
+  /** Files whose problems this run put in Problems; the results list the rest. */
+  const shown = new Set<string>();
   // Grammars load per language on first use, from dist/grammars next to extension.cjs.
   const code = loadCodeExtractors(context.extensionPath);
   // Extractor problems for files read by a search; cleared when the file changes or closes.
@@ -80,6 +86,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       )
       .map((d) => d.uri);
     const next = new Map<string, vscode.Uri>();
+    const nextOpen = new Set<string>();
     const decoder = new TextDecoder("utf-8");
     const candidates: FileCandidate[] = [];
     for (const uri of [...found, ...extra]) {
@@ -102,6 +109,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
             ? doc.getText()
             : decoder.decode(await vscode.workspace.fs.readFile(uri));
           next.set(path, uri);
+          if (doc) nextOpen.add(path);
           return text;
         },
       });
@@ -112,20 +120,22 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       { signal, listingCapped: found.length > LISTING_CAP },
     );
     // A superseded or cancelled run must not replace the map a newer run built.
-    if (!signal.aborted) uris = next;
+    if (!signal.aborted) {
+      uris = next;
+      openPaths = nextOpen;
+    }
     return r;
   }
 
   function showProblems(file: SourceFile, found: readonly Diagnostic[]): void {
+    // Open files only: a search must not flood Problems with every file it read. The others are
+    // counted in the results, with their names.
     const uri = uris.get(file.path);
-    if (!uri) return;
-    if (found.length === 0) {
-      problems.delete(uri);
-      return;
-    }
+    if (!uri || !openPaths.has(file.path) || found.length === 0) return;
+    shown.add(file.path);
     problems.set(
       uri,
-      extractProblems(file.text, found).map((p) => {
+      extractProblems(file.text, found.slice(0, MAX_PROBLEMS_PER_FILE)).map((p) => {
         const d = new vscode.Diagnostic(
           new vscode.Range(
             p.range.start.line,
@@ -147,6 +157,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
 
   const controller = new SearchController(
     async (text, signal) => {
+      // The collection is this search's output: start empty so nothing stale outlives its search.
+      problems.clear();
+      shown.clear();
       const q = parseQueryText(text);
       if (!q.ok) return q;
       const search = await deps.ensureSearch();
@@ -156,13 +169,18 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ?.ws()
         .filter((w) => w.kind === "vern")
         .map((w) => w.id);
-      return searchWorkspace(search.value, q.value, files, {
+      const r = await searchWorkspace(search.value, q.value, files, {
         signal,
         code,
         onDiagnostics: showProblems,
         omitted,
         ...(vernacular?.length ? { vernacular } : {}),
       });
+      if (!r.ok) return r;
+      return {
+        ok: true,
+        value: { ...r.value, problemFiles: r.value.problemFiles.filter((p) => !shown.has(p)) },
+      };
     },
     () => void panel?.webview.postMessage({ type: "vern.changed" }),
   );

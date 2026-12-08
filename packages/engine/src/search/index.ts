@@ -13,6 +13,7 @@ export {
   findWordforms,
   isSearchable,
   type Occurrence,
+  type ReadError,
   SEARCHABLE_EXTENSIONS,
   type SourceFile,
   type WordformOccurrences,

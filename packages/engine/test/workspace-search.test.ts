@@ -329,6 +329,8 @@ describe("searchWorkspace", () => {
     expect(r.value).toMatchObject({
       files: 2,
       skipped: ["x.bin"],
+      readErrors: [],
+      problemFiles: [],
       wordforms: 3,
       truncated: 0,
       resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 1 }],
@@ -625,19 +627,54 @@ describe("code files in findWordforms", () => {
     expect(skipped).toEqual(["a.ts"]);
   });
 
-  it("a grammar that fails to load skips the file and never throws", async () => {
+  it("a grammar that fails to load is an error value for each file, apart from no reader, and the search goes on", async () => {
     const broken = createCodeExtractors(async () => {
       throw new Error("no wasm");
     });
-    const { wordforms, skipped } = await findWordforms(
+    const { wordforms, skipped, errors } = await findWordforms(
+      [
+        { path: "a.ts", text: "// membaca\n" },
+        { path: "b.txt", text: "baca" },
+        { path: "c.exe", text: "x" },
+        { path: "d.cs", text: "// x\n" },
+      ],
+      { code: broken },
+    );
+    expect(skipped).toEqual(["c.exe"]);
+    expect(errors).toEqual([
+      { path: "a.ts", message: "could not load the TypeScript grammar: no wasm" },
+      { path: "d.cs", message: "could not load the C# grammar: no wasm" },
+    ]);
+    expect(wordforms.has("baca")).toBe(true);
+  });
+
+  it("an extractor that throws is a per-file error and the other files are still read", async () => {
+    const throwing = {
+      get: async () => ({
+        id: "x",
+        kinds: [],
+        extract: () => {
+          throw new Error("parse blew up");
+        },
+      }),
+    };
+    const { wordforms, errors } = await findWordforms(
       [
         { path: "a.ts", text: "// membaca\n" },
         { path: "b.txt", text: "baca" },
       ],
-      { code: broken },
+      { code: throwing },
     );
-    expect(skipped).toEqual(["a.ts"]);
+    expect(errors).toEqual([{ path: "a.ts", message: "extraction failed: parse blew up" }]);
     expect(wordforms.has("baca")).toBe(true);
+  });
+
+  it("lists the files whose extractor had something to say", async () => {
+    const { diagnosed } = await findWordforms([
+      { path: "bad.json", text: '{"a": "membaca buku"' },
+      { path: "ok.txt", text: "baca" },
+    ]);
+    expect(diagnosed).toEqual(["bad.json"]);
   });
 
   it("loads only the grammars of the languages searched", async () => {

@@ -1,4 +1,10 @@
-import type { Analysis, Occurrence, SearchAnswer, WorkspaceHit } from "@vern/engine";
+import type {
+  Analysis,
+  Occurrence,
+  SearchAnswer,
+  WorkspaceHit,
+  WorkspaceOutcome,
+} from "@vern/engine";
 import { type FormEvent, useState } from "react";
 import "./primitives/theme.css";
 import "./SearchView.css";
@@ -66,6 +72,13 @@ function Hit({ hit, onOpen }: { hit: WorkspaceHit; onOpen: (o: Occurrence) => vo
 }
 
 /** The morpheme search page: a query box, the answer groups, and clear messages for what went wrong. */
+/** The same message across many files is one line with a count. */
+function errorGroups(errors: WorkspaceOutcome["readErrors"]): [string, string[]][] {
+  const by = new Map<string, string[]>();
+  for (const e of errors) by.set(e.message, [...(by.get(e.message) ?? []), e.path]);
+  return [...by];
+}
+
 export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) {
   const [text, setText] = useState(state.query);
   const running = state.status === "running";
@@ -138,6 +151,21 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
           </p>
           {o.skipped.length > 0 ? (
             <p className="vern-muted">{o.skipped.length} files have no reader and were skipped.</p>
+          ) : null}
+          {errorGroups(o.readErrors).map(([message, paths]) => (
+            <p key={message} role="alert">
+              {message} ({paths.length} files skipped).
+            </p>
+          ))}
+          {o.problemFiles.length > 0 ? (
+            <details>
+              <summary>{o.problemFiles.length} files had extraction problems</summary>
+              <ul>
+                {o.problemFiles.map((f) => (
+                  <li key={f}>{f}</li>
+                ))}
+              </ul>
+            </details>
           ) : null}
           {o.wordforms === 0 ? <p>No words were found in the workspace files.</p> : null}
           {GROUPS.map((g) => {

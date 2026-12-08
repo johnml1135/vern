@@ -7,6 +7,8 @@ const outcome = (n: number): WorkspaceOutcome => ({
   counts: { confirmed: n, maybe: 0, no: 0, undecided: 0 },
   files: 1,
   skipped: [],
+  readErrors: [],
+  problemFiles: [],
   wordforms: 0,
   truncated: 0,
   resolved: [],

@@ -43,6 +43,8 @@ const outcome: WorkspaceOutcome = {
   counts: { confirmed: 1, maybe: 1, undecided: 1, no: 4 },
   files: 3,
   skipped: ["x.bin"],
+  readErrors: [],
+  problemFiles: [],
   wordforms: 7,
   truncated: 0,
   resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 2 }],
@@ -99,6 +101,23 @@ describe("SearchView", () => {
     view({ status: "done", outcome: { ...outcome, truncated: 12 } });
     expect(screen.getByText(/12 wordforms were left out/)).toBeTruthy();
     expect(screen.getByText(/1 files have no reader/)).toBeTruthy();
+  });
+
+  it("says which readers failed and lists the files with extraction problems", () => {
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        readErrors: [
+          { path: "a.cs", message: "could not load the C# grammar: boom" },
+          { path: "b.cs", message: "could not load the C# grammar: boom" },
+        ],
+        problemFiles: ["x.xml", "y.json"],
+      },
+    });
+    expect(screen.getByText(/could not load the C# grammar: boom/)).toBeTruthy();
+    expect(screen.getByText(/2 files had extraction problems/)).toBeTruthy();
+    expect(screen.getByText("x.xml")).toBeTruthy();
   });
 
   it("says which files the limits left out", () => {

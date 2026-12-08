@@ -2,6 +2,7 @@ import {
   type CodeExtractors,
   type CodeLanguage,
   type Diagnostic,
+  type Extraction,
   type Extractor,
   fwmdExtractor,
   jsonExtractor,
@@ -93,19 +94,34 @@ export function isSearchable(path: string, languageId?: string): boolean {
   return formatFor(path, languageId) !== undefined;
 }
 
-/** A failed grammar load is not a search failure: the file is skipped. */
-async function extractorFor(
-  file: SourceFile,
-  code: CodeExtractors | undefined,
-): Promise<Extractor | undefined> {
+const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
+  typescript: "TypeScript",
+  javascript: "JavaScript",
+  python: "Python",
+  csharp: "C#",
+  rust: "Rust",
+};
+
+const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** A file a reader exists for but could not be read, and why. */
+export interface ReadError {
+  path: string;
+  message: string;
+}
+
+type Found = { extractor: Extractor } | { skip: true } | { error: string };
+
+/** No reader is a skip; a reader that cannot start (a grammar that will not load) is an error value. */
+async function extractorFor(file: SourceFile, code: CodeExtractors | undefined): Promise<Found> {
   const reader = formatFor(file.path, file.languageId);
-  if (!reader) return undefined;
-  if ("extractor" in reader) return reader.extractor;
-  if (!code) return undefined;
+  if (!reader) return { skip: true };
+  if ("extractor" in reader) return reader;
+  if (!code) return { skip: true };
   try {
-    return await code.get(reader.code);
-  } catch {
-    return undefined;
+    return { extractor: await code.get(reader.code) };
+  } catch (e) {
+    return { error: `could not load the ${LANGUAGE_NAMES[reader.code]} grammar: ${reason(e)}` };
   }
 }
 
@@ -145,6 +161,10 @@ export interface FoundWordforms {
   wordforms: Map<string, WordformOccurrences>;
   /** Files with no extractor for their extension. */
   skipped: string[];
+  /** Files a reader was found for but failed on: a grammar that would not load, or an extractor that threw. */
+  errors: ReadError[];
+  /** Files whose extractor reported diagnostics, in order read. */
+  diagnosed: string[];
 }
 
 const lineStarts = (text: string): number[] => {
@@ -176,6 +196,8 @@ export async function findWordforms(
   const max = opts.maxOccurrences ?? 100;
   const wordforms = new Map<string, WordformOccurrences>();
   const skipped: string[] = [];
+  const errors: ReadError[] = [];
+  const diagnosed: string[] = [];
   const vern = opts.vernacular && opts.vernacular.length > 0 ? opts.vernacular : undefined;
   const slice = opts.sliceMs ?? 15;
   let sliceStart = Date.now();
@@ -185,13 +207,24 @@ export async function findWordforms(
       await yieldToLoop();
       sliceStart = Date.now();
     }
-    const extractor = await extractorFor(file, opts.code);
-    if (!extractor) {
+    const found = await extractorFor(file, opts.code);
+    if ("skip" in found) {
       skipped.push(file.path);
       continue;
     }
+    if ("error" in found) {
+      errors.push({ path: file.path, message: found.error });
+      continue;
+    }
     const starts = lineStarts(file.text);
-    const extraction = extractor.extract(file.text);
+    let extraction: Extraction;
+    try {
+      extraction = found.extractor.extract(file.text);
+    } catch (e) {
+      errors.push({ path: file.path, message: `extraction failed: ${reason(e)}` });
+      continue;
+    }
+    if (extraction.diagnostics.length > 0) diagnosed.push(file.path);
     try {
       opts.onDiagnostics?.(file, extraction.diagnostics);
     } catch {
@@ -223,5 +256,5 @@ export async function findWordforms(
       }
     }
   }
-  return { wordforms, skipped };
+  return { wordforms, skipped, errors, diagnosed };
 }

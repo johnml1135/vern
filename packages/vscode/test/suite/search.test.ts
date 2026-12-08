@@ -66,6 +66,13 @@ exec node "${fakePangloss}" "${transcript}"
       .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
     await vscode.commands.executeCommand("vern.pickProject", { path });
 
+    // Three malformed files are open in editors when the search reads the workspace.
+    for (const n of ["edit", "close", "clear"]) {
+      const u = (await vscode.workspace.findFiles(`notes/broken-${n}.xml`))[0];
+      assert.ok(u);
+      await vscode.window.showTextDocument(u, { preview: false });
+    }
+
     // Open buffers stand in for disk, unsaved edits included: a capitalised word typed into the
     // open notes file is found at its place, under the surface form, without saving. (The stand-in
     // serve replays each recorded parse once, so this is the one search that confirms membaca.)
@@ -113,26 +120,44 @@ exec node "${fakePangloss}" "${transcript}"
     );
     assert.ok(!state.outcome?.hits.some((h) => h.wordform === "unrelated"));
 
-    // The malformed .xml read for the search is on the Problems panel, as information or a
-    // warning from "vern extract"; the search still finished, and editing the file clears it.
-    const broken = (await vscode.workspace.findFiles("notes/broken.xml"))[0];
-    assert.ok(broken);
-    const found = vscode.languages.getDiagnostics(broken);
-    assert.ok(found.length > 0, "extractor diagnostics shown");
-    assert.ok(found.every((d) => d.source === "vern extract"));
-    assert.ok(
-      found.every(
-        (d) =>
-          d.severity === vscode.DiagnosticSeverity.Warning ||
-          d.severity === vscode.DiagnosticSeverity.Information,
-      ),
+    // Extractor problems from the search: only for files open in an editor, from "vern extract",
+    // as warnings or information. The unopened malformed file is not on the Problems panel (no
+    // flood); the results name it instead.
+    const edit1 = (await vscode.workspace.findFiles("notes/broken-edit.xml"))[0];
+    const close1 = (await vscode.workspace.findFiles("notes/broken-close.xml"))[0];
+    const clear1 = (await vscode.workspace.findFiles("notes/broken-clear.xml"))[0];
+    const unopened = (await vscode.workspace.findFiles("notes/broken-unopened.xml"))[0];
+    assert.ok(edit1 && close1 && clear1 && unopened);
+    for (const u of [edit1, close1, clear1]) {
+      const found = vscode.languages.getDiagnostics(u);
+      assert.ok(found.length > 0, `extractor diagnostics shown for ${u.path}`);
+      assert.ok(found.every((d) => d.source === "vern extract"));
+      assert.ok(
+        found.every(
+          (d) =>
+            d.severity === vscode.DiagnosticSeverity.Warning ||
+            d.severity === vscode.DiagnosticSeverity.Information,
+        ),
+      );
+    }
+    assert.strictEqual(vscode.languages.getDiagnostics(unopened).length, 0, "no flood");
+    assert.deepStrictEqual(
+      state.outcome?.problemFiles.map((p) => p.replace(/\\/g, "/").split("/").pop()),
+      ["broken-unopened.xml"],
     );
-    await vscode.workspace.openTextDocument(broken);
+
+    // An edit clears its file's problems.
+    await vscode.window.showTextDocument(edit1);
     const fix = new vscode.WorkspaceEdit();
-    fix.insert(broken, new vscode.Position(0, 0), " ");
+    fix.insert(edit1, new vscode.Position(0, 0), " ");
     await vscode.workspace.applyEdit(fix);
-    await until(() => vscode.languages.getDiagnostics(broken).length === 0, "diagnostics to clear");
+    await until(() => vscode.languages.getDiagnostics(edit1).length === 0, "edit to clear");
     await vscode.commands.executeCommand("workbench.action.files.revert");
+
+    // Closing the file clears them too.
+    await vscode.window.showTextDocument(close1);
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await until(() => vscode.languages.getDiagnostics(close1).length === 0, "close to clear");
 
     await vscode.window.showTextDocument(doc);
     await vscode.commands.executeCommand("workbench.action.files.revert");
@@ -147,5 +172,11 @@ exec node "${fakePangloss}" "${transcript}"
     );
     assert.strictEqual(none?.status, "error");
     assert.strictEqual(none.error?.code, "no_match");
+    // Every search starts with an empty Problems collection, so what the first one showed is gone.
+    assert.strictEqual(
+      vscode.languages.getDiagnostics(clear1).length,
+      0,
+      "cleared by the next search",
+    );
   });
 });
