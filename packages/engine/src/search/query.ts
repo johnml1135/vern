@@ -1,23 +1,10 @@
-import type { Analysis, EngineError, Morph, QueryExpr, Result } from "../types.ts";
+import type { Analysis, EngineError, Morph, Result } from "../types.ts";
 
 /** One object of a `pangloss screen --query` query (screen.md, "Kinds and ids"). */
 export interface ScreenObject {
   kind: string;
   id?: string;
 }
-
-// Kinds the screen follows. Others answer `mark.unfollowable.*` or `mark.unknown-kind`, so they are
-// refused here instead of costing a run that can only say `undecided`.
-const KINDS = new Set([
-  "root",
-  "affix",
-  "compound-rule",
-  "compound-default",
-  "phon-rule",
-  "natural-class",
-  "environment",
-  "feature",
-]);
 
 const unsupported = <T>(message: string): Result<T> => ({
   ok: false,
@@ -31,77 +18,41 @@ const bad = <T>(message: string): Result<T> => ({
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** One `and` branch: `target-kind eq K` plus (except for compound-default) `target eq|in ids`. */
-function compileBranch(node: QueryExpr): Result<ScreenObject[]> {
-  const preds: QueryExpr[] = [];
-  const flat = (n: unknown): string | undefined => {
-    if (!isObj(n)) return "a predicate must be an object";
-    if ("and" in n && Array.isArray(n.and)) {
-      for (const c of n.and) {
-        const e = flat(c);
-        if (e) return e;
-      }
-      return undefined;
-    }
-    if ("or" in n) return "or under and is not supported; put the or at the top";
-    if ("not" in n) return "not is not supported";
-    preds.push(n as unknown as QueryExpr);
-    return undefined;
-  };
-  const err = flat(node);
-  if (err) return unsupported(err);
-  let kind: string | undefined;
-  let ids: string[] | undefined;
-  for (const p of preds) {
-    if (!("field" in p)) return unsupported("only and, or and field predicates are supported");
-    const values = typeof p.value === "string" ? [p.value] : p.value;
-    if (!Array.isArray(values) || values.some((v) => typeof v !== "string" || v === "")) {
-      return unsupported(`${p.field}: value must be a non-empty string or list of them`);
-    }
-    if (p.field === "target-kind" && p.op === "eq" && values.length === 1) {
-      if (kind !== undefined) return unsupported("target-kind given twice in one branch");
-      kind = values[0];
-    } else if (p.field === "target" && (p.op === "eq" || p.op === "in")) {
-      if (ids !== undefined) return unsupported("target given twice in one branch");
-      ids = values;
-    } else {
-      return unsupported(
-        `${p.field} ${p.op}: only target-kind eq and target eq|in can be screened; gloss and category need their ids resolved first`,
-      );
-    }
+const MORPH = /^(entry|msa):(.+)$/;
+
+function compileMorph(node: unknown): Result<ScreenObject> {
+  if (!isObj(node) || typeof node.morph !== "string" || Object.keys(node).length !== 1) {
+    return unsupported("only or and morph nodes are supported");
   }
-  if (kind === undefined) return unsupported("each branch needs target-kind eq <kind>");
-  if (!KINDS.has(kind)) return unsupported(`target-kind ${kind} is not one the screen follows`);
-  if (kind === "compound-default") {
-    return ids ? unsupported("compound-default takes no target") : { ok: true, value: [{ kind }] };
+  const m = MORPH.exec(node.morph);
+  if (!m) {
+    return unsupported(
+      `morph ${JSON.stringify(node.morph)}: only entry:ID and msa:ID can be screened; form:, root:, class tokens and bare guids are not supported`,
+    );
   }
-  if (!ids) return unsupported(`target-kind ${kind} needs target eq|in <id>`);
-  return { ok: true, value: ids.map((id) => ({ kind, id })) };
+  return { ok: true, value: { kind: m[1] === "entry" ? "root" : "affix", id: m[2] as string } };
 }
 
 /**
- * Turns a Query (typed or parsed JSON) into the ORed objects of one screen query. The screen's
- * objects are ORed, so the supported `where` is an `or` of branches, a branch being one kind and its ids.
+ * Turns a Query (typed or parsed JSON) into the ORed objects of one screen query: `entry:` is a
+ * screen `root`, `msa:` an `affix`. `where` is a `morph` or an `or` of them.
  */
 export function compileQuery(q: unknown): Result<ScreenObject[]> {
   if (!isObj(q) || q.version !== "motif.query.v2")
     return bad("query.version must be motif.query.v2");
-  if (q.from !== "uses") return unsupported("only from: uses is supported");
-  if (q.where === undefined) return unsupported("where is required: a search needs a target");
+  if (q.from !== "wordforms") return unsupported("only from: wordforms is supported");
+  if (q.where === undefined) return unsupported("where is required: a search needs a morph");
   const where = q.where;
   const branches: unknown[] = isObj(where) && Array.isArray(where.or) ? where.or : [where];
-  if (branches.length === 0) return unsupported("or needs at least one branch");
+  if (branches.length === 0) return unsupported("or needs at least one morph");
   const out: ScreenObject[] = [];
   for (const b of branches) {
-    const r = compileBranch(b as QueryExpr);
+    const r = compileMorph(b);
     if (!r.ok) return r;
-    out.push(...r.value);
+    out.push(r.value);
   }
   return { ok: true, value: out };
 }
-
-/** True for a kind whose use shows in an analysis' morphs, so a parse can confirm or refute it. */
-export const confirmable = (o: ScreenObject): boolean => o.kind === "root" || o.kind === "affix";
 
 const same = (a: string | undefined, b: string | undefined): boolean =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();

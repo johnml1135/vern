@@ -260,9 +260,6 @@ class StubEngine implements PanGlossEngine {
   screen(): never {
     throw new Error("not used");
   }
-  search(): never {
-    throw new Error("not used");
-  }
   entry(): never {
     throw new Error("not used");
   }

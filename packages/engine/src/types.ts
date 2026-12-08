@@ -92,24 +92,18 @@ export interface ScreenRow {
   reason?: string;
 }
 
-/** One field predicate of a query; the `field`, `op` and `value` of motif.query.v2's `field` node. */
-export interface FieldPredicate {
-  field: string;
-  op: "eq" | "in";
-  value: string | string[];
-}
-
-/** The `and` / `or` / field part of motif.query.v2's `expr`. `not`, `phon`, `env` and the rest are refused. */
-export type QueryExpr = { and: QueryExpr[] } | { or: QueryExpr[] } | FieldPredicate;
-
 /**
- * A search query: a subset of Motif `motif.query.v2` (ADR 0036, query.schema.json). The `uses` source
- * reads as "wordforms whose analyses use the matched target"; the columns are `target-kind` and
- * `target` (an object id). Everything else in the schema is refused with `unsupported_query`.
+ * The `or` and `morph` nodes of motif.query.v2's `expr` (query.schema.json). `morph` is a string:
+ * `entry:ID` (a stem or affix entry) or `msa:ID` (an affix MSA or inflection type). The other
+ * spellings (`form:`, `root:`, class tokens, bare guids) and every other node are refused with
+ * `unsupported_query`.
  */
+export type QueryExpr = { or: QueryExpr[] } | { morph: string };
+
+/** A search query: a subset of Motif `motif.query.v2` (ADR 0036): wordforms with a reading that has the morph. */
 export interface Query {
   version: "motif.query.v2";
-  from: "uses";
+  from: "wordforms";
   where?: QueryExpr;
 }
 

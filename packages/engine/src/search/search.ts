@@ -1,17 +1,19 @@
 import type { PanGlossEngine } from "../engine.ts";
 import type { Result, SearchAnswer, SearchHit } from "../types.ts";
-import { compileQuery, confirmable, matchingAnalyses } from "./query.ts";
+import { compileQuery, matchingAnalyses } from "./query.ts";
 import type { QueryScreen } from "./screen.ts";
 
 export interface SearchDeps {
   screen: QueryScreen;
   /** Loaded with the same grammar the screen reads; confirms survivors with `analyze`. */
-  engine: Pick<PanGlossEngine, "analyze">;
+  engine: Pick<PanGlossEngine, "analyze" | "state">;
 }
 
 export interface SearchOptions {
   /** Survivors confirmed with a parse at most; the rest keep the screen's answer, reason `confirm.limit`. */
   maxConfirm?: number;
+  /** Checked before the screen, during it and between analyses; the result is `cancelled`. */
+  signal?: AbortSignal;
 }
 
 export type SearchCounts = Record<SearchAnswer, number>;
@@ -24,10 +26,17 @@ export interface SearchOutcome {
 
 export const DEFAULT_MAX_CONFIRM = 500;
 
+const fail = <T>(code: string, message: string): Result<T> => ({
+  ok: false,
+  error: { code, message },
+});
+
 /**
  * Morpheme search: screen the wordforms against the query, then parse each survivor and keep the
- * analyses that use a queried object. A `no` from the screen is final; a survivor no analysis uses
- * becomes `no`; one the parse cannot settle keeps the screen's answer with a `confirm.*` reason.
+ * analyses that use a queried object. A `no` from the screen is final. A refused query (a stale id)
+ * or one whose objects are all absent is an error, never `no`, and nothing is parsed. A survivor no
+ * analysis uses becomes `no`, relative to the engine's analyze budget: a capped or failed parse
+ * keeps the screen's answer with a `confirm.*` reason.
  */
 export async function searchMorphemes(
   deps: SearchDeps,
@@ -38,9 +47,33 @@ export async function searchMorphemes(
   const compiled = compileQuery(query);
   if (!compiled.ok) return compiled;
   const objects = compiled.value;
-  const allConfirmable = objects.every(confirmable);
-  const screened = await deps.screen.screen(objects, wordforms);
+  const signal = opts.signal;
+  const screened = await deps.screen.screen(objects, wordforms, signal ? { signal } : {});
   if (!screened.ok) return screened;
+  const { rows, status, build } = screened.value;
+
+  if (status.state !== "followed") {
+    const members = status.members
+      .map((m) => `${m.kind} ${m.id ?? ""}: ${m.status}${m.code ? ` (${m.code})` : ""}`)
+      .join("; ");
+    return fail(
+      status.state === "refused" ? "query_refused" : "query_absent",
+      status.state === "refused"
+        ? `the screen refused the query (${status.code ?? "unknown"}); check the ids: ${members}`
+        : `no queried object is in the grammar: ${members}`,
+    );
+  }
+  const st = deps.engine.state;
+  const loaded = st.kind === "ready" ? st : undefined;
+  if (build && loaded?.engine?.build && loaded.engine.build !== build) {
+    return fail("engine_mismatch", `the screen ran ${build}, the engine is ${loaded.engine.build}`);
+  }
+  if (deps.screen.grammar && loaded && loaded.project !== deps.screen.grammar) {
+    return fail(
+      "grammar_mismatch",
+      `the screen read ${deps.screen.grammar}, the engine loaded ${loaded.project}`,
+    );
+  }
 
   const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
   const hits: SearchHit[] = [];
@@ -50,7 +83,8 @@ export async function searchMorphemes(
     hits.push({ wordform, answer, ...(reason ? { reason } : {}), analyses: [] });
   };
 
-  for (const row of screened.value) {
+  for (const row of rows) {
+    if (signal?.aborted) return fail("cancelled", "search cancelled");
     if (row.answer === "no") {
       counts.no++;
       continue;
@@ -72,16 +106,13 @@ export async function searchMorphemes(
       hits.push({ wordform: row.wordform, answer: "confirmed", analyses: used });
     } else if (
       parsed.value.capped ||
-      (parsed.value.status !== "ok" &&
-        parsed.value.status !== "no-parse" &&
-        parsed.value.status !== "invalid-shape")
+      !["ok", "no-parse", "invalid-shape"].includes(parsed.value.status)
     ) {
       keep(row.wordform, answer, "confirm.incomplete");
-    } else if (!allConfirmable) {
-      keep(row.wordform, answer, "confirm.unsupported-kind");
     } else {
       counts.no++;
     }
   }
+  if (signal?.aborted) return fail("cancelled", "search cancelled");
   return { ok: true, value: { hits, counts } };
 }

@@ -1,42 +1,162 @@
 {
-  "_note": "shape of pangloss screen --query rows (docs/formats/screen.md, pin v0.39.21); hand-written for the Indonesian transcript words",
+  "_note": "recorded from pangloss v0.39.21 on a copy of Motif-J5-Indonesian.fwdata: screen --query with root 22821834 (baca) over membaca xqzvk bacaan baca, --guess=false",
   "rows": [
     {
       "type": "screen-row",
       "index": 0,
       "wordform": "membaca",
       "outcome": "yes",
-      "queries": { "q": "maybe" },
+      "queries": {
+        "q": "maybe"
+      },
       "uses": ["q"],
       "affected": "maybe"
     },
     {
       "type": "screen-row",
       "index": 1,
-      "wordform": "waefrathi",
+      "wordform": "xqzvk",
       "outcome": "no",
-      "queries": { "q": "no" },
+      "reason": "shape.invalid",
+      "queries": {
+        "q": "no"
+      },
       "affected": "no"
     },
     {
       "type": "screen-row",
       "index": 2,
-      "wordform": "xqzvk",
-      "outcome": "no",
-      "reason": "shape.invalid",
-      "queries": { "q": "no" },
-      "affected": "no"
+      "wordform": "bacaan",
+      "outcome": "yes",
+      "queries": {
+        "q": "maybe"
+      },
+      "uses": ["q"],
+      "affected": "maybe"
     },
     {
       "type": "screen-row",
       "index": 3,
-      "wordform": "bacaan",
-      "outcome": "undecided",
-      "reason": "construct.phonology-rules",
-      "queries": { "q": "undecided" },
-      "affected": "undecided",
-      "queryReasons": { "q": "construct.phonology-rules" }
+      "wordform": "baca",
+      "outcome": "yes",
+      "queries": {
+        "q": "maybe"
+      },
+      "uses": ["q"],
+      "affected": "maybe"
     }
   ],
-  "summary": { "type": "screen", "queries": { "q": { "status": "followed" } } }
+  "summary": {
+    "budgets": {
+      "build": {
+        "bytes": 4294967296,
+        "steps": 2000000000
+      },
+      "screen": {
+        "maxBytes": 268435456,
+        "maxDstates": 1000000,
+        "maxTuples": 4000000
+      }
+    },
+    "build": {
+      "status": "built"
+    },
+    "buildSeconds": 0.059090223,
+    "counts": {
+      "no": 1,
+      "undecided": 0,
+      "yes": 3
+    },
+    "fstBuildId": "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a",
+    "grammar": {
+      "fingerprint": "sha256:aad76553f7169363c0da1a957f1732955ee0bfa1de4a9a8650a0c2136d4f74dd"
+    },
+    "grammarWarnings": {
+      "count": 5,
+      "listed": [
+        "Circumfix entry 'ke- -an' is missing its prefix half.",
+        "Grammatical analysis 'ke- -an' has no affix form PanGloss can load.",
+        "Circumfix entry 'peⁿ- -an' is missing its prefix half.",
+        "Grammatical analysis 'peⁿ- -an' has no affix form PanGloss can load.",
+        "Natural class 'Created automatically for rule \"***\"' is not used by any rule or environment."
+      ],
+      "truncated": false
+    },
+    "guessRoots": {
+      "effective": false,
+      "source": "flag"
+    },
+    "loadSeconds": 0.062406061,
+    "morphemes": "none",
+    "noByReason": {
+      "shape.invalid": 1
+    },
+    "noTokensByReason": {
+      "shape.invalid": 1
+    },
+    "pangloss": "0.39.21",
+    "queries": {
+      "q": {
+        "buildSeconds": 2.1801592980000004,
+        "carrierLayers": 3,
+        "counts": {
+          "maybe": 3,
+          "no": 1,
+          "undecided": 0
+        },
+        "expands": {
+          "layers": 3,
+          "phonRules": 0,
+          "roots": 1,
+          "rules": 0
+        },
+        "members": [
+          {
+            "id": "22821834-bee9-4902-a6bc-8507ab88dfc4",
+            "kind": "root",
+            "matched": 1,
+            "status": "followed"
+          }
+        ],
+        "runSeconds": 0.0044503,
+        "screen": {
+          "bytes": 627336,
+          "dstates": 15,
+          "tuples": 5531
+        },
+        "status": "followed",
+        "tokenCounts": {
+          "maybe": 3,
+          "no": 1,
+          "undecided": 0
+        },
+        "undecidedByReason": {}
+      }
+    },
+    "queriesRefused": 0,
+    "runSeconds": 2.191692044,
+    "schema": "pangloss.screen",
+    "schemaVersion": 1,
+    "screen": {
+      "bytes": 758312,
+      "dstates": 15,
+      "flushes": 0,
+      "prunedTuples": 1669,
+      "tuples": 6693
+    },
+    "tokenCounts": {
+      "no": 1,
+      "total": 4,
+      "undecided": 0,
+      "yes": 3
+    },
+    "undecidedByReason": {},
+    "undecidedTokensByReason": {},
+    "wholeCorpus": false,
+    "wordforms": {
+      "blankLinesSkipped": 0,
+      "distinct": 4,
+      "rows": 4
+    }
+  }
 }

@@ -81,18 +81,32 @@ describe.skipIf(!bin || !fwdata)("live morpheme search", () => {
         },
         {
           version: "motif.query.v2",
-          from: "uses",
-          where: {
-            and: [
-              { field: "target-kind", op: "eq", value: "root" },
-              { field: "target", op: "eq", value: "22821834-bee9-4902-a6bc-8507ab88dfc4" },
-            ],
-          },
+          from: "wordforms",
+          where: { morph: "entry:22821834-bee9-4902-a6bc-8507ab88dfc4" },
         },
         ["membaca", "xqzvk"],
       );
       if (!r.ok) throw new Error(r.error.message);
       expect(r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([["membaca", "confirmed"]]);
+
+      // A stale id is an error, not an empty result.
+      const stale = await searchMorphemes(
+        {
+          screen: new CliQueryScreen({
+            command: bin as string,
+            grammar: fwdata as string,
+            timeoutMs: 120_000,
+          }),
+          engine,
+        },
+        {
+          version: "motif.query.v2",
+          from: "wordforms",
+          where: { morph: "entry:00000000-0000-0000-0000-000000000001" },
+        },
+        ["membaca"],
+      );
+      expect(stale).toMatchObject({ ok: false, error: { code: "query_refused" } });
     } finally {
       await engine.dispose();
     }

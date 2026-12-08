@@ -3,10 +3,8 @@ import type {
   AnalyzeOptions,
   EngineState,
   EntryCard,
-  Query,
   Result,
   ScreenRow,
-  SearchHit,
   WordAnalysis,
 } from "./types.ts";
 
@@ -327,10 +325,6 @@ class PooledEngine implements PanGlossEngine {
 
   screen(words: string[]): Promise<Result<ScreenRow[]>> {
     return this.#pool.use(this.#project, (e) => e.screen(words));
-  }
-
-  search(query: Query): Promise<Result<SearchHit[]>> {
-    return this.#pool.use(this.#project, (e) => e.search(query));
   }
 
   entry(id: string): Promise<Result<EntryCard>> {

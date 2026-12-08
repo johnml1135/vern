@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   CliQueryScreen,
   compileQuery,
-  FakeEngine,
   type Query,
   type QueryScreen,
+  type QueryScreenResult,
   type QueryScreenRow,
   ServeEngine,
   searchMorphemes,
@@ -24,163 +24,198 @@ const transcript = here("./fixtures/indonesian.transcript.jsonl");
 const ROOT_BACA = "22821834-bee9-4902-a6bc-8507ab88dfc4";
 const AFFIX_MEN = "ed253a2a-103c-4871-b479-383909ce16bb";
 
-const rootQuery = (id: string): Query => ({
+const morphQuery = (...morphs: string[]): Query => ({
   version: "motif.query.v2",
-  from: "uses",
-  where: {
-    and: [
-      { field: "target-kind", op: "eq", value: "root" },
-      { field: "target", op: "eq", value: id },
-    ],
-  },
+  from: "wordforms",
+  where:
+    morphs.length === 1
+      ? { morph: morphs[0] as string }
+      : { or: morphs.map((morph) => ({ morph })) },
 });
 
 describe("compileQuery", () => {
-  it("compiles a root and an affix branch to ORed screen objects", () => {
-    const r = compileQuery({
-      version: "motif.query.v2",
-      from: "uses",
-      where: {
-        or: [
-          rootQuery(ROOT_BACA).where as never,
-          {
-            and: [
-              { field: "target-kind", op: "eq", value: "affix" },
-              { field: "target", op: "in", value: [AFFIX_MEN, "other"] },
-            ],
-          },
-        ],
-      },
-    });
-    expect(r).toEqual({
+  it("maps entry: to root and msa: to affix, ORed", () => {
+    expect(compileQuery(morphQuery(`entry:${ROOT_BACA}`, `msa:${AFFIX_MEN}`))).toEqual({
       ok: true,
       value: [
         { kind: "root", id: ROOT_BACA },
         { kind: "affix", id: AFFIX_MEN },
-        { kind: "affix", id: "other" },
       ],
     });
   });
 
-  it("takes compound-default without an id", () => {
-    const r = compileQuery({
-      version: "motif.query.v2",
-      from: "uses",
-      where: { field: "target-kind", op: "eq", value: "compound-default" },
-    });
-    expect(r).toEqual({ ok: true, value: [{ kind: "compound-default" }] });
+  it.each([
+    ["no where", { version: "motif.query.v2", from: "wordforms" }],
+    ["from uses", { version: "motif.query.v2", from: "uses", where: { morph: "entry:x" } }],
+    ["not", { version: "motif.query.v2", from: "wordforms", where: { not: { morph: "entry:x" } } }],
+    [
+      "and",
+      { version: "motif.query.v2", from: "wordforms", where: { and: [{ morph: "entry:x" }] } },
+    ],
+    [
+      "gloss field",
+      {
+        version: "motif.query.v2",
+        from: "wordforms",
+        where: { field: "gloss", op: "eq", value: "AV" },
+      },
+    ],
+    ["bare guid", { version: "motif.query.v2", from: "wordforms", where: { morph: ROOT_BACA } }],
+    ["form:", { version: "motif.query.v2", from: "wordforms", where: { morph: "form:x" } }],
+    ["class token", { version: "motif.query.v2", from: "wordforms", where: { morph: "CAUS" } }],
+    ["empty id", { version: "motif.query.v2", from: "wordforms", where: { morph: "entry:" } }],
+    ["empty or", { version: "motif.query.v2", from: "wordforms", where: { or: [] } }],
+  ])("refuses %s as unsupported_query", (_n, q) => {
+    expect(compileQuery(q)).toMatchObject({ ok: false, error: { code: "unsupported_query" } });
   });
 
   it.each([
-    ["no where", { version: "motif.query.v2", from: "uses" }, "unsupported_query"],
-    [
-      "not",
-      {
-        version: "motif.query.v2",
-        from: "uses",
-        where: { not: { field: "target", op: "eq", value: "x" } },
-      },
-      "unsupported_query",
-    ],
-    [
-      "gloss column",
-      { version: "motif.query.v2", from: "uses", where: { field: "gloss", op: "eq", value: "AV" } },
-      "unsupported_query",
-    ],
-    [
-      "or under and",
-      {
-        version: "motif.query.v2",
-        from: "uses",
-        where: { and: [{ or: [] }, { field: "target", op: "eq", value: "x" }] },
-      },
-      "unsupported_query",
-    ],
-    [
-      "kind with no id",
-      {
-        version: "motif.query.v2",
-        from: "uses",
-        where: { field: "target-kind", op: "eq", value: "root" },
-      },
-      "unsupported_query",
-    ],
-    ["wrong version", { version: "motif.query.v1", from: "uses" }, "bad_request"],
-    ["not an object", "root:x", "bad_request"],
-  ])("refuses %s", (_n, q, code) => {
-    const r = compileQuery(q);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error.code).toBe(code);
+    ["wrong version", { version: "motif.query.v1", from: "wordforms" }],
+    ["not an object", "entry:x"],
+  ])("refuses %s as bad_request", (_n, q) => {
+    expect(compileQuery(q)).toMatchObject({ ok: false, error: { code: "bad_request" } });
   });
 });
 
 describe("CliQueryScreen", () => {
-  const dirs: string[] = [];
-  afterEach(() => void dirs.splice(0));
-  const screen = (fixture: string, keep?: string) =>
+  const screen = (fixture: string, extra: { workDir?: string; timeoutMs?: number } = {}) =>
     new CliQueryScreen({
       command: process.execPath,
       prefixArgs: [fakeScreen],
       grammar: screenFx(fixture),
-      timeoutMs: 10_000,
-      ...(keep ? { workDir: keep } : {}),
+      timeoutMs: extra.timeoutMs ?? 10_000,
+      ...(extra.workDir ? { workDir: extra.workDir } : {}),
+    });
+  const words = ["membaca", "xqzvk", "bacaan", "baca"];
+  const objs = [{ kind: "root", id: ROOT_BACA }];
+  // A one-off fixture file for a failure mode.
+  const fx = (doc: unknown): string => {
+    const path = join(mkdtempSync(join(tmpdir(), "vern-fx-")), "fx.json");
+    writeFileSync(path, JSON.stringify(doc));
+    return path;
+  };
+  const withFx = (doc: unknown, timeoutMs = 10_000) =>
+    new CliQueryScreen({
+      command: process.execPath,
+      prefixArgs: [fakeScreen],
+      grammar: fx(doc),
+      timeoutMs,
     });
 
-  it("runs screen --query with the guess flag off and maps rows to answers", async () => {
+  it("runs the recorded screen --query and maps rows, status and build id", async () => {
     const keep = mkdtempSync(join(tmpdir(), "vern-screen-"));
-    dirs.push(keep);
-    const r = await screen("screen-indonesian", keep).screen(
-      [{ kind: "root", id: ROOT_BACA }],
-      ["membaca", "waefrathi", "xqzvk", "bacaan"],
-    );
+    const r = await screen("screen-indonesian", { workDir: keep }).screen(objs, words);
     expect(r).toEqual({
       ok: true,
-      value: [
-        { index: 0, wordform: "membaca", answer: "maybe" },
-        { index: 1, wordform: "waefrathi", answer: "no" },
-        { index: 2, wordform: "xqzvk", answer: "no" },
-        { index: 3, wordform: "bacaan", answer: "undecided", reason: "construct.phonology-rules" },
-      ] satisfies QueryScreenRow[],
+      value: {
+        rows: [
+          { index: 0, wordform: "membaca", answer: "maybe" },
+          { index: 1, wordform: "xqzvk", answer: "no" },
+          { index: 2, wordform: "bacaan", answer: "maybe" },
+          { index: 3, wordform: "baca", answer: "maybe" },
+        ],
+        status: {
+          state: "followed",
+          members: [{ kind: "root", id: ROOT_BACA, status: "followed", matched: 1 }],
+        },
+        build: "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a",
+      } satisfies QueryScreenResult,
     });
-    const out = readdirSync(keep, { recursive: true }).map(String);
-    // The temp dir is removed afterwards unless a work dir was given.
-    const argvFile = out.find((f) => f.endsWith(".argv.json"));
-    expect(argvFile).toBeDefined();
-    const rec = JSON.parse(readFileSync(join(keep, argvFile as string), "utf8"));
+    const files = readdirSync(keep).map(String);
+    const rec = JSON.parse(
+      readFileSync(join(keep, files.find((f) => f.endsWith(".argv.json")) as string), "utf8"),
+    );
     expect(rec.cmd).toBe("screen");
-    expect(rec.args).toContain("--query");
     expect(rec.args).toContain("--guess=false");
-    expect(rec.words).toBe("membaca\nwaefrathi\nxqzvk\nbacaan\n");
+    expect(rec.words).toBe("membaca\nxqzvk\nbacaan\nbaca\n");
     const q = JSON.parse(
-      readFileSync(join(keep, argvFile?.replace("argv", "query") as string), "utf8"),
+      readFileSync(join(keep, files.find((f) => f.endsWith(".query.json")) as string), "utf8"),
     );
     expect(q).toEqual({
       schema: "pangloss.screen-queries",
       schemaVersion: 1,
-      queries: [{ name: "q", objects: [{ kind: "root", id: ROOT_BACA }] }],
+      queries: [{ name: "q", objects: objs }],
+    });
+  });
+
+  it("reports a refused query with its code and per-row undecided reasons", async () => {
+    const r = await screen("screen-refused").screen(objs, words);
+    expect(r.ok && r.value.status).toMatchObject({
+      state: "refused",
+      code: "mark.unknown-id",
+      members: [{ status: "refused", code: "mark.unknown-id", matched: 0 }],
+    });
+    expect(r.ok && r.value.rows[0]).toEqual({
+      index: 0,
+      wordform: "membaca",
+      answer: "undecided",
+      reason: "mark.unknown-id",
     });
   });
 
   it("returns a pangloss.error as a value", async () => {
-    const r = await screen("screen-error").screen([{ kind: "root", id: "x" }], ["a"]);
-    expect(r).toEqual({
+    expect(await screen("screen-error").screen(objs, ["a"])).toEqual({
       ok: false,
       error: { code: "bad_request", message: "query name repeated" },
     });
   });
 
-  it("reports a missing binary as a value", async () => {
-    const r = await new CliQueryScreen({
-      command: "/nonexistent/pangloss",
-      grammar: "x",
-      timeoutMs: 5_000,
-    }).screen([{ kind: "root", id: "x" }], ["a"]);
+  it("reports a missing binary as spawn_failed", async () => {
+    const r = await new CliQueryScreen({ command: "/nonexistent/pangloss", grammar: "x" }).screen(
+      objs,
+      ["a"],
+    );
     expect(r).toMatchObject({ ok: false, error: { code: "spawn_failed" } });
   });
 
+  it("times out a hung run", async () => {
+    const r = await withFx({ hang: true }, 400).screen(objs, ["a"]);
+    expect(r).toMatchObject({ ok: false, error: { code: "timeout" } });
+  });
+
+  it("cancels on abort", async () => {
+    const ac = new AbortController();
+    const p = withFx({ hang: true }).screen(objs, ["a"], { signal: ac.signal });
+    setTimeout(() => ac.abort(), 300);
+    expect(await p).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    const pre = new AbortController();
+    pre.abort();
+    expect(await withFx({ hang: true }).screen(objs, ["a"], { signal: pre.signal })).toMatchObject({
+      ok: false,
+      error: { code: "cancelled" },
+    });
+  });
+
+  it("labels an exit by signal screen_killed, not spawn_failed", async () => {
+    const r = await withFx({ signal: "SIGKILL" }).screen(objs, ["a"]);
+    expect(r).toMatchObject({ ok: false, error: { code: "screen_killed" } });
+    expect(!r.ok && r.error.message).toContain("SIGKILL");
+  });
+
+  it("keeps a stderr tail in a failure with no summary", async () => {
+    const r = await withFx({ exitCode: 3, stderr: "boom: out of memory" }).screen(objs, ["a"]);
+    expect(r).toMatchObject({ ok: false, error: { code: "screen_failed" } });
+    expect(!r.ok && r.error.message).toContain("boom: out of memory");
+  });
+
+  const rowOf = (i: number, w: string, q: string) =>
+    JSON.stringify({ type: "screen-row", index: i, wordform: w, outcome: "yes", queries: { q } });
+  it.each([
+    ["a non-JSON row", { rawRows: "not json\n" }, ["a"]],
+    ["a wrong row count", { rawRows: `${rowOf(0, "a", "maybe")}\n` }, ["a", "b"]],
+    ["an unknown answer", { rawRows: `${rowOf(0, "a", "perhaps")}\n` }, ["a"]],
+    ["a row for another wordform", { rawRows: `${rowOf(0, "zzz", "maybe")}\n` }, ["a"]],
+    ["a row at another index", { rawRows: `${rowOf(1, "a", "maybe")}\n` }, ["a"]],
+  ])("rejects %s as bad_reply", async (_n, doc, ws) => {
+    const r = await withFx({ ...doc, summary: {} }).screen(objs, ws);
+    expect(r).toMatchObject({ ok: false, error: { code: "bad_reply" } });
+  });
+
   it.each([["a\tb"], ["a\nb"], [""], ["two words"]])("refuses wordform %j", async (w) => {
-    const r = await screen("screen-indonesian").screen([{ kind: "root", id: "x" }], [w]);
-    expect(r).toMatchObject({ ok: false, error: { code: "bad_request" } });
+    expect(await screen("screen-indonesian").screen(objs, [w])).toMatchObject({
+      ok: false,
+      error: { code: "bad_request" },
+    });
   });
 });
 
@@ -198,9 +233,14 @@ describe("searchMorphemes", () => {
     expect(await e.loadProject(transcript)).toEqual({ ok: true, value: undefined });
     return e;
   }
-  const canned = (rows: QueryScreenRow[]): QueryScreen => ({
+  const BUILD = "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a";
+  const canned = (
+    rows: QueryScreenRow[],
+    status: QueryScreenResult["status"] = { state: "followed", members: [] },
+    build: string | undefined = BUILD,
+  ): QueryScreen => ({
     async screen() {
-      return { ok: true, value: rows };
+      return { ok: true, value: { rows, status, ...(build ? { build } : {}) } };
     },
   });
   const rows: QueryScreenRow[] = [
@@ -209,22 +249,19 @@ describe("searchMorphemes", () => {
     { index: 2, wordform: "xqzvk", answer: "no" },
     { index: 3, wordform: "bacaan", answer: "undecided", reason: "construct.phonology-rules" },
   ];
+  const words = ["membaca", "waefrathi", "xqzvk", "bacaan"];
 
   it("confirms survivors with analyze and reports counts", async () => {
-    const e = await engine();
-    const r = await searchMorphemes({ screen: canned(rows), engine: e }, rootQuery(ROOT_BACA), [
-      "membaca",
-      "waefrathi",
-      "xqzvk",
-      "bacaan",
-    ]);
+    const r = await searchMorphemes(
+      { screen: canned(rows), engine: await engine() },
+      morphQuery(`entry:${ROOT_BACA}`),
+      words,
+    );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const byWord = Object.fromEntries(r.value.hits.map((h) => [h.wordform, h]));
-    // Confirmed: the analysis uses entry baca.
     expect(byWord.membaca?.answer).toBe("confirmed");
     expect(byWord.membaca?.analyses).toHaveLength(1);
-    // The screen said maybe, the parse has no analysis: no.
     expect(byWord.waefrathi).toBeUndefined();
     expect(byWord.xqzvk).toBeUndefined();
     // bacaan is not in the transcript: analyze fails, the screen's undecided stands with a reason.
@@ -233,109 +270,135 @@ describe("searchMorphemes", () => {
     expect(r.value.counts).toEqual({ confirmed: 1, maybe: 0, no: 2, undecided: 1 });
   });
 
-  it("confirms an affix by msa id and a no-match parse is no", async () => {
-    const q: Query = {
-      version: "motif.query.v2",
-      from: "uses",
-      where: {
-        and: [
-          { field: "target-kind", op: "eq", value: "affix" },
-          { field: "target", op: "eq", value: AFFIX_MEN },
-        ],
-      },
-    };
-    // The fake replays each recorded parse once, so each search gets a fresh engine.
+  it("confirms an affix by msa id and calls a parse with no use no", async () => {
     const r = await searchMorphemes(
       { screen: canned(rows.slice(0, 1)), engine: await engine() },
-      q,
+      morphQuery(`msa:${AFFIX_MEN}`),
       ["membaca"],
     );
     expect(r.ok && r.value.hits[0]?.answer).toBe("confirmed");
     const other = await searchMorphemes(
       { screen: canned(rows.slice(0, 1)), engine: await engine() },
-      rootQuery("00000000-0000-0000-0000-000000000000"),
+      morphQuery("entry:00000000-0000-0000-0000-000000000000"),
       ["membaca"],
     );
     expect(other.ok && other.value.counts).toEqual({ confirmed: 0, maybe: 0, no: 1, undecided: 0 });
   });
 
-  it("keeps maybe when the kind cannot be confirmed from morphs", async () => {
-    const e = await engine();
-    const q: Query = {
-      version: "motif.query.v2",
-      from: "uses",
-      where: {
-        and: [
-          { field: "target-kind", op: "eq", value: "phon-rule" },
-          { field: "target", op: "eq", value: "r1" },
-        ],
-      },
-    };
-    const r = await searchMorphemes({ screen: canned(rows.slice(0, 1)), engine: e }, q, [
-      "membaca",
-    ]);
+  it("keeps the screen answer past maxConfirm and says so", async () => {
+    const r = await searchMorphemes(
+      { screen: canned(rows.slice(0, 1)), engine: await engine() },
+      morphQuery(`entry:${ROOT_BACA}`),
+      ["membaca"],
+      { maxConfirm: 0 },
+    );
     expect(r.ok && r.value.hits).toMatchObject([
-      { wordform: "membaca", answer: "maybe", reason: "confirm.unsupported-kind" },
+      { wordform: "membaca", answer: "maybe", reason: "confirm.limit" },
     ]);
   });
 
-  it("stops confirming past maxConfirm and says so", async () => {
-    const e = await engine();
+  it("does not parse and errors when the screen refused the query", async () => {
+    let analyzed = 0;
+    const counting = {
+      state: { kind: "idle" as const },
+      async analyze() {
+        analyzed++;
+        return { ok: false as const, error: { code: "x", message: "x" } };
+      },
+    };
+    const refusedRows: QueryScreenRow[] = words.map((w, index) => ({
+      index,
+      wordform: w,
+      answer: "undecided" as const,
+      reason: "mark.unknown-id",
+    }));
     const r = await searchMorphemes(
-      { screen: canned(rows), engine: e },
-      rootQuery(ROOT_BACA),
-      ["membaca", "waefrathi", "xqzvk", "bacaan"],
-      { maxConfirm: 1 },
+      {
+        screen: canned(refusedRows, {
+          state: "refused",
+          code: "mark.unknown-id",
+          members: [
+            { kind: "root", id: ROOT_BACA, status: "refused", code: "mark.unknown-id", matched: 0 },
+          ],
+        }),
+        engine: counting,
+      },
+      morphQuery(`entry:${ROOT_BACA}`),
+      words,
     );
-    expect(r.ok && r.value.hits.find((h) => h.wordform === "waefrathi")).toMatchObject({
-      answer: "maybe",
-      reason: "confirm.limit",
-    });
+    expect(r).toMatchObject({ ok: false, error: { code: "query_refused" } });
+    expect(!r.ok && r.error.message).toContain("mark.unknown-id");
+    expect(analyzed).toBe(0);
+  });
+
+  it("errors when every object is absent from the grammar", async () => {
+    const r = await searchMorphemes(
+      { screen: canned([], { state: "absent", members: [] }), engine: await engine() },
+      morphQuery(`entry:${ROOT_BACA}`),
+      [],
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: "query_absent" } });
+  });
+
+  it("refuses when the engine and the screen are different builds", async () => {
+    const r = await searchMorphemes(
+      { screen: canned(rows, undefined, "pangloss/0.39.3+aaaa"), engine: await engine() },
+      morphQuery(`entry:${ROOT_BACA}`),
+      words,
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: "engine_mismatch" } });
+  });
+
+  it("stops between analyses on abort", async () => {
+    const ac = new AbortController();
+    const e = await engine();
+    const abortingEngine = {
+      get state() {
+        return e.state;
+      },
+      async analyze(w: string, o?: Parameters<ServeEngine["analyze"]>[1]) {
+        const r = await e.analyze(w, o);
+        ac.abort();
+        return r;
+      },
+    };
+    const r = await searchMorphemes(
+      { screen: canned(rows), engine: abortingEngine },
+      morphQuery(`entry:${ROOT_BACA}`),
+      words,
+      { signal: ac.signal },
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
   });
 
   it("passes a screen failure through", async () => {
-    const e = await engine();
     const failing: QueryScreen = {
       async screen() {
         return { ok: false, error: { code: "grammar_load_failed", message: "bad" } };
       },
     };
-    const r = await searchMorphemes({ screen: failing, engine: e }, rootQuery("x"), ["a"]);
+    const r = await searchMorphemes(
+      { screen: failing, engine: await engine() },
+      morphQuery("entry:x"),
+      ["a"],
+    );
     expect(r).toEqual({ ok: false, error: { code: "grammar_load_failed", message: "bad" } });
   });
 
   it("refuses an unsupported query before screening", async () => {
-    const e = await engine();
     let called = false;
     const spy: QueryScreen = {
       async screen() {
         called = true;
-        return { ok: true, value: [] };
+        return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
       },
     };
-    const r = await searchMorphemes({ screen: spy, engine: e }, { version: "motif.query.v2" }, [
-      "a",
-    ]);
+    const r = await searchMorphemes(
+      { screen: spy, engine: await engine() },
+      { version: "motif.query.v2" },
+      ["a"],
+    );
     expect(r.ok).toBe(false);
     expect(called).toBe(false);
-  });
-});
-
-describe("FakeEngine.search", () => {
-  it("answers a morpheme query from its analyses", async () => {
-    const e = new ServeEngine({ command: process.execPath, prefixArgs: [fakeServe] });
-    try {
-      await e.loadProject(transcript);
-      const a = await e.analyze("membaca");
-      if (!a.ok) throw new Error("fixture");
-      const fake = new FakeEngine({ analyses: { membaca: a.value }, entries: {}, known: [] });
-      await fake.loadProject("p");
-      const r = await fake.search(rootQuery(ROOT_BACA));
-      expect(r.ok && r.value.map((h) => h.wordform)).toEqual(["membaca"]);
-      const none = await fake.search(rootQuery("zzz"));
-      expect(none).toEqual({ ok: true, value: [] });
-    } finally {
-      await e.dispose();
-    }
   });
 });

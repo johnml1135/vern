@@ -6,10 +6,8 @@ import type {
   EngineError,
   EngineState,
   EntryCard,
-  Query,
   Result,
   ScreenRow,
-  SearchHit,
   WordAnalysis,
 } from "./types.ts";
 
@@ -151,10 +149,6 @@ export class ServeEngine implements PanGlossEngine {
 
   async screen(_words: string[]): Promise<Result<ScreenRow[]>> {
     return fail("not_implemented", "screen is not built yet");
-  }
-
-  async search(_query: Query): Promise<Result<SearchHit[]>> {
-    return fail("not_implemented", "search is not built yet");
   }
 
   async entry(_id: string): Promise<Result<EntryCard>> {

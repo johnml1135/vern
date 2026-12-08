@@ -1,13 +1,10 @@
 import type { PanGlossEngine } from "./engine.ts";
-import { compileQuery, matchingAnalyses } from "./search/query.ts";
 import type {
   AnalyzeOptions,
   EngineState,
   EntryCard,
-  Query,
   Result,
   ScreenRow,
-  SearchHit,
   WordAnalysis,
 } from "./types.ts";
 
@@ -76,18 +73,6 @@ export class FakeEngine implements PanGlossEngine {
         return known ? { index, wordform, outcome: "yes" } : { index, wordform, outcome: "no" };
       }),
     };
-  }
-
-  async search(query: Query): Promise<Result<SearchHit[]>> {
-    if (!this.#loaded) return fail("not_loaded", "no project loaded");
-    const compiled = compileQuery(query);
-    if (!compiled.ok) return compiled;
-    const hits: SearchHit[] = [];
-    for (const a of Object.values(this.#data.analyses)) {
-      const used = matchingAnalyses(a.analyses, compiled.value);
-      if (used.length > 0) hits.push({ wordform: a.word, answer: "confirmed", analyses: used });
-    }
-    return { ok: true, value: hits };
   }
 
   async entry(id: string): Promise<Result<EntryCard>> {

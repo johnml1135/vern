@@ -1,0 +1,171 @@
+{
+  "_note": "recorded from pangloss v0.39.21 on a copy of Motif-J5-Indonesian.fwdata: screen --query with an unknown root id (refused: every row undecided, mark.unknown-id)",
+  "rows": [
+    {
+      "type": "screen-row",
+      "index": 0,
+      "wordform": "membaca",
+      "outcome": "yes",
+      "queries": {
+        "q": "undecided"
+      },
+      "affected": "undecided",
+      "queryReasons": {
+        "q": "mark.unknown-id"
+      }
+    },
+    {
+      "type": "screen-row",
+      "index": 1,
+      "wordform": "xqzvk",
+      "outcome": "no",
+      "reason": "shape.invalid",
+      "queries": {
+        "q": "undecided"
+      },
+      "affected": "no",
+      "queryReasons": {
+        "q": "mark.unknown-id"
+      }
+    },
+    {
+      "type": "screen-row",
+      "index": 2,
+      "wordform": "bacaan",
+      "outcome": "yes",
+      "queries": {
+        "q": "undecided"
+      },
+      "affected": "undecided",
+      "queryReasons": {
+        "q": "mark.unknown-id"
+      }
+    },
+    {
+      "type": "screen-row",
+      "index": 3,
+      "wordform": "baca",
+      "outcome": "yes",
+      "queries": {
+        "q": "undecided"
+      },
+      "affected": "undecided",
+      "queryReasons": {
+        "q": "mark.unknown-id"
+      }
+    }
+  ],
+  "summary": {
+    "budgets": {
+      "build": {
+        "bytes": 4294967296,
+        "steps": 2000000000
+      },
+      "screen": {
+        "maxBytes": 268435456,
+        "maxDstates": 1000000,
+        "maxTuples": 4000000
+      }
+    },
+    "build": {
+      "status": "built"
+    },
+    "buildSeconds": 0.129109732,
+    "counts": {
+      "no": 1,
+      "undecided": 0,
+      "yes": 3
+    },
+    "fstBuildId": "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a",
+    "grammar": {
+      "fingerprint": "sha256:aad76553f7169363c0da1a957f1732955ee0bfa1de4a9a8650a0c2136d4f74dd"
+    },
+    "grammarWarnings": {
+      "count": 5,
+      "listed": [
+        "Circumfix entry 'ke- -an' is missing its prefix half.",
+        "Grammatical analysis 'ke- -an' has no affix form PanGloss can load.",
+        "Circumfix entry 'peⁿ- -an' is missing its prefix half.",
+        "Grammatical analysis 'peⁿ- -an' has no affix form PanGloss can load.",
+        "Natural class 'Created automatically for rule \"***\"' is not used by any rule or environment."
+      ],
+      "truncated": false
+    },
+    "guessRoots": {
+      "effective": false,
+      "source": "flag"
+    },
+    "loadSeconds": 0.174351008,
+    "morphemes": "none",
+    "noByReason": {
+      "shape.invalid": 1
+    },
+    "noTokensByReason": {
+      "shape.invalid": 1
+    },
+    "pangloss": "0.39.21",
+    "queries": {
+      "q": {
+        "buildSeconds": 0.0,
+        "carrierLayers": 0,
+        "code": "mark.unknown-id",
+        "counts": {
+          "maybe": 0,
+          "no": 0,
+          "undecided": 4
+        },
+        "expands": {
+          "layers": 0,
+          "phonRules": 0,
+          "roots": 0,
+          "rules": 0
+        },
+        "members": [
+          {
+            "code": "mark.unknown-id",
+            "id": "00000000-0000-0000-0000-000000000001",
+            "kind": "root",
+            "matched": 0,
+            "status": "refused"
+          }
+        ],
+        "runSeconds": 0.0,
+        "screen": null,
+        "status": "refused",
+        "tokenCounts": {
+          "maybe": 0,
+          "no": 0,
+          "undecided": 4
+        },
+        "undecidedByReason": {
+          "mark.unknown-id": 4
+        }
+      }
+    },
+    "queriesRefused": 1,
+    "runSeconds": 0.022102623,
+    "schema": "pangloss.screen",
+    "schemaVersion": 1,
+    "screen": {
+      "bytes": 758312,
+      "dstates": 15,
+      "flushes": 0,
+      "prunedTuples": 1669,
+      "tuples": 6693
+    },
+    "tokenCounts": {
+      "no": 1,
+      "total": 4,
+      "undecided": 0,
+      "yes": 3
+    },
+    "undecidedByReason": {},
+    "undecidedTokensByReason": {},
+    "wholeCorpus": true,
+    "wordforms": {
+      "blankLinesSkipped": 0,
+      "distinct": 4,
+      "rows": 4
+    }
+  }
+}

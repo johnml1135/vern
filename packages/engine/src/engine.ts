@@ -2,10 +2,8 @@ import type {
   AnalyzeOptions,
   EngineState,
   EntryCard,
-  Query,
   Result,
   ScreenRow,
-  SearchHit,
   WordAnalysis,
 } from "./types.ts";
 
@@ -19,7 +17,6 @@ export interface PanGlossEngine {
   /** Analyze one word. `full` (default) returns morphs; `light` returns status and signature. */
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>>;
   screen(words: string[]): Promise<Result<ScreenRow[]>>;
-  search(query: Query): Promise<Result<SearchHit[]>>;
   entry(id: string): Promise<Result<EntryCard>>;
   dispose(): Promise<void>;
 }
