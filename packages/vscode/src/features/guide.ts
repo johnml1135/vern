@@ -290,7 +290,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const problemRuns = new Map<string, number>();
   async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
     // Drafts only: the vern-guide: views are read-only projections of the project.
+    // A document VS Code keeps after its tab closed is not "open"; only shown drafts are checked.
     if (doc.languageId !== "fwmd" || doc.uri.scheme !== "file") return;
+    if (!vscode.window.visibleTextEditors.some((e) => e.document === doc)) return;
     const key = doc.uri.toString();
     const version = doc.version;
     const run = (problemRuns.get(key) ?? 0) + 1;
@@ -333,7 +335,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     );
   }
   const refreshAllProblems = () => {
-    for (const d of vscode.workspace.textDocuments) void refreshProblems(d);
+    for (const e of vscode.window.visibleTextEditors) void refreshProblems(e.document);
   };
 
   const formatter: vscode.DocumentFormattingEditProvider = {
@@ -568,6 +570,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       }
       run();
     }),
+    vscode.window.onDidChangeVisibleTextEditors(refreshAllProblems),
     vscode.window.onDidChangeActiveTextEditor((ed) => {
       if (ed?.document.languageId === "fwmd" && panel) {
         previewDoc = ed.document;
