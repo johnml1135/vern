@@ -112,7 +112,7 @@ describe("guideProblems", () => {
       (p) => p.code === "guide.interlinear-unknown-morpheme",
     );
     expect(unknown).toHaveLength(1);
-    expect(unknown[0]?.range.start.line).toBe(8);
+    expect(unknown[0]?.range.start.line).toBe(10);
     expect(text(unknown[0]?.range as never)).toBe("buku");
   });
 
