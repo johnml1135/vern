@@ -3,12 +3,16 @@
 /** A run property keyed as it is spelled in fwmd: `bold`, `fontsize`, `p50`, `s6x`, and `s133` for a character style. */
 export type Props = Record<string, string>;
 
-/** Link data of a run: a FieldWorks object (guid, tool, ...) or an external address (url only). */
-export interface LinkData {
+/** The FieldWorks object a link names; shared by the link reader and the writer. */
+export interface FwLink {
   guid?: string;
   tool?: string;
   tag?: string;
   database?: string;
+}
+
+/** Link data of a run: a FieldWorks object (guid, tool, ...) or an external address (url only). */
+export interface LinkData extends FwLink {
   /** The stored `silfw://` URL when it is not the one the writer would rebuild. */
   url?: string;
 }

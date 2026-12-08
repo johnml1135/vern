@@ -120,3 +120,30 @@ test("a source that changes during the copy is recopied, and gives up with an er
   vi.doUnmock("node:fs/promises");
   vi.resetModules();
 });
+
+test("pruning ignores a copy that vanished but reports any other error", async () => {
+  const { fwdata, cache } = makeProject();
+  const key = createHash("sha256").update(fwdata).digest("hex").slice(0, 16);
+  const stale = join(cache, `${key}-1`);
+  mkdirSync(stale, { recursive: true });
+  const denied = (path: string, code: string) => {
+    vi.resetModules();
+    vi.doMock("node:fs/promises", async (orig) => {
+      const m = await orig<typeof import("node:fs/promises")>();
+      return {
+        ...m,
+        stat: async (...args: Parameters<typeof m.stat>) => {
+          if (String(args[0]) === path) throw Object.assign(new Error(code), { code });
+          return m.stat(...args);
+        },
+      };
+    });
+    return import("../src/cache.ts");
+  };
+  const gone = await denied(stale, "ENOENT");
+  await expect(gone.openProject(fwdata, { cacheDir: cache })).resolves.toBeDefined();
+  const eacces = await denied(stale, "EACCES");
+  await expect(eacces.openProject(fwdata, { cacheDir: cache })).rejects.toThrow("EACCES");
+  vi.doUnmock("node:fs/promises");
+  vi.resetModules();
+});

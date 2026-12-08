@@ -5,7 +5,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { spanFromUnits, type Unit } from "./offset-map.ts";
-import type { Extractor, Span } from "./types.ts";
+import type { Diagnostic, Extractor, Span } from "./types.ts";
 
 const BREAK = Symbol("break");
 const LINK_END = Symbol("linkEnd");
@@ -83,6 +83,7 @@ function mask(raw: string, fwmd: boolean): string {
 
 class Collector {
   readonly blocks: Item[][] = [];
+  readonly diagnostics: Diagnostic[] = [];
   private readonly raw: string;
   constructor(raw: string) {
     this.raw = raw;
@@ -91,10 +92,19 @@ class Collector {
   private inline(node: PhrasingContent, out: Item[]): void {
     switch (node.type) {
       case "text": {
-        const a = node.position?.start.offset;
-        const b = node.position?.end.offset;
-        if (a === undefined || b === undefined) return;
-        out.push(...alignText(this.raw.slice(a, b), a, node.value));
+        const start = node.position?.start.offset;
+        const end = node.position?.end.offset;
+        if (start === undefined || end === undefined) {
+          // A text node without a position cannot be mapped back; say so rather than drop it.
+          this.diagnostics.push({
+            severity: "warning",
+            code: "markdown.unpositioned-text",
+            message: `Text skipped: the parser gave no position for "${node.value.slice(0, 40)}".`,
+            raw: [0, 0],
+          });
+          return;
+        }
+        out.push(...alignText(this.raw.slice(start, end), start, node.value));
         return;
       }
       case "emphasis":
@@ -272,7 +282,7 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
           );
         }
       }
-      return { spans, diagnostics: [] };
+      return { spans, diagnostics: c.diagnostics };
     },
   };
 }

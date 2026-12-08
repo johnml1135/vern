@@ -134,7 +134,16 @@ function createOne(lang: CodeLanguage, language: Language): Extractor {
         return { spans: [], diagnostics };
       }
       const tree = parser.parse(raw);
-      if (!tree) return { spans: [], diagnostics };
+      if (!tree) {
+        diagnostics.push({
+          severity: "warning",
+          code: "code.parse-failed",
+          message:
+            "Not parsed: the syntax parser returned no tree, so no comments or strings were checked.",
+          raw: [0, raw.length],
+        });
+        return { spans: [], diagnostics };
+      }
       try {
         const root = tree.rootNode;
         diagnostics.push(...errorDiagnostics(raw, root));

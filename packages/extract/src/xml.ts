@@ -361,8 +361,17 @@ export function createXmlExtractor(opts: XmlOptions): Extractor {
         p.write(safe);
         closing = true;
         p.close();
-      } catch {
+      } catch (e) {
         failed = true;
+        if (!reported) {
+          reported = true;
+          diagnostics.push({
+            severity: "error",
+            code: "xml.malformed",
+            raw: [Math.min(Math.max(lastEnd, 0), raw.length), raw.length],
+            message: e instanceof Error ? e.message : String(e),
+          });
+        }
       }
       flush();
       if (hasAttrSpans) spans.sort((x, y) => x.raw[0] - y.raw[0]);

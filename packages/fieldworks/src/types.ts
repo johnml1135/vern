@@ -20,6 +20,8 @@ export interface WsInfo {
   punctuation?: string[];
   /** Where the LDML came from, for diagnostics. */
   ldml: "project" | "repository" | "none";
+  /** Why the LDML could not be read (malformed or unreadable); `ldml` is then "none". */
+  ldmlProblem?: string;
 }
 
 export interface Allomorph {

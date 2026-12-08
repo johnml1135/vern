@@ -187,3 +187,14 @@ describe("resolveReference()", () => {
     expect(ix.resolveReference("00000000-0000-0000-0000-00000000dead")).toBeUndefined();
   });
 });
+
+test("a malformed LDML degrades that writing system and records a problem", async () => {
+  const { fwdata, dir, cache } = makeProject();
+  writeFileSync(join(dir, "WritingSystemStore", "xx.ldml"), "<ldml><identity>");
+  const h = await openProject(fwdata, { cacheDir: cache });
+  const bad = await ProjectIndex.build(h.cachedPath);
+  const xx = bad.ws().find((w) => w.id === "xx");
+  expect(xx).toMatchObject({ ldml: "none" });
+  expect(xx?.ldmlProblem).toMatch(/^xx\.ldml: /);
+  expect(bad.ws().find((w) => w.id === "ar")?.ldmlProblem).toBeUndefined();
+});

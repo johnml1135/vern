@@ -2,7 +2,7 @@
 import { CLASSES, isBare } from "./attributes.ts";
 import { codePoints, hex, isInvisible, isLetterOrDigit, isLoneSurrogate, isMark } from "./chars.ts";
 import { writeFence } from "./fences.ts";
-import { classifyDestination, findByGuid } from "./links.ts";
+import { classifyDestination, findByGuid, parseSilfwQuery } from "./links.ts";
 import type {
   Block,
   Cell,
@@ -152,25 +152,6 @@ function silfwUrl(l: LinkData, tool: string | undefined): string {
   return `silfw://localhost/link?${pctEncode(q)}`;
 }
 
-function parseStoredUrl(url: string): { guid?: string; tool?: string; database?: string } {
-  const q = url.split("?")[1] ?? "";
-  const out: { guid?: string; tool?: string; database?: string } = {};
-  let dec = q;
-  try {
-    dec = decodeURIComponent(q);
-  } catch {}
-  for (const part of dec.split("&")) {
-    const eq = part.indexOf("=");
-    if (eq < 0) continue;
-    const k = part.slice(0, eq);
-    const v = part.slice(eq + 1);
-    if (k === "guid" && v) out.guid = v;
-    else if (k === "tool" && v) out.tool = v;
-    else if (k === "database" && v && v !== "this$") out.database = v;
-  }
-  return out;
-}
-
 const relativePath = (base: string, target: string) => {
   const b = base.split("/").filter(Boolean).slice(0, -1);
   const t = target.split("/").filter(Boolean);
@@ -224,7 +205,7 @@ function writeLink(run: Run, c: Ctx): LinkOut {
     return { dest: odd ? "<>" : url, attrs: odd ? { url } : {}, classes };
   }
   const l = run.link;
-  const stored = l.url ? parseStoredUrl(l.url) : undefined;
+  const stored = l.url ? parseSilfwQuery(l.url) : undefined;
   const guid = l.guid ?? stored?.guid;
   const database = l.database ?? stored?.database;
   const tool = l.tool ?? stored?.tool;

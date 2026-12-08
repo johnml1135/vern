@@ -260,3 +260,19 @@ describe("dollar signs", () => {
     );
   });
 });
+
+describe("parseSilfwQuery", () => {
+  it("reads a stored silfw URL, drops this$ and survives bad percent-escapes", async () => {
+    const { parseSilfwQuery } = await import("../src/links.ts");
+    expect(
+      parseSilfwQuery(
+        "silfw://localhost/link?database%3dthis%24%26tool%3dlexiconEdit%26guid%3dg1%26tag%3dt",
+      ),
+    ).toEqual({
+      tool: "lexiconEdit",
+      guid: "g1",
+      tag: "t",
+    });
+    expect(parseSilfwQuery("silfw://localhost/link?guid=100%")).toEqual({ guid: "100%" });
+  });
+});

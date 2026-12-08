@@ -141,8 +141,9 @@ async function pruneOld(
       if (now - (await stat(full)).mtimeMs >= graceMs) {
         await rm(full, { recursive: true, force: true });
       }
-    } catch {
-      // Gone already: another window pruned it.
+    } catch (e) {
+      // Gone already (another window pruned it) is fine; anything else is a real failure.
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
   }
 }

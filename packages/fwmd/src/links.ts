@@ -1,5 +1,5 @@
 // Link destinations: the five forms (spec "The five forms"), resolved against an optional project.
-import type { Finding, LinkData, Project, ProjectObject } from "./model.ts";
+import type { Finding, FwLink, LinkData, Project, ProjectObject } from "./model.ts";
 
 /** Parses `a=b&c=d` (already percent-decoded by the caller where the spec says so). */
 export function queryParams(q: string): Map<string, string> {
@@ -40,7 +40,22 @@ export interface LinkDest {
   project?: string;
 }
 
-function decodeSegment(s: string): string {
+/** Reads the query of a stored `silfw://` URL; the `this$` database means this project and is dropped. */
+export function parseSilfwQuery(url: string): FwLink {
+  const params = queryParams(decodeSegment(url.split("?")[1] ?? ""));
+  const out: FwLink = {};
+  const g = params.get("guid");
+  if (g) out.guid = g;
+  const t = params.get("tool");
+  if (t) out.tool = t;
+  const tag = params.get("tag");
+  if (tag) out.tag = tag;
+  const db = params.get("database");
+  if (db && db !== "this$") out.database = db;
+  return out;
+}
+
+export function decodeSegment(s: string): string {
   try {
     return decodeURIComponent(s);
   } catch {
@@ -51,18 +66,7 @@ function decodeSegment(s: string): string {
 /** Reads a destination into its form and parts. */
 export function classifyDestination(dest: string, projectName?: string): LinkDest {
   if (/^silfw:\/\//i.test(dest)) {
-    const q = dest.split("?")[1] ?? "";
-    const params = queryParams(decodeSegment(q));
-    const out: LinkDest = { form: "C" };
-    const g = params.get("guid");
-    if (g) out.guid = g;
-    const t = params.get("tool");
-    if (t) out.tool = t;
-    const tag = params.get("tag");
-    if (tag) out.tag = tag;
-    const db = params.get("database");
-    if (db && db !== "this$") out.database = db;
-    return out;
+    return { form: "C", ...parseSilfwQuery(dest) };
   }
   const motif = /^motif:\/\/projects\/([^/]+)\/([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/.exec(dest);
   if (motif) {

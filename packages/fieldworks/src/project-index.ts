@@ -647,7 +647,7 @@ export class ProjectIndex {
     const out: WsInfo[] = [];
     const add = async (kind: "vern" | "analysis", ids: WsId[], cur: WsId[]) => {
       for (const id of ids) {
-        const { info, source } = await this.loadLdml(id);
+        const { info, source, problem } = await this.loadLdml(id);
         out.push({
           id,
           kind,
@@ -658,6 +658,7 @@ export class ProjectIndex {
           ...(info?.auxiliary && { auxiliary: info.auxiliary }),
           ...(info?.punctuation && { punctuation: info.punctuation }),
           ldml: source,
+          ...(problem && { ldmlProblem: problem }),
         });
       }
     };
@@ -666,13 +667,26 @@ export class ProjectIndex {
     this.wsList = out;
   }
 
-  private async loadLdml(tag: WsId): Promise<{ info?: LdmlInfo; source: WsInfo["ldml"] }> {
+  private async loadLdml(
+    tag: WsId,
+  ): Promise<{ info?: LdmlInfo; source: WsInfo["ldml"]; problem?: string }> {
     // The tag comes from the project file; never let it leave the store directory.
     if (!SAFE_WS_TAG.test(tag)) return { source: "none" };
-    const project = await readLdml(join(this.storeDir, `${tag}.ldml`));
+    // A bad LDML costs that writing system its font and exemplars, not the whole project.
+    const read = async (dir: string): Promise<LdmlInfo | undefined | Error> => {
+      try {
+        return await readLdml(join(dir, `${tag}.ldml`));
+      } catch (e) {
+        return e instanceof Error ? e : new Error(String(e));
+      }
+    };
+    const project = await read(this.storeDir);
+    if (project instanceof Error)
+      return { source: "none", problem: `${tag}.ldml: ${project.message}` };
     if (project) return { info: project, source: "project" };
     if (this.opts.repositoryDir) {
-      const repo = await readLdml(join(this.opts.repositoryDir, `${tag}.ldml`));
+      const repo = await read(this.opts.repositoryDir);
+      if (repo instanceof Error) return { source: "none", problem: `${tag}.ldml: ${repo.message}` };
       if (repo) return { info: repo, source: "repository" };
     }
     return { source: "none" };
