@@ -186,7 +186,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       return {
         ok: false,
         error: { code: "no_binary", message: "the pangloss binary could not be prepared" },
-        quiet: true,
       };
     const e = route({ project: cached });
     const r = await e.loadProject(cached);
