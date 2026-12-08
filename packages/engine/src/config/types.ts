@@ -40,7 +40,6 @@ export interface ConfigLimits {
   workSteps?: number;
   timeMs?: number;
   memMib?: number;
-  maxItems?: number;
 }
 
 /** A single scope's file after validation: every field optional. */

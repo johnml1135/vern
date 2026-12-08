@@ -1,4 +1,4 @@
-export { buildConfigPayload, canonicalize } from "./canonical.ts";
+export { buildConfigPayload } from "./canonical.ts";
 export { mergeConfigs } from "./merge.ts";
 export { CONFIG_FILE, resolveConfig } from "./resolve.ts";
 export * from "./types.ts";

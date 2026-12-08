@@ -11,7 +11,8 @@ type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string" && x !== "");
-const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+/** Zero is allowed where PanGloss allows it (a zero limit is a ceiling, not "unset"). */
+const isCount = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0;
 
 /** Remove repeats, keeping first occurrences (an ordered set). */
 export function orderedSet<T>(items: readonly T[]): T[] {
@@ -77,15 +78,15 @@ type Diag = (severity: "error" | "warning", message: string) => void;
 function parseLimits(value: Obj, diag: Diag) {
   const limits: ConfigLimits = {};
   for (const [k, v] of Object.entries(value)) {
-    if ((k === "workSteps" || k === "timeMs" || k === "memMib" || k === "maxItems") && isCount(v))
-      limits[k] = v;
+    if ((k === "workSteps" || k === "timeMs" || k === "memMib") && isCount(v)) limits[k] = v;
     else diag("warning", `limits.${k} is not a known positive integer limit; ignored`);
   }
   return limits;
 }
 
 function parseWritingSystems(value: Obj, diag: Diag) {
-  const out: Record<string, WritingSystemOverride> = {};
+  // Null prototype so a `__proto__` key from JSON stays a plain entry.
+  const out: Record<string, WritingSystemOverride> = Object.create(null);
   for (const [ws, entry] of Object.entries(value)) {
     if (!isObj(entry)) {
       diag("warning", `writingSystems.${ws} must be an object; ignored`);

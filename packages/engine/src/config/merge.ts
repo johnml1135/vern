@@ -7,9 +7,9 @@ import {
 import { orderedSet } from "./validate.ts";
 
 /**
- * Merge rules. `layers` runs lowest precedence first (machine, user, workspace, project); a later
- * layer wins on conflict. The precedence follows the architecture note's "fixed precedence"; the
- * four scopes are O14.
+ * Merge rules. `layers` runs lowest precedence first (project-derived, machine, user, workspace); a
+ * later layer wins on conflict, so workspace wins. The four scopes are O14; the workspace file is
+ * the user's own edit (O17) and project-derived values are only defaults.
  *
  * - `languages` OVERRIDES: the highest layer that declares it supplies the whole list. Order is
  *   priority (O24), so splicing lists from several scopes would invent an order nobody wrote.
@@ -23,7 +23,7 @@ import { orderedSet } from "./validate.ts";
 export function mergeConfigs(layers: readonly PartialConfig[]): ResolvedConfig {
   let languages: string[] = [];
   const packs: string[] = [];
-  const writingSystems: Record<string, WritingSystemOverride> = {};
+  const writingSystems: Record<string, WritingSystemOverride> = Object.create(null);
   const limits: ResolvedConfig["limits"] = {};
 
   for (const layer of layers) {

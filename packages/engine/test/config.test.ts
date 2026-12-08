@@ -4,7 +4,6 @@ import {
   buildConfigPayload,
   CONFIG_FILE,
   type ConfigFileSystem,
-  canonicalize,
   mergeConfigs,
   resolveConfig,
 } from "../src/index.ts";
@@ -114,7 +113,47 @@ describe("resolveConfig", () => {
   });
 });
 
+describe("precedence and safety", () => {
+  it("workspace beats user beats machine beats project", async () => {
+    const fs = fakeFs({
+      [at("/m")]: doc({ limits: { timeMs: 2, memMib: 2 } }),
+      [at("/u")]: doc({ limits: { timeMs: 3, memMib: 0 } }),
+      [at("/w")]: doc({ limits: { timeMs: 4 } }),
+    });
+    const r = await resolveConfig(fs, roots, project({ limits: { timeMs: 1, workSteps: 1 } }));
+    expect(r.config.limits).toEqual({ timeMs: 4, memMib: 0, workSteps: 1 });
+  });
+
+  it("validates provider output and never throws", async () => {
+    const r = await resolveConfig(
+      fakeFs({}),
+      roots,
+      project({ languages: 5, limits: { maxItems: 1 } }),
+    );
+    expect(r.config.languages).toEqual([]);
+    expect(r.diagnostics.map((d) => d.scope)).toEqual(["project", "project"]);
+    const cyc: Record<string, unknown> = {};
+    cyc.self = cyc;
+    const r2 = await resolveConfig(fakeFs({}), roots, project(cyc));
+    expect(r2.diagnostics[0]?.severity).toBe("error");
+  });
+
+  it("keeps a __proto__ writing-system key as data", async () => {
+    const fs = fakeFs({ [at("/w")]: '{"version":1,"writingSystems":{"__proto__":{"font":"x"}}}' });
+    const r = await resolveConfig(fs, roots);
+    expect(Object.keys(r.config.writingSystems)).toEqual(["__proto__"]);
+    expect(Object.getPrototypeOf(r.config.writingSystems)).toBeNull();
+    expect(buildConfigPayload(r.config)).toContain('"__proto__":{"font":"x"}');
+  });
+});
+
 describe("canonical serialisation", () => {
+  it("contains no undefined", () => {
+    const c = mergeConfigs([{ writingSystems: { id: { font: undefined, casePolicy: "exact" } } }]);
+    expect(buildConfigPayload(c)).not.toContain("undefined");
+    expect(buildConfigPayload(c)).toContain('"id":{"casePolicy":"exact"}');
+  });
+
   it("is stable under key reordering but keeps array order", () => {
     const a = mergeConfigs([
       {
@@ -129,14 +168,13 @@ describe("canonical serialisation", () => {
       languages: ["id", "en"],
       version: 1,
     } as typeof a;
-    expect(canonicalize(a)).toBe(canonicalize(b));
-    expect(buildConfigPayload(a)).toBe(canonicalize(a));
-    expect(canonicalize({ ...a, languages: ["en", "id"] })).not.toBe(canonicalize(a));
+    expect(buildConfigPayload(a)).toBe(buildConfigPayload(b));
+    expect(buildConfigPayload({ ...a, languages: ["en", "id"] })).not.toBe(buildConfigPayload(a));
   });
 
   it("has no whitespace and sorted keys", () => {
     const c = mergeConfigs([{ languages: ["id"], packs: ["p"] }]);
-    expect(canonicalize(c)).toBe(
+    expect(buildConfigPayload(c)).toBe(
       '{"languages":["id"],"limits":{},"packs":["p"],"version":1,"writingSystems":{}}',
     );
   });

@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { mergeConfigs } from "./merge.ts";
 import {
+  CONFIG_VERSION,
   type ConfigDiagnostic,
   type ConfigFileSystem,
   type FileScope,
@@ -33,8 +34,17 @@ export async function resolveConfig(
     try {
       const derived = await project.derive();
       if (derived) {
-        layers.push(derived);
-        used.push({ scope: "project", path: "" });
+        // Same validation as a file: round-trip through the parser.
+        const parsed = parseConfigText(
+          JSON.stringify({ version: CONFIG_VERSION, ...derived }),
+          "project",
+          "",
+        );
+        diagnostics.push(...parsed.diagnostics);
+        if (parsed.config) {
+          layers.push(parsed.config);
+          used.push({ scope: "project", path: "" });
+        }
       }
     } catch (e) {
       diagnostics.push({
