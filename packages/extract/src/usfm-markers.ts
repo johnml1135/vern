@@ -40,13 +40,21 @@ const NON_PROSE_CHARACTER = ["ca", "va", "vp", "rq", "ior", "cat"];
  */
 const TABLE_CELL = /^(?:th|thr|thc|tc|tcr|tcc)\d+$/;
 
+/**
+ * Character markers in USFM 3.0 files that markers-3.1.json no longer lists (vern-owned): without
+ * them a note would end early at `\xtSee` or `\fs` and leak its text into prose.
+ */
+const CHARACTER_30 = ["xtSee", "xtSeeAlso", "fs", "wr"];
+
 export const LABEL_SPAN = new Set(["h", "toc1", "toc2", "cl"]);
 export const NOTE_MARKERS = new Set(NOTE_TYPE_MARKERS);
 export const NOTE_REFERENCE_MARKERS = new Set(NOTE_REFERENCE);
 export const SKIP_LINE = new Set([...METADATA_LINES, ...LABEL_LINES]);
 /** `\fig` is handled apart: only its caption is kept. */
 export const SKIP_SPAN = new Set([...NOTE_TYPE_MARKERS, ...NON_PROSE_CHARACTER]);
-const CHAR = new Set(CHAR_MARKERS.filter((m) => !NON_PROSE_CHARACTER.includes(m)));
+const CHAR = new Set(
+  [...CHAR_MARKERS, ...CHARACTER_30].filter((m) => !NON_PROSE_CHARACTER.includes(m)),
+);
 
 /** Character markers whose text stays in the paragraph (custom `\z...` markers included). */
 export const isCharacter = (name: string): boolean =>

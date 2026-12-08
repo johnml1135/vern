@@ -221,6 +221,29 @@ describe("usfm", () => {
     ).toEqual(["one two five"]);
   });
 
+  it("keeps USFM 3.0 markers absent from the 3.1 table as characters", () => {
+    const xt = usfmExtractor.extract("\\p A \\x - \\xo 1 \\xtSee Gen 1\\xtSee* \\xt Ex\\x* B");
+    expect(xt.diagnostics).toEqual([]);
+    expect(texts(xt.spans)).toEqual(["A  B"]);
+    const fs = usfmExtractor.extract("\\p A \\f + \\ft note \\fs summary\\fs* more\\f* B");
+    expect(fs.diagnostics).toEqual([]);
+    expect(fs.spans.map((s) => [s.role ?? "prose", s.text])).toEqual([
+      ["prose", "A  B"],
+      ["note", "note summary more"],
+    ]);
+    const bare = usfmExtractor.extract("\\p A \\f + \\ft note \\fs summary\\f* B");
+    expect(bare.diagnostics).toEqual([]);
+    expect(texts(bare.spans)).toEqual(["A  B", "note summary"]);
+    expect(texts(usfmExtractor.extract("\\p A \\wr Gen 1\\wr* B").spans)).toEqual(["A Gen 1 B"]);
+    expect(texts(usfmExtractor.extract("\\p A \\wr Gen 1 B").spans)).toEqual(["A Gen 1 B"]);
+  });
+
+  it("keeps table cells and unclosed \\liv1 in their paragraph", () => {
+    expect(texts(usfmExtractor.extract("\\tr \\th1 Head \\tc1 Cell").spans)).toEqual(["Head Cell"]);
+    expect(texts(usfmExtractor.extract("\\li1 \\liv1 one\\li2 two").spans)).toEqual(["one", "two"]);
+    expect(texts(usfmExtractor.extract("\\li1 a \\liv1 one more").spans)).toEqual(["a one more"]);
+  });
+
   it("maps decoded ranges back across skipped notes", () => {
     const spans = usfmExtractor.extract(raw).spans;
     const p = spans[3];
