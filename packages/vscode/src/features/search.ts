@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import {
   type Occurrence,
   parseQueryText,
+  type Result,
   SEARCHABLE_EXTENSIONS,
   type SourceFile,
   searchWorkspace,
@@ -15,8 +16,8 @@ import type { ProjectSession } from "../project-session.ts";
 import { SearchController } from "../search-controller.ts";
 
 export interface SearchDeps {
-  /** The engine, screen and lexicon for the open project; may prompt to pick one. Undefined when there is none. */
-  ensureSearch(): Promise<WorkspaceDeps | undefined>;
+  /** The engine, screen and lexicon for the open project, or why there are none. */
+  ensureSearch(): Promise<Result<WorkspaceDeps>>;
   session: ProjectSession;
   rpcCalls: (keyof Api)[];
 }
@@ -64,14 +65,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       const q = parseQueryText(text);
       if (!q.ok) return q;
       const search = await deps.ensureSearch();
-      if (!search) {
-        return {
-          ok: false,
-          error: { code: "no_project", message: "Pick a FieldWorks project first." },
-        };
-      }
+      if (!search.ok) return search;
       const files = await readFiles(signal);
-      return searchWorkspace(search, q.value, files, { signal });
+      return searchWorkspace(search.value, q.value, files, { signal });
     },
     () => void panel?.webview.postMessage({ type: "vern.changed" }),
   );

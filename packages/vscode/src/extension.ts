@@ -7,6 +7,7 @@ import {
   type EngineRouter,
   type EngineState,
   type PanGlossEngine,
+  type Result,
   ServeEngine,
   type WordAnalysis,
   type WorkspaceDeps,
@@ -226,18 +227,32 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   analysis = registerAnalysis(context, { ensureEngine, session, rpcCalls });
 
   /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
-  async function ensureSearch(): Promise<WorkspaceDeps | undefined> {
+  async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
     const engine = await ensureEngine();
     const grammar = cachedPath();
     const lexicon = session.index;
+    if (!engine || !grammar || !lexicon) {
+      return {
+        ok: false,
+        error: {
+          code: "no_engine",
+          message: `no engine for the open project (${grammar ? "the engine did not load it" : "no project is open"}); see the Vern output`,
+        },
+      };
+    }
     // ensureEngine resolved the binary through the pool, so panglossPath is set once it returns an engine.
-    if (!engine || !grammar || !lexicon || !panglossPath) return undefined;
+    if (!panglossPath) {
+      return {
+        ok: false,
+        error: { code: "no_binary", message: "the pangloss binary is not resolved" },
+      };
+    }
     const screen = new CliQueryScreen({
       command: panglossPath,
       grammar,
       guess: vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
     });
-    return { screen, engine, lexicon };
+    return { ok: true, value: { screen, engine, lexicon } };
   }
   const search: SearchFeature = registerSearch(context, { ensureSearch, session, rpcCalls });
 
