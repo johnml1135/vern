@@ -36,7 +36,7 @@ describe("code extractors from the extension bundle", () => {
 loadCodeExtractors(__dirname).then((ex) => {
   const src = { typescript: '// a note here\\nconst s = "two words";', javascript: "/* a note */", python: '# a note here\\nx = "two words"', csharp: '// a note here\\nvar s = "two words";', rust: '// a note here\\nlet s = "two words";' };
   const out = {};
-  for (const [k, v] of Object.entries(src)) out[k] = ex[k].extract(v).map((s) => s.text);
+  for (const [k, v] of Object.entries(src)) out[k] = ex[k].extract(v).spans.map((s) => s.text);
   console.log(JSON.stringify(out));
 }).catch((e) => { console.error(e); process.exit(1); });
 `,

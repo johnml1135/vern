@@ -8,7 +8,7 @@
 - Python docstrings (first statement of a module or block) are spans without the prose filter. Bytes strings and Rust `b""` are skipped.
 - Directive comments are skipped only in their tool shape (`@ts-ignore`, `eslint-disable`, `/* global x */`, `noqa`, `type: ignore`, `#region`, `//# sourceMappingURL=`); "global state is shared" stays prose. Comments without a letter are skipped. Rust nested `/* */` markers are markup.
 - Line breaks: CRLF decodes to "\n" in comments and strings alike.
-- `extractWithDiagnostics` reports unterminated strings and comments, syntax-error regions and inputs over `MAX_CODE_LENGTH` (2,000,000 UTF-16 units, not parsed). `extract` returns only the spans until the `{spans, diagnostics}` contract (#53) lands.
+- `extract` returns `{spans, diagnostics}` and reports unterminated strings and comments, syntax-error regions and inputs over `MAX_CODE_LENGTH` (2,000,000 UTF-16 units, not parsed).
 - Strings must look like prose: see `code-prose.ts` (placeholders such as `{x}`, `%d`, `${x}` are markup; two letter words, or one word plus a placeholder or ellipsis, so "{} files" and "Loading..." pass; not a path or date pattern; at least 60% letters). Single-word labels are skipped on purpose; code-like strings with prose-shaped words (SQL, HTML, headers) are a known false positive.
 - Not covered yet: JSX text, TSX (needs the tsx grammar), Markdown inside doc comments.
 

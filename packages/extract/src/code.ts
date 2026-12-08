@@ -3,7 +3,7 @@ import { type CommentFamily, commentGroups } from "./code-comments.ts";
 import { looksLikeProse } from "./code-prose.ts";
 import { type StringKind, type StringNode, stringUnits } from "./code-strings.ts";
 import { spanFromUnits, type Unit } from "./offset-map.ts";
-import type { Extractor, Span } from "./types.ts";
+import type { Diagnostic, Extraction, Extractor, Span } from "./types.ts";
 
 /**
  * Code strings and comments through web-tree-sitter (WASM grammars, no native build). Queries only
@@ -110,23 +110,7 @@ function ensureRuntime(load: WasmLoader): Promise<void> {
 /** Inputs above this many UTF-16 units are not parsed (minified bundles, generated code). */
 export const MAX_CODE_LENGTH = 2_000_000;
 
-export interface CodeDiagnostic {
-  code:
-    | "code.unterminated-string"
-    | "code.unterminated-comment"
-    | "code.syntax-error"
-    | "code.too-large";
-  message: string;
-  /** Raw range `[start, end)` the diagnostic is about. */
-  range: readonly [number, number];
-}
-
-/** An Extractor that also says what it could not read; PR #53's `{spans, diagnostics}` result wraps this. */
-export interface CodeExtractor extends Extractor {
-  extractWithDiagnostics(raw: string): { spans: Span[]; diagnostics: CodeDiagnostic[] };
-}
-
-function createOne(lang: CodeLanguage, language: Language): CodeExtractor {
+function createOne(lang: CodeLanguage, language: Language): Extractor {
   const syn = SYNTAX[lang];
   const parser = new Parser();
   parser.setLanguage(language);
@@ -137,16 +121,14 @@ function createOne(lang: CodeLanguage, language: Language): CodeExtractor {
   return {
     id: `code-${lang}`,
     kinds: syn.fileKinds,
-    extract(raw: string): Span[] {
-      return this.extractWithDiagnostics(raw).spans;
-    },
-    extractWithDiagnostics(raw: string) {
-      const diagnostics: CodeDiagnostic[] = [];
+    extract(raw: string): Extraction {
+      const diagnostics: Diagnostic[] = [];
       if (raw.length > MAX_CODE_LENGTH) {
         diagnostics.push({
+          severity: "warning",
           code: "code.too-large",
           message: `Not parsed: ${raw.length} characters is over the ${MAX_CODE_LENGTH} limit.`,
-          range: [0, raw.length],
+          raw: [0, raw.length],
         });
         return { spans: [], diagnostics };
       }
@@ -179,9 +161,10 @@ function createOne(lang: CodeLanguage, language: Language): CodeExtractor {
           nested: lang === "rust",
           onUnterminated: (c: { start: number; end: number }) =>
             diagnostics.push({
+              severity: "warning" as const,
               code: "code.unterminated-comment" as const,
               message: "Block comment has no closing */.",
-              range: [c.start, c.end],
+              raw: [c.start, c.end],
             }),
         };
         for (const g of commentGroups(raw, comments, copts)) add(g);
@@ -205,9 +188,10 @@ function createOne(lang: CodeLanguage, language: Language): CodeExtractor {
           const { units } = decoded;
           if (!decoded.terminated) {
             diagnostics.push({
+              severity: "warning",
               code: "code.unterminated-string",
               message: "String literal has no closing quote.",
-              range: [sn.start, sn.end],
+              raw: [sn.start, sn.end],
             });
           }
           const text = units.map((u) => u.text).join("");
@@ -239,8 +223,8 @@ function endsInsideString(text: string): boolean {
  * Grammars recover from an unterminated string or comment as an ERROR node with no string node, so
  * the unterminated cases are found by looking at the error region itself.
  */
-function errorDiagnostics(raw: string, root: SyntaxNode): CodeDiagnostic[] {
-  const out: CodeDiagnostic[] = [];
+function errorDiagnostics(raw: string, root: SyntaxNode): Diagnostic[] {
+  const out: Diagnostic[] = [];
   for (const [a, b] of outermost(root.descendantsOfType("ERROR"))) {
     let eol = raw.indexOf("\n", b);
     if (eol < 0) eol = raw.length;
@@ -248,21 +232,24 @@ function errorDiagnostics(raw: string, root: SyntaxNode): CodeDiagnostic[] {
     const range: [number, number] = [a, eol];
     if (/\/\*(?![\s\S]*\*\/)/.test(text)) {
       out.push({
+        severity: "warning",
         code: "code.unterminated-comment",
         message: "Block comment has no closing */.",
-        range,
+        raw: range,
       });
     } else if (endsInsideString(text)) {
       out.push({
+        severity: "warning",
         code: "code.unterminated-string",
         message: "String literal has no closing quote.",
-        range,
+        raw: range,
       });
     } else {
       out.push({
+        severity: "info",
         code: "code.syntax-error",
         message: "Could not parse this region; comments and strings inside it may be missed.",
-        range,
+        raw: range,
       });
     }
   }
@@ -282,9 +269,9 @@ function outermost(nodes: SyntaxNode[]): [number, number][] {
 export async function createCodeExtractors(
   load: WasmLoader,
   languages: readonly CodeLanguage[] = CODE_LANGUAGES,
-): Promise<Record<string, CodeExtractor>> {
+): Promise<Record<string, Extractor>> {
   await ensureRuntime(load);
-  const out: Record<string, CodeExtractor> = {};
+  const out: Record<string, Extractor> = {};
   for (const lang of languages) {
     const language = await Language.load(await load(grammarFile(lang)));
     out[lang] = createOne(lang, language);

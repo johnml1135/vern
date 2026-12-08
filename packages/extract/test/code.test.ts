@@ -1,20 +1,14 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-  type CodeExtractor,
-  createCodeExtractors,
-  type Extractor,
-  MAX_CODE_LENGTH,
-  type Span,
-} from "../src/index.ts";
+import { createCodeExtractors, type Extractor, MAX_CODE_LENGTH, type Span } from "../src/index.ts";
 import { nodeModulesLoader } from "./code-wasm.ts";
 
-let ex: Record<string, CodeExtractor>;
+let ex: Record<string, Extractor>;
 beforeAll(async () => {
   ex = await createCodeExtractors(nodeModulesLoader);
 }, 60_000);
 
 const texts = (lang: string, src: string) =>
-  (ex[lang] as Extractor).extract(src).map((s) => s.text);
+  (ex[lang] as Extractor).extract(src).spans.map((s) => s.text);
 
 /** The raw slice a decoded range maps to. */
 function rawOf(src: string, s: Span, a: number, b: number): string {
@@ -133,7 +127,7 @@ describe("code extractor golden cases", () => {
 
   it("offsets are exact after astral characters and CRLF", () => {
     const src = '😀😀;\r\n// naïve 😀 note\r\n// second 漢字 line\r\nlet s = "x 😀 \\n y";\r\n';
-    const spans = (ex.typescript as Extractor).extract(src);
+    const spans = (ex.typescript as Extractor).extract(src).spans;
     expect(spans.map((s) => s.text)).toEqual(["naïve 😀 note\nsecond 漢字 line", "x 😀 \n y"]);
     const c = spans[0] as Span;
     const i = c.text.indexOf("😀");
@@ -204,24 +198,24 @@ describe("code extractor golden cases", () => {
 
   it("uses one line-break convention: CRLF decodes to a newline in comments and strings", () => {
     const src = "const t = `one two\r\nthree four`;\r\n";
-    const [s] = (ex.typescript as Extractor).extract(src) as Span[];
+    const [s] = (ex.typescript as Extractor).extract(src).spans;
     expect(s?.text).toBe("one two\nthree four");
     expect(rawOf(src, s as Span, 7, 8)).toBe("\r\n");
   });
 
   it("reports unterminated strings and comments and oversize input as diagnostics", () => {
-    const ts = ex.typescript as CodeExtractor;
-    expect(
-      ts.extractWithDiagnostics("const s = 'Dear user wait now;\n").diagnostics.map((d) => d.code),
-    ).toContain("code.unterminated-string");
-    const cs = ex.csharp as CodeExtractor;
-    expect(
-      cs.extractWithDiagnostics('var s = "Dear user wait now;\n').diagnostics.map((d) => d.code),
-    ).toContain("code.unterminated-string");
-    expect(
-      ts.extractWithDiagnostics("/* never closed here").diagnostics.map((d) => d.code),
-    ).toContain("code.unterminated-comment");
-    const big = ts.extractWithDiagnostics(`// a note\n${" ".repeat(MAX_CODE_LENGTH)}`);
+    const ts = ex.typescript as Extractor;
+    expect(ts.extract("const s = 'Dear user wait now;\n").diagnostics.map((d) => d.code)).toContain(
+      "code.unterminated-string",
+    );
+    const cs = ex.csharp as Extractor;
+    expect(cs.extract('var s = "Dear user wait now;\n').diagnostics.map((d) => d.code)).toContain(
+      "code.unterminated-string",
+    );
+    expect(ts.extract("/* never closed here").diagnostics.map((d) => d.code)).toContain(
+      "code.unterminated-comment",
+    );
+    const big = ts.extract(`// a note\n${" ".repeat(MAX_CODE_LENGTH)}`);
     expect(big.spans).toEqual([]);
     expect(big.diagnostics[0]?.code).toBe("code.too-large");
   });

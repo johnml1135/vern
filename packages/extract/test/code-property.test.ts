@@ -365,7 +365,7 @@ describe.each([TS, PY, CS, RUST])("code extractor oracle: $id", (lang) => {
             pieces: e.pieces.map(([d, r]) => [d, r.replace(/\n/g, "\r\n")] as Piece),
           }))
         : gen.expect;
-      const spans = (ex[lang.id] as Extractor).extract(src);
+      const spans = (ex[lang.id] as Extractor).extract(src).spans;
       const ctx = `seed ${seed}\n${src}`;
       expect(
         spans.map((s) => s.text),
