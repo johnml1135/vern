@@ -1,6 +1,17 @@
 export { CliQueryScreen, type CliQueryScreenOptions } from "./cli-screen.ts";
+export {
+  extractorForPath,
+  type FindOptions,
+  type FoundWordforms,
+  findWordforms,
+  type Occurrence,
+  SEARCHABLE_EXTENSIONS,
+  type SourceFile,
+  type WordformOccurrences,
+} from "./occurrences.ts";
 export { normalizePath, samePath } from "./path.ts";
 export { compileQuery, morphMatches, type ScreenObject } from "./query.ts";
+export { type Lexicon, parseQueryText, type ResolvedToken, resolveQuery } from "./resolve.ts";
 export type {
   QueryAnswer,
   QueryMemberStatus,
@@ -18,3 +29,11 @@ export {
   type SearchOutcome,
   searchMorphemes,
 } from "./search.ts";
+export {
+  DEFAULT_MAX_WORDFORMS,
+  searchWorkspace,
+  type WorkspaceDeps,
+  type WorkspaceHit,
+  type WorkspaceOutcome,
+  type WorkspaceSearchOptions,
+} from "./workspace.ts";
