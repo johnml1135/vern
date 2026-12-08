@@ -48,7 +48,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,5 +56,13 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # The apt/CDN download in this step stalled for 12-13 min on two runs of PR #57 (a healthy run
+      # takes ~50 s). Bound each attempt and retry instead of waiting out the job timeout.
+      - name: playwright install (bounded, retried)
+        run: |
+          for attempt in 1 2 3; do
+            if timeout --signal=KILL 180 npx playwright install --with-deps chromium; then exit 0; fi
+            echo "playwright install attempt $attempt failed or timed out" >&2
+          done
+          exit 1
       - run: npm run test:e2e
