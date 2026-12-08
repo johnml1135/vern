@@ -1,5 +1,22 @@
+export { jsonExtractor } from "./json.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown.ts";
-export { identityMap, OffsetMapBuilder, spanFromUnits, type Unit } from "./offset-map.ts";
+export {
+  AnnotatedTextBuilder,
+  identityMap,
+  OffsetMapBuilder,
+  spanFromUnits,
+  type Unit,
+} from "./offset-map.ts";
 export { plainTextExtractor } from "./plain.ts";
 export type { Extractor, OffsetMap, Span } from "./types.ts";
 export { usfmExtractor } from "./usfm.ts";
+export {
+  androidStringsExtractor,
+  createXmlExtractor,
+  resxExtractor,
+  tmxExtractor,
+  type XmlOptions,
+  type XmlRule,
+  xliffExtractor,
+  xmlExtractor,
+} from "./xml.ts";

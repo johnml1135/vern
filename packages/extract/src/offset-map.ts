@@ -1,4 +1,4 @@
-import type { OffsetMap } from "./types.ts";
+import type { OffsetMap, Span } from "./types.ts";
 
 /** One decoded unit group: a literal UTF-16 unit or an escape that decodes to 1-2 units. */
 export interface Unit {
@@ -8,6 +8,8 @@ export interface Unit {
   raw: number;
   /** Raw length in UTF-16 units. */
   rawLength: number;
+  /** Protected from edge trimming (e.g. whitespace inside an Android quoted string). */
+  keep?: boolean;
 }
 
 interface Segment {
@@ -125,4 +127,52 @@ export function spanFromUnits(units: readonly Unit[]): {
     map: b.build(),
     raw: first && last ? [first.raw, last.raw + last.rawLength] : [0, 0],
   };
+}
+
+/**
+ * LanguageTool `AnnotatedTextBuilder` shape over {@link OffsetMapBuilder}: `text` is checked prose that
+ * maps one to one, `markup` is skipped raw syntax that still advances the raw offset, and `interpret`
+ * is raw syntax read as other text (an escape). All positions are in original-file coordinates, as in
+ * Harper's parsers; the checkpoint pairs follow cspell's `SourceMap` idea.
+ */
+export class AnnotatedTextBuilder {
+  private readonly parts: Unit[] = [];
+  private pos: number;
+  constructor(rawStart = 0) {
+    this.pos = rawStart;
+  }
+
+  /** Raw offset the next call starts at. */
+  get position(): number {
+    return this.pos;
+  }
+
+  text(s: string): this {
+    for (const ch of s) this.interpret(ch, ch.length);
+    return this;
+  }
+
+  markup(rawLength: number): this {
+    this.pos += rawLength;
+    return this;
+  }
+
+  interpret(decoded: string, rawLength: number, keep?: boolean): this {
+    this.parts.push(
+      keep
+        ? { text: decoded, raw: this.pos, rawLength, keep }
+        : { text: decoded, raw: this.pos, rawLength },
+    );
+    this.pos += rawLength;
+    return this;
+  }
+
+  units(): Unit[] {
+    return this.parts;
+  }
+
+  build(languages?: string[]): Span {
+    const s = spanFromUnits(this.parts);
+    return languages ? { ...s, languages } : s;
+  }
 }

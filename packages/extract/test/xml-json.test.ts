@@ -1,0 +1,332 @@
+import { describe, expect, it } from "vitest";
+import {
+  AnnotatedTextBuilder,
+  androidStringsExtractor,
+  createXmlExtractor,
+  jsonExtractor,
+  resxExtractor,
+  tmxExtractor,
+  xliffExtractor,
+  xmlExtractor,
+} from "../src/index.ts";
+
+const view = (xs: { text: string; languages?: string[] }[]) =>
+  xs.map((s) => [s.text, s.languages?.[0]]);
+
+describe("xml", () => {
+  it("decodes entities and CRLF with ranges covering the whole reference", () => {
+    const raw = "<r>R&amp;D &#x1F600; a\r\nb</r>";
+    const [s] = xmlExtractor.extract(raw);
+    expect(s?.text).toBe("R&D \u{1F600} a\nb");
+    expect(s?.map.rangeToRaw([1, 2])).toEqual([raw.indexOf("&amp;"), raw.indexOf("&amp;") + 5]);
+    const at = s?.text.indexOf("\n") ?? 0;
+    expect(s?.map.rangeToRaw([at, at + 1])).toEqual([raw.indexOf("\r"), raw.indexOf("\r") + 2]);
+    expect(raw[s?.map.toRaw(at + 1) ?? 0]).toBe("b");
+  });
+
+  it("joins text across comments and CDATA, skips the markup", () => {
+    const raw = "<r>one <!-- c -->two <![CDATA[<x> & y]]>three</r>";
+    const [s] = xmlExtractor.extract(raw);
+    expect(s?.text).toBe("one two <x> & ythree");
+    expect(raw.slice(...(s?.map.rangeToRaw([8, 11]) ?? [0, 0]))).toBe("<x>");
+    const y = s?.text.indexOf("y") ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([y, y + 6]) ?? [0, 0]))).toBe("y]]>three");
+    expect(raw[s?.map.toRaw(s.text.indexOf("three")) ?? 0]).toBe("t");
+  });
+
+  it("keeps an xml:lang stack, with an empty value resetting it", () => {
+    const raw =
+      '<d xml:lang="en"><p>Hello</p><p xml:lang="fr">Bonjour</p><p xml:lang="">Unknown</p></d>';
+    expect(view(xmlExtractor.extract(raw))).toEqual([
+      ["Hello", "en"],
+      ["Bonjour", "fr"],
+      ["Unknown", undefined],
+    ]);
+  });
+
+  it("starts a new span at each element and when the language changes", () => {
+    const raw = '<p xml:lang="en">a <i>b</i> c <i xml:lang="ar">كتاب</i> d</p>';
+    expect(view(xmlExtractor.extract(raw))).toEqual([
+      ["a", "en"],
+      ["b", "en"],
+      ["c", "en"],
+      ["كتاب", "ar"],
+      ["d", "en"],
+    ]);
+  });
+
+  it("config rules map element paths to languages, join inline elements and skip others", () => {
+    const ex = createXmlExtractor({
+      id: "cfg",
+      kinds: ["cfg"],
+      rules: [
+        { path: "/doc/en", language: "en" },
+        { path: "/doc/*/vern", language: "qaa" },
+        { path: "code", action: "skip" },
+        { path: "em", action: "inline" },
+      ],
+    });
+    const raw =
+      "<doc><en>Hi <em>there</em> <code>x = 1</code> you</en><a><vern>kitabu</vern></a></doc>";
+    expect(view(ex.extract(raw))).toEqual([
+      ["Hi there", "en"],
+      ["you", "en"],
+      ["kitabu", "qaa"],
+    ]);
+  });
+
+  it("only extracts matched elements when prose is 'matched'", () => {
+    const ex = createXmlExtractor({
+      id: "m",
+      kinds: ["m"],
+      prose: "matched",
+      rules: [{ path: "msg", action: "text" }],
+    });
+    expect(view(ex.extract("<r><id>skip me</id><msg>keep</msg></r>"))).toEqual([
+      ["keep", undefined],
+    ]);
+  });
+
+  it("returns what was read before a syntax error", () => {
+    expect(xmlExtractor.extract("<r><p>fine</p><p>part</q></r>").map((s) => s.text)).toEqual([
+      "fine",
+      "part",
+    ]);
+  });
+
+  it("keeps UTF-16 offsets after astral characters", () => {
+    const raw = '<r a="😀"><p>😀 x</p><p>é</p></r>';
+    const [a, b] = xmlExtractor.extract(raw);
+    expect(a?.raw).toEqual([raw.indexOf("😀 x"), raw.indexOf("😀 x") + 4]);
+    expect(raw[b?.map.toRaw(0) ?? 0]).toBe("é");
+  });
+});
+
+describe("xliff", () => {
+  const v12 = `<?xml version="1.0"?>
+<xliff version="1.2" xmlns="urn:oasis:names:tc:xliff:document:1.2">
+  <file source-language="en" target-language="sw" datatype="plaintext">
+    <body>
+      <trans-unit id="1">
+        <source>Hello <g id="1">big</g> world &amp; <ph id="2">{0}</ph>more</source>
+        <target>Habari <g id="1">kubwa</g> dunia</target>
+        <note>translator note</note>
+      </trans-unit>
+      <trans-unit id="2"><source xml:lang="en-GB">Colour</source></trans-unit>
+    </body>
+  </file>
+</xliff>`;
+  it("reads XLIFF 1.2 languages from the file and skips placeholders and notes", () => {
+    const spans = xliffExtractor.extract(v12);
+    expect(view(spans)).toEqual([
+      ["Hello big world &", "en"],
+      ["more", "en"],
+      ["Habari kubwa dunia", "sw"],
+      ["Colour", "en-GB"],
+    ]);
+    expect(v12.slice(...(spans[0]?.map.rangeToRaw([10, 17]) ?? [0, 0]))).toBe("world &amp;");
+  });
+
+  it("reads XLIFF 2 srcLang and trgLang", () => {
+    const raw =
+      '<xliff version="2.0" srcLang="en" trgLang="fr"><file id="f"><unit id="u"><segment><source>Cat</source><target>Chat</target></segment></unit></file></xliff>';
+    expect(view(xliffExtractor.extract(raw))).toEqual([
+      ["Cat", "en"],
+      ["Chat", "fr"],
+    ]);
+  });
+});
+
+describe("tmx", () => {
+  it("takes each segment's language from its tuv and skips inline codes", () => {
+    const raw = `<tmx version="1.4"><header srclang="en"/><body>
+<tu><tuv xml:lang="en"><seg>Save <bpt i="1">&lt;b&gt;</bpt>file<ept i="1">&lt;/b&gt;</ept></seg></tuv>
+<tuv xml:lang="de"><seg>Datei &amp; mehr</seg></tuv></tu></body></tmx>`;
+    expect(view(tmxExtractor.extract(raw))).toEqual([
+      ["Save", "en"],
+      ["file", "en"],
+      ["Datei & mehr", "de"],
+    ]);
+  });
+});
+
+describe("android strings", () => {
+  const raw = `<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+  <string name="app">Don\\'t \\"stop\\"\\nnow \\u00e9\\u{0}</string>
+  <string name="n" translatable="false">Skip me</string>
+  <string name="g">Hello <b>bold</b> <xliff:g id="x">%1$s</xliff:g> there</string>
+  <string-array name="a"><item>One</item><item>Two &amp; three</item></string-array>
+  <plurals name="p"><item quantity="one">1 day</item></plurals>
+  <!-- a comment -->
+</resources>`;
+  it("unescapes backslash sequences and skips untranslatable strings", () => {
+    const spans = androidStringsExtractor.extract(raw);
+    expect(spans.map((s) => s.text)).toEqual([
+      'Don\'t "stop"\nnow éu{0}',
+      "Hello bold",
+      "there",
+      "One",
+      "Two & three",
+      "1 day",
+    ]);
+    const s = spans[0];
+    const q = s?.text.indexOf("'") ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([q, q + 1]) ?? [0, 0]))).toBe("\\'");
+    const e = s?.text.indexOf("é") ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([e, e + 1]) ?? [0, 0]))).toBe("\\u00e9");
+  });
+});
+
+describe("cdata with line ends", () => {
+  it("maps CR and CRLF inside CDATA from the raw content start", () => {
+    const raw = "<r>x<![CDATA[a\r\nb\rc]]>y</r>";
+    const [s] = xmlExtractor.extract(raw);
+    expect(s?.text).toBe("xa\nb\ncy");
+    const a = s?.text.indexOf("a") ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([a, a + 1]) ?? [0, 0]))).toBe("a");
+    expect(raw.slice(...(s?.map.rangeToRaw([a + 1, a + 2]) ?? [0, 0]))).toBe("\r\n");
+    expect(raw.slice(...(s?.map.rangeToRaw([a + 3, a + 4]) ?? [0, 0]))).toBe("\r");
+    expect(raw[s?.map.toRaw(a + 4) ?? 0]).toBe("c");
+  });
+});
+
+describe("android translatable and markup", () => {
+  it("applies translatable=false on arrays and plurals to their items", () => {
+    const raw =
+      '<resources><string-array name="a" translatable="false"><item>x1</item></string-array><plurals name="p" translatable="false"><item quantity="one">x2</item></plurals><string-array name="b"><item>kept</item></string-array></resources>';
+    expect(androidStringsExtractor.extract(raw).map((s) => s.text)).toEqual(["kept"]);
+  });
+
+  it("treats HTML tags (CDATA or escaped) and format specifiers as markup counted in offsets", () => {
+    const raw =
+      '<resources><string name="a"><![CDATA[<b>Hi</b> it\\\'s %1$s of 100%% %d ok]]></string><string name="b">&lt;i&gt;Yo&lt;/i&gt; 50% off %s</string></resources>';
+    const [a, b] = androidStringsExtractor.extract(raw);
+    expect(a?.text).toBe("Hi it's  of 100  ok");
+    expect(b?.text).toBe("Yo 50% off");
+    const hi = a?.text.indexOf("Hi") ?? 0;
+    expect(raw.slice(...(a?.map.rangeToRaw([hi, hi + 2]) ?? [0, 0]))).toBe("Hi");
+    const q = a?.text.indexOf("'") ?? 0;
+    expect(raw.slice(...(a?.map.rangeToRaw([q, q + 1]) ?? [0, 0]))).toBe("\\'");
+    expect(raw.slice(...(b?.map.rangeToRaw([0, 2]) ?? [0, 0]))).toBe("Yo");
+  });
+});
+
+describe("xliff protection and language nesting", () => {
+  it("skips translate=no units and protected marks", () => {
+    const raw =
+      '<xliff version="1.2"><file source-language="en"><body><trans-unit translate="no"><source>Brand</source></trans-unit><trans-unit><source>Use <mrk mtype="protected">Foo</mrk> now <mrk mtype="term">bar</mrk></source></trans-unit></body></file></xliff>';
+    expect(view(xliffExtractor.extract(raw))).toEqual([
+      ["Use", "en"],
+      ["now bar", "en"],
+    ]);
+  });
+
+  it("lets the nearest xml:lang beat the file-level language", () => {
+    const raw =
+      '<xliff version="1.2"><file source-language="en"><body><trans-unit xml:lang="fr"><source>Chat</source></trans-unit></body></file></xliff>';
+    expect(view(xliffExtractor.extract(raw))).toEqual([["Chat", "fr"]]);
+  });
+});
+
+describe("android quoting", () => {
+  it("keeps whitespace inside double quotes, collapses it outside, and escapes @ and ?", () => {
+    const raw =
+      '<resources><string name="a">"  keep   this  "</string><string name="b">  a \n  b\n c  </string><string name="c">\\@x \\?y say "hi  there" now</string></resources>';
+    const spans = androidStringsExtractor.extract(raw);
+    expect(spans.map((s) => s.text)).toEqual([
+      "  keep   this  ",
+      "a b c",
+      "@x ?y say hi  there now",
+    ]);
+    const s = spans[2];
+    expect(raw.slice(...(s?.map.rangeToRaw([0, 1]) ?? [0, 0]))).toBe("\\@");
+    const at = s?.text.indexOf("hi") ?? 0;
+    expect(raw[s?.map.toRaw(at) ?? 0]).toBe("h");
+    const q = spans[0];
+    expect(raw.slice(...(q?.raw ?? [0, 0]))).toBe("  keep   this  ");
+  });
+});
+
+describe("malformed xml", () => {
+  // Policy (see createXmlExtractor): recoverable errors keep the text and continue; structural errors
+  // stop reading but keep everything complete before them.
+  it("keeps going past a bare ampersand, undefined entities and bad character references", () => {
+    const raw =
+      "<r><p>a & b</p><p>x &nbsp; y</p><p>n &#0; &#xD800; z</p><p>c &amp b</p><p>end</p></r>";
+    expect(xmlExtractor.extract(raw).map((s) => s.text)).toEqual([
+      "a & b",
+      "x &nbsp; y",
+      "n &#0; &#xD800; z",
+      "c &amp b",
+      "end",
+    ]);
+    const [s] = xmlExtractor.extract(raw);
+    expect(raw.slice(...(s?.map.rangeToRaw([2, 3]) ?? [0, 0]))).toBe("&");
+  });
+
+  it("keeps DTD-declared entity references as raw text", () => {
+    const raw = '<!DOCTYPE r [<!ENTITY e "hello">]><r><p>x &e; y</p><p>z</p></r>';
+    expect(xmlExtractor.extract(raw).map((s) => s.text)).toEqual(["x &e; y", "z"]);
+  });
+
+  it("stops at a structural error and keeps what came before", () => {
+    expect(
+      xmlExtractor.extract("<r><p>one</p><p>two</p></q><p>after</p></r>").map((s) => s.text),
+    ).toEqual(["one", "two"]);
+    expect(xmlExtractor.extract("<r><p>one</p><p>two").map((s) => s.text)).toEqual(["one"]);
+    expect(xmlExtractor.extract("just words, no markup")).toEqual([]);
+    expect(xmlExtractor.extract("")).toEqual([]);
+  });
+});
+
+describe("resx", () => {
+  it("reads string data values and skips resources with a type or mimetype", () => {
+    const raw = `<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <data name="Hello" xml:space="preserve"><value>Hello &amp; welcome</value><comment>note</comment></data>
+  <data name="Icon" type="System.Resources.ResXFileRef"><value>a.png;System.Drawing.Bitmap</value></data>
+  <data name="Blob" mimetype="application/x-microsoft.net.object.binary.base64"><value>AAEC</value></data>
+</root>`;
+    expect(view(resxExtractor.extract(raw))).toEqual([["Hello & welcome", undefined]]);
+  });
+});
+
+describe("json", () => {
+  it("extracts string values only and maps \\u escapes exactly", () => {
+    const raw =
+      '{ "key": "caf\\u00e9 \\ud83d\\ude00 \\"q\\" a\\\\b\\n", "n": 12, "arr": ["x", "", true, null, {"k": "v"}], /* c */ "t": "tab\\there" }';
+    const spans = jsonExtractor.extract(raw);
+    expect(spans.map((s) => s.text)).toEqual(['café 😀 "q" a\\b\n', "x", "v", "tab\there"]);
+    const s = spans[0];
+    expect(s?.languages).toBeUndefined();
+    const at = s?.text.indexOf("é") ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([at, at + 1]) ?? [0, 0]))).toBe("\\u00e9");
+    const e = s?.text.indexOf("😀") ?? 0;
+    expect(raw.slice(...(s?.map.rangeToRaw([e, e + 2]) ?? [0, 0]))).toBe("\\ud83d\\ude00");
+    expect(raw[s?.map.toRaw(at + 1) ?? 0]).toBe(" ");
+    expect(raw.slice(...(s?.raw ?? [0, 0])).startsWith("caf")).toBe(true);
+  });
+
+  it("keeps a lone surrogate escape and tolerates comments and trailing commas", () => {
+    const raw = String.raw`// lead
+{"a": "x\ud800y", "b": ["z",],}`;
+    expect(jsonExtractor.extract(raw).map((s) => s.text)).toEqual(["x\ud800y", "z"]);
+  });
+});
+
+describe("AnnotatedTextBuilder", () => {
+  it("keeps markup in raw offsets and maps interpreted escapes whole", () => {
+    const raw = "<b>caf&eacute; ok</b>";
+    const b = new AnnotatedTextBuilder(0)
+      .markup(3)
+      .text("caf")
+      .interpret("é", 8)
+      .text(" ok")
+      .markup(4);
+    const s = b.build();
+    expect(s.text).toBe("café ok");
+    expect(s.raw).toEqual([3, 17]);
+    expect(raw.slice(...s.map.rangeToRaw([3, 4]))).toBe("&eacute;");
+    expect(raw[s.map.toRaw(4)]).toBe(" ");
+  });
+});

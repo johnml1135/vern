@@ -2,11 +2,15 @@ import { decodeNamedCharacterReference } from "decode-named-character-reference"
 import { describe, expect, it } from "vitest";
 import type { Span } from "../src/index.ts";
 import {
+  androidStringsExtractor,
   fwmdExtractor,
+  jsonExtractor,
   markdownExtractor,
   OffsetMapBuilder,
   plainTextExtractor,
   usfmExtractor,
+  xliffExtractor,
+  xmlExtractor,
 } from "../src/index.ts";
 
 /** Small seeded PRNG (mulberry32); no property-testing dependency needed. */
@@ -229,6 +233,232 @@ describe("usfm content invariant (seeded)", () => {
         );
       }
       expect(joined, `seed ${seed} leaked noise in ${JSON.stringify(raw)}`).not.toMatch(/ZZ/);
+    }
+  });
+});
+
+/** Every decoded unit maps to a raw piece that decodes back to it (a surrogate half maps to its pair). */
+function checkDecodedRoundTrip(raw: string, span: Span, decode: (piece: string) => string): void {
+  const { text, map } = span;
+  for (let i = 0; i < text.length; i++) {
+    const [rs, re] = map.rangeToRaw([i, i + 1]);
+    expect(rs).toBe(map.toRaw(i));
+    expect(rs).toBeGreaterThanOrEqual(span.raw[0]);
+    expect(re).toBeLessThanOrEqual(span.raw[1]);
+    const d = decode(raw.slice(rs, re));
+    const half =
+      d.length === 2 && i > 0 && text.startsWith(d, i - 1) && text.charCodeAt(i) >= 0xdc00;
+    expect(text.startsWith(d, half ? i - 1 : i)).toBe(true);
+  }
+  expect(map.rangeToRaw([0, text.length])).toEqual([span.raw[0], span.raw[1]]);
+  for (let k = 1; k < map.checkpoints.length; k++) {
+    const prev = map.checkpoints[k - 1] as readonly [number, number];
+    const cur = map.checkpoints[k] as readonly [number, number];
+    expect(cur[0]).toBeGreaterThan(prev[0]);
+    expect(cur[1]).toBeGreaterThan(prev[1]);
+  }
+}
+
+/** A generated piece: raw spelling and decoded text per segment, so expectations are independent. */
+interface Seg {
+  r: string;
+  d: string;
+}
+const lit = (r: string, d = r): Seg[] => [{ r, d }];
+const XML_PIECES: Seg[][] = [
+  lit("word"),
+  lit("kitabu"),
+  lit(" "),
+  lit("\n"),
+  lit("\r\n", "\n"),
+  lit("&amp;", "&"),
+  lit("&lt;", "<"),
+  lit("&#x1F600;", "\u{1F600}"),
+  lit("&#65;", "A"),
+  lit("&quot;", '"'),
+  lit("&nbsp;"),
+  lit("&"),
+  lit("😀"),
+  lit("é"),
+  lit("漢字"),
+  lit("<!-- c > d -->", ""),
+  lit("<?pi a>b?>", ""),
+  [
+    { r: "<![CDATA[", d: "" },
+    { r: "a\r\nb", d: "a\nb" },
+    { r: "<&>", d: "<&>" },
+    { r: "\rz", d: "\nz" },
+    { r: "]]>", d: "" },
+  ],
+];
+
+/** Android pieces: no two spaces may touch (unquoted runs collapse), so " " is guarded below. */
+const ANDROID_PIECES: Seg[][] = [
+  lit("word"),
+  lit("\\n", "\n"),
+  lit("\\'", "'"),
+  lit("\\@", "@"),
+  lit("\\u00e9", "é"),
+  lit("&amp;", "&"),
+  lit("&lt;b&gt;", ""),
+  lit("&lt;/b&gt;", ""),
+  lit("%1$s", ""),
+  lit("%%", ""),
+  lit("😀"),
+  [
+    { r: "<![CDATA[", d: "" },
+    { r: "x", d: "x" },
+    { r: "<i>", d: "" },
+    { r: "y", d: "y" },
+    { r: "</i>", d: "" },
+    { r: "]]>", d: "" },
+  ],
+];
+
+const XLIFF_PIECES: Seg[][] = [
+  ...XML_PIECES,
+  [
+    { r: '<g id="1" x="a>b">', d: "" },
+    { r: "in", d: "in" },
+    { r: "</g>", d: "" },
+  ],
+];
+
+interface Generated {
+  raw: string;
+  expected: string;
+  lead: number;
+  segs: { rs: number; re: number; ds: number; d: string }[];
+}
+
+function generate(
+  r: () => number,
+  pieces: readonly Seg[][],
+  open: string,
+  close: string,
+  spacesOnly = false,
+): Generated {
+  let raw = open;
+  let expected = "";
+  const segs: Generated["segs"] = [];
+  const n = 1 + Math.floor(r() * 20);
+  for (let i = 0; i < n; i++) {
+    const piece = pieces[Math.floor(r() * pieces.length)] as Seg[];
+    for (const sg of piece) {
+      segs.push({ rs: raw.length, re: raw.length + sg.r.length, ds: expected.length, d: sg.d });
+      raw += sg.r;
+      expected += sg.d;
+    }
+  }
+  const lead = expected.length - expected.replace(spacesOnly ? /^ +/ : /^\s+/, "").length;
+  const trimmed = expected.replace(spacesOnly ? /^ +| +$/g : /^\s+|\s+$/g, "");
+  return { raw: raw + close, expected: trimmed, lead, segs };
+}
+
+/** Pieces must land exactly: expected text from the generator, each segment's raw range from the map. */
+function checkGenerated(g: Generated, spans: Span[], lang?: string): void {
+  if (g.expected === "") {
+    expect(spans).toEqual([]);
+    return;
+  }
+  expect(spans).toHaveLength(1);
+  const span = spans[0] as Span;
+  expect(span.text).toBe(g.expected);
+  expect(span.languages).toEqual(lang ? [lang] : undefined);
+  for (const s of g.segs) {
+    if (s.d === "") continue;
+    const a = s.ds - g.lead;
+    if (a < 0 || a + s.d.length > span.text.length) continue; // trimmed edge
+    expect(span.map.rangeToRaw([a, a + s.d.length])).toEqual([s.rs, s.re]);
+  }
+}
+
+const JSON_STRINGS = [
+  "word",
+  "",
+  " ",
+  "caf\u00e9",
+  "😀",
+  'a"b',
+  "x\\y",
+  "l1\nl2",
+  "\t",
+  "\u0000",
+  "\ud800",
+  "漢字 é",
+  "</p>",
+  "&amp;",
+];
+
+function randomJson(r: () => number): { raw: string; strings: string[] } {
+  const strings: string[] = [];
+  const pick = () => {
+    const base = JSON_STRINGS[Math.floor(r() * JSON_STRINGS.length)] as string;
+    const v = base + (r() < 0.3 ? JSON_STRINGS[Math.floor(r() * JSON_STRINGS.length)] : "");
+    strings.push(v);
+    return v;
+  };
+  // Mix JSON.stringify output (short escapes) with forced \uXXXX spellings of the same value.
+  const lit = (v: string) => {
+    if (r() >= 0.4) return JSON.stringify(v);
+    const body = v.replace(/[^\x20-\x7e]|["\\]/g, (c) =>
+      Array.from(
+        { length: c.length },
+        (_, k) => `\\u${c.charCodeAt(k).toString(16).padStart(4, "0")}`,
+      ).join(""),
+    );
+    return `"${body}"`;
+  };
+  const items: string[] = [];
+  const n = 1 + Math.floor(r() * 8);
+  for (let i = 0; i < n; i++) items.push(`"k${i}": ${lit(pick())}`);
+  return { raw: `{ ${items.join(", ")} }`, strings };
+}
+
+describe("XML and JSON offset maps round trip (seeded)", () => {
+  it("generic xml, xliff and android extractors recover generated text and ranges", () => {
+    const attrs = '<doc xml:lang="en" a=">" b="&gt;"><p c=">">';
+    for (let seed = 1; seed <= 500; seed++) {
+      const gx = generate(rng(seed), XML_PIECES, attrs, "</p></doc>");
+      const gl = generate(
+        rng(seed + 1000),
+        XLIFF_PIECES,
+        '<xliff version="1.2"><file source-language="en" a=">"><body><trans-unit><source>',
+        "</source></trans-unit></body></file></xliff>",
+      );
+      const ga = generate(
+        rng(seed + 2000),
+        ANDROID_PIECES,
+        '<resources><string name="s">',
+        "</string></resources>",
+        true,
+      );
+      for (const [ex, g, lang] of [
+        [xmlExtractor, gx, "en"],
+        [xliffExtractor, gl, "en"],
+        [androidStringsExtractor, ga, undefined],
+      ] as const) {
+        try {
+          checkGenerated(g, ex.extract(g.raw), lang);
+        } catch (e) {
+          throw new Error(`${ex.id} seed ${seed} raw ${JSON.stringify(g.raw)}: ${e}`);
+        }
+      }
+    }
+  });
+
+  it("json extractor recovers every string value exactly and round-trips", () => {
+    for (let seed = 1; seed <= 400; seed++) {
+      const { raw, strings } = randomJson(rng(seed));
+      const spans = jsonExtractor.extract(raw);
+      try {
+        expect(spans.map((s) => s.text)).toEqual(strings.filter((s) => s.trim() !== ""));
+        for (const span of spans) {
+          checkDecodedRoundTrip(raw, span, (p) => (p.includes("\\") ? JSON.parse(`"${p}"`) : p));
+        }
+      } catch (e) {
+        throw new Error(`json seed ${seed} raw ${JSON.stringify(raw)}: ${e}`);
+      }
     }
   });
 });
