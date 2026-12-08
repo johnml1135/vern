@@ -51,7 +51,10 @@ interface Entry {
   engine: PanGlossEngine;
   starting: Promise<Result<void>> | undefined;
   stopping: Promise<void> | undefined;
-  busy: number;
+  /** Requests holding this engine: counted before any await, so a start with waiters is never evicted. */
+  claims: number;
+  /** The start failed; every waiter gets that error instead of retrying. */
+  failed: boolean;
   idleTimer: unknown;
   grammarId: string | undefined;
   unsubscribe: () => void;
@@ -64,7 +67,8 @@ const fail = <T>(code: string, message: string): Result<T> => ({
 
 /**
  * One engine per project (so per grammar), started on first use. At most `maxLoaded` are resident:
- * starting another stops the least recently used one that is not mid-request. An engine idle for
+ * starting another stops the least recently used one that no request holds. If every resident engine is
+ * held (starting or mid-request), the pool goes over the limit until one is free rather than cut a request off. An engine idle for
  * `idleMs` is stopped. A request that arrives while its engine is starting or being stopped waits and
  * gets a fresh one instead of failing. A crashed engine restarts on its next request (ServeEngine does it).
  */
@@ -130,17 +134,14 @@ export class EnginePool {
     const ready = await this.#ensure(project);
     if (!ready.ok) return ready;
     const entry = ready.value;
-    entry.busy++;
-    this.#cancelIdle(entry);
     try {
       return await fn(entry.engine);
     } finally {
-      entry.busy--;
-      this.#noteGrammar(entry);
-      this.#touch(entry);
+      this.#unclaim(entry);
     }
   }
 
+  /** Returns the entry with one claim held for the caller; the caller must `#unclaim` it. */
   async #ensure(project: string): Promise<Result<Entry>> {
     for (;;) {
       if (this.#disposed) return fail("disposed", "the engine pool was disposed");
@@ -149,20 +150,29 @@ export class EnginePool {
         await found.stopping;
         continue;
       }
-      const entry = found ?? (await this.#start(project));
-      if (this.#disposed) return fail("disposed", "the engine pool was disposed");
-      if (entry.stopping) continue;
+      let entry: Entry;
+      if (found) {
+        this.#claim(found);
+        entry = found;
+      } else {
+        entry = await this.#start(project);
+      }
       if (entry.starting) {
         const loaded = await entry.starting;
         if (!loaded.ok) {
+          this.#unclaim(entry);
           // Forget the failed start so the next request tries again from scratch.
           if (this.#entries.get(project) === entry) await this.#stop(entry);
-          return loaded;
+          if (entry.failed) return loaded;
+          continue;
         }
-        if (entry.stopping) continue;
+      }
+      if (entry.stopping) {
+        // Stopped while it started (release or dispose); retry against a fresh engine.
+        this.#unclaim(entry);
+        continue;
       }
       this.#noteGrammar(entry);
-      this.#touch(entry);
       return { ok: true, value: entry };
     }
   }
@@ -171,23 +181,31 @@ export class EnginePool {
     const run = this.#admit.then(async () => {
       // Another caller may have started it while this one queued for admission.
       const again = this.#entries.get(project);
-      if (again && !again.stopping) return again;
+      if (again && !again.stopping) {
+        this.#claim(again);
+        return again;
+      }
       await this.#makeRoom();
       const existing = this.#entries.get(project);
-      if (existing && !existing.stopping) return existing;
+      if (existing && !existing.stopping) {
+        this.#claim(existing);
+        return existing;
+      }
       const engine = this.#opts.create(project);
       const entry: Entry = {
         project,
         engine,
         starting: undefined,
         stopping: undefined,
-        busy: 0,
+        claims: 1,
+        failed: false,
         idleTimer: undefined,
         grammarId: undefined,
         unsubscribe: engine.onStateChange((s) => this.#emit(project, s)),
       };
       entry.starting = engine.loadProject(project).then((r) => {
         entry.starting = undefined;
+        entry.failed = !r.ok;
         return r;
       });
       this.#entries.set(project, entry);
@@ -200,13 +218,13 @@ export class EnginePool {
   async #makeRoom(): Promise<void> {
     while (this.#entries.size >= this.#opts.maxLoaded) {
       const all = [...this.#entries.values()];
-      const victim = all.find((e) => !e.stopping && e.busy === 0);
+      const victim = all.find((e) => !e.stopping && e.claims === 0);
       if (victim) {
         await this.#stop(victim);
         continue;
       }
       const stopping = all.filter((e) => e.stopping);
-      // Everything left is mid-request: go over the limit rather than cut a request off.
+      // Everything left is held by a request: go over the limit rather than cut one off.
       if (stopping.length === 0) return;
       await Promise.all(stopping.map((e) => e.stopping));
     }
@@ -219,6 +237,8 @@ export class EnginePool {
       entry.unsubscribe();
       try {
         await entry.engine.dispose();
+      } catch {
+        // A failed dispose must not fail the request that caused the stop; the entry is dropped anyway.
       } finally {
         if (this.#entries.get(entry.project) === entry) this.#entries.delete(entry.project);
         this.#emit(entry.project, { kind: "idle" });
@@ -232,15 +252,27 @@ export class EnginePool {
     if (s.kind === "ready" && s.grammar) entry.grammarId = s.grammar.grammarId;
   }
 
+  #claim(entry: Entry): void {
+    entry.claims++;
+    this.#cancelIdle(entry);
+    this.#touch(entry);
+  }
+
+  #unclaim(entry: Entry): void {
+    entry.claims--;
+    this.#noteGrammar(entry);
+    this.#touch(entry);
+  }
+
   #touch(entry: Entry): void {
     if (entry.stopping || this.#entries.get(entry.project) !== entry) return;
     this.#entries.delete(entry.project);
     this.#entries.set(entry.project, entry);
     this.#cancelIdle(entry);
-    if (entry.busy > 0 || this.#disposed) return;
+    if (entry.claims > 0 || this.#disposed) return;
     entry.idleTimer = this.#opts.clock.setTimeout(() => {
       entry.idleTimer = undefined;
-      if (entry.busy === 0) void this.#stop(entry);
+      if (entry.claims === 0) void this.#stop(entry);
     }, this.#opts.idleMs);
   }
 

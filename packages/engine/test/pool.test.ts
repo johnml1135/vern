@@ -1,10 +1,12 @@
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createRouter,
   EnginePool,
+  type EngineState,
   type PanGlossEngine,
   type PoolClock,
+  type Result,
   ServeEngine,
 } from "../src/index.ts";
 
@@ -133,28 +135,26 @@ describe("EnginePool", () => {
     clock.advance(9 * 60_000);
     expect(disposed).toEqual([]);
     clock.advance(60_000);
-    await settle();
     expect(disposed).toEqual([A]);
     expect(pool.loaded()).toEqual([]);
-    expect(e.state.kind).toBe("idle");
+    await vi.waitFor(() => expect(e.state.kind).toBe("idle"));
     expect(await e.analyze("membaca", light)).toMatchObject({ ok: true });
     expect(created).toEqual([A, A]);
   });
 
   it("does not stop an engine for idleness while a request is running", async () => {
     const { pool, clock, disposed } = setup();
-    let release!: () => void;
-    const gate = new Promise<void>((r) => {
-      release = r;
-    });
+    const gate = deferred<void>();
+    const started = deferred<void>();
     const run = pool.use(A, async (e) => {
-      await gate;
+      started.resolve();
+      await gate.promise;
       return e.analyze("membaca", light);
     });
-    await settle(50);
+    await started.promise;
     clock.advance(11 * 60_000);
     expect(disposed).toEqual([]);
-    release();
+    gate.resolve();
     expect(await run).toMatchObject({ ok: true });
     expect(clock.pending).toBe(1);
   });
@@ -235,5 +235,126 @@ describe("createRouter", () => {
   });
 });
 
-/** Lets pending promise chains (a stop that awaits a child exit) settle. */
-const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms));
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+/** An engine whose load the test finishes by hand, so starts can overlap deterministically. */
+class StubEngine implements PanGlossEngine {
+  state: EngineState = { kind: "idle" };
+  readonly load = deferred<Result<void>>();
+  disposed = false;
+  loadProject() {
+    return this.load.promise;
+  }
+  onStateChange() {
+    return () => {};
+  }
+  analyze(): never {
+    throw new Error("not used");
+  }
+  screen(): never {
+    throw new Error("not used");
+  }
+  search(): never {
+    throw new Error("not used");
+  }
+  entry(): never {
+    throw new Error("not used");
+  }
+  async dispose() {
+    this.disposed = true;
+  }
+}
+
+function stubPool(maxLoaded: number) {
+  const engines = new Map<string, StubEngine[]>();
+  const pool = new EnginePool({
+    clock: new FakeClock(),
+    maxLoaded,
+    create: (project) => {
+      const e = new StubEngine();
+      engines.set(project, [...(engines.get(project) ?? []), e]);
+      return e;
+    },
+  });
+  pools.push(pool);
+  const ok = async () => ({ ok: true as const, value: 1 });
+  return { pool, engines, ok };
+}
+
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+describe("EnginePool claims", () => {
+  it("does not evict an engine a request is running on; it goes over the limit instead", async () => {
+    const { pool, engines } = stubPool(1);
+    const a = engines.get("A");
+    expect(a).toBeUndefined();
+    const gate = deferred<void>();
+    const running = pool.use("A", async () => {
+      await gate.promise;
+      return { ok: true as const, value: 1 };
+    });
+    await flush();
+    engines.get("A")?.[0]?.load.resolve({ ok: true, value: undefined });
+    await flush();
+    const other = pool.use("B", async () => ({ ok: true as const, value: 2 }));
+    await flush();
+    engines.get("B")?.[0]?.load.resolve({ ok: true, value: undefined });
+    expect(await other).toEqual({ ok: true, value: 2 });
+    expect(engines.get("A")?.[0]?.disposed).toBe(false);
+    expect(pool.loaded().map((l) => l.project)).toEqual(["A", "B"]);
+    gate.resolve();
+    expect(await running).toEqual({ ok: true, value: 1 });
+  });
+
+  it("starts 3 cold projects at once with max 2 and nobody gets an error", async () => {
+    const { pool, engines, ok } = stubPool(2);
+    const runs = ["A", "B", "C"].map((p) => pool.use(p, ok));
+    await flush();
+    // All three are starting, so none may be evicted for another.
+    for (const p of ["A", "B", "C"]) expect(engines.get(p)?.[0]?.disposed).toBe(false);
+    for (const p of ["A", "B", "C"])
+      engines.get(p)?.[0]?.load.resolve({ ok: true, value: undefined });
+    expect(await Promise.all(runs)).toEqual([
+      { ok: true, value: 1 },
+      { ok: true, value: 1 },
+      { ok: true, value: 1 },
+    ]);
+  });
+
+  it("rejects every waiter on a failing start and leaves nothing hanging", async () => {
+    const { pool, engines, ok } = stubPool(2);
+    const a = pool.use("A", ok);
+    const b = pool.use("A", ok);
+    await flush();
+    const error = { code: "fatal", message: "bad grammar" };
+    engines.get("A")?.[0]?.load.resolve({ ok: false, error });
+    expect(await Promise.all([a, b])).toEqual([
+      { ok: false, error },
+      { ok: false, error },
+    ]);
+    expect(pool.loaded()).toEqual([]);
+  });
+
+  it("survives an engine whose dispose rejects", async () => {
+    const { pool, engines, ok } = stubPool(1);
+    const first = pool.use("A", ok);
+    await flush();
+    const a = engines.get("A")?.[0];
+    if (!a) throw new Error("no engine");
+    a.dispose = () => Promise.reject(new Error("boom"));
+    a.load.resolve({ ok: true, value: undefined });
+    await first;
+    const second = pool.use("B", ok);
+    await flush();
+    engines.get("B")?.[0]?.load.resolve({ ok: true, value: undefined });
+    expect(await second).toEqual({ ok: true, value: 1 });
+  });
+});
