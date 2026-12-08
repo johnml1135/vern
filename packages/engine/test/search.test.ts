@@ -122,7 +122,7 @@ describe("CliQueryScreen", () => {
           state: "followed",
           members: [{ kind: "root", id: ROOT_BACA, status: "followed", matched: 1 }],
         },
-        build: "pangloss/0.39.22+4c58fc7b64e235c783fc9bb8a2d8217c534d1131",
+        build: "pangloss/0.39.23+bc2fdaf26593f733789e9a1bdbce24d889de8975",
       } satisfies QueryScreenResult,
     });
     const files = readdirSync(keep).map(String);
@@ -237,7 +237,7 @@ describe("searchMorphemes", () => {
     expect(await e.loadProject(transcript)).toEqual({ ok: true, value: undefined });
     return e;
   }
-  const BUILD = "pangloss/0.39.22+4c58fc7b64e235c783fc9bb8a2d8217c534d1131";
+  const BUILD = "pangloss/0.39.23+bc2fdaf26593f733789e9a1bdbce24d889de8975";
   const canned = (
     rows: QueryScreenRow[],
     status: QueryScreenResult["status"] = { state: "followed", members: [] },

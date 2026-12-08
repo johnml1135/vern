@@ -6,7 +6,7 @@ import { fakeSegment } from "../src/fake-segment.ts";
 import { FakeEngine, type PanGlossEngine, type SegmentRequest, ServeEngine } from "../src/index.ts";
 
 // Acceptance transcript for the `segment` op (O41): test/fixtures/segment.transcript.jsonl was
-// recorded from pangloss v0.39.22 on a copy of Motif-J5-Indonesian; the live test replays it
+// recorded from pangloss v0.39.23 on a copy of Motif-J5-Indonesian; the live test replays it
 // against the real binary.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const transcriptPath = fileURLToPath(

@@ -1,2 +1,2 @@
-{"type":"transcript","pin":"v0.39.22","schema":"pangloss.serve","schemaVersion":4}
+{"type":"transcript","pin":"v0.39.23","schema":"pangloss.serve","schemaVersion":4}
 {"type":"fatal","code":"grammar_load_failed","message":"import failed"}

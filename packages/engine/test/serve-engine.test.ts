@@ -142,13 +142,13 @@ describe("ServeEngine lifecycle", () => {
     expect(e.state).toMatchObject({
       kind: "ready",
       grammar: {
-        grammarId: expect.stringMatching(/^pg1:[0-9a-f]{32}:[0-9a-f]{16}:0\.39\.22\+/),
+        grammarId: expect.stringMatching(/^pg1:[0-9a-f]{32}:[0-9a-f]{16}:0\.39\.23\+/),
         configHash: "76a74073e9e5bdb7",
         cacheable: true,
       },
       grammarIdParts: { semantic: expect.any(String), engineBuild: expect.any(String) },
       capabilities: expect.arrayContaining(["parse"]),
-      engine: { version: "0.39.22" },
+      engine: { version: "0.39.23" },
       limits: { workSteps: 5000000000, memMib: 100 },
     });
     const r = await e.analyze("membaca");

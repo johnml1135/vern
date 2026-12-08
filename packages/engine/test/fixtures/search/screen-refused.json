@@ -1,5 +1,5 @@
 {
-  "_note": "recorded from pangloss v0.39.22 on a copy of Motif-J5-Indonesian.fwdata: screen --query with an unknown root id (refused: every row undecided, mark.unknown-id)",
+  "_note": "recorded from pangloss v0.39.23 on a copy of Motif-J5-Indonesian.fwdata: screen --query with an unknown root id (refused: every row undecided, mark.unknown-id)",
   "rows": [
     {
       "type": "screen-row",
@@ -63,20 +63,20 @@
       },
       "screen": {
         "maxBytes": 268435456,
-        "maxDstates": 1000000,
-        "maxTuples": 4000000
+        "maxStates": 200000,
+        "maxSteps": 50000000
       }
     },
     "build": {
       "status": "built"
     },
-    "buildSeconds": 0.037469898,
+    "buildSeconds": 0.128014724,
     "counts": {
       "no": 1,
       "undecided": 0,
       "yes": 3
     },
-    "fstBuildId": "pangloss/0.39.22+4c58fc7b64e235c783fc9bb8a2d8217c534d1131",
+    "fstBuildId": "pangloss/0.39.23+bc2fdaf26593f733789e9a1bdbce24d889de8975",
     "grammar": {
       "fingerprint": "sha256:aad76553f7169363c0da1a957f1732955ee0bfa1de4a9a8650a0c2136d4f74dd"
     },
@@ -95,7 +95,7 @@
       "effective": false,
       "source": "flag"
     },
-    "loadSeconds": 0.049943965,
+    "loadSeconds": 0.114770439,
     "morphemes": "none",
     "noByReason": {
       "shape.invalid": 1
@@ -103,7 +103,7 @@
     "noTokensByReason": {
       "shape.invalid": 1
     },
-    "pangloss": "0.39.22",
+    "pangloss": "0.39.23",
     "queries": {
       "q": {
         "buildSeconds": 0.0,
@@ -123,7 +123,7 @@
         "members": [
           {
             "code": "mark.unknown-id",
-            "id": "00000000-0000-0000-0000-000000000001",
+            "id": "00000000-0000-0000-0000-00000000dead",
             "kind": "root",
             "matched": 0,
             "status": "refused"
@@ -143,15 +143,15 @@
       }
     },
     "queriesRefused": 1,
-    "runSeconds": 0.005482628,
+    "runSeconds": 0.004213804,
     "schema": "pangloss.screen",
     "schemaVersion": 1,
     "screen": {
-      "bytes": 758312,
-      "dstates": 15,
-      "flushes": 0,
-      "prunedTuples": 1669,
-      "tuples": 6693
+      "cycleSkips": 3,
+      "peakStates": 27,
+      "preimages": 30,
+      "steps": 148509,
+      "tableBytes": 51477
     },
     "tokenCounts": {
       "no": 1,
