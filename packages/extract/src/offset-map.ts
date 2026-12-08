@@ -57,6 +57,9 @@ class SegmentMap implements OffsetMap {
   }
 
   rangeToRaw([start, end]: readonly [number, number]): [number, number] {
+    if (start < 0 || end > this.length) {
+      throw new RangeError(`range [${start}, ${end}] out of 0..${this.length}`);
+    }
     if (end <= start) {
       const p = this.toRaw(start);
       return [p, p];

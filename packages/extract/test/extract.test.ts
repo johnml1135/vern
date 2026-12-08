@@ -116,14 +116,42 @@ describe("fwmd", () => {
     expect(find("kitabu changu")?.languages).toEqual(["qaa"]);
     for (const s of spans) {
       expect(s.text).not.toMatch(/[{}[\]]|ws=|:::|fwmd:/);
-      expect(raw.slice(...s.raw)).toContain("");
+      expect(s.raw[0]).toBeLessThan(s.raw[1]);
     }
     const ar = find("كتاب");
     expect(raw.slice(...(ar?.map.rangeToRaw([0, 4]) ?? [0, 0]))).toBe("كتاب");
     // Entity inside a bracketed span: "&#x20;" decodes to a space and is trimmed from the run edge.
     expect(spans.some((s) => s.text === "هذه كلمة")).toBe(true);
-    const link = spans.find((s) => s.text === "See kitabu and");
-    expect(link ?? spans.some((s) => s.text.startsWith("See kitabu"))).toBeTruthy();
+    expect(spans.some((s) => s.text === "See kitabu and the notes.")).toBe(true);
     expect(spans.some((s) => s.text.includes("objects/") || s.text.includes("tool="))).toBe(false);
+  });
+
+  it("does not treat escaped brackets as markup", () => {
+    const [a] = fwmdExtractor.extract("[\\[x\\]]{ws=ar}");
+    expect(a?.text).toBe("[x]");
+    expect(a?.languages).toEqual(["ar"]);
+    const [b] = fwmdExtractor.extract("\\[a\\]\\{ws=x\\} done");
+    expect(b?.text).toBe("[a]{ws=x} done");
+    expect(b?.languages).toBeUndefined();
+  });
+});
+
+describe("robustness", () => {
+  it("keeps text after a NUL", () => {
+    const spans = markdownExtractor.extract("a\u0000b more words");
+    expect(spans.map((s) => s.text)).toEqual(["a\uFFFDb more words"]);
+  });
+
+  it("emits one span per table cell, never a pipe", () => {
+    const raw = "| a | b |\n|---|---|\n| c d | e\\|f |";
+    const spans = markdownExtractor.extract(raw);
+    expect(texts(spans)).toEqual(["a", "b", "c d", "e|f"]);
+    expect(raw.slice(...(spans[0]?.raw ?? [0, 0]))).toBe("a");
+    expect(spans[3]?.map.rangeToRaw([1, 2])).toEqual([raw.indexOf("\\|"), raw.indexOf("\\|") + 2]);
+  });
+
+  it("rejects ranges past the end", () => {
+    const [s] = plainTextExtractor.extract("abc");
+    expect(() => s?.map.rangeToRaw([0, 4])).toThrow(RangeError);
   });
 });

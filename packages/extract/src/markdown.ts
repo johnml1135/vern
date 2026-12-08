@@ -2,6 +2,8 @@ import { parseFrontMatter } from "@vern/fwmd";
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import type { Nodes, PhrasingContent, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
+import { gfmTable } from "micromark-extension-gfm-table";
 import { spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Extractor, Span } from "./types.ts";
 
@@ -53,6 +55,10 @@ export function alignText(raw: string, rawStart: number, value: string): Unit[] 
     }
     if (c === value[j]) {
       out.push({ text: c, raw: rawStart + i, rawLength: 1 });
+      j++;
+    } else if (value[j] === "\uFFFD") {
+      // micromark turns NUL into U+FFFD; keep the pair aligned so the rest of the node survives.
+      out.push({ text: "\uFFFD", raw: rawStart + i, rawLength: 1 });
       j++;
     }
     i++;
@@ -150,7 +156,13 @@ function applyFwmdSpans(
   lang: Lang,
 ): { items: Item[]; langs: (string | undefined)[]; groups: number[] } {
   const ch = items.map((it) =>
-    it === BREAK ? "\uE000" : it === LINK_END ? "\uE001" : (it.text[0] as string),
+    it === BREAK
+      ? "\uE000"
+      : it === LINK_END
+        ? "\uE001"
+        : it.rawLength !== it.text.length
+          ? "\uE002" // escapes never act as markup
+          : (it.text[0] as string),
   );
   const s = ch.join("");
   const removed = new Array<boolean>(items.length).fill(false);
@@ -230,7 +242,10 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
     kinds: [kind],
     extract(raw) {
       const masked = mask(raw, fwmd);
-      const tree: Root = fromMarkdown(masked);
+      const tree: Root = fromMarkdown(masked, {
+        extensions: [gfmTable()],
+        mdastExtensions: [gfmTableFromMarkdown()],
+      });
       const c = new Collector(masked);
       c.walk(tree);
       let lang: Lang = { ws: (id) => id };

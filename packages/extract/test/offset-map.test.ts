@@ -1,3 +1,4 @@
+import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import { describe, expect, it } from "vitest";
 import type { Span } from "../src/index.ts";
 import {
@@ -73,7 +74,23 @@ function checkRoundTrip(raw: string, span: Span): void {
       // An escape: backslash or character reference, decoding to this unit's code point.
       expect(ch === "\\" || ch === "&").toBe(true);
       if (ch === "\\") expect(piece).toBe(`\\${text[i]}`);
-      else expect(piece.endsWith(";")).toBe(true);
+      else {
+        // The reference must decode to the span's unit(s) at i.
+        const m = /^&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z0-9]+);$/.exec(piece);
+        expect(m).not.toBeNull();
+        const body = m?.[1] as string;
+        const decoded = body.startsWith("#")
+          ? String.fromCodePoint(
+              Number(body[1] === "x" || body[1] === "X" ? `0${body.slice(1)}` : body.slice(1)),
+            )
+          : (decodeNamedCharacterReference(body) as string);
+        expect(
+          text.startsWith(
+            decoded,
+            i - (decoded.length > 1 && i > 0 && text.startsWith(decoded, i - 1) ? 1 : 0),
+          ),
+        ).toBe(true);
+      }
     }
   }
   expect(map.rangeToRaw([0, text.length])).toEqual([span.raw[0], span.raw[1]]);
@@ -93,7 +110,8 @@ describe("OffsetMap round trip (seeded)", () => {
       const units: { text: string; raw: number; rawLength: number }[] = [];
       let raw = Math.floor(r() * 10);
       let decoded = "";
-      for (let i = 0; i < 1 + r() * 30; i++) {
+      const count = 1 + Math.floor(r() * 30);
+      for (let i = 0; i < count; i++) {
         raw += r() < 0.3 ? Math.floor(r() * 5) : 0; // skipped syntax
         const esc = r() < 0.3;
         const text = esc ? (r() < 0.5 ? "&" : "😀") : "x";
