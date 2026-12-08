@@ -1,6 +1,6 @@
 import * as assert from "node:assert";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
@@ -187,5 +187,37 @@ suite("vern guide", () => {
     for (const h of ["How it works", "Examples", "In the grammar"])
       assert.ok(text.includes(`### ${h}`), h);
     assert.ok(text.includes("# Verbs"));
+  });
+  test("interlinear findings reach the Problems panel without starting the engine, and clear on change and close", async () => {
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = mkdtempSync(join(tmpdir(), "vern-guide-problems-"));
+    const file = join(dir, "example.fw.md");
+    writeFileSync(
+      file,
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca buku]{.v}\nmorphemes: [mem-baca buku]{.v}\ngloss: AV-read\n:::\n',
+    );
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    const editor = await vscode.window.showTextDocument(doc);
+    const found = () =>
+      vscode.languages.getDiagnostics(doc.uri).filter((d) => d.source?.startsWith("vern"));
+    await until(() => found().length > 0, "interlinear problems");
+    const mis = found().find((d) => d.code === "guide.interlinear-misaligned");
+    assert.ok(mis, "a Motif-rule finding");
+    assert.strictEqual(mis.source, "vern (Motif rule)");
+    assert.strictEqual(mis.range.start.line, 7, "on the word line");
+    // No engine is loaded, so no live-parse (vern.*) finding; and none was started for this.
+    assert.deepStrictEqual(
+      found().filter((d) => String(d.code).startsWith("vern.")),
+      [],
+    );
+
+    // A change clears the old findings at once, then the new revision's findings arrive.
+    await editor.edit((b) => b.replace(new vscode.Range(9, 0, 9, 200), "gloss: AV-read book"));
+    await until(() => found().length === 0, "the findings of a fixed example to go");
+
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await until(() => vscode.languages.getDiagnostics(doc.uri).length === 0, "cleared on close");
   });
 });

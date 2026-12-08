@@ -18,8 +18,9 @@ import {
 import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
-import { guideChecksReply, VerdictCache } from "./guide-checks.ts";
+import { guideChecksReply, runGuideChecks, VerdictCache } from "./guide-checks.ts";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
+import { guideProblems } from "./guide-problems.ts";
 import {
   type GuideNode,
   guideNodes,
@@ -283,6 +284,57 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     );
   };
 
+  // ---- Problems panel: the Guide checks' findings (#14) ----
+  // Same checks and verdict cache as the preview; an engine that is not already loaded is never started.
+  const problems = vscode.languages.createDiagnosticCollection("vern-guide-checks");
+  const problemRuns = new Map<string, number>();
+  async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
+    if (doc.languageId !== "fwmd") return;
+    const key = doc.uri.toString();
+    const version = doc.version;
+    const run = (problemRuns.get(key) ?? 0) + 1;
+    problemRuns.set(key, run);
+    const text = doc.getText();
+    const document = parse(text, PARSE);
+    const hasExamples = document.blocks.some((b) => b.kind === "interlinear");
+    if (!hasExamples) {
+      problems.delete(doc.uri);
+      return;
+    }
+    const current = () => !doc.isClosed && doc.version === version && problemRuns.get(key) === run;
+    const checks = await runGuideChecks(document, {
+      engine: deps.loadedEngine(),
+      index: deps.index(),
+      grammarKey: deps.grammarKey(),
+      cache: verdicts,
+      isCurrent: current,
+    });
+    if (checks.state === "cancelled" || !current()) return;
+    problems.set(
+      doc.uri,
+      guideProblems(text, document, checks).map((p) => {
+        const d = new vscode.Diagnostic(
+          new vscode.Range(
+            p.range.start.line,
+            p.range.start.character,
+            p.range.end.line,
+            p.range.end.character,
+          ),
+          p.message,
+          p.severity === "warning"
+            ? vscode.DiagnosticSeverity.Warning
+            : vscode.DiagnosticSeverity.Information,
+        );
+        d.code = p.code;
+        d.source = p.source;
+        return d;
+      }),
+    );
+  }
+  const refreshAllProblems = () => {
+    for (const d of vscode.workspace.textDocuments) void refreshProblems(d);
+  };
+
   const formatter: vscode.DocumentFormattingEditProvider = {
     provideDocumentFormattingEdits(doc) {
       const text = doc.getText();
@@ -470,27 +522,45 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     treeChanged,
     docChanged,
     diagnostics,
+    problems,
     vscode.window.registerTreeDataProvider("vern.guide", tree),
     vscode.workspace.registerTextDocumentContentProvider(SCHEME, {
       onDidChange: docChanged.event,
       provideTextDocumentContent: (uri) => textOf(uri.query) ?? "",
     }),
     vscode.languages.registerDocumentFormattingEditProvider("fwmd", formatter),
-    deps.onEngineReady(notify),
+    deps.onEngineReady(() => {
+      notify();
+      refreshAllProblems();
+    }),
     deps.onProjectChanged(() => {
       verdicts.clear();
+      refreshAllProblems();
       notify();
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));
     }),
-    vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),
-    vscode.workspace.onDidCloseTextDocument((d) => diagnostics.delete(d.uri)),
+    vscode.workspace.onDidOpenTextDocument((d) => {
+      refreshDiagnostics(d);
+      void refreshProblems(d);
+    }),
+    vscode.workspace.onDidCloseTextDocument((d) => {
+      diagnostics.delete(d.uri);
+      problems.delete(d.uri);
+      problemRuns.delete(d.uri.toString());
+    }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       const key = e.document.uri.toString();
+      // Findings of an older revision would point at the wrong text.
+      if (e.document.languageId === "fwmd" && e.contentChanges.length > 0) {
+        problemRuns.set(key, (problemRuns.get(key) ?? 0) + 1);
+        problems.delete(e.document.uri);
+      }
       let run = onChange.get(key);
       if (!run) {
         run = debounced(() => {
           refreshDiagnostics(e.document);
+          void refreshProblems(e.document);
           if (previewDoc?.uri.toString() === key) notify();
         });
         onChange.set(key, run);
@@ -520,6 +590,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.window.onDidChangeTextEditorVisibleRanges(onVisibleRanges),
   );
   for (const d of vscode.workspace.textDocuments) refreshDiagnostics(d);
+  refreshAllProblems();
 
   return {
     rpcCalls,
