@@ -21,6 +21,59 @@ describe("wordColumns", () => {
   });
 });
 
+describe("wordColumns edge cases", () => {
+  test("an escaped bracket is text and keeps its column", () => {
+    const line = "word: a\\[b c";
+    const cols = wordColumns(line, "word");
+    expect(cols.map((c) => line.slice(c.start, c.end))).toEqual(["a\\[b", "c"]);
+  });
+});
+
+describe("guideProblems edge cases", () => {
+  const unknown = async (text: string, bad: string) => {
+    const doc = parse(text);
+    const checks = await checkInterlinears(doc, {
+      unavailable: "engine-not-loaded",
+      idsOf: (m) => new Set(m === bad ? [] : ["x"]),
+    });
+    return guideProblems(text, doc, checks).filter(
+      (p) => p.code === "guide.interlinear-unknown-morpheme",
+    );
+  };
+  const head = '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n';
+  const slice = (
+    t: string,
+    p: { range: { start: { line: number; character: number }; end: { character: number } } },
+  ) => t.split(/\r?\n/)[p.range.start.line]?.slice(p.range.start.character, p.range.end.character);
+
+  test("ws-marked words map to the marked word", async () => {
+    const t = `${head}::: {.interlinear}\nword: [mem]{ws=id} buku\nmorphemes: [mem]{ws=id} [buku]{ws=id}\ngloss: AV book\n:::\n`;
+    const [p, ...rest] = await unknown(t, "buku");
+    expect(rest).toEqual([]);
+    expect(p?.range.start.line).toBe(8);
+    expect(slice(t, p as never)).toBe("buku");
+  });
+
+  test("NFD words map by UTF-16 units of the source", async () => {
+    const buku = "bu\u0301ku";
+    const t = `${head}::: {.interlinear}\nword: a ${buku}\nmorphemes: a ${buku}\ngloss: X Y\n:::\n`;
+    const [p] = await unknown(t, buku.normalize("NFC").toLowerCase().replace(/[-=~]/g, ""));
+    expect(p).toBeDefined();
+    expect(slice(t, p as never)).toBe(buku);
+  });
+
+  test("CRLF line endings keep the line and the word", async () => {
+    const t =
+      `${head}::: {.interlinear}\nword: a buku\nmorphemes: a buku\ngloss: X Y\n:::\n`.replace(
+        /\n/g,
+        "\r\n",
+      );
+    const [p] = await unknown(t, "buku");
+    expect(p?.range.start.line).toBe(8);
+    expect(slice(t, p as never)).toBe("buku");
+  });
+});
+
 describe("guideProblems", () => {
   const doc = parse(TEXT);
   const text = (r: {
@@ -59,7 +112,7 @@ describe("guideProblems", () => {
       (p) => p.code === "guide.interlinear-unknown-morpheme",
     );
     expect(unknown).toHaveLength(1);
-    expect(unknown[0]?.range.start.line).toBe(10);
+    expect(unknown[0]?.range.start.line).toBe(8);
     expect(text(unknown[0]?.range as never)).toBe("buku");
   });
 

@@ -81,7 +81,14 @@ export function wordColumns(sourceLine: string, label: string): { start: number;
       afterClose = true;
       continue;
     }
-    if (c === "\\" && i + 1 < sourceLine.length) continue;
+    if (c === "\\" && i + 1 < sourceLine.length) {
+      // The escaped character is text, whatever it is (`\[` is a bracket, not markup).
+      i++;
+      const e = sourceLine[i] as string;
+      if (/[\s\u200b]/u.test(e)) flush();
+      else cur = cur ? { start: cur.start, end: i + 1 } : { start: i - 1, end: i + 1 };
+      continue;
+    }
     if (/[\s​]/u.test(c)) {
       flush();
       continue;

@@ -335,7 +335,14 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     );
   }
   const refreshAllProblems = () => {
-    for (const e of vscode.window.visibleTextEditors) void refreshProblems(e.document);
+    const shown = new Set(vscode.window.visibleTextEditors.map((e) => e.document));
+    // A hidden draft's verdicts may be out of date now; it is checked again when shown.
+    for (const d of vscode.workspace.textDocuments)
+      if (!shown.has(d)) {
+        problemRuns.set(d.uri.toString(), (problemRuns.get(d.uri.toString()) ?? 0) + 1);
+        problems.delete(d.uri);
+      }
+    for (const d of shown) void refreshProblems(d);
   };
 
   const formatter: vscode.DocumentFormattingEditProvider = {
