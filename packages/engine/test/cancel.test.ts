@@ -230,7 +230,13 @@ describe("envelope bounds", () => {
 
 describe("a stopped segment is not a partial answer", () => {
   it("maps stopReason to an error with that code", () => {
-    const reply = { id: "1", type: "result", mode: "words", words: [], stopReason: "deadline" };
+    const reply = {
+      id: "1",
+      type: "result" as const,
+      mode: "words",
+      words: [],
+      stopReason: "deadline",
+    };
     expect(mapSegment("words", reply)).toMatchObject({ ok: false, error: { code: "deadline" } });
     expect(mapSegment("words", { ...reply, stopReason: "cancelled" })).toMatchObject({
       ok: false,
