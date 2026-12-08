@@ -10,6 +10,7 @@ const outcome = (n: number): WorkspaceOutcome => ({
   wordforms: 0,
   truncated: 0,
   resolved: [],
+  omitted: { files: 0, oversize: 0, overTotal: 0 },
 });
 
 /** A run the test settles by hand; it records its signal and rejects like the real one on abort. */

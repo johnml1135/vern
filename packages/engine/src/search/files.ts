@@ -1,0 +1,73 @@
+import type { SourceFile } from "./occurrences.ts";
+
+/** A file the host could read: its size is known before it is read. */
+export interface FileCandidate {
+  path: string;
+  /** Bytes on disk, or of the open buffer. */
+  size: number;
+  read(): string | Promise<string>;
+}
+
+export interface FileLimits {
+  maxFiles?: number;
+  maxFileBytes?: number;
+  maxTotalBytes?: number;
+}
+
+/** What the limits left out, so the results can say so. */
+export interface FileOmissions {
+  /** Files past the count limit. */
+  files: number;
+  /** Files over the per-file size. */
+  oversize: number;
+  /** Files that would take the total past its limit. */
+  overTotal: number;
+}
+
+export const DEFAULT_FILE_LIMITS = {
+  maxFiles: 2000,
+  maxFileBytes: 2_000_000,
+  maxTotalBytes: 100_000_000,
+} as const;
+
+export const noOmissions = (): FileOmissions => ({ files: 0, oversize: 0, overTotal: 0 });
+
+/** Lets timers and I/O run; used between files so a large workspace cannot freeze the host. */
+export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/**
+ * Reads candidates in order within the limits, never reading what it leaves out, and counts each
+ * kind of omission. A file that cannot be read is skipped (it went away between listing and reading).
+ * Checks the signal and yields between files; an abort returns what was read so far.
+ */
+export async function collectFiles(
+  candidates: Iterable<FileCandidate>,
+  limits: FileLimits = {},
+  opts: { signal?: AbortSignal; sliceMs?: number } = {},
+): Promise<{ files: SourceFile[]; omitted: FileOmissions }> {
+  const { maxFiles, maxFileBytes, maxTotalBytes } = { ...DEFAULT_FILE_LIMITS, ...limits };
+  const slice = opts.sliceMs ?? 15;
+  const files: SourceFile[] = [];
+  const omitted = noOmissions();
+  let total = 0;
+  let sliceStart = Date.now();
+  for (const c of candidates) {
+    if (opts.signal?.aborted) break;
+    if (Date.now() - sliceStart >= slice) {
+      await yieldToLoop();
+      sliceStart = Date.now();
+    }
+    if (files.length >= maxFiles) omitted.files++;
+    else if (c.size > maxFileBytes) omitted.oversize++;
+    else if (total + c.size > maxTotalBytes) omitted.overTotal++;
+    else {
+      try {
+        files.push({ path: c.path, text: await c.read() });
+        total += c.size;
+      } catch {
+        // Gone or unreadable between the listing and the read: not a search failure.
+      }
+    }
+  }
+  return { files, omitted };
+}

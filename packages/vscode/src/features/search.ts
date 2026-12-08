@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import {
+  collectFiles,
+  DEFAULT_FILE_LIMITS,
   extractorForPath,
+  type FileCandidate,
+  type FileOmissions,
   type Occurrence,
   parseQueryText,
   type Result,
@@ -28,9 +32,11 @@ export interface SearchFeature {
 }
 
 const COMMAND = "vern.searchMorphemes";
-const MAX_FILES = 2000;
-const MAX_FILE_BYTES = 2_000_000;
-const EXCLUDE = "**/{node_modules,.git,dist,out,.vscode-test}/**";
+const EXCLUDED_DIRS = ["node_modules", ".git", "dist", "out", ".vscode-test"];
+const EXCLUDE = `**/{${EXCLUDED_DIRS.join(",")}}/**`;
+/** The same exclusion for a path (an open document the glob did not filter). */
+const isExcluded = (path: string): boolean =>
+  path.split(/[\\/]/).some((seg) => EXCLUDED_DIRS.includes(seg));
 const LAST_QUERY = "vern.search.lastQuery";
 
 /** Morpheme search (#11): a command with a query input, and a results page with cancel. */
@@ -40,12 +46,16 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   let uris = new Map<string, vscode.Uri>();
 
   /**
-   * The workspace's searchable files. An open document's text (unsaved edits included) stands in for
-   * its disk copy; open documents the listing missed (beyond its limit) are added.
+   * The workspace's searchable files, within the engine's limits (reported, not silent). An open
+   * document's text (unsaved edits included) stands in for its disk copy; open documents the listing
+   * missed are added. Open documents are subject to the same exclusions and limits.
    */
-  async function readFiles(signal: AbortSignal): Promise<SourceFile[]> {
+  async function readFiles(
+    signal: AbortSignal,
+  ): Promise<{ files: SourceFile[]; omitted: FileOmissions }> {
     const glob = `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`;
-    const found = await vscode.workspace.findFiles(glob, EXCLUDE, MAX_FILES);
+    // Listing is cheap; the limits apply when reading, so the overflow can be counted.
+    const found = await vscode.workspace.findFiles(glob, EXCLUDE, DEFAULT_FILE_LIMITS.maxFiles * 5);
     const open = new Map<string, vscode.TextDocument>();
     for (const d of vscode.workspace.textDocuments) {
       if (d.uri.scheme === "file" && !d.isClosed && extractorForPath(d.fileName)) {
@@ -54,31 +64,43 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     }
     const listed = new Set(found.map((u) => u.toString()));
     const extra = [...open.values()]
-      .filter((d) => !listed.has(d.uri.toString()) && vscode.workspace.getWorkspaceFolder(d.uri))
+      .filter(
+        (d) =>
+          !listed.has(d.uri.toString()) &&
+          vscode.workspace.getWorkspaceFolder(d.uri) &&
+          !isExcluded(vscode.workspace.asRelativePath(d.uri, true)),
+      )
       .map((d) => d.uri);
-    const files: SourceFile[] = [];
     const next = new Map<string, vscode.Uri>();
     const decoder = new TextDecoder("utf-8");
+    const candidates: FileCandidate[] = [];
     for (const uri of [...found, ...extra]) {
       if (signal.aborted) break;
+      const path = vscode.workspace.asRelativePath(uri, true);
+      const doc = open.get(uri.toString());
+      let size: number;
       try {
-        const doc = open.get(uri.toString());
-        let text: string;
-        if (doc) text = doc.getText();
-        else {
-          const bytes = await vscode.workspace.fs.readFile(uri);
-          if (bytes.byteLength > MAX_FILE_BYTES) continue;
-          text = decoder.decode(bytes);
-        }
-        const path = vscode.workspace.asRelativePath(uri, true);
-        next.set(path, uri);
-        files.push({ path, text });
+        // An open buffer's size is its text's; a disk file's is stat'd, so an over-size one is never read.
+        size = doc ? Buffer.byteLength(doc.getText()) : (await vscode.workspace.fs.stat(uri)).size;
       } catch {
-        // Gone or unreadable between the listing and the read: not a search failure.
+        continue; // gone since the listing
       }
+      candidates.push({
+        path,
+        size,
+        async read() {
+          const text = doc
+            ? doc.getText()
+            : decoder.decode(await vscode.workspace.fs.readFile(uri));
+          next.set(path, uri);
+          return text;
+        },
+      });
     }
-    uris = next;
-    return files;
+    const r = await collectFiles(candidates, {}, { signal });
+    // A superseded or cancelled run must not replace the map a newer run built.
+    if (!signal.aborted) uris = next;
+    return r;
   }
 
   const controller = new SearchController(
@@ -87,13 +109,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       if (!q.ok) return q;
       const search = await deps.ensureSearch();
       if (!search.ok) return search;
-      const files = await readFiles(signal);
+      const { files, omitted } = await readFiles(signal);
       const vernacular = deps.session.index
         ?.ws()
         .filter((w) => w.kind === "vern")
         .map((w) => w.id);
       return searchWorkspace(search.value, q.value, files, {
         signal,
+        omitted,
         ...(vernacular?.length ? { vernacular } : {}),
       });
     },

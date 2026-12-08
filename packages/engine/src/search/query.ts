@@ -58,13 +58,25 @@ const same = (a: string | undefined, b: string | undefined): boolean =>
   a !== undefined && b !== undefined && a.toLowerCase() === b.toLowerCase();
 
 /** Whether a morph is the queried object: a root by its entry, an affix by its MSA or inflection type. */
-export function morphMatches(m: Morph, o: ScreenObject): boolean {
-  if (o.kind === "root") return same(m.entryId, o.id);
+export function morphMatches(
+  m: Morph,
+  o: ScreenObject,
+  restrict?: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  if (o.kind === "root") {
+    if (!same(m.entryId, o.id)) return false;
+    const only = restrict?.get((o.id as string).toLowerCase());
+    return only === undefined || only.has(m.msaId.toLowerCase());
+  }
   if (o.kind === "affix") return same(m.msaId, o.id) || same(m.inflTypeId, o.id);
   return false;
 }
 
-export const matchingAnalyses = (analyses: Analysis[], objects: ScreenObject[]): Analysis[] =>
-  analyses.filter((a) => a.morphs.some((m) => objects.some((o) => morphMatches(m, o))));
+export const matchingAnalyses = (
+  analyses: Analysis[],
+  objects: ScreenObject[],
+  restrict?: ReadonlyMap<string, ReadonlySet<string>>,
+): Analysis[] =>
+  analyses.filter((a) => a.morphs.some((m) => objects.some((o) => morphMatches(m, o, restrict))));
 
 export type { EngineError };

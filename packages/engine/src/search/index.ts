@@ -1,5 +1,13 @@
 export { CliQueryScreen, type CliQueryScreenOptions } from "./cli-screen.ts";
 export {
+  collectFiles,
+  DEFAULT_FILE_LIMITS,
+  type FileCandidate,
+  type FileLimits,
+  type FileOmissions,
+  noOmissions,
+} from "./files.ts";
+export {
   extractorForPath,
   type FindOptions,
   type FoundWordforms,
@@ -11,7 +19,14 @@ export {
 } from "./occurrences.ts";
 export { normalizePath, samePath } from "./path.ts";
 export { compileQuery, morphMatches, type ScreenObject } from "./query.ts";
-export { type Lexicon, parseQueryText, type ResolvedToken, resolveQuery } from "./resolve.ts";
+export {
+  type Lexicon,
+  type MsaMatch,
+  type MsaRestriction,
+  parseQueryText,
+  type ResolvedToken,
+  resolveQuery,
+} from "./resolve.ts";
 export type {
   QueryAnswer,
   QueryMemberStatus,

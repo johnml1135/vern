@@ -11,6 +11,7 @@ import {
   xmlExtractor,
 } from "@vern/extract";
 import { resolveSpanLanguages } from "../language/index.ts";
+import { yieldToLoop } from "./files.ts";
 
 /** A file the host read: `path` is the host's name for it, kept in every occurrence. */
 export interface SourceFile {
@@ -75,6 +76,10 @@ export interface FindOptions {
    * primary subtag (`id` accepts `id-ID`). Absent: every span counts.
    */
   vernacular?: readonly string[];
+  /** Checked between files; an abort returns the words found so far. */
+  signal?: AbortSignal;
+  /** Work this long (ms) before yielding to the event loop. Default 15. */
+  sliceMs?: number;
 }
 
 export interface FoundWordforms {
@@ -106,12 +111,22 @@ function lineOf(starts: number[], offset: number): number {
  * spans (markup, escapes and code are not prose), and each maps back to the raw text through the
  * span's offset map, so a word inside an escape or a Markdown span still lands on the right range.
  */
-export function findWordforms(files: SourceFile[], opts: FindOptions = {}): FoundWordforms {
+export async function findWordforms(
+  files: SourceFile[],
+  opts: FindOptions = {},
+): Promise<FoundWordforms> {
   const max = opts.maxOccurrences ?? 100;
   const wordforms = new Map<string, WordformOccurrences>();
   const skipped: string[] = [];
   const vern = opts.vernacular && opts.vernacular.length > 0 ? opts.vernacular : undefined;
+  const slice = opts.sliceMs ?? 15;
+  let sliceStart = Date.now();
   for (const file of files) {
+    if (opts.signal?.aborted) break;
+    if (Date.now() - sliceStart >= slice) {
+      await yieldToLoop();
+      sliceStart = Date.now();
+    }
     const extractor = extractorForPath(file.path);
     if (!extractor) {
       skipped.push(file.path);

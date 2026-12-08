@@ -82,7 +82,9 @@ exec node "${fakePangloss}" "${transcript}"
       { query: "read" },
     );
     assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
-    assert.deepStrictEqual(state.outcome?.resolved, [{ token: "read", kind: "gloss", entries: 1 }]);
+    assert.deepStrictEqual(state.outcome?.resolved, [
+      { token: "read", kind: "gloss", entries: 1, msas: 1 },
+    ]);
     const membaca = state.outcome?.hits.find((h) => h.wordform === "membaca");
     assert.strictEqual(membaca?.answer, "confirmed");
     assert.strictEqual(membaca?.analyses[0]?.morphs[1]?.entryId, ID.bacaEntry);
@@ -95,6 +97,7 @@ exec node "${fakePangloss}" "${transcript}"
 
     const cap = state.outcome?.hits.find((h) => h.wordform === "Membaca");
     assert.strictEqual(cap?.answer, "confirmed");
+    assert.strictEqual(cap?.via, "lowercase");
     assert.deepStrictEqual(
       cap?.occurrences.map((o) => [o.line, o.column]),
       [[2, 0]],

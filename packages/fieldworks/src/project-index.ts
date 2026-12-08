@@ -19,6 +19,12 @@ import type {
   WsInfo,
 } from "./types.ts";
 
+/** An entry and those of its MSAs a lookup matched. */
+export interface MsaMatch {
+  entryId: string;
+  msaIds: string[];
+}
+
 export interface IndexOptions {
   /**
    * `<ProgramData>/SIL/WritingSystemRepository`, used when the project store lacks a tag.
@@ -39,6 +45,7 @@ const CLASSES: ReadonlySet<string> = new Set([
   "MoInflAffMsa",
   "MoDerivAffMsa",
   "PartOfSpeech",
+  "MoInflClass",
   "WfiWordform",
   "Text",
   "StText",
@@ -108,7 +115,9 @@ export class ProjectIndex {
   private readonly morphTypes = new Map<string, MorphType>();
   private readonly senses = new Map<string, RawSense>();
   private readonly msas = new Map<string, Msa>();
-  private readonly pos = new Map<string, PartOfSpeech>();
+  private readonly pos = new Map<string, PartOfSpeech & { parent?: string }>();
+  private readonly msaOwner = new Map<string, string>();
+  private readonly inflClassNames = new Set<string>();
   private readonly wordformList: Wordform[] = [];
   private readonly textObjs = new Map<string, { title: MultiStr; contents?: string }>();
   private readonly stTexts = new Map<string, string[]>();
@@ -196,6 +205,7 @@ export class ProjectIndex {
         break;
       case "MoStemMsa":
       case "MoInflAffMsa":
+        if (o.ownerGuid) this.msaOwner.set(o.guid, o.ownerGuid);
         this.msas.set(o.guid, {
           id: o.guid,
           kind: o.cls === "MoStemMsa" ? "stem" : "inflectional",
@@ -203,6 +213,7 @@ export class ProjectIndex {
         });
         break;
       case "MoDerivAffMsa":
+        if (o.ownerGuid) this.msaOwner.set(o.guid, o.ownerGuid);
         this.msas.set(o.guid, {
           id: o.guid,
           kind: "derivational",
@@ -215,7 +226,16 @@ export class ProjectIndex {
           id: o.guid,
           name: multi("Name"),
           abbreviation: multi("Abbreviation"),
+          ...(o.ownerGuid && { parent: o.ownerGuid }),
         });
+        break;
+      case "MoInflClass":
+        for (const n of [
+          ...Object.values(multi("Name")),
+          ...Object.values(multi("Abbreviation")),
+        ]) {
+          this.inflClassNames.add(fold(n));
+        }
         break;
       case "WfiWordform":
         this.wordformList.push({
@@ -278,44 +298,99 @@ export class ProjectIndex {
     return [...this.entries.keys()];
   }
 
-  /** Entries with a sense whose gloss, in any writing system, equals `gloss` (NFC, ignoring case). Ids in file order. */
-  entriesByGloss(gloss: string): string[] {
+  /** Analysis writing systems in LibLCM's order: current, the other analysis ones, then English. */
+  private analysisOrder(): WsId[] {
+    const order = [...this.lang.curAnalysis];
+    for (const ws of this.lang.analysis) if (!order.includes(ws)) order.push(ws);
+    if (!order.includes("en")) order.push("en");
+    return order;
+  }
+
+  /** The text in the first writing system of `order` that has any; `***` and blank are none (as Motif's GlossOf). */
+  private firstIn(m: MultiStr | undefined, order: WsId[]): string | undefined {
+    for (const ws of order) {
+      const t = m?.[ws];
+      if (t) return t.trim() === "" || t === "***" ? undefined : t;
+    }
+    return undefined;
+  }
+
+  /** The MSAs each entry owns, in file order. */
+  private entryMsas(): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    for (const [id, owner] of this.msaOwner) {
+      if (!this.entries.has(owner)) continue;
+      const list = out.get(owner);
+      if (list) list.push(id);
+      else out.set(owner, [id]);
+    }
+    return out;
+  }
+
+  /** The sense Motif reads an MSA's gloss from: the one linked to it, else the entry's first. */
+  private senseOf(entry: RawEntry, msaId: string): RawSense | undefined {
+    const own = entry.senses.flatMap((sid) => this.senses.get(sid) ?? []);
+    return own.find((s) => s.msa?.toLowerCase() === msaId.toLowerCase()) ?? own[0];
+  }
+
+  /**
+   * The analyses (MSAs) whose gloss equals `gloss` (NFC, ignoring case), as Motif's class token does:
+   * the gloss of the sense linked to the MSA, in the first analysis writing system that has one.
+   * Grouped by entry, in file order.
+   */
+  msasByGloss(gloss: string): MsaMatch[] {
     const want = fold(gloss);
     if (want === "") return [];
-    const out: string[] = [];
-    for (const e of this.entries.values()) {
-      const hit = e.senses.some((sid) =>
-        Object.values(this.senses.get(sid)?.gloss ?? {}).some((g) => fold(g) === want),
-      );
-      if (hit) out.push(e.id);
+    const order = this.analysisOrder();
+    return this.matchMsas((entry, msaId) => {
+      const sense = this.senseOf(entry, msaId);
+      const g = sense && this.firstIn(sense.gloss, order);
+      return g !== undefined && fold(g) === want;
+    });
+  }
+
+  /**
+   * The stem MSAs whose category, or any category above it, has this name or abbreviation (NFC,
+   * ignoring case), as Motif's `root.class:` does; the names are read in the first analysis writing
+   * system that has one. A stem with no category matches none.
+   */
+  stemMsasByCategory(category: string): MsaMatch[] {
+    const want = fold(category);
+    if (want === "") return [];
+    const order = this.analysisOrder();
+    return this.matchMsas((_entry, msaId) => {
+      const msa = this.msas.get(msaId);
+      if (msa?.kind !== "stem") return false;
+      const seen = new Set<string>();
+      for (let at = msa.partOfSpeech; at && !seen.has(at); at = this.pos.get(at)?.parent) {
+        seen.add(at);
+        const pos = this.pos.get(at);
+        if (!pos) break;
+        const names = [this.firstIn(pos.name, order), this.firstIn(pos.abbreviation, order)];
+        if (names.some((n) => n !== undefined && fold(n) === want)) return true;
+      }
+      return false;
+    });
+  }
+
+  private matchMsas(test: (entry: RawEntry, msaId: string) => boolean): MsaMatch[] {
+    const out: MsaMatch[] = [];
+    for (const [entryId, msaIds] of this.entryMsas()) {
+      const entry = this.entries.get(entryId) as RawEntry;
+      const hit = msaIds.filter((m) => test(entry, m));
+      if (hit.length > 0) out.push({ entryId, msaIds: hit });
     }
     return out;
   }
 
   /**
-   * Stem entries with a sense whose stem MSA's part of speech has this name or abbreviation (NFC,
-   * ignoring case). A stem with no category matches none. Categories above it are not followed: the
-   * index does not keep the part-of-speech tree. Ids in file order.
+   * The other meanings a bare token has in Motif's morph query besides a gloss: a morph kind (stem,
+   * derivational, inflectional, affix) or an inflection class's name or abbreviation.
    */
-  stemEntriesByCategory(category: string): string[] {
-    const want = fold(category);
-    if (want === "") return [];
-    const out: string[] = [];
-    for (const e of this.entries.values()) {
-      const hit = e.senses.some((sid) => {
-        const msa = this.msas.get(this.senses.get(sid)?.msa ?? "");
-        const pos =
-          msa?.kind === "stem" && msa.partOfSpeech ? this.pos.get(msa.partOfSpeech) : undefined;
-        return (
-          pos !== undefined &&
-          [...Object.values(pos.name), ...Object.values(pos.abbreviation)].some(
-            (n) => fold(n) === want,
-          )
-        );
-      });
-      if (hit) out.push(e.id);
-    }
-    return out;
+  classToken(token: string): "kind" | "inflection-class" | undefined {
+    const t = fold(token);
+    if (["stem", "derivational", "inflectional", "affix"].includes(t)) return "kind";
+    return this.inflClassNames.has(t) ? "inflection-class" : undefined;
   }
 
   msa(id: string): Msa | undefined {
@@ -323,7 +398,10 @@ export class ProjectIndex {
   }
 
   partOfSpeech(id: string): PartOfSpeech | undefined {
-    return this.pos.get(id);
+    const p = this.pos.get(id);
+    if (!p) return undefined;
+    const { parent: _parent, ...rest } = p;
+    return rest;
   }
 
   /**

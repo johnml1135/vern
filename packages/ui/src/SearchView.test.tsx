@@ -45,7 +45,8 @@ const outcome: WorkspaceOutcome = {
   skipped: ["x.bin"],
   wordforms: 7,
   truncated: 0,
-  resolved: [{ token: "read", kind: "gloss", entries: 1 }],
+  resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 2 }],
+  omitted: { files: 0, oversize: 0, overTotal: 0 },
 };
 const view = (state: Partial<SearchState>, extra = {}) => {
   const props = { onRun: vi.fn(), onCancel: vi.fn(), onOpen: vi.fn(), ...extra };
@@ -89,7 +90,7 @@ describe("SearchView", () => {
     const undecided = within(screen.getByRole("region", { name: "Undecided" }));
     expect(undecided.getByText("confirm.limit")).toBeTruthy();
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain("No (4)");
-    expect(screen.getByText("gloss read: 1 entry")).toBeTruthy();
+    expect(screen.getByText("gloss read: 2 analyses in 1 entry")).toBeTruthy();
     fireEvent.click(confirmed.getByRole("button", { name: "notes/a.txt:5" }));
     expect(p.onOpen).toHaveBeenCalledWith(occ(4));
   });
@@ -98,6 +99,36 @@ describe("SearchView", () => {
     view({ status: "done", outcome: { ...outcome, truncated: 12 } });
     expect(screen.getByText(/12 wordforms were left out/)).toBeTruthy();
     expect(screen.getByText(/1 files have no reader/)).toBeTruthy();
+  });
+
+  it("says which files the limits left out", () => {
+    view({
+      status: "done",
+      outcome: { ...outcome, omitted: { files: 12, oversize: 2, overTotal: 3 } },
+    });
+    expect(screen.getByText(/12 files were left out: over the file limit/)).toBeTruthy();
+    expect(screen.getByText(/2 files were skipped: over the size limit/)).toBeTruthy();
+    expect(screen.getByText(/3 files were left out: over the total size limit/)).toBeTruthy();
+  });
+
+  it("says nothing about limits when none were hit", () => {
+    view({ status: "done", outcome });
+    expect(screen.queryByText(/left out: over/)).toBeNull();
+  });
+
+  it("marks a hit found through its lowercase form", () => {
+    const hits = [
+      { ...(outcome.hits[1] as WorkspaceOutcome["hits"][number]), via: "lowercase" as const },
+    ];
+    view({ status: "done", outcome: { ...outcome, hits } });
+    expect(screen.getByText("found as lowercase")).toBeTruthy();
+  });
+
+  it("states how the search differs from Motif's morph query", () => {
+    view({ status: "done", outcome });
+    const note = screen.getByRole("note", { name: "Differences from Motif" });
+    expect(note.textContent).toContain("lowercase");
+    expect(note.textContent).toContain("vernacular");
   });
 
   it("says when the files hold no words", () => {

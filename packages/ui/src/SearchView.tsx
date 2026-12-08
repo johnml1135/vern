@@ -40,6 +40,7 @@ function Hit({ hit, onOpen }: { hit: WorkspaceHit; onOpen: (o: Occurrence) => vo
     <li className="vern-hit" data-answer={hit.answer}>
       <span className="vern-hit-word">{hit.wordform}</span>
       {hit.reason ? <span className="vern-hit-reason"> {hit.reason}</span> : null}
+      {hit.via === "lowercase" ? <span className="vern-muted"> found as lowercase</span> : null}
       {hit.analyses.map((a) => (
         <div className="vern-hit-analysis" key={a.id}>
           {morphLine(a)}
@@ -111,12 +112,27 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
           </p>
           {o.resolved.map((r) => (
             <p className="vern-muted" key={`${r.kind}:${r.token}`}>
-              {r.kind} {r.token}: {r.entries} {r.entries === 1 ? "entry" : "entries"}
+              {r.kind} {r.token}: {r.msas} {r.msas === 1 ? "analysis" : "analyses"} in {r.entries}{" "}
+              {r.entries === 1 ? "entry" : "entries"}
             </p>
           ))}
           {o.truncated > 0 ? (
             <p role="note">{o.truncated} wordforms were left out: too many to search at once.</p>
           ) : null}
+          {o.omitted.files > 0 ? (
+            <p role="note">{o.omitted.files} files were left out: over the file limit.</p>
+          ) : null}
+          {o.omitted.oversize > 0 ? (
+            <p role="note">{o.omitted.oversize} files were skipped: over the size limit.</p>
+          ) : null}
+          {o.omitted.overTotal > 0 ? (
+            <p role="note">{o.omitted.overTotal} files were left out: over the total size limit.</p>
+          ) : null}
+          <p role="note" aria-label="Differences from Motif" className="vern-muted">
+            Matches like Motif's morph query, except: a capitalised word is also tried in lowercase,
+            and only text in the project's vernacular languages is searched. Class and
+            inflection-type names are refused, not searched.
+          </p>
           {o.skipped.length > 0 ? (
             <p className="vern-muted">{o.skipped.length} files have no reader and were skipped.</p>
           ) : null}

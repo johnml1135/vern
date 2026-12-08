@@ -15,6 +15,8 @@ export interface SearchOptions {
   maxConfirm?: number;
   /** Checked before the screen, during it and between analyses; the result is `cancelled`. */
   signal?: AbortSignal;
+  /** Entries whose matches count only through these MSAs (lowercase ids); see `resolveQuery`. */
+  restrict?: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 export type SearchCounts = Record<SearchAnswer, number>;
@@ -105,7 +107,7 @@ export async function searchMorphemes(
       keep(row.wordform, answer, `confirm.${parsed.error.code}`);
       continue;
     }
-    const used = matchingAnalyses(parsed.value.analyses, objects);
+    const used = matchingAnalyses(parsed.value.analyses, objects, opts.restrict);
     if (used.length > 0) {
       counts.confirmed++;
       hits.push({ wordform: row.wordform, answer: "confirmed", analyses: used });

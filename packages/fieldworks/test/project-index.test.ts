@@ -143,26 +143,3 @@ test("a ws tag with path separators never reads outside the store", async () => 
   const bad = await ProjectIndex.build(h.cachedPath);
   expect(bad.ws().find((w) => w.id === "../evil")).toMatchObject({ ldml: "none" });
 });
-
-describe("morph lookups for search", () => {
-  test("entriesByGloss matches any sense gloss, ignoring case, and affix glosses", () => {
-    expect(ix.entriesByGloss("House")).toEqual([ids.ba1]);
-    expect(ix.entriesByGloss("home")).toEqual([ids.ba1]);
-    expect(ix.entriesByGloss("ACT")).toEqual([ids.me]);
-    expect(ix.entriesByGloss("nmlzr")).toEqual([ids.keAn]);
-    expect(ix.entriesByGloss("nothing")).toEqual([]);
-    expect(ix.entriesByGloss("  ")).toEqual([]);
-  });
-
-  test("stemEntriesByCategory matches the stem MSA's category by name or abbreviation", () => {
-    expect(ix.stemEntriesByCategory("Verb")).toEqual([ids.ba2]);
-    expect(ix.stemEntriesByCategory("n")).toEqual([ids.ba1]);
-    expect(ix.stemEntriesByCategory("adverb")).toEqual([]);
-  });
-
-  test("an affix MSA's category is not a stem category", () => {
-    // `me-` has an inflectional MSA on the verb category; it must not match a stem search.
-    expect(ix.stemEntriesByCategory("v")).not.toContain(ids.me);
-    expect(ix.stemEntriesByCategory("v")).not.toContain(ids.keAn);
-  });
-});

@@ -1,21 +1,32 @@
 import type { Query, Result } from "../types.ts";
 
+/** An entry and the MSAs (analyses) of it that a lookup matched. */
+export interface MsaMatch {
+  entryId: string;
+  msaIds: string[];
+}
+
 /**
  * What the host knows about the project's lexicon. `ProjectIndex` (packages/fieldworks) satisfies it,
- * so the engine never reads a `.fwdata`.
+ * so the engine never reads a `.fwdata`. The lookups follow Motif's: per analysis (MSA), glosses in the
+ * analysis writing systems, categories including their sub-categories.
  */
 export interface Lexicon {
-  /** Entries with a sense whose gloss equals this, ignoring case. */
-  entriesByGloss(gloss: string): string[];
-  /** Stem entries whose stem MSA's category has this name or abbreviation, ignoring case. */
-  stemEntriesByCategory(category: string): string[];
+  msasByGloss(gloss: string): MsaMatch[];
+  stemMsasByCategory(category: string): MsaMatch[];
+  /** The other meaning a bare token has in Motif: a morph kind or an inflection class's name. */
+  classToken(token: string): "kind" | "inflection-class" | undefined;
 }
 
 export interface ResolvedToken {
   token: string;
   kind: "gloss" | "category";
   entries: number;
+  msas: number;
 }
+
+/** Entries (lowercase ids) whose matches are limited to these MSAs (lowercase ids): the analyses the gloss or category named. */
+export type MsaRestriction = ReadonlyMap<string, ReadonlySet<string>>;
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -30,59 +41,97 @@ const CATEGORY = /^root\.class:(.*)$/;
 // compiler refuses it with its own message. A bare token is a Motif class token.
 const PLAIN = /^[^:]+$/;
 
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Motif has no gloss or category node. It spells them as morph items: `root.class:CATEGORY` (a stem in
- * a part of speech) and a class token such as `AV` (an entry gloss). `pangloss screen` marks objects by
- * id only, so the host resolves those items to `entry:` ids with the project's lexicon and the query
- * that reaches the screen is still a plain motif.query.v2 `morph` query. Items already spelled
- * `entry:`, `msa:` or anything else pass through unchanged for `compileQuery` to accept or refuse.
+ * Motif has no gloss or category node. It spells them as morph items: `root.class:CATEGORY` (a stem in a
+ * category or one below it) and a class token such as `AV` (the gloss of an analysis). `pangloss screen`
+ * marks objects by id only, so the host resolves those items with the project's lexicon to `entry:` ids,
+ * and the search then keeps only analyses that use the matched MSAs (`restrict`), as Motif's per-analysis
+ * test does. The query that reaches the screen is still a plain motif.query.v2 `morph` query.
  *
- * A token that matches no entry is `no_match`, never an empty search. Class and inflection-type tokens
- * are not resolved: only the gloss meaning of a bare token is.
+ * Items already spelled `entry:`, `msa:` or anything else pass through for `compileQuery` to accept or
+ * refuse; a bare guid is an id in Motif, not a gloss, so it passes through too. A token that matches
+ * nothing is `no_match`, never an empty search. A bare token Motif also reads as a morph kind or an
+ * inflection class is refused (`unsupported_query`): resolving only its gloss meaning would answer a
+ * narrower question than Motif.
  */
 export function resolveQuery(
   q: unknown,
   lexicon: Lexicon,
-): Result<{ query: unknown; resolved: ResolvedToken[] }> {
-  if (!isObj(q) || q.where === undefined) return { ok: true, value: { query: q, resolved: [] } };
+): Result<{ query: unknown; resolved: ResolvedToken[]; restrict: MsaRestriction }> {
+  const none = (query: unknown) => ({
+    ok: true as const,
+    value: { query, resolved: [] as ResolvedToken[], restrict: new Map() as MsaRestriction },
+  });
+  if (!isObj(q) || q.where === undefined) return none(q);
   const where = q.where;
   const branches: unknown[] = isObj(where) && Array.isArray(where.or) ? where.or : [where];
   const out: unknown[] = [];
   const resolved: ResolvedToken[] = [];
+  const restrict = new Map<string, Set<string>>();
   const seen = new Set<string>();
+  const unrestricted = new Set<string>();
   for (const b of branches) {
     const morph =
       isObj(b) && typeof b.morph === "string" && Object.keys(b).length === 1 ? b.morph : undefined;
-    const cat = morph === undefined ? null : CATEGORY.exec(morph);
-    const isGloss = morph !== undefined && !cat && PLAIN.test(morph);
-    if (morph === undefined || (!cat && !isGloss)) {
+    if (morph === undefined) {
+      out.push(b);
+      continue;
+    }
+    const explicit = /^entry:(.+)$/.exec(morph);
+    if (explicit) unrestricted.add((explicit[1] as string).toLowerCase());
+    const cat = CATEGORY.exec(morph);
+    const isGloss = !cat && PLAIN.test(morph) && !GUID.test(morph.trim());
+    if (!cat && !isGloss) {
       out.push(b);
       continue;
     }
     const token = (cat ? (cat[1] as string) : morph).trim();
-    if (token === "")
+    if (token === "") {
       return fail("bad_request", `${morph}: the ${cat ? "category" : "gloss"} is empty`);
-    const ids = cat ? lexicon.stemEntriesByCategory(token) : lexicon.entriesByGloss(token);
-    if (ids.length === 0) {
+    }
+    if (isGloss) {
+      const other = lexicon.classToken(token);
+      if (other) {
+        return fail(
+          "unsupported_query",
+          `${JSON.stringify(token)} is also ${other === "kind" ? "a morph kind" : "an inflection class"} in Motif's morph query, which vern cannot search; use entry: or msa: ids, or a gloss that is not also a class`,
+        );
+      }
+    }
+    const matches = cat ? lexicon.stemMsasByCategory(token) : lexicon.msasByGloss(token);
+    if (matches.length === 0) {
       return fail(
         "no_match",
         cat
-          ? `no stem entry has the category ${JSON.stringify(token)}`
-          : `no entry has the gloss ${JSON.stringify(token)} (class and inflection-type tokens are not searched)`,
+          ? `no stem has the category ${JSON.stringify(token)} or one below it`
+          : `no analysis has the gloss ${JSON.stringify(token)} in an analysis writing system`,
       );
     }
-    resolved.push({ token, kind: cat ? "category" : "gloss", entries: ids.length });
-    for (const id of ids) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      out.push({ morph: `entry:${id}` });
+    resolved.push({
+      token,
+      kind: cat ? "category" : "gloss",
+      entries: matches.length,
+      msas: matches.reduce((n, m) => n + m.msaIds.length, 0),
+    });
+    for (const m of matches) {
+      const key = m.entryId.toLowerCase();
+      const set = restrict.get(key) ?? new Set<string>();
+      for (const id of m.msaIds) set.add(id.toLowerCase());
+      restrict.set(key, set);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ morph: `entry:${m.entryId}` });
     }
   }
+  // An entry named outright is searched whole, whatever a gloss or category also said about it.
+  for (const id of unrestricted) restrict.delete(id);
   const query: Query = {
     ...(q as unknown as Query),
     where: out.length === 1 ? (out[0] as Query["where"]) : ({ or: out } as Query["where"]),
   };
-  return { ok: true, value: { query, resolved } };
+  return { ok: true, value: { query, resolved, restrict } };
 }
 
 /**

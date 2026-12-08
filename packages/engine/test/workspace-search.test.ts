@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  collectFiles,
   extractorForPath,
   findWordforms,
   type Lexicon,
@@ -19,9 +20,23 @@ const transcript = here("./fixtures/indonesian.transcript.jsonl");
 const ROOT_BACA = "22821834-bee9-4902-a6bc-8507ab88dfc4";
 const BUILD = "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a";
 
+const MSA_BACA = "bc49ba56-50ab-4a23-b1dd-169ffc770735";
 const lexicon: Lexicon = {
-  entriesByGloss: (g) => (g.toLowerCase() === "read" ? [ROOT_BACA] : []),
-  stemEntriesByCategory: (c) => (c.toLowerCase() === "verb" ? [ROOT_BACA, "e2"] : []),
+  msasByGloss: (g) =>
+    g.toLowerCase() === "read" ? [{ entryId: ROOT_BACA, msaIds: [MSA_BACA] }] : [],
+  stemMsasByCategory: (c) =>
+    c.toLowerCase() === "verb"
+      ? [
+          { entryId: ROOT_BACA, msaIds: [MSA_BACA] },
+          { entryId: "e2", msaIds: ["m2", "m3"] },
+        ]
+      : [],
+  classToken: (t) =>
+    ["stem", "affix"].includes(t.toLowerCase())
+      ? "kind"
+      : t.toLowerCase() === "cl1"
+        ? "inflection-class"
+        : undefined,
 };
 
 describe("parseQueryText", () => {
@@ -52,17 +67,18 @@ describe("resolveQuery", () => {
     where: morphs.length === 1 ? { morph: morphs[0] } : { or: morphs.map((morph) => ({ morph })) },
   });
 
-  it("turns a gloss into entry ids", () => {
+  it("turns a gloss into entry ids and keeps the MSAs it matched", () => {
     expect(resolveQuery(q("Read"), lexicon)).toEqual({
       ok: true,
       value: {
         query: { ...q("x"), where: { morph: `entry:${ROOT_BACA}` } },
-        resolved: [{ token: "Read", kind: "gloss", entries: 1 }],
+        resolved: [{ token: "Read", kind: "gloss", entries: 1, msas: 1 }],
+        restrict: new Map([[ROOT_BACA, new Set([MSA_BACA])]]),
       },
     });
   });
 
-  it("turns root.class:CATEGORY into stem entry ids and drops duplicates across items", () => {
+  it("turns root.class:CATEGORY into the entries of the category's MSAs, restricted to them", () => {
     const r = resolveQuery(q("root.class:verb", "read", "msa:m1"), lexicon);
     expect(r).toMatchObject({
       ok: true,
@@ -73,17 +89,41 @@ describe("resolveQuery", () => {
           },
         },
         resolved: [
-          { token: "verb", kind: "category", entries: 2 },
-          { token: "read", kind: "gloss", entries: 1 },
+          { token: "verb", kind: "category", entries: 2, msas: 3 },
+          { token: "read", kind: "gloss", entries: 1, msas: 1 },
         ],
       },
     });
+    expect(r.ok && r.value.restrict).toEqual(
+      new Map([
+        [ROOT_BACA, new Set([MSA_BACA])],
+        ["e2", new Set(["m2", "m3"])],
+      ]),
+    );
   });
 
-  it("leaves entry:, msa: and other spellings for the compiler", () => {
-    const query = q("entry:a", "form:b");
-    expect(resolveQuery(query, lexicon)).toEqual({ ok: true, value: { query, resolved: [] } });
+  it("an explicit entry: item for the same entry lifts the restriction", () => {
+    const r = resolveQuery(q("read", `entry:${ROOT_BACA.toUpperCase()}`), lexicon);
+    expect(r.ok && r.value.restrict.size).toBe(0);
   });
+
+  it("leaves entry:, msa:, other spellings and bare guids for the compiler", () => {
+    const query = q("entry:a", "form:b", ROOT_BACA);
+    expect(resolveQuery(query, lexicon)).toEqual({
+      ok: true,
+      value: { query, resolved: [], restrict: new Map() },
+    });
+  });
+
+  it.each([["Stem"], ["affix"], ["CL1"]])(
+    "refuses %s, which Motif also reads as a class, instead of half-resolving it",
+    (token) => {
+      expect(resolveQuery(q(token), lexicon)).toMatchObject({
+        ok: false,
+        error: { code: "unsupported_query", message: expect.stringContaining(token) },
+      });
+    },
+  );
 
   it("says which token matched nothing instead of searching for nothing", () => {
     expect(resolveQuery(q("zzz"), lexicon)).toMatchObject({
@@ -102,9 +142,9 @@ describe("resolveQuery", () => {
 });
 
 describe("findWordforms", () => {
-  it("finds words with line, column and raw range, over CRLF too", () => {
+  it("finds words with line, column and raw range, over CRLF too", async () => {
     const text = "membaca baca\r\nBaca membaca\r\n";
-    const { wordforms } = findWordforms([{ path: "a.txt", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.txt", text }]);
     expect([...wordforms.keys()]).toEqual(["membaca", "baca", "Baca"]);
     const m = wordforms.get("membaca");
     expect(m?.count).toBe(2);
@@ -115,24 +155,24 @@ describe("findWordforms", () => {
     for (const o of m?.occurrences ?? []) expect(text.slice(o.start, o.end)).toBe("membaca");
   });
 
-  it("reads prose only: Markdown code and markup are not words", () => {
+  it("reads prose only: Markdown code and markup are not words", async () => {
     const text = "Saya **membaca** buku.\n\n```\nxqzvk\n```\n";
-    const { wordforms } = findWordforms([{ path: "a.md", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.md", text }]);
     expect([...wordforms.keys()]).toEqual(["Saya", "membaca", "buku"]);
     const o = wordforms.get("membaca")?.occurrences[0];
     expect(text.slice(o?.start, o?.end)).toBe("membaca");
   });
 
-  it("maps words in USFM back to the raw file", () => {
+  it("maps words in USFM back to the raw file", async () => {
     const text = "\\id MAT\n\\c 1\n\\p\n\\v 1 membaca \\w baca|x\\w* buku\n";
-    const { wordforms } = findWordforms([{ path: "a.usfm", text }]);
+    const { wordforms } = await findWordforms([{ path: "a.usfm", text }]);
     const o = wordforms.get("membaca")?.occurrences[0];
     expect(o && text.slice(o.start, o.end)).toBe("membaca");
     expect(o?.line).toBe(3);
   });
 
-  it("keeps apostrophes and hyphens inside words, not at their edges", () => {
-    const { wordforms } = findWordforms([
+  it("keeps apostrophes and hyphens inside words, not at their edges", async () => {
+    const { wordforms } = await findWordforms([
       { path: "a.txt", text: "ka'bar rata-rata don\u2019t 'quoted' -dash- a--b" },
     ]);
     expect([...wordforms.keys()]).toEqual([
@@ -146,22 +186,22 @@ describe("findWordforms", () => {
     ]);
   });
 
-  it("skips spans whose language set excludes the vernacular and counts spans with none", () => {
+  it("skips spans whose language set excludes the vernacular and counts spans with none", async () => {
     const text = "The [kitabu]{ws=qaa} and [كتاب]{ws=ar}\n";
-    const { wordforms } = findWordforms([{ path: "a.fw.md", text }], { vernacular: ["qaa"] });
+    const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], { vernacular: ["qaa"] });
     expect([...wordforms.keys()].sort()).toEqual(["The", "and", "kitabu"].sort());
-    const all = findWordforms([{ path: "a.fw.md", text }]);
+    const all = await findWordforms([{ path: "a.fw.md", text }]);
     expect(all.wordforms.has("كتاب")).toBe(true);
   });
 
-  it("matches a language tag by its primary subtag", () => {
+  it("matches a language tag by its primary subtag", async () => {
     const text = "[kitabu]{ws=id-ID} [buku]{ws=en}\n";
-    const { wordforms } = findWordforms([{ path: "a.fw.md", text }], { vernacular: ["id"] });
+    const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], { vernacular: ["id"] });
     expect([...wordforms.keys()]).toEqual(["kitabu"]);
   });
 
-  it("caps kept occurrences but counts all, and lists files it cannot read", () => {
-    const { wordforms, skipped } = findWordforms(
+  it("caps kept occurrences but counts all, and lists files it cannot read", async () => {
+    const { wordforms, skipped } = await findWordforms(
       [
         { path: "a.txt", text: "x x x x" },
         { path: "b.bin", text: "x" },
@@ -173,7 +213,51 @@ describe("findWordforms", () => {
     expect(skipped).toEqual(["b.bin"]);
   });
 
-  it("chooses the extractor by the longest known extension", () => {
+  it("splits lines on a lone CR, on LF and on CRLF alike", async () => {
+    const text = "aa\rbb\ncc\r\ndd";
+    const { wordforms } = await findWordforms([{ path: "a.txt", text }]);
+    const at = (w: string) => wordforms.get(w)?.occurrences[0];
+    expect([at("aa")?.line, at("bb")?.line, at("cc")?.line, at("dd")?.line]).toEqual([0, 1, 2, 3]);
+    expect([at("bb")?.column, at("dd")?.column]).toEqual([0, 0]);
+  });
+
+  it("maps a word after an escape and a surrogate pair back to the raw file", async () => {
+    const text = '{"a": "caf\\u00e9 \\ud83d\\ude00 membaca"}';
+    const { wordforms } = await findWordforms([{ path: "a.json", text }]);
+    const o = wordforms.get("membaca")?.occurrences[0];
+    expect(o && text.slice(o.start, o.end)).toBe("membaca");
+    const w = wordforms.get("caf\u00e9")?.occurrences[0];
+    expect(w && text.slice(w.start, w.end)).toBe("caf\\u00e9");
+  });
+
+  it("stops at once when the signal is already aborted", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    const { wordforms } = await findWordforms([{ path: "a.txt", text: "aa" }], {
+      signal: ac.signal,
+    });
+    expect(wordforms.size).toBe(0);
+  });
+
+  it("checks the signal between files", async () => {
+    const ac = new AbortController();
+    const files = Array.from({ length: 5 }, (_, i) => ({ path: `f${i}.txt`, text: `w${i}` }));
+    // Aborts as soon as the loop first yields to the event loop.
+    setTimeout(() => ac.abort(), 0);
+    const { wordforms } = await findWordforms(files, { signal: ac.signal, sliceMs: 0 });
+    expect(wordforms.size).toBeLessThan(5);
+  });
+
+  it("yields to the event loop between files so the host stays responsive", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 0);
+    const files = Array.from({ length: 20 }, (_, i) => ({ path: `f${i}.txt`, text: `w${i}` }));
+    await findWordforms(files, { sliceMs: 0 });
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(0);
+  });
+
+  it("chooses the extractor by the longest known extension", async () => {
     expect(extractorForPath("Notes.FW.MD")?.id).not.toBe(extractorForPath("notes.md")?.id);
     expect(extractorForPath("a.exe")).toBeUndefined();
   });
@@ -237,7 +321,7 @@ describe("searchWorkspace", () => {
       skipped: ["x.bin"],
       wordforms: 3,
       truncated: 0,
-      resolved: [{ token: "read", kind: "gloss", entries: 1 }],
+      resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 1 }],
       counts: { confirmed: 1, maybe: 0, no: 1, undecided: 1 },
     });
     // confirmed before undecided
@@ -330,5 +414,137 @@ describe("searchWorkspace", () => {
       { signal: ac.signal },
     );
     expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+  });
+
+  it("tries a Turkish word's lowercase under the vernacular's own casing rules", async () => {
+    const { screen, asked } = screenOf({});
+    await searchWorkspace(
+      { screen, engine: await engine(), lexicon },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
+      [{ path: "a.txt", text: "\u0130stanbul I\u015f\u0131k" }],
+      { vernacular: ["tr"] },
+    );
+    expect(asked.words).toEqual([
+      "\u0130stanbul",
+      "I\u015f\u0131k",
+      "istanbul",
+      "\u0131\u015f\u0131k",
+    ]);
+  });
+
+  it("composes the lowercase form to NFC, and falls back when the tag is not valid", async () => {
+    const { screen, asked } = screenOf({});
+    await searchWorkspace(
+      { screen, engine: await engine(), lexicon },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
+      [{ path: "a.txt", text: "E\u0301cole" }],
+      { vernacular: ["not a tag"] },
+    );
+    expect(asked.words).toEqual(["E\u0301cole", "\u00e9cole"]);
+  });
+
+  it("marks a hit that stands on the lowercase answer", async () => {
+    const { screen } = screenOf({ membaca: "maybe", bacaan: "maybe" });
+    const r = await searchWorkspace(
+      { screen, engine: await engine(), lexicon },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
+      [{ path: "a.txt", text: "Membaca bacaan" }],
+    );
+    const by = Object.fromEntries((r.ok ? r.value.hits : []).map((h) => [h.wordform, h]));
+    expect(by.Membaca?.via).toBe("lowercase");
+    expect(by.bacaan?.via).toBeUndefined();
+  });
+
+  it("orders hits confirmed, maybe, undecided whatever the file order", async () => {
+    const { screen } = screenOf({ bacaan: "undecided", baca: "maybe", membaca: "maybe" });
+    const r = await searchWorkspace(
+      { screen, engine: await engine(), lexicon },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
+      [{ path: "a.txt", text: "bacaan baca membaca" }],
+    );
+    expect(r.ok && r.value.hits.map((h) => h.answer)).toEqual(["confirmed", "maybe", "undecided"]);
+  });
+
+  it("keeps only analyses that use the matched MSA, so another sense is not confirmed", async () => {
+    const other: Lexicon = {
+      ...lexicon,
+      msasByGloss: () => [{ entryId: ROOT_BACA, msaIds: ["00000000-0000-0000-0000-0000000000ff"] }],
+    };
+    const { screen } = screenOf({ membaca: "maybe" });
+    const r = await searchWorkspace(
+      { screen, engine: await engine(), lexicon: other },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: "read" } },
+      [{ path: "a.txt", text: "membaca" }],
+    );
+    expect(r.ok && r.value.hits).toEqual([]);
+    expect(r.ok && r.value.counts.no).toBe(1);
+  });
+
+  it("passes the omitted files through and does not search a cancelled run's files", async () => {
+    const { screen } = screenOf({});
+    const omitted = { files: 3, oversize: 1, overTotal: 2 };
+    const r = await searchWorkspace(
+      { screen, engine: await engine(), lexicon },
+      { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
+      [{ path: "a.txt", text: "aa" }],
+      { omitted },
+    );
+    expect(r.ok && r.value.omitted).toEqual(omitted);
+  });
+});
+
+describe("collectFiles", () => {
+  const cand = (path: string, size: number, text = path) => ({ path, size, read: () => text });
+
+  it("counts a file over the per-file size, over the total, and past the file count separately", async () => {
+    const r = await collectFiles(
+      [cand("a", 40), cand("big", 500), cand("b", 40), cand("c", 40), cand("d", 1), cand("e", 1)],
+      { maxFiles: 3, maxFileBytes: 100, maxTotalBytes: 100 },
+    );
+    // big is over the size limit; c would take the total past 100; d fits; e is past the count.
+    expect(r.files.map((f) => f.path)).toEqual(["a", "b", "d"]);
+    expect(r.omitted).toEqual({ files: 1, oversize: 1, overTotal: 1 });
+  });
+
+  it("does not read what it leaves out", async () => {
+    const read = vi.fn(() => "x");
+    await collectFiles(
+      [
+        { path: "big", size: 500, read },
+        { path: "a", size: 1, read },
+        { path: "b", size: 1, read },
+      ],
+      { maxFiles: 1, maxFileBytes: 100 },
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts files past the count limit", async () => {
+    const r = await collectFiles([cand("a", 1), cand("b", 1), cand("c", 1)], { maxFiles: 1 });
+    expect(r.files).toHaveLength(1);
+    expect(r.omitted).toEqual({ files: 2, oversize: 0, overTotal: 0 });
+  });
+
+  it("skips a file that cannot be read without failing", async () => {
+    const r = await collectFiles(
+      [
+        {
+          path: "gone",
+          size: 1,
+          read: () => {
+            throw new Error("ENOENT");
+          },
+        },
+        cand("a", 1),
+      ],
+      {},
+    );
+    expect(r.files.map((f) => f.path)).toEqual(["a"]);
+  });
+
+  it("stops when the signal aborts", async () => {
+    const ac = new AbortController();
+    ac.abort();
+    expect((await collectFiles([cand("a", 1)], {}, { signal: ac.signal })).files).toEqual([]);
   });
 });
