@@ -25,7 +25,7 @@ const fakeServe = here("../src/fake-pangloss.ts");
 const transcript = here("./fixtures/indonesian.transcript.jsonl");
 
 const ROOT_BACA = "22821834-bee9-4902-a6bc-8507ab88dfc4";
-const BUILD = "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a";
+const BUILD = "pangloss/0.39.22+4c58fc7b64e235c783fc9bb8a2d8217c534d1131";
 
 const MSA_BACA = "bc49ba56-50ab-4a23-b1dd-169ffc770735";
 const lexicon: Lexicon = {

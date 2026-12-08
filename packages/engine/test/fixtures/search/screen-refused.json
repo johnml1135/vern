@@ -1,5 +1,5 @@
 {
-  "_note": "recorded from pangloss v0.39.21 on a copy of Motif-J5-Indonesian.fwdata: screen --query with an unknown root id (refused: every row undecided, mark.unknown-id)",
+  "_note": "recorded from pangloss v0.39.22 on a copy of Motif-J5-Indonesian.fwdata: screen --query with an unknown root id (refused: every row undecided, mark.unknown-id)",
   "rows": [
     {
       "type": "screen-row",
@@ -70,13 +70,13 @@
     "build": {
       "status": "built"
     },
-    "buildSeconds": 0.129109732,
+    "buildSeconds": 0.037469898,
     "counts": {
       "no": 1,
       "undecided": 0,
       "yes": 3
     },
-    "fstBuildId": "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a",
+    "fstBuildId": "pangloss/0.39.22+4c58fc7b64e235c783fc9bb8a2d8217c534d1131",
     "grammar": {
       "fingerprint": "sha256:aad76553f7169363c0da1a957f1732955ee0bfa1de4a9a8650a0c2136d4f74dd"
     },
@@ -95,7 +95,7 @@
       "effective": false,
       "source": "flag"
     },
-    "loadSeconds": 0.174351008,
+    "loadSeconds": 0.049943965,
     "morphemes": "none",
     "noByReason": {
       "shape.invalid": 1
@@ -103,7 +103,7 @@
     "noTokensByReason": {
       "shape.invalid": 1
     },
-    "pangloss": "0.39.21",
+    "pangloss": "0.39.22",
     "queries": {
       "q": {
         "buildSeconds": 0.0,
@@ -143,7 +143,7 @@
       }
     },
     "queriesRefused": 1,
-    "runSeconds": 0.022102623,
+    "runSeconds": 0.005482628,
     "schema": "pangloss.screen",
     "schemaVersion": 1,
     "screen": {

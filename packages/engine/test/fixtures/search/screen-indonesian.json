@@ -1,5 +1,5 @@
 {
-  "_note": "recorded from pangloss v0.39.21 on a copy of Motif-J5-Indonesian.fwdata: screen --query with root 22821834 (baca) over membaca xqzvk bacaan baca, --guess=false",
+  "_note": "recorded from pangloss v0.39.22 on a copy of Motif-J5-Indonesian.fwdata: screen --query with root 22821834 (baca) over membaca xqzvk bacaan baca, --guess=false",
   "rows": [
     {
       "type": "screen-row",
@@ -61,13 +61,13 @@
     "build": {
       "status": "built"
     },
-    "buildSeconds": 0.059090223,
+    "buildSeconds": 0.04791697,
     "counts": {
       "no": 1,
       "undecided": 0,
       "yes": 3
     },
-    "fstBuildId": "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a",
+    "fstBuildId": "pangloss/0.39.22+4c58fc7b64e235c783fc9bb8a2d8217c534d1131",
     "grammar": {
       "fingerprint": "sha256:aad76553f7169363c0da1a957f1732955ee0bfa1de4a9a8650a0c2136d4f74dd"
     },
@@ -86,7 +86,7 @@
       "effective": false,
       "source": "flag"
     },
-    "loadSeconds": 0.062406061,
+    "loadSeconds": 0.074584128,
     "morphemes": "none",
     "noByReason": {
       "shape.invalid": 1
@@ -94,10 +94,10 @@
     "noTokensByReason": {
       "shape.invalid": 1
     },
-    "pangloss": "0.39.21",
+    "pangloss": "0.39.22",
     "queries": {
       "q": {
-        "buildSeconds": 2.1801592980000004,
+        "buildSeconds": 1.463489081,
         "carrierLayers": 3,
         "counts": {
           "maybe": 3,
@@ -118,7 +118,7 @@
             "status": "followed"
           }
         ],
-        "runSeconds": 0.0044503,
+        "runSeconds": 0.003406799,
         "screen": {
           "bytes": 627336,
           "dstates": 15,
@@ -134,7 +134,7 @@
       }
     },
     "queriesRefused": 0,
-    "runSeconds": 2.191692044,
+    "runSeconds": 1.471739329,
     "schema": "pangloss.screen",
     "schemaVersion": 1,
     "screen": {
