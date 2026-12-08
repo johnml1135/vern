@@ -30,8 +30,6 @@ if (tests) {
     entryPoints: ["src/extension.ts"],
     outfile: "dist/extension.cjs",
     bundle: true,
-    // jsonc-parser (via @vern/extract) ships a UMD main whose internal requires esbuild cannot follow; its ESM build bundles.
-    mainFields: ["module", "main"],
     platform: "node",
     format: "cjs",
     target: "node22",
