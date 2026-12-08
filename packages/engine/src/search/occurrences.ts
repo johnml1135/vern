@@ -105,7 +105,7 @@ export function findWordforms(files: SourceFile[], opts: FindOptions = {}): Foun
       continue;
     }
     const starts = lineStarts(file.text);
-    for (const span of extractor.extract(file.text)) {
+    for (const span of extractor.extract(file.text).spans) {
       for (const m of span.text.matchAll(WORD)) {
         const [start, end] = span.map.rangeToRaw([m.index, m.index + m[0].length]);
         const entry = wordforms.get(m[0]) ?? { occurrences: [], count: 0 };
