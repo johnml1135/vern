@@ -104,6 +104,10 @@ export interface ParagraphBlock extends BlockBase, Item {
 export interface HeadingBlock extends BlockBase, Item {
   kind: "heading";
   level: 1 | 2 | 3;
+  /** A Guide section's own guid (from a whole-Guide export), the anchor its links resolve to. */
+  guid?: string;
+  parent?: string;
+  position?: number;
 }
 export interface ListBlock extends BlockBase {
   kind: "list";

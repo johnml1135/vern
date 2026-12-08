@@ -11,10 +11,10 @@ import {
   type Finding,
   frameSkeleton,
   GDR_TABLE_STYLES,
-  guideExportToDocument,
   isGuideExport,
   type Project,
   parse,
+  parseGuideExport,
   sectionSkeleton,
 } from "@vern/fwmd";
 import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
@@ -423,7 +423,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       if (!previewDoc) return undefined;
       // A whole-Guide export (record files) is shown as one document; its Problems squiggles are not mapped back.
       const shown = previewDoc.getText();
-      const document = parse(isGuideExport(shown) ? guideExportToDocument(shown) : shown, PARSE);
+      const document = isGuideExport(shown) ? parseGuideExport(shown, PARSE) : parse(shown, PARSE);
       lastPreview = {
         document,
         revision: previewDoc.version,

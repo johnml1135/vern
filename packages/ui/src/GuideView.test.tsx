@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { checkInterlinears, parse } from "@vern/fwmd";
+import { checkInterlinears, parse, parseGuideExport } from "@vern/fwmd";
 import { afterEach, describe, expect, it } from "vitest";
 import { GuideView } from "./GuideView.tsx";
 import { sampleGuide } from "./sampleGuide.ts";
@@ -171,5 +171,13 @@ run: motif query forms --where kind=plural
       "ab",
       "cd",
     ]);
+  });
+
+  it("gives a section heading its guid as an anchor", () => {
+    const doc = parseGuideExport(
+      "---\nfwmd: 1\nrecord: /lists/GDR/GDR-1\nguid: abc-1\n---\n\n::: {field=title}\nOne\n:::\n",
+    );
+    const { container } = render(<GuideView document={doc} />);
+    expect(container.querySelector("h1")?.id).toBe("guid-abc-1");
   });
 });

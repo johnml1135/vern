@@ -4,12 +4,13 @@ import {
   guideExportToDocument,
   isGuideExport,
   parse,
+  parseGuideExport,
   splitGuideExport,
   unsupportedBlocks,
 } from "../src/index.ts";
 
 // A synthetic stand-in for `motif guide show --format fw-md` of a whole Guide: record files, concatenated.
-const section = (n: number, discussion: string) =>
+const section = (n: number, discussion: string, title = `Section ${n}`, desc = "") =>
   [
     "---",
     "fwmd: 1",
@@ -20,11 +21,11 @@ const section = (n: number, discussion: string) =>
     "---",
     "",
     "::: {field=title}",
-    `Section ${n}`,
+    title,
     ":::",
     "",
     "::: {field=description}",
-    "",
+    desc,
     ":::",
     "",
     "::: {field=discussion}",
@@ -81,5 +82,67 @@ describe("Guide export (record files, one per section)", () => {
     expect(unsupportedBlocks(doc).map((u) => u.fence)).toEqual(["motif-query"]);
     const checks = await checkInterlinears(doc, { unavailable: "no-project" });
     expect(checks.interlinears[0]?.findings).toEqual([]);
+  });
+
+  it("keeps description text and collapses a title's whitespace", () => {
+    const t = section(1, "Body.", "Two\nlines", "About it.");
+    const s = splitGuideExport(t)[0];
+    expect(s?.description).toBe("About it.");
+    const d = guideExportToDocument(t);
+    expect(d).toContain("# Two lines");
+    expect(d).toContain("About it.");
+  });
+
+  it("does not take front matter without a record key for a section", () => {
+    expect(isGuideExport("---\nfwmd: 1\nguid: x\n---\n\nText\n")).toBe(false);
+    expect(splitGuideExport(`---\nfwmd: 1\n---\n\n${section(1, "x")}`).map((s) => s.title)).toEqual(
+      ["Section 1"],
+    );
+  });
+
+  it("reads CRLF and BOM exports the same as LF", () => {
+    const crlf = `\uFEFF${text.replace(/\n/g, "\r\n")}`;
+    expect(isGuideExport(crlf)).toBe(true);
+    expect(splitGuideExport(crlf)).toEqual(splitGuideExport(text));
+    expect(guideExportToDocument(crlf)).toBe(guideExportToDocument(text));
+  });
+
+  it("anchors each section heading on its guid, with parent and position", () => {
+    const doc = parseGuideExport(text);
+    const h = doc.blocks.filter((b) => b.kind === "heading" && b.level === 1);
+    expect(h.map((b) => b.kind === "heading" && b.guid)).toEqual([
+      "00000000-0000-0000-0000-000000000001",
+      "00000000-0000-0000-0000-000000000002",
+    ]);
+    expect(h[1]?.kind === "heading" && h[1].position).toBe(2);
+  });
+
+  it("falls back to the record id for an untitled section and nests discussion headings below", () => {
+    const d = guideExportToDocument(section(5, "### Sub", ""));
+    expect(d).toContain("# GDR-5");
+    const doc = parse(d);
+    expect(doc.blocks.map((b) => b.kind === "heading" && b.level)).toEqual([1, 3]);
+  });
+
+  it("accepts a field with a writing system and keeps the first title", () => {
+    const t = section(1, "x").replace("{field=title}", "{field=title ws=ta}");
+    expect(splitGuideExport(t)[0]?.title).toBe("Section 1");
+  });
+
+  it("ignores fence-like lines inside code fences", () => {
+    const d = ["```motif-query", "id: q", "run: x", "::: weird", "```", "", "after"].join("\n");
+    const s = splitGuideExport(`${section(1, d)}\n${section(2, "two")}`);
+    expect(s.map((x) => x.title)).toEqual(["Section 1", "Section 2"]);
+    expect(s[0]?.unclosed).toBe(false);
+    expect(s[0]?.discussion).toContain("after");
+  });
+
+  it("reports an unclosed div and does not swallow the next section", () => {
+    const bad = section(1, "::: {.interlinear}\nword: a").replace(/\n:::\n\n$/, "\n");
+    const t = `${bad}\n${section(2, "two")}`;
+    const s = splitGuideExport(t);
+    expect(s.map((x) => x.title)).toEqual(["Section 1", "Section 2"]);
+    expect(s[1]?.discussion).toBe("two");
+    expect(parseGuideExport(t).findings.map((f) => f.id)).toContain("fwmd.export.unclosed-field");
   });
 });

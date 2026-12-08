@@ -352,7 +352,7 @@ function BlockView({
     case "heading": {
       const Tag = `h${block.level}` as "h1" | "h2" | "h3";
       return (
-        <Tag>
+        <Tag {...(block.guid ? { id: `guid-${block.guid}`, "data-guid": block.guid } : {})}>
           <Runs runs={block.runs} systems={systems} />
         </Tag>
       );

@@ -13,6 +13,7 @@ export {
   type GuideExportSection,
   guideExportToDocument,
   isGuideExport,
+  parseGuideExport,
   splitGuideExport,
 } from "./guide-export.ts";
 export {

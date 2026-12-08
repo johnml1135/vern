@@ -1,22 +1,27 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { checkInterlinears, guideExportToDocument, isGuideExport, parse } from "../src/index.ts";
+import {
+  checkInterlinears,
+  isGuideExport,
+  parseGuideExport,
+  splitGuideExport,
+} from "../src/index.ts";
 
-// A real Guide export, kept outside the repository (licensing is undecided): never commit it or quote it here.
-// Set VERN_GUIDE_FIXTURE to another path; the tests skip when the file is absent.
-const path =
-  process.env.VERN_GUIDE_FIXTURE ?? "/home/johnm/work/vern-notes/fixtures/guide-tam.fwmd";
-const present = existsSync(path);
+// Reads a real Guide export that is kept outside the repository (licensing is undecided): never commit it or quote
+// it here. Run with VERN_GUIDE_FIXTURE=/path/to/export.fwmd; skipped when unset or missing.
+// VERN_GUIDE_SECTIONS=<n> (optional) also asserts the section count.
+const path = process.env.VERN_GUIDE_FIXTURE;
+const present = !!path && existsSync(path);
 
 describe.skipIf(!present)("local real Guide export", () => {
-  const text = present ? readFileSync(path, "utf8") : "";
+  const text = present && path ? readFileSync(path, "utf8") : "";
   const doc = () =>
-    parse(guideExportToDocument(text), {
-      tableStyles: { header: "GDR Table Header", row: "GDR Table Row" },
-    });
+    parseGuideExport(text, { tableStyles: { header: "GDR Table Header", row: "GDR Table Row" } });
 
   it("is a multi-section export that reads with no finding", () => {
     expect(isGuideExport(text)).toBe(true);
+    const n = process.env.VERN_GUIDE_SECTIONS;
+    if (n) expect(splitGuideExport(text)).toHaveLength(Number(n));
     expect(doc().findings).toEqual([]);
   });
 
