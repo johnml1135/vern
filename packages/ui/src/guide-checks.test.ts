@@ -4,13 +4,15 @@ import type { GuideChecksReply } from "./protocol.ts";
 
 const reply: GuideChecksReply = {
   revision: 4,
+  uri: "file:///a.fw.md",
   checks: { state: "checked", interlinears: [], unsupported: [] },
 };
 
 describe("checksForRevision", () => {
   it("shows checks only for the revision they were made for", () => {
-    expect(checksForRevision(reply, 4)).toBe(reply.checks);
-    expect(checksForRevision(reply, 5)).toBeUndefined();
-    expect(checksForRevision(undefined, 4)).toBeUndefined();
+    expect(checksForRevision(reply, { revision: 4, uri: "file:///a.fw.md" })).toBe(reply.checks);
+    expect(checksForRevision(reply, { revision: 5, uri: "file:///a.fw.md" })).toBeUndefined();
+    expect(checksForRevision(reply, { revision: 4, uri: "file:///b.fw.md" })).toBeUndefined();
+    expect(checksForRevision(undefined, { revision: 4, uri: "file:///a.fw.md" })).toBeUndefined();
   });
 });

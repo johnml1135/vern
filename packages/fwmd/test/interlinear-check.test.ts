@@ -146,6 +146,21 @@ describe("live parse (vern codes)", () => {
     );
   });
 
+  it("matches an engine morph by its formId or msaId alone, and tolerates an empty engine gloss", async () => {
+    const md =
+      "::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n";
+    const byForm = parsed([
+      { form: "x", headword: "x", gloss: "AV", formId: "a-mem" },
+      morph("baca", "", "e-baca"),
+    ]);
+    expect((await run(md, { membaca: byForm })).interlinears[0]?.columns[0]?.status).toBe("agrees");
+    const byMsa = parsed([
+      { form: "x", headword: "x", gloss: "AV", msaId: "e-men" },
+      morph("baca", "read", "e-baca"),
+    ]);
+    expect((await run(md, { membaca: byMsa })).interlinears[0]?.columns[0]?.status).toBe("agrees");
+  });
+
   it("reports a gloss-only difference as vern.guide.gloss-differs at low severity, ignoring case", async () => {
     const lower = parsed([
       morph("ni", "1sg", "e-ni"),

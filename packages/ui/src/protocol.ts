@@ -44,7 +44,10 @@ export interface Api {
   /** The Guide draft the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
   /** Read-only checks of the previewed draft's `{.interlinear}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the draft's. */
-  "guide.checks": { params: { revision: number }; result: GuideChecksReply | undefined };
+  "guide.checks": {
+    params: { revision: number; uri: string };
+    result: GuideChecksReply | undefined;
+  };
   /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the draft is not visible in an editor. */
   "guide.reveal": { params: { block: number }; result: null };
 }
@@ -52,6 +55,7 @@ export interface Api {
 /** The checks of one draft revision; the view shows them only against that revision. */
 export interface GuideChecksReply {
   revision: number;
+  uri: string;
   checks: GuideChecks;
 }
 
@@ -61,6 +65,8 @@ export interface GuidePreview {
   revision: number;
   /** The file name, for the preview's title. */
   name: string;
+  /** The draft's document uri; checks are shown only for the draft they were made for. */
+  uri: string;
 }
 
 export type Method = keyof Api;

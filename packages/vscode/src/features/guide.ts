@@ -18,7 +18,7 @@ import {
 import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
-import { runGuideChecks, VerdictCache } from "./guide-checks.ts";
+import { guideChecksReply, VerdictCache } from "./guide-checks.ts";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 import {
   type GuideNode,
@@ -39,6 +39,8 @@ export interface GuideDeps {
   projectPath(): string | undefined;
   /** The open project's engine only when it is already loaded; never starts, downloads or prompts. */
   loadedEngine(): PanGlossEngine | undefined;
+  /** Fires when the open project's engine becomes ready, so the preview can check what it could not. */
+  onEngineReady: vscode.Event<void>;
   /** Identifies the loaded grammar (the cached copy's path). */
   grammarKey(): string | undefined;
   /** Fires after a project is picked or reloaded. */
@@ -339,21 +341,19 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       return null;
     },
     // Read only: checks the revision the view rendered, and stops when the buffer moves on.
-    "guide.checks": async ({ revision }) => {
-      const shown = lastPreview;
-      if (!shown || shown.revision !== revision || previewDoc?.version !== revision)
-        return undefined;
-      const hasExamples = shown.document.blocks.some((b) => b.kind === "interlinear");
-      const ix = deps.index();
-      const checks = await runGuideChecks(shown.document, {
-        engine: hasExamples ? deps.loadedEngine() : undefined,
-        index: ix,
-        grammarKey: deps.grammarKey(),
-        cache: verdicts,
-        isCurrent: () => lastPreview === shown && previewDoc?.version === revision,
-      });
-      return checks.state === "cancelled" ? undefined : { revision, checks };
-    },
+    "guide.checks": (req) =>
+      guideChecksReply(
+        req,
+        lastPreview,
+        () =>
+          previewDoc ? { uri: previewDoc.uri.toString(), version: previewDoc.version } : undefined,
+        {
+          engine: () => deps.loadedEngine(),
+          index: deps.index(),
+          grammarKey: deps.grammarKey(),
+          cache: verdicts,
+        },
+      ),
     "guide.current": () => {
       rpcCalls.push("guide.current");
       if (!previewDoc) return undefined;
@@ -362,6 +362,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         document,
         revision: previewDoc.version,
         name: previewDoc.uri.path.split("/").pop() ?? "",
+        uri: previewDoc.uri.toString(),
       };
       return lastPreview;
     },
@@ -475,6 +476,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       provideTextDocumentContent: (uri) => textOf(uri.query) ?? "",
     }),
     vscode.languages.registerDocumentFormattingEditProvider("fwmd", formatter),
+    deps.onEngineReady(notify),
     deps.onProjectChanged(() => {
       verdicts.clear();
       notify();

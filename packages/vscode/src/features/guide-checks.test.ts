@@ -2,7 +2,7 @@ import { FakeEngine } from "@vern/engine";
 import type { Entry } from "@vern/fieldworks";
 import { parse } from "@vern/fwmd";
 import { describe, expect, test } from "vitest";
-import { formIds, runGuideChecks, VerdictCache } from "./guide-checks.ts";
+import { formIds, guideChecksReply, runGuideChecks, VerdictCache } from "./guide-checks.ts";
 
 const entry = (id: string, lex: string, allo: string[] = []): Entry =>
   ({
@@ -110,5 +110,138 @@ describe("runGuideChecks", () => {
       isCurrent: () => false,
     });
     expect(r.state).toBe("cancelled");
+  });
+});
+
+describe("verdict cache keys and contents", () => {
+  const counting = (e: FakeEngine, state?: unknown) => {
+    const c = {
+      calls: 0,
+      state,
+      analyze: (w: string, o?: Parameters<typeof e.analyze>[1]) => {
+        c.calls++;
+        return e.analyze(w, o);
+      },
+    };
+    return c;
+  };
+
+  test("a changed grammarId or configHash starts a fresh cache", async () => {
+    const e = await engine();
+    const cache = new VerdictCache();
+    const ready = (grammarId: string, configHash: string) => ({
+      kind: "ready",
+      project: "/p",
+      loadMs: 0,
+      grammar: { grammarId, configHash, cacheable: true },
+    });
+    for (const [g, h] of [
+      ["g1", "h1"],
+      ["g1", "h1"],
+      ["g1", "h2"],
+      ["g2", "h2"],
+    ] as const) {
+      const c = counting(e, ready(g, h));
+      await runGuideChecks(DOC, { engine: c as never, index: index(LEX), grammarKey: "/p", cache });
+    }
+    expect(cache.for("/p|g1|h1").size).toBe(1);
+    expect(cache.for("/p|g1|h2").size).toBe(1);
+    expect(cache.for("/p|g2|h2").size).toBe(1);
+  });
+
+  test("a capped or unfinished parse is not kept", async () => {
+    const capped = { ...(membaca as object), capped: true, status: "cap", analyses: [] } as never;
+    const e = new FakeEngine({ analyses: { membaca: capped }, entries: {}, known: [] });
+    await e.loadProject("/tmp/x");
+    const cache = new VerdictCache();
+    await runGuideChecks(DOC, { engine: e, index: index(LEX), grammarKey: "/p", cache });
+    expect(cache.for("/p||").size).toBe(0);
+  });
+});
+
+describe("guideChecksReply", () => {
+  const shown = { document: DOC, revision: 3, uri: "file:///a.fw.md" };
+  const live =
+    (version = 3, uri = "file:///a.fw.md") =>
+    () => ({ uri, version });
+
+  test("answers for the draft and revision it was shown, with the uri", async () => {
+    const e = await engine();
+    const r = await guideChecksReply({ revision: 3, uri: shown.uri }, shown, live(), {
+      index: index(LEX),
+      engine: () => e,
+    });
+    expect(r).toMatchObject({ revision: 3, uri: shown.uri, checks: { state: "checked" } });
+  });
+
+  test("refuses another revision, another draft or no preview", async () => {
+    const e = await engine();
+    const deps = { index: index(LEX), engine: () => e };
+    expect(
+      await guideChecksReply({ revision: 2, uri: shown.uri }, shown, live(), deps),
+    ).toBeUndefined();
+    expect(
+      await guideChecksReply({ revision: 3, uri: shown.uri }, shown, live(4), deps),
+    ).toBeUndefined();
+    expect(
+      await guideChecksReply(
+        { revision: 3, uri: shown.uri },
+        shown,
+        live(3, "file:///b.fw.md"),
+        deps,
+      ),
+    ).toBeUndefined();
+    expect(
+      await guideChecksReply({ revision: 3, uri: shown.uri }, undefined, live(), deps),
+    ).toBeUndefined();
+  });
+
+  test("does not ask for the engine when the Guide has no interlinear example", async () => {
+    let asked = 0;
+    const plain = {
+      document: parse('---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\nText.\n'),
+      revision: 3,
+      uri: shown.uri,
+    };
+    const r = await guideChecksReply({ revision: 3, uri: shown.uri }, plain, live(), {
+      index: index(LEX),
+      engine: () => {
+        asked++;
+        return undefined;
+      },
+    });
+    expect(asked).toBe(0);
+    expect(r?.checks.state).toBe("engine-not-loaded");
+  });
+
+  test("stops mid-run when the buffer moves on while a word is being analyzed", async () => {
+    const two = {
+      document: parse(
+        '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca membaca2]{.v}\nmorphemes: [mem-baca mem-baca]{.v}\ngloss: AV-read AV-read\n:::\n',
+      ),
+      revision: 3,
+      uri: shown.uri,
+    };
+    let version = 3;
+    const e = await engine();
+    const seen: string[] = [];
+    const moving = {
+      analyze: async (w: string, o?: Parameters<typeof e.analyze>[1]) => {
+        seen.push(w);
+        version = 4; // the user types while the first word is parsed
+        return e.analyze(w, o);
+      },
+    };
+    const r = await guideChecksReply(
+      { revision: 3, uri: shown.uri },
+      two,
+      () => ({ uri: shown.uri, version }),
+      {
+        index: index(LEX),
+        engine: () => moving,
+      },
+    );
+    expect(r).toBeUndefined();
+    expect(seen).toEqual(["membaca"]);
   });
 });

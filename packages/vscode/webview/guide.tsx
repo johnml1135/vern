@@ -57,7 +57,7 @@ function App() {
           // Block numbers of an older draft would mark the wrong blocks.
           setChecks(undefined);
           setCheckError(undefined);
-          rpc.call("guide.checks", { revision }).then(
+          rpc.call("guide.checks", { revision, uri: p.uri }).then(
             (c) => {
               if (mine === seq) setChecks(c);
             },
@@ -112,7 +112,7 @@ function App() {
   if (error) return <p role="status">{error}</p>;
   if (!preview) return <p>Loading...</p>;
   // Checks of another revision would mark the wrong blocks.
-  const current = checksForRevision(checks, preview.revision);
+  const current = checksForRevision(checks, preview);
   return (
     <>
       {checkError ? <p role="status">Engine check failed: {checkError}</p> : null}

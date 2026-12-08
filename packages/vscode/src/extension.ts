@@ -77,7 +77,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(session);
 
   const projectChanged = new vscode.EventEmitter<void>();
-  context.subscriptions.push(projectChanged);
+  const engineReady = new vscode.EventEmitter<void>();
+  context.subscriptions.push(projectChanged, engineReady);
   const project = () => state.get<string>(PROJECT_KEY);
   const cachedPath = () => session.project?.cachedPath;
   const engineState = (): EngineState => {
@@ -148,7 +149,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           guess: cfg.get<boolean>("pangloss.guess") === true,
           onLog: (line) => output.appendLine(line),
         });
-        e.onStateChange(render);
+        let wasReady = false;
+        e.onStateChange((st) => {
+          render();
+          // The edge into ready for the open project: the Guide preview can now run the checks it had to skip.
+          const ready = st.kind === "ready";
+          if (ready && !wasReady && st.project === cachedPath()) engineReady.fire();
+          wasReady = ready;
+        });
         return e;
       },
     });
@@ -251,6 +259,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     grammarKey: cachedPath,
     projectPath: project,
     onProjectChanged: projectChanged.event,
+    onEngineReady: engineReady.event,
   });
 
   registerRoots(context, { index: () => session.index, projectPath: project });
