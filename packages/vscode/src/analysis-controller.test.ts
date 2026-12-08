@@ -296,16 +296,17 @@ describe("showNow and analyze", () => {
 });
 
 describe("the panel over the engine's memo (#74)", () => {
-  it("does not serve an old analysis after a root or config change under the same project path", async () => {
-    let grammar = { grammarId: "g1", configHash: "h1", cacheable: true };
-    let calls = 0;
+  /** A CachingEngine over a FakeEngine whose reported grammar the test changes; `reload` fires the state change. */
+  async function memo() {
+    const g = { grammarId: "g1", configHash: "h1", cacheable: true };
+    const calls: string[] = [];
     class Inner extends FakeEngine {
       override get state() {
         const st = super.state;
-        return st.kind === "ready" ? { ...st, grammar } : st;
+        return st.kind === "ready" ? { ...st, grammar: { ...g } } : st;
       }
       override analyze(w: string, o?: AnalyzeOptions) {
-        calls++;
+        calls.push(w);
         return super.analyze(w, o);
       }
     }
@@ -313,11 +314,49 @@ describe("the panel over the engine's memo (#74)", () => {
     await inner.loadProject("/cached/p");
     const engine = new CachingEngine(inner);
     const c = new AnalysisController({ analyzer: async () => engine, onChange: () => {} });
+    return {
+      c,
+      calls,
+      change: async (configHash: string) => {
+        g.configHash = configHash;
+        await inner.loadProject("/cached/p");
+      },
+    };
+  }
+
+  it("does not serve an old analysis after a root or config change under the same project path", async () => {
+    const { c, calls, change } = await memo();
     await c.showNow("a");
     await c.showNow("a");
-    expect(calls).toBe(1);
-    grammar = { grammarId: "g1", configHash: "h2", cacheable: true };
+    expect(calls).toHaveLength(1);
+    await change("h2");
     await c.showNow("a");
-    expect(calls).toBe(2);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("re-analyzes the shown word when the grammar changes under it", async () => {
+    const { c, calls, change } = await memo();
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    const before = c.state.analysis;
+    expect(before?.word).toBe("a");
+    await change("h2");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual(["a", "a"]);
+    expect(c.state.analysis).toBeDefined();
+    expect(c.state.analysis).not.toBe(before);
+  });
+
+  it("shows a cached word at once, with no debounce, and debounces only misses", async () => {
+    const { c, calls } = await memo();
+    c.cursor("a");
+    await vi.advanceTimersByTimeAsync(150);
+    c.cursor("b");
+    await vi.advanceTimersByTimeAsync(150);
+    c.cursor("a");
+    expect(c.state.analysis?.word).toBe("a");
+    c.cursor("z");
+    expect(c.state.analysis?.word).toBe("a");
+    expect(calls).toEqual(["a", "b"]);
   });
 });

@@ -115,4 +115,15 @@ describe("CachingEngine", () => {
     for (const w of ["a", "b", "c", "a"]) await e.analyze(w);
     expect(inner.calls).toHaveLength(4);
   });
+
+  test("peek answers a finished cached result synchronously, never asks the engine, and follows the grammar", async () => {
+    const { inner, e } = await setup();
+    expect(e.peek("a")).toBeUndefined();
+    await e.analyze("a");
+    expect(e.peek("a")?.word).toBe("a");
+    expect(e.peek("a", "light")?.word).toBe("a");
+    expect(inner.calls).toEqual(["full:a"]);
+    inner.grammar = { grammarId: "g1", configHash: "h2", cacheable: true };
+    expect(e.peek("a")).toBeUndefined();
+  });
 });

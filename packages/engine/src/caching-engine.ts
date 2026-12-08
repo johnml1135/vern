@@ -76,7 +76,20 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.dispose();
   }
 
-  /** The identity of the grammar in force now, or undefined when answers must not be reused. */
+  /** The identity of the grammar in force now, or undefined when answers are not reused. Opaque; compare for equality. */
+  get grammar(): string | undefined {
+    return this.#identity();
+  }
+
+  /** A finished cached result for `word`, now and synchronously; a `full` one satisfies `light`. Never asks the engine. */
+  peek(word: string, detail: AnalysisDetail = "full"): WordAnalysis | undefined {
+    if (this.#identity() === undefined) return undefined;
+    return (
+      this.#cache.get(keyOf(word, "full")) ??
+      (detail === "light" ? this.#cache.get(keyOf(word, "light")) : undefined)
+    );
+  }
+
   #identity(): string | undefined {
     const st = this.#inner.state;
     const g = st.kind === "ready" ? st.grammar : undefined;
@@ -95,9 +108,7 @@ export class CachingEngine implements PanGlossEngine {
     const identity = this.#identity();
     if (identity === undefined) return this.#inner.analyze(word, opts);
     const detail: AnalysisDetail = opts.detail ?? "full";
-    const hit =
-      this.#cache.get(keyOf(word, "full")) ??
-      (detail === "light" ? this.#cache.get(keyOf(word, "light")) : undefined);
+    const hit = this.peek(word, detail);
     if (hit) return { ok: true, value: hit };
     const key = keyOf(word, detail);
     // A request with its own signal must be cancellable on its own, so it never shares one.

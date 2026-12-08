@@ -4,6 +4,11 @@ import type { SelectionItem, SelectionState } from "@vern/ui/host";
 /** What the controller needs of an engine: one call. Reuse of results is the engine's concern (CachingEngine). */
 export interface Analyzer {
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>>;
+  /** A finished cached result, synchronously; lets the cursor show a known word with no debounce. */
+  peek?(word: string, detail?: AnalysisDetail): WordAnalysis | undefined;
+  /** The grammar identity in force; a change means what the panel shows is stale. */
+  readonly grammar?: string | undefined;
+  onStateChange?(listener: () => void): () => void;
 }
 
 export interface ControllerOptions {
@@ -37,6 +42,10 @@ export class AnalysisController {
   private readonly opts: Required<Omit<ControllerOptions, "analyzer" | "onChange">> &
     Pick<ControllerOptions, "analyzer" | "onChange">;
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** The engine last resolved, for the synchronous peek, and the grammar identity its results were shown under. */
+  private current: Analyzer | undefined;
+  private seenGrammar: string | undefined;
+  private unwatch: (() => void) | undefined;
   private seq = 0;
   /** Generation of the selection or document run; a cursor move leaves a document run alone. */
   private runSeq = 0;
@@ -51,6 +60,15 @@ export class AnalysisController {
   cursor(word: string | undefined): void {
     this.clearTimer();
     if (!word) return;
+    const hit = this.current?.peek?.(word, "full");
+    if (hit) {
+      this.supersede();
+      this.state.analysis = hit;
+      this.state.busy = this.running();
+      this.state.message = this.capNote;
+      this.opts.onChange();
+      return;
+    }
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.show1(word);
@@ -84,7 +102,7 @@ export class AnalysisController {
     this.state.busy = true;
     this.opts.onChange();
     const live = () => run === this.runSeq;
-    const analyzer = await this.opts.analyzer();
+    const analyzer = await this.resolve();
     if (!live()) return;
     if (!analyzer) {
       this.finishRun(run, "No project is open.");
@@ -119,9 +137,34 @@ export class AnalysisController {
     word: string,
     detail: AnalysisDetail = "full",
   ): Promise<Result<WordAnalysis> | undefined> {
-    const analyzer = await this.opts.analyzer();
+    const analyzer = await this.resolve();
     if (!analyzer) return undefined;
     return analyzer.analyze(word, { detail });
+  }
+
+  /** The engine, remembered so the cursor can peek and a grammar change under it is noticed. */
+  private async resolve(): Promise<Analyzer | undefined> {
+    const a = await this.opts.analyzer();
+    if (a !== this.current) {
+      this.unwatch?.();
+      this.unwatch = undefined;
+      this.current = a;
+      this.seenGrammar = a?.grammar;
+      this.unwatch = a?.onStateChange?.(() => this.grammarMayHaveChanged(a));
+    }
+    return a;
+  }
+
+  /** A reload under the same project path (a root or config change) makes the shown analysis stale: analyze it again. */
+  private grammarMayHaveChanged(a: Analyzer): void {
+    if (a !== this.current || a.grammar === this.seenGrammar) return;
+    const before = this.seenGrammar;
+    this.seenGrammar = a.grammar;
+    // From "not ready" to a first grammar shows nothing stale.
+    if (before === undefined) return;
+    const shown = this.state.analysis?.word;
+    this.invalidate();
+    if (shown) void this.showNow(shown);
   }
 
   /** The engine or its settings changed: forget what the panel shows. */
@@ -136,6 +179,7 @@ export class AnalysisController {
   }
 
   dispose(): void {
+    this.unwatch?.();
     this.clearTimer();
     this.supersede(true);
   }
@@ -145,7 +189,7 @@ export class AnalysisController {
     this.state.busy = true;
     this.state.message = undefined;
     this.opts.onChange();
-    const analyzer = await this.opts.analyzer();
+    const analyzer = await this.resolve();
     if (seq !== this.seq) return undefined;
     if (!analyzer) {
       this.finish(seq, "No project is open.");
