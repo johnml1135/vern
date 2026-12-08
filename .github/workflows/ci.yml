@@ -48,7 +48,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -56,13 +56,26 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pwcache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       # The apt/CDN download in this step stalled for 12-13 min on two runs of PR #57 (a healthy run
-      # takes ~50 s). Bound each attempt and retry instead of waiting out the job timeout.
+      # takes 20-60 s, one took 4 min). Bound each attempt (TERM, then KILL) and retry. A cache hit
+      # skips the browser download; system libraries (apt) are still installed every run.
       - name: playwright install (bounded, retried)
+        env:
+          CACHE_HIT: ${{ steps.pwcache.outputs.cache-hit }}
         run: |
+          if [ "$CACHE_HIT" = "true" ]; then cmd="install-deps"; else cmd="install --with-deps"; fi
           for attempt in 1 2 3; do
-            if timeout --signal=KILL 180 npx playwright install --with-deps chromium; then exit 0; fi
-            echo "playwright install attempt $attempt failed or timed out" >&2
+            if timeout -k 10 300 npx playwright $cmd chromium; then exit 0; fi
+            echo "playwright $cmd attempt $attempt failed or timed out" >&2
           done
+          echo "giving up after 3 attempts" >&2
           exit 1
       - run: npm run test:e2e
