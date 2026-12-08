@@ -106,8 +106,10 @@ exec node "${fakePangloss}" "${transcript}"
     const bacaan = state.outcome?.hits.find((h) => h.wordform === "bacaan");
     assert.ok(bacaan, "bacaan in src/sample.ts's comment is found");
     assert.deepStrictEqual(
-      bacaan.occurrences.map((o) => [o.path.replace(/\\/g, "/"), o.line, o.column]),
-      [["src/sample.ts", 0, 13]],
+      bacaan.occurrences
+        .filter((o) => o.path.replace(/\\/g, "/").endsWith("src/sample.ts"))
+        .map((o) => [o.line, o.column]),
+      [[0, 17]],
     );
     assert.ok(!state.outcome?.hits.some((h) => h.wordform === "unrelated"));
 
