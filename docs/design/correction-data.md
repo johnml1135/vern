@@ -1,6 +1,6 @@
 # Correction data: what vern records, where it lives, how it gets back to FieldWorks (2026-12-08)
 
-Design for issue #23. Docs only. The verdict cache is settled (O21) and is not covered here. Sources: [pangloss-service-architecture.md](pangloss-service-architecture.md), [decisions.md](decisions.md) O17/O21, [cache-store.md](cache-store.md), cascade plan rev 12 (`fst-production-20261103/lanes/fst/cascade-backend/plan.md`, S.2, S.12, Q13, WR2). Items marked **OPEN** need an owner answer.
+Design for issue #23. Docs only. The verdict cache is settled (O21) and is not covered here. Sources: [pangloss-service-architecture.md](pangloss-service-architecture.md), [decisions.md](decisions.md) O17/O21, [cache-store.md](cache-store.md), cascade plan rev 12 (`fst-production-20261103/lanes/fst/cascade-backend/plan.md`, S.2, S.12, Q13, WR2). Owner answers of 2026-12-08 are recorded below as decided (O57). Nothing is implemented until PanGloss `check` and `suggest` exist.
 
 ## Premise
 
@@ -31,12 +31,12 @@ Recommendation: **both, with a one-way promotion between them.**
 - Workspace scope (opt-in, shareable): `.pangloss/corrections.<lang>.jsonl`, beside `roots.<lang>.json` and `words.<lang>.txt` (O17), so the team gets the same list through the repo. Entries arrive only by an explicit "share these corrections" action that copies aggregated pairs (typed, chosen, count) and never free-correction text without a confirm.
 - Reading merges both; workspace wins on conflicts. vern never reads a FieldWorks project to fill it.
 
-**OPEN Q1:** is workspace sharing in v1, or user-scope only first? I would ship user-only first: one file, no sharing UI, and the engine can already read it.
+**Decided (owner, 2026-12-08):** v1 is user scope only. Workspace sharing comes later.
 
 ## 3. Keying
 
 - Primary key: `(lang, typed, chosen)`. Not keyed by grammarId or lexiconHash, because a typing error pattern belongs to the language and the typist, not to a grammar build.
-- Each record stores `chosenGrammarId` (the grammar that accepted `chosen`) as an annotation. At read time, entries whose `chosen` is no longer accepted by the current grammar are skipped, not deleted; they can come back if the grammar returns. A periodic compaction drops entries unaccepted for N grammar generations (**OPEN Q2**: N=3?).
+- Each record stores `chosenGrammarId` (the grammar that accepted `chosen`) as an annotation. At read time, entries whose `chosen` is no longer accepted by the current grammar are skipped, not deleted; they can come back if the grammar returns. A periodic compaction drops entries unaccepted for N grammar generations (decided, owner 2026-12-08: N=3 grammar generations).
 - `lang` is the span language (O-series: language declared per span), never detected.
 - Case: store as typed, match case-folded for lookup, as the cascade plan treats case as free.
 
@@ -49,7 +49,7 @@ Per the owner's memo rule, caps are real file bytes, not entry counts. Estimate 
 - The write path is append-only JSONL with a compaction (merge counts, rewrite temp, rename) when the file passes cap. The check is on actual file size, so a crash cannot leave it over the cap for long.
 - Whoever owns the verdict store keeps its own cap (10 MB per namespace, 50 MB total, O21). Correction data is a separate budget so cache eviction cannot erase it.
 
-**OPEN Q3:** are these byte numbers right for the phone target? The 1/4/2 MiB figures are my guess, not measured.
+**Decided (owner, 2026-12-08):** caps are 1 MiB per language, 4 MiB user total, 2 MiB workspace per language. These are estimates, to be measured.
 
 ## 5. Feeding the PanGloss error model
 
@@ -63,7 +63,7 @@ Proposed contract, to be agreed with the PanGloss lead rather than assumed:
 
 A privacy and sampling caution: one user's corrections are a biased sample (their keyboard, their dialect). Weights learned from a single user should be per-user, and shared weights need a threshold across users, which is a PanGloss training-set decision.
 
-**OPEN Q4:** is per-user learning acceptable as the default, with workspace-shared pairs as the only pooled input?
+**Decided (owner, 2026-12-08):** weighting is per user by default; only explicitly shared pairs are pooled.
 
 ## 6. Routes back into FieldWorks (vern never writes a project)
 
@@ -80,7 +80,7 @@ FieldWorks has no native store for misspelling-to-correction pairs, so the only 
 
 Recommendation: v1 ships the plain TSV export plus an "add chosen as a word" action that already exists (O17). SpellingStatus via Motif is a follow-up that depends on a Motif verb.
 
-**OPEN Q5:** do you want the SpellingStatus-incorrect route at all? FieldWorks marks `incorrect` on the whole wordform project-wide, which is a stronger claim than one user's typo.
+**Decided (owner, 2026-12-08):** SpellingStatus=incorrect is only a later route, through a Motif Draft and a person's Apply. v1 ships the TSV export.
 
 ## 7. Phasing
 
