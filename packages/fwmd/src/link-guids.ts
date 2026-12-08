@@ -21,12 +21,21 @@ const runsOf = (b: Block): Run[][] => {
 
 /** The FieldWorks guids the links of one block name, in order, once each. */
 export function blockLinkGuids(block: Block): string[] {
-  const seen = new Set<string>();
-  for (const runs of runsOf(block)) for (const r of runs) if (r.link?.guid) seen.add(r.link.guid);
-  return [...seen];
+  // Case-insensitive, the key the host's references use.
+  const seen = new Map<string, string>();
+  for (const runs of runsOf(block)) {
+    for (const r of runs) {
+      const g = r.link?.guid;
+      if (g && !seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
+    }
+  }
+  return [...seen.values()];
 }
 
 /** Every guid a document's links name, once each. */
 export function documentLinkGuids(doc: FwmdDocument): string[] {
-  return [...new Set(doc.blocks.flatMap(blockLinkGuids))];
+  const seen = new Map<string, string>();
+  for (const g of doc.blocks.flatMap(blockLinkGuids))
+    if (!seen.has(g.toLowerCase())) seen.set(g.toLowerCase(), g);
+  return [...seen.values()];
 }

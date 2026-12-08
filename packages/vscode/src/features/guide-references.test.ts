@@ -1,10 +1,10 @@
-import { cpSync, mkdirSync, mkdtempSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProjectIndex } from "@vern/fieldworks";
 import { parse } from "@vern/fwmd";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { guideReferences } from "./guide-references.ts";
 
 const fixture = join(
@@ -13,8 +13,14 @@ const fixture = join(
 );
 
 // A copy under tmp: the fixture, like any project, is never opened in place.
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
 async function demoIndex(): Promise<ProjectIndex> {
   const dir = mkdtempSync(join(tmpdir(), "vern-refs-"));
+  dirs.push(dir);
   mkdirSync(join(dir, "WritingSystemStore"));
   const fwdata = join(dir, "P.fwdata");
   cpSync(fixture, fwdata);
@@ -44,4 +50,11 @@ test("links to a text and a segment become read-only references; other links are
 
 test("without a project there are no references", () => {
   expect(guideReferences(parse("x\n"), undefined)).toBeUndefined();
+});
+
+test("a guid linked in two letter cases is one reference", async () => {
+  const doc = parse(
+    `[a](/objects/${T}){.name guid=${T}} [b](/objects/${T}){.name guid=${T.toUpperCase()}}\n`,
+  );
+  expect(Object.keys(guideReferences(doc, await demoIndex()) ?? {})).toEqual([T]);
 });

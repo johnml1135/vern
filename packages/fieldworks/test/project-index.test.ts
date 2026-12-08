@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import { expandExemplar, openProject, ProjectIndex } from "../src/index.ts";
+import { sliceRuns } from "../src/project-index.ts";
 import { goldenDir, ids, makeProject, repoDir } from "./helpers.ts";
 
 let ix: ProjectIndex;
@@ -167,6 +168,18 @@ describe("resolveReference()", () => {
       { ws: "en", text: "and" },
       { ws: "xx", text: " bamu" },
     ]);
+  });
+
+  test("slicing at a boundary right after a surrogate pair keeps the pair whole", () => {
+    const runs = [{ ws: "en", text: "a\u{1F600}b" }];
+    expect(sliceRuns(runs, 0, 3)).toEqual([{ ws: "en", text: "a\u{1F600}" }]);
+    expect(sliceRuns(runs, 3, 4)).toEqual([{ ws: "en", text: "b" }]);
+  });
+
+  test("a guid is found in any letter case", () => {
+    expect(
+      ix.resolveReference("73000000-0000-0000-0000-000000000002".toUpperCase())?.segmentNumber,
+    ).toBe(2);
   });
 
   test("a note's paragraph, a lexicon entry and an unknown guid are not references", () => {

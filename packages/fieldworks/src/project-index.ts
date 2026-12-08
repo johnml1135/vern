@@ -506,15 +506,29 @@ export class ProjectIndex {
     return this.wordformList;
   }
 
+  private refTargets: Map<string, { kind: string; id: string }> | undefined;
+  /** Lower-case guid to what it names, built once on first use so a lookup is O(1). */
+  private referenceTargets(): Map<string, { kind: string; id: string }> {
+    if (!this.refTargets) {
+      const m = new Map<string, { kind: string; id: string }>();
+      for (const id of this.textObjs.keys()) m.set(id.toLowerCase(), { kind: "text", id });
+      for (const id of this.paras.keys()) m.set(id.toLowerCase(), { kind: "paragraph", id });
+      for (const id of this.segments.keys()) m.set(id.toLowerCase(), { kind: "segment", id });
+      this.refTargets = m;
+    }
+    return this.refTargets;
+  }
+
   /**
    * What a Guide link's guid names in a text, read only: a Text (its first `maxParagraphs` paragraphs), one
    * paragraph, or one segment of a paragraph. Undefined for any other object.
    */
   resolveReference(guid: string, maxParagraphs = 5): FwReference | undefined {
-    const key = guid.toLowerCase();
-    const find = <T>(m: Map<string, T>): [string, T] | undefined => {
-      for (const e of m) if (e[0].toLowerCase() === key) return e;
-      return undefined;
+    const target = this.referenceTargets().get(guid.toLowerCase());
+    const find = <T>(m: Map<string, T>, kind: string): [string, T] | undefined => {
+      const id = target?.kind === kind ? target.id : undefined;
+      const v = id === undefined ? undefined : m.get(id);
+      return id !== undefined && v !== undefined ? [id, v] : undefined;
     };
     const textOf = (stText: string | undefined) => {
       const owner = stText && this.stTextOwner.get(stText);
@@ -525,7 +539,7 @@ export class ProjectIndex {
       for (const [st, ps] of this.stTexts) if (ps.includes(para)) return st;
       return undefined;
     };
-    const text = find(this.textObjs);
+    const text = find(this.textObjs, "text");
     if (text) {
       const all = (text[1].contents && this.stTexts.get(text[1].contents)) || [];
       const shown = all.slice(0, maxParagraphs).flatMap((id) => this.paras.get(id) ?? []);
@@ -538,7 +552,7 @@ export class ProjectIndex {
         omitted: Math.max(0, all.length - maxParagraphs),
       };
     }
-    const para = find(this.paras);
+    const para = find(this.paras, "paragraph");
     if (para) {
       const t = textOf(stOfPara(para[0]));
       if (!t) return undefined;
@@ -552,7 +566,7 @@ export class ProjectIndex {
         omitted: 0,
       };
     }
-    const seg = find(this.segments);
+    const seg = find(this.segments, "segment");
     if (seg) {
       const p = this.paras.get(seg[1].para);
       const t = textOf(stOfPara(seg[1].para));
@@ -680,7 +694,7 @@ function wsList(field: { unis: string[] } | undefined): WsId[] {
 const firstValue = (m: MultiStr): string => Object.values(m)[0] ?? "";
 
 /** The runs' text from `begin` to `end` (UTF-16 offsets into the paragraph), each run keeping its writing system and attributes. */
-function sliceRuns(runs: Run[], begin: number, end: number): Run[] {
+export function sliceRuns(runs: Run[], begin: number, end: number): Run[] {
   const out: Run[] = [];
   let at = 0;
   for (const r of runs) {
