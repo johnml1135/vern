@@ -8,6 +8,7 @@ export {
   normalizeDocument,
   nowDate,
   parseLexiconDocument,
+  posFeature,
   posSignature,
   serializeLexiconDocument,
   validateLexiconDocument,

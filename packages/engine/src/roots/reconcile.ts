@@ -68,7 +68,9 @@ export interface ProjectCheck {
   unchecked: number;
 }
 
-const posOnly = (s: ClassSignature) => s.features.length === 0 && s.mpr.length === 0;
+/** A class named only by its part of speech: the `__pos__` feature and no MPR. */
+const posOnly = (s: ClassSignature) =>
+  s.mpr.length === 0 && s.features.length === 1 && s.features[0]?.feature.id === "__pos__";
 
 /**
  * What can be said without the grammar's ClassCatalog (PanGloss #915): whether each entry's

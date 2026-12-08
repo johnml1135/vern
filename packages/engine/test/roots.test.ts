@@ -24,6 +24,7 @@ import {
   guidFromEntryId,
   newEntryId,
   parseLexiconDocument,
+  posFeature,
   posSignature,
   readRoots,
   reconcile,
@@ -277,9 +278,19 @@ describe("class picker", () => {
     });
   });
 
-  test("posSignature uses the PanGloss canonical encoding", () => {
-    expect(sig("p").canonical_encoding).toBe('{"pos":"p","features":[],"mpr":[]}');
-    expect(sig("p").id).toMatch(/^sig_[0-9a-f]{64}$/);
+  test("posSignature carries the __pos__ feature as PanGloss encodes a POS-only class", () => {
+    // supplied-lexicon-binding.json (PanGloss tools/fixtures): fragments.signature
+    const p = posSignature({ id: "posN", label: "Noun" }, 1);
+    expect(p.canonical_encoding).toBe(
+      '{"pos":"posN","features":[{"id":"__pos__","symbolic":["posN"]}],"mpr":[]}',
+    );
+    expect(p.features).toEqual([
+      {
+        feature: { id: "__pos__", label: "partsOfSpeech" },
+        value: { symbolic: [{ id: "posN", label: "Noun" }] },
+      },
+    ]);
+    expect(p.id).toMatch(/^sig_[0-9a-f]{64}$/);
   });
 });
 
@@ -310,20 +321,13 @@ describe("PanGloss vector", () => {
   };
 
   test("encodeSignature reproduces the PanGloss encoding and id from the authored parts", () => {
-    const made = encodeSignature({
-      pos: pgSig.pos,
-      features: [
-        {
-          feature: { id: "__pos__", label: "pos" },
-          value: { symbolic: [{ id: "posN", label: "noun" }] },
-        },
-      ],
-      mpr: [{ id: "mprA", label: "same" }],
-      entryCount: 1,
-    });
+    const made = posSignature({ id: "posN", label: "noun" }, 1, [{ id: "mprA", label: "same" }]);
     expect(made.canonical_encoding).toBe(encoding);
     expect(made.id).toBe(id);
-    expect(made).toEqual(pgSig);
+    expect(made).toEqual({
+      ...pgSig,
+      features: [{ ...pgSig.features[0], feature: { id: "__pos__", label: "partsOfSpeech" } }],
+    });
   });
 
   test("encodeSignature sorts rows and values by id, nests complex features, and encodes no POS as null", () => {
@@ -349,9 +353,10 @@ describe("PanGloss vector", () => {
   });
 
   test("a POS-only class encodes the same through posSignature and encodeSignature", () => {
-    expect(
-      encodeSignature({ pos: { id: "p", label: "p" }, features: [], mpr: [], entryCount: 1 }),
-    ).toEqual(sig("p"));
+    const pos = { id: "p", label: "p" };
+    expect(encodeSignature({ pos, features: [posFeature(pos)], mpr: [], entryCount: 1 })).toEqual(
+      sig("p"),
+    );
   });
 
   test("the id is sha256 of the canonical encoding", () => {
@@ -461,32 +466,37 @@ describe("FieldWorks guard depth", () => {
     expect(fieldWorksLocationProblem(join(base, "elsewhere", "P2"), fw)).toBeUndefined();
   });
 
-  test("a .fwdata a few levels down, or in a parent, is found; a very deep one is out of bounds", () => {
+  test("a .fwdata in the folder, or a <Name>/<Name>.fwdata project above it, is refused; stray copies elsewhere are not", () => {
     const ws = tmp();
-    const deep = join(ws, "a", "b");
-    mkdirSync(deep, { recursive: true });
     expect(fieldWorksLocationProblem(ws)).toBeUndefined();
-    writeFileSync(join(deep, "P.fwdata"), "<x/>");
+    writeFileSync(join(ws, "P.fwdata"), "<x/>");
     expect(fieldWorksLocationProblem(ws)).toBeDefined();
 
-    const outer = tmp();
-    const inner = join(outer, "work", "ws");
-    mkdirSync(inner, { recursive: true });
-    writeFileSync(join(outer, "P.fwdata"), "<x/>");
-    expect(fieldWorksLocationProblem(inner)).toBeDefined();
+    const base = tmp();
+    const sub = join(base, "Proj", "LinkedFiles", "x");
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(base, "Proj", "Proj.fwdata"), "<x/>");
+    expect(fieldWorksLocationProblem(sub)).toBeDefined();
 
-    const far = tmp();
-    const farDir = join(far, "1", "2", "3", "4", "5", "6", "7");
-    mkdirSync(farDir, { recursive: true });
-    writeFileSync(join(farDir, "P.fwdata"), "<x/>");
-    expect(fieldWorksLocationProblem(far)).toBeUndefined();
+    // A stray copy in a parent, a sibling, or a nested folder does not block a workspace.
+    const home = tmp();
+    const work = join(home, "work", "ws");
+    mkdirSync(join(work, "deep", "er"), { recursive: true });
+    writeFileSync(join(home, "Demo.fwdata"), "<x/>");
+    writeFileSync(join(work, "deep", "er", "Demo.fwdata"), "<x/>");
+    expect(fieldWorksLocationProblem(work)).toBeUndefined();
   });
 
-  test("node_modules and .git are not scanned", () => {
+  test("a child folder named ..x is inside the project folder", () => {
+    const base = tmp();
+    const proj = join(base, "P");
+    mkdirSync(join(proj, "..x"), { recursive: true });
+    expect(fieldWorksLocationProblem(join(proj, "..x"), join(proj, "P.fwdata"))).toBeDefined();
+  });
+
+  test("rootsRevision of a vanished file is 'missing', not a throw", () => {
     const ws = tmp();
-    mkdirSync(join(ws, "node_modules", "x"), { recursive: true });
-    writeFileSync(join(ws, "node_modules", "x", "P.fwdata"), "<x/>");
-    expect(fieldWorksLocationProblem(ws)).toBeUndefined();
+    expect(rootsRevision(ws, "xx")).toBe("missing");
   });
 });
 
@@ -512,12 +522,7 @@ describe("checkAgainstProject", () => {
   });
 
   test("a feature or MPR class cannot be checked against parts of speech", () => {
-    const rich = encodeSignature({
-      pos: { id: NOUN, label: "Noun" },
-      features: [],
-      mpr: [{ id: "mprA", label: "A" }],
-      entryCount: 1,
-    });
+    const rich = posSignature({ id: NOUN, label: "Noun" }, 1, [{ id: "mprA", label: "A" }]);
     const a = addRoot(emptyDocument("Demo", "", "en"), {
       stem: "q",
       gloss: "",

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import {
-  type Dirent,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -10,7 +9,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   parseLexiconDocument,
   serializeLexiconDocument,
@@ -44,47 +43,25 @@ function realish(p: string): string {
 
 const isInside = (child: string, parent: string): boolean => {
   const rel = relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 };
-
-const FW_SCAN_DEPTH = 4;
-const FW_SCAN_MAX_DIRS = 500;
-const FW_ANCESTORS = 5;
-const SKIP_DIRS = new Set(["node_modules", ".git"]);
 
 const hasFwdata = (names: string[]) => names.some((f) => f.toLowerCase().endsWith(".fwdata"));
 
-/** A `.fwdata` within `FW_SCAN_DEPTH` levels below `dir` (bounded breadth), or directly in a near ancestor. */
+/**
+ * A `.fwdata` directly in `dir`, or `dir` inside a folder laid out as FieldWorks lays out a
+ * project (`<Name>/<Name>.fwdata`). Ancestors are matched by that name only, so a stray copy
+ * in a home folder does not block the workspaces below it.
+ */
 function findFwdata(dir: string): boolean {
-  let budget = FW_SCAN_MAX_DIRS;
-  let level = [dir];
-  for (let depth = 0; depth <= FW_SCAN_DEPTH && level.length > 0 && budget > 0; depth++) {
-    const next: string[] = [];
-    for (const d of level) {
-      if (budget-- <= 0) break;
-      let entries: Dirent[];
-      try {
-        entries = readdirSync(d, { withFileTypes: true });
-      } catch {
-        continue; // missing or unreadable: nothing to refuse here
-      }
-      if (hasFwdata(entries.map((e) => e.name))) return true;
-      for (const e of entries) {
-        if (e.isDirectory() && !SKIP_DIRS.has(e.name)) next.push(join(d, e.name));
-      }
-    }
-    level = next;
+  try {
+    if (hasFwdata(readdirSync(dir))) return true;
+  } catch {
+    // missing or unreadable: nothing to refuse here
   }
-  let up = dir;
-  for (let i = 0; i < FW_ANCESTORS; i++) {
-    const parent = dirname(up);
-    if (parent === up) break;
-    up = parent;
-    try {
-      if (hasFwdata(readdirSync(up))) return true;
-    } catch {
-      // unreadable ancestor
-    }
+  for (let up = dir, parent = dirname(up); parent !== up; up = parent, parent = dirname(up)) {
+    const name = basename(parent);
+    if (name && existsSync(join(parent, `${name}.fwdata`))) return true;
   }
   return false;
 }
@@ -92,8 +69,8 @@ function findFwdata(dir: string): boolean {
 /**
  * Why `dir` must not receive a roots file, or undefined. A FieldWorks project is never written:
  * symlinks are resolved first, then refuse a folder under SIL/FieldWorks (ProgramData, Windows or
- * WSL), anywhere inside the open project's folder (`projectPath`), or near a `.fwdata` (a bounded
- * scan below it, and its nearest ancestors).
+ * WSL), anywhere inside the open project's folder (`projectPath`), one holding a `.fwdata`, or one
+ * inside a `<Name>/<Name>.fwdata` project folder.
  */
 export function fieldWorksLocationProblem(dir: string, projectPath?: string): string | undefined {
   const real = realish(dir);
@@ -109,7 +86,7 @@ export function fieldWorksLocationProblem(dir: string, projectPath?: string): st
       return "this folder is inside the open FieldWorks project's folder";
     }
   }
-  if (findFwdata(real)) return "this folder holds or sits beside a FieldWorks project";
+  if (findFwdata(real)) return "this folder holds or is inside a FieldWorks project";
   return undefined;
 }
 
@@ -118,7 +95,12 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 /** A token for the file's current content ("missing" when absent), for `WriteOptions.expectedRevision`. */
 export function rootsRevision(workspaceDir: string, lang: string): string {
   const file = rootsPath(workspaceDir, lang);
-  return existsSync(file) ? sha(readFileSync(file, "utf8")) : "missing";
+  try {
+    return sha(readFileSync(file, "utf8"));
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+    throw e;
+  }
 }
 
 /** A missing file is `value: undefined`; a corrupt one is an error value, and the file is left alone. */

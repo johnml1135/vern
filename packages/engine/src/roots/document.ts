@@ -135,9 +135,21 @@ export function encodeSignature(parts: {
   };
 }
 
-/** The signature of a class named only by its part of speech (no features, no MPR). */
-export function posSignature(pos: AuthoredRef, entryCount: number): ClassSignature {
-  return encodeSignature({ pos, features: [], mpr: [], entryCount });
+/** The feature PanGloss always sets: the part of speech is feature 0, `__pos__` (`resolve_features`). */
+export function posFeature(pos: AuthoredRef): CanonicalFeature {
+  return { feature: { id: "__pos__", label: "partsOfSpeech" }, value: { symbolic: [ref(pos)] } };
+}
+
+/**
+ * The signature of a class named by its part of speech (plus optional MPR features), in the shape
+ * PanGloss's ClassCatalog gives it: `__pos__` is a feature of every stem.
+ */
+export function posSignature(
+  pos: AuthoredRef,
+  entryCount: number,
+  mpr: AuthoredRef[] = [],
+): ClassSignature {
+  return encodeSignature({ pos, features: [posFeature(pos)], mpr, entryCount });
 }
 
 export function emptyDocument(

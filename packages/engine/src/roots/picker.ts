@@ -61,7 +61,10 @@ const featureText = (f: ClassSignature["features"][number]): string => {
 export function classPickerFromCatalog(signatures: readonly ClassSignature[]): ClassChoice[] {
   return signatures
     .map((s) => {
-      const extra = [...s.features.map(featureText), ...s.mpr.map((m) => m.label)];
+      const extra = [
+        ...s.features.filter((f) => f.feature.id !== "__pos__").map(featureText),
+        ...s.mpr.map((m) => m.label),
+      ];
       const label = `${s.pos?.label ?? "(no part of speech)"}${extra.length ? ` [${extra.join(", ")}]` : ""}`;
       return { label, signature: s, entryCount: s.entry_count, checkedAgainstGrammar: true };
     })
