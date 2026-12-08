@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 // transcript. Run it as `node fake-pangloss.ts <transcript.jsonl>`.
 //
 // Transcript format, one JSON object per line:
-//   {"type":"transcript","pin":"v0.39.17","schema":"pangloss.serve","schemaVersion":4}
+//   {"type":"transcript","pin":"v0.39.21","schema":"pangloss.serve","schemaVersion":4}
 //   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
 //   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
 //   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying

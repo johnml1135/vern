@@ -1,5 +1,5 @@
-{"note": "hand-written", "pin": "v0.39.17", "schema": "pangloss.serve", "schemaVersion": 4, "type": "transcript"}
-{"diagnostics": [], "loadMs": 5, "schema": "pangloss.serve", "schemaVersion": 4, "type": "ready"}
-{"request": {"op": "parse", "word": "ok1"}, "response": {"exitCode": 0, "guessed": false, "result": "ok1\t-\n", "status": "ok", "type": "result", "workSteps": 1}}
+{"note": "hand-written", "pin": "v0.39.21", "schema": "pangloss.serve", "schemaVersion": 4, "type": "transcript"}
+{"capabilities": ["parse", "generate", "inventory", "match", "effects"], "configHash": "0000000000000000", "diagnostics": [], "engine": {"build": "pangloss/0.39.21+55253ad82f7b2d7943985664989bd4826f67c27a", "version": "0.39.21"}, "grammarId": "pg1:00000000000000000000000000000000:0000000000000000:0.39.21+000000000000", "grammarIdParts": {"engineBuild": "0.39.21+000000000000", "semantic": "00000000000000000000000000000000", "writingSystems": "0000000000000000"}, "limits": {"memMib": 100, "workSteps": 5000000000}, "loadMs": 5, "schema": "pangloss.serve", "schemaVersion": 4, "type": "ready"}
+{"request": {"op": "parse", "word": "ok1"}, "response": {"configHash": "0000000000000000", "exitCode": 0, "grammarId": "pg1:00000000000000000000000000000000:0000000000000000:0.39.21+000000000000", "guessed": false, "result": "ok1\t-\n", "status": "ok", "type": "result", "workSteps": 1}}
 {"request": {"op": "parse", "word": "boom"}, "response": {"exitCode": 3, "type": "crash"}}
-{"request": {"op": "parse", "word": "after"}, "response": {"exitCode": 0, "guessed": false, "result": "after\t-\n", "status": "ok", "type": "result", "workSteps": 1}}
+{"request": {"op": "parse", "word": "after"}, "response": {"configHash": "0000000000000000", "exitCode": 0, "grammarId": "pg1:00000000000000000000000000000000:0000000000000000:0.39.21+000000000000", "guessed": false, "result": "after\t-\n", "status": "ok", "type": "result", "workSteps": 1}}
