@@ -3,6 +3,18 @@ export type { PanGlossEngine } from "./engine.ts";
 export { FakeEngine, type FakeEngineData } from "./fake-engine.ts";
 export * from "./language/index.ts";
 export {
+  createRouter,
+  DEFAULT_IDLE_MS,
+  DEFAULT_MAX_LOADED,
+  EnginePool,
+  type EnginePoolOptions,
+  type EngineRouter,
+  type LoadedGrammar,
+  type PoolClock,
+  type RouteRequest,
+  systemClock,
+} from "./pool.ts";
+export {
   readyInfo,
   SERVE_SCHEMA,
   SERVE_SCHEMA_VERSION,
