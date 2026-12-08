@@ -1,19 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import type { LanguageSources } from "@vern/engine";
+import { relative, resolve, sep } from "node:path";
 import {
   type ConfigFileSystem,
-  type LanguageFile,
   type LanguageSettings,
+  type LanguageSources,
   languageSourcesFor,
   projectDefaultLanguage,
   type ResolvedLanguages,
   resolveConfig,
-  resolveFileSpanLanguages,
+  resolveSpanLanguages,
 } from "@vern/engine";
 import type { Span } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
-import * as vscode from "vscode";
 
 const nodeFs: ConfigFileSystem = {
   async readFile(path) {
@@ -21,50 +20,77 @@ const nodeFs: ConfigFileSystem = {
       return await readFile(path, "utf8");
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      throw e;
+      throw e; // resolveConfig reports it as a diagnostic and keeps the other scopes
     }
   },
 };
 
-/**
- * The host's one answer to "what language is this span?" (#20, L21). Every feature that needs a
- * span's language (search, later spell checking and the word report) calls `resolve` or
- * `sourcesFor`; none assembles sources itself.
- */
-export interface LanguageHost {
-  /** The merged config and project default, read fresh; undefined when no project is open. */
-  settings(): Promise<LanguageSettings | undefined>;
-  /** `path` is relative to the workspace folder. */
-  sourcesFor(file: LanguageFile): Promise<LanguageSources | undefined>;
-  resolve(
-    file: LanguageFile,
-    span: Pick<Span, "languages">,
-  ): Promise<ResolvedLanguages | undefined>;
+/** A file by its absolute path. */
+export interface HostFile {
+  path: string;
+  text: string;
 }
 
-export function createLanguageHost(deps: { index(): ProjectIndex | undefined }): LanguageHost {
-  async function settings(): Promise<LanguageSettings | undefined> {
-    const projectDefault = projectDefaultLanguage(deps.index()?.ws() ?? []);
+/**
+ * The host's one answer to "what language is this span?" (#20, L21). Every feature that needs a
+ * span's language (search, later spell checking and the word report) calls this; none assembles
+ * sources itself. Config is resolved per owning workspace folder, and the language map is looked up
+ * by the path inside that folder.
+ */
+export interface LanguageHost {
+  /** Reads every folder's merged config once; the returned function is synchronous. Undefined when no project is open. */
+  sourcesResolver(): Promise<((file: HostFile) => LanguageSources) | undefined>;
+  resolve(file: HostFile, span: Pick<Span, "languages">): Promise<ResolvedLanguages | undefined>;
+}
+
+export interface LanguageHostDeps {
+  index(): ProjectIndex | undefined;
+  /** Absolute paths of the workspace folders. */
+  folders(): readonly string[];
+  /** Where the user-scope `.pangloss/` is; default the home directory. */
+  userRoot?: string;
+}
+
+const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
+
+export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
+  const userRoot = deps.userRoot ?? homedir();
+
+  async function sourcesResolver() {
+    const ws = deps.index()?.ws() ?? [];
+    const projectDefault = projectDefaultLanguage(ws);
     if (!projectDefault) return undefined;
-    // Merged `.pangloss/pangloss.config.json` of the user and the first workspace folder (the
-    // machine scope has no location yet); problems in a file come back as diagnostics and the
-    // remaining scopes still apply. Read per call: the files are tiny and may change at any time.
-    const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const { config } = await resolveConfig(nodeFs, {
-      user: homedir(),
-      ...(workspace ? { workspace } : {}),
-    });
-    return { config, projectDefault };
+    const projectAnalysis = projectDefaultLanguage(ws, "analysis");
+    const base = { projectDefault, ...(projectAnalysis ? { projectAnalysis } : {}) };
+    const folders = deps.folders().map((f) => resolve(f));
+    const settings = new Map<string, LanguageSettings>();
+    for (const f of folders) {
+      const { config } = await resolveConfig(nodeFs, { user: userRoot, workspace: f });
+      settings.set(f, { ...base, config });
+    }
+    // A file outside every folder gets the user scope only.
+    const { config: outside } = await resolveConfig(nodeFs, { user: userRoot });
+    const none: LanguageSettings = { ...base, config: outside };
+    return (file: HostFile): LanguageSources => {
+      const abs = resolve(file.path);
+      let owner: string | undefined;
+      for (const f of folders) {
+        if (
+          (norm(abs) === norm(f) || norm(abs).startsWith(norm(f) + sep)) &&
+          (!owner || f.length > owner.length)
+        )
+          owner = f;
+      }
+      if (!owner) return languageSourcesFor(none, { path: abs, text: file.text });
+      const s = settings.get(owner) as LanguageSettings;
+      return languageSourcesFor(s, { path: relative(owner, abs), text: file.text });
+    };
   }
   return {
-    settings,
-    async sourcesFor(file) {
-      const s = await settings();
-      return s && languageSourcesFor(s, file);
-    },
+    sourcesResolver,
     async resolve(file, span) {
-      const s = await settings();
-      return s && resolveFileSpanLanguages(s, file, span);
+      const sources = (await sourcesResolver())?.(file);
+      return sources && resolveSpanLanguages(span, sources);
     },
   };
 }

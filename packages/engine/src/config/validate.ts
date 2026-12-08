@@ -58,9 +58,9 @@ export function parseConfigText(
         if (isStrings(value)) config[key] = orderedSet(value);
         else diag("warning", `${key} must be an array of non-empty strings; ignored`);
         break;
-      case "folderLanguages":
-        if (isObj(value)) config.folderLanguages = parseFolderLanguages(value, diag);
-        else diag("warning", "folderLanguages must be an object; ignored");
+      case "languageMap":
+        if (isObj(value)) config.languageMap = parseFolderLanguages(value, diag);
+        else diag("warning", "languageMap must be an object; ignored");
         break;
       case "writingSystems":
         if (isObj(value)) config.writingSystems = parseWritingSystems(value, diag);
@@ -84,7 +84,7 @@ function parseFolderLanguages(value: Obj, diag: Diag) {
   const out: Record<string, string[]> = Object.create(null);
   for (const [folder, langs] of Object.entries(value)) {
     if (isStrings(langs) && langs.length > 0) out[folder] = orderedSet(langs);
-    else diag("warning", `folderLanguages.${folder} must be a non-empty array of strings; ignored`);
+    else diag("warning", `languageMap.${folder} must be a non-empty array of strings; ignored`);
   }
   return out;
 }

@@ -133,6 +133,12 @@ const WORD = /[\p{L}\p{M}\p{N}]+(?:['\u2019-][\p{L}\p{M}\p{N}]+)*/gu;
 
 const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
 
+/** The vernacular writing systems and the declared language sources of each file (the host's `languageSourcesFor`). */
+export interface VernacularFilter {
+  readonly tags: readonly string[];
+  readonly sources: (file: SourceFile) => LanguageSources;
+}
+
 export interface FindOptions {
   /** Occurrences kept per wordform; the rest are counted. */
   maxOccurrences?: number;
@@ -141,12 +147,7 @@ export interface FindOptions {
    * #20) include none of them is skipped; a span with no language information counts. Tags match by
    * primary subtag (`id` accepts `id-ID`). Absent: every span counts.
    */
-  vernacular?: readonly string[];
-  /**
-   * The declared language sources of a file (`languageSourcesFor`); absent: markup only, with the
-   * first vernacular writing system as the default.
-   */
-  languages?: (file: SourceFile) => LanguageSources;
+  vernacular?: VernacularFilter;
   /** Code extractors, loaded per language on first use; without them code files are skipped. */
   code?: CodeExtractors;
   /**
@@ -203,7 +204,8 @@ export async function findWordforms(
   const skipped: string[] = [];
   const errors: ReadError[] = [];
   const diagnosed: string[] = [];
-  const vern = opts.vernacular && opts.vernacular.length > 0 ? opts.vernacular : undefined;
+  const filter = opts.vernacular && opts.vernacular.tags.length > 0 ? opts.vernacular : undefined;
+  const vern = filter?.tags;
   const slice = opts.sliceMs ?? 15;
   let sliceStart = Date.now();
   for (const file of files) {
@@ -235,7 +237,7 @@ export async function findWordforms(
     } catch {
       // Diagnostics are advisory; the search goes on.
     }
-    const sources = vern ? (opts.languages?.(file) ?? { default: vern[0] as string }) : undefined;
+    const sources = filter?.sources(file);
     for (const span of extraction.spans) {
       if (
         vern &&

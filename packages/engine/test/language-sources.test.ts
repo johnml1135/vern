@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { markdownExtractor } from "@vern/extract";
 import { describe, expect, it } from "vitest";
 import {
   CONFIG_FILE,
@@ -8,34 +7,50 @@ import {
   findWordforms,
   type LanguageSettings,
   languageSourcesFor,
+  lookupFolderLanguages,
   projectDefaultLanguage,
   resolveConfig,
-  resolveFileSpanLanguages,
+  resolveSpanLanguages,
 } from "../src/index.ts";
 
 const FWMD = `---
 fwmd: 1
 vernacular: v
+analysis: a
 writingSystems:
   v:
     lang: swh
+  a:
+    lang: en
 ---
 
 Kitabu kizuri.
 `;
 const MD_LANGS = "---\nlanguages: [swh, en]\n---\n\nKitabu kizuri.\n";
 const MD_LANG = "---\nlang: swh\n---\n\nKitabu.\n";
+const resolveFileSpanLanguages = (
+  s: LanguageSettings,
+  file: { path: string; text: string },
+  span: { languages?: string[] | undefined },
+) => resolveSpanLanguages(span as { languages?: string[] }, languageSourcesFor(s, file));
 const settings = (over: Partial<LanguageSettings> = {}): LanguageSettings => ({
   projectDefault: "id",
   ...over,
 });
 
 describe("file-level language (front matter)", () => {
-  it("reads an fwmd file's vernacular as its writing system's language tag", () => {
-    expect(fileLanguages("a/x.fw.md", FWMD)).toEqual(["swh"]);
+  it("reads an fwmd file's analysis writing system as its language tag, never the vernacular", () => {
+    expect(fileLanguages("a/x.fw.md", FWMD)).toEqual(["en"]);
+    expect(fileLanguages("x.fw.md", "---\nfwmd: 1\nanalysis: qaa\n---\n\nx\n")).toEqual(["qaa"]);
   });
-  it("falls back to the writing-system id when front matter maps no tag", () => {
-    expect(fileLanguages("x.fw.md", "---\nfwmd: 1\nvernacular: qaa\n---\n\nx\n")).toEqual(["qaa"]);
+  it("reads a block-style languages list", () => {
+    expect(fileLanguages("x.md", "---\nlanguages:\n  - swh\n  - 'en'\n---\nx\n")).toEqual([
+      "swh",
+      "en",
+    ]);
+  });
+  it("does not read a `language:` key", () => {
+    expect(fileLanguages("x.md", "---\nlanguage: sw\n---\nx\n")).toBeUndefined();
   });
   it("reads ordered `languages` or a single `lang` from Markdown front matter", () => {
     expect(fileLanguages("x.md", MD_LANGS)).toEqual(["swh", "en"]);
@@ -52,7 +67,7 @@ describe("file-level language (front matter)", () => {
 describe("languageSourcesFor and precedence", () => {
   const config = {
     languages: ["en"],
-    folderLanguages: { notes: ["fr"], "notes/sw": ["sw", "en"] },
+    languageMap: { notes: ["fr"], "notes/sw": ["sw", "en"] },
   };
   const none = { languages: undefined };
   const at = (path: string, text = "plain\n", s: LanguageSettings = settings({ config })) =>
@@ -68,11 +83,16 @@ describe("languageSourcesFor and precedence", () => {
     expect(at("notes/x.txt")).toEqual({ languages: ["fr"], source: "folder" });
     expect(at("notes/sw/x.txt")).toEqual({ languages: ["sw", "en"], source: "folder" });
     expect(at("notesy/x.txt").source).toBe("config");
+    expect(at("./notes/x.txt").source).toBe("folder");
+    expect(lookupFolderLanguages({ "./notes/": ["fr"] }, "notes\\x.txt")).toEqual(["fr"]);
+    expect(lookupFolderLanguages({ ".": ["fr"] }, "any/x.txt")).toEqual(["fr"]);
+    expect(lookupFolderLanguages({ Notes: ["fr"] }, "notes/x.txt", true)).toEqual(["fr"]);
+    expect(lookupFolderLanguages({ Notes: ["fr"] }, "notes/x.txt", false)).toBeUndefined();
     expect(at("notes\\sw\\x.txt").languages).toEqual(["sw", "en"]);
   });
   it("file front matter beats the folder map", () => {
     expect(at("notes/x.md", MD_LANGS)).toEqual({ languages: ["swh", "en"], source: "file" });
-    expect(at("notes/x.fw.md", FWMD)).toEqual({ languages: ["swh"], source: "file" });
+    expect(at("notes/x.fw.md", FWMD)).toEqual({ languages: ["en"], source: "file" });
   });
   it("span markup beats everything", () => {
     const r = resolveFileSpanLanguages(
@@ -81,6 +101,11 @@ describe("languageSourcesFor and precedence", () => {
       { languages: ["ar"] },
     );
     expect(r).toEqual({ languages: ["ar"], source: "markup" });
+  });
+  it("an fwmd file without front matter analysis takes the project's analysis language", () => {
+    expect(
+      languageSourcesFor(settings({ projectAnalysis: "en" }), { path: "x.fw.md", text: "x" }),
+    ).toEqual({ file: ["en"], default: "id" });
   });
   it("sources without a merged config are file and default only", () => {
     expect(languageSourcesFor(settings(), { path: "x.md", text: MD_LANG })).toEqual({
@@ -103,7 +128,7 @@ describe("the project default", () => {
   });
 });
 
-describe("the folder map in pangloss.config", () => {
+describe("the language map in pangloss.config", () => {
   const fs = (files: Record<string, string>): ConfigFileSystem => ({
     async readFile(p) {
       return files[p];
@@ -115,14 +140,14 @@ describe("the folder map in pangloss.config", () => {
       fs({
         [join("/u", CONFIG_FILE)]: doc({
           languages: ["en"],
-          folderLanguages: { a: ["fr"], b: ["de"] },
+          languageMap: { a: ["fr"], b: ["de"] },
         }),
-        [join("/w", CONFIG_FILE)]: doc({ folderLanguages: { a: ["sw", "fr"] } }),
+        [join("/w", CONFIG_FILE)]: doc({ languageMap: { a: ["sw", "fr"] } }),
       }),
       { user: "/u", workspace: "/w" },
     );
     expect(r.diagnostics).toEqual([]);
-    expect(r.config.folderLanguages).toEqual({ a: ["sw", "fr"], b: ["de"] });
+    expect(r.config.languageMap).toEqual({ a: ["sw", "fr"], b: ["de"] });
     expect(
       resolveFileSpanLanguages(
         { config: r.config, projectDefault: "id" },
@@ -133,51 +158,45 @@ describe("the folder map in pangloss.config", () => {
   });
   it("drops a bad folder entry with a warning", async () => {
     const r = await resolveConfig(
-      fs({ [join("/w", CONFIG_FILE)]: doc({ folderLanguages: { a: "fr", b: ["de"] } }) }),
+      fs({ [join("/w", CONFIG_FILE)]: doc({ languageMap: { a: "fr", b: ["de"] } }) }),
       { workspace: "/w" },
     );
-    expect(r.config.folderLanguages).toEqual({ b: ["de"] });
-    expect(r.diagnostics[0]?.message).toContain("folderLanguages.a");
+    expect(r.config.languageMap).toEqual({ b: ["de"] });
+    expect(r.diagnostics[0]?.message).toContain("languageMap.a");
   });
 });
 
 describe("the search's vernacular filter uses every source", () => {
   const find = (path: string, text: string, s: LanguageSettings, vernacular = ["swh"]) =>
     findWordforms([{ path, text }], {
-      vernacular,
-      languages: (file) => languageSourcesFor(s, file),
+      vernacular: { tags: vernacular, sources: (file) => languageSourcesFor(s, file) },
     }).then((r) => [...r.wordforms.keys()]);
-  const config = { languages: [], folderLanguages: { sw: ["swh"], en: ["en"] } };
+  const config = { languages: [], languageMap: { sw: ["swh"], en: ["en"] } };
 
   it("searches a file whose front matter declares the vernacular, and skips one that does not", async () => {
     expect(await find("a.md", MD_LANGS, settings())).toContain("Kitabu");
     expect(await find("a.md", "---\nlang: en\n---\nHello\n", settings())).toEqual([]);
   });
-  it("searches by folder map and by config languages", async () => {
+  it("searches by language map and by config languages", async () => {
     expect(await find("sw/a.txt", "kitabu", settings({ config }))).toEqual(["kitabu"]);
     expect(await find("en/a.txt", "book", settings({ config }))).toEqual([]);
-    const cfg = { languages: ["swh"], folderLanguages: {} };
+    const cfg = { languages: ["swh"], languageMap: {} };
     expect(await find("a.txt", "kitabu", settings({ config: cfg }))).toEqual(["kitabu"]);
   });
   it("falls to the project default last", async () => {
     expect(await find("a.txt", "kitabu", settings({ projectDefault: "swh" }))).toEqual(["kitabu"]);
     expect(await find("a.txt", "kitabu", settings({ projectDefault: "id" }))).toEqual([]);
   });
-  it("markup still beats the file level", async () => {
-    const text = "---\nlang: swh\n---\n\n[kitabu]{ws=en} baba\n";
-    // fwmd attribute spans are fwmd-only; a plain Markdown file has no span markup, so use .fw.md.
-    const fw =
-      "---\nfwmd: 1\nvernacular: v\nwritingSystems:\n  v:\n    lang: swh\n---\n\n[book]{ws=en} baba\n";
-    expect(await find("a.fw.md", fw, settings())).toEqual(["baba"]);
-    expect(markdownExtractor).toBeDefined();
-    expect(text).toContain("swh");
+  it("markup beats the file level, and unmarked fwmd text is analysis, not vernacular", async () => {
+    const fw = `${FWMD.replace("Kitabu kizuri.\n", "")}[kitabu]{.v} [book]{ws=en} unmarked\n`;
+    expect(await find("a.fw.md", fw, settings({ projectDefault: "swh" }))).toEqual(["kitabu"]);
   });
 });
 
-describe("the folder map stays with the host", () => {
+describe("the language map stays with the host", () => {
   it("is not part of the document sent to PanGloss", async () => {
     const { buildConfigPayload, mergeConfigs } = await import("../src/index.ts");
-    const c = mergeConfigs([{ languages: ["id"], folderLanguages: { a: ["fr"] } }]);
-    expect(buildConfigPayload(c)).not.toContain("folderLanguages");
+    const c = mergeConfigs([{ languages: ["id"], languageMap: { a: ["fr"] } }]);
+    expect(buildConfigPayload(c)).not.toContain("languageMap");
   });
 });

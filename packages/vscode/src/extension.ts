@@ -270,7 +270,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     });
     return { ok: true, value: { screen, engine, lexicon } };
   }
-  const languages = createLanguageHost({ index: () => session.index });
+  const languages = createLanguageHost({
+    index: () => session.index,
+    folders: () => vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
+    // Tests point this at an empty directory so a developer's own ~/.pangloss cannot change a result.
+    ...(process.env.VERN_USER_CONFIG_ROOT ? { userRoot: process.env.VERN_USER_CONFIG_ROOT } : {}),
+  });
   const search: SearchFeature = registerSearch(context, {
     ensureSearch,
     session,

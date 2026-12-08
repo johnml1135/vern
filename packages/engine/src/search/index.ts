@@ -16,6 +16,7 @@ export {
   type ReadError,
   SEARCHABLE_EXTENSIONS,
   type SourceFile,
+  type VernacularFilter,
   type WordformOccurrences,
 } from "./occurrences.ts";
 export { normalizePath, samePath } from "./path.ts";

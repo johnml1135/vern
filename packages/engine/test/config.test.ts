@@ -78,7 +78,7 @@ describe("resolveConfig", () => {
     expect(r.config).toEqual({
       version: 1,
       languages: [],
-      folderLanguages: {},
+      languageMap: {},
       writingSystems: {},
       packs: [],
       limits: {},
@@ -163,7 +163,7 @@ describe("canonical serialisation", () => {
       },
     ]);
     const b = {
-      folderLanguages: {},
+      languageMap: {},
       limits: {},
       packs: [],
       writingSystems: { en: {}, id: { casePolicy: "exact", font: "x" } },

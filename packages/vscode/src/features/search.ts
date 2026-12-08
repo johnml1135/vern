@@ -6,7 +6,6 @@ import {
   type FileCandidate,
   type FileOmissions,
   isSearchable,
-  languageSourcesFor,
   type Occurrence,
   parseQueryText,
   type Result,
@@ -173,25 +172,22 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ?.ws()
         .filter((w) => w.kind === "vern")
         .map((w) => w.id);
-      // The same settings serve every file of this run: sources are looked up per file, not re-read.
-      const languages = await deps.languages.settings();
+      // Config is read once per run, per workspace folder; sources are then looked up per file.
+      const sources = await deps.languages.sourcesResolver();
       const r = await searchWorkspace(search.value, q.value, files, {
         signal,
-        ...(languages
-          ? {
-              // The folder map is keyed by the path inside the workspace folder; `file.path` also
-              // carries the folder's name.
-              languages: (file) => {
-                const uri = uris.get(file.path);
-                const path = uri ? vscode.workspace.asRelativePath(uri, false) : file.path;
-                return languageSourcesFor(languages, { path, text: file.text });
-              },
-            }
-          : {}),
         code,
         onDiagnostics: showProblems,
         omitted,
-        ...(vernacular?.length ? { vernacular } : {}),
+        ...(vernacular?.length && sources
+          ? {
+              vernacular: {
+                tags: vernacular,
+                sources: (file) =>
+                  sources({ path: uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
+              },
+            }
+          : {}),
       });
       if (!r.ok) return r;
       return {

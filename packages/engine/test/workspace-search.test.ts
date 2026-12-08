@@ -18,6 +18,8 @@ import {
   searchWorkspace,
 } from "../src/index.ts";
 
+/** A vernacular filter where every span with no declared language is the one given. */
+const vern = (tag: string) => ({ tags: [tag], sources: () => ({ default: tag }) });
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const fakeServe = here("../src/fake-pangloss.ts");
 const transcript = here("./fixtures/indonesian.transcript.jsonl");
@@ -193,7 +195,9 @@ describe("findWordforms", () => {
 
   it("skips spans whose language set excludes the vernacular and counts spans with none", async () => {
     const text = "The [kitabu]{ws=qaa} and [كتاب]{ws=ar}\n";
-    const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], { vernacular: ["qaa"] });
+    const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], {
+      vernacular: vern("qaa"),
+    });
     expect([...wordforms.keys()].sort()).toEqual(["The", "and", "kitabu"].sort());
     const all = await findWordforms([{ path: "a.fw.md", text }]);
     expect(all.wordforms.has("كتاب")).toBe(true);
@@ -201,7 +205,9 @@ describe("findWordforms", () => {
 
   it("matches a language tag by its primary subtag", async () => {
     const text = "[kitabu]{ws=id-ID} [buku]{ws=en}\n";
-    const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], { vernacular: ["id"] });
+    const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], {
+      vernacular: vern("id"),
+    });
     expect([...wordforms.keys()]).toEqual(["kitabu"]);
   });
 
@@ -264,7 +270,7 @@ describe("findWordforms", () => {
 
   it("chooses the extractor by the longest known extension", async () => {
     const a = await findWordforms([{ path: "Notes.FW.MD", text: "[kitabu]{ws=qaa}" }], {
-      vernacular: ["qaa"],
+      vernacular: vern("qaa"),
     });
     expect([...a.wordforms.keys()]).toEqual(["kitabu"]);
     expect(isSearchable("a.exe")).toBe(false);
@@ -434,7 +440,7 @@ describe("searchWorkspace", () => {
       { screen, engine: await engine(), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "\u0130stanbul I\u015f\u0131k" }],
-      { vernacular: ["tr"] },
+      { vernacular: vern("tr") },
     );
     expect(asked.words).toEqual([
       "\u0130stanbul",
@@ -450,7 +456,7 @@ describe("searchWorkspace", () => {
       { screen, engine: await engine(), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "E\u0301cole" }],
-      { vernacular: ["not a tag"] },
+      { vernacular: vern("not a tag") },
     );
     expect(asked.words).toEqual(["E\u0301cole", "\u00e9cole"]);
   });

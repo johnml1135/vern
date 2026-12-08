@@ -14,7 +14,7 @@ import { orderedSet } from "./validate.ts";
  * - `languages` OVERRIDES: the highest layer that declares it supplies the whole list. Order is
  *   priority (O24), so splicing lists from several scopes would invent an order nobody wrote.
  *   Duplicates collapse to the first occurrence (ordered set).
- * - `folderLanguages` merge per folder key; a later layer's list for a folder replaces the earlier one.
+ * - `languageMap` merge per folder key; a later layer's list for a folder replaces the earlier one.
  * - `packs` APPEND: machine supplies installed dictionary packs and workspace adds more, so the
  *   result is the ordered union, lower layers first, first occurrence kept.
  * - `writingSystems` merge per language id, then per field; a later field overrides (O28). A
@@ -24,14 +24,14 @@ import { orderedSet } from "./validate.ts";
 export function mergeConfigs(layers: readonly PartialConfig[]): ResolvedConfig {
   let languages: string[] = [];
   const packs: string[] = [];
-  const folderLanguages: Record<string, string[]> = Object.create(null);
+  const languageMap: Record<string, string[]> = Object.create(null);
   const writingSystems: Record<string, WritingSystemOverride> = Object.create(null);
   const limits: ResolvedConfig["limits"] = {};
 
   for (const layer of layers) {
     if (layer.languages) languages = orderedSet(layer.languages);
-    for (const [folder, langs] of Object.entries(layer.folderLanguages ?? {})) {
-      folderLanguages[folder] = orderedSet(langs);
+    for (const [folder, langs] of Object.entries(layer.languageMap ?? {})) {
+      languageMap[folder] = orderedSet(langs);
     }
     if (layer.packs) packs.push(...layer.packs);
     for (const [ws, o] of Object.entries(layer.writingSystems ?? {})) {
@@ -42,7 +42,7 @@ export function mergeConfigs(layers: readonly PartialConfig[]): ResolvedConfig {
   return {
     version: CONFIG_VERSION,
     languages,
-    folderLanguages,
+    languageMap,
     writingSystems,
     packs: orderedSet(packs),
     limits,

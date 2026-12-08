@@ -24,9 +24,7 @@ export interface WorkspaceSearchOptions extends SearchOptions {
   maxWordforms?: number;
   maxOccurrences?: number;
   /** Passed to `findWordforms`: spans in another language are not searched. */
-  vernacular?: readonly string[];
-  /** Passed to `findWordforms`: the declared language sources per file. */
-  languages?: FindOptions["languages"];
+  vernacular?: FindOptions["vernacular"];
   /** Passed to `findWordforms`: code extractors and the diagnostics callback. */
   code?: FindOptions["code"];
   onDiagnostics?: FindOptions["onDiagnostics"];
@@ -92,7 +90,6 @@ export async function searchWorkspace(
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
     ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),
-    ...(opts.languages ? { languages: opts.languages } : {}),
     ...(opts.code ? { code: opts.code } : {}),
     ...(opts.onDiagnostics ? { onDiagnostics: opts.onDiagnostics } : {}),
   });
@@ -105,7 +102,7 @@ export async function searchWorkspace(
   // answer stands for it when its own is `no`. The extra forms are screened, never reported.
   // The first vernacular writing system's tag decides the casing rules for the whole run; a project
   // with several vernaculars (one Turkic, one not) would need the tag per span (#20), not per run.
-  const tag = opts.vernacular?.[0];
+  const tag = opts.vernacular?.tags[0];
   const lower = (w: string) => lowerCase(w, tag);
   const sent = [...new Set([...words, ...words.map(lower)])];
   const r = await searchMorphemes(deps, resolved.value.query, sent, {

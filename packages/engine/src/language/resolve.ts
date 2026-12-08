@@ -45,30 +45,33 @@ export function resolveSpanLanguages(
   return { languages: [sources.default], source: "default" };
 }
 
-/** Longest matching folder prefix wins. Paths use `/`, relative to the workspace; the key `""` matches everything. */
+const fold = (p: string, insensitive: boolean): string => {
+  const norm = p
+    .replaceAll("\\", "/")
+    .replace(/^(?:\.\/)+/, "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+  const dot = norm === "." ? "" : norm;
+  return insensitive ? dot.toLowerCase() : dot;
+};
+
+/**
+ * The language map (L21): longest matching folder prefix wins, whole segments only. Paths use `/` or
+ * `\\`, relative to the workspace folder; the key `""` (or `.`) matches everything. Case-insensitive
+ * on Windows, where the file system is.
+ */
 export function lookupFolderLanguages(
   map: Readonly<Record<string, readonly string[]>>,
   path: string,
+  caseInsensitive: boolean = process.platform === "win32",
 ): readonly string[] | undefined {
-  const norm = path.replaceAll("\\", "/").replace(/^\.?\//, "");
-  let best: string | undefined;
-  for (const key of Object.keys(map)) {
-    const folder = key
-      .replaceAll("\\", "/")
-      .replace(/^\.?\//, "")
-      .replace(/\/+$/, "");
+  const norm = fold(path, caseInsensitive);
+  let best: { len: number; languages: readonly string[] | undefined } | undefined;
+  for (const [key, languages] of Object.entries(map)) {
+    const folder = fold(key, caseInsensitive);
     const hit = folder === "" || norm === folder || norm.startsWith(`${folder}/`);
-    if (hit && (best === undefined || folder.length > best.length)) best = folder;
+    if (hit && (best === undefined || folder.length > best.len))
+      best = { len: folder.length, languages };
   }
-  if (best === undefined) return undefined;
-  for (const key of Object.keys(map)) {
-    if (
-      key
-        .replaceAll("\\", "/")
-        .replace(/^\.?\//, "")
-        .replace(/\/+$/, "") === best
-    )
-      return map[key];
-  }
-  return undefined;
+  return best?.languages;
 }

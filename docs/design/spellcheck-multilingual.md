@@ -99,10 +99,10 @@ interface ProjectEngine { key: ProjectKey; vernWss: string[]; state: 'cold' | 's
 
 ### D2. Language per span (resolver, in order)
 1. Source adapters emit `LangSpan[]` with `source`:
-   - `.fw.md`: `.v` -> front-matter `vernacular`; `{ws=id}` -> id; analysis text -> `skip` unless the span has `ws=` mapping to an active language; fenced `motif-*` and code -> `skip`.
+   - `.fw.md`: `.v` -> front-matter `vernacular` (a file's unmarked text is the analysis language, so the file-level source is front-matter `analysis`, never `vernacular`); `{ws=id}` -> id; analysis text -> `skip` unless the span has `ws=` mapping to an active language; fenced `motif-*` and code -> `skip`.
    - FW Text: walk `Text -> StText -> StTxtPara -> Contents -> Str/Run`, one span per `Run ws`; paragraphs not owned by a Text are not read.
    - USFM: `\id` book (for display only); WS from `Settings.xml` next to the book if present (LanguageIsoCode), else `vern.spell.languageMap`; skip markers, `\v` numbers, `\f..\f*` notes (opt-in `\f`/`\x` use a `noteLang` setting, default project analysis language); `\w x|lemma\w*` check `x`.
-   - plain text: `languageMap` glob -> tag; no map => project vernacular (flag shown once in the status bar: "assuming <ws>").
+   - plain text: `languageMap` folder prefix (globs later) -> tag, kept in `pangloss.config` as `languageMap` (decisions.md L21a); Markdown front matter `languages:` (ordered) or `lang:` sets a file's languages, no `language:` key; no map => project vernacular (flag shown once in the status bar: "assuming <ws>").
 2. Intra-line switching in plain text and USFM uses an opt-in inline tag, in this order of preference: (a) Markdown-style `[text]{ws=en}` accepted in plain text, (b) a magic comment line `vern-lang: en` (block until next one), else the file language. No guessing.
 3. Route: `lang` in the project's `vernWss` -> vernacular (project chosen by file/folder setting, else the only open project that lists the ws; if several, quick pick once, remembered per folder); `lang` with a dictionary -> dictionary; `fonipa`/`-x-etic` variants -> skip; no dictionary and not vernacular -> skip, counted in the status bar ("n words in languages without a dictionary").
 4. Tag fallback chain for dictionaries: `fil-Latn-PH` -> `fil-PH` -> `fil`; FW `SpellCheckingId` form `fil_Latn_PH` normalised with `_`->`-`.

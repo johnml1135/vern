@@ -112,21 +112,34 @@ exec node "${fakePangloss}" "${transcript}"
       "the folder map keeps the English folder out",
     );
     // The one host function resolves the same sources for later features.
+    const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "";
     const none = { languages: undefined };
-    assert.deepStrictEqual(await api.languages.resolve({ path: "other/x.txt", text: "x" }, none), {
-      languages: ["en"],
-      source: "folder",
-    });
-    assert.deepStrictEqual(await api.languages.resolve({ path: "notes/x.txt", text: "x" }, none), {
-      languages: ["id"],
-      source: "default",
-    });
     assert.deepStrictEqual(
-      await api.languages.resolve({ path: "other/x.md", text: "---\nlang: sw\n---\nx" }, none),
+      await api.languages.resolve({ path: join(wsRoot, "other/x.txt"), text: "x" }, none),
+      {
+        languages: ["en"],
+        source: "folder",
+      },
+    );
+    assert.deepStrictEqual(
+      await api.languages.resolve({ path: join(wsRoot, "notes/x.txt"), text: "x" }, none),
+      {
+        languages: ["id"],
+        source: "default",
+      },
+    );
+    assert.deepStrictEqual(
+      await api.languages.resolve(
+        { path: join(wsRoot, "other/x.md"), text: "---\nlang: sw\n---\nx" },
+        none,
+      ),
       { languages: ["sw"], source: "file" },
     );
     assert.deepStrictEqual(
-      await api.languages.resolve({ path: "other/x.md", text: "x" }, { languages: ["ar"] }),
+      await api.languages.resolve(
+        { path: join(wsRoot, "other/x.md"), text: "x" },
+        { languages: ["ar"] },
+      ),
       { languages: ["ar"], source: "markup" },
     );
     assert.ok(!state.outcome?.hits.some((h) => h.wordform === "xqzvk"), "xqzvk cannot use it");

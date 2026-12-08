@@ -11,7 +11,6 @@ export {
   type LanguageSettings,
   languageSourcesFor,
   projectDefaultLanguage,
-  resolveFileSpanLanguages,
 } from "./host.ts";
 export {
   type DocumentLanguage,
