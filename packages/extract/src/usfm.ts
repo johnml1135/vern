@@ -15,11 +15,13 @@ import { isCharacter, SKIP_LINE, SKIP_SPAN } from "./usfm-markers.ts";
  * - milestones (`\qt-s |sid="x"\*`, `\ts\*`) and `\zNamespace` markers (their text is kept).
  *
  * Marker categories come from usfm.sty v3.0.11 (see usfm-markers.ts for the derivation and licence note).
+ * Extracted as their own spans: `\h \toc1 \toc2 \cl` lines and `\fig` captions (USFM 3: the text
+ * before the first `|`; legacy `DESC|file|size|loc|copy|CAP|ref`: field 6), per the lead's decision on #24.
  * Non-prose, dropped with their content (see SKIP_LINE and SKIP_SPAN):
- * - line markers to end of line: `\id \ide \usfm \sts \rem \h \toc1-3 \tocN \cl \ib \r \mr \sr
+ * - line markers to end of line: `\id \ide \usfm \sts \rem \toc3 \ib \r \mr \sr
  *   \periph \cat \esbe \cp \restore \pubinfo \toca1-3 \ie`;
  * - enclosed notes and references, to their closing marker: footnotes `\f \fe \ef \efe`, cross references
- *   `\x \ex`, figures `\fig`, alternate numbers `\ca \va \vp`, quotation references `\rq`, `\ior`.
+ *   `\x \ex`, alternate numbers `\ca \va \vp`, quotation references `\rq`, `\ior`.
  *
  * `~` decodes to a no-break space (one unit, raw length 1). A marker not in the tables is a character
  * marker when its `\name*` closer appears before the next paragraph-level marker; otherwise it is a
@@ -44,6 +46,34 @@ function scan(raw: string, from: number, name: string): { end: number; closed: b
     return { end: m.index, closed: false }; // \v, \c or a paragraph-level marker
   }
   return { end: raw.length, closed: false };
+}
+
+/**
+ * Pushes a `\fig` caption as its own span. `[from, end)` runs from after the marker to after the closer.
+ * USFM 3: the text before the first `|`. Legacy `DESC|file|size|loc|copy|CAP|ref` (no `=`): field 6.
+ */
+function figCaption(
+  raw: string,
+  from: number,
+  end: number,
+  push: (text: string, at: number) => void,
+  flush: () => void,
+): void {
+  const back = raw.lastIndexOf("\\", end - 1);
+  const closed = back >= from && /^\\\+?fig\*$/.test(raw.slice(back, end));
+  const stop = closed ? back : end;
+  const body = raw.slice(from, stop);
+  const bars: number[] = [];
+  for (let k = body.indexOf("|"); k >= 0; k = body.indexOf("|", k + 1)) bars.push(k);
+  let a = 0;
+  let b = bars[0] ?? body.length;
+  if (!body.includes("=") && bars.length >= 5) {
+    a = (bars[4] as number) + 1;
+    b = bars[5] ?? body.length;
+  }
+  flush();
+  for (let k = a; k < b; k++) push(body[k] as string, from + k);
+  flush();
 }
 
 export const usfmExtractor: Extractor = {
@@ -111,6 +141,10 @@ export const usfmExtractor: Extractor = {
         if (SKIP_LINE.has(name)) {
           flush();
           i = eol(i);
+        } else if (name === "fig") {
+          const end = scan(raw, i, "fig").end;
+          figCaption(raw, i, end, (text, at) => push(text, at), flush);
+          i = end;
         } else if (SKIP_SPAN.has(name)) {
           i = scan(raw, i, name).end;
         } else if (name === "ts") {

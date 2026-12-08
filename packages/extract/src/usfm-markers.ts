@@ -16,17 +16,19 @@
 /** `\TextProperties` includes `nonpublishable` (usfm.sty): file and publication metadata. */
 const NONPUBLISHABLE = ["id", "usfm", "ide", "rem", "sts", "restore", "periph", "pubinfo"];
 
-/** Paragraph-level label, heading-of-file and reference lines: dropped to end of line (vern policy). */
+/**
+ * Abbreviation, alternate-label and reference lines: dropped to end of line (vern policy). `h`, `toc1`,
+ * `toc2` and `cl` are extracted as their own spans, and `\fig` captions too (lead decision on #24).
+ */
 const LABEL_LINES = [
-  "h", "h1", "h2", "h3", "toc1", "toc2", "toc3", "toca1", "toca2", "toca3", "cl", "cp", "ib", "ie",
-  "r", "mr", "sr", "cat", "esbe",
+  "toc3", "toca1", "toca2", "toca3", "cp", "ib", "ie", "r", "mr", "sr", "cat", "esbe",
 ]; // biome-ignore format: a table
 
 /** `\StyleType Note` (usfm.sty: f fe x) plus USFM 3.1 `ef ex efe`: dropped to the closing marker. */
 const NOTES = ["f", "fe", "x", "ef", "ex", "efe"];
 
 /** `\StyleType Character` markers that hold references or figures, not prose (vern policy). */
-const NON_PROSE_CHARACTER = ["fig", "ca", "va", "vp", "rq", "ior"];
+const NON_PROSE_CHARACTER = ["ca", "va", "vp", "rq", "ior"];
 
 /** `\StyleType Character` in usfm.sty minus the dropped ones above; the text stays in its paragraph. */
 const CHARACTER = [
@@ -34,12 +36,13 @@ const CHARACTER = [
   "fdc", "fm", "fs", "xo", "xop", "xt", "xta", "xk", "xq", "xot", "xnt", "xdc", "xtSee",
   "xtSeeAlso", "qt", "nd", "tl", "dc", "bk", "sig", "pn", "png", "addpn", "wj", "k", "sls", "ord",
   "add", "no", "it", "bd", "bdit", "em", "sc", "sup", "jmp", "pro", "rb", "w", "wh", "wg", "wa",
-  "wr", "ndx", "lit",
+  "wr", "ndx",
 ]; // biome-ignore format: a table
 /** Numbered character families: `th1..12`, `tc1..12`, `thr`, `tcr`, `thc`, `tcc`, `liv1..5`. */
 const NUMBERED_CHARACTER = /^(?:th|thr|thc|tc|tcr|tcc|liv)\d+$/;
 
 export const SKIP_LINE = new Set([...NONPUBLISHABLE, ...LABEL_LINES]);
+/** `\fig` is handled apart: only its caption is kept. */
 export const SKIP_SPAN = new Set([...NOTES, ...NON_PROSE_CHARACTER]);
 const CHAR = new Set(CHARACTER);
 

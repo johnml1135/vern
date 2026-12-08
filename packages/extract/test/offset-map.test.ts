@@ -186,7 +186,7 @@ describe("usfm content invariant (seeded)", () => {
     for (let seed = 1; seed <= 600; seed++) {
       const r = rng(seed);
       const pick = <T>(xs: T[]): T => xs[Math.floor(r() * xs.length)] as T;
-      let raw = "\\id ZZid\n\\h ZZh\n";
+      let raw = "\\id ZZid\n\\toc3 ZZh\n";
       const tokens: string[] = [];
       let k = 0;
       const next = () => {
@@ -210,7 +210,8 @@ describe("usfm content invariant (seeded)", () => {
             () => `${t}\\v 7 ${next()}`,
             () => `${t}\\f + \\ft ZZf\\f*`,
             () => `${t}\\x - \\xo ZZx\\x*`,
-            () => `${t}\\fig ZZfig|a\\fig*`,
+            () => `${t}\\fig |ZZfig="a"\\fig*`,
+            () => `\\fig ${next()}|src="ZZfig"\\fig* ${t}`,
             () => `${t}\\ior ZZior\\ior*`,
             () => `${t}\\f + \\ft ZZunclosed\n\\v 8 ${next()}`,
             () => `${t}\n\\rem ZZrem\n\\restore ZZres\n\\p`,

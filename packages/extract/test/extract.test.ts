@@ -180,19 +180,22 @@ describe("usfm", () => {
   it("skips markers and non-prose, one span per paragraph", () => {
     const spans = usfmExtractor.extract(raw);
     expect(texts(spans)).toEqual([
+      "Genesis",
       "The Book",
       "In the beginning",
       "God made\u00A0the heaven and earth.\nIt was dark.",
-      "Poem line end ing",
+      "Poem line",
+      "cap",
+      "end ing",
       "Quoted",
     ]);
     // spans[3]: "Poem line" + "end //ing" -> fig dropped; `//` is a skipped optional break.
-    expect(spans[3]?.text).toBe("Poem line end ing");
+    expect(spans[5]?.text).toBe("cap");
   });
 
   it("maps decoded ranges back across skipped notes", () => {
     const spans = usfmExtractor.extract(raw);
-    const p = spans[2];
+    const p = spans[3];
     const at = p?.text.indexOf("earth") ?? 0;
     expect(raw.slice(...(p?.map.rangeToRaw([at, at + 5]) ?? [0, 0]))).toBe("earth");
     const h = p?.text.indexOf("heaven") ?? 0;
@@ -243,5 +246,35 @@ describe("usfm", () => {
     expect(z?.text).toBe("Z");
     const i = s?.text.indexOf(" Next") ?? 0;
     expect(raw.slice(...(s?.map.rangeToRaw([i, i + 1]) ?? [0, 0]))).toBe("\\v 2 ");
+  });
+
+  it("treats \\lit as a paragraph marker", () => {
+    expect(texts(usfmExtractor.extract("\\p text\n\\lit Amen\n\\p more"))).toEqual([
+      "text",
+      "Amen",
+      "more",
+    ]);
+  });
+
+  it("extracts \\h, \\toc1, \\toc2 and \\cl as own spans, drops \\toc3 and references", () => {
+    const raw =
+      "\\id GEN\n\\h Genesis\n\\toc1 The Book of Genesis\n\\toc2 Genesis\n\\toc3 Gen\n\\mr (1-2)\n\\c 1\n\\cl Chapter One\n\\p Text\n\\r (Jn 1.1)\n";
+    expect(texts(usfmExtractor.extract(raw))).toEqual([
+      "Genesis",
+      "The Book of Genesis",
+      "Genesis",
+      "Chapter One",
+      "Text",
+    ]);
+  });
+
+  it("extracts the \\fig caption as its own span: USFM 3 text before |, legacy sixth field", () => {
+    const v3 = '\\p Before \\fig A lamb|src="a.jpg" size="col"\\fig* after.';
+    const spans = usfmExtractor.extract(v3);
+    expect(texts(spans)).toEqual(["Before", "A lamb", "after."]);
+    expect(v3.slice(...(spans[1]?.map.rangeToRaw([2, 6]) ?? [0, 0]))).toBe("lamb");
+    const legacy = "\\p x \\fig DESC|a.jpg|col|1:1|(c)|The caption|1.1\\fig* y";
+    expect(texts(usfmExtractor.extract(legacy))).toEqual(["x", "The caption", "y"]);
+    expect(texts(usfmExtractor.extract('\\p \\fig |src="a.jpg"\\fig* z'))).toEqual(["z"]);
   });
 });
