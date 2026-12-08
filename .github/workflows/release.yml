@@ -17,6 +17,10 @@ permissions:
   contents: read
 
 jobs:
+  # The same check, package, vscode and e2e jobs as on a PR (ci.yml, one definition). A tag is attached only if they pass.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   vsix:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -25,8 +29,8 @@ jobs:
       matrix:
         target: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, win32-x64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -42,7 +46,7 @@ jobs:
         run: unzip -l out/vern-${{ matrix.target }}.vsix | grep 'extension/dist/bin/pangloss-'
       - name: List the vsix and its size
         run: ls -l out/
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vsix-${{ matrix.target }}
           path: out/*.vsix
@@ -50,12 +54,12 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: vsix
+    needs: [ci, vsix]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: vsix-*
           path: out
