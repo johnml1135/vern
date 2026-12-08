@@ -6,6 +6,7 @@ import {
   markdownExtractor,
   OffsetMapBuilder,
   plainTextExtractor,
+  usfmExtractor,
 } from "../src/index.ts";
 
 /** Small seeded PRNG (mulberry32); no property-testing dependency needed. */
@@ -69,7 +70,8 @@ function checkRoundTrip(raw: string, span: Span): void {
     expect(re).toBeLessThanOrEqual(span.raw[1]);
     const piece = raw.slice(rs, re);
     if (piece.length === 1) {
-      expect(piece).toBe(text[i]);
+      // USFM `~` decodes to a no-break space.
+      expect(piece === "~" ? "\u00A0" : piece).toBe(text[i]);
     } else {
       // An escape: backslash or character reference, decoding to this unit's code point.
       expect(ch === "\\" || ch === "&").toBe(true);
@@ -146,6 +148,30 @@ describe("OffsetMap round trip (seeded)", () => {
           } catch (e) {
             throw new Error(`${ex.id} seed ${seed} raw ${JSON.stringify(raw)}: ${e}`);
           }
+        }
+      }
+    }
+  });
+});
+
+const USFM_PIECES = [
+  "word", "kitabu", " ", "\n", "\r\n", "~", "//", "😀", "é", "|", "\\p ", "\\q1\n", "\\v 12 ",
+  "\\c 3\n", "\\w ", "\\w*", "\\+nd ", "\\+nd*", "\\f + \\ft note\\f*", "\\x - \\xo 1\\x*",
+  "\\fig a|b\\fig*", "\\id X\n", "\\qt-s |sid=\"a\"\\*", "\\ts\\*", "\\zfoo ", "\\", "\\f ",
+]; // biome-ignore format: a table
+
+describe("usfm extractor round trip (seeded)", () => {
+  it("random documents", () => {
+    for (let seed = 1; seed <= 600; seed++) {
+      const r = rng(seed);
+      let raw = "";
+      const n = 1 + Math.floor(r() * 25);
+      for (let i = 0; i < n; i++) raw += USFM_PIECES[Math.floor(r() * USFM_PIECES.length)];
+      for (const span of usfmExtractor.extract(raw)) {
+        try {
+          checkRoundTrip(raw, span);
+        } catch (e) {
+          throw new Error(`usfm seed ${seed} raw ${JSON.stringify(raw)}: ${e}`);
         }
       }
     }

@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { fwmdExtractor, markdownExtractor, plainTextExtractor } from "../src/index.ts";
+import {
+  fwmdExtractor,
+  markdownExtractor,
+  plainTextExtractor,
+  usfmExtractor,
+} from "../src/index.ts";
 
 const texts = (xs: { text: string }[]) => xs.map((s) => s.text);
 const here = dirname(fileURLToPath(import.meta.url));
@@ -153,5 +158,51 @@ describe("robustness", () => {
   it("rejects ranges past the end", () => {
     const [s] = plainTextExtractor.extract("abc");
     expect(() => s?.map.rangeToRaw([0, 4])).toThrow(RangeError);
+  });
+});
+
+describe("usfm", () => {
+  const raw = [
+    "\\id GEN Genesis",
+    "\\h Genesis",
+    "\\mt1 The Book",
+    "\\c 1",
+    "\\s1 In the beginning",
+    "\\r (John 1.1)",
+    "\\p",
+    '\\v 1 God made~the \\w heaven|lemma="sky"\\w* and\\f + \\fr 1.1 \\ft a note\\f* earth.',
+    "\\v 2 It was \\+nd dark\\+nd*.\\x - \\xo 1.1 \\xt Jn 1.1\\x*",
+    '\\q1 Poem line\\fig cap|src="a.jpg"\\fig* end//ing',
+    "\\ts\\*",
+    '\\qt-s |sid="q1"\\*Quoted\\qt-e\\*',
+  ].join("\n");
+
+  it("skips markers and non-prose, one span per paragraph", () => {
+    const spans = usfmExtractor.extract(raw);
+    expect(texts(spans)).toEqual([
+      "The Book",
+      "In the beginning",
+      "God made\u00A0the heaven and earth.\nIt was dark.",
+      "Poem line ending",
+      "Quoted",
+    ]);
+    // spans[3]: "Poem line" + "end//ing" -> fig dropped; `//` is a skipped optional break.
+    expect(spans[3]?.text).toBe("Poem line ending");
+  });
+
+  it("maps decoded ranges back across skipped notes", () => {
+    const spans = usfmExtractor.extract(raw);
+    const p = spans[2];
+    const at = p?.text.indexOf("earth") ?? 0;
+    expect(raw.slice(...(p?.map.rangeToRaw([at, at + 5]) ?? [0, 0]))).toBe("earth");
+    const h = p?.text.indexOf("heaven") ?? 0;
+    expect(raw.slice(...(p?.map.rangeToRaw([h, h + 6]) ?? [0, 0]))).toBe("heaven");
+    expect(raw[p?.map.toRaw(8) ?? 0]).toBe("~");
+  });
+
+  it("copes with CRLF, unclosed notes and an empty file", () => {
+    expect(texts(usfmExtractor.extract("\\p\r\nHello \\f + note"))).toEqual(["Hello"]);
+    expect(usfmExtractor.extract("")).toEqual([]);
+    expect(usfmExtractor.extract("\\id MAT\r\n\\p\r\nA\r\nB")[0]?.text).toBe("A\r\nB");
   });
 });
