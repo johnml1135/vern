@@ -14,6 +14,7 @@ import type { Api, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
+import { register as registerRoots } from "./features/roots.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
@@ -245,6 +246,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     projectPath: project,
     onProjectChanged: projectChanged.event,
   });
+
+  registerRoots(context, { index: () => session.index, projectPath: project });
 
   return {
     guide,

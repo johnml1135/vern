@@ -14,6 +14,7 @@ export {
   type RouteRequest,
   systemClock,
 } from "./pool.ts";
+export * from "./roots/index.ts";
 export * from "./search/index.ts";
 export {
   readyInfo,

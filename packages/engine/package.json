@@ -10,6 +10,7 @@
     }
   },
   "dependencies": {
-    "@vern/extract": "*"
+    "@vern/extract": "*",
+    "@vern/fieldworks": "*"
   }
 }

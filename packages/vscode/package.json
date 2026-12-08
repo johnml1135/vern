@@ -23,6 +23,10 @@
         "title": "Vern: Pick FieldWorks Project"
       },
       {
+        "command": "vern.addRoot",
+        "title": "Vern: Add a Root"
+      },
+      {
         "command": "vern.reloadProject",
         "title": "Vern: Reload Project"
       },
