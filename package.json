@@ -16,6 +16,7 @@
     "lint": "biome ci .",
     "test:unit": "vitest run",
     "check": "biome ci . && tsc -b && vitest run",
+    "package": "node scripts/package-vsix.mjs",
     "test:vscode": "npm run test -w vern",
     "test:e2e": "npm run test:e2e -w @vern/web"
   },
