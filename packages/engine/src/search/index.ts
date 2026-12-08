@@ -1,4 +1,5 @@
 export { CliQueryScreen, type CliQueryScreenOptions } from "./cli-screen.ts";
+export { normalizePath, samePath } from "./path.ts";
 export { compileQuery, morphMatches, type ScreenObject } from "./query.ts";
 export type {
   QueryAnswer,

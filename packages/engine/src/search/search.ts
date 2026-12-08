@@ -1,5 +1,6 @@
 import type { PanGlossEngine } from "../engine.ts";
 import type { Result, SearchAnswer, SearchHit } from "../types.ts";
+import { samePath } from "./path.ts";
 import { compileQuery, matchingAnalyses } from "./query.ts";
 import type { QueryScreen } from "./screen.ts";
 
@@ -32,6 +33,11 @@ const fail = <T>(code: string, message: string): Result<T> => ({
 });
 
 /**
+ * Pass the same path to the engine's `loadProject` and to the screen. When the extension opens a
+ * project through `openProject`, that is the handle's `cachedPath` for both (L17), never the original.
+ * The two are compared after normalising (absolute, symlinks, Windows case); a mismatch is
+ * `grammar_mismatch` and is raised before the screen runs.
+ *
  * Morpheme search: screen the wordforms against the query, then parse each survivor and keep the
  * analyses that use a queried object. A `no` from the screen is final. A refused query (a stale id)
  * or one whose objects are all absent is an error, never `no`, and nothing is parsed. A survivor no
@@ -48,6 +54,14 @@ export async function searchMorphemes(
   if (!compiled.ok) return compiled;
   const objects = compiled.value;
   const signal = opts.signal;
+  const st = deps.engine.state;
+  const loaded = st.kind === "ready" ? st : undefined;
+  if (deps.screen.grammar && loaded && !samePath(loaded.project, deps.screen.grammar)) {
+    return fail(
+      "grammar_mismatch",
+      `the screen reads ${deps.screen.grammar}, the engine loaded ${loaded.project}`,
+    );
+  }
   const screened = await deps.screen.screen(objects, wordforms, signal ? { signal } : {});
   if (!screened.ok) return screened;
   const { rows, status, build } = screened.value;
@@ -63,18 +77,9 @@ export async function searchMorphemes(
         : `no queried object is in the grammar: ${members}`,
     );
   }
-  const st = deps.engine.state;
-  const loaded = st.kind === "ready" ? st : undefined;
   if (build && loaded?.engine?.build && loaded.engine.build !== build) {
     return fail("engine_mismatch", `the screen ran ${build}, the engine is ${loaded.engine.build}`);
   }
-  if (deps.screen.grammar && loaded && loaded.project !== deps.screen.grammar) {
-    return fail(
-      "grammar_mismatch",
-      `the screen read ${deps.screen.grammar}, the engine loaded ${loaded.project}`,
-    );
-  }
-
   const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
   const hits: SearchHit[] = [];
   let budget = opts.maxConfirm ?? DEFAULT_MAX_CONFIRM;

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,11 +6,15 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   CliQueryScreen,
   compileQuery,
+  type Morph,
+  morphMatches,
+  normalizePath,
   type Query,
   type QueryScreen,
   type QueryScreenResult,
   type QueryScreenRow,
   ServeEngine,
+  samePath,
   searchMorphemes,
 } from "../src/index.ts";
 
@@ -349,7 +353,32 @@ describe("searchMorphemes", () => {
     expect(r).toMatchObject({ ok: false, error: { code: "engine_mismatch" } });
   });
 
-  it("stops between analyses on abort", async () => {
+  it("stops between analyses on abort without parsing the rest", async () => {
+    const ac = new AbortController();
+    const e = await engine();
+    let analyzed = 0;
+    const abortingEngine = {
+      get state() {
+        return e.state;
+      },
+      async analyze(w: string, o?: Parameters<ServeEngine["analyze"]>[1]) {
+        analyzed++;
+        const r = await e.analyze(w, o);
+        ac.abort();
+        return r;
+      },
+    };
+    const r = await searchMorphemes(
+      { screen: canned(rows), engine: abortingEngine },
+      morphQuery(`entry:${ROOT_BACA}`),
+      words,
+      { signal: ac.signal },
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(analyzed).toBe(1);
+  });
+
+  it("is cancelled when aborted during the last analysis", async () => {
     const ac = new AbortController();
     const e = await engine();
     const abortingEngine = {
@@ -363,12 +392,41 @@ describe("searchMorphemes", () => {
       },
     };
     const r = await searchMorphemes(
-      { screen: canned(rows), engine: abortingEngine },
+      { screen: canned(rows.slice(0, 1)), engine: abortingEngine },
       morphQuery(`entry:${ROOT_BACA}`),
-      words,
+      ["membaca"],
       { signal: ac.signal },
     );
     expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+  });
+
+  it("refuses a different grammar path before running the screen", async () => {
+    let ran = false;
+    const screen: QueryScreen = {
+      grammar: "/elsewhere/other.fwdata",
+      async screen() {
+        ran = true;
+        return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
+      },
+    };
+    const r = await searchMorphemes({ screen, engine: await engine() }, morphQuery("entry:x"), []);
+    expect(r).toMatchObject({ ok: false, error: { code: "grammar_mismatch" } });
+    expect(ran).toBe(false);
+  });
+
+  it("accepts a grammar path equal after normalising", async () => {
+    const e = await engine();
+    // The engine loaded `transcript`; the screen spells it through a ./ and a .. segment.
+    const spelled = join(transcript, "..", "..", "fixtures", ".", "indonesian.transcript.jsonl");
+    const screen: QueryScreen = {
+      grammar: spelled,
+      async screen() {
+        return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
+      },
+    };
+    expect(await searchMorphemes({ screen, engine: e }, morphQuery("entry:x"), [])).toMatchObject({
+      ok: true,
+    });
   });
 
   it("passes a screen failure through", async () => {
@@ -400,5 +458,52 @@ describe("searchMorphemes", () => {
     );
     expect(r.ok).toBe(false);
     expect(called).toBe(false);
+  });
+});
+
+describe("normalizePath", () => {
+  it("resolves relative spellings and folds case only on win32", () => {
+    expect(samePath("/a/b/../c/x.fwdata", "/a/c/x.fwdata", "linux")).toBe(true);
+    expect(samePath("/a/c/X.fwdata", "/a/c/x.fwdata", "linux")).toBe(false);
+    expect(samePath("/a/c/X.fwdata", "/a/c/x.fwdata", "win32")).toBe(true);
+    expect(normalizePath("/a/./c/", "linux")).toBe("/a/c");
+  });
+
+  it("follows a symlink to the same file", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-path-"));
+    writeFileSync(join(dir, "real.fwdata"), "x");
+    symlinkSync(join(dir, "real.fwdata"), join(dir, "link.fwdata"));
+    expect(samePath(join(dir, "real.fwdata"), join(dir, "link.fwdata"))).toBe(true);
+  });
+});
+
+describe("morphMatches", () => {
+  const morph = (over: Partial<Morph>): Morph => ({
+    form: "x",
+    formWs: "id",
+    headword: "x",
+    gloss: "",
+    glossWs: "en",
+    kind: "inflectional",
+    guessed: false,
+    entryId: "ENTRY",
+    formId: "form",
+    msaId: "MSA",
+    ...over,
+  });
+
+  it("matches an affix by its msa or its inflection type, ignoring case", () => {
+    const m = morph({ inflTypeId: "INFL-TYPE" });
+    expect(morphMatches(m, { kind: "affix", id: "msa" })).toBe(true);
+    expect(morphMatches(m, { kind: "affix", id: "infl-type" })).toBe(true);
+    expect(morphMatches(m, { kind: "affix", id: "other" })).toBe(false);
+    expect(morphMatches(morph({}), { kind: "affix", id: "INFL-TYPE" })).toBe(false);
+  });
+
+  it("matches a root by entry only", () => {
+    const m = morph({ inflTypeId: "INFL-TYPE" });
+    expect(morphMatches(m, { kind: "root", id: "entry" })).toBe(true);
+    expect(morphMatches(m, { kind: "root", id: "MSA" })).toBe(false);
+    expect(morphMatches(m, { kind: "root", id: "INFL-TYPE" })).toBe(false);
   });
 });

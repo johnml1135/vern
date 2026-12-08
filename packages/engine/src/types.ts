@@ -97,6 +97,9 @@ export interface ScreenRow {
  * `entry:ID` (a stem or affix entry) or `msa:ID` (an affix MSA or inflection type). The other
  * spellings (`form:`, `root:`, class tokens, bare guids) and every other node are refused with
  * `unsupported_query`.
+ *
+ * `msa:` names an affix MSA or an inflection type. Motif also lets it name a stem MSA; the screen
+ * answers that `mark.kind-mismatch`, so the search returns `query_refused` naming the code.
  */
 export type QueryExpr = { or: QueryExpr[] } | { morph: string };
 
