@@ -100,6 +100,8 @@ const SPELLING: Record<string, SpellingStatus> = {
 
 const nonEmpty = (m: MultiStr): MultiStr | undefined => (Object.keys(m).length ? m : undefined);
 
+const fold = (s: string): string => s.normalize("NFC").trim().toLowerCase();
+
 export class ProjectIndex {
   private readonly entries = new Map<string, RawEntry>();
   private readonly allomorphs = new Map<string, RawAllomorph>();
@@ -274,6 +276,46 @@ export class ProjectIndex {
 
   entryIds(): string[] {
     return [...this.entries.keys()];
+  }
+
+  /** Entries with a sense whose gloss, in any writing system, equals `gloss` (NFC, ignoring case). Ids in file order. */
+  entriesByGloss(gloss: string): string[] {
+    const want = fold(gloss);
+    if (want === "") return [];
+    const out: string[] = [];
+    for (const e of this.entries.values()) {
+      const hit = e.senses.some((sid) =>
+        Object.values(this.senses.get(sid)?.gloss ?? {}).some((g) => fold(g) === want),
+      );
+      if (hit) out.push(e.id);
+    }
+    return out;
+  }
+
+  /**
+   * Stem entries with a sense whose stem MSA's part of speech has this name or abbreviation (NFC,
+   * ignoring case). A stem with no category matches none. Categories above it are not followed: the
+   * index does not keep the part-of-speech tree. Ids in file order.
+   */
+  stemEntriesByCategory(category: string): string[] {
+    const want = fold(category);
+    if (want === "") return [];
+    const out: string[] = [];
+    for (const e of this.entries.values()) {
+      const hit = e.senses.some((sid) => {
+        const msa = this.msas.get(this.senses.get(sid)?.msa ?? "");
+        const pos =
+          msa?.kind === "stem" && msa.partOfSpeech ? this.pos.get(msa.partOfSpeech) : undefined;
+        return (
+          pos !== undefined &&
+          [...Object.values(pos.name), ...Object.values(pos.abbreviation)].some(
+            (n) => fold(n) === want,
+          )
+        );
+      });
+      if (hit) out.push(e.id);
+    }
+    return out;
   }
 
   msa(id: string): Msa | undefined {
