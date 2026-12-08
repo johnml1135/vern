@@ -41,6 +41,8 @@ export class AnalysisController {
   private readonly opts: Required<Omit<ControllerOptions, "analyzer" | "grammarKey" | "onChange">> &
     Pick<ControllerOptions, "analyzer" | "grammarKey" | "onChange">;
   private readonly cache = new Map<string, WordAnalysis>();
+  /** Requests on their way to the engine, so a hover and the panel asking for one word send one. */
+  private readonly inflight = new Map<string, Promise<Result<WordAnalysis>>>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private seq = 0;
   /** Generation of the selection or document run; a cursor move leaves a document run alone. */
@@ -148,6 +150,7 @@ export class AnalysisController {
     this.clearTimer();
     this.supersede(true);
     this.cache.clear();
+    this.inflight.clear();
     this.state.analysis = undefined;
     this.state.selection = undefined;
     this.capNote = undefined;
@@ -258,10 +261,19 @@ export class AnalysisController {
     const hit = this.cached(word, detail);
     if (hit) return { ok: true, value: hit };
     const key = this.key(word, detail);
-    const r = await analyzer.analyze(word, { detail });
-    // Only cache what the grammar in force at the start produced.
-    if (r.ok && key && key === this.key(word, detail)) this.remember(key, r.value);
-    return r;
+    const pending = key ? this.inflight.get(key) : undefined;
+    if (pending) return pending;
+    const run = analyzer.analyze(word, { detail }).then((r) => {
+      // Only cache what the grammar in force at the start produced.
+      if (r.ok && key && key === this.key(word, detail)) this.remember(key, r.value);
+      return r;
+    });
+    if (key) {
+      this.inflight.set(key, run);
+      const done = () => this.inflight.delete(key);
+      run.then(done, done);
+    }
+    return run;
   }
 
   private remember(key: string, value: WordAnalysis): void {

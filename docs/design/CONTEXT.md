@@ -21,6 +21,6 @@ Sources (READ ONLY; never edit, build in, or check out branches there):
 - Motif: /home/johnm/work/motif.worktrees/seed-main (or `git -C /home/johnm/work/motif show origin/main:<path>`); Motif's textediting/ folder holds the fwmd spec
 - FieldWorks: /home/johnm/work/FieldWorks (read only)
 - Grammars and sample projects: /home/johnm/work/grammars-rig (read only), /mnt/c/ProgramData/SIL/FieldWorks/Projects (read only)
-- PanGloss binaries: `gh release download v0.39.17 -R sillsdev/PanGloss -p pangloss-linux-x64 -D <your scratch dir>`. Only download and run if your brief says so. Run under `systemd-run --user --scope -p MemoryMax=4G nice -n 10 ...`, never inside a FieldWorks project folder, and only on a COPY of a .fwdata.
+- PanGloss binaries: `gh release download v0.39.21 -R sillsdev/PanGloss -p pangloss-linux-x64 -D <your scratch dir>`. Only download and run if your brief says so. Run under `systemd-run --user --scope -p MemoryMax=4G nice -n 10 ...`, never inside a FieldWorks project folder, and only on a COPY of a .fwdata.
 
 Rules: read only, except your report file and a scratch dir under /tmp/claude-1000/vern-<area>/. Cite evidence as path:line or command. Mark anything unverified. No messages to other sessions. Report file ≤ 250 lines with these sections: Findings (with evidence), Proposed design (views, data flow, TS types where useful), Open questions for the owner (ranked, each phrased "A or B, I'd choose A because ..."), and Proposed issues (title + 2 lines each).

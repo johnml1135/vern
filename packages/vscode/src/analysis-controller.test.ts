@@ -64,6 +64,17 @@ describe("cursor following", () => {
     expect(c.state.busy).toBe(false);
   });
 
+  it("sends one request when a hover and the cursor ask for the same word at once", async () => {
+    const { c, engine } = setup();
+    engine.manual = true;
+    const hover = c.analyze("a");
+    const click = c.showNow("a");
+    await vi.advanceTimersByTimeAsync(0);
+    engine.release(5);
+    await Promise.all([hover, click]);
+    expect(engine.calls.map((x) => x.word)).toEqual(["a"]);
+  });
+
   it("serves a repeat from the cache with no engine call and no delay", async () => {
     const { c, engine } = setup();
     c.cursor("a");
