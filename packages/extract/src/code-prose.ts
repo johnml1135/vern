@@ -84,7 +84,11 @@ const CODE_LINE: [RegExp, boolean][] = [
   [/^[})\]]+[;,]?$/, false],
   [/^\}\s*(?:else|catch|finally)?[^.!?]*\{$/, false],
   [new RegExp(`^(?:return|break|continue|throw)(?:\\s+${W})?;$`), false],
-  [/^[^.!?]*(?:[()=[\]]|=>|->)[^.!?]*;$/, false],
+  // a call or assignment statement ending in `;`; three plain words in a row make it prose
+  [
+    /^(?!.*\b[a-z]+\s+[a-z]+\s+[a-z]+\b)(?:(?:const|let|var|await|new|delete|typeof)\s+)*[\w.$]+(?:\[[^\]]*\])?\s*(?:\(.*\)|(?:[-+*/|&]|\?\?)?=\s*[^=\s].*)\s*;$/,
+    false,
+  ],
   [/^(?:if|for|while|switch|catch)\s*\(.*\)\s*\{$/, false],
   [/^(?:else|try|do|finally)\s*\{$/, false],
   [

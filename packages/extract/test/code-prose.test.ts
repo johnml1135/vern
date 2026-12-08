@@ -31,6 +31,15 @@ const PROSE_COMMENTS = [
   "Total = sum of parts.",
   "for users in the directory:",
   "see section 3.2 of the spec;",
+  "the retry count (default 3) is read from config;",
+  "workaround for the Safari bug (see issue 12);",
+  "note: arrays [0] and [1] are swapped here;",
+  "A -> B means A calls B (transitively);",
+  "using the cache (if enabled);",
+  "(a, b) pairs are sorted by key;",
+  "TODO(alice): handle the timeout case;",
+  "note (important): never call this twice;",
+  "see [the spec] for the details;",
 ];
 
 /** One real statement per rule of CODE_LINE (and the shapes each rule accepts). */
@@ -40,6 +49,10 @@ const CODE_COMMENTS = [
   "} else {", // closer opening a block
   "foo(bar);", // `;` with brackets
   "x = 1;",
+  "console.log(value);",
+  "this.items.push(item);",
+  "await client.send(msg);",
+  "const x = foo(bar);",
   "let f = a => a;",
   "return total;",
   "break;",

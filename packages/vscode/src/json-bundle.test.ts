@@ -39,25 +39,23 @@ console.log(JSON.stringify(jsonExtractor.extract('{"a": "Hello there world"}').s
   }, 60_000);
 
   it("fails to run without the alias (the test has teeth)", async () => {
-    const entry = join(tmp, "entry2.ts");
-    writeFileSync(entry, `import { visit } from "jsonc-parser"; console.log(typeof visit);`);
     const outfile = join(tmp, "noalias.cjs");
+    // The build must succeed; only running the bundle may throw.
     await build({
-      entryPoints: [entry],
+      stdin: {
+        contents: `import { visit } from "jsonc-parser"; console.log(typeof visit);`,
+        resolveDir: join(import.meta.dirname, ".."),
+        loader: "ts",
+      },
       outfile,
       bundle: true,
       platform: "node",
       format: "cjs",
       target: "node22",
       logLevel: "silent",
-      absWorkingDir: join(import.meta.dirname, ".."),
-    }).catch(() => undefined);
-    let failed = false;
-    try {
-      execFileSync(process.execPath, [outfile], { encoding: "utf8", stdio: "pipe" });
-    } catch {
-      failed = true;
-    }
-    expect(failed).toBe(true);
+    });
+    expect(() =>
+      execFileSync(process.execPath, [outfile], { encoding: "utf8", stdio: "pipe" }),
+    ).toThrow();
   }, 60_000);
 });
