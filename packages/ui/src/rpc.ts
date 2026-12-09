@@ -37,8 +37,15 @@ export type Handlers = {
   [K in Method]?: (params: Api[K]["params"]) => Promise<Api[K]["result"]> | Api[K]["result"];
 };
 
-/** Returns a function to feed incoming messages to; replies go through `post`. */
-export function createRpcServer(handlers: Handlers, post: Post): (message: unknown) => void {
+/**
+ * Returns a function to feed incoming messages to; replies go through `post`. `onCall` hears the name of
+ * every request that reaches a handler, in order, before the handler runs (the one place calls are recorded).
+ */
+export function createRpcServer(
+  handlers: Handlers,
+  post: Post,
+  onCall?: (method: Method) => void,
+): (message: unknown) => void {
   return (message) => {
     const req = message as Partial<RpcRequest> | null;
     if (!req || typeof req.id !== "number" || typeof req.method !== "string") return;
@@ -48,6 +55,7 @@ export function createRpcServer(handlers: Handlers, post: Post): (message: unkno
       post({ id, error: `unknown method ${req.method}` } satisfies RpcResponse);
       return;
     }
+    onCall?.(req.method as Method);
     Promise.resolve()
       .then(() => handler(req.params))
       .then(

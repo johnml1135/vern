@@ -1,18 +1,11 @@
-import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import type { PanGlossEngine, WordAnalysis } from "@vern/engine";
-import {
-  type Api,
-  createRpcServer,
-  type Handlers,
-  type PanelState,
-  type SelectionState,
-} from "@vern/ui/host";
+import type { Api, Handlers, PanelState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { AnalysisController } from "../analysis-controller.ts";
 import { hoverMarkdown, md } from "../hover-text.ts";
-import { webviewHtml } from "../html.ts";
 import type { ProjectSession } from "../project-session.ts";
+import { openWebviewPanel } from "../webview-panel.ts";
 import { inVernSpan, selectedWords, WORD } from "./vern-spans.ts";
 
 /** What the feature needs from the extension. */
@@ -97,41 +90,30 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       panel.reveal(vscode.ViewColumn.Beside, true);
       return panel;
     }
-    const dist = vscode.Uri.joinPath(context.extensionUri, "dist", "webview");
-    const p = vscode.window.createWebviewPanel(
-      "vern.analysis",
-      "Vern: Analysis",
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-      { enableScripts: true, localResourceRoots: [dist], retainContextWhenHidden: true },
-    );
     const handlers: Handlers = {
       "analysis.current": () => {
-        deps.rpcCalls.push("analysis.current");
         return state();
       },
       "entry.get": ({ id }) => {
-        deps.rpcCalls.push("entry.get");
         return session.index?.entry(id);
       },
       "link.copy": async ({ link }) => {
-        deps.rpcCalls.push("link.copy");
         await vscode.env.clipboard.writeText(link);
         return null;
       },
       "analysis.show": async ({ word }) => {
-        deps.rpcCalls.push("analysis.show");
         await controller.showNow(word);
         return null;
       },
     };
-    const serve = createRpcServer(handlers, (m) => void p.webview.postMessage(m));
-    p.webview.onDidReceiveMessage(serve, undefined, context.subscriptions);
-    p.onDidDispose(() => (panel = undefined), undefined, context.subscriptions);
-    p.webview.html = webviewHtml({
-      nonce: randomBytes(16).toString("base64"),
-      cspSource: p.webview.cspSource,
-      scriptUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "webview.js")).toString(),
-      styleUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "webview.css")).toString(),
+    const p = openWebviewPanel(context, {
+      viewType: "vern.analysis",
+      title: "Vern: Analysis",
+      dir: "webview",
+      script: "webview",
+      handlers,
+      onCall: (m) => deps.rpcCalls.push(m as keyof Api),
+      onDispose: () => (panel = undefined),
     });
     panel = p;
     return p;

@@ -1,27 +1,7 @@
-import {
-  checksForRevision,
-  createRpcClient,
-  type GuideChecksReply,
-  type GuidePreview,
-  GuideView,
-} from "@vern/ui";
+import { checksForRevision, type GuideChecksReply, type GuidePreview, GuideView } from "@vern/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-
-declare function acquireVsCodeApi(): { postMessage(m: unknown): void };
-const vscode = acquireVsCodeApi();
-
-const listeners = new Set<(m: unknown) => void>();
-window.addEventListener("message", (e: MessageEvent) => {
-  for (const l of listeners) l(e.data);
-});
-const rpc = createRpcClient(
-  (m) => vscode.postMessage(m),
-  (cb) => {
-    listeners.add(cb);
-    return () => listeners.delete(cb);
-  },
-);
+import { onHostMessage, rpc } from "./host-rpc.ts";
 
 // A scroll the host asked for must not be reported back as the reader's own.
 let quietUntil = 0;
@@ -76,8 +56,7 @@ function App() {
     const on = (m: unknown) => {
       if ((m as { type?: string } | null)?.type === "guide.changed") load();
     };
-    listeners.add(on);
-    return () => void listeners.delete(on);
+    return onHostMessage(on);
   }, [load]);
   useEffect(() => {
     // Editor -> preview: the host names the top-level block at the top of the editor.
@@ -87,8 +66,7 @@ function App() {
       pendingBlock = msg.block;
       applyPending();
     };
-    listeners.add(on);
-    return () => void listeners.delete(on);
+    return onHostMessage(on);
   }, []);
   // A scroll that arrives before the document has rendered waits for it.
   useEffect(() => {

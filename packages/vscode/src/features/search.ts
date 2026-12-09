@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { basename } from "node:path";
 import {
   collectFiles,
@@ -18,14 +17,14 @@ import {
   type WorkspaceDeps,
 } from "@vern/engine";
 import type { Diagnostic } from "@vern/extract";
-import { type Api, createRpcServer, type Handlers, type SearchState } from "@vern/ui/host";
+import type { Api, Handlers, SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
-import { webviewHtml } from "../html.ts";
 import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { SearchController } from "../search-controller.ts";
+import { openWebviewPanel } from "../webview-panel.ts";
 
 export interface SearchDeps {
   /** The engine, screen and lexicon for the open project, or why there are none. */
@@ -290,45 +289,33 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       panel.reveal(vscode.ViewColumn.Beside, true);
       return;
     }
-    const dist = vscode.Uri.joinPath(context.extensionUri, "dist", "search");
-    const p = vscode.window.createWebviewPanel(
-      "vern.search",
-      "Vern: Morpheme Search",
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-      { enableScripts: true, localResourceRoots: [dist], retainContextWhenHidden: true },
-    );
     const handlers: Handlers = {
       "search.current": () => {
-        deps.rpcCalls.push("search.current");
         syncProject();
         return controller.state;
       },
       "search.run": ({ query }) => {
-        deps.rpcCalls.push("search.run");
         void runWithProgress(query);
         return null;
       },
       "search.cancel": () => {
-        deps.rpcCalls.push("search.cancel");
         controller.cancel();
         return null;
       },
       "occurrence.open": async ({ occurrence }) => {
-        deps.rpcCalls.push("occurrence.open");
         await open(occurrence);
         return null;
       },
     };
-    const serve = createRpcServer(handlers, (m) => void p.webview.postMessage(m));
-    p.webview.onDidReceiveMessage(serve, undefined, context.subscriptions);
-    p.onDidDispose(() => (panel = undefined), undefined, context.subscriptions);
-    p.webview.html = webviewHtml({
-      nonce: randomBytes(16).toString("base64"),
-      cspSource: p.webview.cspSource,
-      scriptUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "search.js")).toString(),
-      styleUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "search.css")).toString(),
+    panel = openWebviewPanel(context, {
+      viewType: "vern.search",
+      title: "Vern: Morpheme Search",
+      dir: "search",
+      script: "search",
+      handlers,
+      onCall: (m) => deps.rpcCalls.push(m as keyof Api),
+      onDispose: () => (panel = undefined),
     });
-    panel = p;
   }
 
   /** The notification's Cancel and the page's Cancel stop the same run. */

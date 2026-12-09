@@ -1,6 +1,5 @@
 // The Grammar Guide in VS Code (issues #12, #13): a read-only tree and `vern-guide:` documents (L12), drafting
 // into the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
-import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
@@ -17,9 +16,9 @@ import {
   parseGuideExport,
   sectionSkeleton,
 } from "@vern/fwmd";
-import { createRpcServer, type GuidePreview, type Handlers } from "@vern/ui/host";
+import type { GuidePreview, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { webviewHtml } from "../html.ts";
+import { openWebviewPanel } from "../webview-panel.ts";
 import { guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 import { guideProblems } from "./guide-problems.ts";
@@ -395,7 +394,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
 
   const handlers: Handlers = {
     "guide.reveal": ({ block }) => {
-      rpcCalls.push("guide.reveal");
       revealBlock(block);
       return null;
     },
@@ -412,7 +410,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         },
       ),
     "guide.current": () => {
-      rpcCalls.push("guide.current");
       if (!previewDoc) return undefined;
       // A whole-Guide export (record files) is shown as one document; its Problems squiggles are not mapped back.
       const shown = previewDoc.getText();
@@ -504,26 +501,15 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       notify();
       return;
     }
-    const dist = vscode.Uri.joinPath(context.extensionUri, "dist", "guide");
-    const p = vscode.window.createWebviewPanel(
-      "vern.guidePreview",
-      "Vern: Guide Preview",
-      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-      {
-        enableScripts: true,
-        localResourceRoots: [dist],
-      },
-    );
-    panel = p;
-    p.webview.html = webviewHtml({
-      nonce: randomBytes(16).toString("base64"),
-      cspSource: p.webview.cspSource,
-      scriptUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "guide.js")).toString(),
-      styleUri: p.webview.asWebviewUri(vscode.Uri.joinPath(dist, "guide.css")).toString(),
+    panel = openWebviewPanel(context, {
+      viewType: "vern.guidePreview",
+      title: "Vern: Guide Preview",
+      dir: "guide",
+      script: "guide",
+      handlers,
+      onCall: (m) => rpcCalls.push(m),
+      onDispose: () => (panel = undefined),
     });
-    const serve = createRpcServer(handlers, (m) => void p.webview.postMessage(m));
-    p.webview.onDidReceiveMessage(serve, undefined, context.subscriptions);
-    p.onDidDispose(() => (panel = undefined), undefined, context.subscriptions);
   }
 
   const onChange = new Map<string, () => void>();
