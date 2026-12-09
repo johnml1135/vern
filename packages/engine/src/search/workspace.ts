@@ -52,6 +52,8 @@ export interface WorkspaceOutcome {
   /** Confirmed first, then maybe, then undecided; input order within each. */
   hits: WorkspaceHit[];
   counts: SearchCounts;
+  /** Words left `undecided` (reason `deadline`) because even a one-word screen hit the serve deadline. */
+  deadlineSettled: number;
   /** Files searched, files with no extractor, distinct wordforms found, and wordforms not searched. */
   files: number;
   skipped: string[];
@@ -161,6 +163,7 @@ async function searchExtracted(
     value: {
       hits,
       counts,
+      deadlineSettled: r.value.deadlineSettled,
       files: extracted.length - found.skipped.length - found.errors.length,
       skipped: found.skipped,
       readErrors: found.errors,
@@ -261,6 +264,7 @@ export async function searchWorkspaceRouted(
     value: {
       hits: [],
       counts: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
+      deadlineSettled: 0,
       files: 0,
       skipped: [],
       readErrors: [],
@@ -286,6 +290,7 @@ function mergeOutcome(a: WorkspaceOutcome, b: WorkspaceOutcome): WorkspaceOutcom
       no: a.counts.no + b.counts.no,
       undecided: a.counts.undecided + b.counts.undecided,
     },
+    deadlineSettled: a.deadlineSettled + b.deadlineSettled,
     files: a.files,
     skipped: a.skipped,
     readErrors,

@@ -397,4 +397,84 @@ describe("searchMorphemes on FakeEngine", () => {
     expect(r.ok && r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([["aa", "confirmed"]]);
     expect(r.ok && r.value.counts).toMatchObject({ confirmed: 1, no: 1 });
   });
+
+  describe("a screen stopped with deadline", () => {
+    const data = (words: string[]) => ({
+      analyses: Object.fromEntries(words.map((w) => [w, analysis(w, ROOT_BACA)])),
+      known: words,
+    });
+    /** FakeEngine whose `screen` is refused with `deadline` for any request `refuse` says so; records the sizes asked. */
+    const scripted = async (words: string[], refuse: (asked: string[]) => boolean) => {
+      const fake = new FakeEngine(data(words));
+      await fake.loadProject("p");
+      const asked: number[][] = [];
+      const engine: Pick<PanGlossEngine, "analyze" | "screen"> = {
+        analyze: (w, o) => fake.analyze(w, o),
+        screen: async (objects, ws, o) => {
+          asked.push([ws.length]);
+          if (refuse(ws)) {
+            return {
+              ok: false,
+              error: { code: "deadline", message: "screen stopped early: deadline" },
+            };
+          }
+          return fake.screen(objects, ws, o);
+        },
+      };
+      return { engine, asked };
+    };
+    const words = ["aa", "bb", "cc", "dd", "ee", "ff", "gg", "hh"];
+
+    it("splits a refused batch in halves and answers every word", async () => {
+      const { engine, asked } = await scripted(words, (ws) => ws.length > 4);
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words);
+      expect(asked.map((a) => a[0])).toEqual([8, 4, 4]);
+      expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(words);
+      expect(r.ok && r.value.counts.confirmed).toBe(8);
+      expect(r.ok && r.value.deadlineSettled).toBe(0);
+    });
+
+    it("leaves a single word that still hits the deadline undecided, counted, never a failed search", async () => {
+      const { engine } = await scripted(words, (ws) => ws.includes("dd"));
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words);
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      expect(r.value.deadlineSettled).toBe(1);
+      // The word is undecided from the screen, so it is parsed like any undecided word and confirmed or not by that.
+      expect(r.value.hits.map((h) => h.wordform)).toEqual(words);
+      expect(r.value.counts).toMatchObject({ confirmed: 8, undecided: 0 });
+    });
+
+    it("keeps a deadline-settled word undecided when its parse is capped too", async () => {
+      const { engine } = await scripted(words, (ws) => ws.includes("dd"));
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words, {
+        maxConfirm: 0,
+      });
+      expect(r.ok && r.value.deadlineSettled).toBe(1);
+      expect(r.ok && r.value.counts).toMatchObject({ maybe: 7, undecided: 1 });
+    });
+
+    it("stops cleanly when cancelled between halves", async () => {
+      const ctl = new AbortController();
+      const { engine } = await scripted(words, (ws) => {
+        if (ws.length === 4) ctl.abort();
+        return ws.length > 4;
+      });
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words, {
+        signal: ctl.signal,
+      });
+      expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    });
+
+    it("passes any other screen error through", async () => {
+      const fake = new FakeEngine(data(words));
+      await fake.loadProject("p");
+      const engine = {
+        analyze: fake.analyze.bind(fake),
+        screen: async () => ({ ok: false as const, error: { code: "work_limit", message: "x" } }),
+      };
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words);
+      expect(r).toMatchObject({ ok: false, error: { code: "work_limit" } });
+    });
+  });
 });

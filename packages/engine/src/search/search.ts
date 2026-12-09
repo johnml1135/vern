@@ -1,9 +1,12 @@
 import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
-import { screenCannotAnswer } from "../screen.ts";
+import { joinScreens, screenCannotAnswer } from "../screen.ts";
 import {
   type QueryStatus,
   type Result,
+  type ScreenObject,
+  type ScreenResult,
+  type ScreenRow,
   SETTLED_STATUSES,
   type SearchAnswer,
   type SearchHit,
@@ -30,9 +33,57 @@ export interface SearchOutcome {
   /** Every wordform not answered `no`, in input order. */
   hits: SearchHit[];
   counts: SearchCounts;
+  /** Words left `undecided` (reason `deadline`) because even a one-word screen hit the serve deadline. */
+  deadlineSettled: number;
 }
 
 export const DEFAULT_MAX_CONFIRM = 500;
+
+/**
+ * Screens `words`; a request the serve stopped with `deadline` is split in half and each half retried,
+ * down to one word. A single word that still hits the deadline is an `undecided` row with reason `deadline`
+ * (counted in `tally.settled`), never a failure of the whole search. Any other error, and a cancel between
+ * halves, ends it. A stopped request is an error, so the engine never caches one (#105).
+ */
+async function screenSplitting(
+  engine: SearchDeps["engine"],
+  objects: ScreenObject[],
+  words: string[],
+  signal: AbortSignal | undefined,
+  tally: { settled: number },
+): Promise<Result<ScreenResult>> {
+  const leaves: { rows: ScreenRow[]; status?: QueryStatus }[] = [];
+  const go = async (part: string[]): Promise<Result<void>> => {
+    if (signal?.aborted) return fail("cancelled", "search cancelled");
+    const r = await engine.screen(objects, part, signal ? { signal } : {});
+    if (r.ok) {
+      leaves.push(r.value);
+      return { ok: true, value: undefined };
+    }
+    if (r.error.code !== "deadline") return r;
+    if (part.length === 1) {
+      tally.settled++;
+      leaves.push({
+        rows: [{ index: 0, wordform: part[0] as string, answer: "undecided", reason: "deadline" }],
+      });
+      return { ok: true, value: undefined };
+    }
+    const mid = part.length >> 1;
+    const first = await go(part.slice(0, mid));
+    if (!first.ok) return first;
+    return go(part.slice(mid));
+  };
+  const done = await go(words);
+  if (!done.ok) return done;
+  const answered = leaves.filter((l): l is ScreenResult => l.status !== undefined);
+  // Every part was a deadline-settled word: nothing says how the query was taken, so it counts as followed.
+  const status: QueryStatus = answered.length
+    ? joinScreens(answered).status
+    : { state: "followed", members: [] };
+  const rows: ScreenRow[] = [];
+  for (const l of leaves) for (const r of l.rows) rows.push({ ...r, index: rows.length });
+  return { ok: true, value: { rows, status } };
+}
 
 /**
  * Why the screen answered nothing. A `mark.*` code is about the ids (a stale or mistyped one); any other
@@ -64,7 +115,8 @@ export async function searchMorphemes(
   if (!compiled.ok) return compiled;
   const objects = compiled.value;
   const signal = opts.signal;
-  const screened = await deps.engine.screen(objects, wordforms, signal ? { signal } : {});
+  const tally = { settled: 0 };
+  const screened = await screenSplitting(deps.engine, objects, wordforms, signal, tally);
   if (!screened.ok) return screened;
   const { rows, status } = screened.value;
 
@@ -119,5 +171,5 @@ export async function searchMorphemes(
     }
   }
   if (signal?.aborted) return fail("cancelled", "search cancelled");
-  return { ok: true, value: { hits, counts } };
+  return { ok: true, value: { hits, counts, deadlineSettled: tally.settled } };
 }

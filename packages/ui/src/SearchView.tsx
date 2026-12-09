@@ -134,6 +134,12 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
               {r.entries === 1 ? "entry" : "entries"}
             </p>
           ))}
+          {o.deadlineSettled > 0 ? (
+            <p role="note">
+              {o.deadlineSettled} wordforms are undecided: the screen hit its time limit on each
+              (reason deadline).
+            </p>
+          ) : null}
           {o.truncated > 0 ? (
             <p role="note">{o.truncated} wordforms were left out: too many to search at once.</p>
           ) : null}

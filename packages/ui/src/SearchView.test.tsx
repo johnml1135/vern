@@ -41,6 +41,7 @@ const outcome: WorkspaceOutcome = {
     },
   ],
   counts: { confirmed: 1, maybe: 1, undecided: 1, no: 4 },
+  deadlineSettled: 0,
   files: 3,
   skipped: ["x.bin"],
   readErrors: [],
