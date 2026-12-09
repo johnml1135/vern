@@ -6,26 +6,45 @@ Meet Vern the Fern.
 
 vern is a tech demo. It lets people try [PanGloss](https://github.com/sillsdev/PanGloss) on a local FieldWorks grammar, especially one they built with [Motif](https://github.com/sillsdev/motif). It is also the testbed for deploying PanGloss into editors and the web.
 
-To try it, see [Getting started](docs/getting-started.md).
+To try it, see [Getting started](docs/getting-started.md). Version 0.2.0 is a VS Code extension; install it from the `.vsix` on the [releases page](https://github.com/johnml1135/vern/releases). Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
 
-Status: scaffold only (engine types, a placeholder analysis view, CI). Work is tracked in [issues](https://github.com/johnml1135/vern/issues), milestone `v0 tech demo`.
+## What works now
 
-## Planned features
+All of it reads your FieldWorks project and never writes to it.
 
-| Feature | Status |
-|---|---|
-| Spell checker for vernacular text, using PanGloss `serve` `check` | planned |
-| Analysis view: words, morphemes, glosses; hover a morpheme for its entry (description, senses) | planned |
-| Morpheme search using the PanGloss `screen` serve op and the analysis engine (aligned with Motif Query v2) | planned |
-| Grammar Guide viewer and editor for Motif's multi-writing-system markdown (`fwmd: 1`) | planned |
+- **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens a panel with every parse.
+- **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss's `screen` rules words out and a parse confirms the rest.
+- **Spell check.** Words the grammar does not accept get a squiggle, through PanGloss `check`. Severity, ignore list and limits are settings. A language with no grammar can use a Hunspell dictionary you download (the licence is shown first) or add. Suggestions weigh typing slips by a keyboard cost table (bundled CLDR layouts, or a Keyman keyboard you import).
+- **Grammar Guide.** View a project's Guide, start a working copy as a `*.fw.md` file, and edit it with diagnostics, a formatter and a live preview. `motif-query` blocks run against your workspace in the preview.
+
+![Hover on the word taga: two parses, each with morphs, glosses and entries](docs/images/hover.png)
+
+![The analysis panel for taga, beside the text](docs/images/analysis.png)
+
+![Morpheme search for the root ga: taga is confirmed, 26 other words are ruled out](docs/images/search.png)
+
+![A squiggle under a word the grammar does not accept, and the Problems list](docs/images/spellcheck.png)
+
+![The Guide preview, with a motif-query block that ran against the workspace](docs/images/guide.png)
+
+The screenshots are real output on the MIT conformance witness grammar. A CI step renders them (`scripts/screenshots.mjs`).
+
+## Off until PanGloss ships it
+
+These are built or planned on the Vern side and wait for PanGloss.
+
+- Suggestions for vernacular words (PanGloss #912). Today a flagged word has only "Ignore word".
+- Dictionary checking (#914). Dictionaries can be downloaded; checking with them starts when PanGloss advertises support.
+- Live checks of added roots (#915).
+- Sentence language (#916).
+
+Not planned for 0.2.0: inline font or input switching in the editor (the Guide preview shows fonts and direction per writing system; per-span input waits for Paratext 10), a WASM backend and a web demo (parked until after Speller 1.0), and Paratext 10.
 
 The Guide viewer and editor are meant to become the basis for Paratext 10 apps later.
 
 ## Targets
 
 - VS Code: the v0 target, using the PanGloss CLI only.
-
-Later: a WASM backend, a static web demo and Paratext 10. None of these is started.
 
 ## Architecture
 

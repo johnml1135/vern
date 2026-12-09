@@ -143,6 +143,7 @@ jobs:
           export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness-vscode")"
           xvfb-run -a npm run test -w vern -- --grep "on the witness"
       - name: README screenshots on the witness copy (artifact only, never gates)
+        timeout-minutes: 6
         continue-on-error: true
         run: |
           command -v import >/dev/null || sudo apt-get install -y imagemagick
