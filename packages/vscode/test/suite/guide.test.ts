@@ -119,12 +119,14 @@ suite("vern guide", () => {
     );
     const rev = api.guide.lastPreview()?.revision;
     assert.ok(api.guide.lastPreview()?.document.blocks.some((b) => b.kind === "heading"));
-    const reloads = () => api.guide.rpcCalls.filter((c) => c === "guide.current").length;
-    const calls = reloads();
     await vscode.window.showTextDocument(doc);
     await editor.edit((b) => b.insert(new vscode.Position(doc.lineCount, 0), "\nMore text.\n"));
-    await until(() => reloads() > calls, "the preview to reload after an edit");
-    assert.ok((api.guide.lastPreview()?.revision ?? 0) > (rev ?? 0));
+    // Wait for the revision, not for any reload: a reload already queued by an earlier edit or by the
+    // editor focus change above also calls guide.current, but serves the old text.
+    await until(
+      () => (api.guide.lastPreview()?.revision ?? 0) > (rev ?? 0),
+      "the preview to reload the edited revision",
+    );
 
     // Scroll sync: every block has a source line, in order.
     const lines = api.guide.blockLines();
