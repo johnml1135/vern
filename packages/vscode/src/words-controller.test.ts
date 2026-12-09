@@ -363,6 +363,7 @@ describe("SharedScan patch and in-flight reads", () => {
       },
       async () => ({ ok: true, value: scan }),
     );
+    await new Promise((r) => setTimeout(r, 0)); // the first update is running
     shared.reset(); // a full read starts
     expect(signals[0]?.aborted).toBe(true);
     release?.();

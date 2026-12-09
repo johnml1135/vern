@@ -119,14 +119,18 @@ export async function workspaceWordforms(
  * still exist among `changed` (a deleted file is simply absent). Everything the old scan knew about `changed` is
  * dropped first, then `fresh` is merged in, so counts and per-file counts stay exact. Places per word are the kept
  * ones (at most `maxOccurrences`); a word that lost places to the edit may show fewer than it could. The wordform
- * cap applies again; `truncated` keeps the old figure and adds what the merge cut.
+ * cap applies again and `truncated` adds what the merge cut. Undefined when the old scan was already cut by the
+ * cap (`truncated > 0`): only a full read counts exactly then.
  */
 export function patchWorkspaceWords(
   base: WorkspaceWords,
   fresh: WorkspaceWords,
   changed: ReadonlySet<string>,
   opts: { maxWordforms?: number; maxOccurrences?: number } = {},
-): WorkspaceWords {
+): WorkspaceWords | undefined {
+  // Once the cap has cut words, a cut word that a changed file mentions would come back with only that file's
+  // count and `truncated` would grow on every patch: counts are exact only below the cap, so read everything.
+  if (base.truncated > 0) return undefined;
   const maxOcc = opts.maxOccurrences ?? 100;
   let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
   let truncated = base.truncated;
@@ -135,7 +139,13 @@ export function patchWorkspaceWords(
     const kept: FoundWordforms["wordforms"] = new Map();
     for (const [word, occ] of g.wordforms) {
       let entry = occ;
-      if ([...occ.perFile.keys()].some((p) => changed.has(p))) {
+      let touched = false;
+      for (const p of occ.perFile.keys())
+        if (changed.has(p)) {
+          touched = true;
+          break;
+        }
+      if (touched) {
         const perFile = new Map([...occ.perFile].filter(([p]) => !changed.has(p)));
         if (perFile.size === 0) continue;
         entry = {

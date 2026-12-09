@@ -93,6 +93,8 @@ export class SharedScan {
     | {
         promise: Promise<Result<WorkspaceWords>>;
         ctl: AbortController;
+        /** Aborts this read and every patch it was stacked on: a read dropped by a newer one must not finish its work. */
+        abort(): void;
         /** `reset` dropped this read: a waiter that did not cancel itself goes on to the new one. */
         dropped: boolean;
       }
@@ -118,7 +120,7 @@ export class SharedScan {
   reset(): void {
     if (this.#current) {
       this.#current.dropped = true;
-      this.#current.ctl.abort();
+      this.#current.abort();
     }
     this.#current = undefined;
     this.#generation++;
@@ -142,6 +144,10 @@ export class SharedScan {
     const ctl = new AbortController();
     const entry = this.#entry(
       ctl,
+      () => {
+        ctl.abort();
+        old.abort();
+      },
       old.promise.then(async (base) => {
         if (!base.ok) return base;
         const patched = await update(base.value, ctl.signal);
@@ -152,9 +158,10 @@ export class SharedScan {
     return true;
   }
 
-  #entry(ctl: AbortController, read: Promise<Result<WorkspaceWords>>) {
+  #entry(ctl: AbortController, abort: () => void, read: Promise<Result<WorkspaceWords>>) {
     const entry = {
       ctl,
+      abort,
       dropped: false,
       promise: read.then((r) => {
         // A failed or cancelled read is not kept.
@@ -174,7 +181,7 @@ export class SharedScan {
     if (fresh) this.reset();
     if (!this.#current) {
       const ctl = new AbortController();
-      this.#current = this.#entry(ctl, read(ctl.signal));
+      this.#current = this.#entry(ctl, () => ctl.abort(), read(ctl.signal));
     }
     const gone = (): Result<WorkspaceWords> => ({
       ok: false,

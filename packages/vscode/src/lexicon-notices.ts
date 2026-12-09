@@ -6,12 +6,37 @@
 export class LexiconNotices {
   readonly #by = new Map<string, string>();
   readonly #listeners = new Set<() => void>();
+  readonly #clearing = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #clearMs: number;
 
-  /** A refusal message, or undefined when the roots were taken (clears the notice). */
+  constructor(clearMs = 1000) {
+    this.#clearMs = clearMs;
+  }
+
+  /**
+   * A refusal message, or undefined when the roots were taken (clears the notice). The clear waits a moment: a
+   * serve that shuts down and is sent the roots again reports undefined and then the same refusal, which must
+   * not show as two renders.
+   */
   set(project: string, refusal: string | undefined): void {
-    if (refusal === undefined ? !this.#by.delete(project) : this.#by.get(project) === refusal)
+    const pending = this.#clearing.get(project);
+    if (pending !== undefined) {
+      clearTimeout(pending);
+      this.#clearing.delete(project);
+    }
+    if (refusal === undefined) {
+      if (!this.#by.has(project)) return;
+      this.#clearing.set(
+        project,
+        setTimeout(() => {
+          this.#clearing.delete(project);
+          if (this.#by.delete(project)) for (const l of this.#listeners) l();
+        }, this.#clearMs),
+      );
       return;
-    if (refusal !== undefined) this.#by.set(project, refusal);
+    }
+    if (this.#by.get(project) === refusal) return;
+    this.#by.set(project, refusal);
     for (const l of this.#listeners) l();
   }
 

@@ -4,6 +4,7 @@ import {
   type CheckVerdict,
   classifyOwnWords,
   compileWordPattern,
+  DEFAULT_FILE_LIMITS,
   type Occurrence,
   type PanGlossEngine,
   patchWorkspaceWords,
@@ -112,10 +113,13 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
    * The wordforms of the workspace's files, or of `only` (fsPaths) alone for an update. Where files were read from
    * (`uris`) moves with the scan that is kept, never with a read that was dropped meanwhile.
    */
+  let limited = false;
   const scanFiles = async (
     signal: AbortSignal,
     only?: ReadonlySet<string>,
-  ): Promise<Result<{ words: WorkspaceWords; uris: ReadonlyMap<string, vscode.Uri> }>> => {
+  ): Promise<
+    Result<{ words: WorkspaceWords; uris: ReadonlyMap<string, vscode.Uri>; limited: boolean }>
+  > => {
     const ws = await deps.search.workspace(signal, only);
     const sources = await deps.languages.sourcesResolver();
     const catalog = await deps.catalog();
@@ -139,13 +143,23 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     if (!r.ok) return r;
     if (signal.aborted)
       return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
-    return { ok: true, value: { words: r.value, uris: ws.uris } };
+    const o = ws.omitted;
+    return {
+      ok: true,
+      value: {
+        words: r.value,
+        uris: ws.uris,
+        limited: o.files > 0 || o.oversize > 0 || o.overTotal > 0 || o.listingCapped,
+      },
+    };
   };
 
   const readWorkspace = async (signal: AbortSignal): Promise<Result<WorkspaceWords>> => {
     const r = await scanFiles(signal);
     if (!r.ok) return r;
     uris = r.value.uris;
+    // Anything the limits left out means a patch cannot know what the files it did not read would add.
+    limited = r.value.limited;
     return { ok: true, value: r.value.words };
   };
 
@@ -157,13 +171,27 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     fsPaths: ReadonlySet<string>,
     signal: AbortSignal,
   ): Promise<Result<WorkspaceWords>> => {
+    const noPatch = (why: string): Result<WorkspaceWords> => ({
+      ok: false,
+      error: { code: "no_patch", message: why },
+    });
+    // The file limits cut this scan: which files the limits would keep now is only known by listing everything.
+    if (limited) return noPatch("the file limits are in effect");
     const r = await scanFiles(signal, fsPaths);
     if (!r.ok) return r;
+    // A full read began meanwhile: its `uris` are newer than anything this patch holds.
+    if (signal.aborted) return { ok: false, error: { code: "cancelled", message: "cancelled" } };
+    if (r.value.limited) return noPatch("the file limits are in effect");
     const changed = new Set<string>();
     for (const [key, uri] of uris) if (fsPaths.has(uri.fsPath)) changed.add(key);
     for (const p of fsPaths) changed.add(vscode.workspace.asRelativePath(p, true));
-    uris = new Map([...[...uris].filter(([k]) => !changed.has(k)), ...r.value.uris]);
-    return { ok: true, value: patchWorkspaceWords(base, r.value.words, changed) };
+    const merged = new Map([...[...uris].filter(([k]) => !changed.has(k)), ...r.value.uris]);
+    // New files past the count limit would be left out by a full read, so a patch that reads them is not exact.
+    if (merged.size > DEFAULT_FILE_LIMITS.maxFiles) return noPatch("the file limit is reached");
+    const words = patchWorkspaceWords(base, r.value.words, changed);
+    if (!words) return noPatch("the wordform cap is in effect");
+    uris = merged;
+    return { ok: true, value: words };
   };
 
   const reading: Pick<WordsControllerDeps, "scan" | "generation" | "classify" | "labelOf" | "log"> =
@@ -409,7 +437,9 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     try {
       if (
         deps.search.isScanned(uri, true) &&
-        ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0
+        ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0 &&
+        // An empty folder holds nothing to read; files created in it arrive as their own events.
+        (await vscode.workspace.fs.readDirectory(uri)).length > 0
       )
         invalidator.everything();
     } catch {
