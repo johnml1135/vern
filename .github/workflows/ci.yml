@@ -74,6 +74,15 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: image tag matches the locked Playwright version
+        env:
+          IMAGE_VERSION: ${{ job.container.image }}
+        run: |
+          node -e '
+            const want = require("./package-lock.json").packages["node_modules/@playwright/test"].version;
+            const got = (process.env.IMAGE_VERSION.match(/:v([0-9.]+)-/) || [])[1];
+            if (got !== want) { console.error(`e2e image is Playwright ${got}, package-lock.json has ${want}: update container.image in ci.yml`); process.exit(1); }
+          '
       - run: npm ci
       - run: npm run test:e2e
 
