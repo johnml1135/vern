@@ -17,7 +17,7 @@ export type ConfigScope = (typeof SCOPES)[number];
 export type FileScope = Exclude<ConfigScope, "project">;
 
 /** Case policy of a language (O28, L7). */
-export type CasePolicy = "exact" | "lower-on-reject";
+export type CasePolicy = "exact" | "written-then-lower";
 
 /** Per-language overrides that follow the span's language (O28). */
 export interface WritingSystemOverride {

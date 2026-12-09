@@ -49,7 +49,7 @@ describe("resolveConfig", () => {
       project({
         languages: ["xx"],
         packs: ["proj-pack"],
-        writingSystems: { id: { casePolicy: "lower-on-reject", font: "P", direction: "ltr" } },
+        writingSystems: { id: { casePolicy: "written-then-lower", font: "P", direction: "ltr" } },
       }),
     );
     expect(r.diagnostics).toEqual([]);

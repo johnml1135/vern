@@ -110,7 +110,8 @@ function parseWritingSystems(value: Obj, diag: Diag) {
     for (const [k, v] of Object.entries(entry)) {
       if (k === "segmentation" && typeof v === "string") o.segmentation = v;
       else if (k === "font" && typeof v === "string") o.font = v;
-      else if (k === "casePolicy" && (v === "exact" || v === "lower-on-reject")) o.casePolicy = v;
+      else if (k === "casePolicy" && (v === "exact" || v === "written-then-lower"))
+        o.casePolicy = v;
       else if (k === "direction" && (v === "ltr" || v === "rtl")) o.direction = v;
       else if (k === "packs" && isStrings(v)) o.packs = orderedSet(v);
       else diag("warning", `writingSystems.${ws}.${k} is unknown or invalid; ignored`);
