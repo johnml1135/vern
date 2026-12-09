@@ -277,6 +277,8 @@ export interface CheckVerdict {
   limits?: string[];
   /** Which source decided: `grammar` (the default when absent) or a published `dictionary`. */
   source?: "grammar" | "dictionary";
+  /** Set when the reply was malformed and this verdict was lowered to what could be trusted. */
+  degraded?: "malformed-wrong-script-fix";
   /** Only on `wrong-script`: the word with its look-alike letters replaced. */
   fix?: ScriptFix;
 }

@@ -62,6 +62,7 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
     out.push({
       status: (degraded ? "misspelled" : raw.status) as CheckStatus,
       ...(fix ? { fix } : {}),
+      ...(degraded ? { degraded: "malformed-wrong-script-fix" as const } : {}),
       ...(raw.source === "grammar" || raw.source === "dictionary" ? { source: raw.source } : {}),
       ...(typeof raw.language === "string" ? { language: raw.language } : {}),
       ...(typeof raw.form === "string" ? { form: raw.form } : {}),

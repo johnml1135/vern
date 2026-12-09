@@ -173,3 +173,20 @@ describe("wording per category", () => {
     expect(out[0]?.title).toBe('Change to "kitabu" (slow mode: edit-1 only)');
   });
 });
+
+describe("degraded verdicts are not silent", () => {
+  it("logs a malformed wrong-script verdict and still shows the word", async () => {
+    const stub = {
+      verdicts: async () => ({
+        ok: true as const,
+        value: new Map([
+          ["x", { status: "misspelled" as const, degraded: "malformed-wrong-script-fix" as const }],
+        ]),
+      }),
+    } as unknown as SpellEngine;
+    const log: string[] = [];
+    const out = await findMisspellings([w("x", 0)], () => stub, { log: (l) => log.push(l) });
+    expect(out).toHaveLength(1);
+    expect(log[0]).toMatch(/wrong-script verdict without a usable fix/);
+  });
+});

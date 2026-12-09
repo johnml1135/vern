@@ -223,7 +223,10 @@ describe("wrong-script (feature-detected, PanGloss #1051)", () => {
     );
     expect(await e.check(["x", "y"])).toEqual({
       ok: true,
-      value: [{ status: "misspelled" }, { status: "accepted" }],
+      value: [
+        { status: "misspelled", degraded: "malformed-wrong-script-fix" },
+        { status: "accepted" },
+      ],
     });
   });
 

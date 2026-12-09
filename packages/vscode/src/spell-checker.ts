@@ -113,6 +113,10 @@ export async function findMisspellings(
     for (const w of list) {
       const v = r.value.get(w.text);
       if (!v) continue;
+      if (v.degraded)
+        opts.log?.(
+          `Vern spell: ${project} sent a wrong-script verdict without a usable fix (${v.degraded}); it is shown as not recognized.`,
+        );
       const category = categoryOf(v);
       if (!category || severity[category] === "off") continue;
       if (opts.ignored?.(lang, w.text)) continue;
