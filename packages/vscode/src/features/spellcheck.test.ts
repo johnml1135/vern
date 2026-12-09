@@ -52,6 +52,17 @@ vi.mock("vscode", () => ({
       this.kind = kind;
     }
   },
+  EventEmitter: class {
+    #listeners: (() => void)[] = [];
+    event = (l: () => void) => {
+      this.#listeners.push(l);
+      return { dispose: () => {} };
+    };
+    fire() {
+      for (const l of this.#listeners) l();
+    }
+    dispose() {}
+  },
   CodeActionKind: { QuickFix: "quickfix", SourceFixAll: "source.fixAll" },
   WorkspaceEdit: class {
     edits: [unknown, string][] = [];
@@ -333,8 +344,10 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(acts.some((a) => a.command)).toBe(false);
   });
 
-  it("the Ignore word command removes the word's squiggles without a new check", async () => {
-    setup();
+  it("the Ignore word command removes the word's squiggles without a new check, and tells the Words view", async () => {
+    const t = setup();
+    let told = 0;
+    t.feature.onIgnoreChanged(() => told++);
     h.state.root = "/ws";
     const d = mkDoc("a.txt", 1, "bad");
     h.state.docs = [d];
@@ -346,5 +359,6 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     );
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+    expect(told).toBe(1);
   });
 });

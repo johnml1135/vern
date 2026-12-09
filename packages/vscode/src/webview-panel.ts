@@ -3,9 +3,8 @@ import { createRpcServer, type Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "./html.ts";
 
-export interface WebviewPanelSpec {
-  viewType: string;
-  title: string;
+/** A built page and the rpc methods it may call; shared by panels and sidebar views. */
+export interface WebviewPageSpec {
   /** The built page: `dist/<dir>/<script>.js` and `.css`. */
   dir: string;
   script: string;
@@ -13,7 +12,35 @@ export interface WebviewPanelSpec {
   handlers: Handlers;
   /** Receives the name of every call that reaches a handler (the integration tests read it). */
   onCall(method: string): void;
+}
+
+export interface WebviewPanelSpec extends WebviewPageSpec {
+  viewType: string;
+  title: string;
   onDispose(): void;
+}
+
+/** The directory a page's assets are served from; a webview's `localResourceRoots` must include it. */
+export const pageRoot = (context: vscode.ExtensionContext, spec: Pick<WebviewPageSpec, "dir">) =>
+  vscode.Uri.joinPath(context.extensionUri, "dist", spec.dir);
+
+/** Sets the page html and serves the typed rpc on a webview, panel or view alike. */
+export function wirePage(
+  context: vscode.ExtensionContext,
+  webview: vscode.Webview,
+  spec: WebviewPageSpec,
+): void {
+  const dist = pageRoot(context, spec);
+  const serve = createRpcServer(spec.handlers, (m) => void webview.postMessage(m), spec.onCall);
+  webview.onDidReceiveMessage(serve, undefined, context.subscriptions);
+  const asset = (ext: string) =>
+    webview.asWebviewUri(vscode.Uri.joinPath(dist, `${spec.script}.${ext}`)).toString();
+  webview.html = webviewHtml({
+    nonce: randomBytes(16).toString("base64"),
+    cspSource: webview.cspSource,
+    scriptUri: asset("js"),
+    styleUri: asset("css"),
+  });
 }
 
 /**
@@ -24,23 +51,17 @@ export function openWebviewPanel(
   context: vscode.ExtensionContext,
   spec: WebviewPanelSpec,
 ): vscode.WebviewPanel {
-  const dist = vscode.Uri.joinPath(context.extensionUri, "dist", spec.dir);
   const p = vscode.window.createWebviewPanel(
     spec.viewType,
     spec.title,
     { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
-    { enableScripts: true, localResourceRoots: [dist], retainContextWhenHidden: true },
+    {
+      enableScripts: true,
+      localResourceRoots: [pageRoot(context, spec)],
+      retainContextWhenHidden: true,
+    },
   );
-  const serve = createRpcServer(spec.handlers, (m) => void p.webview.postMessage(m), spec.onCall);
-  p.webview.onDidReceiveMessage(serve, undefined, context.subscriptions);
+  wirePage(context, p.webview, spec);
   p.onDidDispose(spec.onDispose, undefined, context.subscriptions);
-  const asset = (ext: string) =>
-    p.webview.asWebviewUri(vscode.Uri.joinPath(dist, `${spec.script}.${ext}`)).toString();
-  p.webview.html = webviewHtml({
-    nonce: randomBytes(16).toString("base64"),
-    cspSource: p.webview.cspSource,
-    scriptUri: asset("js"),
-    styleUri: asset("css"),
-  });
   return p;
 }

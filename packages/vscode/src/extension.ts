@@ -23,6 +23,7 @@ import { register as registerSearch, type SearchFeature } from "./features/searc
 import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
 import { register as registerSpell } from "./features/spellcheck.ts";
+import { register as registerWords } from "./features/words.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
@@ -31,6 +32,7 @@ import { defaultProjectsFolder, listProjects } from "./projects.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
+import type { WordsView } from "./words-controller.ts";
 
 const PROJECT_KEY = "vern.project";
 
@@ -60,6 +62,8 @@ export interface VernApi {
   readonly languages: LanguageHost;
   /** The morpheme search page's state (features/search.ts). */
   searchState(): SearchState;
+  /** The Words view's current groups, filter and error (features/words.ts). */
+  wordsView(): WordsView;
   /** The spell findings of the last run for a document (features/spellcheck.ts). */
   spellFindings(uri: vscode.Uri): readonly SpellFinding[];
   /** Recheck every open vernacular document now. */
@@ -474,12 +478,28 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onEngineReady: engineReady.event,
   });
 
+  const words = registerWords(context, {
+    search,
+    languages,
+    catalog: currentCatalog,
+    defaultProject: cachedPath,
+    engineFor,
+    loadedEngine: (p) => engineSession.readyEngine(p),
+    nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
+    spell,
+    dictionaryTags: () => spellDictionaries?.dictionaries.packs().map((p) => p.language) ?? [],
+    dictionaryFlag: () => engineSession.dictionaryFlag(),
+    onProjectChanged: projectChanged.event,
+    log: (line) => output.appendLine(line),
+  });
+
   registerRoots(context, { index: () => session.index, projectPath: project });
 
   return {
     guide,
     languages,
     searchState: () => search.state(),
+    wordsView: () => words.controller.view(),
     spellFindings: (uri) => spell.findings(uri),
     refreshSpell: () => spell.refreshAll(),
     getProject: project,

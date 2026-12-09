@@ -16,7 +16,7 @@ import {
   vernacularFilter,
   type WorkspaceDeps,
 } from "@vern/engine";
-import type { Diagnostic } from "@vern/extract";
+import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import type { Api, Handlers, SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
@@ -24,7 +24,7 @@ import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { SearchController } from "../search-controller.ts";
-import { openWebviewPanel } from "../webview-panel.ts";
+import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { QueryCorpus } from "./guide-queries.ts";
 
 export interface SearchDeps {
@@ -49,7 +49,23 @@ export interface SearchFeature {
    * search view's own file map and open-file set alone, so a Guide run never changes what a click in the results opens.
    */
   corpus(signal: AbortSignal): Promise<QueryCorpus | undefined>;
+  /**
+   * The same files with the uri each was read from, for views that open a place in one (the Words view). Like
+   * `corpus` it leaves the search view's own file map alone.
+   */
+  workspace(signal: AbortSignal): Promise<
+    | {
+        files: SourceFile[];
+        omitted: FileOmissions;
+        uris: ReadonlyMap<string, vscode.Uri>;
+        code: CodeExtractors;
+      }
+    | undefined
+  >;
 }
+
+/** The sidebar view the search page lives in (`contributes.views`). */
+export const SEARCH_VIEW = "vern.searchView";
 
 const COMMAND = "vern.searchMorphemes";
 const EXCLUDED_DIRS = ["node_modules", ".git", "dist", "out", ".vscode-test"];
@@ -62,9 +78,9 @@ const isExcluded = (path: string): boolean =>
 const MAX_PROBLEMS_PER_FILE = 50;
 const LAST_QUERY = "vern.search.lastQuery";
 
-/** Morpheme search (#11): a command with a query input, and a results page with cancel. */
+/** Morpheme search (#11): a command with a query input, and a results page with cancel in the Vern sidebar. */
 export function register(context: vscode.ExtensionContext, deps: SearchDeps): SearchFeature {
-  let panel: vscode.WebviewPanel | undefined;
+  let view: vscode.WebviewView | undefined;
   /** The files of the last run, by the name the engine reported, so a click can open one. */
   let uris = new Map<string, vscode.Uri>();
   /** Files of the current run that are open in an editor (the only ones shown in Problems). */
@@ -268,7 +284,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         value: { ...r.value, problemFiles: r.value.problemFiles.filter((p) => !shown.has(p)) },
       };
     },
-    () => void panel?.webview.postMessage({ type: "vern.changed" }),
+    () => void view?.webview.postMessage({ type: "vern.changed" }),
   );
   const syncProject = () => {
     const p = deps.session.project;
@@ -291,39 +307,44 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     });
   }
 
-  function openPanel(): void {
-    if (panel) {
-      panel.reveal(vscode.ViewColumn.Beside, true);
-      return;
-    }
-    const handlers: Handlers = {
-      "search.current": () => {
-        syncProject();
-        return controller.state;
-      },
-      "search.run": ({ query }) => {
-        void runWithProgress(query);
-        return null;
-      },
-      "search.cancel": () => {
-        controller.cancel();
-        return null;
-      },
-      "occurrence.open": async ({ occurrence }) => {
-        await open(occurrence);
-        return null;
-      },
-    };
-    panel = openWebviewPanel(context, {
-      viewType: "vern.search",
-      title: "Vern: Morpheme Search",
-      dir: "search",
-      script: "search",
-      handlers,
-      onCall: (m) => deps.rpcCalls.push(m as keyof Api),
-      onDispose: () => (panel = undefined),
-    });
-  }
+  const handlers: Handlers = {
+    "search.current": () => {
+      syncProject();
+      return controller.state;
+    },
+    "search.run": ({ query }) => {
+      void runWithProgress(query);
+      return null;
+    },
+    "search.cancel": () => {
+      controller.cancel();
+      return null;
+    },
+    "occurrence.open": async ({ occurrence }) => {
+      await open(occurrence);
+      return null;
+    },
+  };
+  const page = {
+    dir: "search",
+    script: "search",
+    handlers,
+    onCall: (m: string) => deps.rpcCalls.push(m as keyof Api),
+  };
+  const provider: vscode.WebviewViewProvider = {
+    resolveWebviewView(v) {
+      view = v;
+      v.webview.options = { enableScripts: true, localResourceRoots: [pageRoot(context, page)] };
+      wirePage(context, v.webview, page);
+      v.onDidDispose(
+        () => {
+          if (view === v) view = undefined;
+        },
+        undefined,
+        context.subscriptions,
+      );
+    },
+  };
 
   /** The notification's Cancel and the page's Cancel stop the same run. */
   function runWithProgress(query: string): Thenable<void> {
@@ -348,6 +369,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
 
   context.subscriptions.push(
     problems,
+    vscode.window.registerWebviewViewProvider(SEARCH_VIEW, provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.contentChanges.length > 0) problems.delete(e.document.uri);
     }),
@@ -369,13 +393,18 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
           ignoreFocusOut: true,
         }));
       if (query === undefined || query.trim() === "") return undefined;
-      openPanel();
+      // Reveal the sidebar view first so its page is there to show the run.
+      await vscode.commands.executeCommand(`${SEARCH_VIEW}.focus`);
       await runWithProgress(query);
       return controller.state;
     }),
   );
   return {
     state: () => controller.state,
+    async workspace(signal) {
+      const { files, omitted, uris: read } = await readFiles(signal, false);
+      return { files, omitted, uris: read, code };
+    },
     async corpus(signal) {
       const sources = await deps.languages.sourcesResolver();
       if (!sources) return undefined;

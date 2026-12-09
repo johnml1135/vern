@@ -1,0 +1,72 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) as {
+  contributes: {
+    viewsContainers: { activitybar: { id: string; title: string; icon: string }[] };
+    views: Record<string, { id: string; name: string; type?: string }[]>;
+    commands: { command: string }[];
+    menus: Record<string, { command: string; when?: string }[]>;
+  };
+};
+const c = pkg.contributes;
+
+describe("the Vern sidebar contribution (#135)", () => {
+  it("is one activity-bar container with Search, Words and the Grammar Guide, in that order", () => {
+    expect(c.viewsContainers.activitybar.map((x) => x.id)).toEqual(["vern"]);
+    expect(c.views.vern?.map((v) => [v.id, v.type ?? "tree"])).toEqual([
+      ["vern.searchView", "webview"],
+      ["vern.words", "tree"],
+      ["vern.guide", "tree"],
+    ]);
+  });
+
+  it("has moved the Guide out of the Explorer and keeps no editor panel for search", () => {
+    expect(c.views.explorer).toBeUndefined();
+    const allViews = Object.values(c.views).flat();
+    expect(allViews.some((v) => v.id === "vern.search")).toBe(false);
+    // The panel type is gone from the code too: no alias.
+    const search = readFileSync(join(here, "features", "search.ts"), "utf8");
+    expect(search).not.toContain("createWebviewPanel");
+    expect(search).not.toContain('"vern.search"');
+  });
+
+  it("registers every contributed view in code", () => {
+    const code = [
+      readFileSync(join(here, "features", "search.ts"), "utf8"),
+      readFileSync(join(here, "features", "words.ts"), "utf8"),
+      readFileSync(join(here, "features", "guide.ts"), "utf8"),
+    ].join("\n");
+    expect(code).toContain("registerWebviewViewProvider(SEARCH_VIEW");
+    expect(code).toContain('SEARCH_VIEW = "vern.searchView"');
+    expect(code).toContain('WORDS_VIEW = "vern.words"');
+    expect(code).toContain("createTreeView<Node>(WORDS_VIEW");
+    expect(code).toContain('registerTreeDataProvider("vern.guide"');
+  });
+
+  it("declares every command the Words view's menus and code use", () => {
+    const declared = new Set(c.commands.map((x) => x.command));
+    for (const m of Object.values(c.menus).flat())
+      expect(declared.has(m.command) || m.command.startsWith("vern.")).toBe(true);
+    for (const id of [
+      "vern.words.filter",
+      "vern.words.clearFilter",
+      "vern.words.ignoreCase",
+      "vern.words.matchCase",
+      "vern.words.refresh",
+      "vern.words.open",
+    ])
+      expect(declared.has(id), id).toBe(true);
+    const words = readFileSync(join(here, "features", "words.ts"), "utf8");
+    for (const id of declared)
+      if (id.startsWith("vern.words.")) expect(words, id).toContain(`"${id}"`);
+  });
+
+  it("points the container at an icon that ships", () => {
+    const icon = c.viewsContainers.activitybar[0]?.icon ?? "";
+    expect(readFileSync(join(here, "..", icon), "utf8")).toContain("<svg");
+  });
+});

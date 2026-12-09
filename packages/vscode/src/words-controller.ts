@@ -1,0 +1,220 @@
+import {
+  compileWordPattern,
+  type EngineError,
+  type Result,
+  type WordClass,
+  type WordformOccurrences,
+  type WordPattern,
+  type WorkspaceWords,
+} from "@vern/engine";
+
+/** The groups the Words view shows, in order; `undecided` only appears when a word is in it. */
+export const WORD_GROUPS = [
+  "unknown",
+  "accepted",
+  "other-language",
+  "ignored",
+  "undecided",
+] as const;
+export type WordGroupKey = (typeof WORD_GROUPS)[number];
+
+/** What the host gives the controller; no `vscode` in it. */
+export interface WordsDeps {
+  /** Reads the workspace and finds its wordforms per project. */
+  scan(signal: AbortSignal): Promise<Result<WorkspaceWords>>;
+  /** The words of a project's own spans, classified (verdicts, other languages, script, ignore list). */
+  classify(
+    project: string,
+    words: string[],
+    signal: AbortSignal,
+  ): Promise<Result<Map<string, WordClass>>>;
+  /** A language group's label: the project's name. */
+  labelOf(project: string | undefined): string;
+  /** The view must redraw. */
+  changed(): void;
+  log(line: string): void;
+}
+
+export type WordsStatus = "idle" | "scanning" | "checking" | "done" | "error";
+
+export interface WordRow {
+  word: string;
+  /** Tokens in the workspace. */
+  count: number;
+}
+
+export interface GroupView {
+  key: WordGroupKey;
+  /** Words shown (after the filter). */
+  words: WordRow[];
+  /** Tokens in the shown words. */
+  tokens: number;
+}
+
+export interface LanguageView {
+  project: string | undefined;
+  label: string;
+  groups: GroupView[];
+}
+
+export interface WordsView {
+  status: WordsStatus;
+  /** Why the filter or the run failed, shown in the view; never thrown. */
+  error?: string;
+  filter: WordPattern;
+  languages: LanguageView[];
+  /** Distinct wordforms the cap left out. */
+  truncated: number;
+}
+
+const cancelled = (e: EngineError) => e.code === "cancelled";
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The Words view's model. A scan finds the workspace's wordforms per project once; classifying (`check`,
+ * other languages) runs only over the words the regex keeps, so a narrow filter is cheap, and a new filter
+ * cancels the run in flight and goes on from the verdicts already known. The regex is read with
+ * `compileWordPattern`: a bad one is shown as `error`, never thrown.
+ */
+export class WordsController {
+  readonly #deps: WordsDeps;
+  #scan: WorkspaceWords | undefined;
+  /** Per group (project or `""` for no project), the class of every word classified so far. */
+  readonly #classes = new Map<string, Map<string, WordClass>>();
+  #filter: WordPattern = { pattern: "" };
+  #status: WordsStatus = "idle";
+  #error: string | undefined;
+  #run: AbortController | undefined;
+
+  constructor(deps: WordsDeps) {
+    this.#deps = deps;
+  }
+
+  get filter(): WordPattern {
+    return this.#filter;
+  }
+
+  /** The occurrences kept for a word of a group, or undefined. */
+  wordform(project: string | undefined, word: string): WordformOccurrences | undefined {
+    return this.#scan?.groups.find((g) => g.project === project)?.wordforms.get(word);
+  }
+
+  /** Reads the workspace again and classifies the words the filter keeps. */
+  refresh(): Promise<void> {
+    this.#classes.clear();
+    this.#scan = undefined;
+    return this.#start(true);
+  }
+
+  /** A new filter: re-reads nothing, classifies what is new, replaces the run in flight. */
+  setFilter(filter: WordPattern): Promise<void> {
+    this.#filter = filter;
+    return this.#start(this.#scan === undefined);
+  }
+
+  /** The project or its settings changed: the verdicts are stale. */
+  invalidate(): void {
+    this.#run?.abort();
+    this.#run = undefined;
+    this.#scan = undefined;
+    this.#classes.clear();
+    this.#status = "idle";
+    this.#error = undefined;
+    this.#deps.changed();
+  }
+
+  dispose(): void {
+    this.#run?.abort();
+  }
+
+  #start(rescan: boolean): Promise<void> {
+    this.#run?.abort();
+    const mine = new AbortController();
+    this.#run = mine;
+    this.#error = undefined;
+    this.#status = rescan ? "scanning" : "checking";
+    this.#deps.changed();
+    return this.#go(mine, rescan);
+  }
+
+  async #go(mine: AbortController, rescan: boolean): Promise<void> {
+    const signal = mine.signal;
+    try {
+      // A bad pattern is shown at once, before any file is read.
+      const test = compileWordPattern(this.#filter);
+      if (!test.ok) return this.#fail(mine, test.error);
+      if (rescan) {
+        const r = await this.#deps.scan(signal);
+        if (signal.aborted) return;
+        if (!r.ok) return this.#fail(mine, r.error);
+        this.#scan = r.value;
+        this.#status = "checking";
+        this.#deps.changed();
+      }
+      for (const g of this.#scan?.groups ?? []) {
+        const key = g.project ?? "";
+        const known = this.#classes.get(key) ?? new Map<string, WordClass>();
+        this.#classes.set(key, known);
+        const todo = [...g.wordforms.keys()].filter((w) => !known.has(w) && test.value(w));
+        if (todo.length === 0) continue;
+        if (g.project === undefined) {
+          // No grammar covers these spans: another language by definition, unless ignored later.
+          for (const w of todo) known.set(w, "other-language");
+          continue;
+        }
+        const r = await this.#deps.classify(g.project, todo, signal);
+        if (signal.aborted) return;
+        if (!r.ok) return this.#fail(mine, r.error);
+        for (const [w, c] of r.value) known.set(w, c);
+        this.#deps.changed();
+      }
+      this.#status = "done";
+    } catch (e) {
+      return this.#fail(mine, { code: "words_failed", message: message(e) });
+    }
+    if (this.#run === mine) this.#run = undefined;
+    this.#deps.changed();
+  }
+
+  #fail(mine: AbortController, error: EngineError): void {
+    // A cancelled or replaced run leaves the newer state alone.
+    if (cancelled(error) || this.#run !== mine) return;
+    this.#run = undefined;
+    this.#status = "error";
+    this.#error = error.message;
+    this.#deps.log(`Vern words: ${error.message}`);
+    this.#deps.changed();
+  }
+
+  view(): WordsView {
+    const test = compileWordPattern(this.#filter);
+    const languages: LanguageView[] = [];
+    for (const g of this.#scan?.groups ?? []) {
+      const known = this.#classes.get(g.project ?? "");
+      const by = new Map<WordGroupKey, GroupView>();
+      for (const key of WORD_GROUPS) by.set(key, { key, words: [], tokens: 0 });
+      for (const [word, occ] of g.wordforms) {
+        const c = known?.get(word);
+        if (!c || (test.ok && !test.value(word))) continue;
+        const group = by.get(c) as GroupView;
+        group.words.push({ word, count: occ.count });
+        group.tokens += occ.count;
+      }
+      for (const grp of by.values())
+        grp.words.sort((a, b) => b.count - a.count || (a.word < b.word ? -1 : 1));
+      languages.push({
+        project: g.project,
+        label: this.#deps.labelOf(g.project),
+        groups: [...by.values()].filter((x) => x.key !== "undecided" || x.words.length > 0),
+      });
+    }
+    const error = this.#error ?? (test.ok ? undefined : test.error.message);
+    return {
+      status: this.#status,
+      ...(error ? { error } : {}),
+      filter: this.#filter,
+      languages,
+      truncated: this.#scan?.truncated ?? 0,
+    };
+  }
+}

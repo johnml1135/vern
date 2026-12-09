@@ -12,6 +12,7 @@ Research reports from 2026-12-07. They are snapshots: facts were checked against
 | [search.md](search.md) | Morpheme search with the `screen` serve op and Motif Query v2 |
 | [spellcheck.md](spellcheck.md) | Spell checker for vernacular text using `pangloss serve` `check` |
 | [spellcheck-multilingual.md](spellcheck-multilingual.md) | Multilingual spell checking: language per span, Hunspell, PanGloss analyze-text, add a word/root |
+| [sidebar.md](sidebar.md) | The Vern sidebar (Search, Words, Grammar Guide; built, #135) and the Root finder (designed, waits on PanGloss batch `stems`) |
 | [guide.md](guide.md) | Grammar Guide viewer and working-copy editor for fwmd |
 | [motif-workflow.md](motif-workflow.md) | Motif workflow and concepts vern relies on |
 | [pangloss-gap-and-sota.md](pangloss-gap-and-sota.md) | PanGloss gap analysis against state-of-the-art spellers (Divvun and others), behind the P-questions of the grilling |

@@ -1,0 +1,55 @@
+# Vern sidebar and Root finder (vern lead, 2026-12-09)
+
+Status: the sidebar (section 1) is built (#135). The Root finder (section 2) is designed here and waits on PanGloss batch `stems` (the PanGloss side is not agreed yet); nothing of it ships.
+
+Owner ask (2026-12-09): a Vern sidebar for searching and seeing items, plus a view for finding new stems in batch: "Unknown words that are not another language that match <regex> — let's find some roots!" A broad "find a root" sidebar with dozens of entries.
+
+## 1. Sidebar (vern)
+
+A `Vern` view container in the activity bar with these views:
+
+| View | Kind | Shows |
+|---|---|---|
+| Search (`vern.searchView`) | webview view | the Morpheme Search page, moved from the editor panel (`vern.search`, deleted with no alias); `Vern: Search Morphemes` reveals it and runs the query |
+| Words (`vern.words`) | tree view | workspace wordforms per language: Unknown / Accepted / Other language / Ignored, with word and token counts; a regex filter; click a word to see its occurrences |
+| Grammar Guide (`vern.guide`) | tree view | the Guide tree, moved from the Explorer |
+| Root finder | webview view | the batch flow in section 2; not built |
+
+### How the Words view reads a word
+
+- Wordforms come from `routeSpans` and `collectFiles`' limits: `workspaceWordforms` (engine, `search/workspace-words.ts`) extracts each file once, routes each span with `chooseGrammar`, and finds each project's words with that project's segmenter. Spans no project covers are read with the default (else first) project's segmenter into a "No grammar" group, which is all Other language. One wordform budget, `DEFAULT_MAX_WORDFORMS`, is shared by every group; what it leaves out is counted and shown.
+- **Unknown** is `check` saying `misspelled` under the span's own grammar. Only that status: `incomplete`, `skipped`, `mixed`, `unknown-language` and `wrong-script` are shown in a "Not decided" group, never as unknown.
+- **Other language** is any of: the span routes to another project or to none; the word is outside the language's writing-system script (every letter is; a word that mixes scripts is a look-alike case and stays with the grammar's verdict); another loaded language accepts a word this grammar rejected, by its grammar or by an installed Hunspell dictionary (only when the loaded PanGloss takes dictionaries); a view never starts a serve to ask. **Ignored** is the language's ignore list (`.vern/spell/<language>.txt`) and wins over everything.
+- The reading is one pure function, `classifyWord`, and the Root finder's first stage is `filterUnknownWords` (both in `packages/engine/src/words/word-filter.ts`): unknown, then not another language, then the regex. `classifyOwnWords` does the asking, and asks other languages only about rejected words.
+- **Regex**: a JavaScript `RegExp` with the `u` flag over the NFC word, optionally case-insensitive (`iu`). An invalid pattern is an error value (`bad_pattern`) shown in the view's message line, never a throw. Only words the regex keeps are checked, so a narrow filter is cheap; a new filter cancels the run in flight and goes on from the verdicts already known.
+- Nothing is read until the view is first shown. The project changing resets it; `Vern: Refresh Words` reads again.
+
+## 2. Root finder flow (waits on PanGloss)
+
+1. **Collect** workspace wordforms per language span (`routeSpans`, `collectFiles`, `workspaceWordforms`).
+2. **Unknown**: `check` says `misspelled` under the span's grammar.
+3. **Not another language**: drop a word when any of these hold:
+   - its span routes to another language (`chooseGrammar`), or is unrouted;
+   - another loaded language accepts it (its grammar via `check`, or its Hunspell dictionary);
+   - it is not in the language's writing-system script;
+   - it is on the ignore list.
+4. **Regex**: a JavaScript regex (Unicode flag, NFC input, optional case-folding) over the word; optional second regex over proposed stems. Live count of matching words before running.
+5. **Propose**: batch `stems` over the matching words (PanGloss, below), under a deadline, streamed so the first rows appear fast; cancel on edit.
+6. **Group**: candidates grouped by (stem, class) across words. A row = a root candidate: stem, class, how many distinct unknown words it explains and their total token count, the word list with each word's parse (affixes stripped). Ranked by words explained, then tokens. Dozens of rows; virtualised list.
+7. **Review**: Accept (writes an Added stem to `.pangloss/roots.<lang>.json`, the LexiconDocument), Edit (the "Other..." form: stem, class, gloss, live preview), Reject (session-only, hidden), Ignore words. Multi-select Accept for several rows.
+8. **Re-check**: after Accept the explained words are re-checked; rows whose words now all parse drop off and counts update. Spell diagnostics refresh through the existing debouncer.
+
+Steps 1 to 4 are the Words filter above, reused. Steps 5 to 8 need PanGloss.
+
+### What vern needs from PanGloss (to agree with the PanGloss lead and the spelling lead)
+
+Builds on #1080 `stems` (one word, up to 3 choices; "Other..." preview mode).
+
+- **Q1 Batch input.** `stems {words: [...], limit}`: up to N words (we propose 500) in one request, each with up to `limit` choices (default 3, Root finder asks 5). Or should vern fan out single-word requests? Batch preferred: one session guess-morpher, shared work across words.
+- **Q2 Partial answers.** Under a deadline, return per-word results as they finish (`complete:false`, `stopReason`, which words are done), so vern can stream and resume with the rest. Never cached when stopped (as #1080).
+- **Q3 Grouping key.** A canonical, stable key for (stem, ClassSignature) so vern groups across words exactly. Or does PanGloss group and return root candidates with their supporting words? We lean: PanGloss returns per-word choices with a `key`; vern groups.
+- **Q4 Cost.** Expected cost per word with guessing on, for 500 words on tam/swh/sme. Is there a pre-filter (screen) to skip words no guessed root can explain?
+- **Q5 Overlay re-check.** After an Accept, the session lexicon overlay (#961) picks up the new Added stem without a reload, so `check` on the explained words flips to accepted.
+- **Q6 Other language.** Any PanGloss-side signal beyond `unknown-language` that helps step 3, or is cross-language acceptance purely vern's job (check against each loaded language)? Until answered it is vern's job, as built in the Words view.
+
+#133 (menu Add stem) shares the stems client.

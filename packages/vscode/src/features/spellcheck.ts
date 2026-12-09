@@ -41,6 +41,12 @@ export interface SpellFeature {
   refreshAll(): Promise<void>;
   /** Drop every cached verdict and suggestion (a dictionary or a language's source changed). */
   clearCaches(): void;
+  /** A project's spell engine on the shared verdict cache, so the Words view reuses what the squiggles learned. */
+  spellEngine(project: string): Promise<SpellEngine | undefined>;
+  /** The ignore list of a workspace folder and language (empty when none or unreadable). */
+  ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
+  /** A word was added to an ignore list. */
+  onIgnoreChanged: vscode.Event<void>;
 }
 
 const SOURCE = "Vern spell";
@@ -108,6 +114,31 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
       .fsPath;
 
+  const ignoreChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(ignoreChanged);
+  async function spellEngine(project: string): Promise<SpellEngine | undefined> {
+    const engine = await deps.quietEngine(project);
+    if (!engine) return undefined;
+    const cache = caches.get(project) ?? new SpellCache();
+    caches.set(project, cache);
+    return new SpellEngine(engine, {
+      cache,
+      ...suggestSettings(),
+      costTable: (lang) => deps.keyboard?.costTable(project, lang),
+    });
+  }
+  async function ignoredWords(root: string, lang: string | undefined) {
+    try {
+      return await lists.load(root, lang);
+    } catch (e) {
+      // An unreadable list must not stop the check: say so and carry on without it.
+      deps.log(
+        `Vern spell: could not read the ignore list of ${lang ?? "the session language"}: ${(e as Error).message}`,
+      );
+      return new Set<string>();
+    }
+  }
+
   const controller = new SpellController<vscode.TextDocument & SpellDoc>({
     settings,
     ...(deps.dictionaries
@@ -123,29 +154,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
       deps.analysis()?.isVernDocument(doc) === true,
     words: async (doc, signal) => (await deps.analysis()?.quietWords(doc, signal)) ?? [],
-    async spellOf(project) {
-      const engine = await deps.quietEngine(project);
-      if (!engine) return undefined;
-      const cache = caches.get(project) ?? new SpellCache();
-      caches.set(project, cache);
-      return new SpellEngine(engine, {
-        cache,
-        ...suggestSettings(),
-        costTable: (lang) => deps.keyboard?.costTable(project, lang),
-      });
-    },
+    spellOf: spellEngine,
     ignored: async (doc, lang) => {
       const root = rootOf(doc.uri);
-      if (!root) return new Set();
-      try {
-        return await lists.load(root, lang);
-      } catch (e) {
-        // An unreadable list must not stop the check: say so and carry on without it.
-        deps.log(
-          `Vern spell: could not read the ignore list of ${lang ?? "the session language"}: ${(e as Error).message}`,
-        );
-        return new Set();
-      }
+      return root ? ignoredWords(root, lang) : new Set();
     },
     publish: (doc, findings) => {
       shown.add(doc.uri.toString());
@@ -254,6 +266,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
     // The list is applied after the verdict: recheck the open documents, no new `check` is needed.
     void refreshAll();
+    ignoreChanged.fire();
   };
 
   const selector = () =>
@@ -344,5 +357,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     findings: (uri) => controller.findings(uri.toString()),
     refreshAll,
     clearCaches: () => caches.clear(),
+    spellEngine,
+    ignoredWords,
+    onIgnoreChanged: ignoreChanged.event,
   };
 }

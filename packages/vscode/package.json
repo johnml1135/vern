@@ -86,6 +86,35 @@
       {
         "command": "vern.spell.addDictionary",
         "title": "Vern: Add spelling dictionary files…"
+      },
+      {
+        "command": "vern.words.refresh",
+        "title": "Vern: Refresh Words",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "vern.words.filter",
+        "title": "Vern: Filter Words by Regular Expression",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "vern.words.clearFilter",
+        "title": "Vern: Clear Words Filter",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "vern.words.ignoreCase",
+        "title": "Vern: Words Filter, Ignore Case",
+        "icon": "$(case-sensitive)"
+      },
+      {
+        "command": "vern.words.matchCase",
+        "title": "Vern: Words Filter, Match Case",
+        "icon": "$(case-sensitive)"
+      },
+      {
+        "command": "vern.words.open",
+        "title": "Vern: Show Occurrences of a Word"
       }
     ],
     "configuration": {
@@ -280,7 +309,18 @@
       }
     ],
     "views": {
-      "explorer": [
+      "vern": [
+        {
+          "id": "vern.searchView",
+          "name": "Search",
+          "type": "webview",
+          "contextualTitle": "Vern"
+        },
+        {
+          "id": "vern.words",
+          "name": "Words",
+          "contextualTitle": "Vern"
+        },
         {
           "id": "vern.guide",
           "name": "Grammar Guide",
@@ -292,6 +332,10 @@
       {
         "view": "vern.guide",
         "contents": "No Grammar Guide yet. Pick a FieldWorks project that has one.\n[Pick Project](command:vern.pickProject)\n[New Guide working copy](command:vern.guide.newWorkingCopy)"
+      },
+      {
+        "view": "vern.words",
+        "contents": "Words appear when a FieldWorks project is open and the workspace has text in its language.\n[Pick Project](command:vern.pickProject)"
       }
     ],
     "menus": {
@@ -324,6 +368,46 @@
         {
           "command": "vern.spell.ignoreWord",
           "when": "false"
+        },
+        {
+          "command": "vern.words.open",
+          "when": "false"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "vern.words.filter",
+          "when": "view == vern.words",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vern.words.clearFilter",
+          "when": "view == vern.words && vern.words.filtered",
+          "group": "navigation@2"
+        },
+        {
+          "command": "vern.words.ignoreCase",
+          "when": "view == vern.words && !vern.words.ignoreCase",
+          "group": "navigation@3"
+        },
+        {
+          "command": "vern.words.matchCase",
+          "when": "view == vern.words && vern.words.ignoreCase",
+          "group": "navigation@3"
+        },
+        {
+          "command": "vern.words.refresh",
+          "when": "view == vern.words",
+          "group": "navigation@4"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "vern",
+          "title": "Vern",
+          "icon": "media/vern.svg"
         }
       ]
     }
