@@ -362,6 +362,7 @@ export function createXmlExtractor(opts: XmlOptions): Extractor {
         closing = true;
         p.close();
       } catch (e) {
+        // Backstop: with an error handler saxes does not throw on bad XML, so only a handler bug lands here.
         failed = true;
         if (!reported) {
           reported = true;

@@ -274,5 +274,10 @@ describe("parseSilfwQuery", () => {
       tag: "t",
     });
     expect(parseSilfwQuery("silfw://localhost/link?guid=100%")).toEqual({ guid: "100%" });
+    // Decoded once for the query and once per value.
+    expect(parseSilfwQuery("silfw://localhost/link?guid%3Dab%2525cd%26tool%3Dt")).toEqual({
+      guid: "ab%cd",
+      tool: "t",
+    });
   });
 });

@@ -197,4 +197,6 @@ test("a malformed LDML degrades that writing system and records a problem", asyn
   expect(xx).toMatchObject({ ldml: "none" });
   expect(xx?.ldmlProblem).toMatch(/^xx\.ldml: /);
   expect(bad.ws().find((w) => w.id === "ar")?.ldmlProblem).toBeUndefined();
+  expect(bad.problems()).toEqual([expect.stringMatching(/^xx\.ldml: /)]);
+  expect(ix.problems()).toEqual([]);
 });

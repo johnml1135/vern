@@ -121,7 +121,7 @@ test("a source that changes during the copy is recopied, and gives up with an er
   vi.resetModules();
 });
 
-test("pruning ignores a copy that vanished but reports any other error", async () => {
+test("pruning ignores a copy that vanished but records any other error without failing the open", async () => {
   const { fwdata, cache } = makeProject();
   const key = createHash("sha256").update(fwdata).digest("hex").slice(0, 16);
   const stale = join(cache, `${key}-1`);
@@ -141,9 +141,11 @@ test("pruning ignores a copy that vanished but reports any other error", async (
     return import("../src/cache.ts");
   };
   const gone = await denied(stale, "ENOENT");
-  await expect(gone.openProject(fwdata, { cacheDir: cache })).resolves.toBeDefined();
+  expect((await gone.openProject(fwdata, { cacheDir: cache })).problems).toEqual([]);
   const eacces = await denied(stale, "EACCES");
-  await expect(eacces.openProject(fwdata, { cacheDir: cache })).rejects.toThrow("EACCES");
+  const h = await eacces.openProject(fwdata, { cacheDir: cache });
+  expect(h.cachedPath).toBeTruthy();
+  expect(h.problems).toEqual([expect.stringContaining(`Could not prune ${stale}: EACCES`)]);
   vi.doUnmock("node:fs/promises");
   vi.resetModules();
 });

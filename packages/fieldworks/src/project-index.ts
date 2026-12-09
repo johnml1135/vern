@@ -638,6 +638,11 @@ export class ProjectIndex {
     return { listId: list.id, name: list.name, items };
   }
 
+  /** Load problems a user should see: writing systems whose LDML could not be read. */
+  problems(): string[] {
+    return this.ws().flatMap((w) => (w.ldmlProblem ? [w.ldmlProblem] : []));
+  }
+
   /** Vernacular then analysis writing systems, in project order, with LDML facts. */
   ws(): WsInfo[] {
     return this.wsList;

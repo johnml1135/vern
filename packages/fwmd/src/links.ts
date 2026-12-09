@@ -40,7 +40,11 @@ export interface LinkDest {
   project?: string;
 }
 
-/** Reads the query of a stored `silfw://` URL; the `this$` database means this project and is dropped. */
+/**
+ * Reads the query of a stored `silfw://` URL; the `this$` database means this project and is dropped.
+ * The whole query is percent-decoded and then each value again, as `classifyDestination` always did, so a
+ * double-encoded value (`%2525`) reads as `%`.
+ */
 export function parseSilfwQuery(url: string): FwLink {
   const params = queryParams(decodeSegment(url.split("?")[1] ?? ""));
   const out: FwLink = {};

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   CliQueryScreen,
   createRouter,
@@ -24,6 +24,7 @@ import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
+import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
@@ -78,6 +79,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
   const indexOptions = { repositoryDir: repositoryDir() };
+  const problemSink: ProblemSink = {
+    log: (line) => output.appendLine(line),
+    warn: (message) => void vscode.window.showWarningMessage(message),
+  };
   const session = new ProjectSession(
     context.globalStorageUri.fsPath,
     indexOptions,
@@ -90,6 +95,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       void releaseEngine(previousCachedPath);
       projectChanged.fire();
     },
+    (name, problems) => reportLoadProblems(name, problems, problemSink),
   );
   context.subscriptions.push(session);
 
@@ -204,7 +210,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const grammarProjects = new GrammarProjects({
     open: async (source) => {
       const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
-      return { handle, index: await ProjectIndex.build(handle.cachedPath, indexOptions) };
+      const index = await ProjectIndex.build(handle.cachedPath, indexOptions);
+      reportLoadProblems(basename(source), [...handle.problems, ...index.problems()], problemSink);
+      return { handle, index };
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),
     onReplaced: (previous) => void releaseEngine(previous),

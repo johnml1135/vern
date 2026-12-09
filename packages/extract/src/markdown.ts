@@ -95,12 +95,13 @@ class Collector {
         const start = node.position?.start.offset;
         const end = node.position?.end.offset;
         if (start === undefined || end === undefined) {
-          // A text node without a position cannot be mapped back; say so rather than drop it.
+          // Backstop: fromMarkdown always positions text, so no real input reaches this. A node without a
+          // position cannot be mapped back; say so (over the whole file) rather than drop it.
           this.diagnostics.push({
             severity: "warning",
             code: "markdown.unpositioned-text",
             message: `Text skipped: the parser gave no position for "${node.value.slice(0, 40)}".`,
-            raw: [0, 0],
+            raw: [0, this.raw.length],
           });
           return;
         }

@@ -24,6 +24,8 @@ export interface ProjectHandle {
   readonly sourceMtimeMs: number;
   /** True when the source's mtime differs from the copy's. */
   isStale(): Promise<boolean>;
+  /** Housekeeping failures of the last open or refresh (a stale copy that could not be pruned). The project still opened. */
+  readonly problems: readonly string[];
   /** Re-copies when the source changed. Returns true when the cached path changed. */
   refresh(): Promise<boolean>;
 }
@@ -40,6 +42,7 @@ export async function openProject(
 ): Promise<ProjectHandle> {
   let sourceMtimeMs = 0;
   let cachedPath = "";
+  let problems: string[] = [];
 
   async function copyIfNeeded(): Promise<void> {
     const key = createHash("sha256").update(fwdataPath).digest("hex").slice(0, 16);
@@ -68,7 +71,12 @@ export async function openProject(
       }
       sourceMtimeMs = st.mtimeMs;
       cachedPath = target;
-      await pruneOld(opts.cacheDir, key, dir, opts.pruneGraceMs ?? DEFAULT_PRUNE_GRACE_MS);
+      problems = await pruneOld(
+        opts.cacheDir,
+        key,
+        dir,
+        opts.pruneGraceMs ?? DEFAULT_PRUNE_GRACE_MS,
+      );
       return;
     }
   }
@@ -98,6 +106,9 @@ export async function openProject(
     sourcePath: fwdataPath,
     get cachedPath() {
       return cachedPath;
+    },
+    get problems() {
+      return problems;
     },
     get sourceMtimeMs() {
       return sourceMtimeMs;
@@ -132,9 +143,21 @@ async function pruneOld(
   key: string,
   keep: string,
   graceMs: number,
-): Promise<void> {
+): Promise<string[]> {
+  // Housekeeping must never fail the open: report anything but "already gone" and carry on.
+  const problems: string[] = [];
+  const note = (what: string, e: unknown) => {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return; // another window pruned it
+    problems.push(`Could not prune ${what}: ${e instanceof Error ? e.message : String(e)}`);
+  };
+  let names: string[] = [];
+  try {
+    names = await readdir(cacheDir);
+  } catch (e) {
+    note(cacheDir, e);
+  }
   const now = Date.now();
-  for (const name of await readdir(cacheDir)) {
+  for (const name of names) {
     const full = join(cacheDir, name);
     if (!name.startsWith(`${key}-`) || full === keep) continue;
     try {
@@ -142,8 +165,8 @@ async function pruneOld(
         await rm(full, { recursive: true, force: true });
       }
     } catch (e) {
-      // Gone already (another window pruned it) is fine; anything else is a real failure.
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      note(full, e);
     }
   }
+  return problems;
 }

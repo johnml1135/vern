@@ -134,6 +134,8 @@ function createOne(lang: CodeLanguage, language: Language): Extractor {
         return { spans: [], diagnostics };
       }
       const tree = parser.parse(raw);
+      // Backstop: tree-sitter returns null only on cancellation or a missing language, never on bad source,
+      // so no real input reaches this; it exists so a null can never mean a clean-looking file.
       if (!tree) {
         diagnostics.push({
           severity: "warning",
