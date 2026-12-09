@@ -31,6 +31,7 @@ export interface Morph {
   slot?: { id: string; name: string; optional: boolean };
   /** True when the root was guessed rather than found in the lexicon. */
   guessed: boolean;
+  /** The lexicon entry's guid; the `silfw:` link to it is built from this one field (`silfwLink` in ui). */
   entryId: string;
   formId: string;
   msaId: string;
@@ -88,7 +89,10 @@ export interface ScreenObject {
 /** The screen's answer for one wordform and the query: `no` is proof, `maybe` is not excluded, `undecided` is unproven. */
 export type QueryAnswer = "maybe" | "no" | "undecided";
 
-/** The answer for one wordform. `index` is its position in the list sent. */
+/**
+ * The answer for one wordform. `index` is its position in the list sent. The wire's `rows[].queries.<name>`
+ * is `answer`; its row-level `outcome` (yes/no/undecided) is the plain screen's and is not read.
+ */
 export interface ScreenRow {
   index: number;
   wordform: string;

@@ -73,11 +73,43 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
 /** serve discards a request line longer than this (newline excluded) and answers `request_too_large` with a null id. */
 export const MAX_REQUEST_LINE_BYTES = 1_048_576;
 
+/** Fields of the objects nested in a request, by op and path (`[]` is an array item). */
+const NESTED_FIELDS: Record<string, readonly string[]> = {
+  "check.checks[]": ["word"],
+  "screen.queries[]": ["name", "objects"],
+  "screen.queries[].objects[]": ["kind", "id"],
+};
+
+/** The first nested field serve does not accept, or an empty `id` or `name`, under `path`; undefined when clean. */
+function nestedViolation(path: string, value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const v = nestedViolation(`${path}[]`, item);
+      if (v) return v;
+    }
+    return undefined;
+  }
+  if (typeof value !== "object" || value === null) return undefined;
+  const known = NESTED_FIELDS[path];
+  for (const [k, v] of Object.entries(value)) {
+    if (known && !known.includes(k)) return `unknown request field ${k} in ${path}`;
+    if ((k === "id" || k === "name") && v === "") return `empty ${k} in ${path}`;
+    const inner = nestedViolation(`${path}.${k}`, v);
+    if (inner) return inner;
+  }
+  return undefined;
+}
+
 function unknownFields(op: string, params: Record<string, unknown>): string | undefined {
   if (op === "") return "empty op";
   const known = KNOWN_FIELDS[op];
   const bad = known ? Object.keys(params).filter((k) => !known.includes(k)) : [];
-  return bad.length ? `unknown request field ${bad.join(", ")} for ${op}` : undefined;
+  if (bad.length) return `unknown request field ${bad.join(", ")} for ${op}`;
+  for (const [k, v] of Object.entries(params)) {
+    const inner = nestedViolation(`${op}.${k}`, v);
+    if (inner) return inner;
+  }
+  return undefined;
 }
 
 export class ServeError extends Error {

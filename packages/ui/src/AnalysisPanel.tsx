@@ -272,7 +272,7 @@ function Detail({
             formId: picked.formId,
             ...(picked.senseId ? { senseId: picked.senseId } : {}),
           }}
-          {...(state.project ? { link: silfwLink(state.project, loaded.id) } : {})}
+          {...(state.project ? { link: silfwLink(state.project, picked.entryId) } : {})}
           {...(onCopyLink ? { onCopyLink } : {})}
         />
       ) : null}

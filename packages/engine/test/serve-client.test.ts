@@ -234,6 +234,17 @@ describe("ServeClient request guards", () => {
       code: "bad_request",
     });
     await expect(c.request("")).rejects.toMatchObject({ code: "bad_request" });
+    // PanGloss #931/#944: no empty id and no unknown field, nested ones included.
+    const queries = (objects: unknown[]) => [{ name: "q", objects }];
+    for (const [op, params] of [
+      ["screen", { words: ["a"], queries: queries([{ kind: "root", id: "" }]) }],
+      ["screen", { words: ["a"], queries: queries([{ kind: "root", id: "x", extra: 1 }]) }],
+      ["screen", { words: ["a"], queries: [{ name: "", objects: [] }] }],
+      ["screen", { words: ["a"], queries: [{ name: "q", objects: [], extra: 1 }] }],
+      ["check", { checks: [{ word: "a", extra: 1 }] }],
+    ] as const) {
+      await expect(c.request(op, params)).rejects.toMatchObject({ code: "bad_request" });
+    }
     // The queue is intact: ids stay non-empty and the next request goes out.
     await expect(c.request("parse", { word: "bakhanhun" })).resolves.toMatchObject({ id: "1" });
   });

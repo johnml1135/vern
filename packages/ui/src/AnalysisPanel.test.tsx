@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import type { Entry } from "@vern/fieldworks/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnalysisPanel, shortGrammarId } from "./AnalysisPanel.tsx";
+import { silfwLink } from "./EntryCard.tsx";
 import type { PanelState } from "./protocol.ts";
 import {
   arabicEntries,
@@ -148,6 +149,18 @@ describe("AnalysisPanel entry card on click", () => {
     expect(within(card).getByText("Actor Voice (transitive verbs)")).toBeTruthy();
     const chosen = card.querySelector("[data-chosen='true']");
     expect(chosen?.textContent).toContain("AV");
+  });
+
+  it("copies the silfw link built from the picked morph's entryId on the wire", async () => {
+    const onCopyLink = vi.fn();
+    show({ ...withWord(membaca), project: "Motif-J5-Indonesian" }, byId, { onCopyLink });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /meⁿ/ }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Copy silfw link" }));
+    expect(onCopyLink).toHaveBeenCalledWith(
+      silfwLink("Motif-J5-Indonesian", "c0ea3a41-9c3c-4927-a464-82f99e378e8e"),
+    );
   });
 
   it("shows a note when the entry cannot be loaded", async () => {
