@@ -1,4 +1,11 @@
 export { type Extracted, extractFiles, type ReadError } from "./extract.ts";
+export {
+  type RoutedRead,
+  type RoutedWord,
+  routedWordAtOffset,
+  routedWordsOfText,
+  type WordRouting,
+} from "./routed.ts";
 export { type WordsOptions, wordAtOffset, wordsOfText } from "./text.ts";
 export {
   type RawWord,

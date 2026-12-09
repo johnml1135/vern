@@ -21,6 +21,7 @@ class FakeAnalyzer implements Analyzer {
   private waiting: (() => void)[] = [];
   manual = false;
   failOn: string | undefined;
+  peek?: Analyzer["peek"];
 
   async analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>> {
     const detail = opts?.detail ?? "full";
@@ -34,6 +35,16 @@ class FakeAnalyzer implements Analyzer {
     for (const r of this.waiting.splice(0, n)) r();
   }
 }
+
+const pick = (
+  c: AnalysisController,
+  words: readonly string[],
+  opts?: Parameters<AnalysisController["selection"]>[1],
+) =>
+  c.selection(
+    words.map((word) => ({ word })),
+    opts,
+  );
 
 function setup(over: { fullLimit?: number } = {}) {
   const engine = new FakeAnalyzer();
@@ -100,7 +111,7 @@ describe("selection", () => {
   it("analyzes unique words serially in full detail with progress", async () => {
     const { c, engine, changes } = setup();
     engine.manual = true;
-    const done = c.selection(["a", "b", "a", "c"]);
+    const done = pick(c, ["a", "b", "a", "c"]);
     await vi.advanceTimersByTimeAsync(0);
     expect(c.state.selection).toMatchObject({ mode: "full", done: 0, total: 3 });
     expect(engine.calls).toHaveLength(1);
@@ -121,7 +132,7 @@ describe("selection", () => {
   it("falls back to light detail beyond 50 unique words", async () => {
     const { c, engine } = setup();
     const words = Array.from({ length: 51 }, (_, i) => `w${i}`);
-    await c.selection([...words, "w0"]);
+    await pick(c, [...words, "w0"]);
     expect(c.state.selection).toMatchObject({ mode: "light", done: 51, total: 51 });
     expect(engine.calls.every((x) => x.detail === "light")).toBe(true);
     expect(c.state.selection?.items[0]?.analysis.detail).toBe("light");
@@ -129,16 +140,19 @@ describe("selection", () => {
 
   it("takes exactly 50 words in full", async () => {
     const { c } = setup();
-    await c.selection(Array.from({ length: 50 }, (_, i) => `w${i}`));
+    await pick(
+      c,
+      Array.from({ length: 50 }, (_, i) => `w${i}`),
+    );
     expect(c.state.selection?.mode).toBe("full");
   });
 
   it("stops when a newer selection arrives", async () => {
     const { c, engine } = setup();
     engine.manual = true;
-    const first = c.selection(["a", "b", "c"]);
+    const first = pick(c, ["a", "b", "c"]);
     await vi.advanceTimersByTimeAsync(0);
-    const second = c.selection(["x"]);
+    const second = pick(c, ["x"]);
     await vi.advanceTimersByTimeAsync(0);
     engine.release(5);
     await vi.advanceTimersByTimeAsync(0);
@@ -151,7 +165,7 @@ describe("selection", () => {
   it("ends the progress of a selection run that a cursor move supersedes", async () => {
     const { c, engine } = setup();
     engine.manual = true;
-    const run = c.selection(["a", "b", "c"]);
+    const run = pick(c, ["a", "b", "c"]);
     await vi.advanceTimersByTimeAsync(0);
     engine.release(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -166,7 +180,7 @@ describe("selection", () => {
   it("stops on an engine error", async () => {
     const { c, engine } = setup();
     engine.failOn = "b";
-    await c.selection(["a", "b", "c"]);
+    await pick(c, ["a", "b", "c"]);
     expect(c.state.message).toBe("engine died");
     expect(c.state.selection?.items.map((i) => i.word)).toEqual(["a"]);
   });
@@ -175,7 +189,7 @@ describe("selection", () => {
 describe("whole document", () => {
   it("uses a plain parse even for a few words, deduped by wordform", async () => {
     const { c, engine } = setup();
-    await c.selection(["a", "b", "a"], { scope: "document" });
+    await pick(c, ["a", "b", "a"], { scope: "document" });
     expect(engine.calls).toEqual([
       { word: "a", detail: "light" },
       { word: "b", detail: "light" },
@@ -195,7 +209,7 @@ describe("whole document", () => {
       onChange: () => {},
       selectionCap: 3,
     });
-    await c.selection(["a", "b", "c", "d", "e"], { scope: "document" });
+    await pick(c, ["a", "b", "c", "d", "e"], { scope: "document" });
     expect(c.state.selection?.total).toBe(3);
     expect(c.state.message).toBe("Showing the first 3 of 5 words.");
   });
@@ -203,7 +217,7 @@ describe("whole document", () => {
   it("keeps running when the cursor moves, and the cursor word still shows in full", async () => {
     const { c, engine } = setup();
     engine.manual = true;
-    const run = c.selection(["a", "b", "c"], { scope: "document" });
+    const run = pick(c, ["a", "b", "c"], { scope: "document" });
     await vi.advanceTimersByTimeAsync(0);
     c.cursor("z");
     await vi.advanceTimersByTimeAsync(150);
@@ -223,9 +237,9 @@ describe("whole document", () => {
   it("is cancelled by a newer selection", async () => {
     const { c, engine } = setup();
     engine.manual = true;
-    const first = c.selection(["a", "b", "c"], { scope: "document" });
+    const first = pick(c, ["a", "b", "c"], { scope: "document" });
     await vi.advanceTimersByTimeAsync(0);
-    const second = c.selection(["x"]);
+    const second = pick(c, ["x"]);
     await vi.advanceTimersByTimeAsync(0);
     engine.release(10);
     await vi.advanceTimersByTimeAsync(0);
@@ -242,7 +256,7 @@ describe("whole document", () => {
       selectionCap: 51,
     });
     const words = Array.from({ length: 60 }, (_, i) => `w${i}`);
-    await c.selection(words, { scope: "document" });
+    await pick(c, words, { scope: "document" });
     expect(c.state.selection).toMatchObject({ mode: "light", total: 51 });
     await c.showNow("w0");
     expect(c.state.message).toBe("Showing the first 51 of 60 words.");
@@ -251,9 +265,9 @@ describe("whole document", () => {
   it("is ended by a newer multi-word selection, unlike a cursor move", async () => {
     const { c, engine } = setup();
     engine.manual = true;
-    const doc = c.selection(["a", "b", "c"], { scope: "document" });
+    const doc = pick(c, ["a", "b", "c"], { scope: "document" });
     await vi.advanceTimersByTimeAsync(0);
-    const sel = c.selection(["x", "y"]);
+    const sel = pick(c, ["x", "y"]);
     engine.release(10);
     await vi.advanceTimersByTimeAsync(0);
     engine.release(10);
@@ -267,7 +281,7 @@ describe("whole document", () => {
   it("is cancelled by invalidate", async () => {
     const { c, engine } = setup();
     engine.manual = true;
-    const run = c.selection(["a", "b"], { scope: "document" });
+    const run = pick(c, ["a", "b"], { scope: "document" });
     await vi.advanceTimersByTimeAsync(0);
     c.invalidate();
     engine.release(10);
@@ -361,5 +375,62 @@ describe("the panel over the engine's memo (#74)", () => {
     c.cursor("z");
     expect(c.state.analysis?.word).toBe("a");
     expect(calls).toEqual(["a", "b"]);
+  });
+});
+
+describe("analysis under the project of the word's span (#95)", () => {
+  function twoProjects() {
+    const engines = new Map<string, FakeAnalyzer>([
+      ["ind", new FakeAnalyzer()],
+      ["swh", new FakeAnalyzer()],
+    ]);
+    const asked: (string | undefined)[] = [];
+    const c = new AnalysisController({
+      analyzer: async (project) => {
+        asked.push(project);
+        return engines.get(project ?? "ind");
+      },
+      onChange: () => {},
+    });
+    return { c, engines, asked };
+  }
+
+  it("analyses a word with the engine of its project and remembers which", async () => {
+    const { c, engines } = twoProjects();
+    const a = await c.showNow("kitabu", "swh");
+    expect(a?.word).toBe("kitabu");
+    expect(engines.get("swh")?.calls.map((x) => x.word)).toEqual(["kitabu"]);
+    expect(engines.get("ind")?.calls).toEqual([]);
+    expect(c.state.analysisProject).toBe("swh");
+  });
+
+  it("hover's lookup goes to the project it names", async () => {
+    const { c, engines } = twoProjects();
+    await c.lookup("buku", "full", "ind");
+    expect(engines.get("ind")?.calls.map((x) => x.word)).toEqual(["buku"]);
+    expect(engines.get("swh")?.calls).toEqual([]);
+  });
+
+  it("a selection analyses each word under its own project, and a click uses the same one", async () => {
+    const { c, engines } = twoProjects();
+    await c.selection([
+      { word: "buku", project: "ind" },
+      { word: "kitabu", project: "swh" },
+    ]);
+    expect(engines.get("ind")?.calls.map((x) => x.word)).toEqual(["buku"]);
+    expect(engines.get("swh")?.calls.map((x) => x.word)).toEqual(["kitabu"]);
+    expect(c.selectedProject("kitabu")).toBe("swh");
+    await c.showNow("kitabu", c.selectedProject("kitabu"));
+    expect(c.state.analysisProject).toBe("swh");
+  });
+
+  it("the cursor shows a cached word of one project without asking another", async () => {
+    const { c, engines } = twoProjects();
+    const ind = engines.get("ind") as FakeAnalyzer;
+    ind.peek = (word) => result(word, "full");
+    await c.showNow("buku", "ind"); // resolves and remembers the project's engine
+    c.cursor("buku", "ind");
+    expect(c.state.analysisProject).toBe("ind");
+    expect(c.state.analysis?.word).toBe("buku");
   });
 });

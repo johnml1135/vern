@@ -33,7 +33,12 @@ describe.skipIf(!bin || !fwdata)("live Guide example checks", () => {
     try {
       expect((await engine.loadProject(fwdata as string)).ok).toBe(true);
       const index = await ProjectIndex.build(fwdata as string, {});
-      const r = await runGuideChecks(parse(GUIDE), { engine, index });
+      const r = await runGuideChecks(parse(GUIDE), {
+        catalog: [{ project: fwdata as string, vernacular: ["id"] }],
+        defaultProject: fwdata as string,
+        loadedEngine: () => engine,
+        indexOf: () => index,
+      });
       if (process.env.VERN_LIVE_OUT)
         (await import("node:fs")).writeFileSync(
           process.env.VERN_LIVE_OUT,

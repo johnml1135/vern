@@ -48,17 +48,37 @@ export interface AnalysisLike {
   analyses: { morphs: MorphLike[] }[];
 }
 
-export interface InterlinearDeps {
+/** Why an example's words were not parsed. `no-grammar`: no project's vernacular includes the example's language. */
+export type Unavailable = "no-project" | "engine-not-loaded" | "no-grammar";
+
+type AnalyzeFn = (
+  word: string,
+) => Promise<{ ok: true; value: AnalysisLike } | { ok: false; error: { message: string } }>;
+
+/** What checking one example needs; the whole document's, or the project chosen for the example's language (#95). */
+export interface ExampleDeps {
   /** Absent when the engine cannot be used; `unavailable` then says why. */
-  analyze?: (
-    word: string,
-  ) => Promise<{ ok: true; value: AnalysisLike } | { ok: false; error: { message: string } }>;
-  unavailable?: "no-project" | "engine-not-loaded";
+  analyze?: AnalyzeFn;
+  unavailable?: Unavailable;
   /**
    * The ids (entry, form, MSA) a cited morpheme resolves to, matched without hyphens or case. An empty set means no
    * lexical form matches it. Without it morphemes are matched by text.
    */
   idsOf?: (morpheme: string) => ReadonlySet<string>;
+  /** Names the grammar `analyze` is: a word analysed under one scope is not reused under another. */
+  scope?: string;
+}
+
+/** The languages an example is written in: the writing systems of its word line, else the Guide's vernacular. */
+export function exampleLanguages(doc: FwmdDocument, b: InterlinearBlock): string[] {
+  const word = b.lines.find((l) => l.label.toLowerCase() === "word");
+  const own = [...new Set((word?.runs ?? []).filter((r) => r.text.trim() !== "").map((r) => r.ws))];
+  return own.length > 0 ? own : doc.vernacular ? [doc.vernacular] : [];
+}
+
+export interface InterlinearDeps extends ExampleDeps {
+  /** Picks the deps of each example from its languages (#95); without it every example uses this object's. */
+  forExample?: (languages: readonly string[], block: InterlinearBlock) => ExampleDeps;
   /** Asked before each analysis; false stops the run with state `cancelled`. */
   isCurrent?: () => boolean;
 }
@@ -112,7 +132,7 @@ export interface UnsupportedBlock {
 
 export interface GuideChecks {
   /** `no-project` and `engine-not-loaded`: only the checks that need no parse ran. `cancelled`: a newer revision superseded this run. */
-  state: "checked" | "no-project" | "engine-not-loaded" | "cancelled";
+  state: "checked" | Unavailable | "cancelled";
   note?: string;
   interlinears: InterlinearCheck[];
   unsupported: UnsupportedBlock[];
@@ -213,8 +233,10 @@ export async function checkInterlinears(
   opts: { maxWords?: number } = {},
 ): Promise<GuideChecks> {
   const maxWords = opts.maxWords ?? DEFAULT_MAX_WORDS;
-  const analyzed = new Map<string, Awaited<ReturnType<NonNullable<InterlinearDeps["analyze"]>>>>();
+  const analyzed = new Map<string, Awaited<ReturnType<AnalyzeFn>>>();
   let capped = false;
+  // What each example was checked with, for the Guide's overall state.
+  const used: ExampleDeps[] = [];
   const interlinears: InterlinearCheck[] = [];
   const find = (f: Omit<CheckFinding, "source" | "severity">): CheckFinding => ({
     ...f,
@@ -223,6 +245,8 @@ export async function checkInterlinears(
   });
   for (const [block, b] of doc.blocks.entries()) {
     if (b.kind !== "interlinear") continue;
+    const d: ExampleDeps = deps.forExample ? deps.forExample(exampleLanguages(doc, b), b) : deps;
+    used.push(d);
     const wordLine = lineText(b, "word");
     const morphLine = lineText(b, "morphemes");
     const glossLine = lineText(b, "gloss");
@@ -287,8 +311,8 @@ export async function checkInterlinears(
           }),
         );
       }
-      if (deps.idsOf) {
-        const unknown = col.morphemes.filter((m) => deps.idsOf?.(norm(m)).size === 0);
+      if (d.idsOf) {
+        const unknown = col.morphemes.filter((m) => d.idsOf?.(norm(m)).size === 0);
         if (unknown.length > 0) {
           findings.push(
             find({
@@ -299,9 +323,8 @@ export async function checkInterlinears(
           );
         }
       }
-      if (!deps.analyze) {
-        col.reason =
-          deps.unavailable === "no-project" ? "no project is open" : "the engine is not loaded";
+      if (!d.analyze) {
+        col.reason = UNAVAILABLE_REASON[d.unavailable ?? "engine-not-loaded"];
         continue;
       }
       const target = trimPunct(col.word);
@@ -309,7 +332,8 @@ export async function checkInterlinears(
         col.reason = "the word line has no word here";
         continue;
       }
-      let got = analyzed.get(target);
+      const memo = `${d.scope ?? ""}\u0000${target}`;
+      let got = analyzed.get(memo);
       if (!got) {
         if (analyzed.size >= maxWords) {
           capped = true;
@@ -317,15 +341,15 @@ export async function checkInterlinears(
           continue;
         }
         if (deps.isCurrent && !deps.isCurrent()) return cancelled();
-        got = await deps.analyze(target);
+        got = await d.analyze(target);
         if (deps.isCurrent && !deps.isCurrent()) return cancelled();
-        analyzed.set(target, got);
+        analyzed.set(memo, got);
       }
       if (!got.ok) {
         col.reason = got.error.message;
         continue;
       }
-      compare(col, got.value, deps.idsOf);
+      compare(col, got.value, d.idsOf);
       if (col.status === "not-parsing") {
         findings.push(
           find({
@@ -355,11 +379,23 @@ export async function checkInterlinears(
     interlinears.push({ block, findings, columns });
   }
   return {
-    state: deps.analyze ? "checked" : (deps.unavailable ?? "engine-not-loaded"),
+    state: overallState(used.length > 0 ? used : [deps]),
     ...(capped ? { note: `Only the first ${maxWords} distinct words were analyzed.` } : {}),
     interlinears,
     unsupported: unsupportedBlocks(doc),
   };
+}
+
+const UNAVAILABLE_REASON: Record<Unavailable, string> = {
+  "no-project": "no project is open",
+  "engine-not-loaded": "the engine is not loaded",
+  "no-grammar": "no Vern project has this example's language",
+};
+
+/** Checked when any example could be parsed; else the first example's reason. */
+function overallState(used: readonly ExampleDeps[]): Unavailable | "checked" {
+  if (used.some((d) => d.analyze)) return "checked";
+  return used[0]?.unavailable ?? "engine-not-loaded";
 }
 
 const cancelled = (): GuideChecks => ({ state: "cancelled", interlinears: [], unsupported: [] });

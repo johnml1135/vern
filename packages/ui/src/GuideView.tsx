@@ -226,7 +226,9 @@ function EngineCheck({ check, state }: { check: InterlinearCheck; state: GuideCh
       ? "Engine check: no project is open"
       : state === "engine-not-loaded"
         ? "Engine check: engine not loaded"
-        : `Engine check: ${agree} of ${total} word(s) agree${differ ? `, ${differ} differ` : ""}`;
+        : state === "no-grammar"
+          ? "Engine check: no project has the example's language"
+          : `Engine check: ${agree} of ${total} word(s) agree${differ ? `, ${differ} differ` : ""}`;
   const clean = state === "checked" && check.findings.length === 0 && differ === 0;
   return (
     <aside

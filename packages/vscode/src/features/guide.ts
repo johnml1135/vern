@@ -1,6 +1,5 @@
 // The Grammar Guide in VS Code (issues #12, #13): a read-only tree and `vern-guide:` documents (L12), working copies
 // in the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
-import type { PanGlossEngine } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   canonicalize,
@@ -14,7 +13,7 @@ import {
 import type { GuidePreview, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { openWebviewPanel } from "../webview-panel.ts";
-import { guideChecksReply, runGuideChecks } from "./guide-checks.ts";
+import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { insertLink } from "./guide-link-command.ts";
 import { guideProblems } from "./guide-problems.ts";
 import { guideReferences } from "./guide-references.ts";
@@ -26,9 +25,9 @@ export interface GuideDeps {
   index(): ProjectIndex | undefined;
   /** The source `.fwdata` path of the open project (kept in the working copy sidecar, never written to). */
   projectPath(): string | undefined;
-  /** The open project's engine only when it is already loaded; never starts, downloads or prompts. */
-  loadedEngine(): PanGlossEngine | undefined;
-  /** Fires when the open project's engine becomes ready, so the preview can check what it could not. */
+  /** The projects an example may be checked against (#95): the open one and the `vern.grammarProjects` already opened. */
+  grammars(): Pick<GuideCheckDeps, "catalog" | "defaultProject" | "loadedEngine" | "indexOf">;
+  /** Fires when a project's engine becomes ready, so the preview can check what it could not. */
   onEngineReady: vscode.Event<void>;
   /** Fires after a project is picked or reloaded. */
   onProjectChanged: vscode.Event<void>;
@@ -175,11 +174,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       return;
     }
     const current = () => !doc.isClosed && doc.version === version && problemRuns.get(key) === run;
-    const checks = await runGuideChecks(document, {
-      engine: deps.loadedEngine(),
-      index: deps.index(),
-      isCurrent: current,
-    });
+    const checks = await runGuideChecks(document, { ...deps.grammars(), isCurrent: current });
     if (checks.state === "cancelled" || !current()) return;
     problems.set(
       doc.uri,
@@ -274,10 +269,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         lastPreview,
         () =>
           previewDoc ? { uri: previewDoc.uri.toString(), version: previewDoc.version } : undefined,
-        {
-          engine: () => deps.loadedEngine(),
-          index: deps.index(),
-        },
+        deps.grammars(),
       ),
     "guide.current": () => {
       if (!previewDoc) return undefined;

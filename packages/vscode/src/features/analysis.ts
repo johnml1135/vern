@@ -1,16 +1,17 @@
 import { basename } from "node:path";
 import {
+  type CatalogProject,
   type PanGlossEngine,
-  type RawWord,
-  vernacularFilter,
+  type RoutedWord,
+  routedWordAtOffset,
+  routedWordsOfText,
   type WordAnalysis,
-  type WordsOptions,
-  wordAtOffset,
-  wordsOfText,
+  type WordRouting,
 } from "@vern/engine";
+import type { ProjectIndex } from "@vern/fieldworks";
 import type { Api, Handlers, PanelState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { AnalysisController } from "../analysis-controller.ts";
+import { AnalysisController, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverMarkdown, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
@@ -20,13 +21,17 @@ import { openWebviewPanel } from "../webview-panel.ts";
 
 /** What the feature needs from the extension. */
 export interface AnalysisDeps {
-  /** The engine loaded on the open project's copy; may prompt the user to pick a project. */
-  ensureEngine(): Promise<PanGlossEngine | undefined>;
+  /** The engine loaded on a project's copy (the open project when none is named); may prompt the user to pick a project. */
+  ensureEngine(project?: string): Promise<PanGlossEngine | undefined>;
   session: ProjectSession;
   /** Language per span: what counts as vernacular is what search counts. */
   languages: LanguageHost;
   /** The same, for work the user did not ask for (hover, cursor follow): a failure is logged, never shown. */
-  quietEngine(): Promise<PanGlossEngine | undefined>;
+  quietEngine(project?: string): Promise<PanGlossEngine | undefined>;
+  /** The projects a span may go to and the default one, as search routes them (#95). Syncs `vern.grammarProjects`. */
+  routing(): Promise<{ catalog: readonly CatalogProject[]; defaultProject?: string }>;
+  /** A project's name and index (the open project when none is named); undefined when it is not open. */
+  grammar(project?: string): { name: string; index: ProjectIndex } | undefined;
   /** A line for the Vern output channel. */
   log(line: string): void;
   /** Webview method names in call order, for the integration test. */
@@ -58,7 +63,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
 
   const controller = new AnalysisController({
     // Cursor and hover work stays quiet when no project is open: no warning popups.
-    analyzer: async () => (hasProject() ? await deps.ensureEngine() : undefined),
+    analyzer: async (project) => (hasProject() ? await deps.ensureEngine(project) : undefined),
     onChange: () => {
       const a = controller.state.analysis;
       if (a && a.detail === "full") last = a;
@@ -87,15 +92,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   // The words of a document are search's words (extractors, language resolution, `segment`).
   const code = loadCodeExtractors(context.extensionPath);
   /**
-   * What reading words needs. `quiet` (hover, cursor follow: nothing the user asked for) never
-   * pops up an error; the failure goes to the output channel and there are no words.
+   * What reading routed words needs: where each span goes (`chooseGrammar`, as search does) and how to
+   * reach that project's segmenter. `quiet` (hover, cursor follow: nothing the user asked for) never pops
+   * up an error; the failure goes to the output channel and there are no words.
    */
-  async function wordsOptions(
-    quiet: boolean,
-    signal?: AbortSignal,
-  ): Promise<WordsOptions | undefined> {
-    const engine = await (quiet ? deps.quietEngine() : deps.ensureEngine());
-    if (!engine) return undefined;
+  async function wordRouting(quiet: boolean): Promise<WordRouting | undefined> {
     let sources: Awaited<ReturnType<LanguageHost["sourcesResolver"]>>;
     try {
       sources = await deps.languages.sourcesResolver();
@@ -105,17 +106,25 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       else void vscode.window.showErrorMessage(message);
       return undefined;
     }
-    const vern = session.index
-      ?.ws()
-      .filter((w) => w.kind === "vern")
-      .map((w) => w.id);
+    if (!sources) return undefined;
+    const { catalog, defaultProject } = await deps.routing();
+    const read = sources;
     return {
-      segmenter: engine,
-      code,
-      ...(signal ? { signal } : {}),
-      ...(vern?.length && sources
-        ? { vernacular: vernacularFilter(vern, (f) => sources({ path: f.path, text: f.text })) }
-        : {}),
+      catalog,
+      ...(defaultProject ? { defaultProject } : {}),
+      sources: (f) => read({ path: f.path, text: f.text }),
+      async segmenterOf(project) {
+        const engine = await (quiet ? deps.quietEngine(project) : deps.ensureEngine(project));
+        return engine
+          ? { ok: true, value: engine }
+          : {
+              ok: false,
+              error: {
+                code: "no_project",
+                message: `the engine for ${deps.grammar(project)?.name ?? project} is not available`,
+              },
+            };
+      },
     };
   }
   const sourceOf = (doc: vscode.TextDocument) => ({
@@ -123,31 +132,42 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     text: doc.getText(),
     languageId: doc.languageId,
   });
-  const rangeOf = (doc: vscode.TextDocument, w: RawWord) =>
+  const rangeOf = (doc: vscode.TextDocument, w: RoutedWord) =>
     new vscode.Range(doc.positionAt(w.start), doc.positionAt(w.end));
 
-  /** The vernacular word under `pos`, with its range; undefined where there is none or it cannot be read. */
+  /** The word under `pos` with its range and project; `unrouted` where the text is in a language no project has. */
   async function wordAt(
     doc: vscode.TextDocument,
     pos: vscode.Position,
     how: { quiet: boolean; signal?: AbortSignal } = { quiet: false },
-  ): Promise<{ word: string; range: vscode.Range } | undefined> {
-    const opts = await wordsOptions(how.quiet, how.signal);
-    if (!opts) return undefined;
-    const r = await wordAtOffset(sourceOf(doc), doc.offsetAt(pos), opts);
-    return r.ok && r.value ? { word: r.value.text, range: rangeOf(doc, r.value) } : undefined;
+  ): Promise<
+    { hit?: { word: string; project: string; range: vscode.Range }; unrouted?: true } | undefined
+  > {
+    const routing = await wordRouting(how.quiet);
+    if (!routing) return undefined;
+    const r = await routedWordAtOffset(sourceOf(doc), doc.offsetAt(pos), {
+      routing,
+      code,
+      ...(how.signal ? { signal: how.signal } : {}),
+    });
+    if (!r.ok) return undefined;
+    const w = r.value.word;
+    if (w) return { hit: { word: w.text, project: w.project, range: rangeOf(doc, w) } };
+    return r.value.unrouted ? { unrouted: true } : undefined;
   }
 
-  /** The unique vernacular words in a range (the whole document by default). */
+  /** The unique vernacular words in a range (the whole document by default), each with its project. */
   async function selectionWords(
     doc: vscode.TextDocument,
     range?: vscode.Range,
     how: { quiet: boolean; signal?: AbortSignal } = { quiet: false },
-  ): Promise<string[]> {
-    const opts = await wordsOptions(how.quiet, how.signal);
-    if (!opts) return [];
-    const r = await wordsOfText(sourceOf(doc), {
-      ...opts,
+  ): Promise<Target[]> {
+    const routing = await wordRouting(how.quiet);
+    if (!routing) return [];
+    const r = await routedWordsOfText(sourceOf(doc), {
+      routing,
+      code,
+      ...(how.signal ? { signal: how.signal } : {}),
       ...(range ? { range: [doc.offsetAt(range.start), doc.offsetAt(range.end)] as const } : {}),
     });
     if (!r.ok) {
@@ -157,16 +177,23 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       else void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
       return [];
     }
-    return [...new Set(r.value.map((w) => w.text))];
+    const seen = new Set<string>();
+    return r.value.words
+      .filter((w) => !seen.has(w.text) && seen.add(w.text))
+      .map((w) => ({ word: w.text, project: w.project }));
   }
 
   function state(): PanelState {
     syncGrammar();
     const c = controller.state;
-    const project = session.project ? basename(session.project.sourcePath, ".fwdata") : undefined;
+    // What is shown came from the project its span went to, which may not be the open one.
+    const shown = deps.grammar(c.analysisProject);
+    const project =
+      shown?.name ??
+      (session.project ? basename(session.project.sourcePath, ".fwdata") : undefined);
     return {
       ...(project ? { project } : {}),
-      ws: session.index?.ws() ?? [],
+      ws: shown?.index.ws() ?? session.index?.ws() ?? [],
       ...(c.analysis ? { analysis: c.analysis } : {}),
       ...(c.selection ? { selection: c.selection } : {}),
       ...(c.busy ? { busy: true } : {}),
@@ -184,14 +211,17 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         return state();
       },
       "entry.get": ({ id }) => {
-        return session.index?.entry(id);
+        return (
+          deps.grammar(controller.state.analysisProject)?.index.entry(id) ??
+          session.index?.entry(id)
+        );
       },
       "link.copy": async ({ link }) => {
         await vscode.env.clipboard.writeText(link);
         return null;
       },
       "analysis.show": async ({ word }) => {
-        await controller.showNow(word);
+        await controller.showNow(word, controller.selectedProject(word));
         return null;
       },
     };
@@ -208,15 +238,20 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return p;
   }
 
-  async function wordAtCursor(): Promise<string | undefined> {
+  async function wordAtCursor(): Promise<Target | undefined> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return undefined;
     const sel = editor.selection;
     if (!sel.isEmpty) return (await selectionWords(editor.document, sel))[0];
-    return (await wordAt(editor.document, sel.active))?.word;
+    const at = await wordAt(editor.document, sel.active);
+    if (at?.unrouted)
+      void vscode.window.showInformationMessage(
+        "Vern: this text has no language, or a language no Vern project has, so there is no analysis.",
+      );
+    return at?.hit && { word: at.hit.word, project: at.hit.project };
   }
 
-  async function showAnalysis(arg?: { word?: string }): Promise<void> {
+  async function showAnalysis(arg?: { word?: string; project?: string }): Promise<void> {
     if (!arg?.word) {
       const editor = vscode.window.activeTextEditor;
       if (editor && !editor.selection.isEmpty && isVernDoc(editor.document)) {
@@ -224,8 +259,10 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         return;
       }
     }
-    const word = arg?.word ?? (await wordAtCursor());
-    if (!word) {
+    const target: Target | undefined = arg?.word
+      ? { word: arg.word, ...(arg.project ? { project: arg.project } : {}) }
+      : await wordAtCursor();
+    if (!target) {
       void vscode.window.showInformationMessage("Vern: put the cursor in a word.");
       return;
     }
@@ -235,7 +272,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }
     syncGrammar();
     // Computed before the panel opens, so the page's first request already has the answer.
-    await controller.showNow(word);
+    await controller.showNow(target.word, target.project);
     openPanel();
   }
 
@@ -255,7 +292,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     await showWords(await selectionWords(doc), "document");
   }
 
-  async function showWords(words: string[], scope: "selection" | "document"): Promise<void> {
+  async function showWords(words: Target[], scope: "selection" | "document"): Promise<void> {
     if (!hasProject()) {
       void vscode.window.showWarningMessage("Vern: pick a FieldWorks project first.");
       return;
@@ -266,7 +303,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }
     syncGrammar();
     openPanel();
-    if (words.length === 1 && scope === "selection") await controller.showNow(words[0] as string);
+    const only = words[0];
+    if (only && words.length === 1 && scope === "selection")
+      await controller.showNow(only.word, only.project);
     else await controller.selection(words, { scope });
   }
 
@@ -288,13 +327,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const sel = editor.selection;
     const how = { quiet: true, signal };
     if (sel.isEmpty) {
-      const hit = await wordAt(doc, sel.active, how);
-      if (hit && !signal.aborted) controller.cursor(hit.word);
+      const at = await wordAt(doc, sel.active, how);
+      if (at?.hit && !signal.aborted) controller.cursor(at.hit.word, at.hit.project);
       return;
     }
     const words = await selectionWords(doc, sel, how);
     if (signal.aborted || words.length === 0) return;
-    if (words.length === 1) controller.cursor(words[0]);
+    if (words.length === 1) controller.cursor(words[0]?.word, words[0]?.project);
     else void controller.selection(words);
   }
 
@@ -307,10 +346,10 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         syncGrammar();
         const run = new AbortController();
         token.onCancellationRequested(() => run.abort());
-        const hit = await wordAt(doc, pos, { quiet: true, signal: run.signal });
-        if (!hit || token.isCancellationRequested) return undefined;
-        const { word, range } = hit;
-        const r = await controller.lookup(word, "full").catch((e: unknown) => ({
+        const at = await wordAt(doc, pos, { quiet: true, signal: run.signal });
+        if (!at?.hit || token.isCancellationRequested) return undefined;
+        const { word, range, project } = at.hit;
+        const r = await controller.lookup(word, "full", project).catch((e: unknown) => ({
           ok: false as const,
           error: { message: e instanceof Error ? e.message : String(e) },
         }));
@@ -318,8 +357,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         if (!r.ok)
           return new vscode.Hover(new vscode.MarkdownString(`Vern: ${md(r.error.message)}`), range);
         const a = r.value;
-        const index = session.index;
-        const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word }]))}`;
+        const index = deps.grammar(project)?.index;
+        const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word, project }]))}`;
         const text = new vscode.MarkdownString(
           hoverMarkdown(a, (id) => index?.entry(id), index?.ws() ?? [], open),
         );

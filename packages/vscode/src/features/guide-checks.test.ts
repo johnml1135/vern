@@ -48,6 +48,16 @@ const membaca = {
   ],
 } as never;
 
+const P = "/cache/ind.fwdata";
+type Eng = Pick<FakeEngine, "analyze">;
+/** One project (Indonesian) open, with this engine loaded (or not) and this index. */
+const one = (e: Eng | undefined, ix: ReturnType<typeof index> | undefined) => ({
+  catalog: [{ project: P, vernacular: ["id"] }],
+  defaultProject: P,
+  loadedEngine: () => e,
+  indexOf: () => ix,
+});
+
 const engine = async () => {
   const e = new FakeEngine({ analyses: { membaca }, known: [] });
   await e.loadProject("/tmp/x");
@@ -65,27 +75,26 @@ describe("formIds", () => {
 
 describe("runGuideChecks", () => {
   test("a cited allomorph agrees with the engine's underlying form of the same entry", async () => {
-    const r = await runGuideChecks(DOC, { engine: await engine(), index: index(LEX) });
+    const r = await runGuideChecks(DOC, one(await engine(), index(LEX)));
     expect(r.state).toBe("checked");
     expect(r.interlinears[0]?.columns[0]?.status).toBe("agrees");
     expect(r.interlinears[0]?.findings).toEqual([]);
   });
 
   test("without a loaded engine it says so and still checks the lexicon", async () => {
-    const r = await runGuideChecks(DOC, { engine: undefined, index: index([entry("e1", "baca")]) });
+    const r = await runGuideChecks(DOC, one(undefined, index([entry("e1", "baca")])));
     expect(r.state).toBe("engine-not-loaded");
     expect(r.interlinears[0]?.findings.map((f) => f.code)).toEqual([
       "guide.interlinear-unknown-morpheme",
     ]);
-    expect((await runGuideChecks(DOC, { engine: undefined, index: undefined })).state).toBe(
+    expect((await runGuideChecks(DOC, { ...one(undefined, undefined), catalog: [] })).state).toBe(
       "no-project",
     );
   });
 
   test("stops when the working copy is no longer current", async () => {
     const r = await runGuideChecks(DOC, {
-      engine: await engine(),
-      index: index(LEX),
+      ...one(await engine(), index(LEX)),
       isCurrent: () => false,
     });
     expect(r.state).toBe("cancelled");
@@ -100,16 +109,18 @@ describe("guideChecksReply", () => {
 
   test("answers for the working copy and revision it was shown, with the uri", async () => {
     const e = await engine();
-    const r = await guideChecksReply({ revision: 3, uri: shown.uri }, shown, live(), {
-      index: index(LEX),
-      engine: () => e,
-    });
+    const r = await guideChecksReply(
+      { revision: 3, uri: shown.uri },
+      shown,
+      live(),
+      one(e, index(LEX)),
+    );
     expect(r).toMatchObject({ revision: 3, uri: shown.uri, checks: { state: "checked" } });
   });
 
   test("refuses another revision, another working copy or no preview", async () => {
     const e = await engine();
-    const deps = { index: index(LEX), engine: () => e };
+    const deps = one(e, index(LEX));
     expect(
       await guideChecksReply({ revision: 2, uri: shown.uri }, shown, live(), deps),
     ).toBeUndefined();
@@ -129,7 +140,7 @@ describe("guideChecksReply", () => {
     ).toBeUndefined();
   });
 
-  test("does not ask for the engine when the Guide has no interlinear example", async () => {
+  test("does not ask for an engine when the Guide has no interlinear example", async () => {
     let asked = 0;
     const plain = {
       document: parse('---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\nText.\n'),
@@ -137,8 +148,8 @@ describe("guideChecksReply", () => {
       uri: shown.uri,
     };
     const r = await guideChecksReply({ revision: 3, uri: shown.uri }, plain, live(), {
-      index: index(LEX),
-      engine: () => {
+      ...one(undefined, index(LEX)),
+      loadedEngine: () => {
         asked++;
         return undefined;
       },
@@ -169,12 +180,74 @@ describe("guideChecksReply", () => {
       { revision: 3, uri: shown.uri },
       two,
       () => ({ uri: shown.uri, version }),
-      {
-        index: index(LEX),
-        engine: () => moving,
-      },
+      one(moving, index(LEX)),
     );
     expect(r).toBeUndefined();
     expect(seen).toEqual(["membaca"]);
+  });
+});
+
+describe("an example is checked against the project for its language (#95)", () => {
+  const IND = "/cache/ind.fwdata";
+  const SWH = "/cache/swh.fwdata";
+  const two = (asked: string[], loaded: string[] = [IND, SWH]) => {
+    const engines = new Map<string, Eng>();
+    for (const p of [IND, SWH])
+      engines.set(p, {
+        analyze: async (w, o) => {
+          asked.push(`${p}:${w}`);
+          return (await engine()).analyze(w, o);
+        },
+      });
+    return {
+      catalog: [
+        { project: IND, vernacular: ["id"] },
+        { project: SWH, vernacular: ["swh"] },
+      ],
+      defaultProject: IND,
+      loadedEngine: (p: string) => (loaded.includes(p) ? engines.get(p) : undefined),
+      indexOf: (p: string) => (p === IND ? index(LEX) : index([])),
+    };
+  };
+  const example = (lang: string) =>
+    parse(
+      `---\nfwmd: 1\nanalysis: "en"\nvernacular: "${lang}"\n---\n\n::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n`,
+    );
+
+  test("an Indonesian example goes to the Indonesian project and a Swahili one to the Swahili project", async () => {
+    const asked: string[] = [];
+    const deps = two(asked);
+    const id = await runGuideChecks(example("id"), deps);
+    const sw = await runGuideChecks(example("swh"), deps);
+    expect(asked).toEqual([`${IND}:membaca`, `${SWH}:membaca`]);
+    expect(id.interlinears[0]?.columns[0]?.status).toBe("agrees");
+    // The Swahili project's lexicon has none of the cited morphemes.
+    expect(sw.interlinears[0]?.findings.map((f) => f.code)).toContain(
+      "guide.interlinear-unknown-morpheme",
+    );
+  });
+
+  test("an example in a language no project has is not parsed by the open project", async () => {
+    const asked: string[] = [];
+    const r = await runGuideChecks(example("fr"), two(asked));
+    expect(asked).toEqual([]);
+    expect(r.state).toBe("no-grammar");
+    expect(r.interlinears[0]?.columns[0]?.reason).toMatch(/no Vern project/);
+  });
+
+  test("a project whose engine is not loaded is reported, never started", async () => {
+    const asked: string[] = [];
+    const r = await runGuideChecks(example("swh"), two(asked, [IND]));
+    expect(asked).toEqual([]);
+    expect(r.state).toBe("engine-not-loaded");
+  });
+
+  test("one Guide with both languages checks each example under its own project, not sharing a word", async () => {
+    const asked: string[] = [];
+    const both = parse(
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n\n::: {.interlinear}\nword: [membaca]{ws=swh}\nmorphemes: [mem-baca]{ws=swh}\ngloss: AV-read\n:::\n',
+    );
+    await runGuideChecks(both, two(asked));
+    expect(asked.sort()).toEqual([`${IND}:membaca`, `${SWH}:membaca`]);
   });
 });

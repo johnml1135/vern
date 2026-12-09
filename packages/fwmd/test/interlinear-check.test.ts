@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   type AnalysisLike,
   checkInterlinears,
+  exampleLanguages,
   INTERLINEAR_CODES,
   type InterlinearDeps,
   type MorphLike,
@@ -335,5 +336,28 @@ describe("unsupportedBlocks", () => {
       [1, "motif-claim"],
     ]);
     expect(u[0]?.reason).toMatch(/corpus/);
+  });
+});
+
+describe("exampleLanguages and per-example deps (#95)", () => {
+  const ex = (w: string) =>
+    parse(
+      `---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: ${w}\nmorphemes: x\ngloss: y\n:::\n`,
+    );
+  it("is the word line's writing systems, else the Guide's vernacular", () => {
+    const [own, dflt] = [ex("[kitabu]{ws=swh}"), ex("[buku]{.v}")];
+    expect(exampleLanguages(own, own.blocks[0] as never)).toEqual(["swh"]);
+    expect(exampleLanguages(dflt, dflt.blocks[0] as never)).toEqual(["id"]);
+  });
+  it("forExample picks the deps of each example and an example no project covers is no-grammar", async () => {
+    const seen: string[][] = [];
+    const r = await checkInterlinears(ex("[kitabu]{ws=swh}"), {
+      forExample: (l) => {
+        seen.push([...l]);
+        return { unavailable: "no-grammar" };
+      },
+    });
+    expect(seen).toEqual([["swh"]]);
+    expect(r.state).toBe("no-grammar");
   });
 });

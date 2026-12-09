@@ -11,9 +11,15 @@ export interface Analyzer {
   onStateChange?(listener: () => void): () => void;
 }
 
+/** A word and the project whose grammar analyses it (#95); absent, the open project. */
+export interface Target {
+  word: string;
+  project?: string | undefined;
+}
+
 export interface ControllerOptions {
-  /** Resolves the engine, or undefined when no project is open. */
-  analyzer: () => Promise<Analyzer | undefined>;
+  /** Resolves the engine of a project (the open one when none is named), or undefined when it is not available. */
+  analyzer: (project?: string) => Promise<Analyzer | undefined>;
   /** Called after every state change. */
   onChange: () => void;
   debounceMs?: number;
@@ -25,6 +31,8 @@ export interface ControllerOptions {
 
 export interface ControllerState {
   analysis?: WordAnalysis;
+  /** The project `analysis` came from; undefined for the open project. */
+  analysisProject?: string | undefined;
   selection?: SelectionState;
   busy: boolean;
   message?: string;
@@ -42,10 +50,13 @@ export class AnalysisController {
   private readonly opts: Required<Omit<ControllerOptions, "analyzer" | "onChange">> &
     Pick<ControllerOptions, "analyzer" | "onChange">;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** The engine last resolved, for the synchronous peek, and the grammar identity its results were shown under. */
-  private current: Analyzer | undefined;
-  private seenGrammar: string | undefined;
-  private unwatch: (() => void) | undefined;
+  /** The engine last resolved per project, for the synchronous peek, and the grammar identity its results were shown under. */
+  private readonly engines = new Map<
+    string,
+    { analyzer: Analyzer | undefined; seenGrammar: string | undefined; unwatch?: () => void }
+  >();
+  /** The project of each word of the running selection, so a click on one analyses it under its own grammar. */
+  private selectionProjects = new Map<string, string | undefined>();
   private seq = 0;
   /** Generation of the selection or document run; a cursor move leaves a document run alone. */
   private runSeq = 0;
@@ -57,13 +68,14 @@ export class AnalysisController {
   }
 
   /** The cursor moved to `word` (or into no word). Waits for the debounce, then analyzes in full. */
-  cursor(word: string | undefined): void {
+  cursor(word: string | undefined, project?: string): void {
     this.clearTimer();
     if (!word) return;
-    const hit = this.current?.peek?.(word, "full");
+    const hit = this.engines.get(project ?? "")?.analyzer?.peek?.(word, "full");
     if (hit) {
       this.supersede();
       this.state.analysis = hit;
+      this.state.analysisProject = project;
       this.state.busy = this.running();
       this.state.message = this.capNote;
       this.opts.onChange();
@@ -71,24 +83,36 @@ export class AnalysisController {
     }
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      void this.show1(word);
+      void this.show1(word, project);
     }, this.opts.debounceMs);
   }
 
   /** Show `word` in full now: a command, a click in the selection list, a hover's "open in panel". */
-  async showNow(word: string): Promise<WordAnalysis | undefined> {
+  async showNow(word: string, project?: string): Promise<WordAnalysis | undefined> {
     this.clearTimer();
-    return this.show1(word);
+    return this.show1(word, project);
+  }
+
+  /** The project of a word in the selection list shown (a click on it analyses it under that grammar). */
+  selectedProject(word: string): string | undefined {
+    return this.selectionProjects.get(word);
   }
 
   /**
    * The text selection changed to these words (already split; this dedupes). `scope: "document"`
    * is a whole document: always a plain parse (L1), and a cursor move does not cancel it.
    */
-  async selection(words: string[], opts: { scope?: "selection" | "document" } = {}): Promise<void> {
+  async selection(
+    words: readonly Target[],
+    opts: { scope?: "selection" | "document" } = {},
+  ): Promise<void> {
     this.clearTimer();
-    const all = [...new Set(words)];
+    // One entry per word text: the same spelling in two languages shows once, under the first one's project.
+    const first = new Map<string, Target>();
+    for (const t of words) if (!first.has(t.word)) first.set(t.word, t);
+    const all = [...first.values()];
     const unique = all.slice(0, this.opts.selectionCap);
+    this.selectionProjects = new Map(unique.map((t) => [t.word, t.project]));
     if (unique.length === 0) return;
     const scope = opts.scope ?? "selection";
     this.capNote = undefined;
@@ -102,13 +126,13 @@ export class AnalysisController {
     this.state.busy = true;
     this.opts.onChange();
     const live = () => run === this.runSeq;
-    const analyzer = await this.resolve();
-    if (!live()) return;
-    if (!analyzer) {
-      this.finishRun(run, "No project is open.");
-      return;
-    }
-    for (const word of unique) {
+    for (const { word, project } of unique) {
+      const analyzer = await this.resolve(project);
+      if (!live()) return;
+      if (!analyzer) {
+        this.finishRun(run, "No project is open.");
+        return;
+      }
       const r = await analyzer.analyze(word, { detail: mode });
       if (!live()) return;
       if (!r.ok) {
@@ -119,16 +143,23 @@ export class AnalysisController {
       sel.done++;
       if (mode === "full" || sel.done % LIGHT_NOTIFY_EVERY === 0) this.opts.onChange();
     }
-    const first = mode === "full" ? items.find((i) => i.analysis.analyses.length > 0) : undefined;
-    if (first) this.state.analysis = first.analysis;
+    const shown = mode === "full" ? items.find((i) => i.analysis.analyses.length > 0) : undefined;
+    if (shown) {
+      this.state.analysis = shown.analysis;
+      this.state.analysisProject = this.selectionProjects.get(shown.word);
+    }
     const cut = all.length - unique.length;
     if (cut > 0) this.capNote = `Showing the first ${unique.length} of ${all.length} words.`;
     this.finishRun(run, this.capNote);
   }
 
   /** The result for `word` at `detail`; used by hover and click. */
-  async analyze(word: string, detail: AnalysisDetail = "full"): Promise<WordAnalysis | undefined> {
-    const r = await this.lookup(word, detail);
+  async analyze(
+    word: string,
+    detail: AnalysisDetail = "full",
+    project?: string,
+  ): Promise<WordAnalysis | undefined> {
+    const r = await this.lookup(word, detail, project);
     return r?.ok ? r.value : undefined;
   }
 
@@ -136,35 +167,44 @@ export class AnalysisController {
   async lookup(
     word: string,
     detail: AnalysisDetail = "full",
+    project?: string,
   ): Promise<Result<WordAnalysis> | undefined> {
-    const analyzer = await this.resolve();
+    const analyzer = await this.resolve(project);
     if (!analyzer) return undefined;
     return analyzer.analyze(word, { detail });
   }
 
-  /** The engine, remembered so the cursor can peek and a grammar change under it is noticed. */
-  private async resolve(): Promise<Analyzer | undefined> {
-    const a = await this.opts.analyzer();
-    if (a !== this.current) {
-      this.unwatch?.();
-      this.unwatch = undefined;
-      this.current = a;
-      this.seenGrammar = a?.grammar;
-      this.unwatch = a?.onStateChange?.(() => this.grammarMayHaveChanged(a));
+  /** The engine of `project`, remembered so the cursor can peek and a grammar change under it is noticed. */
+  private async resolve(project?: string): Promise<Analyzer | undefined> {
+    const a = await this.opts.analyzer(project);
+    const key = project ?? "";
+    const known = this.engines.get(key);
+    if (known?.analyzer !== a || !known) {
+      known?.unwatch?.();
+      const entry: {
+        analyzer: Analyzer | undefined;
+        seenGrammar: string | undefined;
+        unwatch?: () => void;
+      } = { analyzer: a, seenGrammar: a?.grammar };
+      const unwatch = a?.onStateChange?.(() => this.grammarMayHaveChanged(key, a));
+      if (unwatch) entry.unwatch = unwatch;
+      this.engines.set(key, entry);
     }
     return a;
   }
 
   /** A reload under the same project path (a root or config change) makes the shown analysis stale: analyze it again. */
-  private grammarMayHaveChanged(a: Analyzer): void {
-    if (a !== this.current || a.grammar === this.seenGrammar) return;
-    const before = this.seenGrammar;
-    this.seenGrammar = a.grammar;
+  private grammarMayHaveChanged(key: string, a: Analyzer): void {
+    const entry = this.engines.get(key);
+    if (!entry || a !== entry.analyzer || a.grammar === entry.seenGrammar) return;
+    const before = entry.seenGrammar;
+    entry.seenGrammar = a.grammar;
     // From "not ready" to a first grammar shows nothing stale.
     if (before === undefined) return;
     const shown = this.state.analysis?.word;
+    const shownProject = this.state.analysisProject;
     this.invalidate();
-    if (shown) void this.showNow(shown);
+    if (shown && (shownProject ?? "") === key) void this.showNow(shown, shownProject);
   }
 
   /** The engine or its settings changed: forget what the panel shows. */
@@ -172,6 +212,7 @@ export class AnalysisController {
     this.clearTimer();
     this.supersede(true);
     this.state.analysis = undefined;
+    this.state.analysisProject = undefined;
     this.state.selection = undefined;
     this.capNote = undefined;
     this.state.message = undefined;
@@ -179,17 +220,17 @@ export class AnalysisController {
   }
 
   dispose(): void {
-    this.unwatch?.();
+    for (const e of this.engines.values()) e.unwatch?.();
     this.clearTimer();
     this.supersede(true);
   }
 
-  private async show1(word: string): Promise<WordAnalysis | undefined> {
+  private async show1(word: string, project?: string): Promise<WordAnalysis | undefined> {
     const seq = this.supersede();
     this.state.busy = true;
     this.state.message = undefined;
     this.opts.onChange();
-    const analyzer = await this.resolve();
+    const analyzer = await this.resolve(project);
     if (seq !== this.seq) return undefined;
     if (!analyzer) {
       this.finish(seq, "No project is open.");
@@ -202,6 +243,7 @@ export class AnalysisController {
       return undefined;
     }
     this.state.analysis = r.value;
+    this.state.analysisProject = project;
     this.finish(seq);
     return r.value;
   }

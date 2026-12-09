@@ -1,0 +1,158 @@
+import type { Extraction } from "@vern/extract";
+import type { PanGlossEngine } from "../engine.ts";
+import {
+  type CatalogProject,
+  chooseGrammar,
+  type LanguageSources,
+  resolveSpanLanguages,
+} from "../language/index.ts";
+import type { Result } from "../types.ts";
+import { extractFiles } from "./extract.ts";
+import type { WordsOptions } from "./text.ts";
+import type { RawWord, SourceFile, VernacularFilter } from "./types.ts";
+import { WINDOW_PAD, wordsOfExtraction } from "./words.ts";
+
+/** Where a span's words are read and analysed: the projects it may go to and how to reach one's engine. */
+export interface WordRouting {
+  /** The projects a span may go to, with their vernacular writing systems. */
+  catalog: readonly CatalogProject[];
+  /** The open project: takes spans with no language and wins a tie. */
+  defaultProject?: string;
+  /** The declared language sources of a file (the host's `LanguageHost`). */
+  sources(file: SourceFile): LanguageSources;
+  /** The segmenter of one project, loaded on first use; only projects with a span at hand are asked. */
+  segmenterOf(project: string): Promise<Result<Pick<PanGlossEngine, "segment">>>;
+}
+
+/** A word and the project `chooseGrammar` picked for its span (#95). */
+export interface RoutedWord extends RawWord {
+  project: string;
+}
+
+type RoutedOptions = Pick<WordsOptions, "code" | "signal"> & { routing: WordRouting };
+
+/** What reading a window of a file found: its words by project, and how many spans no project matches. */
+export interface RoutedRead {
+  words: RoutedWord[];
+  /** Spans in the window that no project's vernacular includes: skipped, never sent to the default project. */
+  unrouted: number;
+}
+
+const overlaps = (span: Extraction["spans"][number], [a, b]: readonly [number, number]) =>
+  !(span.raw[1] < a || span.raw[0] > b);
+
+function plan(
+  extraction: Extraction,
+  file: SourceFile,
+  routing: WordRouting,
+  window: readonly [number, number] | undefined,
+) {
+  const sources = routing.sources(file);
+  const choose = (languages: readonly string[]) =>
+    chooseGrammar(languages, routing.catalog, routing.defaultProject)?.project;
+  const projects = new Set<string>();
+  let unrouted = 0;
+  for (const span of extraction.spans) {
+    if (window && !overlaps(span, window)) continue;
+    const p = choose(resolveSpanLanguages(span, sources).languages);
+    if (p) projects.add(p);
+    else unrouted++;
+  }
+  return { choose, projects: [...projects], unrouted };
+}
+
+const filterFor = (
+  project: string,
+  routing: WordRouting,
+  choose: (languages: readonly string[]) => string | undefined,
+): VernacularFilter => ({
+  tags: routing.catalog.find((c) => c.project === project)?.vernacular ?? [],
+  sources: routing.sources,
+  accepts: (languages) => choose(languages) === project,
+});
+
+async function extract(file: SourceFile, opts: RoutedOptions): Promise<Result<Extraction | null>> {
+  const [e] = await extractFiles([file], {
+    ...(opts.code ? { code: opts.code } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  if (!e || "skipped" in e) return { ok: true, value: null };
+  if ("error" in e) return { ok: false, error: { code: "unreadable", message: e.error } };
+  return { ok: true, value: e.extraction };
+}
+
+/**
+ * The words of the file (or of `range`, raw offsets), each with the project its span goes to
+ * (`chooseGrammar`, the rule search uses). Each project's words are found with that project's own
+ * segmenter; a span no project matches yields none and is counted.
+ */
+export async function routedWordsOfText(
+  file: SourceFile,
+  opts: RoutedOptions & { range?: readonly [number, number] },
+): Promise<Result<RoutedRead>> {
+  const got = await extract(file, opts);
+  if (!got.ok) return got;
+  if (!got.value) return { ok: true, value: { words: [], unrouted: 0 } };
+  const { choose, projects, unrouted } = plan(got.value, file, opts.routing, opts.range);
+  const words: RoutedWord[] = [];
+  for (const project of projects) {
+    const seg = await opts.routing.segmenterOf(project);
+    if (!seg.ok) return seg;
+    const { words: found, failed } = await wordsOfExtraction(file, got.value, {
+      segmenter: seg.value,
+      vernacular: filterFor(project, opts.routing, choose),
+      ...(opts.range ? { window: opts.range } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    if (failed) return { ok: false, error: { code: "segment_failed", message: failed } };
+    for (const w of found) {
+      if (opts.range && !(w.start >= opts.range[0] && w.end <= opts.range[1])) continue;
+      words.push({ text: w.text, start: w.start, end: w.end, project });
+    }
+  }
+  words.sort((a, b) => a.start - b.start);
+  return { ok: true, value: { words, unrouted } };
+}
+
+/**
+ * The word at a raw offset and its project, like `wordAtOffset` but routed: the span under the
+ * offset picks the project, and only that project's segmenter is asked. `unrouted` is set when the
+ * span there goes to no project (no word, and the host may say why).
+ */
+export async function routedWordAtOffset(
+  file: SourceFile,
+  offset: number,
+  opts: RoutedOptions,
+): Promise<Result<{ word?: RoutedWord; unrouted?: true }>> {
+  const got = await extract(file, opts);
+  if (!got.ok) return got;
+  if (!got.value) return { ok: true, value: {} };
+  const window = [offset, offset] as const;
+  const { choose, projects, unrouted } = plan(got.value, file, opts.routing, window);
+  for (const project of projects) {
+    const seg = await opts.routing.segmenterOf(project);
+    if (!seg.ok) return seg;
+    // A word cut by the window's edge may be longer than it looks: widen the window and read again.
+    for (let pad = WINDOW_PAD; ; pad *= 4) {
+      const { words, failed } = await wordsOfExtraction(file, got.value, {
+        segmenter: seg.value,
+        vernacular: filterFor(project, opts.routing, choose),
+        window,
+        pad,
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      });
+      if (failed) return { ok: false, error: { code: "segment_failed", message: failed } };
+      const inside = words.filter((w) => w.start <= offset && offset <= w.end);
+      const hit = inside.find((w) => offset < w.end) ?? inside[0];
+      if (!hit || !(hit.cutAtStart || hit.cutAtEnd) || pad > file.text.length) {
+        if (hit)
+          return {
+            ok: true,
+            value: { word: { text: hit.text, start: hit.start, end: hit.end, project } },
+          };
+        break;
+      }
+    }
+  }
+  return { ok: true, value: unrouted > 0 && projects.length === 0 ? { unrouted: true } : {} };
+}

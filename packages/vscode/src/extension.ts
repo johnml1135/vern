@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
+  type CatalogProject,
   CONFIG_FILE,
   type EngineState,
   type PanGlossEngine,
@@ -133,10 +134,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     defaultProject: cachedPath,
     onLog: (line) => output.appendLine(line),
     onChange: render,
-    // The edge into ready for the open project: the Guide preview can now run the checks it had to skip.
-    onReady: (p) => {
-      if (p === cachedPath()) engineReady.fire();
-    },
+    // The edge into ready for a project: the Guide preview can now run the checks it had to skip.
+    onReady: () => engineReady.fire(),
   });
   render();
 
@@ -161,19 +160,37 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       ),
   });
 
-  /** The open project's engine. */
-  async function engineFor(): Promise<Result<PanGlossEngine>> {
+  /** A project's engine (the open project's when none is named). */
+  async function engineFor(project?: string): Promise<Result<PanGlossEngine>> {
     await restoring;
-    return engineSession.engineOf(cachedPath());
+    return engineSession.engineOf(project ?? cachedPath());
+  }
+
+  /** The open project and the `vern.grammarProjects` extras, synced with the setting: what a span can be routed to (#21, #95). */
+  async function currentCatalog(): Promise<CatalogProject[]> {
+    await restoring;
+    const configured =
+      vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+    // Nothing to open or close: skip the sync, so hover costs nothing extra without extra projects.
+    if (configured.length > 0 || extraProjects.length > 0)
+      extraProjects = await grammarProjects.sync(configured);
+    return catalogOf(openGrammar(), extraProjects);
+  }
+
+  /** The name and index of a project (the open one when none is named). */
+  function grammarOf(project?: string): { name: string; index: ProjectIndex } | undefined {
+    const open = session.project;
+    if (!project || project === open?.cachedPath)
+      return open && session.index
+        ? { name: basename(open.sourcePath, ".fwdata"), index: session.index }
+        : undefined;
+    const p = extraProjects.find((x) => x.handle.cachedPath === project);
+    return p && { name: basename(p.source, ".fwdata"), index: p.index };
   }
 
   /** What a routed search needs, or undefined when `vern.grammarProjects` adds no project to the open one. */
   async function routing(): Promise<Omit<RoutedSearchDeps, "sources"> | undefined> {
-    await restoring;
-    const configured =
-      vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
-    extraProjects = await grammarProjects.sync(configured);
-    const catalog = catalogOf(openGrammar(), extraProjects);
+    const catalog = await currentCatalog();
     if (catalog.length < 2) return undefined;
     const indexes = new Map<string, ProjectIndex>([
       ...extraProjects.map((p): [string, ProjectIndex] => [p.handle.cachedPath, p.index]),
@@ -202,10 +219,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     hintItem,
     vscode.commands.registerCommand("vern.showOutput", () => output.show(true)),
   );
+  const defaultOf = () => {
+    const open = cachedPath();
+    return open ? { defaultProject: open } : {};
+  };
+
   let lastQuiet: string | undefined;
   /** `engineFor` for work the user did not ask for (hover, cursor follow): a failure goes to the output channel, once. */
-  async function quietEngine(): Promise<PanGlossEngine | undefined> {
-    const r = await engineFor();
+  async function quietEngine(project?: string): Promise<PanGlossEngine | undefined> {
+    const r = await engineFor(project);
     if (r.ok) {
       lastQuiet = undefined;
       engineHint.recovered();
@@ -221,8 +243,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   }
 
   /** `engineFor`, telling the user about a failure with a popup. */
-  async function ensureEngine(): Promise<PanGlossEngine | undefined> {
-    const r = await engineFor();
+  async function ensureEngine(project?: string): Promise<PanGlossEngine | undefined> {
+    const r = await engineFor(project);
     if (r.ok) return r.value;
     // The binary's own failure was already shown while it was prepared.
     if (r.error.code === "no_project")
@@ -294,6 +316,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   analysis = registerAnalysis(context, {
     ensureEngine,
     quietEngine,
+    routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
+    grammar: grammarOf,
     log: (line) => output.appendLine(line),
     session,
     languages,
@@ -347,7 +371,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   const guide = registerGuide(context, {
     index: () => session.index,
-    loadedEngine: () => engineSession.readyEngine(cachedPath()),
+    grammars: () => ({
+      // Only what is already open: a Guide check never opens a project or starts a serve.
+      catalog: catalogOf(openGrammar(), extraProjects),
+      ...defaultOf(),
+      loadedEngine: (p) => engineSession.readyEngine(p),
+      indexOf: (p) => grammarOf(p)?.index,
+    }),
     projectPath: project,
     onProjectChanged: projectChanged.event,
     onEngineReady: engineReady.event,

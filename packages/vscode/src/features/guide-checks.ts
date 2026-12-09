@@ -1,10 +1,11 @@
 // Host side of the Guide's example checks (#14): wires the engine and the project index into the
 // pure checks of @vern/fwmd. Read only; nothing here writes a Guide or a project. No `vscode` import.
-import type { PanGlossEngine } from "@vern/engine";
+import { type CatalogProject, chooseGrammar, type PanGlossEngine } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type AnalysisLike,
   checkInterlinears,
+  type ExampleDeps,
   type FwmdDocument,
   type GuideChecks,
 } from "@vern/fwmd";
@@ -54,21 +55,38 @@ export function formIds(index: IndexLike): (m: string) => ReadonlySet<string> {
 }
 
 export interface GuideCheckDeps {
-  /** A loaded engine, never one that is started, downloaded or prompted for. Reuse of verdicts is its concern (CachingEngine). */
-  engine: Pick<PanGlossEngine, "analyze"> | undefined;
-  index: IndexLike | undefined;
+  /** The projects an example may belong to (the open project, then `vern.grammarProjects`); empty when none is open. */
+  catalog: readonly CatalogProject[];
+  /** The open project: takes an example with no language and wins a tie. */
+  defaultProject?: string | undefined;
+  /** A project's engine only when it is already loaded, never one that is started, downloaded or prompted for. Reuse of verdicts is its concern (CachingEngine). */
+  loadedEngine(project: string): Pick<PanGlossEngine, "analyze"> | undefined;
+  indexOf(project: string): IndexLike | undefined;
   isCurrent?: () => boolean;
 }
 
+/**
+ * Checks each example against the project for its language (#95): the word line's writing systems, else the
+ * Guide's vernacular, through `chooseGrammar` like search. An example no project covers is reported as such,
+ * never checked against the open project's grammar.
+ */
 export function runGuideChecks(doc: FwmdDocument, deps: GuideCheckDeps): Promise<GuideChecks> {
-  const { engine, index } = deps;
   return checkInterlinears(doc, {
-    ...(engine
-      ? {
-          analyze: (w: string) => engine.analyze(w, { detail: "full" }),
-        }
-      : { unavailable: index ? ("engine-not-loaded" as const) : ("no-project" as const) }),
-    ...(index ? { idsOf: formIds(index) } : {}),
+    unavailable: deps.catalog.length > 0 ? "engine-not-loaded" : "no-project",
+    forExample: (languages): ExampleDeps => {
+      if (deps.catalog.length === 0) return { unavailable: "no-project" };
+      const choice = chooseGrammar(languages, deps.catalog, deps.defaultProject);
+      if (!choice) return { unavailable: "no-grammar" };
+      const engine = deps.loadedEngine(choice.project);
+      const index = deps.indexOf(choice.project);
+      return {
+        scope: choice.project,
+        ...(engine
+          ? { analyze: (w: string) => engine.analyze(w, { detail: "full" }) }
+          : { unavailable: "engine-not-loaded" as const }),
+        ...(index ? { idsOf: formIds(index) } : {}),
+      };
+    },
     ...(deps.isCurrent ? { isCurrent: deps.isCurrent } : {}),
   });
 }
@@ -90,7 +108,7 @@ export async function guideChecksReply(
   req: { revision: number; uri: string },
   shown: ShownWorkingCopy | undefined,
   live: () => { uri: string; version: number } | undefined,
-  deps: Omit<GuideCheckDeps, "engine" | "isCurrent"> & { engine: () => GuideCheckDeps["engine"] },
+  deps: Omit<GuideCheckDeps, "isCurrent">,
 ): Promise<{ revision: number; uri: string; checks: GuideChecks } | undefined> {
   const same = () => {
     const l = live();
@@ -103,13 +121,7 @@ export async function guideChecksReply(
     );
   };
   if (!shown || !same()) return undefined;
-  const hasExamples = shown.document.blocks.some((b) => b.kind === "interlinear");
-  const { engine, ...rest } = deps;
-  const checks = await runGuideChecks(shown.document, {
-    ...rest,
-    engine: hasExamples ? engine() : undefined,
-    isCurrent: same,
-  });
+  const checks = await runGuideChecks(shown.document, { ...deps, isCurrent: same });
   return checks.state === "cancelled"
     ? undefined
     : { revision: req.revision, uri: req.uri, checks };
