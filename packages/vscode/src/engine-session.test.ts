@@ -1,9 +1,16 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeEngine, type Lexicon, type QueryScreen, type ServeEngineOptions } from "@vern/engine";
+import {
+  type CliQueryScreenOptions,
+  FakeEngine,
+  type Lexicon,
+  type PanGlossEngine,
+  type QueryScreen,
+  type ServeEngineOptions,
+} from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { EngineSession, type EngineSessionDeps, type ScreenSpec } from "./engine-session.ts";
+import { EngineSession, type EngineSessionDeps } from "./engine-session.ts";
 import { nodeFs } from "./language-host.ts";
 
 const lexicon = {} as Lexicon;
@@ -21,7 +28,7 @@ function setup(over: Partial<EngineSessionDeps> = {}) {
   const user = join(root, "user");
   mkdirSync(user);
   const engines: ServeEngineOptions[] = [];
-  const screens: ScreenSpec[] = [];
+  const screens: CliQueryScreenOptions[] = [];
   const events = { changes: 0, ready: [] as string[] };
   const state = { guess: false };
   const deps: EngineSessionDeps = {
@@ -34,6 +41,7 @@ function setup(over: Partial<EngineSessionDeps> = {}) {
     catalog: () => [],
     defaultProject: () => undefined,
     onLog: () => {},
+    configDebounceMs: 20,
     onChange: () => void events.changes++,
     onReady: (p) => void events.ready.push(p),
     createEngine: (o) => {
@@ -94,8 +102,8 @@ describe("EngineSession", () => {
     });
   });
 
-  it("gives each serve and screen the limits of the workspace folder that owns the project", async () => {
-    const { make, root, engines, screens } = setup();
+  it("gives each serve the limits of the workspace folder that owns the project", async () => {
+    const { make, root, engines } = setup();
     const one = join(root, "one");
     const two = join(root, "two");
     writeConfig(one, { workSteps: 111 });
@@ -107,7 +115,6 @@ describe("EngineSession", () => {
     await session.searchDepsFor("/in-one", lexicon);
     await session.searchDepsFor("/in-two", lexicon);
     expect(engines.map((e) => e.limits)).toEqual([{ workSteps: 111 }, { workSteps: 222 }]);
-    expect(screens.map((sp) => sp.limits)).toEqual([{ workSteps: 111 }, { workSteps: 222 }]);
   });
 
   it("falls back to the first folder for a project outside every folder, and to the user scope with no folder", async () => {
@@ -136,6 +143,83 @@ describe("EngineSession", () => {
     expect(await session.configFilesChanged()).toBe(true);
     await session.engineOf("/p");
     expect(a.engines.map((e) => e.limits)).toEqual([{ workSteps: 1 }, { workSteps: 2 }]);
+  });
+
+  it("coalesces a burst of config events into one check and at most one reset", async () => {
+    const a = setup();
+    const folder = join(a.root, "ws");
+    writeConfig(folder, { workSteps: 1 });
+    const session = a.make({ folders: () => [folder] });
+    await session.engineOf("/p");
+    let before = a.events.changes;
+    await session.reset(); // what one reset of a built pool repaints
+    const perReset = a.events.changes - before;
+    await session.engineOf("/p");
+    before = a.events.changes;
+    writeConfig(folder, { workSteps: 2 });
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () => session.configFilesChanged()),
+    );
+    expect(results).toEqual(Array(6).fill(true));
+    expect(a.events.changes - before).toBe(perReset);
+  });
+
+  it("keeps the previous limits while a config file is half written", async () => {
+    const a = setup();
+    const folder = join(a.root, "ws");
+    writeConfig(folder, { workSteps: 1 });
+    const session = a.make({ folders: () => [folder] });
+    await session.engineOf("/p");
+    const before = a.events.changes;
+    writeFileSync(
+      join(folder, ".pangloss", "pangloss.config.json"),
+      '{ "version": 1, "limits": { "workS',
+    );
+    expect(await session.configFilesChanged()).toBe(false);
+    expect(a.events.changes).toBe(before);
+    writeConfig(folder, { workSteps: 3 });
+    expect(await session.configFilesChanged()).toBe(true);
+    await session.engineOf("/p");
+    expect(a.engines.at(-1)?.limits).toEqual({ workSteps: 3 });
+  });
+
+  it("drops a released project's screen so the next search builds a fresh one", async () => {
+    const { session, screens } = setup();
+    await session.searchDepsFor("/p", lexicon);
+    await session.release("/p");
+    await session.searchDepsFor("/p", lexicon);
+    expect(screens.map((s) => s.grammar)).toEqual(["/p", "/p"]);
+  });
+
+  it("fails an analyze that is in flight when the pool is reset, without throwing", async () => {
+    let finish: (() => void) | undefined;
+    const slow = (): PanGlossEngine => {
+      const inner = new FakeEngine({ analyses: {}, known: [] });
+      return {
+        get state() {
+          return inner.state;
+        },
+        onStateChange: (l) => inner.onStateChange(l),
+        loadProject: (path) => inner.loadProject(path),
+        screen: (w) => inner.screen(w),
+        segment: (r, o) => inner.segment(r, o),
+        analyze: () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ ok: false, error: { code: "cancelled", message: "stopped" } });
+          }),
+        dispose: async () => {
+          finish?.();
+          await inner.dispose();
+        },
+      };
+    };
+    const { session } = setup({ createEngine: slow });
+    const engine = await session.engineOf("/p");
+    if (!engine.ok) throw new Error("no engine");
+    const pending = engine.value.analyze("w");
+    await new Promise((r) => setTimeout(r, 5));
+    await session.reset();
+    expect(await pending).toMatchObject({ ok: false, error: { code: "cancelled" } });
   });
 
   it("repaints on a state change and reports the ready edge once", async () => {

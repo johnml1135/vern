@@ -29,9 +29,6 @@ export interface SessionSettings {
   idleMinutes: number | undefined;
 }
 
-/** A screen's options plus the limits the serve of the same project runs under. */
-export type ScreenSpec = CliQueryScreenOptions & { limits?: ConfigLimits };
-
 export interface EngineSessionDeps {
   /** The pangloss binary, prepared (downloaded, checked); undefined when that failed. The host shows its own failure. */
   resolveBinary(): Promise<string | undefined>;
@@ -54,7 +51,9 @@ export interface EngineSessionDeps {
   onReady(project: string): void;
   /** Seams for tests; default to the real serve and `pangloss screen`. */
   createEngine?(opts: ServeEngineOptions): PanGlossEngine;
-  createScreen?(spec: ScreenSpec): QueryScreen;
+  /** Quiet period before config events are acted on; default 300 ms. */
+  configDebounceMs?: number;
+  createScreen?(spec: CliQueryScreenOptions): QueryScreen;
 }
 
 /** Everything fixed when a pool is built: the binary, the settings, the limits per folder, the screens. */
@@ -71,6 +70,8 @@ interface Limits {
   byFolder: Map<string, ConfigLimits>;
   /** The user scope alone, for a session with no workspace folder. */
   user: ConfigLimits;
+  /** A config file failed to read or parse (a half-written save): these limits are defaults, not what the user wrote. */
+  invalid: boolean;
 }
 
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
@@ -85,11 +86,15 @@ const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p)
  * - Serve limits (`pangloss.config` `limits`) are resolved per owning workspace folder: the folder that
  *   contains the project's source, else the first folder (the cached copy lives elsewhere, so a project
  *   outside every folder still takes the workspace's limits), else the user scope.
- * - The query screen of a project is built once per pool, with the pool's `guess` and the project's limits.
+ * - The query screen of a project is built once per pool (until the project is released), with the pool's `guess`.
  */
 export class EngineSession {
   readonly #deps: EngineSessionDeps;
   readonly #holder: PoolHolder<EnginePool, Snapshot>;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #waiters: Array<(reset: boolean) => void> = [];
+  #running = false;
+  #again = false;
 
   constructor(deps: EngineSessionDeps) {
     this.#deps = deps;
@@ -136,12 +141,15 @@ export class EngineSession {
   async #readLimits(): Promise<Limits> {
     const user = this.#deps.userRoot;
     const byFolder = new Map<string, ConfigLimits>();
+    let invalid = false;
     for (const f of this.#deps.folders()) {
-      const { config } = await resolveConfig(this.#deps.fs, { user, workspace: f });
+      const { config, diagnostics } = await resolveConfig(this.#deps.fs, { user, workspace: f });
       byFolder.set(resolve(f), config.limits);
+      invalid ||= diagnostics.some((d) => d.severity === "error");
     }
-    const { config } = await resolveConfig(this.#deps.fs, { user });
-    return { byFolder, user: config.limits };
+    const { config, diagnostics } = await resolveConfig(this.#deps.fs, { user });
+    invalid ||= diagnostics.some((d) => d.severity === "error");
+    return { byFolder, user: config.limits, invalid };
   }
 
   #limitsFor(limits: Limits, project: string): ConfigLimits {
@@ -177,7 +185,10 @@ export class EngineSession {
 
   /** Stops one project's serve; the next request starts it again. */
   async release(project: string | undefined): Promise<void> {
-    if (project) await this.pool()?.release(project);
+    if (project) {
+      await this.pool()?.release(project);
+      this.#holder.currentRouter()?.screens.delete(project);
+    }
     this.#deps.onChange();
   }
 
@@ -221,11 +232,11 @@ export class EngineSession {
     if (!project || !lexicon) return noProject(`project ${project} is not open`);
     let screen = snap.screens.get(project);
     if (!screen) {
-      const spec: ScreenSpec = {
+      // `pangloss screen` takes no limit flags (0.39.x), so only the serve runs under the config's limits.
+      const spec: CliQueryScreenOptions = {
         command: snap.binary,
         grammar: project,
         guess: snap.settings.guess,
-        limits: this.#limitsFor(snap.limits, project),
       };
       screen = (this.#deps.createScreen ?? ((s) => new CliQueryScreen(s)))(spec);
       snap.screens.set(project, screen);
@@ -240,19 +251,52 @@ export class EngineSession {
   }
 
   /**
-   * A `pangloss.config.json` or the workspace folders changed: rebuild only when the limits any serve
-   * would run under differ, so a language edit does not restart serves. True when it reset.
+   * A `pangloss.config.json` or the workspace folders changed: after the events settle (a save is often
+   * several), re-read the limits and rebuild only if they differ, so a language edit does not restart
+   * serves. One check runs at a time; an event during it earns one more run. A config that does not
+   * parse (a half-written save) keeps the previous limits. Resolves true when it reset.
    */
-  async configFilesChanged(): Promise<boolean> {
+  configFilesChanged(): Promise<boolean> {
+    return new Promise((done) => {
+      this.#waiters.push(done);
+      clearTimeout(this.#timer);
+      this.#timer = setTimeout(() => void this.#flush(), this.#deps.configDebounceMs ?? 300);
+    });
+  }
+
+  async #flush(): Promise<void> {
+    if (this.#running) {
+      this.#again = true;
+      return;
+    }
+    this.#running = true;
+    let reset = false;
+    try {
+      do {
+        this.#again = false;
+        reset = (await this.#recheckLimits()) || reset;
+      } while (this.#again);
+    } finally {
+      this.#running = false;
+      const waiters = this.#waiters.splice(0);
+      for (const w of waiters) w(reset);
+    }
+  }
+
+  async #recheckLimits(): Promise<boolean> {
     const snap = this.#holder.currentRouter();
     if (!snap) return false;
     const fresh = await this.#readLimits();
-    if (sameLimits(fresh, snap.limits)) return false;
+    // A reset or a rebuild while we read: this answer is for a pool that is gone.
+    if (this.#holder.currentRouter() !== snap) return false;
+    if (fresh.invalid || sameLimits(fresh, snap.limits)) return false;
     await this.reset();
     return true;
   }
 
   async dispose(): Promise<void> {
+    clearTimeout(this.#timer);
+    for (const w of this.#waiters.splice(0)) w(false);
     await this.#holder.dispose();
   }
 }
