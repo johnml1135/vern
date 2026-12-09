@@ -24,16 +24,21 @@ export interface EntryCardProps {
   onCopyLink?: (link: string) => void | Promise<void>;
 }
 
-/** FieldWorks link to a lexicon entry; the project name is its database. */
+/**
+ * FieldWorks link to a lexicon entry, in the form FieldWorks writes (FwLinkArgs.ToString: the whole
+ * `database=..&tool=..&guid=..&tag=` query percent-encoded, `silfw://localhost/link?...`) and fwmd writes
+ * (`silfwUrl`, packages/fwmd/src/write.ts). The project name is the database.
+ */
 export function silfwLink(project: string, guid: string): string {
-  const q = new URLSearchParams({
-    app: "flex",
-    database: project,
-    server: "",
-    tool: "default",
-    guid,
-  });
-  return `silfw://localhost/link?${q.toString()}&tag=`;
+  const q = `database=${project}&tool=lexiconEdit&guid=${guid}&tag=`;
+  return `silfw://localhost/link?${pct(q)}`;
+}
+
+/** `encodeURIComponent` with lowercase hex and `~` and `'` encoded too, as .NET's `HttpUtility.UrlEncode` writes. */
+function pct(s: string): string {
+  return encodeURIComponent(s)
+    .replace(/[~']/g, (ch) => `%${ch.charCodeAt(0).toString(16)}`)
+    .replace(/%[0-9A-F]{2}/g, (m) => m.toLowerCase());
 }
 
 function chosenSenses(senses: Sense[], match: EntryMatch | undefined): Set<string> {

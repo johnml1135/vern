@@ -73,14 +73,25 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
 /** serve discards a request line longer than this (newline excluded) and answers `request_too_large` with a null id. */
 export const MAX_REQUEST_LINE_BYTES = 1_048_576;
 
-/** Fields of the objects nested in a request, by op and path (`[]` is an array item). */
+/**
+ * Fields of the objects nested in a request, by op and path (`[]` is an array item): no narrower than
+ * PanGloss v0.39.24's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject).
+ * Only these paths are walked, so a `suggest` costTable is never visited. Add a path when vern sends a new one.
+ */
 const NESTED_FIELDS: Record<string, readonly string[]> = {
-  "check.checks[]": ["word"],
+  "check.checks[]": ["word", "runs", "languages", "detectedLanguage"],
+  "check.checks[].runs[]": ["text", "language"],
   "screen.queries[]": ["name", "objects"],
-  "screen.queries[].objects[]": ["kind", "id"],
+  "screen.queries[].objects[]": ["kind", "id", "mayBeAbsent"],
 };
 
-/** The first nested field serve does not accept, or an empty `id` or `name`, under `path`; undefined when clean. */
+/** The nested fields serve refuses when empty (`bad_request`), by path. */
+const NON_EMPTY: Record<string, readonly string[]> = {
+  "screen.queries[]": ["name"],
+  "screen.queries[].objects[]": ["id"],
+};
+
+/** The first unknown field or empty id/name under `path`, walking only the paths in NESTED_FIELDS. */
 function nestedViolation(path: string, value: unknown): string | undefined {
   if (Array.isArray(value)) {
     for (const item of value) {
@@ -89,11 +100,12 @@ function nestedViolation(path: string, value: unknown): string | undefined {
     }
     return undefined;
   }
-  if (typeof value !== "object" || value === null) return undefined;
   const known = NESTED_FIELDS[path];
+  if (!known || typeof value !== "object" || value === null) return undefined;
+  const mustHave = NON_EMPTY[path] ?? [];
   for (const [k, v] of Object.entries(value)) {
-    if (known && !known.includes(k)) return `unknown request field ${k} in ${path}`;
-    if ((k === "id" || k === "name") && v === "") return `empty ${k} in ${path}`;
+    if (!known.includes(k)) return `unknown request field ${k} in ${path}`;
+    if (mustHave.includes(k) && v === "") return `empty ${k} in ${path}`;
     const inner = nestedViolation(`${path}.${k}`, v);
     if (inner) return inner;
   }
@@ -105,6 +117,7 @@ function unknownFields(op: string, params: Record<string, unknown>): string | un
   const known = KNOWN_FIELDS[op];
   const bad = known ? Object.keys(params).filter((k) => !known.includes(k)) : [];
   if (bad.length) return `unknown request field ${bad.join(", ")} for ${op}`;
+  if (params.id === "") return `empty id for ${op}`;
   for (const [k, v] of Object.entries(params)) {
     const inner = nestedViolation(`${op}.${k}`, v);
     if (inner) return inner;

@@ -153,7 +153,12 @@ describe("AnalysisPanel entry card on click", () => {
 
   it("copies the silfw link built from the picked morph's entryId on the wire", async () => {
     const onCopyLink = vi.fn();
-    show({ ...withWord(membaca), project: "Motif-J5-Indonesian" }, byId, { onCopyLink });
+    // The loaded entry carries another id: only the wire's entryId may feed the link.
+    const loadOther = async (id: string) => {
+      const e = await byId(id);
+      return e ? { ...e, id: "not-the-wire-guid" } : undefined;
+    };
+    show({ ...withWord(membaca), project: "Motif-J5-Indonesian" }, loadOther, { onCopyLink });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /meⁿ/ }));
     });

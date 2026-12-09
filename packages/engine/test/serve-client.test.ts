@@ -227,6 +227,30 @@ describe("ServeClient against FakePangloss", () => {
 });
 
 describe("ServeClient request guards", () => {
+  it("lets every field PanGloss documents pass, and never walks a costTable", async () => {
+    const c = client("basic");
+    await c.start();
+    const sent = async (op: string, params: Record<string, unknown>) =>
+      ((await c.request(op, params).catch((e: unknown) => e)) as { code?: string }).code;
+    const costTable = { schema: "x", id: "", name: "", sub: { id: "" } };
+    expect(await sent("suggest", { word: "a", costTable })).not.toBe("bad_request");
+    expect(
+      await sent("screen", {
+        words: ["a"],
+        queries: [{ name: "q", objects: [{ kind: "root", id: "x", mayBeAbsent: true }] }],
+      }),
+    ).not.toBe("bad_request");
+    expect(
+      await sent("check", {
+        languages: ["a"],
+        checks: [
+          { word: "a", detectedLanguage: "a", languages: ["a"] },
+          { runs: [{ text: "a", language: "a" }] },
+        ],
+      }),
+    ).not.toBe("bad_request");
+  });
+
   it("never sends an unknown parse field or an empty op; matches on code", async () => {
     const c = client("basic");
     await c.start();
