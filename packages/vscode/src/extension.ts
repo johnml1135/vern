@@ -7,6 +7,7 @@ import {
   type PanGlossEngine,
   type Result,
   type RoutedSearchDeps,
+  readRoots,
   type WordAnalysis,
   type WorkspaceDeps,
 } from "@vern/engine";
@@ -146,6 +147,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         : extraProjects.find((p) => p.handle.cachedPath === cached)?.source,
     catalog: () => catalogOf(openGrammar(), extraProjects),
     defaultProject: cachedPath,
+    // The workspace's roots file for the project's default language: a respawned serve is handed it again.
+    lexiconOf: (cached) => {
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      const lang = grammarOf(cached)
+        ?.index.ws()
+        .find((w) => w.kind === "vern" && w.isDefault)?.id;
+      if (!folder || !lang) return undefined;
+      const read = readRoots(folder, lang);
+      return read.ok ? read.value : undefined;
+    },
     onLog: (line) => output.appendLine(line),
     onChange: render,
     // The edge into ready for a project: the Guide preview can now run the checks it had to skip.
@@ -507,7 +518,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       session.project?.cachedPath === p
         ? session.project.sourcePath
         : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
-    release: (p) => engineSession.release(p),
     spell,
     onProjectChanged: projectChanged.event,
     rpcCalls,

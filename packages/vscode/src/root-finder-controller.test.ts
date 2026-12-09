@@ -58,7 +58,7 @@ async function setup(data: Partial<FakeEngineData> = {}, over: Partial<RootFinde
     grammarName: "Swahili",
     glossLanguage: "en",
   };
-  const log = { changed: 0, reloads: 0, ignored: [] as string[], accepted: 0, prepared: 0 };
+  const log = { changed: 0, ignored: [] as string[], accepted: 0, prepared: 0 };
   const deps: RootFinderDeps = {
     projects: () => [{ project: "/p", label: "Swahili" }],
     defaultProject: () => "/p",
@@ -68,10 +68,6 @@ async function setup(data: Partial<FakeEngineData> = {}, over: Partial<RootFinde
     },
     engine: async () => ({ ok: true, value: engine }),
     store: () => ({ ok: true, value: target }),
-    reload: async () => {
-      log.reloads++;
-      return { ok: true, value: undefined };
-    },
     ignore: async (_p, words) => void log.ignored.push(...words),
     accepted: () => void log.accepted++,
     changed: () => void log.changed++,
@@ -146,7 +142,6 @@ describe("RootFinderController", () => {
       ["kitab", [NOUN.id]],
     ]);
     expect(engine.lexiconCalls).toBe(1);
-    expect(log.reloads).toBe(0);
     expect(log.accepted).toBe(1);
     // kitabu, vitabu and kitabuni parse now; "vitabu" also left the "tab" row, which had only it.
     expect(summary(c)).toEqual([["kit", "verb", 1, 10]]);
@@ -173,12 +168,19 @@ describe("RootFinderController", () => {
     expect(summary(c)).toEqual([["kit", "verb", 1, 10]]);
   });
 
-  it("restarts the serve when PanGloss lacks lexicon", async () => {
-    const { c, engine, log } = await setup({ noLexicon: true });
+  it("only saves the roots when PanGloss lacks lexicon, and says so plainly", async () => {
+    const { c, engine, target } = await setup({ noLexicon: true });
     await c.run();
     await c.accept([{ key: c.state().rows[0]?.key as string }]);
     expect(engine.lexiconCalls).toBe(0);
-    expect(log.reloads).toBe(1);
+    const doc = readRoots(target.workspaceDir, "swh");
+    expect(doc.ok && doc.value?.entries).toHaveLength(1);
+    expect(c.state().notes).toContain(
+      "The roots are saved. PanGloss will use the added stems once it offers lexicon.",
+    );
+    expect(c.state().error).toBeUndefined();
+    // Nothing flipped: the rows stay.
+    expect(c.state().rows).toHaveLength(3);
   });
 
   it("keeps the rows and says so when the roots cannot be written", async () => {

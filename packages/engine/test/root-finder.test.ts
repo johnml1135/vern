@@ -117,6 +117,24 @@ describe("proposeStems", () => {
     expect(r.ok && r.value.undecided).toEqual([]);
   });
 
+  it("keeps the first stop reason, not the last", async () => {
+    const reasons = ["deadline", "work_limit"];
+    const engine = {
+      stems: async (ws: string[]) => ({
+        ok: true as const,
+        value: {
+          results: [],
+          complete: false,
+          stopReason: reasons.shift() ?? "deadline",
+          ...{ ws },
+        },
+      }),
+    };
+    const r = await proposeStems(engine, ["a", "b"], { chunk: 1 });
+    expect(r.ok && r.value.stopReason).toBe("deadline");
+    expect(r.ok && r.value.undecided).toEqual(["a", "b"]);
+  });
+
   it("marks a word undecided when a request stops with nothing finished, and goes on", async () => {
     const e = new FakeEngine({ analyses: {}, known: [], stems: table(3), stemsPerCall: 0 });
     await e.loadProject("p");
@@ -251,6 +269,47 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     });
     expect(readFileSync(s.log, "utf8").trim().split("\n")).toHaveLength(1);
     await s.done();
+  });
+
+  it("sends the lexicon again at every start of a serve that lists it, before the next request", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-stems-"));
+    dirs.push(dir);
+    const log = join(dir, "log");
+    writeFileSync(log, "");
+    const doc = { schemaVersion: 1 } as unknown as LexiconDocument;
+    let held: LexiconDocument | undefined = doc;
+    const e = new ServeEngine({
+      command: process.execPath,
+      prefixArgs: ["-e", script(["check", "lexicon"], log), "--"],
+      readyTimeoutMs: 10_000,
+      requestTimeoutMs: 5_000,
+      lexicon: () => held,
+    });
+    await e.loadProject("ignored");
+    // A respawn: the pool or a crash starts a fresh serve with no overlay.
+    await e.loadProject("ignored2");
+    const sent = () =>
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l) as { op: string; document?: unknown })
+        .filter((r) => r.op === "lexicon");
+    expect(sent().map((r) => r.op)).toEqual(["lexicon", "lexicon"]);
+    expect(sent()[1]?.document).toEqual(doc);
+    held = undefined;
+    await e.loadProject("ignored3");
+    expect(sent()).toHaveLength(2);
+    await e.dispose();
+    // A serve that does not list lexicon is never sent one.
+    const bare = new ServeEngine({
+      command: process.execPath,
+      prefixArgs: ["-e", script(["check"], log), "--"],
+      readyTimeoutMs: 10_000,
+      lexicon: () => doc,
+    });
+    await bare.loadProject("x");
+    expect(sent()).toHaveLength(2);
+    await bare.dispose();
   });
 
   it("sends the lexicon document inline, and answers unsupported_op without the capability", async () => {

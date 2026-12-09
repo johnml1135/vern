@@ -12,6 +12,7 @@ import {
   type EngineRouter,
   type EngineState,
   type Lexicon,
+  type LexiconDocument,
   type LoadedGrammar,
   type PanGlossEngine,
   type Result,
@@ -67,6 +68,8 @@ export interface EngineSessionDeps {
   createEngine?(opts: ServeEngineOptions): PanGlossEngine;
   /** The dictionary packs passed to each serve at start as `--dictionary` (only to a binary whose `--describe` lists the flag). */
   dictionaries?(): readonly DictionaryPack[];
+  /** The LexiconDocument (the workspace's roots file) a project's serve is handed at every start, when PanGloss lists `lexicon`. */
+  lexiconOf?(project: string): LexiconDocument | undefined;
   /** Seam for tests: does this binary take `serve --dictionary`? Default: read `pangloss --describe`. */
   hasDictionaryFlag?(binary: string): Promise<boolean>;
   /** Quiet period before config events are acted on; default 300 ms. */
@@ -134,6 +137,7 @@ export class EngineSession {
           guess: settings.guess,
           limits: this.#limitsFor(snapshot.limits, project),
           onLog: d.onLog,
+          ...(d.lexiconOf ? { lexicon: () => d.lexiconOf?.(project) } : {}),
           ...(d.dictionaries && dictionaryFlag
             ? { dictionaries: d.dictionaries, dictionaryFlag }
             : {}),

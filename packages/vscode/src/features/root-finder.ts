@@ -27,8 +27,6 @@ export interface RootFinderDeps {
   indexOf(project: string): ProjectIndex | undefined;
   /** The FieldWorks project the cached copy came from, for the write guard. */
   sourceOf(project: string): string | undefined;
-  /** Stops a project's serve (the next request starts it). */
-  release(project: string): Promise<void>;
   spell: Pick<SpellFeature, "clearCaches" | "refreshAll" | "ignoreWords">;
   onProjectChanged: vscode.Event<void>;
   rpcCalls: (keyof Api)[];
@@ -42,7 +40,7 @@ export interface RootFinderFeature {
 /**
  * The Root finder (#136): a webview view that proposes roots for the unknown words with PanGloss's batch `stems`
  * and writes the accepted ones to `.pangloss/roots.<lang>.json`. Where PanGloss lacks `stems` it says so quietly;
- * where it lacks `lexicon` an Accept restarts the serve.
+ * where it lacks `lexicon` an Accept only saves the roots.
  */
 export function register(
   context: vscode.ExtensionContext,
@@ -100,11 +98,6 @@ export function register(
           glossLanguage: gloss,
         },
       };
-    },
-    async reload(project) {
-      await deps.release(project);
-      const engine = await deps.engineFor(project);
-      return engine.ok ? engine.value.loadProject(project) : engine;
     },
     async ignore(project, words) {
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;

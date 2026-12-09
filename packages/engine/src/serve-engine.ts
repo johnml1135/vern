@@ -54,6 +54,12 @@ export interface ServeEngineOptions {
   dictionaries?: () => readonly DictionaryPack[];
   /** `pangloss --describe` lists `--dictionary` for `serve` (`describeHasDictionaryFlag`). Default false. */
   dictionaryFlag?: boolean;
+  /**
+   * The LexiconDocument PanGloss should hold for this project (the workspace's roots file), read at every start.
+   * A serve whose `ready` lists `lexicon` is sent it before the load finishes, so a respawn (crash, pool eviction,
+   * reload) never loses the added stems. A failed send is logged; the load still succeeds.
+   */
+  lexicon?: () => LexiconDocument | undefined;
 }
 
 const asError = (e: unknown): EngineError =>
@@ -155,7 +161,19 @@ export class ServeEngine implements PanGlossEngine {
       // dispose() ran during the load: it already set idle, so do not overwrite that.
       if (this.#client !== client)
         return fail("disposed", "the engine was disposed during the load");
-      this.#set({ kind: "ready", project: path, loadMs: ready.loadMs, ...readyInfo(ready) });
+      const info = readyInfo(ready);
+      const doc = info.capabilities?.includes("lexicon") ? this.#opts.lexicon?.() : undefined;
+      if (doc) {
+        try {
+          await client.request("lexicon", { document: doc });
+        } catch (e) {
+          // Not fatal: the roots stay in their file and the next Accept sends them again.
+          this.#opts.onLog?.(`lexicon not resent after start: ${asError(e).message}`);
+        }
+        if (this.#client !== client)
+          return fail("disposed", "the engine was disposed during the load");
+      }
+      this.#set({ kind: "ready", project: path, loadMs: ready.loadMs, ...info });
       return { ok: true, value: undefined };
     } catch (e) {
       const error = asError(e);

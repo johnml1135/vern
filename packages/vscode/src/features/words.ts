@@ -10,6 +10,7 @@ import {
   type SpellEngine,
   scriptsOfTags,
   type WordClass,
+  type WorkspaceWords,
   workspaceWordforms,
 } from "@vern/engine";
 import * as vscode from "vscode";
@@ -17,6 +18,7 @@ import type { LanguageHost } from "../language-host.ts";
 import {
   type GroupView,
   type LanguageView,
+  SharedScan,
   type WordGroupKey,
   type WordRow,
   WordsController,
@@ -81,8 +83,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const treeChanged = new vscode.EventEmitter<Node | undefined>();
   let ignoreCase = false;
 
-  const reading: Pick<WordsControllerDeps, "scan" | "classify" | "labelOf" | "log"> = {
-    async scan(signal) {
+  /** One scan for the tree and the Root finder: neither reads the workspace twice. */
+  const shared = new SharedScan();
+  const readWorkspace = async (signal: AbortSignal): Promise<Result<WorkspaceWords>> => {
+    {
       const ws = await deps.search.workspace(signal);
       const sources = await deps.languages.sourcesResolver();
       const catalog = await deps.catalog();
@@ -104,7 +108,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         code: ws.code,
         signal,
       });
-    },
+    }
+  };
+
+  const reading: Pick<WordsControllerDeps, "scan" | "classify" | "labelOf" | "log"> = {
+    scan: (signal, fresh) => shared.get(readWorkspace, signal, fresh),
     async classify(project, words, signal): Promise<Result<Map<string, WordClass>>> {
       if (project === undefined) {
         // No grammar covers these spans: another language, unless on the (default-language) ignore list.
@@ -331,6 +339,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     // Nothing is read until the view is first shown: a scan reads every file and may start serves.
     treeView.onDidChangeVisibility((e) => e.visible && ensureStarted()),
     deps.onProjectChanged(() => {
+      shared.reset();
       controller.invalidate();
       started = false;
       if (treeView.visible) ensureStarted();

@@ -33,8 +33,6 @@ export interface RootFinderDeps {
   engine(project: string): Promise<Result<PanGlossEngine>>;
   /** Where an accepted root is written, or why it cannot be. */
   store(project: string): Result<AcceptTarget>;
-  /** Stops the project's serve and loads it again: the native way to pick up a new lexicon when PanGloss lacks `lexicon`. */
-  reload(project: string): Promise<Result<void>>;
   /** Puts words on the project's ignore list. */
   ignore(project: string, words: string[]): Promise<void>;
   /** Roots changed what the grammar accepts: drop what was remembered about it and refresh the squiggles. */
@@ -291,8 +289,7 @@ export class RootFinderController {
   }
 
   /**
-   * Writes the rows as Added stems in one write, hands PanGloss the new lexicon (`lexicon`, else a restart of the
-   * serve), then re-checks the words those rows explained: a word that now parses leaves every row.
+   * Writes the rows as Added stems in one write, hands PanGloss the new lexicon (`lexicon`; without it the roots are only saved), then re-checks the words those rows explained: a word that now parses leaves every row.
    */
   async accept(items: readonly RootAcceptItem[]): Promise<Result<number>> {
     const project = this.#project;
@@ -323,17 +320,18 @@ export class RootFinderController {
     if (!written.ok) return this.#acceptFailed(written.error);
     const engine = await this.#deps.engine(project);
     if (!engine.ok) return this.#acceptFailed(engine.error);
-    const applied = supportsOp(engine.value, "lexicon")
-      ? await engine.value.lexicon(written.value.document)
-      : await this.#deps.reload(project);
+    const lexicon = supportsOp(engine.value, "lexicon");
+    const applied = lexicon ? await engine.value.lexicon(written.value.document) : undefined;
     this.#deps.accepted(project);
     const n = written.value.added.length;
     this.#notes.push(
       `Added ${n} root${n === 1 ? "" : "s"}${written.value.skipped.length ? `, ${written.value.skipped.length} already there` : ""}.`,
     );
-    if (!applied.ok) {
+    if (!applied || !applied.ok) {
       this.#notes.push(
-        `PanGloss did not take the new roots (${applied.error.message}); they are saved and apply when the grammar reloads.`,
+        applied
+          ? `PanGloss did not take the new roots (${applied.error.message}); they are saved in the roots file.`
+          : "The roots are saved. PanGloss will use the added stems once it offers lexicon.",
       );
       this.#deps.changed();
       return { ok: true, value: n };

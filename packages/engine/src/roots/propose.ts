@@ -19,7 +19,7 @@ export interface ProposeOutcome {
   results: WordStems[];
   /** Words a request stopped on even when sent alone (deadline): no proposal, never a "no root". */
   undecided: string[];
-  /** The last stop reason seen (`deadline`, ...). */
+  /** The first stop reason seen (`deadline`, ...). */
   stopReason?: string;
   /** The run was cancelled; `results` is what finished before. */
   cancelled: boolean;
@@ -49,7 +49,7 @@ export async function proposeStems(
       return r;
     }
     const { results, complete, stopReason } = r.value;
-    if (stopReason) out.stopReason = stopReason;
+    if (stopReason) out.stopReason ??= stopReason;
     if (results.length > 0) {
       out.results.push(...results);
       opts.onChunk?.(results);

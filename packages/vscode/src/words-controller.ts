@@ -23,8 +23,11 @@ export const CLASSIFY_CHUNK = 500;
 
 /** What the host gives the controller; no `vscode` in it. */
 export interface WordsDeps {
-  /** Reads the workspace and finds its wordforms per project. */
-  scan(signal: AbortSignal): Promise<Result<WorkspaceWords>>;
+  /**
+   * Reads the workspace and finds its wordforms per project. `fresh` asks for a new read (Refresh); otherwise a
+   * scan another view already made may be reused (`SharedScan`).
+   */
+  scan(signal: AbortSignal, fresh: boolean): Promise<Result<WorkspaceWords>>;
   /**
    * The words of a project's own spans, classified (verdicts, other languages, script, ignore list). Project
    * undefined: spans no grammar covers, which are another language unless ignored.
@@ -71,6 +74,53 @@ export interface WordsView {
   languages: LanguageView[];
   /** Distinct wordforms the cap left out. */
   truncated: number;
+}
+
+/**
+ * One workspace scan shared by the views that count words (the Words tree and the Root finder): the first caller
+ * reads, the others wait for and reuse it. A caller's own abort only stops its wait; the read goes on for the rest.
+ * `fresh` (Refresh) and `reset` (project changed) drop it.
+ */
+export class SharedScan {
+  #current: { promise: Promise<Result<WorkspaceWords>>; ctl: AbortController } | undefined;
+
+  reset(): void {
+    this.#current?.ctl.abort();
+    this.#current = undefined;
+  }
+
+  async get(
+    read: (signal: AbortSignal) => Promise<Result<WorkspaceWords>>,
+    signal: AbortSignal,
+    fresh: boolean,
+  ): Promise<Result<WorkspaceWords>> {
+    if (fresh) this.reset();
+    if (!this.#current) {
+      const ctl = new AbortController();
+      const promise = read(ctl.signal).then((r) => {
+        // A failed or cancelled read is not kept.
+        if (!r.ok && this.#current?.promise === promise) this.#current = undefined;
+        return r;
+      });
+      this.#current = { promise, ctl };
+    }
+    const gone = (): Result<WorkspaceWords> => ({
+      ok: false,
+      error: { code: "cancelled", message: "cancelled" },
+    });
+    if (signal.aborted) return gone();
+    let off = () => {};
+    const aborted = new Promise<Result<WorkspaceWords>>((resolve) => {
+      const f = () => resolve(gone());
+      signal.addEventListener("abort", f, { once: true });
+      off = () => signal.removeEventListener("abort", f);
+    });
+    try {
+      return await Promise.race([this.#current.promise, aborted]);
+    } finally {
+      off();
+    }
+  }
 }
 
 const cancelled = (e: EngineError) => e.code === "cancelled";
@@ -121,13 +171,13 @@ export class WordsController {
   refresh(): Promise<void> {
     this.#classes.clear();
     this.#scan = undefined;
-    return this.#start(true);
+    return this.#start(true, true);
   }
 
   /** A new filter: re-reads nothing, classifies what is new, replaces the run in flight. */
   setFilter(filter: WordPattern): Promise<void> {
     this.#filter = filter;
-    return this.#start(this.#scan === undefined);
+    return this.#start(this.#scan === undefined, false);
   }
 
   /** A word was added to an ignore list: only its class is read again (verdicts are cached), nothing is rescanned. */
@@ -135,7 +185,7 @@ export class WordsController {
     const w = word.normalize("NFC");
     for (const known of this.#classes.values())
       for (const k of known.keys()) if (k.normalize("NFC") === w) known.delete(k);
-    return this.#start(false);
+    return this.#start(false, false);
   }
 
   /** The project or its settings changed: the verdicts are stale. */
@@ -153,24 +203,24 @@ export class WordsController {
     this.#run?.abort();
   }
 
-  #start(rescan: boolean): Promise<void> {
+  #start(rescan: boolean, fresh: boolean): Promise<void> {
     this.#run?.abort();
     const mine = new AbortController();
     this.#run = mine;
     this.#error = undefined;
     this.#status = rescan ? "scanning" : "checking";
     this.#deps.changed();
-    return this.#go(mine, rescan);
+    return this.#go(mine, rescan, fresh);
   }
 
-  async #go(mine: AbortController, rescan: boolean): Promise<void> {
+  async #go(mine: AbortController, rescan: boolean, fresh: boolean): Promise<void> {
     const signal = mine.signal;
     try {
       // A bad pattern is shown at once, before any file is read.
       const test = compileWordPattern(this.#filter);
       if (!test.ok) return this.#fail(mine, test.error);
       if (rescan) {
-        const r = await this.#deps.scan(signal);
+        const r = await this.#deps.scan(signal, fresh);
         if (signal.aborted) return;
         if (!r.ok) return this.#fail(mine, r.error);
         this.#scan = r.value;

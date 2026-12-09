@@ -1,6 +1,6 @@
 import type { Result, WordClass, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { CLASSIFY_CHUNK, WordsController, type WordsDeps } from "./words-controller.ts";
+import { CLASSIFY_CHUNK, SharedScan, WordsController, type WordsDeps } from "./words-controller.ts";
 
 const occ = (count: number) => ({ occurrences: [], count });
 const scan: WorkspaceWords = {
@@ -172,5 +172,42 @@ describe("WordsController", () => {
     await c.reclassify("kitabu");
     expect(asked).toEqual([["kitabu"]]);
     expect(scans()).toBe(1);
+  });
+});
+
+describe("SharedScan", () => {
+  it("lets the Words view and the Root finder share one scan, and reads again on Refresh or reset", async () => {
+    const shared = new SharedScan();
+    let reads = 0;
+    const read = async (): Promise<Result<WorkspaceWords>> => {
+      reads++;
+      return { ok: true, value: scan };
+    };
+    const a = setup({ scan: (signal, fresh) => shared.get(read, signal, fresh) });
+    const b = setup({ scan: (signal, fresh) => shared.get(read, signal, fresh) });
+    await Promise.all([a.c.setFilter({ pattern: "" }), b.c.setFilter({ pattern: "^k" })]);
+    await b.c.setFilter({ pattern: "" });
+    expect(reads).toBe(1);
+    await a.c.refresh();
+    expect(reads).toBe(2);
+    shared.reset();
+    await b.c.refresh();
+    expect(reads).toBe(3);
+  });
+
+  it("a caller's abort stops its wait, not the read the others use", async () => {
+    const shared = new SharedScan();
+    let release: (() => void) | undefined;
+    const read = () =>
+      new Promise<Result<WorkspaceWords>>((resolve) => {
+        release = () => resolve({ ok: true, value: scan });
+      });
+    const first = new AbortController();
+    const waiting = shared.get(read, first.signal, false);
+    const other = shared.get(read, new AbortController().signal, false);
+    first.abort();
+    expect(await waiting).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    release?.();
+    expect((await other).ok).toBe(true);
   });
 });
