@@ -29,7 +29,17 @@ const bad = (message: string): { ok: false; error: EngineError } => ({
 function readStatus(reply: ServeResult): QueryStatus | undefined {
   const queries = reply.queries;
   const q = isObj(queries) ? queries[QUERY_NAME] : undefined;
-  if (!isObj(q)) return undefined;
+  // A build that was refused may answer no per-query status at all; the build's reason is then the query's.
+  const build = isObj(reply.build) && reply.build.status === "refused" ? reply.build : undefined;
+  if (!isObj(q)) {
+    if (!build) return undefined;
+    return {
+      state: "refused",
+      ...(typeof build.reason === "string" ? { code: build.reason } : {}),
+      ...(typeof build.detail === "string" ? { detail: build.detail } : {}),
+      members: [],
+    };
+  }
   const state = q.status;
   if (state !== "followed" && state !== "absent" && state !== "refused") return undefined;
   const members = Array.isArray(q.members)
@@ -44,7 +54,6 @@ function readStatus(reply: ServeResult): QueryStatus | undefined {
       )
     : [];
   // A cascade that could not be built refuses the query with its reason; its detail says what was not modelled.
-  const build = isObj(reply.build) && reply.build.status === "refused" ? reply.build : undefined;
   return {
     state,
     ...(typeof q.code === "string" ? { code: q.code } : {}),
@@ -84,12 +93,13 @@ export function mapScreen(reply: ServeResult, words: string[]): Result<ScreenRes
       return bad(`row ${at} is for ${JSON.stringify(raw.wordform)} at index ${String(raw.index)}`);
     }
     const answers = isObj(raw.queries) ? raw.queries : {};
-    const answer = answers[QUERY_NAME] ?? raw.affected;
+    // A refused build decides nothing; its rows may carry no answer, and are undecided.
+    const answer = answers[QUERY_NAME] ?? (status.state === "refused" ? "undecided" : undefined);
     if (typeof answer !== "string" || !ANSWERS.has(answer)) {
       return bad(`row ${at} has no maybe|no|undecided answer`);
     }
     const reasons = isObj(raw.queryReasons) ? raw.queryReasons : {};
-    const reason = reasons[QUERY_NAME] ?? raw.reason;
+    const reason = reasons[QUERY_NAME] ?? status.code;
     rows.push({
       index: at,
       wordform: words[at] as string,

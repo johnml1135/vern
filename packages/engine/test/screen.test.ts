@@ -184,6 +184,41 @@ describe("mapScreen", () => {
     });
   });
 
+  it("reads a refused build with no per-query status as a refused query, its rows undecided", () => {
+    const reply = {
+      id: "1",
+      type: "result",
+      build: { status: "refused", reason: "construct.phonology-rules", detail: "not modelled" },
+      queries: {},
+      rows: [{ index: 0, wordform: "tika" }],
+    } as unknown as ServeResult;
+    expect(mapScreen(reply, ["tika"])).toEqual({
+      ok: true,
+      value: {
+        rows: [
+          { index: 0, wordform: "tika", answer: "undecided", reason: "construct.phonology-rules" },
+        ],
+        status: {
+          state: "refused",
+          code: "construct.phonology-rules",
+          detail: "not modelled",
+          members: [],
+        },
+      },
+    });
+  });
+
+  it("does not fall back to the old per-row `affected` field", () => {
+    const reply = {
+      id: "1",
+      type: "result",
+      build: { status: "built" },
+      queries: { q: { status: "followed", members: [] } },
+      rows: [{ index: 0, wordform: "ga", affected: "maybe" }],
+    } as unknown as ServeResult;
+    expect(mapScreen(reply, ["ga"])).toMatchObject({ ok: false, error: { code: "bad_reply" } });
+  });
+
   it.each([
     ["a short row list", (r: ServeResult) => ({ ...r, rows: [] })],
     ["a missing status", (r: ServeResult) => ({ ...r, queries: {} })],
@@ -307,6 +342,47 @@ describe("FakeEngine and CachingEngine screen", () => {
     c.state.current = "pg1:c:d:1+abc";
     await cache.screen(roots, ["kept"]);
     expect(c.calls()).toBe(3);
+  });
+
+  it("never keeps a refused screen, and hands out copies of a kept one", async () => {
+    const refused: ScreenResult = {
+      rows: [{ index: 0, wordform: "kept", answer: "undecided", reason: "x" }],
+      status: { state: "refused", code: "x", members: [] },
+    };
+    let calls = 0;
+    let reply: ScreenResult = refused;
+    const c = counting("pg1:a:b:1+abc");
+    const engine: PanGlossEngine = {
+      ...c.engine,
+      get state() {
+        return c.engine.state;
+      },
+      onStateChange: (l) => c.engine.onStateChange(l),
+      loadProject: (p) => c.engine.loadProject(p),
+      analyze: (w, o) => c.engine.analyze(w, o),
+      segment: (r, o) => c.engine.segment(r, o),
+      check: (w, o) => c.engine.check(w, o),
+      suggest: (w, o) => c.engine.suggest(w, o),
+      screen: async () => {
+        calls++;
+        return { ok: true, value: structuredClone(reply) };
+      },
+      dispose: () => c.engine.dispose(),
+    };
+    const cache = new CachingEngine(engine);
+    await cache.loadProject("p");
+    await cache.screen(roots, ["kept"]);
+    await cache.screen(roots, ["kept"]);
+    expect(calls).toBe(2);
+    reply = {
+      rows: [{ index: 0, wordform: "kept", answer: "maybe" }],
+      status: { state: "followed", members: [] },
+    };
+    const first = await cache.screen(roots, ["kept"]);
+    if (first.ok) first.value.rows[0] = { index: 0, wordform: "kept", answer: "no" };
+    const again = await cache.screen(roots, ["kept"]);
+    expect(calls).toBe(3);
+    expect(again.ok && again.value.rows[0]?.answer).toBe("maybe");
   });
 
   it("never reuses a screen when the build is not cacheable", async () => {

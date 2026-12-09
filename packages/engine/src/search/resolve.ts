@@ -45,7 +45,7 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Motif has no gloss or category node. It spells them as morph items: `root.class:CATEGORY` (a stem in a
- * category or one below it) and a class token such as `AV` (the gloss of an analysis). `pangloss screen`
+ * category or one below it) and a class token such as `AV` (the gloss of an analysis). The `screen` serve op
  * marks objects by id only, so the host resolves those items with the project's lexicon to `entry:` ids,
  * and the search then keeps only analyses that use the matched MSAs (`restrict`), as Motif's per-analysis
  * test does. The query that reaches the screen is still a plain motif.query.v2 `morph` query.

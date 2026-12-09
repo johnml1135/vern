@@ -36,7 +36,7 @@ export const SCREEN_CACHE_LIMIT = 16;
  *   a `full` result satisfies a `light` request.
  *
  * - `screen` answers (query and wordforms, whole) are kept the same way under the same grammar identity: only a
- *   completed, successful screen, and only when the engine reports a cacheable grammar; a stopped or failed one
+ *   completed, successful, followed-or-absent screen, and only when the engine reports a cacheable grammar; a stopped or failed one
  *   is asked again.
  *
  * It keeps breakdowns and lives for the session. It is not the persistent verdict store of O21/O47, which lives in
@@ -79,12 +79,13 @@ export class CachingEngine implements PanGlossEngine {
     if (hit) {
       this.#screens.delete(key);
       this.#screens.set(key, hit);
-      return { ok: true, value: hit };
+      return { ok: true, value: structuredClone(hit) };
     }
     const r = await this.#inner.screen(objects, words, opts);
     // Only what the grammar in force at the start produced.
-    if (r.ok && identity === this.#identity()) {
-      this.#screens.set(key, r.value);
+    // A refused query says the build or the ids failed, not what the words are; it is asked again.
+    if (r.ok && r.value.status.state !== "refused" && identity === this.#identity()) {
+      this.#screens.set(key, structuredClone(r.value));
       while (this.#screens.size > SCREEN_CACHE_LIMIT) {
         const oldest = this.#screens.keys().next().value;
         if (oldest === undefined) break;
