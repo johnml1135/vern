@@ -60,7 +60,6 @@ export async function workspaceWordforms(
     chooseGrammar(languages, routing.catalog, routing.defaultProject)?.project;
   const spans = routeSpans(extracted, { sources: routing.sources, choose });
   const groups: WordformGroup[] = [];
-  let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
   let truncated = 0;
   const skipped: string[] = [];
   const readErrors: ReadError[] = [];
@@ -91,16 +90,26 @@ export async function workspaceWordforms(
       skipped.push(...found.skipped);
       readErrors.push(...found.errors);
     }
-    const kept: FoundWordforms["wordforms"] = new Map();
-    for (const [w, o] of found.wordforms) {
-      if (budget <= 0) {
-        truncated++;
-        continue;
-      }
-      kept.set(w, o);
+    groups.push({ project, wordforms: found.wordforms });
+  }
+  // The cap is shared fairly: one word from each group in turn, so an early project cannot starve a later one.
+  let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
+  const kept = groups.map((): FoundWordforms["wordforms"] => new Map());
+  const iters = groups.map((g) => g.wordforms.entries());
+  for (let live = groups.length; live > 0 && budget > 0; ) {
+    live = 0;
+    for (const [i, it] of iters.entries()) {
+      if (budget <= 0) break;
+      const n = it.next();
+      if (n.done) continue;
+      live++;
       budget--;
+      kept[i]?.set(n.value[0], n.value[1]);
     }
-    groups.push({ project, wordforms: kept });
+  }
+  for (const [i, g] of groups.entries()) {
+    truncated += g.wordforms.size - (kept[i]?.size ?? 0);
+    g.wordforms = kept[i] ?? new Map();
   }
   return { ok: true, value: { groups, skipped, readErrors, truncated, unrouted: spans.unrouted } };
 }

@@ -53,13 +53,13 @@ vi.mock("vscode", () => ({
     }
   },
   EventEmitter: class {
-    #listeners: (() => void)[] = [];
-    event = (l: () => void) => {
+    #listeners: ((e?: unknown) => void)[] = [];
+    event = (l: (e?: unknown) => void) => {
       this.#listeners.push(l);
       return { dispose: () => {} };
     };
-    fire() {
-      for (const l of this.#listeners) l();
+    fire(e?: unknown) {
+      for (const l of this.#listeners) l(e);
     }
     dispose() {}
   },
@@ -346,8 +346,8 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
 
   it("the Ignore word command removes the word's squiggles without a new check, and tells the Words view", async () => {
     const t = setup();
-    let told = 0;
-    t.feature.onIgnoreChanged(() => told++);
+    const toldWords: string[] = [];
+    t.feature.onIgnoreChanged((w) => toldWords.push(w));
     h.state.root = "/ws";
     const d = mkDoc("a.txt", 1, "bad");
     h.state.docs = [d];
@@ -359,6 +359,6 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     );
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
-    expect(told).toBe(1);
+    expect(toldWords).toEqual(["bad"]);
   });
 });

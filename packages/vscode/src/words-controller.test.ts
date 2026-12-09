@@ -1,6 +1,6 @@
 import type { Result, WordClass, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { WordsController, type WordsDeps } from "./words-controller.ts";
+import { CLASSIFY_CHUNK, WordsController, type WordsDeps } from "./words-controller.ts";
 
 const occ = (count: number) => ({ occurrences: [], count });
 const scan: WorkspaceWords = {
@@ -30,7 +30,9 @@ function setup(over: Partial<WordsDeps> = {}) {
       scans++;
       return { ok: true, value: scan };
     },
-    async classify(_project, words) {
+    async classify(project, words) {
+      if (project === undefined)
+        return { ok: true, value: new Map(words.map((w) => [w, "other-language" as const])) };
       asked.push(words);
       const table: Record<string, WordClass> = {
         kitabu: "unknown",
@@ -124,5 +126,51 @@ describe("WordsController", () => {
     await c.refresh();
     expect(c.view()).toMatchObject({ status: "error", error: "pick a project" });
     expect(lines).toHaveLength(1);
+  });
+
+  it("classifies in chunks, shows each as it finishes, and stops between chunks when cancelled", async () => {
+    const many = new Map(
+      Array.from({ length: CLASSIFY_CHUNK * 2 + 1 }, (_, i) => [`w${i}`, occ(1)] as const),
+    );
+    const big: WorkspaceWords = { ...scan, groups: [{ project: "swh", wordforms: many }] };
+    const sizes: number[] = [];
+    let shownAfterFirst = -1;
+    let c!: WordsController;
+    const { c: made } = setup({
+      scan: async () => ({ ok: true, value: big }),
+      async classify(_p, w) {
+        sizes.push(w.length);
+        if (sizes.length === 2)
+          shownAfterFirst =
+            c.view().languages[0]?.groups.find((g) => g.key === "unknown")?.words.length ?? 0;
+        return { ok: true, value: new Map(w.map((x) => [x, "unknown" as const])) };
+      },
+    });
+    c = made;
+    await c.refresh();
+    expect(sizes).toEqual([CLASSIFY_CHUNK, CLASSIFY_CHUNK, 1]);
+    expect(shownAfterFirst).toBe(CLASSIFY_CHUNK);
+
+    const calls: number[] = [];
+    const run2 = setup({
+      scan: async () => ({ ok: true, value: big }),
+      async classify(_p, w, signal) {
+        calls.push(w.length);
+        run2.c.dispose();
+        expect(signal.aborted).toBe(true);
+        return { ok: true, value: new Map(w.map((x) => [x, "unknown" as const])) };
+      },
+    });
+    await run2.c.refresh();
+    expect(calls).toEqual([CLASSIFY_CHUNK]);
+  });
+
+  it("reads only the ignored word's class again, without a rescan", async () => {
+    const { c, asked, scans } = setup();
+    await c.refresh();
+    asked.length = 0;
+    await c.reclassify("kitabu");
+    expect(asked).toEqual([["kitabu"]]);
+    expect(scans()).toBe(1);
   });
 });

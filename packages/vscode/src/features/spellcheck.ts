@@ -46,7 +46,7 @@ export interface SpellFeature {
   /** The ignore list of a workspace folder and language (empty when none or unreadable). */
   ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
   /** A word was added to an ignore list. */
-  onIgnoreChanged: vscode.Event<void>;
+  onIgnoreChanged: vscode.Event<string>;
 }
 
 const SOURCE = "Vern spell";
@@ -114,7 +114,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
       .fsPath;
 
-  const ignoreChanged = new vscode.EventEmitter<void>();
+  const ignoreChanged = new vscode.EventEmitter<string>();
   context.subscriptions.push(ignoreChanged);
   async function spellEngine(project: string): Promise<SpellEngine | undefined> {
     const engine = await deps.quietEngine(project);
@@ -266,7 +266,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
     // The list is applied after the verdict: recheck the open documents, no new `check` is needed.
     void refreshAll();
-    ignoreChanged.fire();
+    ignoreChanged.fire(word);
   };
 
   const selector = () =>

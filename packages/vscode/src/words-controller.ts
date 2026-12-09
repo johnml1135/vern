@@ -18,13 +18,19 @@ export const WORD_GROUPS = [
 ] as const;
 export type WordGroupKey = (typeof WORD_GROUPS)[number];
 
+/** Words classified per `classify` call: results stream into the view and a cancel lands between chunks. */
+export const CLASSIFY_CHUNK = 500;
+
 /** What the host gives the controller; no `vscode` in it. */
 export interface WordsDeps {
   /** Reads the workspace and finds its wordforms per project. */
   scan(signal: AbortSignal): Promise<Result<WorkspaceWords>>;
-  /** The words of a project's own spans, classified (verdicts, other languages, script, ignore list). */
+  /**
+   * The words of a project's own spans, classified (verdicts, other languages, script, ignore list). Project
+   * undefined: spans no grammar covers, which are another language unless ignored.
+   */
   classify(
-    project: string,
+    project: string | undefined,
     words: string[],
     signal: AbortSignal,
   ): Promise<Result<Map<string, WordClass>>>;
@@ -112,6 +118,14 @@ export class WordsController {
     return this.#start(this.#scan === undefined);
   }
 
+  /** A word was added to an ignore list: only its class is read again (verdicts are cached), nothing is rescanned. */
+  reclassify(word: string): Promise<void> {
+    const w = word.normalize("NFC");
+    for (const known of this.#classes.values())
+      for (const k of known.keys()) if (k.normalize("NFC") === w) known.delete(k);
+    return this.#start(false);
+  }
+
   /** The project or its settings changed: the verdicts are stale. */
   invalidate(): void {
     this.#run?.abort();
@@ -157,16 +171,14 @@ export class WordsController {
         this.#classes.set(key, known);
         const todo = [...g.wordforms.keys()].filter((w) => !known.has(w) && test.value(w));
         if (todo.length === 0) continue;
-        if (g.project === undefined) {
-          // No grammar covers these spans: another language by definition, unless ignored later.
-          for (const w of todo) known.set(w, "other-language");
-          continue;
+        for (let i = 0; i < todo.length; i += CLASSIFY_CHUNK) {
+          if (signal.aborted) return;
+          const r = await this.#deps.classify(g.project, todo.slice(i, i + CLASSIFY_CHUNK), signal);
+          if (signal.aborted) return;
+          if (!r.ok) return this.#fail(mine, r.error);
+          for (const [w, c] of r.value) known.set(w, c);
+          this.#deps.changed();
         }
-        const r = await this.#deps.classify(g.project, todo, signal);
-        if (signal.aborted) return;
-        if (!r.ok) return this.#fail(mine, r.error);
-        for (const [w, c] of r.value) known.set(w, c);
-        this.#deps.changed();
       }
       this.#status = "done";
     } catch (e) {

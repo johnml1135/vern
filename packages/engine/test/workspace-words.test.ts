@@ -53,6 +53,30 @@ describe("workspaceWordforms", () => {
     expect(r.value.truncated).toBe(1);
   });
 
+  it("shares the cap fairly, so an early project cannot starve a later one", async () => {
+    const many = {
+      path: "m.xml",
+      text: '<r><p xml:lang="swh">a1 a2 a3 a4 a5 a6</p><p xml:lang="id">buku</p></r>',
+    };
+    const asked = new FakeEngine({ analyses: {}, known: [] });
+    await asked.loadProject("x");
+    const r = await workspaceWordforms([many], {
+      routing: {
+        catalog,
+        defaultProject: SWH,
+        sources: () => ({ default: "swh" }),
+        segmenterOf: async () => ({ ok: true, value: asked }),
+      },
+      maxWordforms: 3,
+    });
+    if (!r.ok) throw new Error("unexpected");
+    expect([...(r.value.groups.find((g) => g.project === IND)?.wordforms.keys() ?? [])]).toEqual([
+      "buku",
+    ]);
+    expect(r.value.groups.flatMap((g) => [...g.wordforms.keys()])).toHaveLength(3);
+    expect(r.value.truncated).toBe(4);
+  });
+
   it("is cancelled by its signal", async () => {
     const c = new AbortController();
     c.abort();

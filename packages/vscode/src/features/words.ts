@@ -40,7 +40,7 @@ export interface WordsDeps {
   spell: {
     spellEngine(project: string): Promise<SpellEngine | undefined>;
     ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
-    onIgnoreChanged: vscode.Event<void>;
+    onIgnoreChanged: vscode.Event<string>;
   };
   /** Languages with an installed Hunspell pack, and whether the loaded PanGloss takes them. */
   dictionaryTags(): string[];
@@ -100,6 +100,16 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       });
     },
     async classify(project, words, signal): Promise<Result<Map<string, WordClass>>> {
+      if (project === undefined) {
+        // No grammar covers these spans: another language, unless on the (default-language) ignore list.
+        const ignored = await ignoredFor([]);
+        return {
+          ok: true,
+          value: new Map(
+            words.map((w) => [w, ignored.has(w.normalize("NFC")) ? "ignored" : "other-language"]),
+          ),
+        };
+      }
       const spell = await deps.spell.spellEngine(project);
       if (!spell)
         return {
@@ -108,10 +118,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         };
       const catalog = await deps.catalog();
       const tags = catalog.find((c) => c.project === project)?.vernacular ?? [];
-      const ignored = new Set<string>();
-      for (const folder of vscode.workspace.workspaceFolders ?? [])
-        for (const lang of [undefined, ...tags])
-          for (const w of await deps.spell.ignoredWords(folder.uri.fsPath, lang)) ignored.add(w);
+      const ignored = await ignoredFor(tags);
       return classifyOwnWords(
         words,
         {
@@ -130,6 +137,15 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     },
     log: deps.log,
   });
+
+  /** The ignore lists of every workspace folder for the default language and each of `tags`. */
+  async function ignoredFor(tags: readonly string[]): Promise<Set<string>> {
+    const out = new Set<string>();
+    for (const folder of vscode.workspace.workspaceFolders ?? [])
+      for (const lang of [undefined, ...tags])
+        for (const w of await deps.spell.ignoredWords(folder.uri.fsPath, lang)) out.add(w);
+    return out;
+  }
 
   /** Other loaded languages and installed dictionaries: asked only about words this grammar rejected. */
   async function acceptorsFor(
@@ -310,8 +326,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       started = false;
       if (treeView.visible) ensureStarted();
     }),
-    deps.spell.onIgnoreChanged(() => {
-      if (started) void controller.refresh();
+    deps.spell.onIgnoreChanged((word) => {
+      if (started) void controller.reclassify(word);
     }),
     vscode.commands.registerCommand("vern.words.refresh", () => {
       started = true;

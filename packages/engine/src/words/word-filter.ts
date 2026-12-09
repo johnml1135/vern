@@ -29,16 +29,16 @@ export interface WordFacts {
 
 /**
  * The one reading of the facts, in this order: ignored; a span routed away; accepted by this grammar;
- * a rejected word that is outside the script or accepted by another language (not this language's
- * word at all); a rejected word (`misspelled`) is unknown; anything else is undecided.
+ * a word outside the script (whatever the grammar said); a rejected word that another language accepts;
+ * a rejected word (`misspelled`) is unknown; anything else is undecided.
  */
 export function classifyWord(f: WordFacts): WordClass {
   if (f.ignored) return "ignored";
   if (f.routing !== "own") return "other-language";
   if (f.status === "accepted") return "accepted";
-  if (f.status === "misspelled") {
-    return f.outsideScript || f.acceptedElsewhere ? "other-language" : "unknown";
-  }
+  // Another script is another language whatever the grammar says of it (`incomplete` and `wrong-script` included).
+  if (f.outsideScript) return "other-language";
+  if (f.status === "misspelled") return f.acceptedElsewhere ? "other-language" : "unknown";
   return "undecided";
 }
 

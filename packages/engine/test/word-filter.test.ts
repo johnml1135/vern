@@ -43,6 +43,12 @@ describe("classifyWord", () => {
     expect(classifyWord(facts("a", { outsideScript: true }))).toBe("other-language");
   });
 
+  // Red on the old order: only `misspelled` words were tested against the script.
+  it("puts a word outside the script in another language whatever the grammar's status", () => {
+    for (const status of ["incomplete", "wrong-script", "unknown-language", "mixed"] as const)
+      expect(classifyWord(facts("привет", { status, outsideScript: true }))).toBe("other-language");
+  });
+
   it("keeps a word this grammar accepts accepted even when another language does too", () => {
     expect(classifyWord(facts("a", { status: "accepted", acceptedElsewhere: true }))).toBe(
       "accepted",
