@@ -14,7 +14,7 @@ All of it reads your FieldWorks project and never writes to it.
 
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens a panel with every parse.
 - **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss's `screen` rules words out and a parse confirms the rest.
-- **Spell check.** Words the grammar does not accept get a squiggle, through PanGloss `check`. Severity, ignore list and limits are settings. A language with no grammar can use a Hunspell dictionary you download (the licence is shown first) or add. Suggestions weigh typing slips by a keyboard cost table (bundled CLDR layouts, or a Keyman keyboard you import).
+- **Spell check.** Words the grammar does not accept get a squiggle, through PanGloss `check`. Severity, ignore list and limits are settings. A span in a language with no grammar project is offered that language's Hunspell dictionary, once per language, with its licence shown first (or add dictionary files yourself). Dictionary checking stays dormant until PanGloss lists `serve --dictionary` (PanGloss #1070). Suggestions weigh typing slips by a keyboard cost table (bundled CLDR layouts, or a Keyman keyboard you import).
 - **Grammar Guide.** View a project's Guide, start a working copy as a `*.fw.md` file, and edit it with diagnostics, a formatter and a live preview. `motif-query` blocks run against your workspace in the preview.
 
 ![Hover on the word taga: two parses, each with morphs, glosses and entries](docs/images/hover.png)
@@ -34,7 +34,7 @@ The screenshots are real output on the MIT conformance witness grammar. A CI ste
 These are built or planned on the Vern side and wait for PanGloss.
 
 - Suggestions for vernacular words (PanGloss #912). Today a flagged word has only "Ignore word".
-- Dictionary checking (#914). Dictionaries can be downloaded; checking with them starts when PanGloss advertises support.
+- Dictionary checking (#914, #1070). Dictionaries can be downloaded; checking with them starts when PanGloss advertises support.
 - Live checks of added roots (#915).
 - Sentence language (#916).
 
