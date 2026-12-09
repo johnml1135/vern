@@ -14,6 +14,7 @@ import {
 } from "../language/index.ts";
 import type { Result } from "../types.ts";
 import { yieldToLoop } from "./files.ts";
+import { type RawWord, wordsOfExtraction } from "./words.ts";
 
 /** A file the host read: `path` is the host's name for it, kept in every occurrence. */
 export interface SourceFile {
@@ -106,106 +107,6 @@ export async function extractFiles(
     }
   }
   return out;
-}
-
-/**
- * Most UTF-16 units sent in one `segment` request. serve refuses a request line over 1,048,576 bytes
- * (`request_too_large`) and JSON spends up to six bytes on a unit (a control character), so 170,000
- * units stay under it whatever the text holds.
- */
-const MAX_REQUEST_UNITS = 170_000;
-/** Most spans per request is 65,536; stay well below it. */
-const MAX_REQUEST_PIECES = 60_000;
-
-/** A run of one span's decoded text, as sent to `segment`; `at` is its start in the span. */
-interface Piece {
-  span: Extraction["spans"][number];
-  at: number;
-  text: string;
-}
-
-/**
- * One span as pieces short enough for one request. A cut falls on whitespace (no word spans it) when
- * there is some near the limit, else between code units, never inside a surrogate pair.
- */
-function* piecesOf(span: Extraction["spans"][number]): Generator<Piece> {
-  const text = span.text;
-  let at = 0;
-  while (text.length - at > MAX_REQUEST_UNITS) {
-    let cut = at + MAX_REQUEST_UNITS;
-    const ws = text.slice(cut - 1000, cut).search(/\s\S*$/);
-    if (ws >= 0) cut = cut - 1000 + ws + 1;
-    else if (isHighSurrogate(text.charCodeAt(cut - 1))) cut--;
-    yield { span, at, text: text.slice(at, cut) };
-    at = cut;
-  }
-  yield { span, at, text: text.slice(at) };
-}
-
-const isHighSurrogate = (c: number): boolean => c >= 0xd800 && c <= 0xdbff;
-
-/** JSON cannot carry a lone surrogate to serve; U+FFFD has the same length and is not a letter. */
-const wellFormed = (s: string): string =>
-  s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
-
-/** The pieces in requests of bounded size. */
-function* batches(pieces: Piece[]): Generator<Piece[]> {
-  let batch: Piece[] = [];
-  let units = 0;
-  for (const p of pieces) {
-    if (
-      batch.length > 0 &&
-      (units + p.text.length + 1 > MAX_REQUEST_UNITS || batch.length >= MAX_REQUEST_PIECES)
-    ) {
-      yield batch;
-      batch = [];
-      units = 0;
-    }
-    batch.push(p);
-    units += p.text.length + 1;
-  }
-  if (batch.length > 0) yield batch;
-}
-
-/** A word found in a piece: UTF-16 range within the piece's text. */
-interface PieceWord {
-  piece: Piece;
-  start: number;
-  end: number;
-}
-
-/**
- * The words of the pieces by PanGloss's `segment` op, with vern's one addition: a single hyphen
- * between two words joins them (`rata-rata`), where `segment` ends a word at a hyphen. The pieces go
- * out as one text, a newline apart (not word-forming, so no word crosses pieces), and each word's
- * range, in UTF-16 units of that text, is placed back in its piece.
- */
-async function segmentPieces(
-  segmenter: Pick<PanGlossEngine, "segment">,
-  batch: Piece[],
-  signal?: AbortSignal,
-): Promise<Result<PieceWord[]>> {
-  const starts: number[] = [];
-  let sent = "";
-  for (const p of batch) {
-    starts.push(sent.length);
-    sent += `${wellFormed(p.text)}\n`;
-  }
-  const r = await segmenter.segment({ mode: "words", text: sent }, signal ? { signal } : {});
-  if (!r.ok) return r;
-  const out: PieceWord[] = [];
-  let i = 0;
-  for (const w of r.value.words) {
-    while (i + 1 < batch.length && (starts[i + 1] as number) <= w.start) i++;
-    const piece = batch[i] as Piece;
-    const base = starts[i] as number;
-    const word = { piece, start: w.start - base, end: w.end - base };
-    const prev = out.at(-1);
-    if (prev && prev.piece === piece && word.start === prev.end + 1 && piece.text[prev.end] === "-")
-      prev.end = word.end;
-    else out.push(word);
-  }
-  return { ok: true, value: out };
 }
 
 /** Where each span of the files goes, without reading its words (#21). */
@@ -360,45 +261,84 @@ export async function findWordformsIn(
     } catch {
       // Diagnostics are advisory; the search goes on.
     }
-    const sources = filter?.sources(file);
-    const pieces = extraction.spans
-      .filter(
-        (span) =>
-          !(filter && sources && !filter.accepts(resolveSpanLanguages(span, sources).languages)),
-      )
-      .flatMap((span) => [...piecesOf(span)]);
-    let failed: string | undefined;
-    for (const batch of batches(pieces)) {
-      if (opts.signal?.aborted) break;
-      const r = await segmentPieces(opts.segmenter, batch, opts.signal);
-      if (!r.ok) {
-        // An aborted search is not a failed file; the caller reports the cancel.
-        if (opts.signal?.aborted) break;
-        failed = `word segmentation failed: ${r.error.message}`;
-        break;
+    const { words, failed } = await wordsOfExtraction(file, extraction, {
+      segmenter: opts.segmenter,
+      ...(filter ? { vernacular: filter } : {}),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    for (const w of words) {
+      const entry = wordforms.get(w.text) ?? { occurrences: [], count: 0 };
+      entry.count++;
+      if (entry.occurrences.length < max) {
+        const line = lineOf(starts, w.start);
+        entry.occurrences.push({
+          path: file.path,
+          line,
+          column: w.start - (starts[line] as number),
+          start: w.start,
+          end: w.end,
+        });
       }
-      for (const w of r.value) {
-        const word = w.piece.text.slice(w.start, w.end);
-        const [start, end] = w.piece.span.map.rangeToRaw([
-          w.piece.at + w.start,
-          w.piece.at + w.end,
-        ]);
-        const entry = wordforms.get(word) ?? { occurrences: [], count: 0 };
-        entry.count++;
-        if (entry.occurrences.length < max) {
-          const line = lineOf(starts, start);
-          entry.occurrences.push({
-            path: file.path,
-            line,
-            column: start - (starts[line] as number),
-            start,
-            end,
-          });
-        }
-        wordforms.set(word, entry);
-      }
+      wordforms.set(w.text, entry);
     }
     if (failed) errors.push({ path: file.path, message: failed });
   }
   return { wordforms, skipped, errors, diagnosed };
+}
+
+/** What `wordsOfText` and `wordAtOffset` need beyond the file. */
+export type WordsOptions = Pick<FindOptions, "segmenter" | "vernacular" | "code" | "signal">;
+
+async function wordsNear(
+  file: SourceFile,
+  window: readonly [number, number] | undefined,
+  opts: WordsOptions,
+): Promise<Result<RawWord[]>> {
+  const [e] = await extractFiles([file], {
+    ...(opts.code ? { code: opts.code } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  if (!e || "skipped" in e) return { ok: true, value: [] };
+  if ("error" in e) return { ok: false, error: { code: "unreadable", message: e.error } };
+  const { words, failed } = await wordsOfExtraction(file, e.extraction, {
+    segmenter: opts.segmenter,
+    ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),
+    ...(window ? { window } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  return failed
+    ? { ok: false, error: { code: "segment_failed", message: failed } }
+    : { ok: true, value: words };
+}
+
+/**
+ * The words of this file, the same words a search finds: decoded prose only, the project's
+ * vernacular only, a single hyphen joining (`rata-rata`), an apostrophe kept (`ng'ombe`). With
+ * `range` (raw offsets) the words lying wholly inside it, reading only that stretch of the file.
+ * The panel's selection and whole-document runs use this.
+ */
+export async function wordsOfText(
+  file: SourceFile,
+  opts: WordsOptions & { range?: readonly [number, number] },
+): Promise<Result<RawWord[]>> {
+  const r = await wordsNear(file, opts.range, opts);
+  if (!r.ok || !opts.range) return r;
+  const [a, b] = opts.range;
+  return { ok: true, value: r.value.filter((w) => w.start >= a && w.end <= b) };
+}
+
+/**
+ * The word at a raw offset (a cursor between a word's first and last character, edges included), or
+ * undefined where there is none. Segments a window around the offset, not the paragraph, so a hover
+ * stays fast.
+ */
+export async function wordAtOffset(
+  file: SourceFile,
+  offset: number,
+  opts: WordsOptions,
+): Promise<Result<RawWord | undefined>> {
+  const r = await wordsNear(file, [offset, offset], opts);
+  if (!r.ok) return r;
+  const inside = r.value.filter((w) => w.start <= offset && offset <= w.end);
+  return { ok: true, value: inside.find((w) => offset < w.end) ?? inside[0] };
 }

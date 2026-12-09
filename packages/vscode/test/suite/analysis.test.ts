@@ -42,7 +42,9 @@ suite("vern analysis", () => {
     await vscode.commands.executeCommand("vern.pickProject", { path });
     assert.strictEqual(api.getIndex()?.counts().entries, 2);
 
-    const doc = await vscode.workspace.openTextDocument({ content: "membaca waefrathi" });
+    const doc = await vscode.workspace.openTextDocument({
+      content: "membaca waefrathi ng'ombe rata-rata",
+    });
     const editor = await vscode.window.showTextDocument(doc);
 
     // Hover: morphs, glosses, the headword with its marker, and the way into the panel.
@@ -67,6 +69,17 @@ suite("vern analysis", () => {
       new vscode.Position(0, 12),
     );
     assert.match(hoverText(none), /unparsed/);
+
+    // Hover takes search's whole word: an apostrophe and a single hyphen stay inside it.
+    for (const word of ["ng'ombe", "rata-rata"]) {
+      const at = doc.positionAt(doc.getText().indexOf(word) + 2);
+      const found = await vscode.commands.executeCommand<vscode.Hover[]>(
+        "vscode.executeHoverProvider",
+        doc.uri,
+        at,
+      );
+      assert.strictEqual(doc.getText(found[0]?.range), word);
+    }
 
     // The panel asks for its state over RPC and follows the cursor to the next word.
     await vscode.commands.executeCommand("vern.showAnalysis", { word: "membaca" });

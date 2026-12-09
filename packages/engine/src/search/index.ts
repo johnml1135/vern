@@ -23,6 +23,9 @@ export {
   type VernacularFilter,
   vernacularFilter,
   type WordformOccurrences,
+  type WordsOptions,
+  wordAtOffset,
+  wordsOfText,
 } from "./occurrences.ts";
 export { normalizePath, samePath } from "./path.ts";
 export { compileQuery, morphMatches, type ScreenObject } from "./query.ts";
@@ -51,6 +54,7 @@ export {
   type SearchOutcome,
   searchMorphemes,
 } from "./search.ts";
+export type { RawWord } from "./words.ts";
 export {
   DEFAULT_MAX_WORDFORMS,
   type RoutedSearchDeps,

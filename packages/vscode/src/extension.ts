@@ -249,18 +249,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
   );
 
-  analysis = registerAnalysis(context, { ensureEngine, session, rpcCalls });
+  analysis = registerAnalysis(context, { ensureEngine, session, languages, rpcCalls });
 
   /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
     await restoring;
     return engineSession.searchDepsFor(cachedPath(), session.index);
   }
-  const languages = createLanguageHost({
-    index: () => session.index,
-    folders: () => vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
-    userRoot: userConfigRoot(),
-  });
   const search: SearchFeature = registerSearch(context, {
     ensureSearch,
     routing,

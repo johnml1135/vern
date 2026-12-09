@@ -1,18 +1,29 @@
 import { basename } from "node:path";
-import type { PanGlossEngine, WordAnalysis } from "@vern/engine";
+import {
+  type PanGlossEngine,
+  type RawWord,
+  vernacularFilter,
+  type WordAnalysis,
+  type WordsOptions,
+  wordAtOffset,
+  wordsOfText,
+} from "@vern/engine";
 import type { Api, Handlers, PanelState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { AnalysisController } from "../analysis-controller.ts";
+import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverMarkdown, md } from "../hover-text.ts";
+import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
-import { inVernSpan, selectedWords, WORD } from "./vern-spans.ts";
 
 /** What the feature needs from the extension. */
 export interface AnalysisDeps {
   /** The engine loaded on the open project's copy; may prompt the user to pick a project. */
   ensureEngine(): Promise<PanGlossEngine | undefined>;
   session: ProjectSession;
+  /** Language per span: what counts as vernacular is what search counts. */
+  languages: LanguageHost;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
 }
@@ -67,9 +78,67 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     );
   }
   const isVernDoc = (doc: vscode.TextDocument) => vscode.languages.match(selector(), doc) > 0;
-  /** A `.fw.md` file is vernacular only inside `.v` spans; other matched documents entirely. */
-  const isVernAt = (doc: vscode.TextDocument, pos: vscode.Position) =>
-    !doc.fileName.endsWith(".fw.md") || inVernSpan(doc.lineAt(pos.line).text, pos.character);
+
+  // The words of a document are search's words (extractors, language resolution, `segment`).
+  const code = loadCodeExtractors(context.extensionPath);
+  /** The language sources, read once and kept a moment: a hover must not read config files each time. */
+  let sourcesCache:
+    | { at: number; key: string | undefined; sources: ReturnType<typeof sourcesOf> }
+    | undefined;
+  const SOURCES_TTL_MS = 2000;
+  const sourcesOf = () => deps.languages.sourcesResolver();
+  async function wordsOptions(): Promise<WordsOptions | undefined> {
+    const engine = await deps.ensureEngine();
+    if (!engine) return undefined;
+    const key = grammarKey();
+    if (!sourcesCache || sourcesCache.key !== key || Date.now() - sourcesCache.at > SOURCES_TTL_MS)
+      sourcesCache = { at: Date.now(), key, sources: sourcesOf() };
+    const sources = await sourcesCache.sources;
+    const vern = session.index
+      ?.ws()
+      .filter((w) => w.kind === "vern")
+      .map((w) => w.id);
+    return {
+      segmenter: engine,
+      code,
+      ...(vern?.length && sources
+        ? { vernacular: vernacularFilter(vern, (f) => sources({ path: f.path, text: f.text })) }
+        : {}),
+    };
+  }
+  const sourceOf = (doc: vscode.TextDocument) => ({
+    path: doc.uri.fsPath,
+    text: doc.getText(),
+    languageId: doc.languageId,
+  });
+  const rangeOf = (doc: vscode.TextDocument, w: RawWord) =>
+    new vscode.Range(doc.positionAt(w.start), doc.positionAt(w.end));
+
+  /** The vernacular word under `pos`, with its range; undefined where there is none or it cannot be read. */
+  async function wordAt(
+    doc: vscode.TextDocument,
+    pos: vscode.Position,
+  ): Promise<{ word: string; range: vscode.Range } | undefined> {
+    const opts = await wordsOptions();
+    if (!opts) return undefined;
+    const r = await wordAtOffset(sourceOf(doc), doc.offsetAt(pos), opts);
+    return r.ok && r.value ? { word: r.value.text, range: rangeOf(doc, r.value) } : undefined;
+  }
+
+  /** The unique vernacular words in a range (the whole document by default). */
+  async function selectionWords(doc: vscode.TextDocument, range?: vscode.Range): Promise<string[]> {
+    const opts = await wordsOptions();
+    if (!opts) return [];
+    const r = await wordsOfText(sourceOf(doc), {
+      ...opts,
+      ...(range ? { range: [doc.offsetAt(range.start), doc.offsetAt(range.end)] as const } : {}),
+    });
+    if (!r.ok) {
+      void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
+      return [];
+    }
+    return [...new Set(r.value.map((w) => w.text))];
+  }
 
   function state(): PanelState {
     syncGrammar();
@@ -119,38 +188,23 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return p;
   }
 
-  function wordAtCursor(): string | undefined {
+  async function wordAtCursor(): Promise<string | undefined> {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return undefined;
     const sel = editor.selection;
-    if (!sel.isEmpty) return selectionWords(editor.document, sel)[0];
-    const range = editor.document.getWordRangeAtPosition(sel.active, WORD);
-    return range ? editor.document.getText(range) : undefined;
-  }
-
-  /** The unique vernacular words in a range; `.fw.md` files count only words inside `.v` spans. */
-  function selectionWords(doc: vscode.TextDocument, range: vscode.Range): string[] {
-    const lines = [];
-    for (let l = range.start.line; l <= range.end.line; l++) {
-      const text = doc.lineAt(l).text;
-      lines.push({
-        text,
-        from: l === range.start.line ? range.start.character : 0,
-        to: l === range.end.line ? range.end.character : text.length,
-      });
-    }
-    return [...new Set(selectedWords(lines, doc.fileName.endsWith(".fw.md")))];
+    if (!sel.isEmpty) return (await selectionWords(editor.document, sel))[0];
+    return (await wordAt(editor.document, sel.active))?.word;
   }
 
   async function showAnalysis(arg?: { word?: string }): Promise<void> {
     if (!arg?.word) {
       const editor = vscode.window.activeTextEditor;
       if (editor && !editor.selection.isEmpty && isVernDoc(editor.document)) {
-        await showWords(selectionWords(editor.document, editor.selection), "selection");
+        await showWords(await selectionWords(editor.document, editor.selection), "selection");
         return;
       }
     }
-    const word = arg?.word ?? wordAtCursor();
+    const word = arg?.word ?? (await wordAtCursor());
     if (!word) {
       void vscode.window.showInformationMessage("Vern: put the cursor in a word.");
       return;
@@ -178,11 +232,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       );
       return;
     }
-    const last = doc.lineAt(Math.max(0, doc.lineCount - 1));
-    await showWords(
-      selectionWords(doc, new vscode.Range(0, 0, last.lineNumber, last.text.length)),
-      "document",
-    );
+    await showWords(await selectionWords(doc), "document");
   }
 
   async function showWords(words: string[], scope: "selection" | "document"): Promise<void> {
@@ -201,19 +251,20 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   }
 
   /** Cursor or selection moved in a vernacular document while the panel is open. */
-  function follow(editor: vscode.TextEditor | undefined): void {
+  async function follow(editor: vscode.TextEditor | undefined): Promise<void> {
     if (!panel || !editor || !hasProject() || !isVernDoc(editor.document)) return;
     syncGrammar();
     const doc = editor.document;
     const sel = editor.selection;
     if (sel.isEmpty) {
-      if (!isVernAt(doc, sel.active)) return;
-      const range = doc.getWordRangeAtPosition(sel.active, WORD);
-      if (range) controller.cursor(doc.getText(range));
+      const hit = await wordAt(doc, sel.active);
+      // The cursor may have moved while the window was read.
+      if (hit && editor.selection.isEmpty && editor.selection.active.isEqual(sel.active))
+        controller.cursor(hit.word);
       return;
     }
-    const words = selectionWords(doc, sel);
-    if (words.length === 0) return;
+    const words = await selectionWords(doc, sel);
+    if (!editor.selection.isEqual(sel) || words.length === 0) return;
     if (words.length === 1) controller.cursor(words[0]);
     else void controller.selection(words);
   }
@@ -223,11 +274,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     hover?.dispose();
     hover = vscode.languages.registerHoverProvider(selector(), {
       async provideHover(doc, pos, token) {
-        if (!hasProject() || !isVernAt(doc, pos)) return undefined;
-        const range = doc.getWordRangeAtPosition(pos, WORD);
-        if (!range) return undefined;
+        if (!hasProject()) return undefined;
         syncGrammar();
-        const word = doc.getText(range);
+        const hit = await wordAt(doc, pos);
+        if (!hit || token.isCancellationRequested) return undefined;
+        const { word, range } = hit;
         const r = await controller.lookup(word, "full").catch((e: unknown) => ({
           ok: false as const,
           error: { message: e instanceof Error ? e.message : String(e) },
@@ -252,8 +303,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     { dispose: () => hover?.dispose() },
     vscode.commands.registerCommand(OPEN, showAnalysis),
     vscode.commands.registerCommand(OPEN_DOCUMENT, showDocumentAnalysis),
-    vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
-    vscode.window.onDidChangeActiveTextEditor((e) => follow(e)),
+    vscode.window.onDidChangeTextEditorSelection((e) => void follow(e.textEditor)),
+    vscode.window.onDidChangeActiveTextEditor((e) => void follow(e)),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration(`vern.${SELECTOR_KEY}`)) registerHover();
     }),
