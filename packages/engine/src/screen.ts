@@ -19,7 +19,7 @@ export const QUERY_NAME = "q";
 export const SCREEN_BATCH_WORDS = 2000;
 export const SCREEN_BATCH_BYTES = 800_000;
 
-const ANSWERS = new Set<string>(["maybe", "no", "undecided"]);
+const isString = (v: unknown): v is string => typeof v === "string";
 
 const bad = (message: string): { ok: false; error: EngineError } => ({
   ok: false,
@@ -116,18 +116,34 @@ export function mapScreen(reply: ServeResult, words: string[]): Result<ScreenRes
     if (raw.index !== at || raw.wordform !== words[at]) {
       return bad(`row ${at} is for ${JSON.stringify(raw.wordform)} at index ${String(raw.index)}`);
     }
-    const answers = isObj(raw.queries) ? raw.queries : {};
-    // A refused build decides nothing; its rows may carry no answer, and are undecided.
-    const answer = answers[QUERY_NAME] ?? (status.state === "refused" ? "undecided" : undefined);
-    if (typeof answer !== "string" || !ANSWERS.has(answer)) {
-      return bad(`row ${at} has no maybe|no|undecided answer`);
+    // Rows version 2 (PanGloss #1041) carry no `queries` map: `uses` lists the names that are `maybe`, and
+    // `queryReasons` the `undecided` ones that were not refused. A followed query in neither answered `no`.
+    // A refused query or build leaves its rows bare; the summary status says so, and its code is the reason.
+    // A pre-v2 binary (`vern.pangloss.path`) sends the `queries` map: reading it as v2 would answer `no` for words
+    // it did not rule out, so it fails loudly instead.
+    if (raw.queries !== undefined) {
+      return bad(
+        `row ${at} is a rows version 1 row (a queries map); this PanGloss is older than v0.39.25`,
+      );
     }
+    if (raw.uses !== undefined && !(Array.isArray(raw.uses) && raw.uses.every(isString))) {
+      return bad(`row ${at} has a uses that is not a list of names`);
+    }
+    const uses: unknown[] = Array.isArray(raw.uses) ? raw.uses : [];
     const reasons = isObj(raw.queryReasons) ? raw.queryReasons : {};
+    const answer: QueryAnswer =
+      status.state === "refused"
+        ? "undecided"
+        : uses.includes(QUERY_NAME)
+          ? "maybe"
+          : reasons[QUERY_NAME] !== undefined
+            ? "undecided"
+            : "no";
     const reason = reasons[QUERY_NAME] ?? status.code;
     rows.push({
       index: at,
       wordform: words[at] as string,
-      answer: answer as QueryAnswer,
+      answer,
       ...(answer === "undecided" && typeof reason === "string" ? { reason } : {}),
     });
   }

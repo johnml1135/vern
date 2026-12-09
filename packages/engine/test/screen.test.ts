@@ -202,8 +202,6 @@ describe("mapScreen", () => {
         {
           index: 0,
           wordform: "tika",
-          queries: { q: "undecided" },
-          queryReasons: { q: "construct.phonology-rules" },
         },
       ],
     } as unknown as ServeResult;
@@ -247,28 +245,57 @@ describe("mapScreen", () => {
     });
   });
 
-  it("does not fall back to the old per-row `affected` field", () => {
+  it("reads rows version 2: uses is maybe, queryReasons is undecided, neither is no", () => {
     const reply = {
       id: "1",
       type: "result",
       build: { status: "built" },
       queries: { q: { status: "followed", members: [] } },
-      rows: [{ index: 0, wordform: "ga", affected: "maybe" }],
+      rows: [
+        { index: 0, wordform: "a", affected: "maybe", uses: ["q"] },
+        {
+          index: 1,
+          wordform: "b",
+          affected: "undecided",
+          queryReasons: { q: "budget.query-build" },
+        },
+        { index: 2, wordform: "c", affected: "no" },
+      ],
     } as unknown as ServeResult;
-    expect(mapScreen(reply, ["ga"])).toMatchObject({ ok: false, error: { code: "bad_reply" } });
+    expect(mapScreen(reply, ["a", "b", "c"])).toMatchObject({
+      ok: true,
+      value: {
+        rows: [
+          { index: 0, wordform: "a", answer: "maybe" },
+          { index: 1, wordform: "b", answer: "undecided", reason: "budget.query-build" },
+          { index: 2, wordform: "c", answer: "no" },
+        ],
+      },
+    });
+  });
+
+  it("rejects a rows version 1 row, so an older PanGloss fails loudly instead of answering no", () => {
+    const reply = {
+      id: "1",
+      type: "result",
+      build: { status: "built" },
+      queries: { q: { status: "followed", members: [] } },
+      rows: [{ index: 0, wordform: "ga", queries: { q: "maybe" }, uses: ["q"] }],
+    } as unknown as ServeResult;
+    expect(mapScreen(reply, ["ga"])).toMatchObject({
+      ok: false,
+      error: { code: "bad_reply", message: expect.stringContaining("older than v0.39.25") },
+    });
   });
 
   it.each([
     ["a short row list", (r: ServeResult) => ({ ...r, rows: [] })],
     ["a missing status", (r: ServeResult) => ({ ...r, queries: {} })],
     [
-      "an unknown answer",
+      "a uses that is not a list of names",
       (r: ServeResult) => ({
         ...r,
-        rows: (r.rows as Record<string, unknown>[]).map((x) => ({
-          ...x,
-          queries: { q: "perhaps" },
-        })),
+        rows: (r.rows as Record<string, unknown>[]).map((x) => ({ ...x, uses: "q" })),
       }),
     ],
     [
@@ -318,7 +345,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},r.words.length+"\\n");
   console.log(JSON.stringify({id:r.id,type:"result",op:"screen",build:{status:"built"},
     queries:{q:{status:"followed",members:[]}},
-    rows:r.words.map((w,i)=>({index:i,wordform:w,queries:{q:"maybe"}}))}))})`;
+    rows:r.words.map((w,i)=>({index:i,wordform:w,uses:["q"]}))}))})`;
     const e = await serve("ignored", ["-e", script, "--"]);
     const words = Array.from({ length: SCREEN_BATCH_WORDS + 5 }, (_, i) => `w${i}`);
     const r = await e.screen(roots, words);
