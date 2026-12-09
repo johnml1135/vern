@@ -39,7 +39,7 @@ suite("vern engine pool", () => {
     const bin = join(dir, "pangloss");
     writeFileSync(
       bin,
-      `#!/bin/sh\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
+      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
     );
     chmodSync(bin, 0o755);
     const projectPath = (name: string) => {

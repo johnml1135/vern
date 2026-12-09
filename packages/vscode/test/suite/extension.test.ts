@@ -55,7 +55,7 @@ suite("vern extension", () => {
     const bin = join(dir, "pangloss");
     writeFileSync(
       bin,
-      `#!/bin/sh\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
+      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
     );
     chmodSync(bin, 0o755);
     await vscode.workspace
@@ -140,7 +140,10 @@ suite("vern extension", () => {
     const fwdata = join(dir, "Demo", "Demo.fwdata");
     writeFileSync(fwdata, project(1));
     const bin = join(dir, "pangloss");
-    writeFileSync(bin, `#!/bin/sh\nexec node "${fakePangloss}" "${transcript}"\n`);
+    writeFileSync(
+      bin,
+      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\nexec node "${fakePangloss}" "${transcript}"\n`,
+    );
     chmodSync(bin, 0o755);
     await vscode.workspace
       .getConfiguration("vern")

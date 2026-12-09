@@ -34,7 +34,10 @@ suite("vern analysis", () => {
     const path = join(dir, "Indo", "Indo.fwdata");
     writeFileSync(path, fwdata);
     const bin = join(dir, "pangloss");
-    writeFileSync(bin, `#!/bin/sh\nexec node "${fakePangloss}" "${transcript}"\n`);
+    writeFileSync(
+      bin,
+      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\nexec node "${fakePangloss}" "${transcript}"\n`,
+    );
     chmodSync(bin, 0o755);
     await vscode.workspace
       .getConfiguration("vern")

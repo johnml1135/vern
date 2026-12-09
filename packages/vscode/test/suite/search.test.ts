@@ -58,7 +58,7 @@ child.on("exit", (c) => process.exit(c ?? 0));
 `,
     );
     const bin = join(dir, "pangloss");
-    writeFileSync(bin, `#!/bin/sh\nexec node "${proxy}"\n`);
+    writeFileSync(bin, `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\nexec node "${proxy}"\n`);
     chmodSync(bin, 0o755);
     await vscode.workspace
       .getConfiguration("vern")
