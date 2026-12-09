@@ -74,6 +74,9 @@ export interface WordsView {
   languages: LanguageView[];
   /** Distinct wordforms the cap left out. */
   truncated: number;
+  /** Words classified so far of those the filter keeps, for a progress line. */
+  checked: number;
+  toCheck: number;
 }
 
 /**
@@ -141,6 +144,8 @@ export class WordsController {
   #status: WordsStatus = "idle";
   #error: string | undefined;
   #run: AbortController | undefined;
+  #checked = 0;
+  #toCheck = 0;
 
   constructor(deps: WordsDeps) {
     this.#deps = deps;
@@ -148,6 +153,11 @@ export class WordsController {
 
   get filter(): WordPattern {
     return this.#filter;
+  }
+
+  /** What the last scan found beyond the words: skipped files and read errors, for the word report. */
+  get scanned(): WorkspaceWords | undefined {
+    return this.#scan;
   }
 
   /** The occurrences kept for a word of a group, or undefined. */
@@ -227,11 +237,18 @@ export class WordsController {
         this.#status = "checking";
         this.#deps.changed();
       }
-      for (const g of this.#scan?.groups ?? []) {
+      const groups = this.#scan?.groups ?? [];
+      const pending = (g: (typeof groups)[number]) => {
+        const known = this.#classes.get(g.project ?? "");
+        return [...g.wordforms.keys()].filter((w) => !known?.has(w) && test.value(w));
+      };
+      this.#checked = 0;
+      this.#toCheck = groups.reduce((n, g) => n + pending(g).length, 0);
+      for (const g of groups) {
         const key = g.project ?? "";
         const known = this.#classes.get(key) ?? new Map<string, WordClass>();
         this.#classes.set(key, known);
-        const todo = [...g.wordforms.keys()].filter((w) => !known.has(w) && test.value(w));
+        const todo = pending(g);
         if (todo.length === 0) continue;
         for (let i = 0; i < todo.length; i += CLASSIFY_CHUNK) {
           if (signal.aborted) return;
@@ -239,6 +256,7 @@ export class WordsController {
           if (signal.aborted) return;
           if (!r.ok) return this.#fail(mine, r.error);
           for (const [w, c] of r.value) known.set(w, c);
+          this.#checked += r.value.size;
           this.#deps.changed();
         }
       }
@@ -289,6 +307,8 @@ export class WordsController {
       filter: this.#filter,
       languages,
       truncated: this.#scan?.truncated ?? 0,
+      checked: this.#checked,
+      toCheck: this.#toCheck,
     };
   }
 }

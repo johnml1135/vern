@@ -26,6 +26,7 @@ import { register as registerSearch, type SearchFeature } from "./features/searc
 import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
 import { register as registerSpell } from "./features/spellcheck.ts";
+import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
@@ -520,6 +521,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onProjectChanged: projectChanged.event,
     log: (line) => output.appendLine(line),
   });
+
+  registerWordReport(context, { words, search, log: (line) => output.appendLine(line) });
 
   registerRoots(context, { index: () => session.index, projectPath: project });
 

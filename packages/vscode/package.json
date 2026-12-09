@@ -123,6 +123,11 @@
       {
         "command": "vern.words.open",
         "title": "Vern: Show Occurrences of a Word"
+      },
+      {
+        "command": "vern.wordReport",
+        "title": "Vern: Word Report",
+        "icon": "$(output)"
       }
     ],
     "configuration": {
@@ -398,7 +403,19 @@
           "when": "false"
         }
       ],
+      "explorer/context": [
+        {
+          "command": "vern.wordReport",
+          "when": "resourceScheme == file",
+          "group": "vern@1"
+        }
+      ],
       "view/title": [
+        {
+          "command": "vern.wordReport",
+          "when": "view == vern.words",
+          "group": "navigation@5"
+        },
         {
           "command": "vern.words.filter",
           "when": "view == vern.words",

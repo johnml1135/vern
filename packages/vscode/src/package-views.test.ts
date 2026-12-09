@@ -69,6 +69,19 @@ describe("the Vern sidebar contribution (#135)", () => {
       if (id.startsWith("vern.words.")) expect(words, id).toContain(`"${id}"`);
   });
 
+  it("offers the word report (#25) as a Words title-bar action and an Explorer item, and registers it in code", () => {
+    expect(c.commands.some((x) => x.command === "vern.wordReport")).toBe(true);
+    expect(
+      c.menus["view/title"]?.some(
+        (m) => m.command === "vern.wordReport" && m.when === "view == vern.words",
+      ),
+    ).toBe(true);
+    expect(c.menus["explorer/context"]?.some((m) => m.command === "vern.wordReport")).toBe(true);
+    expect(readFileSync(join(here, "features", "word-report.ts"), "utf8")).toContain(
+      '"vern.wordReport"',
+    );
+  });
+
   it("points the container at an icon that ships", () => {
     const icon = c.viewsContainers.activitybar[0]?.icon ?? "";
     expect(readFileSync(join(here, "..", icon), "utf8")).toContain("<svg");

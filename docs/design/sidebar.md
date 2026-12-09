@@ -24,6 +24,10 @@ A `Vern` view container in the activity bar with these views:
 - **Regex**: a JavaScript `RegExp` with the `u` flag over the NFC word, optionally case-insensitive (`iu`). An invalid pattern is an error value (`bad_pattern`) shown in the view's message line, never a throw. Only words the regex keeps are checked, so a narrow filter is cheap; a new filter cancels the run in flight and goes on from the verdicts already known.
 - Nothing is read until the view is first shown. The project changing resets it; `Vern: Refresh Words` reads again.
 
+### Word report (#25)
+
+`Vern: Word Report` is built on the Words pipeline above and a title-bar action of the Words view: a scope (workspace, folder, file) is read once (`readScope`), scanned by `workspaceWordforms` and classified by the same `classifyOwnWords`, then `buildWordReport` formats it. Languages are the span routing the Words view uses; PanGloss language detection (#916) is not needed or used. The primary language is over accepted tokens (O30: 90% or more in one language, else "multilingual" with percentages). The morpheme section runs the Search view's morpheme search over the same files and is skipped, with the reason shown, when it cannot run. Not yet available from PanGloss: the persistent verdict cache (#918), so a big scope re-checks words the session has not seen; the session spell cache already makes a repeat cheap. Without `check` the command fails with PanGloss's `unsupported_op` message.
+
 ## 2. Root finder flow (waits on PanGloss)
 
 1. **Collect** workspace wordforms per language span (`routeSpans`, `collectFiles`, `workspaceWordforms`).

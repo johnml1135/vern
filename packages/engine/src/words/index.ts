@@ -1,6 +1,16 @@
 export { type Acceptor, type ClassifyDeps, classifyOwnWords } from "./classify.ts";
 export { type Extracted, extractFiles, type ReadError } from "./extract.ts";
 export {
+  buildWordReport,
+  type MorphemeWord,
+  primaryLanguage,
+  type ReportInput,
+  type ReportLanguage,
+  type ReportMorpheme,
+  type ReportOptions,
+  type ReportWord,
+} from "./report.ts";
+export {
   type DictionaryRouting,
   type RoutedRead,
   type RoutedWord,

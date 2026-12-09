@@ -15,6 +15,7 @@ import {
   searchWorkspaceRouted,
   vernacularFilter,
   type WorkspaceDeps,
+  type WorkspaceOutcome,
 } from "@vern/engine";
 import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import type { Api, Handlers, SearchState } from "@vern/ui/host";
@@ -53,6 +54,16 @@ export interface SearchFeature {
    * The same files with the uri each was read from, for views that open a place in one (the Words view). Like
    * `corpus` it leaves the search view's own file map alone.
    */
+  /**
+   * A morpheme search over files already read (the word report's optional section), routed like the search view
+   * but touching none of its state: no Problems, no result map. Needs the router (a project and a catalog).
+   */
+  morphemeWords(
+    text: string,
+    files: SourceFile[],
+    uris: ReadonlyMap<string, vscode.Uri>,
+    signal: AbortSignal,
+  ): Promise<Result<WorkspaceOutcome>>;
   workspace(signal: AbortSignal): Promise<
     | {
         files: SourceFile[];
@@ -401,6 +412,31 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   );
   return {
     state: () => controller.state,
+    async morphemeWords(text, files, read, signal) {
+      const q = parseQueryText(text);
+      if (!q.ok) return q;
+      const sources = await deps.languages.sourcesResolver();
+      if (!sources) return noProject();
+      const sourcesOf = (file: SourceFile) =>
+        sources({ path: read.get(file.path)?.fsPath ?? file.path, text: file.text });
+      const routing = await deps.routing();
+      if (routing)
+        return searchWorkspaceRouted({ ...routing, sources: sourcesOf }, q.value, files, {
+          signal,
+          code,
+        });
+      const search = await deps.ensureSearch();
+      if (!search.ok) return search;
+      const vernacular = deps.session.index
+        ?.ws()
+        .filter((w) => w.kind === "vern")
+        .map((w) => w.id);
+      return searchWorkspace(search.value, q.value, files, {
+        signal,
+        code,
+        ...(vernacular?.length ? { vernacular: vernacularFilter(vernacular, sourcesOf) } : {}),
+      });
+    },
     async workspace(signal) {
       const { files, omitted, uris: read } = await readFiles(signal, false);
       return { files, omitted, uris: read, code };

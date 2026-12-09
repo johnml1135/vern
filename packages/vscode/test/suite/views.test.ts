@@ -30,7 +30,12 @@ suite("vern sidebar views (#135)", () => {
     for (const id of ["vern.searchView", "vern.words", "vern.rootFinder", "vern.guide"])
       assert.ok(commands.includes(`${id}.focus`), `${id} is registered`);
     assert.ok(!commands.includes("vern.search.focus"), "no vern.search view remains");
-    for (const c of ["vern.words.filter", "vern.words.refresh", "vern.words.open"])
+    for (const c of [
+      "vern.words.filter",
+      "vern.words.refresh",
+      "vern.words.open",
+      "vern.wordReport",
+    ])
       assert.ok(commands.includes(c), c);
   });
 
