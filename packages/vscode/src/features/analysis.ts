@@ -18,6 +18,7 @@ import { hoverMarkdown, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
 import type { ProjectSession } from "../project-session.ts";
+import { withProjects } from "../selection-projects.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 
 /** What the feature needs from the extension. */
@@ -181,18 +182,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return r.value.words.map((w) => ({ word: w.text, project: w.project }));
   }
 
-  /** The selection with each project's name and writing systems, so the list shows and draws every item as its own project's word. */
-  function withProjects(sel: SelectionState): SelectionState {
-    const projects: NonNullable<SelectionState["projects"]> = {};
-    for (const it of sel.items) {
-      const key = it.project ?? "";
-      if (projects[key]) continue;
-      const g = deps.grammar(it.project);
-      if (g) projects[key] = { name: g.name, ws: g.index.ws() };
-    }
-    return { ...sel, projects };
-  }
-
   function state(): PanelState {
     syncGrammar();
     const c = controller.state;
@@ -205,7 +194,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       ...(project ? { project } : {}),
       ws: shown?.index.ws() ?? session.index?.ws() ?? [],
       ...(c.analysis ? { analysis: c.analysis } : {}),
-      ...(c.selection ? { selection: withProjects(c.selection) } : {}),
+      ...(c.selection
+        ? { selection: withProjects(c.selection, deps.grammar, session.project?.cachedPath) }
+        : {}),
       ...(c.busy ? { busy: true } : {}),
       ...(c.message ? { message: c.message } : {}),
     };

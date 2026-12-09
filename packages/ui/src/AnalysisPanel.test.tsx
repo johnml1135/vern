@@ -260,6 +260,19 @@ describe("AnalysisPanel selection across projects", () => {
     expect(ar.style.fontFamily).toContain("Scheherazade");
   });
 
+  it("marks a closed project even when it is the only one", () => {
+    const closed: PanelState = {
+      ...mixed,
+      selection: {
+        ...(mixed.selection as NonNullable<PanelState["selection"]>),
+        items: [{ word: "membaca", analysis: membaca, project: "Gone" }],
+        projects: { Gone: { name: "Gone", ws: [], closed: true } },
+      },
+    };
+    show(closed);
+    expect(screen.getByText("Gone (closed)")).toBeTruthy();
+  });
+
   it("shows no project label when the list has one project", () => {
     const one: PanelState = {
       ...mixed,

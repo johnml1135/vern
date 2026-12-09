@@ -14,6 +14,8 @@ export interface SelectionItem {
 export interface SelectionProject {
   name: string;
   ws: WsInfo[];
+  /** The project is no longer open: the list marks it and draws its words plainly. */
+  closed?: boolean;
 }
 
 export interface SelectionState {

@@ -151,7 +151,11 @@ function Selection({
                   {it.word}
                 </WsText>
               </button>
-              {several && info ? <span className="vern-sel-project">{info.name}</span> : null}
+              {info && (several || info.closed) ? (
+                <span className="vern-sel-project">
+                  {info.closed ? `${info.name} (closed)` : info.name}
+                </span>
+              ) : null}
               <span className="vern-sel-readings">{readings(it.analysis, v.label)}</span>
             </li>
           );
