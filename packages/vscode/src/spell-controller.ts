@@ -2,10 +2,11 @@ import type { RoutedWord, SpellEngine } from "@vern/engine";
 import { LatestOnly } from "./latest-only.ts";
 import {
   findMisspellings,
-  type IncompleteSeverity,
   type QuickFix,
   quickFixes,
+  type SeveritySettings,
   type SpellFinding,
+  scriptQuickFix,
 } from "./spell-checker.ts";
 
 /** A document as the controller sees it: a stable key and a version that changes with every edit. */
@@ -16,7 +17,8 @@ export interface SpellDoc {
 
 export interface SpellSettings {
   enabled: boolean;
-  incomplete: IncompleteSeverity;
+  /** Per category: a severity, or `off` for no finding. */
+  severity: SeveritySettings;
   debounceMs: number;
   /** A document with more distinct vernacular words than this is not checked (one quiet note). */
   maxWords: number;
@@ -30,6 +32,8 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   words(doc: D, signal: AbortSignal): Promise<RoutedWord[]>;
   /** A project's spell engine; may load the project. Undefined when its engine is not available. */
   spellOf(project: string): Promise<SpellEngine | undefined>;
+  /** The ignore list of a document's workspace folder for a language (absent: the session language). Empty when none. */
+  ignored(doc: D, lang: string | undefined): Promise<ReadonlySet<string>>;
   /** Show the findings of the latest finished run for the document. */
   publish(doc: D, findings: readonly SpellFinding[]): void;
   clear(doc: D): void;
@@ -119,12 +123,22 @@ export class SpellController<D extends SpellDoc> {
       if (s) engines.set(p, s);
     }
     const seen = new Map<string, boolean>();
+    // The ignore list is applied after the verdict, so the same verdicts serve a changed list.
+    const lists = new Map<string, ReadonlySet<string>>();
+    for (const lang of new Set(words.map((w) => w.lang ?? ""))) {
+      lists.set(lang, await this.#deps.ignored(doc, lang === "" ? undefined : lang));
+      if (signal.aborted) return;
+    }
     const result = await findMisspellings(words, (p) => engines.get(p), {
       signal,
-      incomplete: this.#deps.settings().incomplete,
+      severity: this.#deps.settings().severity,
+      ignored: (lang, word) => lists.get(lang ?? "")?.has(word.normalize("NFC")) === true,
       log: (line) => this.#logOnce(line),
       onUnavailable: (p) => seen.set(p, true),
-      onAvailable: (p) => seen.set(p, false),
+      // One language group lacking `check` outweighs another that answered: unavailable wins.
+      onAvailable: (p) => {
+        if (!seen.has(p)) seen.set(p, false);
+      },
     });
     // A cancelled run, or a document that changed meanwhile, leaves things for the newer run to settle.
     if (!result || signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
@@ -142,23 +156,38 @@ export class SpellController<D extends SpellDoc> {
   }
 
   /**
-   * The quick fixes of the word at `start` (the text is `word`). This is the only place `suggest` is asked.
-   * Matches on position and text, so a diagnostic left over from before an edit cannot reach another word's project.
+   * The finding at `start` (the text is `word`) with its quick fixes. This is the only place `suggest` is asked,
+   * and not for a wrong-script word, whose fix came with the verdict. Matches on position and text, so a
+   * diagnostic left over from before an edit cannot reach another word's project.
    */
   async fixesFor(
     doc: D,
     start: number,
     word: string,
     signal?: AbortSignal,
-  ): Promise<QuickFix[] | undefined> {
+  ): Promise<{ finding: SpellFinding; fixes: QuickFix[] } | undefined> {
     const f = this.#found.get(doc.key)?.find((x) => x.start === start && x.word === word);
     if (!f) return undefined;
+    if (f.category === "wrongScript") {
+      const fix = scriptQuickFix(f);
+      return { finding: f, fixes: fix ? [fix] : [] };
+    }
     const spell = await this.#deps.spellOf(f.project);
-    if (!spell) return undefined;
-    return quickFixes(
+    if (!spell) return { finding: f, fixes: [] };
+    const fixes = quickFixes(
       await spell.suggestions(word, signal, f.lang ? [f.lang] : undefined),
       word,
       (line) => this.#logOnce(line),
+    );
+    return { finding: f, fixes };
+  }
+
+  /** Every wrong-script word of the last run with its corrected text: "Fix all wrong-script letters". */
+  scriptFixes(doc: D): { start: number; end: number; word: string; replacement: string }[] {
+    return this.findings(doc.key).flatMap((f) =>
+      f.category === "wrongScript" && f.fix
+        ? [{ start: f.start, end: f.end, word: f.word, replacement: f.fix.word }]
+        : [],
     );
   }
 }

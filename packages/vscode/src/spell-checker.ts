@@ -1,7 +1,30 @@
-import type { RoutedWord, SpellEngine, SuggestLookup } from "@vern/engine";
+import type { CheckVerdict, RoutedWord, ScriptFix, SpellEngine, SuggestLookup } from "@vern/engine";
 
-/** The user setting for an `incomplete` word: a hint (faint dots) or nothing. */
-export type IncompleteSeverity = "hint" | "off";
+/** What a finding is called in the settings (`vern.spell.severity.<category>`) and in the wording. */
+export type SpellCategory = "notRecognized" | "misspelled" | "wrongScript" | "incomplete";
+export type SpellSeverity = "error" | "warning" | "information" | "hint" | "off";
+export type SeveritySettings = Record<SpellCategory, SpellSeverity>;
+
+export const SPELL_CATEGORIES: readonly SpellCategory[] = [
+  "notRecognized",
+  "misspelled",
+  "wrongScript",
+  "incomplete",
+];
+export const SPELL_SEVERITIES: readonly SpellSeverity[] = [
+  "error",
+  "warning",
+  "information",
+  "hint",
+  "off",
+];
+/** Blue squiggles for the three that name a word; `incomplete` stays quiet until asked for. */
+export const DEFAULT_SEVERITY: SeveritySettings = {
+  notRecognized: "information",
+  misspelled: "information",
+  wrongScript: "information",
+  incomplete: "off",
+};
 
 export interface SpellFinding {
   start: number;
@@ -11,9 +34,27 @@ export interface SpellFinding {
   /** The language the word was checked in (absent: the session language). */
   lang?: string;
   /** `incomplete`: a bound stopped the search, so the word may still be right. */
-  status: "misspelled" | "incomplete";
+  status: "misspelled" | "incomplete" | "wrong-script";
+  /** `misspelled` says who is asking: the grammar does not recognize a word, a dictionary calls it misspelled. */
+  category: SpellCategory;
+  /** Only on `wrong-script`: the corrected word. */
+  fix?: ScriptFix;
   /** Why a search stopped (`timed_out`, `capped`, `invalid_shape`, ...). */
   limits?: string[];
+}
+
+/** The category of a verdict, or undefined when it is not a finding (accepted, mixed, skipped, ...). */
+export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
+  switch (v.status) {
+    case "misspelled":
+      return v.source === "hunspell" ? "misspelled" : "notRecognized";
+    case "wrong-script":
+      return v.fix ? "wrongScript" : undefined;
+    case "incomplete":
+      return "incomplete";
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -25,7 +66,10 @@ export async function findMisspellings(
   spellOf: (project: string) => SpellEngine | undefined,
   opts: {
     signal?: AbortSignal;
-    incomplete?: IncompleteSeverity;
+    /** A category set to `off` produces no finding. Default `DEFAULT_SEVERITY`. */
+    severity?: SeveritySettings;
+    /** The ignore list, applied after the verdict: a word it holds is not a finding. */
+    ignored?: (lang: string | undefined, word: string) => boolean;
     log?: (line: string) => void;
     /** Called for a project whose PanGloss lacks `check`: it is skipped quietly, not an error. */
     onUnavailable?: (project: string) => void;
@@ -45,6 +89,7 @@ export async function findMisspellings(
     g.list.push(w);
     groups.set(key, g);
   }
+  const severity = opts.severity ?? DEFAULT_SEVERITY;
   const found: SpellFinding[] = [];
   for (const { project, lang, list } of groups.values()) {
     const spell = spellOf(project);
@@ -67,17 +112,21 @@ export async function findMisspellings(
     opts.onAvailable?.(project);
     for (const w of list) {
       const v = r.value.get(w.text);
-      if (v?.status === "misspelled" || (v?.status === "incomplete" && opts.incomplete !== "off")) {
-        found.push({
-          start: w.start,
-          end: w.end,
-          word: w.text,
-          project,
-          ...(lang ? { lang } : {}),
-          status: v.status,
-          ...(v.limits ? { limits: v.limits } : {}),
-        });
-      }
+      if (!v) continue;
+      const category = categoryOf(v);
+      if (!category || severity[category] === "off") continue;
+      if (opts.ignored?.(lang, w.text)) continue;
+      found.push({
+        start: w.start,
+        end: w.end,
+        word: w.text,
+        project,
+        ...(lang ? { lang } : {}),
+        status: v.status as SpellFinding["status"],
+        category,
+        ...(v.fix ? { fix: v.fix } : {}),
+        ...(v.limits ? { limits: v.limits } : {}),
+      });
     }
   }
   return found.sort((a, b) => a.start - b.start);
@@ -89,9 +138,13 @@ export interface QuickFix {
   replacement: string;
 }
 
+/** The label of slow mode on a quick fix (the screen cannot prefilter this grammar, so only edit-1 was tried). */
+export const SLOW_LABEL = "slow mode: edit-1 only";
+
 /**
  * The quick fixes for one word: one per suggestion. None when PanGloss lacks `suggest`, found nothing or failed:
  * the lightbulb then offers nothing rather than a placeholder (spellcheck.md D4); a failure goes to `log`.
+ * In slow mode every title says so.
  */
 export function quickFixes(
   lookup: SuggestLookup,
@@ -100,14 +153,63 @@ export function quickFixes(
 ): QuickFix[] {
   if (lookup.kind === "error") log?.(`Vern spell: suggestions failed: ${lookup.error.message}`);
   if (lookup.kind !== "ok") return [];
+  const tail = lookup.slow ? ` (${SLOW_LABEL})` : "";
   return lookup.outcome.suggestions
     .filter((s) => s.word !== word)
-    .map((s): QuickFix => ({ title: `Change to "${s.word}"`, replacement: s.word }));
+    .map((s): QuickFix => ({ title: `Change to "${s.word}"${tail}`, replacement: s.word }));
 }
 
-/** The diagnostic text for a finding. */
+const SCRIPTS = [
+  "Latin",
+  "Cyrillic",
+  "Greek",
+  "Armenian",
+  "Hebrew",
+  "Arabic",
+  "Devanagari",
+  "Georgian",
+  "Ethiopic",
+  "Han",
+] as const;
+
+/** The script of one character by name, or "foreign" for one outside the common list. */
+export function scriptOf(ch: string): string {
+  for (const s of SCRIPTS) if (new RegExp(`^\\p{Script=${s}}$`, "u").test(ch)) return s;
+  return "foreign";
+}
+
+/** The fix of a `wrong-script` finding as a quick fix: the whole corrected word. */
+export function scriptQuickFix(f: SpellFinding): QuickFix | undefined {
+  if (!f.fix) return undefined;
+  return {
+    title: `Change to "${f.fix.word}" (${scriptPhrase(f.fix)})`,
+    replacement: f.fix.word,
+  };
+}
+
+function scriptPhrase(fix: ScriptFix): string {
+  return fix.changes
+    .map((c) => `${scriptOf(c.from)} ${c.from} to ${scriptOf(c.to)} ${c.to}`)
+    .join(", ");
+}
+
+/** The diagnostic text for a finding; it suggests and never accuses. */
 export function messageOf(f: SpellFinding): string {
-  if (f.status === "misspelled") return `"${f.word}" is not a word the grammar accepts.`;
-  const why = f.limits?.length ? ` (${f.limits.join(", ")})` : "";
-  return `The grammar could not decide "${f.word}"${why}.`;
+  switch (f.category) {
+    case "notRecognized":
+      return `"${f.word}" is not recognized by the grammar.`;
+    case "misspelled":
+      return `"${f.word}" is misspelled.`;
+    case "wrongScript": {
+      const c = f.fix?.changes[0];
+      const home = c ? scriptOf(c.to) : "the language's";
+      const what = c ? `${scriptOf(c.from)} ${c.from}` : "a letter from another script";
+      const n = (f.fix?.changes.length ?? 0) > 1 ? ` (${f.fix?.changes.length} letters)` : "";
+      return `"${f.word}": ${what} in a ${home} word${n}.`;
+    }
+    case "incomplete": {
+      const why = f.limits?.length ? ` (${f.limits.join(", ")})` : "";
+      return `The grammar could not decide "${f.word}"${why}.`;
+    }
+  }
 }

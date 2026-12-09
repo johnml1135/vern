@@ -22,6 +22,7 @@ export interface ServeReady {
   capabilities?: unknown;
   engine?: unknown;
   limits?: unknown;
+  screen?: unknown;
 }
 
 /** Reads the identity fields of `ready`. Absent or mistyped fields are left out, never defaulted. */
@@ -46,6 +47,8 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
   if (Array.isArray(ready.capabilities)) {
     out.capabilities = ready.capabilities.filter((c): c is string => typeof c === "string");
   }
+  if (isObj(ready.screen) && typeof ready.screen.state === "string")
+    out.screen = { state: ready.screen.state };
   if (isObj(ready.engine)) out.engine = strings(ready.engine, ["version", "build"]);
   if (isObj(ready.limits)) {
     out.limits = Object.fromEntries(

@@ -11,6 +11,7 @@ import type {
   Result,
   ScreenObject,
   ScreenResult,
+  ScriptFix,
   SegmentRequest,
   SegmentResult,
   SuggestOptions,
@@ -23,6 +24,10 @@ export interface FakeEngineData {
   known: string[];
   /** Corrections per misspelled word; absent means this fake lacks `suggest`. */
   suggestions?: Record<string, string[]>;
+  /** Words PanGloss would call `wrong-script`, with their fix (#1051); absent means the fake never says so. */
+  wrongScript?: Record<string, ScriptFix>;
+  /** Make `ready` say the screen is unavailable (`no-screen`) or refused for this grammar (`refused`). */
+  screen?: "no-screen" | "refused";
 }
 
 /** In-memory backend so views can be built before a real backend exists. */
@@ -57,7 +62,13 @@ export class FakeEngine implements PanGlossEngine {
       kind: "ready",
       project: path,
       loadMs: 0,
-      capabilities: ["parse", "check", "screen", ...(this.#data.suggestions ? ["suggest"] : [])],
+      capabilities: [
+        "parse",
+        "check",
+        ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
+        ...(this.#data.suggestions ? ["suggest"] : []),
+      ],
+      ...(this.#data.screen === "refused" ? { screen: { state: "refused" } } : {}),
     });
     return { ok: true, value: undefined };
   }
@@ -114,15 +125,19 @@ export class FakeEngine implements PanGlossEngine {
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     return {
       ok: true,
-      value: words.map(
-        (w): CheckVerdict => ({
-          status: this.#data.known.includes(w) ? "accepted" : "misspelled",
-        }),
-      ),
+      value: words.map((w): CheckVerdict => {
+        const fix = this.#data.wrongScript?.[w];
+        if (fix) return { status: "wrong-script", fix };
+        return { status: this.#data.known.includes(w) ? "accepted" : "misspelled" };
+      }),
     };
   }
 
+  /** The options of every `suggest` call, so a test can see what was sent. */
+  readonly suggestCalls: SuggestOptions[] = [];
+
   async suggest(word: string, opts: SuggestOptions = {}): Promise<Result<SuggestOutcome>> {
+    this.suggestCalls.push(opts);
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const table = this.#data.suggestions;

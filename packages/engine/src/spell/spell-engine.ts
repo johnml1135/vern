@@ -5,7 +5,8 @@ import type { CheckVerdict, EngineError, Result, SuggestOutcome } from "../types
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
 export type SuggestLookup =
   | { kind: "unavailable" }
-  | { kind: "ok"; outcome: SuggestOutcome }
+  /** `slow`: asked for edit-1 only (see `SpellEngine.slow`). */
+  | { kind: "ok"; outcome: SuggestOutcome; slow: boolean }
   | { kind: "error"; error: EngineError };
 
 /**
@@ -52,7 +53,10 @@ export interface SpellEngineOptions {
   cache?: SpellCache;
   /** Words per `check` request, clamped to 1..65,536; default 100. */
   batchSize?: number;
+  /** Suggestions asked per word; default 10. */
   maxSuggestions?: number;
+  /** Wall clock `suggest` may take in total; default 1000 ms. */
+  timeoutMs?: number;
   /** Default `written-then-lower`. Part of the cache key. */
   casePolicy?: CasePolicy;
 }
@@ -60,7 +64,7 @@ export interface SpellEngineOptions {
 /**
  * Spelling on a resident PanGloss engine. Verdicts come from `check` (distinct words, in batches, cancellable
  * by a signal); suggestions come from `suggest`, one word at a time and only when asked.
- * Only finished verdicts (`accepted`, `misspelled`) are cached: an `incomplete` one is asked again.
+ * Only finished verdicts (`accepted`, `misspelled`, `wrong-script`) are cached: an `incomplete` one is asked again.
  * There is no gate on the engine's `state`: a pooled engine is idle until a request loads it, so "this PanGloss
  * lacks the op" is decided only by a loaded server's `unsupported_op` answer.
  */
@@ -69,13 +73,15 @@ export class SpellEngine {
   readonly #cache: SpellCache;
   readonly #batch: number;
   readonly #max: number;
+  readonly #timeoutMs: number;
   readonly #casePolicy: CasePolicy;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
     this.#cache = opts.cache ?? new SpellCache();
     this.#batch = Math.min(MAX_CHECKS, Math.max(1, Math.floor(opts.batchSize ?? DEFAULT_BATCH)));
-    this.#max = opts.maxSuggestions ?? 8;
+    this.#max = opts.maxSuggestions ?? 10;
+    this.#timeoutMs = opts.timeoutMs ?? 1000;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
   }
 
@@ -85,6 +91,16 @@ export class SpellEngine {
     return g?.cacheable
       ? [st.kind === "ready" ? st.project : "", g.grammarId, g.configHash ?? ""].join("\0")
       : undefined;
+  }
+
+  /**
+   * Slow mode: the loaded PanGloss has no `screen` or reports it refused this grammar, so candidates are not
+   * prefiltered and `suggest` is asked for edit-1 only. False while the engine is not ready (nothing is known).
+   */
+  get slow(): boolean {
+    const st = this.#engine.state;
+    if (st.kind !== "ready") return false;
+    return st.capabilities?.includes("screen") === false || st.screen?.state === "refused";
   }
 
   #key(word: string, languages: readonly string[] | undefined): string {
@@ -124,7 +140,10 @@ export class SpellEngine {
         const v = r.value[j];
         if (!v) return;
         out.set(w, v);
-        if (keep && (v.status === "accepted" || v.status === "misspelled"))
+        if (
+          keep &&
+          (v.status === "accepted" || v.status === "misspelled" || v.status === "wrong-script")
+        )
           this.#cache.setVerdict(this.#key(w, languages), v);
       });
     }
@@ -137,11 +156,14 @@ export class SpellEngine {
     languages?: readonly string[],
   ): Promise<SuggestLookup> {
     const keep = this.#cache.sync(this.#identity());
-    const key = this.#key(word, languages);
+    const slow = this.slow;
+    const key = `${this.#key(word, languages)}\0${this.#max}\0${this.#timeoutMs}\0${slow ? 1 : 2}`;
     const hit = this.#cache.suggestions.get(key);
-    if (hit) return { kind: "ok", outcome: hit };
+    if (hit) return { kind: "ok", outcome: hit, slow };
     const r = await this.#engine.suggest(word, {
       maxSuggestions: this.#max,
+      timeoutMs: this.#timeoutMs,
+      ...(slow ? { maxEdits: 1 } : {}),
       ...(languages?.length ? { languages: [...languages] } : {}),
       ...(signal ? { signal } : {}),
     });
@@ -150,6 +172,6 @@ export class SpellEngine {
         ? { kind: "unavailable" }
         : { kind: "error", error: r.error };
     if (keep && r.value.complete) this.#cache.suggestions.set(key, r.value);
-    return { kind: "ok", outcome: r.value };
+    return { kind: "ok", outcome: r.value, slow };
   }
 }

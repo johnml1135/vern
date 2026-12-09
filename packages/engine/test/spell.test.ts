@@ -69,7 +69,7 @@ async function serve(capabilities: string[], entries: object[]): Promise<ServeEn
 }
 
 const suggestEntry = {
-  request: { op: "suggest", word: "kitbu", maxSuggestions: 8 },
+  request: { op: "suggest", word: "kitbu", maxSuggestions: 10, timeoutMs: 1000 },
   response: {
     type: "result",
     op: "suggest",
@@ -118,8 +118,8 @@ describe("ServeEngine check and suggest", () => {
   });
 
   it("maps suggest, dropping repeats", async () => {
-    const e = await serve(["parse", "check", "suggest"], [suggestEntry]);
-    const r = await e.suggest("kitbu", { maxSuggestions: 8 });
+    const e = await serve(["parse", "check", "suggest", "screen"], [suggestEntry]);
+    const r = await e.suggest("kitbu", { maxSuggestions: 10, timeoutMs: 1000 });
     expect(r).toEqual({
       ok: true,
       value: {
@@ -176,6 +176,135 @@ describe("ServeEngine check and suggest", () => {
   });
 });
 
+describe("wrong-script (feature-detected, PanGloss #1051)", () => {
+  const fix = { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] };
+
+  it("maps a wrong-script verdict with its fix, and a source", async () => {
+    const e = await serve(
+      ["check"],
+      [
+        {
+          request: { op: "check", checks: [{ word: "kit\u0430bu" }, { word: "zz" }] },
+          response: {
+            type: "result",
+            op: "check",
+            results: [
+              { status: "wrong-script", language: "swh", fix },
+              { status: "misspelled", source: "hunspell" },
+            ],
+            wordforms: 2,
+          },
+        },
+      ],
+    );
+    expect(await e.check(["kit\u0430bu", "zz"])).toEqual({
+      ok: true,
+      value: [
+        { status: "wrong-script", language: "swh", fix },
+        { status: "misspelled", source: "hunspell" },
+      ],
+    });
+  });
+
+  it("refuses a wrong-script verdict that carries no usable fix", async () => {
+    const e = await serve(
+      ["check"],
+      [
+        {
+          request: { op: "check", checks: [{ word: "x" }] },
+          response: {
+            type: "result",
+            op: "check",
+            results: [{ status: "wrong-script" }],
+            wordforms: 1,
+          },
+        },
+      ],
+    );
+    expect(await e.check(["x"])).toMatchObject({ ok: false, error: { code: "bad_reply" } });
+  });
+
+  it("maps a script suggestion", async () => {
+    const e = await serve(
+      ["suggest", "screen"],
+      [
+        {
+          request: { op: "suggest", word: "kit\u0430bu", maxSuggestions: 10, timeoutMs: 1000 },
+          response: {
+            type: "result",
+            op: "suggest",
+            word: "kit\u0430bu",
+            results: [
+              {
+                language: "swh",
+                status: "suggestions",
+                suggestions: [{ word: "kitabu", kind: "script", edits: 0 }],
+                complete: true,
+              },
+            ],
+          },
+        },
+      ],
+    );
+    const r = await new SpellEngine(e).suggestions("kit\u0430bu");
+    expect(r.kind === "ok" && r.outcome.suggestions[0]?.kind).toBe("script");
+  });
+
+  it("is inert on a PanGloss that never says it: no wrong-script verdict appears", async () => {
+    const e = new FakeEngine({ analyses: {}, known: ["kitabu"] });
+    await e.loadProject("/p");
+    const r = await new SpellEngine(e).verdicts(["kit\u0430bu"]);
+    expect(r.ok && r.value.get("kit\u0430bu")?.status).toBe("misspelled");
+  });
+
+  it("passes the fake engine's wrong-script verdict through and caches it", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [], wrongScript: { "kit\u0430bu": fix } });
+    await e.loadProject("/p");
+    const r = await new SpellEngine(e).verdicts(["kit\u0430bu"]);
+    expect(r.ok && r.value.get("kit\u0430bu")).toEqual({ status: "wrong-script", fix });
+  });
+});
+
+describe("suggest settings and slow mode", () => {
+  const loaded = async (data: Partial<ConstructorParameters<typeof FakeEngine>[0]> = {}) => {
+    const e = new FakeEngine({
+      analyses: {},
+      known: [],
+      suggestions: { kitbu: ["kitabu"] },
+      ...data,
+    });
+    await e.loadProject("/p");
+    return e;
+  };
+
+  it("sends timeoutMs and maxSuggestions with suggest, 1000 ms and 10 by default", async () => {
+    const e = await loaded();
+    await new SpellEngine(e).suggestions("kitbu");
+    expect(e.suggestCalls[0]).toMatchObject({ timeoutMs: 1000, maxSuggestions: 10 });
+    expect(e.suggestCalls[0]).not.toHaveProperty("maxEdits");
+    await new SpellEngine(e, { timeoutMs: 250, maxSuggestions: 3 }).suggestions("kitbu");
+    expect(e.suggestCalls[1]).toMatchObject({ timeoutMs: 250, maxSuggestions: 3 });
+  });
+
+  it.each(["no-screen", "refused"] as const)(
+    "sends maxEdits 1 and says slow when the screen is %s",
+    async (screen) => {
+      const e = await loaded({ screen });
+      const spell = new SpellEngine(e);
+      expect(spell.slow).toBe(true);
+      const r = await spell.suggestions("kitbu");
+      expect(e.suggestCalls[0]).toMatchObject({ maxEdits: 1 });
+      expect(r).toMatchObject({ kind: "ok", slow: true });
+    },
+  );
+
+  it("is not slow with a working screen", async () => {
+    const spell = new SpellEngine(await loaded());
+    expect(spell.slow).toBe(false);
+    expect(await spell.suggestions("kitbu")).toMatchObject({ slow: false });
+  });
+});
+
 describe("SpellEngine", () => {
   it("dedupes, batches and caches finished verdicts only", async () => {
     const calls: string[][] = [];
@@ -226,7 +355,7 @@ describe("SpellEngine", () => {
     const without = await serve(["parse", "check"], []);
     expect(await new SpellEngine(without).suggestions("kitbu")).toEqual({ kind: "unavailable" });
 
-    const withIt = await serve(["parse", "check", "suggest"], [suggestEntry]);
+    const withIt = await serve(["parse", "check", "suggest", "screen"], [suggestEntry]);
     const spell = new SpellEngine(withIt, { cache: new SpellCache() });
     const got = await spell.suggestions("kitbu");
     expect(got.kind === "ok" && got.outcome.suggestions.map((s) => s.word)).toEqual([

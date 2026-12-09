@@ -9,18 +9,18 @@ const h = vi.hoisted(() => {
     return { dispose: () => {} };
   };
   const state = {
-    config: { enabled: true, incomplete: "off", debounceMs: 500, maxWords: 5000 } as Record<
-      string,
-      unknown
-    >,
+    config: { enabled: true, debounceMs: 500, maxWords: 5000 } as Record<string, unknown>,
     docs: [] as unknown[],
     diagnostics: new Map<string, unknown[]>(),
+    provider: undefined as undefined | { provideCodeActions(...a: unknown[]): Promise<unknown[]> },
+    commands: new Map<string, (...a: never[]) => unknown>(),
+    root: undefined as string | undefined,
   };
   return { listeners, on, state };
 });
 
 vi.mock("vscode", () => ({
-  DiagnosticSeverity: { Warning: 1, Hint: 3 },
+  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
   Diagnostic: class {
     source?: string;
     code?: string;
@@ -41,9 +41,29 @@ vi.mock("vscode", () => ({
       this.end = end;
     }
   },
-  CodeAction: class {},
-  CodeActionKind: { QuickFix: "quickfix" },
-  WorkspaceEdit: class {},
+  CodeAction: class {
+    title: string;
+    kind: string;
+    edit?: { edits: [unknown, string][] };
+    command?: { command: string; arguments?: unknown[] };
+    constructor(title: string, kind: string) {
+      this.title = title;
+      this.kind = kind;
+    }
+  },
+  CodeActionKind: { QuickFix: "quickfix", SourceFixAll: "source.fixAll" },
+  WorkspaceEdit: class {
+    edits: [unknown, string][] = [];
+    replace(_u: unknown, _r: unknown, text: string) {
+      this.edits.push([_r, text]);
+    }
+  },
+  commands: {
+    registerCommand: (name: string, fn: (...a: never[]) => unknown) => {
+      h.state.commands.set(name, fn);
+      return { dispose: () => {} };
+    },
+  },
   languages: {
     createDiagnosticCollection: () => ({
       set: (uri: { toString(): string }, d: unknown[]) =>
@@ -51,10 +71,22 @@ vi.mock("vscode", () => ({
       delete: (uri: { toString(): string }) => h.state.diagnostics.delete(uri.toString()),
       dispose: () => {},
     }),
-    registerCodeActionsProvider: () => ({ dispose: () => {} }),
+    registerCodeActionsProvider: (_s: unknown, p: never) => {
+      h.state.provider = p;
+      return { dispose: () => {} };
+    },
   },
   workspace: {
     getConfiguration: () => ({ get: (k: string) => h.state.config[k] }),
+    getWorkspaceFolder: () => (h.state.root ? { uri: { fsPath: h.state.root } } : undefined),
+    workspaceFolders: undefined,
+    asRelativePath: (p: string) => p,
+    createFileSystemWatcher: () => ({
+      onDidChange: () => ({ dispose: () => {} }),
+      onDidCreate: () => ({ dispose: () => {} }),
+      onDidDelete: () => ({ dispose: () => {} }),
+      dispose: () => {},
+    }),
     get textDocuments() {
       return h.state.docs;
     },
@@ -65,25 +97,45 @@ vi.mock("vscode", () => ({
   },
 }));
 
+// The list files have their own tests; here they are in memory, so no real I/O runs under fake timers.
+vi.mock("../spell-ignore.ts", () => ({
+  ignoreFilePath: (root: string, lang?: string) => `${root}/.vern/spell/${lang ?? "default"}.txt`,
+  IgnoreLists: class {
+    sets = new Map<string, Set<string>>();
+    async load(_root: string, lang?: string) {
+      return this.sets.get(lang ?? "") ?? new Set<string>();
+    }
+    async add(_root: string, lang: string | undefined, word: string) {
+      this.sets.set(lang ?? "", (this.sets.get(lang ?? "") ?? new Set()).add(word));
+      return "";
+    }
+    invalidate() {}
+  },
+}));
+
 import { register } from "./spellcheck.ts";
 
-const mkDoc = (name: string, version = 1) => ({
+const mkDoc = (name: string, version = 1, text = "") => ({
   uri: { scheme: "file", toString: () => `file:///${name}` },
   version,
   positionAt: (n: number) => n,
+  offsetAt: (p: number) => p,
+  getText: (r?: { start: number; end: number }) => (r ? text.slice(r.start, r.end) : text),
 });
 const fire = (name: string, e?: unknown) => {
   for (const l of h.listeners[name] ?? []) l(e);
 };
 
-function setup() {
+function setup(
+  verdict: (w: string) => unknown = () => ({ status: "misspelled" }),
+  words: RoutedWord[] = [{ text: "bad", start: 0, end: 3, project: "/p" }],
+) {
   const engineChanged: (() => void)[] = [];
-  const words: RoutedWord[] = [{ text: "bad", start: 0, end: 3, project: "/p" }];
   const engine = {
     state: { kind: "idle" },
     check: async (w: string[]) => ({
       ok: true as const,
-      value: w.map(() => ({ status: "misspelled" as const })),
+      value: w.map(verdict),
     }),
     suggest: async () => ({ ok: false as const, error: { code: "unsupported_op", message: "" } }),
   } as unknown as PanGlossEngine;
@@ -108,7 +160,10 @@ describe("features/spellcheck lifecycle", () => {
     for (const k of Object.keys(h.listeners)) delete h.listeners[k];
     h.state.docs = [];
     h.state.diagnostics.clear();
-    h.state.config = { enabled: true, incomplete: "off", debounceMs: 500, maxWords: 5000 };
+    h.state.config = { enabled: true, debounceMs: 500, maxWords: 5000 };
+    h.state.provider = undefined;
+    h.state.commands.clear();
+    h.state.root = undefined;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -146,5 +201,97 @@ describe("features/spellcheck lifecycle", () => {
     for (const fn of engineChanged) fn();
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
+  });
+});
+
+describe("features/spellcheck severity, ignore and fix-all", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    for (const k of Object.keys(h.listeners)) delete h.listeners[k];
+    h.state.docs = [];
+    h.state.diagnostics.clear();
+    h.state.config = { enabled: true, debounceMs: 500, maxWords: 5000 };
+    h.state.root = undefined;
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const shown = async (d: ReturnType<typeof mkDoc>) => {
+    fire("open", d);
+    await vi.advanceTimersByTimeAsync(600);
+    return h.state.diagnostics.get(d.uri.toString()) as { severity: number; code: string }[];
+  };
+
+  it("shows Information by default and follows vern.spell.severity.<category>", async () => {
+    setup();
+    expect((await shown(mkDoc("a.txt")))[0]).toMatchObject({ severity: 2, code: "notRecognized" });
+    setup();
+    h.state.config["severity.notRecognized"] = "error";
+    expect((await shown(mkDoc("b.txt")))[0]).toMatchObject({ severity: 0 });
+    h.state.config["severity.notRecognized"] = "off";
+    expect(await shown(mkDoc("c.txt"))).toEqual([]);
+  });
+
+  it("offers Ignore word in a workspace and fix-all for wrong-script words", async () => {
+    const fix = { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] };
+    const text = "kit\u0430bu kit\u0430bu";
+    setup(
+      () => ({ status: "wrong-script", fix }),
+      [
+        { text: "kit\u0430bu", start: 0, end: 6, project: "/p" },
+        { text: "kit\u0430bu", start: 7, end: 13, project: "/p" },
+      ],
+    );
+    h.state.root = "/ws";
+    const d = mkDoc("a.txt", 1, text);
+    const diags = (await shown(d)) as never[];
+    expect(diags).toHaveLength(2);
+    const acts = (await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: [diags[0]], only: undefined },
+      { onCancellationRequested: () => {} },
+    )) as {
+      title: string;
+      kind: string;
+      command?: { command: string; arguments: unknown[] };
+      edit?: { edits: [unknown, string][] };
+    }[];
+    const titles = acts.map((a) => a.title);
+    expect(titles[0]).toContain('Change to "kitabu"');
+    expect(titles.some((t) => t.startsWith('Ignore word "kit\u0430bu"'))).toBe(true);
+    const ignore = acts.find((a) => a.command);
+    expect(ignore?.command?.command).toBe("vern.spell.ignoreWord");
+    expect(ignore?.command?.arguments?.[2]).toBe("kit\u0430bu");
+    const all = acts.find((a) => a.kind === "source.fixAll");
+    expect(all?.title).toBe("Fix all wrong-script letters");
+    expect(all?.edit?.edits.map((e) => e[1])).toEqual(["kitabu", "kitabu"]);
+  });
+
+  it("offers no Ignore word without a workspace folder", async () => {
+    setup();
+    const d = mkDoc("a.txt", 1, "bad");
+    const diags = (await shown(d)) as never[];
+    const acts = (await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: diags, only: undefined },
+      { onCancellationRequested: () => {} },
+    )) as { command?: unknown }[];
+    expect(acts.some((a) => a.command)).toBe(false);
+  });
+
+  it("the Ignore word command removes the word's squiggles without a new check", async () => {
+    setup();
+    h.state.root = "/ws";
+    const d = mkDoc("a.txt", 1, "bad");
+    h.state.docs = [d];
+    expect(await shown(d)).toHaveLength(1);
+    await (h.state.commands.get("vern.spell.ignoreWord") as (...a: unknown[]) => Promise<void>)(
+      d.uri,
+      undefined,
+      "bad",
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
   });
 });

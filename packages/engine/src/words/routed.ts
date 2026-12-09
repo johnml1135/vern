@@ -127,9 +127,9 @@ export async function routedWordsOfText(
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
     if (failed) return { ok: false, error: { code: "segment_failed", message: failed } };
+    const vernacular = opts.routing.catalog.find((c) => c.project === project)?.vernacular ?? [];
     for (const w of found) {
       if (opts.range && !(w.start >= opts.range[0] && w.end <= opts.range[1])) continue;
-      const vernacular = opts.routing.catalog.find((c) => c.project === project)?.vernacular ?? [];
       const lang = (w.languages ?? [])
         .map((l) => vernacularTagFor(l, vernacular))
         .find((t) => t !== undefined);

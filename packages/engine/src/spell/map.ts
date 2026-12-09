@@ -5,6 +5,7 @@ import type {
   CheckVerdict,
   EngineError,
   Result,
+  ScriptFix,
   Suggestion,
   SuggestOutcome,
 } from "../types.ts";
@@ -23,7 +24,25 @@ const CHECK_STATUSES: readonly string[] = [
   "unknown-language",
   "mixed",
   "skipped",
+  "wrong-script",
 ];
+
+function mapFix(raw: unknown): ScriptFix | undefined {
+  if (!isObj(raw) || typeof raw.word !== "string" || raw.word === "") return undefined;
+  if (!Array.isArray(raw.changes)) return undefined;
+  const changes: ScriptFix["changes"] = [];
+  for (const c of raw.changes) {
+    if (
+      !isObj(c) ||
+      typeof c.at !== "number" ||
+      typeof c.from !== "string" ||
+      typeof c.to !== "string"
+    )
+      return undefined;
+    changes.push({ at: c.at, from: c.from, to: c.to });
+  }
+  return { word: raw.word, changes };
+}
 
 /** The verdicts of a `check` reply, one per asked check. A cancel that stopped the request is the error `cancelled`. */
 export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict[]> {
@@ -37,8 +56,14 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
   for (const raw of results) {
     if (!isObj(raw) || typeof raw.status !== "string" || !CHECK_STATUSES.includes(raw.status))
       return bad("check", "a result lacks a known status");
+    // A `wrong-script` verdict is useless without its fix: a malformed one is a bad reply, never a bare status.
+    const fix = raw.status === "wrong-script" ? mapFix(raw.fix) : undefined;
+    if (raw.status === "wrong-script" && !fix)
+      return bad("check", "wrong-script without a valid fix");
     out.push({
       status: raw.status as CheckStatus,
+      ...(fix ? { fix } : {}),
+      ...(raw.source === "grammar" || raw.source === "hunspell" ? { source: raw.source } : {}),
       ...(typeof raw.language === "string" ? { language: raw.language } : {}),
       ...(typeof raw.form === "string" ? { form: raw.form } : {}),
       ...(Array.isArray(raw.limits)
@@ -49,7 +74,7 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
   return { ok: true, value: out };
 }
 
-const KINDS = ["case", "diacritic", "edit"] as const;
+const KINDS = ["case", "diacritic", "edit", "script"] as const;
 
 function mapSuggestion(raw: unknown): Suggestion | undefined {
   if (!isObj(raw) || typeof raw.word !== "string" || raw.word === "") return undefined;

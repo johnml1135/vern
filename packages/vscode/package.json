@@ -70,6 +70,10 @@
       {
         "command": "vern.guide.insertLink",
         "title": "Vern: Insert Link to a Project Item"
+      },
+      {
+        "command": "vern.spell.ignoreWord",
+        "title": "Vern: Ignore Word in Spell Check"
       }
     ],
     "configuration": {
@@ -85,14 +89,67 @@
           "default": true,
           "description": "Underline vernacular words the open project's grammar does not accept, with quick fixes from PanGloss suggestions. Needs a project; documents are those of vern.analysis.documentSelector."
         },
-        "vern.spell.incomplete": {
+        "vern.spell.severity.notRecognized": {
           "type": "string",
           "enum": [
+            "error",
+            "warning",
+            "information",
             "hint",
             "off"
           ],
-          "default": "hint",
-          "description": "Words the grammar could not decide (a time or work bound stopped the search): off (default) or shown as a faint hint."
+          "default": "information",
+          "description": "A word the project's grammar does not recognize (suggest, not accuse). Default information (blue). Values: error, warning, information, hint or off."
+        },
+        "vern.spell.severity.misspelled": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "information",
+            "hint",
+            "off"
+          ],
+          "default": "information",
+          "description": "A word a published dictionary calls misspelled. Default information (blue). Values: error, warning, information, hint or off."
+        },
+        "vern.spell.severity.wrongScript": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "information",
+            "hint",
+            "off"
+          ],
+          "default": "information",
+          "description": "A word with a look-alike letter from another script (for example Cyrillic а in a Latin word). Needs a PanGloss that reports it; nothing shows until then. Default information. Values: error, warning, information, hint or off."
+        },
+        "vern.spell.severity.incomplete": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "information",
+            "hint",
+            "off"
+          ],
+          "default": "off",
+          "description": "A word the grammar could not decide (a time or work bound stopped the search). Default off. Values: error, warning, information, hint or off."
+        },
+        "vern.spell.suggest.timeoutMs": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 1,
+          "maximum": 10000,
+          "description": "Total milliseconds PanGloss may spend finding corrections for one word."
+        },
+        "vern.spell.suggest.maxSuggestions": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Most corrections offered for one word."
         },
         "vern.spell.maxWords": {
           "type": "number",
@@ -229,6 +286,10 @@
       "commandPalette": [
         {
           "command": "vern.guide.open",
+          "when": "false"
+        },
+        {
+          "command": "vern.spell.ignoreWord",
           "when": "false"
         }
       ]

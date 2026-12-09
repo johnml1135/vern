@@ -179,6 +179,8 @@ export interface ReadyInfo {
   grammar?: GrammarInfo;
   grammarIdParts?: { semantic?: string; writingSystems?: string; engineBuild?: string };
   capabilities?: string[];
+  /** How the screen took this grammar, when `ready` says (`refused`: it could not follow it). Absent until PanGloss sends it. */
+  screen?: { state: string };
   engine?: { version?: string; build?: string };
   limits?: ReadyLimits;
 }
@@ -258,7 +260,14 @@ export type CheckStatus =
   | "incomplete"
   | "unknown-language"
   | "mixed"
-  | "skipped";
+  | "skipped"
+  | "wrong-script";
+
+/** A look-alike fix PanGloss attaches to a `wrong-script` verdict (#1051): the corrected word and each changed letter. */
+export interface ScriptFix {
+  word: string;
+  changes: { at: number; from: string; to: string }[];
+}
 
 export interface CheckVerdict {
   status: CheckStatus;
@@ -268,6 +277,10 @@ export interface CheckVerdict {
   form?: string;
   /** Why an `incomplete` verdict is incomplete (`capped`, `timed_out`, `invalid_shape`, ...). */
   limits?: string[];
+  /** Which source decided: `grammar` (the default when absent) or a published `hunspell` dictionary. */
+  source?: "grammar" | "hunspell";
+  /** Only on `wrong-script`: the word with its look-alike letters replaced. */
+  fix?: ScriptFix;
 }
 
 export interface CheckOptions extends RequestOptions {
@@ -280,7 +293,7 @@ export interface CheckOptions extends RequestOptions {
 /** `kind` and `edits` as PanGloss `suggest` reports them (suggest-contract v1). */
 export interface Suggestion {
   word: string;
-  kind: "case" | "diacritic" | "edit";
+  kind: "case" | "diacritic" | "edit" | "script";
   edits: number;
 }
 

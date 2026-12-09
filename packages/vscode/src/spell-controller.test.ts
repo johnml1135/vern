@@ -1,7 +1,7 @@
 import type { CheckVerdict, PanGlossEngine, RoutedWord, SuggestOutcome } from "@vern/engine";
 import { SpellEngine } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SpellFinding } from "./spell-checker.ts";
+import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";
 import { SpellController, type SpellDoc, type SpellSettings } from "./spell-controller.ts";
 
 interface Doc extends SpellDoc {
@@ -23,6 +23,9 @@ function setup(
     words?: RoutedWord[];
     /** Holds `words` until released, so a test can act mid-run. */
     gate?: Promise<void>;
+    /** Ignore list per language ("" = the session language). */
+    ignore?: Record<string, string[]>;
+    verdict?: (w: string) => CheckVerdict;
   } = {},
 ) {
   const caps = opts.caps ?? ["check", "suggest"];
@@ -44,9 +47,11 @@ function setup(
         return { ok: false, error: { code: "unsupported_op", message: "no" } };
       return {
         ok: true,
-        value: words.map((w) => ({
-          status: w === "ok" ? "accepted" : "misspelled",
-        })) as CheckVerdict[],
+        value: words.map(
+          (w) =>
+            opts.verdict?.(w) ??
+            ({ status: w === "ok" ? "accepted" : "misspelled" } as CheckVerdict),
+        ),
       };
     },
     suggest: async () => {
@@ -65,7 +70,7 @@ function setup(
   const c = new SpellController<Doc>({
     settings: () => ({
       enabled: state.enabled,
-      incomplete: "off",
+      severity: DEFAULT_SEVERITY,
       debounceMs: 500,
       maxWords: 100,
       ...opts.settings,
@@ -78,6 +83,7 @@ function setup(
       return opts.words ?? [word("bad", 0), word("ok", 4)];
     },
     spellOf: async () => spell,
+    ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f) => published.push([d.key, [...f]]),
     clear: (d) => cleared.push(d.key),
     log: (l) => logs.push(l),
@@ -178,7 +184,7 @@ describe("SpellController lifecycle", () => {
     t.c.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.calls.suggest).toBe(0);
-    expect(await t.c.fixesFor(doc, 0, "bad")).toEqual([
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([
       { title: 'Change to "fix"', replacement: "fix" },
     ]);
     expect(t.calls.suggest).toBe(1);
@@ -191,7 +197,7 @@ describe("SpellController lifecycle", () => {
     const t = setup({ caps: ["check"] });
     t.c.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
-    expect(await t.c.fixesFor(doc, 0, "bad")).toEqual([]);
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
   });
 
   it("does not allocate a runner for a document that is not eligible", async () => {
@@ -201,5 +207,65 @@ describe("SpellController lifecycle", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.calls.words).toBe(0);
     expect(t.cleared).toEqual([doc.key]);
+  });
+});
+
+describe("SpellController categories, ignore list and wrong-script", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const run = async (t: ReturnType<typeof setup>) => {
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    return t.published.at(-1)?.[1] ?? [];
+  };
+
+  it("calls a grammar rejection notRecognized and a dictionary one misspelled", async () => {
+    const t = setup({
+      words: [word("bad", 0), word("dic", 4)],
+      verdict: (w) => ({ status: "misspelled", ...(w === "dic" ? { source: "hunspell" } : {}) }),
+    });
+    expect((await run(t)).map((f) => f.category)).toEqual(["notRecognized", "misspelled"]);
+  });
+
+  it("drops a category set to off and keeps an incomplete word only when asked", async () => {
+    const slow = (): CheckVerdict => ({ status: "incomplete", limits: ["timed_out"] });
+    expect(await run(setup({ words: [word("x", 0)], verdict: slow }))).toEqual([]);
+    const on = setup({
+      words: [word("x", 0)],
+      verdict: slow,
+      settings: { severity: { ...DEFAULT_SEVERITY, incomplete: "hint" } },
+    });
+    expect((await run(on)).map((f) => f.category)).toEqual(["incomplete"]);
+    const off = setup({
+      settings: { severity: { ...DEFAULT_SEVERITY, notRecognized: "off" } },
+    });
+    expect(await run(off)).toEqual([]);
+  });
+
+  it("applies the ignore list after the verdict, per language, by NFC form", async () => {
+    const t = setup({
+      words: [word("bad", 0, "sw"), word("bad", 4, "xx"), word("cafe\u0301", 8)],
+      ignore: { sw: ["bad"], "": ["caf\u00e9"] },
+    });
+    const out = await run(t);
+    expect(out.map((f) => [f.word, f.lang])).toEqual([["bad", "xx"]]);
+    expect(t.calls.check).toBe(3);
+  });
+
+  it("offers the verdict's fix for a wrong-script word without asking suggest, and lists fix-all", async () => {
+    const fix = { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] };
+    const t = setup({
+      words: [word("kit\u0430bu", 0), word("bad", 8)],
+      verdict: (w) => (w === "bad" ? { status: "misspelled" } : { status: "wrong-script", fix }),
+    });
+    await run(t);
+    const r = await t.c.fixesFor(doc, 0, "kit\u0430bu");
+    expect(r?.fixes).toEqual([
+      { title: 'Change to "kitabu" (Cyrillic \u0430 to Latin a)', replacement: "kitabu" },
+    ]);
+    expect(t.calls.suggest).toBe(0);
+    expect(t.c.scriptFixes(doc)).toEqual([
+      { start: 0, end: 6, word: "kit\u0430bu", replacement: "kitabu" },
+    ]);
   });
 });

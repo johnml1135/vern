@@ -1,7 +1,16 @@
 import { type PanGlossEngine, SpellCache, SpellEngine } from "@vern/engine";
 import * as vscode from "vscode";
-import { messageOf, type SpellFinding } from "../spell-checker.ts";
+import {
+  DEFAULT_SEVERITY,
+  messageOf,
+  type SeveritySettings,
+  SPELL_CATEGORIES,
+  SPELL_SEVERITIES,
+  type SpellFinding,
+  type SpellSeverity,
+} from "../spell-checker.ts";
 import { SpellController, type SpellDoc } from "../spell-controller.ts";
+import { IgnoreLists, ignoreFilePath } from "../spell-ignore.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 
 export interface SpellDeps {
@@ -23,13 +32,42 @@ export interface SpellFeature {
 }
 
 const SOURCE = "Vern spell";
-const CODE = "misspelled";
+export const IGNORE_COMMAND = "vern.spell.ignoreWord";
+
+const clamp = (v: number | undefined, lo: number, hi: number, d: number) =>
+  Math.min(hi, Math.max(lo, Math.floor(v ?? d)));
+
+const severityOf = (c: vscode.WorkspaceConfiguration): SeveritySettings =>
+  Object.fromEntries(
+    SPELL_CATEGORIES.map((cat) => {
+      const v = c.get<string>(`severity.${cat}`);
+      return [cat, SPELL_SEVERITIES.find((s) => s === v) ?? DEFAULT_SEVERITY[cat]];
+    }),
+  ) as SeveritySettings;
+
+const diagSeverity = (s: SpellSeverity): vscode.DiagnosticSeverity =>
+  s === "error"
+    ? vscode.DiagnosticSeverity.Error
+    : s === "warning"
+      ? vscode.DiagnosticSeverity.Warning
+      : s === "hint"
+        ? vscode.DiagnosticSeverity.Hint
+        : vscode.DiagnosticSeverity.Information;
+
+/** What `suggest` is asked for: total wall clock (serve takes 1..10,000 ms) and the list length (1..50). */
+const suggestSettings = () => {
+  const c = vscode.workspace.getConfiguration("vern.spell");
+  return {
+    timeoutMs: clamp(c.get<number>("suggest.timeoutMs"), 1, 10_000, 1000),
+    maxSuggestions: clamp(c.get<number>("suggest.maxSuggestions"), 1, 50, 10),
+  };
+};
 
 const settings = () => {
   const c = vscode.workspace.getConfiguration("vern.spell");
   return {
     enabled: c.get<boolean>("enabled") !== false,
-    incomplete: (c.get<string>("incomplete") === "hint" ? "hint" : "off") as "hint" | "off",
+    severity: severityOf(c),
     debounceMs: Math.max(0, c.get<number>("debounceMs") ?? 500),
     maxWords: Math.max(1, c.get<number>("maxWords") ?? 5000),
   };
@@ -39,15 +77,20 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
   Object.create(d, { key: { get: () => d.uri.toString() } });
 
 /**
- * Squiggles on vernacular words the grammar does not accept (PanGloss `check`) and a quick fix per suggestion
- * (PanGloss `suggest`, asked only when the lightbulb is). Severity: `misspelled` is a Warning (the grammar being
- * incomplete is the usual cause); `incomplete` is a Hint, or off (`vern.spell.incomplete`). The logic is in
+ * Squiggles on vernacular words PanGloss does not accept (`check`), a quick fix per suggestion (`suggest`, asked
+ * only when the lightbulb is), "Ignore word" (a per-language list under `.vern/spell/`, applied after the
+ * verdict) and, for wrong-script words, the fix that came with the verdict plus `source.fixAll`. Severity is per
+ * category (`vern.spell.severity.*`), all in the Problems panel. The logic is in
  * `SpellController`; this file is the vscode wiring.
  */
 export function register(context: vscode.ExtensionContext, deps: SpellDeps): SpellFeature {
   const collection = vscode.languages.createDiagnosticCollection("vern-spell");
   const caches = new Map<string, SpellCache>();
   const docs = new Map<string, vscode.TextDocument>();
+  const lists = new IgnoreLists();
+  const rootOf = (uri: vscode.Uri): string | undefined =>
+    (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
+      .fsPath;
 
   const controller = new SpellController<vscode.TextDocument & SpellDoc>({
     settings,
@@ -61,7 +104,20 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (!engine) return undefined;
       const cache = caches.get(project) ?? new SpellCache();
       caches.set(project, cache);
-      return new SpellEngine(engine, { cache });
+      return new SpellEngine(engine, { cache, ...suggestSettings() });
+    },
+    ignored: async (doc, lang) => {
+      const root = rootOf(doc.uri);
+      if (!root) return new Set();
+      try {
+        return await lists.load(root, lang);
+      } catch (e) {
+        // An unreadable list must not stop the check: say so and carry on without it.
+        deps.log(
+          `Vern spell: could not read the ignore list of ${lang ?? "the session language"}: ${(e as Error).message}`,
+        );
+        return new Set();
+      }
     },
     publish: (doc, findings) =>
       collection.set(
@@ -70,12 +126,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           const d = new vscode.Diagnostic(
             new vscode.Range(doc.positionAt(f.start), doc.positionAt(f.end)),
             messageOf(f),
-            f.status === "misspelled"
-              ? vscode.DiagnosticSeverity.Warning
-              : vscode.DiagnosticSeverity.Hint,
+            diagSeverity(settings().severity[f.category]),
           );
           d.source = SOURCE;
-          d.code = f.status === "misspelled" ? CODE : "incomplete";
+          d.code = f.category;
           return d;
         }),
       ),
@@ -99,23 +153,68 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       const abort = new AbortController();
       token.onCancellationRequested(() => abort.abort());
       const actions: vscode.CodeAction[] = [];
-      for (const d of ctx.diagnostics.filter((x) => x.source === SOURCE && x.code === CODE)) {
-        const fixes = await controller.fixesFor(
-          asDoc(doc),
-          doc.offsetAt(d.range.start),
-          doc.getText(d.range),
-          abort.signal,
-        );
-        for (const fix of fixes ?? []) {
-          const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
-          a.diagnostics = [d];
-          a.edit = new vscode.WorkspaceEdit();
-          a.edit.replace(doc.uri, d.range, fix.replacement);
-          actions.push(a);
+      const wants = (k: vscode.CodeActionKind) => !ctx.only || ctx.only.contains(k);
+      const root = rootOf(doc.uri);
+      if (wants(vscode.CodeActionKind.QuickFix)) {
+        for (const d of ctx.diagnostics.filter((x) => x.source === SOURCE)) {
+          const r = await controller.fixesFor(
+            asDoc(doc),
+            doc.offsetAt(d.range.start),
+            doc.getText(d.range),
+            abort.signal,
+          );
+          if (!r) continue;
+          for (const fix of r.fixes) {
+            const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+            a.diagnostics = [d];
+            a.edit = new vscode.WorkspaceEdit();
+            a.edit.replace(doc.uri, d.range, fix.replacement);
+            actions.push(a);
+          }
+          if (root) {
+            const a = new vscode.CodeAction(
+              `Ignore word "${r.finding.word}" (${vscode.workspace.asRelativePath(ignoreFilePath(root, r.finding.lang))})`,
+              vscode.CodeActionKind.QuickFix,
+            );
+            a.diagnostics = [d];
+            a.command = {
+              command: IGNORE_COMMAND,
+              title: "Ignore word",
+              arguments: [doc.uri, r.finding.lang, r.finding.word],
+            };
+            actions.push(a);
+          }
         }
+      }
+      const all = controller.scriptFixes(asDoc(doc));
+      if (all.length > 0 && wants(vscode.CodeActionKind.SourceFixAll)) {
+        const a = new vscode.CodeAction(
+          "Fix all wrong-script letters",
+          vscode.CodeActionKind.SourceFixAll,
+        );
+        a.edit = new vscode.WorkspaceEdit();
+        for (const f of all) {
+          const range = new vscode.Range(doc.positionAt(f.start), doc.positionAt(f.end));
+          // A word edited since the run is left for the next one.
+          if (doc.getText(range) === f.word) a.edit.replace(doc.uri, range, f.replacement);
+        }
+        actions.push(a);
       }
       return actions;
     },
+  };
+
+  const ignoreWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
+    const root = rootOf(uri);
+    if (!root) return;
+    try {
+      await lists.add(root, lang, word);
+    } catch (e) {
+      deps.log(`Vern spell: could not write the ignore list: ${(e as Error).message}`);
+      return;
+    }
+    // The list is applied after the verdict: recheck the open documents, no new `check` is needed.
+    void refreshAll();
   };
 
   const selector = () =>
@@ -126,13 +225,25 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const registerActions = () => {
     registration?.dispose();
     registration = vscode.languages.registerCodeActionsProvider(selector(), provider, {
-      providedCodeActionKinds: [vscode.CodeActionKind.QuickFix],
+      providedCodeActionKinds: [vscode.CodeActionKind.QuickFix, vscode.CodeActionKind.SourceFixAll],
     });
   };
   registerActions();
 
+  // The lists are plain files people may edit or commit: reload them when one changes.
+  const watcher = vscode.workspace.createFileSystemWatcher("**/.vern/spell/*.txt");
+  const listChanged = () => {
+    lists.invalidate();
+    void refreshAll();
+  };
+
   context.subscriptions.push(
     collection,
+    watcher,
+    watcher.onDidChange(listChanged),
+    watcher.onDidCreate(listChanged),
+    watcher.onDidDelete(listChanged),
+    vscode.commands.registerCommand(IGNORE_COMMAND, ignoreWord),
     { dispose: () => registration?.dispose() },
     { dispose: () => controller.dispose() },
     vscode.workspace.onDidOpenTextDocument((d) => scheduleDoc(d)),

@@ -1,6 +1,12 @@
 import { FakeEngine, type RoutedWord, SpellEngine } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { findMisspellings, messageOf, quickFixes } from "./spell-checker.ts";
+import {
+  DEFAULT_SEVERITY,
+  findMisspellings,
+  messageOf,
+  quickFixes,
+  type SpellFinding,
+} from "./spell-checker.ts";
 
 const w = (text: string, start: number, project = "/p"): RoutedWord => ({
   text,
@@ -32,10 +38,14 @@ describe("findMisspellings", () => {
         value: new Map([["slow", { status: "incomplete" as const, limits: ["timed_out"] }]]),
       }),
     } as unknown as SpellEngine;
-    const some = await findMisspellings([w("slow", 0)], () => stub);
+    const some = await findMisspellings([w("slow", 0)], () => stub, {
+      severity: { ...DEFAULT_SEVERITY, incomplete: "hint" },
+    });
     expect(some?.[0]).toMatchObject({ status: "incomplete", limits: ["timed_out"] });
     expect(messageOf(some?.[0] as never)).toContain("timed_out");
-    expect(await findMisspellings([w("slow", 0)], () => stub, { incomplete: "off" })).toEqual([]);
+    expect(
+      await findMisspellings([w("slow", 0)], () => stub, { severity: DEFAULT_SEVERITY }),
+    ).toEqual([]);
   });
 
   it("skips a project whose PanGloss lacks check, and says so", async () => {
@@ -92,6 +102,7 @@ describe("quickFixes", () => {
               { word: "kitbu", kind: "case", edits: 0 },
             ],
           },
+          slow: false,
         },
         "kitbu",
       ),
@@ -102,7 +113,10 @@ describe("quickFixes", () => {
     const log: string[] = [];
     expect(quickFixes({ kind: "unavailable" }, "x")).toEqual([]);
     expect(
-      quickFixes({ kind: "ok", outcome: { status: "none", suggestions: [], complete: true } }, "x"),
+      quickFixes(
+        { kind: "ok", outcome: { status: "none", suggestions: [], complete: true }, slow: false },
+        "x",
+      ),
     ).toEqual([]);
     expect(
       quickFixes({ kind: "error", error: { code: "internal", message: "boom" } }, "x", (l) =>
@@ -110,5 +124,52 @@ describe("quickFixes", () => {
       ),
     ).toEqual([]);
     expect(log[0]).toMatch(/boom/);
+  });
+});
+
+describe("wording per category", () => {
+  const f = (
+    category: SpellFinding["category"],
+    extra: Partial<SpellFinding> = {},
+  ): SpellFinding => ({
+    start: 0,
+    end: 5,
+    word: "kitbu",
+    project: "/p",
+    status: category === "incomplete" ? "incomplete" : "misspelled",
+    category,
+    ...extra,
+  });
+  it("suggests for the grammar and states for a dictionary", () => {
+    expect(messageOf(f("notRecognized"))).toBe('"kitbu" is not recognized by the grammar.');
+    expect(messageOf(f("misspelled"))).toBe('"kitbu" is misspelled.');
+    expect(messageOf(f("incomplete", { limits: ["capped"] }))).toBe(
+      'The grammar could not decide "kitbu" (capped).',
+    );
+  });
+  it("names the scripts of a wrong-script word", () => {
+    const m = messageOf(
+      f("wrongScript", {
+        status: "wrong-script",
+        word: "kit\u0430bu",
+        fix: { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] },
+      }),
+    );
+    expect(m).toBe('"kit\u0430bu": Cyrillic \u0430 in a Latin word.');
+  });
+  it("labels a quick fix made in slow mode", () => {
+    const out = quickFixes(
+      {
+        kind: "ok",
+        slow: true,
+        outcome: {
+          status: "suggestions",
+          complete: true,
+          suggestions: [{ word: "kitabu", kind: "edit", edits: 1 }],
+        },
+      },
+      "kitbu",
+    );
+    expect(out[0]?.title).toBe('Change to "kitabu" (slow mode: edit-1 only)');
   });
 });
