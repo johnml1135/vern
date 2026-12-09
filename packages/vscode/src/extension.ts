@@ -430,20 +430,23 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       loadedEngine: (p) => engineSession.readyEngine(p),
       indexOf: (p) => grammarOf(p)?.index,
     }),
+    queries: () => ({
+      catalog: catalogOf(openGrammar(), extraProjects),
+      ...defaultOf(),
+      // Loaded engines only, like the interlinear checks: a Guide never starts a serve.
+      loadedDeps: (p) => {
+        const engine = engineSession.readyEngine(p);
+        const lexicon = grammarOf(p)?.index;
+        return engine && lexicon ? { engine, lexicon } : undefined;
+      },
+      corpus: (signal) => search.corpus(signal),
+    }),
     projectPath: project,
     onProjectChanged: projectChanged.event,
     onEngineReady: engineReady.event,
   });
 
-  registerRoots(context, {
-    index: () => session.index,
-    projectPath: project,
-    semantic: () => {
-      const cached = cachedPath();
-      const st = cached ? engineSession.stateOf(cached) : undefined;
-      return st?.kind === "ready" ? st.grammarIdParts?.semantic : undefined;
-    },
-  });
+  registerRoots(context, { index: () => session.index, projectPath: project });
 
   return {
     guide,

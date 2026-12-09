@@ -26,12 +26,3 @@ export {
   type ResolvedLanguages,
   resolveSpanLanguages,
 } from "./resolve.ts";
-export {
-  acceptedCounts,
-  assumedPrimary,
-  type PrimaryLanguage,
-  primaryLanguage,
-  type SentenceLanguage,
-  type SentenceResult,
-  type SentenceWord,
-} from "./share.ts";

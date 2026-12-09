@@ -326,15 +326,12 @@ describe("Motif checks", () => {
 });
 
 describe("unsupportedBlocks", () => {
-  it("names the motif-query and motif-claim blocks vern cannot run, with the reason", () => {
+  it("names the motif-claim blocks vern cannot run, with the reason; a motif-query is run by the host (#14)", () => {
     const d = doc(
       "```motif-query\nid: q\nrun: motif query forms --where kind=plural\n```\n\n```motif-claim\nid: c\nwords: q\nexpect: kind=plural\n```\n\n```motif-show\nquery: q\n```\n",
     );
     const u = unsupportedBlocks(d);
-    expect(u.map((x) => [x.block, x.fence])).toEqual([
-      [0, "motif-query"],
-      [1, "motif-claim"],
-    ]);
+    expect(u.map((x) => [x.block, x.fence])).toEqual([[1, "motif-claim"]]);
     expect(u[0]?.reason).toMatch(/corpus/);
   });
 });

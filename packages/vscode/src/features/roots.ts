@@ -5,7 +5,6 @@ import {
   addRoot,
   type ClassChoice,
   checkAgainstProject,
-  checkSemanticFingerprint,
   classPickerFromIndex,
   emptyDocument,
   readRoots,
@@ -19,8 +18,6 @@ import * as vscode from "vscode";
 export interface RootsDeps {
   index(): ProjectIndex | undefined;
   projectPath(): string | undefined;
-  /** The semantic part of the grammarId of the project's engine while it is ready; undefined otherwise (nothing is started to find out). */
-  semantic(): string | undefined;
 }
 
 /** Arguments that skip the prompts (tests); `classId` is a part-of-speech id from the picker. */
@@ -58,21 +55,7 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         read.value,
         classPickerFromIndex(ix, analysis).map((c) => c.signature),
       );
-      const grammar = checkSemanticFingerprint(read.value, deps.semantic());
       report.clear();
-      if (grammar.kind === "changed") {
-        report.appendLine(
-          `Grammar changed: these roots were saved under grammar ${grammar.saved}, not the loaded one. All ${read.value.entries.length} entries need a re-check.`,
-        );
-      } else if (grammar.kind === "unchecked") {
-        report.appendLine(
-          "These roots recorded no grammar (saved with no engine loaded), so they have not been checked against any grammar. They need a check.",
-        );
-      } else if (grammar.kind === "not-loaded") {
-        report.appendLine(
-          "The grammar is not loaded, so whether it changed since these roots were saved is not known. Run an analysis to load it, then check again.",
-        );
-      }
       report.appendLine(
         `Roots: ${read.value.entries.length} entries. ${result.inProject} use only parts of speech the project has, ${result.notInProject.length} use a part of speech it lacks, ${result.unchecked} use a feature or MPR class that cannot be checked here.`,
       );
@@ -128,14 +111,9 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         void vscode.window.showErrorMessage(`Vern: ${read.error.message}`);
         return undefined;
       }
-      // grammarName is PanGloss's lineage key (the grammar's Language.Name). `ready` does not carry it
-      // and vern has no other source, so the project name stands in until PanGloss exposes it.
-      // The fingerprint is the engine's semantic hash; with no engine loaded it is left empty ("needs
-      // check"), and no serve is started to find one. An existing document keeps its own fingerprint,
-      // so a changed grammar stays visible.
+      // No grammarId from PanGloss yet (#909/#910): the project name stands in, the fingerprint is empty.
       const base =
-        read.value ??
-        emptyDocument(basename(project).replace(/\.fwdata$/i, ""), deps.semantic() ?? "", analysis);
+        read.value ?? emptyDocument(basename(project).replace(/\.fwdata$/i, ""), "", analysis);
       const added = addRoot(base, { stem, gloss, signatures: [choice.signature] });
       if (!added.ok) {
         void vscode.window.showErrorMessage(`Vern: ${added.error.message}`);

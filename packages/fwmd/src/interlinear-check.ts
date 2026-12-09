@@ -128,7 +128,7 @@ export interface InterlinearCheck {
 
 export interface UnsupportedBlock {
   block: number;
-  fence: "motif-query" | "motif-claim";
+  fence: "motif-claim";
   reason: string;
 }
 
@@ -144,8 +144,6 @@ export const MAX_READINGS = 5;
 export const DEFAULT_MAX_WORDS = 200;
 
 export const UNSUPPORTED_REASON: Record<UnsupportedBlock["fence"], string> = {
-  "motif-query":
-    "Its run line is a Motif command over the project corpus (forms, readings, groups), kept as text. Vern has no corpus query to run it on.",
   "motif-claim":
     "A claim tests a corpus-forms query against approved readings (Motif guide check --claims). Vern has no corpus query to run it on and keeps no approved readings.",
 };
@@ -402,14 +400,13 @@ function overallState(used: readonly ExampleDeps[]): Unavailable | "checked" {
 
 const cancelled = (): GuideChecks => ({ state: "cancelled", interlinears: [], unsupported: [] });
 
-const isRunnable = (b: Block): b is FenceBlock =>
-  b.kind === "fence" && (b.fence === "motif-query" || b.fence === "motif-claim");
+const isClaim = (b: Block): b is FenceBlock => b.kind === "fence" && b.fence === "motif-claim";
 
-/** The query and claim blocks vern shows but cannot run (`motif-show` only displays a query's result). */
+/** The claim blocks vern shows but cannot run. A `motif-query` is run by the host's search (#14); `motif-show` only displays a query's result. */
 export function unsupportedBlocks(doc: FwmdDocument): UnsupportedBlock[] {
   const out: UnsupportedBlock[] = [];
   for (const [block, b] of doc.blocks.entries()) {
-    if (!isRunnable(b)) continue;
+    if (!isClaim(b)) continue;
     const fence = b.fence as UnsupportedBlock["fence"];
     out.push({ block, fence, reason: UNSUPPORTED_REASON[fence] });
   }

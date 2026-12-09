@@ -13,7 +13,7 @@ import {
   type WritingSystem,
 } from "@vern/fwmd";
 import { type CSSProperties, Fragment, type ReactNode } from "react";
-import type { GuideReference } from "./protocol.ts";
+import type { GuideQueryResult, GuideReference } from "./protocol.ts";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
@@ -287,6 +287,104 @@ function EngineCheck({ check }: { check: InterlinearCheck }) {
   );
 }
 
+const ANSWER_LABEL = {
+  confirmed: "uses it",
+  maybe: "maybe",
+  undecided: "undecided",
+  no: "no",
+} as const;
+
+const NOT_RUN: Record<Extract<GuideQueryResult, { state: "not-loaded" }>["reason"], string> = {
+  "no-project": "No FieldWorks project is open.",
+  "no-grammar": "No Vern project has this Guide's language.",
+  "engine-not-loaded":
+    "The project's engine is not loaded. Open the project or run a hover first; a Guide never starts an engine.",
+};
+
+/** A `reason` code of a maybe or undecided answer, said plainly; an unknown code is shown as it is. */
+const REASONS: Record<string, string> = {
+  "confirm.limit": "not parsed: over the confirming limit",
+  "confirm.incomplete": "the parse did not finish",
+};
+
+/**
+ * The live result of a `motif-query` block (#14): read only, drawn apart from the Guide text, with the counts of
+ * every answer the search gave and the first few words. A query vern cannot run says why; nothing is hidden.
+ */
+function QueryResultView({ result }: { result: GuideQueryResult }) {
+  return (
+    <aside
+      className="vern-guide-check vern-guide-query"
+      aria-label="Query result"
+      data-source="engine"
+      data-state={result.state}
+    >
+      <strong>Live result</strong> (searched in the workspace files; read only, not Guide text)
+      {result.ignored && result.ignored.length > 0 ? (
+        <p className="vern-guide-check-note">Ignored in Vern: {result.ignored.join(", ")}</p>
+      ) : null}
+      {result.state === "done" ? (
+        <>
+          <p className="vern-guide-query-counts">
+            {result.counts.confirmed} use it, {result.counts.maybe} maybe, {result.counts.undecided}{" "}
+            undecided, {result.counts.no} no, in {result.wordforms} distinct words of {result.files}{" "}
+            file(s).
+            {result.truncated > 0
+              ? ` ${result.truncated} words were not searched (word limit).`
+              : ""}
+            {result.readErrors > 0 ? ` ${result.readErrors} file(s) could not be read.` : ""}
+          </p>
+          {result.hits.length > 0 ? (
+            <table className="vern-guide-query-hits">
+              <thead>
+                <tr>
+                  <th>Word</th>
+                  <th>Answer</th>
+                  <th>Found</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.hits.map((h) => (
+                  <tr key={h.wordform} data-answer={h.answer}>
+                    <td>{h.wordform}</td>
+                    <td>
+                      {ANSWER_LABEL[h.answer]}
+                      {h.reason ? ` (${REASONS[h.reason] ?? h.reason})` : ""}
+                    </td>
+                    <td>
+                      {h.occurrences}
+                      {h.first ? ` (${h.first.path}:${h.first.line + 1})` : ""}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p>No word matched.</p>
+          )}
+          {result.hitsOmitted > 0 ? <p>{result.hitsOmitted} more word(s) not listed.</p> : null}
+        </>
+      ) : result.state === "refused" ? (
+        <p role="alert">
+          <strong>Refused.</strong> {result.message}
+        </p>
+      ) : result.state === "error" ? (
+        <p role="alert">
+          <strong>Cannot run this query.</strong> {result.message}
+        </p>
+      ) : result.state === "not-loaded" ? (
+        <p>
+          <strong>Not run.</strong> {NOT_RUN[result.reason]}
+        </p>
+      ) : (
+        <p>
+          <strong>Not run.</strong> {result.message}
+        </p>
+      )}
+    </aside>
+  );
+}
+
 const FENCE_TITLE: Record<FenceBlock["fence"], string> = {
   "motif-query": "Query",
   "motif-claim": "Claim",
@@ -346,11 +444,13 @@ function BlockView({
   systems,
   index,
   checks,
+  query,
 }: {
   block: Block;
   systems: Systems;
   index: number;
   checks: GuideChecks | undefined;
+  query: GuideQueryResult | undefined;
 }) {
   switch (block.kind) {
     case "paragraph":
@@ -423,6 +523,7 @@ function BlockView({
       return (
         <>
           <FenceCard block={block} />
+          {query ? <QueryResultView result={query} /> : null}
           {why ? (
             <aside className="vern-guide-check" aria-label="Not run in Vern" data-source="engine">
               <strong>Not run in Vern.</strong> {why.reason}
@@ -479,18 +580,21 @@ function ReferenceView({ reference, systems }: { reference: GuideReference; syst
 
 /**
  * Renders a Guide: the typed fwmd model with the language, direction and font of each writing system taken
- * from the front matter. Query, claim and show blocks are definition cards; nothing here runs a query. `checks` adds read-only engine verdicts.
+ * from the front matter. Query, claim and show blocks are definition cards; nothing here runs a query. `checks` and `queries` add read-only engine verdicts and live results.
  */
 export function GuideView({
   document,
   checks,
   references,
+  queries,
 }: {
   document: FwmdDocument;
   /** The engine's read-only verdicts on the examples; drawn beside the blocks, never in them. */
   checks?: GuideChecks | undefined;
   /** FieldWorks text the links name, by lower-case guid; shown read only after the block that links to it. */
   references?: Record<string, GuideReference> | undefined;
+  /** The live results of the `motif-query` blocks, by block; drawn after the block's own card, read only. */
+  queries?: readonly GuideQueryResult[] | undefined;
 }) {
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
   return (
@@ -503,7 +607,13 @@ export function GuideView({
       {document.blocks.map((b, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
         <div key={i} className="vern-guide-block" data-block={i}>
-          <BlockView block={b} systems={systems} index={i} checks={checks} />
+          <BlockView
+            block={b}
+            systems={systems}
+            index={i}
+            checks={checks}
+            query={queries?.find((q) => q.block === i)}
+          />
           {references
             ? blockLinkGuids(b).flatMap((g) => {
                 const r = references[g.toLowerCase()];

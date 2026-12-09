@@ -1,6 +1,7 @@
 // Maps the Guide checks' findings to editor diagnostics (#14): which source line and word each one is about.
 // Pure (no `vscode` import) so it is unit-tested; guide.ts turns the result into `vscode.Diagnostic`s.
 import type { CheckFinding, FwmdDocument, GuideChecks } from "@vern/fwmd";
+import type { GuideQueryResult } from "@vern/ui/host";
 
 export interface ProblemRange {
   start: { line: number; character: number };
@@ -134,6 +135,56 @@ export function guideProblems(text: string, doc: FwmdDocument, checks: GuideChec
         severity: f.severity === "advisory" ? "warning" : "information",
       });
     }
+  }
+  return out;
+}
+
+const WHY_NOT_RUN = {
+  "no-project": "no FieldWorks project is open",
+  "no-grammar": "no Vern project has the Guide's language",
+  "engine-not-loaded": "the project's engine is not loaded (Vern never starts one for a Guide)",
+} as const;
+
+/** One line of what a query block's result is, for the editor; the viewer shows the table. */
+export function queryLine(q: GuideQueryResult): string {
+  switch (q.state) {
+    case "done": {
+      const c = q.counts;
+      return `${c.confirmed} confirmed, ${c.maybe} maybe, ${c.undecided} undecided, ${c.no} no (live over the workspace files; read only, not part of the Guide)`;
+    }
+    case "refused":
+      return `refused by the screen: ${q.message}`;
+    case "error":
+      return `cannot run: ${q.message}`;
+    case "not-loaded":
+      return `not run: ${WHY_NOT_RUN[q.reason]}`;
+    case "skipped":
+      return q.message;
+  }
+}
+
+/** One problem per `motif-query` block, on the fence's opening line: its live result, or why it could not run. */
+export function queryProblems(
+  text: string,
+  doc: FwmdDocument,
+  queries: readonly GuideQueryResult[],
+): Problem[] {
+  const out: Problem[] = [];
+  for (const q of queries) {
+    const block = doc.blocks[q.block];
+    if (block?.kind !== "fence" || !block.range) continue;
+    const open = linesOf(text, block.range.start, block.range.start)[0];
+    if (!open) continue;
+    out.push({
+      range: {
+        start: { line: open.line, character: 0 },
+        end: { line: open.line, character: open.text.length },
+      },
+      message: `Query: ${queryLine(q)}`,
+      code: `vern.query-${q.state}`,
+      source: "vern",
+      severity: q.state === "refused" || q.state === "error" ? "warning" : "information",
+    });
   }
   return out;
 }

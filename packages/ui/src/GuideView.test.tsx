@@ -4,6 +4,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { checkInterlinears, parse, parseGuideExport } from "@vern/fwmd";
 import { afterEach, describe, expect, it } from "vitest";
 import { GuideView } from "./GuideView.tsx";
+import type { GuideQueryResult } from "./protocol.ts";
 import { sampleGuide } from "./sampleGuide.ts";
 
 afterEach(cleanup);
@@ -93,6 +94,12 @@ gloss: PL-house-LOC PL-child
 id: q
 run: motif query forms --where kind=plural
 \`\`\`
+
+\`\`\`motif-claim
+id: c
+words: q
+expect: kind=plural
+\`\`\`
 `;
     const morph = (form: string, gloss: string) => ({ form, headword: form, gloss });
     const checks = async () =>
@@ -132,11 +139,16 @@ run: motif query forms --where kind=plural
       ).toEqual(["not-parsing", "morphemes-differ"]);
     });
 
-    it("says why a query block is not run", async () => {
+    it("says why a claim block is not run; a query block is run by the host, so it has no such note", async () => {
       const c = await checks();
       render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
       const note = screen.getByLabelText("Not run in Vern");
       expect(note.textContent).toContain("corpus");
+      expect(
+        screen
+          .getAllByLabelText("Not run in Vern")
+          .map((n) => n.closest("[data-block]")?.getAttribute("data-block")),
+      ).toEqual(["2"]);
     });
 
     it("shows the cap note and the no-project state", async () => {
@@ -179,6 +191,123 @@ run: motif query forms --where kind=plural
     );
     const { container } = render(<GuideView document={doc} />);
     expect(container.querySelector("h1")?.id).toBe("guid-abc-1");
+  });
+});
+
+describe("GuideView live query results (#14)", () => {
+  const text = `---\nfwmd: 1\n---\n\nSome text.\n\n\`\`\`motif-query\nid: q\nrun: motif query words --where AV\n\`\`\`\n`;
+  const doc = parse(text, { tableStyles });
+  const counts = { confirmed: 1, maybe: 1, undecided: 1, no: 4 };
+  const done: GuideQueryResult = {
+    block: 1,
+    query: "AV",
+    state: "done",
+    project: "/p.fwdata",
+    counts,
+    hitsOmitted: 3,
+    files: 2,
+    wordforms: 7,
+    truncated: 0,
+    readErrors: 0,
+    hits: [
+      {
+        wordform: "bamoso",
+        answer: "confirmed",
+        occurrences: 2,
+        first: { path: "a.md", line: 4, column: 0, start: 0, end: 6 },
+      },
+      { wordform: "bahanu", answer: "maybe", reason: "confirm.incomplete", occurrences: 1 },
+      { wordform: "ka", answer: "undecided", reason: "fake.no-analysis", occurrences: 1 },
+    ],
+  };
+  const show = (q: GuideQueryResult) => render(<GuideView document={doc} queries={[q]} />);
+
+  it("shows nothing without results", () => {
+    render(<GuideView document={doc} />);
+    expect(screen.queryByLabelText("Query result")).toBeNull();
+  });
+
+  it("lists confirmed, maybe, undecided and no, apart from the Guide text and the definition card", () => {
+    show(done);
+    const aside = screen.getByLabelText("Query result");
+    const card = screen.getByLabelText("Query definition");
+    expect(card.contains(aside)).toBe(false);
+    expect(aside.getAttribute("data-source")).toBe("engine");
+    expect(aside.getAttribute("data-state")).toBe("done");
+    expect(aside.textContent).toContain("read only, not Guide text");
+    expect(aside.textContent).toContain("1 use it, 1 maybe, 1 undecided, 4 no");
+    expect(aside.textContent).toContain("7 distinct words of 2 file(s)");
+    const rows = [...aside.querySelectorAll("tbody tr")].map((r) => [
+      r.getAttribute("data-answer"),
+      r.textContent,
+    ]);
+    expect(rows).toEqual([
+      ["confirmed", "bamosouses it2 (a.md:5)"],
+      ["maybe", "bahanumaybe (the parse did not finish)1"],
+      ["undecided", "kaundecided (fake.no-analysis)1"],
+    ]);
+    expect(aside.textContent).toContain("3 more word(s) not listed");
+  });
+
+  it("says which keys of the block vern ignored", () => {
+    show({ ...done, ignored: ["expect", "sort"] });
+    expect(screen.getByLabelText("Query result").textContent).toContain(
+      "Ignored in Vern: expect, sort",
+    );
+  });
+
+  it("says plainly when no word matched", () => {
+    show({
+      ...done,
+      hits: [],
+      hitsOmitted: 0,
+      counts: { ...counts, confirmed: 0, maybe: 0, undecided: 0 },
+    });
+    expect(screen.getByLabelText("Query result").textContent).toContain("No word matched.");
+  });
+
+  it("shows a refused query as an alert with the build's message", () => {
+    show({
+      block: 1,
+      state: "refused",
+      code: "query_refused",
+      message: "the screen refused the query (mark.stale-id)",
+    });
+    const aside = screen.getByLabelText("Query result");
+    expect(aside.getAttribute("data-state")).toBe("refused");
+    expect(within(aside).getByRole("alert").textContent).toContain("mark.stale-id");
+  });
+
+  it("shows a query vern cannot run as an error, never a silent skip", () => {
+    show({
+      block: 1,
+      state: "error",
+      code: "unsupported_query",
+      message: "vern cannot run --group: only --where is supported",
+    });
+    const aside = screen.getByLabelText("Query result");
+    expect(aside.getAttribute("data-state")).toBe("error");
+    expect(within(aside).getByRole("alert").textContent).toContain("Cannot run this query");
+    expect(aside.textContent).toContain("--group");
+  });
+
+  it.each([
+    ["no-project", "No FieldWorks project is open"],
+    ["no-grammar", "No Vern project has this Guide's language"],
+    ["engine-not-loaded", "never starts an engine"],
+  ] as const)("says why a %s query was not run", (reason, words) => {
+    show({ block: 1, state: "not-loaded", reason });
+    expect(screen.getByLabelText("Query result").textContent).toContain(words);
+  });
+
+  it("shows a skipped query's reason", () => {
+    show({ block: 1, state: "skipped", message: "Only the first 8 queries of a Guide are run." });
+    expect(screen.getByLabelText("Query result").textContent).toContain("Only the first 8");
+  });
+
+  it("puts the result under its own block only", () => {
+    const { container } = show({ ...done, block: 0 });
+    expect(container.querySelector('[data-block="1"] [aria-label="Query result"]')).toBeNull();
   });
 });
 

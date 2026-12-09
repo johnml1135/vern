@@ -77,7 +77,7 @@ describe("Guide export (record files, one per section)", () => {
     expect(doc.findings.filter((f) => f.severity === "error")).toEqual([]);
     expect(doc.blocks.filter((b) => b.kind === "heading").length).toBe(4);
     expect(doc.blocks.filter((b) => b.kind === "interlinear").length).toBe(1);
-    expect(unsupportedBlocks(doc).map((u) => u.fence)).toEqual(["motif-query"]);
+    expect(unsupportedBlocks(doc)).toEqual([]);
     const checks = await checkInterlinears(doc, { unavailable: "no-project" });
     expect(checks.interlinears[0]?.findings).toEqual([]);
   });

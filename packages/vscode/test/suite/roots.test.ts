@@ -43,10 +43,6 @@ suite("vern roots", () => {
       assert.strictEqual(doc.entries[0].stem, "kitab");
       assert.strictEqual(doc.entries[0].gloss, "book");
       assert.strictEqual(doc.signatures[0].pos.id, NOUN);
-      // No engine is loaded here: the name is the project name (PanGloss's lineage key, until ready
-      // carries it) and the fingerprint is empty ("needs check"); no serve is started to find one.
-      assert.strictEqual(doc.grammarName, "Demo");
-      assert.strictEqual(doc.sourceGrammarFingerprint, "");
 
       await vscode.commands.executeCommand("vern.addRoot", { stem: "rumah", classId: NOUN });
       assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).entries.length, 2);

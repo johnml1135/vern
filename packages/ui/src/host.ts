@@ -2,6 +2,10 @@
 export type {
   Api,
   GuidePreview,
+  GuideQueriesReply,
+  GuideQueryHit,
+  GuideQueryOutcome,
+  GuideQueryResult,
   GuideReference,
   Method,
   PanelState,

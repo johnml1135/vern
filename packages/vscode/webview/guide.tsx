@@ -1,4 +1,11 @@
-import { checksForRevision, type GuideChecksReply, type GuidePreview, GuideView } from "@vern/ui";
+import {
+  checksForRevision,
+  type GuideChecksReply,
+  type GuidePreview,
+  type GuideQueriesReply,
+  GuideView,
+  queriesForRevision,
+} from "@vern/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { onHostMessage, rpc } from "./host-rpc.ts";
@@ -23,6 +30,7 @@ function applyPending(): void {
 function App() {
   const [preview, setPreview] = useState<GuidePreview | undefined>();
   const [checks, setChecks] = useState<GuideChecksReply | undefined>();
+  const [queries, setQueries] = useState<GuideQueriesReply | undefined>();
   const [checkError, setCheckError] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const load = useCallback(() => {
@@ -37,6 +45,15 @@ function App() {
           // Block numbers of an older working copy would mark the wrong blocks.
           setChecks(undefined);
           setCheckError(undefined);
+          setQueries(undefined);
+          rpc.call("guide.queries", { revision, uri: p.uri }).then(
+            (q) => {
+              if (mine === seq) setQueries(q);
+            },
+            (e: Error) => {
+              if (mine === seq) setCheckError(e.message);
+            },
+          );
           rpc.call("guide.checks", { revision, uri: p.uri }).then(
             (c) => {
               if (mine === seq) setChecks(c);
@@ -94,7 +111,12 @@ function App() {
   return (
     <>
       {checkError ? <p role="status">Engine check failed: {checkError}</p> : null}
-      <GuideView document={preview.document} checks={current} references={preview.references} />
+      <GuideView
+        document={preview.document}
+        checks={current}
+        references={preview.references}
+        queries={queriesForRevision(queries, preview)}
+      />
     </>
   );
 }

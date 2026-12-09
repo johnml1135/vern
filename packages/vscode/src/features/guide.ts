@@ -1,5 +1,6 @@
 // The Grammar Guide in VS Code (issues #12, #13): a read-only tree and `vern-guide:` documents (L12), working copies
 // in the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
+import { SEARCHABLE_EXTENSIONS } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   canonicalize,
@@ -15,7 +16,8 @@ import * as vscode from "vscode";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { insertLink } from "./guide-link-command.ts";
-import { guideProblems } from "./guide-problems.ts";
+import { guideProblems, queryProblems } from "./guide-problems.ts";
+import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps, queryKey } from "./guide-queries.ts";
 import { guideReferences } from "./guide-references.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
 import { blockAtLine, blockStartLines, lineOfBlock } from "./guide-sync.ts";
@@ -27,6 +29,8 @@ export interface GuideDeps {
   projectPath(): string | undefined;
   /** The projects an example may be checked against (#95): the open one and the `vern.grammarProjects` already opened. */
   grammars(): Pick<GuideCheckDeps, "catalog" | "defaultProject" | "loadedEngine" | "indexOf">;
+  /** What the live `motif-query` blocks run on (#14): the same already-loaded engines, and the workspace files a search reads. */
+  queries(): QueryRunDeps;
   /** Fires when a project's engine becomes ready, so the preview can check what it could not. */
   onEngineReady: vscode.Event<void>;
   /** Fires after a project is picked or reloaded. */
@@ -157,6 +161,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   // Same checks and verdict cache as the preview; an engine that is not already loaded is never started.
   const problems = vscode.languages.createDiagnosticCollection("vern-guide-checks");
   const problemRuns = new Map<string, number>();
+  const queryRuns = new GuideQueryRuns();
   async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
     // Working copies only: the vern-guide: views are read-only projections of the project.
     // A document VS Code keeps after its tab closed is not "open"; only shown working copies are checked.
@@ -169,16 +174,28 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const text = doc.getText();
     const document = parse(text, PARSE);
     const hasExamples = document.blocks.some((b) => b.kind === "interlinear");
-    if (!hasExamples) {
+    const hasQueries = document.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query");
+    if (!hasExamples && !hasQueries) {
       problems.delete(doc.uri);
       return;
     }
     const current = () => !doc.isClosed && doc.version === version && problemRuns.get(key) === run;
-    const checks = await runGuideChecks(document, { ...deps.grammars(), isCurrent: current });
-    if (checks.state === "cancelled" || !current()) return;
+    const [checks, queries] = await Promise.all([
+      hasExamples
+        ? runGuideChecks(document, { ...deps.grammars(), isCurrent: current })
+        : undefined,
+      hasQueries
+        ? queryRuns.run(queryKey(key, false), version, document, deps.queries())
+        : undefined,
+    ]);
+    if (checks?.state === "cancelled" || !current()) return;
+    const found = [
+      ...(checks ? guideProblems(text, document, checks) : []),
+      ...(queries ? queryProblems(text, document, queries) : []),
+    ];
     problems.set(
       doc.uri,
-      guideProblems(text, document, checks).map((p) => {
+      found.map((p) => {
         const d = new vscode.Diagnostic(
           new vscode.Range(
             p.range.start.line,
@@ -271,6 +288,20 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
           previewDoc ? { uri: previewDoc.uri.toString(), version: previewDoc.version } : undefined,
         deps.grammars(),
       ),
+    // Read only: runs the queries of the revision the view rendered, over the already-loaded engines.
+    "guide.queries": (req) =>
+      guideQueriesReply(
+        req,
+        lastPreview,
+        () =>
+          previewDoc ? { uri: previewDoc.uri.toString(), version: previewDoc.version } : undefined,
+        queryRuns,
+        deps.queries(),
+        queryKey(
+          previewDoc?.uri.toString() ?? "",
+          previewDoc ? isGuideExport(previewDoc.getText()) : false,
+        ),
+      ),
     "guide.current": () => {
       if (!previewDoc) return undefined;
       // A whole-Guide export (record files) is shown as one document; its Problems squiggles are not mapped back.
@@ -322,6 +353,18 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     });
   }
 
+  const corpusWatcher = vscode.workspace.createFileSystemWatcher(
+    `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`,
+  );
+  // What the queries search changed: drop their results now, and show the new ones once the burst (a checkout) settles.
+  const refreshQueries = debounced(() => {
+    notify();
+    refreshAllProblems();
+  });
+  function workspaceChanged(): void {
+    queryRuns.workspaceChanged();
+    refreshQueries();
+  }
   const onChange = new Map<string, () => void>();
   context.subscriptions.push(
     treeChanged,
@@ -335,10 +378,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     }),
     vscode.languages.registerDocumentFormattingEditProvider("fwmd", formatter),
     deps.onEngineReady(() => {
+      queryRuns.invalidate();
       notify();
       refreshAllProblems();
     }),
     deps.onProjectChanged(() => {
+      queryRuns.invalidate();
       refreshAllProblems();
       notify();
       treeChanged.fire();
@@ -352,8 +397,21 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       diagnostics.delete(d.uri);
       problems.delete(d.uri);
       problemRuns.delete(d.uri.toString());
+      queryRuns.forget(queryKey(d.uri.toString(), false));
+      queryRuns.forget(queryKey(d.uri.toString(), true));
+    }),
+    // The files a query searches: a file on disk, another document's unsaved text, or the language settings changed.
+    // The Guide's own edits are not a change (its words would only chase themselves); its save is.
+    corpusWatcher,
+    corpusWatcher.onDidCreate(workspaceChanged),
+    corpusWatcher.onDidChange(workspaceChanged),
+    corpusWatcher.onDidDelete(workspaceChanged),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("vern") || e.affectsConfiguration("files"))
+        queryRuns.workspaceChanged();
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document.languageId !== "fwmd" && e.contentChanges.length > 0) workspaceChanged();
       const key = e.document.uri.toString();
       // Findings of an older revision would point at the wrong text.
       if (e.document.languageId === "fwmd" && e.contentChanges.length > 0) {

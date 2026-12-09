@@ -25,6 +25,7 @@ import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { SearchController } from "../search-controller.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
+import type { QueryCorpus } from "./guide-queries.ts";
 
 export interface SearchDeps {
   /** The engine (screens and confirms) and lexicon for the open project, or why there are none. */
@@ -43,6 +44,11 @@ export interface SearchDeps {
 
 export interface SearchFeature {
   state(): SearchState;
+  /**
+   * The workspace's searchable files as a search reads them, for the Guide's live queries (#14). It leaves the
+   * search view's own file map and open-file set alone, so a Guide run never changes what a click in the results opens.
+   */
+  corpus(signal: AbortSignal): Promise<QueryCorpus | undefined>;
 }
 
 const COMMAND = "vern.searchMorphemes";
@@ -77,7 +83,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
    */
   async function readFiles(
     signal: AbortSignal,
-  ): Promise<{ files: SourceFile[]; omitted: FileOmissions }> {
+    track = true,
+  ): Promise<{ files: SourceFile[]; omitted: FileOmissions; uris: Map<string, vscode.Uri> }> {
     const glob = `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`;
     // Listing is cheap; the limits apply when reading, so the overflow can be counted.
     const found = await vscode.workspace.findFiles(glob, EXCLUDE, LISTING_CAP + 1);
@@ -131,11 +138,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       { signal, listingCapped: found.length > LISTING_CAP },
     );
     // A superseded or cancelled run must not replace the map a newer run built.
-    if (!signal.aborted) {
+    if (track && !signal.aborted) {
       uris = next;
       openPaths = nextOpen;
     }
-    return r;
+    return { ...r, uris: next };
   }
 
   /** Spans no project matched, per file of the current run: one info diagnostic per file (#21). */
@@ -367,5 +374,19 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return controller.state;
     }),
   );
-  return { state: () => controller.state };
+  return {
+    state: () => controller.state,
+    async corpus(signal) {
+      const sources = await deps.languages.sourcesResolver();
+      if (!sources) return undefined;
+      const { files, omitted, uris: read } = await readFiles(signal, false);
+      return {
+        files,
+        omitted,
+        code,
+        sources: (file) =>
+          sources({ path: read.get(file.path)?.fsPath ?? file.path, text: file.text }),
+      };
+    },
+  };
 }

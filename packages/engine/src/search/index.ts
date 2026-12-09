@@ -26,6 +26,7 @@ export {
   type ResolvedToken,
   resolveQuery,
 } from "./resolve.ts";
+export { queryOfRunLine } from "./run-line.ts";
 export {
   DEFAULT_MAX_CONFIRM,
   type SearchCounts,

@@ -1,4 +1,10 @@
-import type { Occurrence, WordAnalysis, WorkspaceOutcome } from "@vern/engine";
+import type {
+  Occurrence,
+  SearchAnswer,
+  SearchCounts,
+  WordAnalysis,
+  WorkspaceOutcome,
+} from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import type { FwmdDocument, GuideChecks } from "@vern/fwmd";
 
@@ -60,6 +66,11 @@ export interface Api {
     params: { revision: number; uri: string };
     result: GuideChecksReply | undefined;
   };
+  /** Read-only results of the previewed working copy's `motif-query` blocks, run through morpheme search over the workspace files (vern #14). Slower than `guide.checks`, so asked separately; never starts an engine. `undefined` when `revision` is no longer the working copy's. */
+  "guide.queries": {
+    params: { revision: number; uri: string };
+    result: GuideQueriesReply | undefined;
+  };
   /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the working copy is not visible in an editor. */
   "guide.reveal": { params: { block: number }; result: null };
   /** What the search view shows now. */
@@ -88,6 +99,61 @@ export interface GuideChecksReply {
   revision: number;
   uri: string;
   checks: GuideChecks;
+}
+
+/** One word a Guide query matched, as far as the screen and the confirming parse could say. */
+export interface GuideQueryHit {
+  wordform: string;
+  answer: SearchAnswer;
+  /** Why `maybe` or `undecided` stayed so (the engine's stable code). */
+  reason?: string;
+  occurrences: number;
+  /** The first place it was found; the view shows it, it is not clickable from the Guide. */
+  first?: Occurrence;
+}
+
+/** How a `motif-query` block fared. Never silent: a query vern cannot run says why. */
+export type GuideQueryOutcome =
+  | {
+      state: "done";
+      counts: SearchCounts;
+      /** Confirmed, then maybe, then undecided, at most `MAX_QUERY_HITS`; `hitsOmitted` more were found. */
+      hits: GuideQueryHit[];
+      hitsOmitted: number;
+      /** The project whose grammar answered. */
+      project: string;
+      files: number;
+      wordforms: number;
+      /** Distinct wordforms the cap left unsearched. */
+      truncated: number;
+      /** Files that could not be read or extracted. */
+      readErrors: number;
+    }
+  /** The grammar's screen turned the query down (a stale id, or a construct it cannot model). */
+  | { state: "refused"; code: string; message: string }
+  /** The run line or query is not one vern can run, or the search failed. */
+  | { state: "error"; code: string; message: string }
+  /** Nothing was run: no project, no project for the Guide's language, or its engine is not loaded (never started for a Guide). */
+  | {
+      state: "not-loaded";
+      reason: "no-project" | "no-grammar" | "engine-not-loaded";
+      project?: string;
+    }
+  /** Over the per-Guide limit of runs. */
+  | { state: "skipped"; message: string };
+
+export type GuideQueryResult = {
+  block: number;
+  query?: string;
+  /** Keys of the block that Motif reads and vern does not (`expect`, `columns`, `sort`); shown, never silently dropped. */
+  ignored?: string[];
+} & GuideQueryOutcome;
+
+/** The query results of one working copy revision; the view shows them only against that revision. */
+export interface GuideQueriesReply {
+  revision: number;
+  uri: string;
+  queries: GuideQueryResult[];
 }
 
 /** A paragraph of a FieldWorks text, shown read-only: FieldWorks owns it, a change goes through Motif Draft and a person's Apply. */
