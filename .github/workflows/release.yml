@@ -2,7 +2,7 @@ name: release
 # Builds one vsix per pinned platform, each holding the pinned PanGloss binary (sha256-checked
 # against pangloss.pin.json), and attaches them to a draft GitHub release. Does not publish to the Marketplace.
 # Dry run: Actions > release > Run workflow; this builds and uploads the vsix files as workflow
-# artifacts and creates no release.
+# artifacts, install-tests the Windows one and creates no release (the release job runs on tags only).
 on:
   push:
     tags: ["v*"]
@@ -52,9 +52,30 @@ jobs:
           path: out/*.vsix
           if-no-files-found: error
 
+  # Install test on plain Windows VS Code (issue #17): the built win32-x64 vsix is installed with
+  # `code --install-extension` into an isolated extensions dir and smoke-tested. A broken Windows install
+  # blocks the draft release. Also runs on a workflow_dispatch dry run, which never creates a release.
+  windows-install:
+    needs: [vsix]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v8
+        with:
+          name: vsix-win32-x64
+          path: out
+      - name: Install the vsix on VS Code and smoke-test it
+        run: node scripts/windows-install-smoke.mjs out/vern-win32-x64.vsix win32-x64
+
   release:
     if: github.ref_type == 'tag'
-    needs: [ci, vsix]
+    needs: [ci, vsix, windows-install]
     runs-on: ubuntu-latest
     permissions:
       contents: write
