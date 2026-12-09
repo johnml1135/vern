@@ -63,6 +63,11 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 18
+    # The official image carries the browsers and system libraries, so no apt or browser download step runs
+    # (apt timeouts failed this job, #146). Keep the tag equal to @playwright/test in package-lock.json.
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.2-noble
+      options: --ipc=host
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -70,41 +75,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: playwright version
-        id: pw
-        run: echo "version=$(node -p "require('./node_modules/@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v6
-        id: pwcache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      # The install stalled 12-13 min on two runs of PR #57 and failed once more on this PR. The phases are
-      # separate steps, each bounded (TERM, then KILL) and retried, so a stall names its phase.
-      - name: playwright system deps (apt)
-        run: |
-          for attempt in 1 2 3; do
-            echo "::group::install-deps attempt $attempt ($(date -u +%T))"
-            if timeout -k 10 300 npx playwright install-deps chromium; then echo "::endgroup::"; exit 0; fi
-            echo "::endgroup::"
-            echo "::warning::playwright install-deps attempt $attempt failed or timed out at $(date -u +%T)"
-          done
-          echo "giving up on install-deps after 3 attempts" >&2
-          exit 1
-      - name: playwright browser download (cache miss only)
-        if: steps.pwcache.outputs.cache-hit != 'true'
-        run: |
-          for attempt in 1 2 3; do
-            echo "::group::browser download attempt $attempt ($(date -u +%T))"
-            if timeout -k 10 300 npx playwright install chromium; then echo "::endgroup::"; exit 0; fi
-            echo "::endgroup::"
-            echo "::warning::playwright browser download attempt $attempt failed or timed out at $(date -u +%T)"
-          done
-          echo "giving up on browser download after 3 attempts" >&2
-          exit 1
       - run: npm run test:e2e
-      - name: playwright cache status
-        if: always()
-        run: echo "playwright cache-hit=${{ steps.pwcache.outputs.cache-hit || 'false' }} version=${{ steps.pw.outputs.version }}"
 
   live:
     # The real wire: the pinned PanGloss binary (sha256 and size checked by fetch-pangloss, no fallback) on a
