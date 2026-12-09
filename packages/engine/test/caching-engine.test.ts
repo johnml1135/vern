@@ -103,17 +103,22 @@ describe("CachingEngine", () => {
     const { inner, e } = await setup();
     const pending = e.analyze("a");
     inner.grammar = { grammarId: "g2", configHash: "h1", cacheable: true };
+    // The grammar moved on while the old answer was in flight: peek (which notices the change) must not see it.
+    expect(e.peek("a")).toBeUndefined();
     await pending;
+    expect(e.peek("a")).toBeUndefined();
     await e.analyze("a");
     expect(inner.calls).toHaveLength(2);
   });
 
-  test("evicts the oldest past its limit", async () => {
+  test("evicts the least recently used past its limit", async () => {
     const inner = new Counting({ analyses: {}, entries: {}, known: [] });
     await inner.loadProject("/p");
     const e = new CachingEngine(inner, { limit: 2 });
-    for (const w of ["a", "b", "c", "a"]) await e.analyze(w);
-    expect(inner.calls).toHaveLength(4);
+    for (const w of ["a", "b", "a", "c"]) await e.analyze(w); // a was used after b, so c evicts b
+    expect(e.peek("a")).toBeDefined();
+    expect(e.peek("c")).toBeDefined();
+    expect(e.peek("b")).toBeUndefined();
   });
 
   test("peek answers a finished cached result synchronously, never asks the engine, and follows the grammar", async () => {

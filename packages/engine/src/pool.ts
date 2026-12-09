@@ -1,3 +1,4 @@
+import { CachingEngine } from "./caching-engine.ts";
 import type { PanGlossEngine } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "./language/grammar.ts";
@@ -78,7 +79,7 @@ export class EnginePool {
   };
   // Insertion order is recency: touching an entry moves it to the end.
   readonly #entries = new Map<string, Entry>();
-  readonly #handles = new Map<string, PanGlossEngine>();
+  readonly #handles = new Map<string, CachingEngine>();
   readonly #listeners = new Map<string, Set<(s: EngineState) => void>>();
   // Admission is one at a time so two starts cannot both pass the limit check.
   #admit: Promise<unknown> = Promise.resolve();
@@ -96,10 +97,12 @@ export class EnginePool {
   }
 
   /** The engine for one project. Cheap: nothing starts until its first call. */
-  engine(project: string): PanGlossEngine {
+  engine(project: string): CachingEngine {
     let h = this.#handles.get(project);
     if (!h) {
-      h = new PooledEngine(this, project);
+      // The in-session memo sits on the handle, outside the serve it follows, so every consumer
+      // (panel, hover, Guide, search) gets analyze, peek and grammar from the same place (#74).
+      h = new CachingEngine(new PooledEngine(this, project));
       this.#handles.set(project, h);
     }
     return h;

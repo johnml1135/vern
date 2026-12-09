@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
-  CachingEngine,
   CliQueryScreen,
   createRouter,
   EnginePool,
@@ -190,8 +189,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           if (ready && !wasReady && st.project === cachedPath()) engineReady.fire();
           wasReady = ready;
         });
-        // The one in-session memo of analyses (#74): panel, hover, Guide checks and search share it.
-        return new CachingEngine(e);
+        return e;
       },
     });
     return {

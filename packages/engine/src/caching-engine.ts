@@ -81,13 +81,20 @@ export class CachingEngine implements PanGlossEngine {
     return this.#identity();
   }
 
-  /** A finished cached result for `word`, now and synchronously; a `full` one satisfies `light`. Never asks the engine. */
+  /** A finished cached result for `word`, now and synchronously; a `full` one satisfies `light`. Never asks the engine. A hit counts as use (LRU). */
   peek(word: string, detail: AnalysisDetail = "full"): WordAnalysis | undefined {
     if (this.#identity() === undefined) return undefined;
-    return (
-      this.#cache.get(keyOf(word, "full")) ??
-      (detail === "light" ? this.#cache.get(keyOf(word, "light")) : undefined)
-    );
+    for (const d of detail === "light" ? (["full", "light"] as const) : (["full"] as const)) {
+      const key = keyOf(word, d);
+      const hit = this.#cache.get(key);
+      if (hit) {
+        // A hit makes the entry the newest, so eviction drops what was used longest ago.
+        this.#cache.delete(key);
+        this.#cache.set(key, hit);
+        return hit;
+      }
+    }
+    return undefined;
   }
 
   #identity(): string | undefined {

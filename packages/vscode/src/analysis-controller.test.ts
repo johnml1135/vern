@@ -1,5 +1,5 @@
 import type { AnalyzeOptions, Result, WordAnalysis } from "@vern/engine";
-import { CachingEngine, FakeEngine } from "@vern/engine";
+import { EnginePool, FakeEngine } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AnalysisController, type Analyzer } from "./analysis-controller.ts";
 
@@ -296,7 +296,7 @@ describe("showNow and analyze", () => {
 });
 
 describe("the panel over the engine's memo (#74)", () => {
-  /** A CachingEngine over a FakeEngine whose reported grammar the test changes; `reload` fires the state change. */
+  /** The pool's engine handle over a FakeEngine whose reported grammar the test changes; `reload` fires the state change. */
   async function memo() {
     const g = { grammarId: "g1", configHash: "h1", cacheable: true };
     const calls: string[] = [];
@@ -312,7 +312,10 @@ describe("the panel over the engine's memo (#74)", () => {
     }
     const inner = new Inner({ analyses: {}, entries: {}, known: [] });
     await inner.loadProject("/cached/p");
-    const engine = new CachingEngine(inner);
+    // The real wiring: consumers get pool.engine(), not the bare serve engine.
+    const pool = new EnginePool({ create: () => inner });
+    const engine = pool.engine("/cached/p");
+    await engine.loadProject("/cached/p");
     const c = new AnalysisController({ analyzer: async () => engine, onChange: () => {} });
     return {
       c,
