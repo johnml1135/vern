@@ -38,8 +38,13 @@ export interface HostFile {
  * by the path inside that folder.
  */
 export interface LanguageHost {
-  /** Reads every folder's merged config once; the returned function is synchronous. Undefined when no project is open. */
+  /**
+   * Reads every folder's merged config once and keeps the answer until `invalidate()`; the returned
+   * function is synchronous. Undefined when no project is open. A failed read is not kept.
+   */
   sourcesResolver(): Promise<((file: HostFile) => LanguageSources) | undefined>;
+  /** Forgets the resolver: a config file, a workspace folder or the project changed, so the next call reads them again. */
+  invalidate(): void;
   resolve(file: HostFile, span: Pick<Span, "languages">): Promise<ResolvedLanguages | undefined>;
 }
 
@@ -56,7 +61,18 @@ const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p)
 export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
   const userRoot = deps.userRoot ?? homedir();
 
-  async function sourcesResolver() {
+  let cached: ReturnType<typeof readSources> | undefined;
+  function sourcesResolver() {
+    const mine = cached ?? readSources();
+    cached = mine;
+    // A rejection is not kept: the next call reads again (unless invalidate() already replaced it).
+    mine.catch(() => {
+      if (cached === mine) cached = undefined;
+    });
+    return mine;
+  }
+
+  async function readSources() {
     const ws = deps.index()?.ws() ?? [];
     const projectDefault = projectDefaultLanguage(ws);
     if (!projectDefault) return undefined;
@@ -88,6 +104,9 @@ export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
   }
   return {
     sourcesResolver,
+    invalidate: () => {
+      cached = undefined;
+    },
     async resolve(file, span) {
       const sources = (await sourcesResolver())?.(file);
       return sources && resolveSpanLanguages(span, sources);

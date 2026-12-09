@@ -128,4 +128,31 @@ describe("LanguageHost", () => {
       source: "file",
     });
   });
+
+  it("keeps the sources until invalidate(), then reads the config again", async () => {
+    const dir = folder({ docs: ["fr"] });
+    const host = createLanguageHost({ index, folders: () => [dir], userRoot: empty() });
+    const r = () => host.resolve({ path: join(dir, "docs", "f.txt"), text: "" }, none);
+    expect(await r()).toEqual({ languages: ["fr"], source: "folder" });
+    folder({ docs: ["sw"] }, dir);
+    expect(await r()).toEqual({ languages: ["fr"], source: "folder" });
+    host.invalidate();
+    expect(await r()).toEqual({ languages: ["sw"], source: "folder" });
+  });
+
+  it("does not keep a failed read", async () => {
+    const dir = folder({});
+    let fail = true;
+    const host = createLanguageHost({
+      index,
+      folders: () => {
+        if (fail) throw new Error("no folders yet");
+        return [dir];
+      },
+      userRoot: empty(),
+    });
+    await expect(host.sourcesResolver()).rejects.toThrow("no folders yet");
+    fail = false;
+    expect(await host.sourcesResolver()).toBeTypeOf("function");
+  });
 });
