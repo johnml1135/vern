@@ -222,7 +222,7 @@ describe("SpellController categories, ignore list and wrong-script", () => {
   it("calls a grammar rejection notRecognized and a dictionary one misspelled", async () => {
     const t = setup({
       words: [word("bad", 0), word("dic", 4)],
-      verdict: (w) => ({ status: "misspelled", ...(w === "dic" ? { source: "hunspell" } : {}) }),
+      verdict: (w) => ({ status: "misspelled", ...(w === "dic" ? { source: "dictionary" } : {}) }),
     });
     expect((await run(t)).map((f) => f.category)).toEqual(["notRecognized", "misspelled"]);
   });

@@ -1,5 +1,6 @@
 import type { CasePolicy } from "../config/types.ts";
 import type { PanGlossEngine } from "../engine.ts";
+import { screenCannotAnswer } from "../screen.ts";
 import type { CheckVerdict, EngineError, Result, SuggestOutcome } from "../types.ts";
 
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
@@ -17,6 +18,8 @@ export type SuggestLookup =
 export class SpellCache {
   readonly #limit: number;
   #identity: string | undefined;
+  /** Whether the screen cannot answer for this grammar, learned once by a probe and kept per identity. */
+  screenCannotAnswer: boolean | undefined;
   readonly verdicts = new Map<string, CheckVerdict>();
   readonly suggestions = new Map<string, SuggestOutcome>();
 
@@ -29,6 +32,7 @@ export class SpellCache {
     if (identity !== this.#identity) {
       this.verdicts.clear();
       this.suggestions.clear();
+      this.screenCannotAnswer = undefined;
       this.#identity = identity;
     }
     return identity !== undefined;
@@ -94,13 +98,26 @@ export class SpellEngine {
   }
 
   /**
-   * Slow mode: the loaded PanGloss has no `screen` or reports it refused this grammar, so candidates are not
-   * prefiltered and `suggest` is asked for edit-1 only. False while the engine is not ready (nothing is known).
+   * Slow mode: the screen cannot prefilter this grammar, so `suggest` is asked for edit-1 only. True when the
+   * loaded PanGloss has no `screen`, or when one probe screen is refused for a reason other than a bad id
+   * (`screenCannotAnswer`, the same reading search uses); the probe's answer is kept per grammar identity.
+   * False while the engine is not ready or the probe fails (nothing is known, nothing is kept).
    */
-  get slow(): boolean {
+  async isSlow(signal?: AbortSignal): Promise<boolean> {
     const st = this.#engine.state;
     if (st.kind !== "ready") return false;
-    return st.capabilities?.includes("screen") === false || st.screen?.state === "refused";
+    if (st.capabilities?.includes("screen") === false) return true;
+    const keep = this.#cache.sync(this.#identity());
+    if (this.#cache.screenCannotAnswer !== undefined) return this.#cache.screenCannotAnswer;
+    const r = await this.#engine.screen(
+      [{ kind: "root", id: "00000000-0000-0000-0000-000000000000" }],
+      ["a"],
+      signal ? { signal } : {},
+    );
+    if (!r.ok) return false;
+    const cannot = screenCannotAnswer(r.value.status);
+    if (keep) this.#cache.screenCannotAnswer = cannot;
+    return cannot;
   }
 
   #key(word: string, languages: readonly string[] | undefined): string {
@@ -156,7 +173,7 @@ export class SpellEngine {
     languages?: readonly string[],
   ): Promise<SuggestLookup> {
     const keep = this.#cache.sync(this.#identity());
-    const slow = this.slow;
+    const slow = await this.isSlow(signal);
     const key = `${this.#key(word, languages)}\0${this.#max}\0${this.#timeoutMs}\0${slow ? 1 : 2}`;
     const hit = this.#cache.suggestions.get(key);
     if (hit) return { kind: "ok", outcome: hit, slow };

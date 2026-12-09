@@ -26,6 +26,14 @@ const bad = (message: string): { ok: false; error: EngineError } => ({
   error: { code: "bad_reply", message: `screen: ${message}` },
 });
 
+/**
+ * The screen cannot answer for this grammar: refused, and not for a `mark.*` code (that is a stale or mistyped
+ * id). Search and spell both read a refusal through this, so they agree.
+ */
+export function screenCannotAnswer(status: QueryStatus): boolean {
+  return status.state === "refused" && !(status.code ?? "").startsWith("mark.");
+}
+
 function readStatus(reply: ServeResult): QueryStatus | undefined {
   const queries = reply.queries;
   const q = isObj(queries) ? queries[QUERY_NAME] : undefined;

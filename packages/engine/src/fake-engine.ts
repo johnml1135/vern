@@ -68,7 +68,6 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
         ...(this.#data.suggestions ? ["suggest"] : []),
       ],
-      ...(this.#data.screen === "refused" ? { screen: { state: "refused" } } : {}),
     });
     return { ok: true, value: undefined };
   }
@@ -103,7 +102,10 @@ export class FakeEngine implements PanGlossEngine {
     return {
       ok: true,
       value: {
-        status: { state: "followed", members: [] },
+        status:
+          this.#data.screen === "refused"
+            ? { state: "refused", code: "construct.phonology-rules", members: [] }
+            : { state: "followed", members: [] },
         rows: words.map((wordform, index) => {
           const known = this.#data.analyses[wordform];
           if (!known) {

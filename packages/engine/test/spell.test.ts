@@ -190,7 +190,7 @@ describe("wrong-script (feature-detected, PanGloss #1051)", () => {
             op: "check",
             results: [
               { status: "wrong-script", language: "swh", fix },
-              { status: "misspelled", source: "hunspell" },
+              { status: "misspelled", source: "dictionary" },
             ],
             wordforms: 2,
           },
@@ -201,7 +201,7 @@ describe("wrong-script (feature-detected, PanGloss #1051)", () => {
       ok: true,
       value: [
         { status: "wrong-script", language: "swh", fix },
-        { status: "misspelled", source: "hunspell" },
+        { status: "misspelled", source: "dictionary" },
       ],
     });
   });
@@ -291,16 +291,45 @@ describe("suggest settings and slow mode", () => {
     async (screen) => {
       const e = await loaded({ screen });
       const spell = new SpellEngine(e);
-      expect(spell.slow).toBe(true);
+      expect(await spell.isSlow()).toBe(true);
       const r = await spell.suggestions("kitbu");
       expect(e.suggestCalls[0]).toMatchObject({ maxEdits: 1 });
       expect(r).toMatchObject({ kind: "ok", slow: true });
     },
   );
 
+  it("probes the screen once per grammar and keeps the answer; a bad-id refusal is not slow", async () => {
+    let probes = 0;
+    let code = "construct.phonology-rules";
+    const stub = {
+      state: {
+        kind: "ready",
+        project: "/p",
+        loadMs: 0,
+        capabilities: ["suggest", "screen"],
+        grammar: { grammarId: "g1", cacheable: true },
+      },
+      screen: async () => {
+        probes++;
+        return { ok: true, value: { rows: [], status: { state: "refused", code, members: [] } } };
+      },
+      suggest: async () => ({
+        ok: true,
+        value: { status: "none", suggestions: [], complete: true },
+      }),
+    } as unknown as PanGlossEngine;
+    const cache = new SpellCache();
+    expect(await new SpellEngine(stub, { cache }).isSlow()).toBe(true);
+    expect(await new SpellEngine(stub, { cache }).isSlow()).toBe(true);
+    expect(probes).toBe(1);
+    code = "mark.unknown-id";
+    const fresh = new SpellCache();
+    expect(await new SpellEngine(stub, { cache: fresh }).isSlow()).toBe(false);
+  });
+
   it("is not slow with a working screen", async () => {
     const spell = new SpellEngine(await loaded());
-    expect(spell.slow).toBe(false);
+    expect(await spell.isSlow()).toBe(false);
     expect(await spell.suggestions("kitbu")).toMatchObject({ slow: false });
   });
 });

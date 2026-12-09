@@ -179,8 +179,6 @@ export interface ReadyInfo {
   grammar?: GrammarInfo;
   grammarIdParts?: { semantic?: string; writingSystems?: string; engineBuild?: string };
   capabilities?: string[];
-  /** How the screen took this grammar, when `ready` says (`refused`: it could not follow it). Absent until PanGloss sends it. */
-  screen?: { state: string };
   engine?: { version?: string; build?: string };
   limits?: ReadyLimits;
 }
@@ -277,8 +275,8 @@ export interface CheckVerdict {
   form?: string;
   /** Why an `incomplete` verdict is incomplete (`capped`, `timed_out`, `invalid_shape`, ...). */
   limits?: string[];
-  /** Which source decided: `grammar` (the default when absent) or a published `hunspell` dictionary. */
-  source?: "grammar" | "hunspell";
+  /** Which source decided: `grammar` (the default when absent) or a published `dictionary`. */
+  source?: "grammar" | "dictionary";
   /** Only on `wrong-script`: the word with its look-alike letters replaced. */
   fix?: ScriptFix;
 }

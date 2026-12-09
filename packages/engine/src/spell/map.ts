@@ -63,7 +63,7 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
     out.push({
       status: raw.status as CheckStatus,
       ...(fix ? { fix } : {}),
-      ...(raw.source === "grammar" || raw.source === "hunspell" ? { source: raw.source } : {}),
+      ...(raw.source === "grammar" || raw.source === "dictionary" ? { source: raw.source } : {}),
       ...(typeof raw.language === "string" ? { language: raw.language } : {}),
       ...(typeof raw.form === "string" ? { form: raw.form } : {}),
       ...(Array.isArray(raw.limits)

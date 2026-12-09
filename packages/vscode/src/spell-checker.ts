@@ -47,7 +47,7 @@ export interface SpellFinding {
 export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
   switch (v.status) {
     case "misspelled":
-      return v.source === "hunspell" ? "misspelled" : "notRecognized";
+      return v.source === "dictionary" ? "misspelled" : "notRecognized";
     case "wrong-script":
       return v.fix ? "wrongScript" : undefined;
     case "incomplete":
