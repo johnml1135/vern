@@ -4,11 +4,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   buildWordReport,
-  PRIMARY_MIN_SHARE,
   primaryLanguage,
   type ReportInput,
   type ReportWord,
 } from "../src/index.ts";
+import { languageBreakdown, PRIMARY_MIN_SHARE, wordCharacters } from "../src/language/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** A word with its places; per-file counts follow the places unless `files` says otherwise. */
@@ -76,26 +76,41 @@ describe("buildWordReport (#25)", () => {
     );
   });
 
-  it("names the primary share as a constant", () => {
-    expect(PRIMARY_MIN_SHARE).toBe(0.9);
-  });
-
-  it("names a language primary at 90% of accepted tokens and multilingual below it, with percentages", () => {
-    const mk = (a: number, b: number) => [
-      lang("A", [w("x", "accepted", [], a)]),
-      lang("B", [w("y", "accepted", [], b)]),
+  it("measures the primary language by word characters with the shared rule, not by tokens", () => {
+    // 3 tokens of a 1-letter word against 1 token of a 9-letter word: 25% of tokens, 75% of characters.
+    const l = [
+      lang("A", [w("a", "accepted", [], 3)]),
+      lang("B", [w("abcdefghi", "accepted", [], 1)]),
     ];
-    expect(primaryLanguage(mk(90, 10))).toEqual({ kind: "primary", label: "A", percent: 90 });
-    expect(primaryLanguage(mk(89, 11))).toEqual({
+    const got = primaryLanguage(l);
+    expect(got).toEqual({
       kind: "multilingual",
       shares: [
-        { label: "A", percent: 89 },
-        { label: "B", percent: 11 },
+        { label: "B", percent: 75 },
+        { label: "A", percent: 25 },
       ],
     });
+    // The same answer as the status bar's function over the same characters.
+    const b = languageBreakdown([
+      { start: 0, end: 0, chars: wordCharacters("a") * 3, language: "A", source: "default" },
+      { start: 0, end: 0, chars: wordCharacters("abcdefghi"), language: "B", source: "default" },
+    ]);
+    expect(b.multilingual).toBe(true);
+    expect(b.shares.map((x) => x.share * 100)).toEqual([75, 25]);
   });
 
-  it("counts only accepted tokens toward the primary language, and says none when nothing is accepted", () => {
+  it("makes a language primary at PRIMARY_MIN_SHARE of the characters, and multilingual just below", () => {
+    // Combining marks are one character with their base (grapheme clusters), so "e\u0301" is 1, not 2.
+    const mk = (a: number, b: number) => [
+      lang("A", [w("x", "accepted", [], a)]),
+      lang("B", [w("e\u0301", "accepted", [], b)]),
+    ];
+    expect(PRIMARY_MIN_SHARE).toBe(0.9);
+    expect(primaryLanguage(mk(90, 10))).toEqual({ kind: "primary", label: "A", percent: 90 });
+    expect(primaryLanguage(mk(89, 11)).kind).toBe("multilingual");
+  });
+
+  it("counts only accepted words toward the primary language, and says none when nothing is accepted", () => {
     const l = [
       lang("A", [w("x", "unknown", [], 50)]),
       lang("B", [w("y", "other-language", [], 5)]),

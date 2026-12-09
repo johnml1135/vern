@@ -2,7 +2,7 @@
 
 ## Summary
 
-- Primary language: Swahili (100% of accepted tokens).
+- Primary language: Swahili (100% of accepted word characters).
 - 6 distinct words, 9 tokens.
 
 ## Languages

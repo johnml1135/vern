@@ -1,3 +1,4 @@
+import { languageBreakdown, wordCharacters } from "../language/breakdown.ts";
 import type { WordClass } from "./word-filter.ts";
 
 /** One wordform of one language as the report reads it: its class, token count and where it was found. */
@@ -51,12 +52,7 @@ export interface ReportInput {
   morpheme?: ReportMorpheme;
 }
 
-/** One language holding at least this share of the accepted tokens is the primary one (owner O30). */
-export const PRIMARY_MIN_SHARE = 0.9;
-
 export interface ReportOptions {
-  /** Default `PRIMARY_MIN_SHARE`. */
-  primaryShare?: number;
   /** Rows in each top-words list; default 20. */
   topWords?: number;
   /** Unknown words listed per language; default 200. */
@@ -106,29 +102,36 @@ function table(
   ];
 }
 
-/** The primary language line: over accepted tokens, one language at or above the share is primary, else multilingual with percentages. */
+/**
+ * The primary language line, by the one rule of the status bar (`languageBreakdown`): shares are by word
+ * characters (`wordCharacters`) of the accepted word tokens, `PRIMARY_MIN_SHARE` or more makes a language primary.
+ */
 export function primaryLanguage(
   languages: readonly ReportLanguage[],
-  share = PRIMARY_MIN_SHARE,
 ):
   | { kind: "none" }
   | { kind: "primary"; label: string; percent: number }
-  | {
-      kind: "multilingual";
-      shares: { label: string; percent: number }[];
-    } {
-  const per = languages
-    .map((l) => ({ label: l.label, n: tokens(l.words, "accepted") }))
-    .filter((l) => l.n > 0)
-    .sort((a, b) => b.n - a.n || (a.label < b.label ? -1 : 1));
-  const total = per.reduce((a, l) => a + l.n, 0);
-  if (total === 0) return { kind: "none" };
-  const top = per[0] as { label: string; n: number };
-  const pct = (n: number) => Math.round((n / total) * 1000) / 10;
-  if (top.n / total >= share) return { kind: "primary", label: top.label, percent: pct(top.n) };
+  | { kind: "multilingual"; shares: { label: string; percent: number }[] } {
+  const spans = languages
+    .map((l) => ({
+      start: 0,
+      end: 0,
+      chars: l.words.reduce(
+        (n, w) => n + (w.cls === "accepted" ? wordCharacters(w.word) * w.count : 0),
+        0,
+      ),
+      language: l.label,
+      source: "default" as const,
+    }))
+    .filter((s) => s.chars > 0);
+  const b = languageBreakdown(spans);
+  if (!b.primary) return { kind: "none" };
+  const pct = (share: number) => Math.round(share * 1000) / 10;
+  if (!b.multilingual)
+    return { kind: "primary", label: b.primary, percent: pct(b.shares[0]?.share ?? 1) };
   return {
     kind: "multilingual",
-    shares: per.map((l) => ({ label: l.label, percent: pct(l.n) })),
+    shares: b.shares.map((x) => ({ label: x.language, percent: pct(x.share) })),
   };
 }
 
@@ -147,13 +150,13 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
 
   const all = input.languages.flatMap((l) => l.words);
   out.push("## Summary", "");
-  const p = primaryLanguage(input.languages, opts.primaryShare);
+  const p = primaryLanguage(input.languages);
   if (p.kind === "none") out.push("- Primary language: none (no accepted words).");
   else if (p.kind === "primary")
-    out.push(`- Primary language: ${p.label} (${p.percent}% of accepted tokens).`);
+    out.push(`- Primary language: ${p.label} (${p.percent}% of accepted word characters).`);
   else
     out.push(
-      `- Multilingual: ${p.shares.map((s) => `${s.label} ${s.percent}%`).join(", ")} of accepted tokens.`,
+      `- Multilingual: ${p.shares.map((s) => `${s.label} ${s.percent}%`).join(", ")} of accepted word characters.`,
     );
   out.push(`- ${plural(all.length, "distinct word")}, ${plural(tokens(all), "token")}.`, "");
 

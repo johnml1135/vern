@@ -75,7 +75,7 @@ describe("generateWordReport", () => {
   it("writes the report over the Words pipeline: classes, places, skipped files", async () => {
     const r = await generateWordReport({ ...base, controllerFor: controllerFor() });
     const text = r.ok ? r.value : "";
-    expect(text).toContain("Primary language: Swahili (100% of accepted tokens)");
+    expect(text).toContain("Primary language: Swahili (100% of accepted word characters)");
     expect(text).toContain("| a.md | 3 | 3 | 0 | 0 | 0 | 0 |");
     expect(text).toContain("- `kitbau` (1): b.md:5");
     expect(text).toContain("Skipped, no extractor or unreadable: pic.png");
