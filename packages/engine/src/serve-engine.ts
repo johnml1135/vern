@@ -22,6 +22,7 @@ import type {
   SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
+import { COST_TABLE_CAPABILITY } from "./types.ts";
 
 export interface ServeEngineOptions {
   /** Path to the pangloss binary. */
@@ -249,6 +250,9 @@ export class ServeEngine implements PanGlossEngine {
           ...(opts.maxSuggestions !== undefined ? { maxSuggestions: opts.maxSuggestions } : {}),
           ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}),
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+          ...(opts.costTable && supportsOp(this, COST_TABLE_CAPABILITY)
+            ? { costTable: opts.costTable }
+            : {}),
         },
         opts.signal ? { signal: opts.signal } : {},
       );

@@ -20,6 +20,7 @@ import { type AnalysisFeature, register as registerAnalysis } from "./features/a
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
+import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
 import { register as registerSpell } from "./features/spellcheck.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
@@ -350,7 +351,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     projectChanged.event(() => spellChanged.fire()),
     engineReady.event(() => spellChanged.fire()),
   );
+  const spellKeyboard = registerSpellKeyboard(context, {
+    log: (line) => output.appendLine(line),
+    onChange: () => void spell.refreshAll(),
+  });
   const spell = registerSpell(context, {
+    keyboard: spellKeyboard,
     analysis: () => analysis,
     quietEngine,
     hasProject: () => session.project !== undefined && session.index !== undefined,

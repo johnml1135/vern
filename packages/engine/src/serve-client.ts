@@ -65,7 +65,7 @@ export interface ServeResult {
 const KNOWN_FIELDS: Record<string, readonly string[]> = {
   parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans"],
   check: ["checks", "languages", "casePolicy"],
-  suggest: ["word", "languages", "maxSuggestions", "maxEdits", "timeoutMs"],
+  suggest: ["word", "languages", "maxSuggestions", "maxEdits", "timeoutMs", "costTable"],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
   screen: ["words", "queries"],
 };

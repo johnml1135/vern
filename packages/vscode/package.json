@@ -74,6 +74,10 @@
       {
         "command": "vern.spell.ignoreWord",
         "title": "Vern: Ignore Word in Spell Check"
+      },
+      {
+        "command": "vern.spell.importKeyman",
+        "title": "Vern: Import Keyman keyboard…"
       }
     ],
     "configuration": {
@@ -156,6 +160,14 @@
           "default": 5000,
           "minimum": 1,
           "description": "A document with more distinct vernacular words than this is not spell checked (a note goes to the Vern output channel). Keeps a large file from keeping the project's PanGloss busy."
+        },
+        "vern.spell.keyboard": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string"
+          },
+          "markdownDescription": "Keyboard used to weigh typing slips in spell suggestions, per language: `\"vern.spell.keyboard.<BCP 47 tag>\": \"<layout id>\"` (a bundled CLDR layout such as `fr-windows`, `de-osx`) or `\"keyman:<id>\"` (a keyboard imported with *Vern: Import Keyman keyboard…*). Unset: the layout Vern maps to the language, else US QWERTY (`en-windows`)."
         },
         "vern.spell.debounceMs": {
           "type": "number",

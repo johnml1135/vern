@@ -12,6 +12,7 @@ import {
 import { SpellController, type SpellDoc } from "../spell-controller.ts";
 import { IgnoreLists, ignoreFilePath } from "../spell-ignore.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SpellDeps {
   analysis(): AnalysisFeature | undefined;
@@ -22,6 +23,8 @@ export interface SpellDeps {
   /** The open project or the engine changed. */
   onEngineChange: vscode.Event<void>;
   log(line: string): void;
+  /** Keyboard cost tables for suggestions and the status bar item (features/spell-keyboard.ts). */
+  keyboard?: SpellKeyboardFeature;
 }
 
 export interface SpellFeature {
@@ -104,7 +107,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (!engine) return undefined;
       const cache = caches.get(project) ?? new SpellCache();
       caches.set(project, cache);
-      return new SpellEngine(engine, { cache, ...suggestSettings() });
+      return new SpellEngine(engine, {
+        cache,
+        ...suggestSettings(),
+        costTable: (lang) => deps.keyboard?.costTable(project, lang),
+      });
     },
     ignored: async (doc, lang) => {
       const root = rootOf(doc.uri);
@@ -119,7 +126,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         return new Set();
       }
     },
-    publish: (doc, findings) =>
+    publish: (doc, findings) => {
+      deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
       collection.set(
         doc.uri,
         findings.map((f) => {
@@ -132,7 +140,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           d.code = f.category;
           return d;
         }),
-      ),
+      );
+    },
     clear: (doc) => collection.delete(doc.uri),
     log: deps.log,
   });

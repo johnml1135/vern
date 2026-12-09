@@ -1,4 +1,5 @@
 import type { CasePolicy } from "./config/types.ts";
+import type { CostTable } from "./keyboard/types.ts";
 // Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
 // ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, the query's answer, reason).
 
@@ -318,4 +319,12 @@ export interface SuggestOptions extends RequestOptions {
   maxSuggestions?: number;
   maxEdits?: number;
   timeoutMs?: number;
+  /** Keyboard-aware edit costs. Sent only when the loaded server lists `COST_TABLE_CAPABILITY`; dropped otherwise. */
+  costTable?: CostTable;
 }
+
+/**
+ * The `ready` capability that says `suggest` takes `costTable` (PanGloss #1058, not built yet). The exact string
+ * is an assumption to confirm when #1058 lands.
+ */
+export const COST_TABLE_CAPABILITY = "suggest.costTable";

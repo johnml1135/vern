@@ -1,5 +1,6 @@
 import type { CasePolicy } from "../config/types.ts";
 import type { PanGlossEngine } from "../engine.ts";
+import type { CostTable } from "../keyboard/types.ts";
 import type { CheckVerdict, EngineError, Result, SuggestOutcome } from "../types.ts";
 
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
@@ -63,6 +64,11 @@ export interface SpellEngineOptions {
   timeoutMs?: number;
   /** Default `written-then-lower`. Part of the cache key. */
   casePolicy?: CasePolicy;
+  /**
+   * The keyboard cost table for a language (the first of the request's languages), or undefined. Sent with
+   * `suggest` only when the server advertises `suggest.costTable`; part of the suggestion cache key.
+   */
+  costTable?: (language: string | undefined) => CostTable | undefined;
 }
 
 /**
@@ -79,6 +85,7 @@ export class SpellEngine {
   readonly #max: number;
   readonly #timeoutMs: number;
   readonly #casePolicy: CasePolicy;
+  readonly #costTable: ((language: string | undefined) => CostTable | undefined) | undefined;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
@@ -87,6 +94,7 @@ export class SpellEngine {
     this.#max = opts.maxSuggestions ?? 10;
     this.#timeoutMs = opts.timeoutMs ?? 1000;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
+    this.#costTable = opts.costTable;
   }
 
   #identity(): string | undefined {
@@ -161,13 +169,15 @@ export class SpellEngine {
   ): Promise<SuggestLookup> {
     const keep = this.#cache.sync(this.#identity());
     const slow = this.slow;
-    const key = `${this.#key(word, languages)}\0${this.#max}\0${this.#timeoutMs}\0${slow ? 1 : 2}`;
+    const table = this.#costTable?.(languages?.[0]);
+    const key = `${this.#key(word, languages)}\0${this.#max}\0${this.#timeoutMs}\0${slow ? 1 : 2}${table ? `\0${table.id}@${table.version}` : ""}`;
     const hit = this.#cache.suggestions.get(key);
     if (hit) return { kind: "ok", outcome: hit, slow: slowOf(hit, slow) };
     const r = await this.#engine.suggest(word, {
       maxSuggestions: this.#max,
       timeoutMs: this.#timeoutMs,
       ...(slow ? { maxEdits: 1 } : {}),
+      ...(table ? { costTable: table } : {}),
       ...(languages?.length ? { languages: [...languages] } : {}),
       ...(signal ? { signal } : {}),
     });
