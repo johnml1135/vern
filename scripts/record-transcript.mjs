@@ -1,19 +1,24 @@
 // Records a FakePangloss transcript from the real binary: one request per line in <requests.jsonl>,
 // answered by `pangloss serve --project <project> --guess=false`, one at a time.
-// Usage: node scripts/record-transcript.mjs <binary> <project> <requests.jsonl> <out.jsonl> "<note>"
-// The project must be a COPY of a fixture whose licence allows publishing its answers (the MIT conformance
-// witnesses), never lane data. A request is recorded without its id; the reply is recorded without its id.
+// Usage: node scripts/record-transcript.mjs <binary> <witness-dir> <requests.jsonl> <out.jsonl> "<note>"
+// <witness-dir> is the fieldworks directory of an MIT conformance witness (never lane data); it is copied
+// by scripts/witness-copy.mjs, the same rule the CI live job uses, so recordings and CI cannot drift.
+// A request is recorded without its id; the reply is recorded without its id.
 import { spawn } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { prepareWitnessCopy } from "./witness-copy.mjs";
 
-const [bin, project, requestsPath, outPath, note] = process.argv.slice(2);
+const [bin, witnessDir, requestsPath, outPath, note] = process.argv.slice(2);
 if (!note) {
   console.error(
-    "usage: record-transcript.mjs <binary> <project> <requests.jsonl> <out.jsonl> <note>",
+    "usage: record-transcript.mjs <binary> <witness-dir> <requests.jsonl> <out.jsonl> <note>",
   );
   process.exit(2);
 }
+const project = prepareWitnessCopy(witnessDir, mkdtempSync(join(tmpdir(), "vern-witness-")));
 const pin = JSON.parse(readFileSync(new URL("../pangloss.pin.json", import.meta.url), "utf8"));
 const requests = readFileSync(requestsPath, "utf8")
   .split("\n")

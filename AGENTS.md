@@ -41,7 +41,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
   on WSL it pops VS Code windows on the owner's desktop. No xvfb installed? Let CI run it (push and watch the vscode job).
 - `npm run test:e2e`     Playwright (chromium) against `apps/web`; first `npx playwright install chromium`
 - Live swh test (`packages/vscode/src/analysis-live.test.ts`): also `VERN_TEST_SWH` = a COPY of swh.fwdata.
-- Live test: set `PANGLOSS_BIN` to a real pangloss binary; otherwise `engine/test/live` is skipped.
+- Live test: set `PANGLOSS_BIN` to a real pangloss binary; otherwise `engine/test/live` is skipped. CI job `live` runs them on every PR: it fetches the pinned binary with `scripts/fetch-pangloss.mjs` (sha256 and size checked) and the MIT witness at a pinned fieldworks-parser-conformance commit, then prints cold and warm `screen` timing (`scripts/time-screen.mjs`, #107; its step is `continue-on-error`). The copy rule (project file alone, named `w.fwdata`, no WritingSystemStore) is code in `scripts/witness-copy.mjs`, used by the job and by `record-transcript.mjs`. The pin `WITNESS_SHA` (ci.yml) moves with the transcripts, and a PanGloss pin bump changes the `engineBuild` part of `grammarId`, so every transcript is re-recorded with the new pin.
 - F5 in VS Code (Remote-WSL) runs "Run Extension" from `.vscode/launch.json`.
 
 ## Test pyramid (lowest level that can catch the bug)
@@ -57,7 +57,7 @@ A fix starts as a failing test. Transcripts are golden files; each carries the p
 - Source files import with `.ts`/`.tsx` extensions (`allowImportingTsExtensions`, `erasableSyntaxOnly`); Node runs `.ts` directly.
 - VS Code stable 1.149 bundles Node 24.22; esbuild targets node22.
 - The pangloss binary is downloaded on first use into globalStorage and sha256-checked (`resolvePangloss()` in `packages/vscode/src/pangloss-resolve.ts`); `vern.pangloss.path` overrides it.
-- `ServeEngine` (engine) implements `PanGlossEngine` over `pangloss serve`; `analyze` does `full` (traceDetails) and `light` (plain parse). FakePangloss reads its transcript from `--project`; a `{"type":"crash"}` response exits without replying. Live test: `PANGLOSS_BIN` + `VERN_TEST_FWDATA` (a COPY of the MIT conformance witness `adhoc-prohibition-affix-environment-copies`). Recorded transcripts for it come from `node scripts/record-transcript.mjs <binary> <project> <requests.jsonl> <out.jsonl> "<note>"` (it refuses a binary that is not the pin); the live test replays them against the real binary. `suggest` is not in the pinned release, so its transcripts are hand-written; the Indonesian transcripts are older and not re-recorded.
+- `ServeEngine` (engine) implements `PanGlossEngine` over `pangloss serve`; `analyze` does `full` (traceDetails) and `light` (plain parse). FakePangloss reads its transcript from `--project`; a `{"type":"crash"}` response exits without replying. Live test: `PANGLOSS_BIN` + `VERN_TEST_FWDATA` (a COPY of the MIT conformance witness `adhoc-prohibition-affix-environment-copies`). Recorded transcripts for it come from `node scripts/record-transcript.mjs <binary> <witness-fieldworks-dir> <requests.jsonl> <out.jsonl> "<note>"` (it refuses a binary that is not the pin); the live test replays them against the real binary. `suggest` is not in the pinned release, so its transcripts are hand-written; the Indonesian transcripts are older and not re-recorded.
 
 ## Style
 - TypeScript strict, ESM, no default exports in libraries, no `any` without a comment saying why.

@@ -105,3 +105,41 @@ jobs:
       - name: playwright cache status
         if: always()
         run: echo "playwright cache-hit=${{ steps.pwcache.outputs.cache-hit || 'false' }} version=${{ steps.pw.outputs.version }}"
+
+  live:
+    # The real wire: the pinned PanGloss binary (sha256 and size checked by fetch-pangloss, no fallback) on a
+    # COPY of the MIT conformance witness the recorded transcripts came from (issue #108).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # fieldworks-parser-conformance commit holding the witness; change it deliberately, with the transcripts.
+      WITNESS_REPO: sillsdev/fieldworks-parser-conformance
+      WITNESS_SHA: 9aca97ec4d5ca75cada1fa64aca8fc9b5c464b3b
+      WITNESS_DIR: edge-cases/adhoc-prohibition-affix-environment-copies/fieldworks
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node scripts/fetch-pangloss.mjs linux-x64
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ env.WITNESS_REPO }}
+          ref: ${{ env.WITNESS_SHA }}
+          path: witness-src
+          sparse-checkout: ${{ env.WITNESS_DIR }}
+      - name: live tests on the witness copy
+        run: |
+          export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
+          export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness")"
+          "$PANGLOSS_BIN" --describe > "$RUNNER_TEMP/describe.json"
+          head -c 300 "$RUNNER_TEMP/describe.json"; echo
+          npx vitest run packages/engine/test/live packages/fieldworks/test/live.test.ts
+      - name: screen timing note (#107, never gates)
+        continue-on-error: true
+        run: |
+          export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
+          export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness-timing")"
+          node scripts/time-screen.mjs
