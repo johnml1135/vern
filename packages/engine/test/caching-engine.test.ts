@@ -32,7 +32,7 @@ class Counting extends FakeEngine {
 }
 
 async function setup(analyses: Record<string, WordAnalysis> = { a: word("a") }) {
-  const inner = new Counting({ analyses, entries: {}, known: [] });
+  const inner = new Counting({ analyses, known: [] });
   await inner.loadProject("/p");
   return { inner, e: new CachingEngine(inner) };
 }
@@ -112,7 +112,7 @@ describe("CachingEngine", () => {
   });
 
   test("evicts the least recently used past its limit", async () => {
-    const inner = new Counting({ analyses: {}, entries: {}, known: [] });
+    const inner = new Counting({ analyses: {}, known: [] });
     await inner.loadProject("/p");
     const e = new CachingEngine(inner, { limit: 2 });
     for (const w of ["a", "b", "a", "c"]) await e.analyze(w); // a was used after b, so c evicts b

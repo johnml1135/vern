@@ -310,7 +310,7 @@ describe("the panel over the engine's memo (#74)", () => {
         return super.analyze(w, o);
       }
     }
-    const inner = new Inner({ analyses: {}, entries: {}, known: [] });
+    const inner = new Inner({ analyses: {}, known: [] });
     await inner.loadProject("/cached/p");
     // The real wiring: consumers get pool.engine(), not the bare serve engine.
     const pool = new EnginePool({ create: () => inner });

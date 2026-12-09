@@ -3,7 +3,6 @@ import type {
   AnalysisDetail,
   AnalyzeOptions,
   EngineState,
-  EntryCard,
   RequestOptions,
   Result,
   ScreenRow,
@@ -57,10 +56,6 @@ export class CachingEngine implements PanGlossEngine {
 
   screen(words: string[]): Promise<Result<ScreenRow[]>> {
     return this.#inner.screen(words);
-  }
-
-  entry(id: string): Promise<Result<EntryCard>> {
-    return this.#inner.entry(id);
   }
 
   segment<R extends SegmentRequest>(
