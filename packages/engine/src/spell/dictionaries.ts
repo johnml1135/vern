@@ -120,13 +120,10 @@ export interface DictionaryPack {
   origin: "pinned" | "user";
 }
 
-/**
- * The `ready` capability PanGloss lists when at least one pack is loaded (PanGloss #914, branch multi-source-914,
- * PROVISIONAL until merged): `dictionaries`.
- */
+/** The `ready` capability PanGloss lists when at least one pack is loaded (PanGloss #914 / #1070, v0.39.25): `dictionaries`. */
 export const DICTIONARIES_CAPABILITY = "dictionaries";
 
-/** `serve` arguments for the packs: one repeatable `--dictionary <language>=<absolute prefix>` each (#914, provisional). */
+/** `serve` arguments for the packs: one repeatable `--dictionary <language>=<absolute prefix>` each (PanGloss #914 / #1070, v0.39.25). */
 export function dictionaryArgs(packs: readonly DictionaryPack[]): string[] {
   return packs.flatMap((p) => ["--dictionary", `${p.language}=${p.prefix}`]);
 }
