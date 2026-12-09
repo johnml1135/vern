@@ -1,11 +1,15 @@
 import type {
   AnalyzeOptions,
+  CheckOptions,
+  CheckVerdict,
   EngineState,
   RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
   SegmentResult,
+  SuggestOptions,
+  SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
 
@@ -29,5 +33,22 @@ export interface PanGlossEngine {
     request: R,
     opts?: RequestOptions,
   ): Promise<Result<SegmentResult<R>>>;
+  /**
+   * One spelling verdict per word, in order (PanGloss `check`). A server whose `ready` does not list `check`
+   * answers the error code `unsupported_op` (there is no parse-based substitute); callers gate on
+   * `supportsOp(engine, "check")`. An aborted `opts.signal` returns the error code `cancelled`.
+   */
+  check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>>;
+  /**
+   * Corrections for one word (PanGloss `suggest`). A server whose `ready` does not list `suggest` answers the
+   * error code `unsupported_op`; callers gate on `supportsOp(engine, "suggest")` first.
+   */
+  suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>>;
   dispose(): Promise<void>;
+}
+
+/** Whether the engine's loaded server lists `op` in its `ready` capabilities. False until ready. */
+export function supportsOp(engine: Pick<PanGlossEngine, "state">, op: string): boolean {
+  const st = engine.state;
+  return st.kind === "ready" && (st.capabilities?.includes(op) ?? false);
 }

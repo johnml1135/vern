@@ -2,12 +2,16 @@ import type { PanGlossEngine } from "./engine.ts";
 import type {
   AnalysisDetail,
   AnalyzeOptions,
+  CheckOptions,
+  CheckVerdict,
   EngineState,
   RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
   SegmentResult,
+  SuggestOptions,
+  SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
 
@@ -56,6 +60,14 @@ export class CachingEngine implements PanGlossEngine {
 
   screen(words: string[]): Promise<Result<ScreenRow[]>> {
     return this.#inner.screen(words);
+  }
+
+  check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {
+    return this.#inner.check(words, opts);
+  }
+
+  suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>> {
+    return this.#inner.suggest(word, opts);
   }
 
   segment<R extends SegmentRequest>(

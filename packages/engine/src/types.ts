@@ -1,3 +1,4 @@
+import type { CasePolicy } from "./config/types.ts";
 // Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
 // ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, outcome, reason).
 
@@ -210,3 +211,59 @@ export interface SegmentWordsResult {
 export type SegmentResult<R extends SegmentRequest> = R extends { mode: "words" }
   ? SegmentWordsResult
   : SegmentCharsResult;
+
+/**
+ * One word's spelling verdict, from PanGloss `check` (serve-protocol.md, "Op `check`"). `misspelled` means the
+ * search finished and found nothing; `incomplete` means a bound stopped it, so the word may still be right.
+ * `skipped` is a check a cancel stopped before it was reached. The statuses are never folded into a boolean.
+ */
+export type CheckStatus =
+  | "accepted"
+  | "misspelled"
+  | "incomplete"
+  | "unknown-language"
+  | "mixed"
+  | "skipped";
+
+export interface CheckVerdict {
+  status: CheckStatus;
+  /** The language that decided, when PanGloss names one. */
+  language?: string;
+  /** Which form was accepted (`written` or `lowercase`). */
+  form?: string;
+  /** Why an `incomplete` verdict is incomplete (`capped`, `timed_out`, `invalid_shape`, ...). */
+  limits?: string[];
+}
+
+export interface CheckOptions extends RequestOptions {
+  /** Ordered languages, as PanGloss `check` takes them; absent means the session language. */
+  languages?: string[];
+  /** `written-then-lower` (PanGloss default) or `exact`. */
+  casePolicy?: CasePolicy;
+}
+
+/** `kind` and `edits` as PanGloss `suggest` reports them (suggest-contract v1). */
+export interface Suggestion {
+  word: string;
+  kind: "case" | "diacritic" | "edit";
+  edits: number;
+}
+
+/**
+ * The answer of one `suggest`: the groups of every language tried, flattened in order and deduplicated.
+ * `accepted` means the word itself is correct (no fix is offered); `none` means the search finished with nothing.
+ */
+export interface SuggestOutcome {
+  status: "suggestions" | "none" | "accepted" | "unknown-language";
+  suggestions: Suggestion[];
+  /** False when the search stopped early (deadline, cancel, ...); the list is then what was found so far. */
+  complete: boolean;
+  stopReason?: string;
+}
+
+export interface SuggestOptions extends RequestOptions {
+  languages?: string[];
+  maxSuggestions?: number;
+  maxEdits?: number;
+  timeoutMs?: number;
+}

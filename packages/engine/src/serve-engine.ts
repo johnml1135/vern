@@ -1,11 +1,14 @@
 import type { ConfigLimits } from "./config/types.ts";
-import type { PanGlossEngine } from "./engine.ts";
+import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
+import { mapCheck, mapSuggest } from "./spell/map.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
+  CheckOptions,
+  CheckVerdict,
   EngineError,
   EngineState,
   RequestOptions,
@@ -13,6 +16,8 @@ import type {
   ScreenRow,
   SegmentRequest,
   SegmentResult,
+  SuggestOptions,
+  SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
 
@@ -195,6 +200,57 @@ export class ServeEngine implements PanGlossEngine {
       );
       // `mapSegment` returns the shape of `request.mode`, which `R` names.
       return mapSegment(request.mode, reply) as Result<SegmentResult<R>>;
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async check(words: string[], opts: CheckOptions = {}): Promise<Result<CheckVerdict[]>> {
+    if (words.some((w) => w === "")) return fail("bad_request", "check takes non-empty words");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "check"))
+      return fail("unsupported_op", "this PanGloss does not list check in its ready capabilities");
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "check",
+        {
+          checks: words.map((word) => ({ word })),
+          ...(opts.languages ? { languages: opts.languages } : {}),
+          ...(opts.casePolicy ? { casePolicy: opts.casePolicy } : {}),
+        },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      return mapCheck(reply, words.length);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async suggest(word: string, opts: SuggestOptions = {}): Promise<Result<SuggestOutcome>> {
+    if (word === "") return fail("bad_request", "suggest takes a non-empty word");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "suggest"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list suggest in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "suggest",
+        {
+          word,
+          ...(opts.languages ? { languages: opts.languages } : {}),
+          ...(opts.maxSuggestions !== undefined ? { maxSuggestions: opts.maxSuggestions } : {}),
+          ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}),
+          ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+        },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      return mapSuggest(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

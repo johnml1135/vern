@@ -80,6 +80,26 @@
           "default": "",
           "description": "Folder holding FieldWorks projects. Empty uses C:\\ProgramData\\SIL\\FieldWorks\\Projects on Windows and /mnt/c/ProgramData/SIL/FieldWorks/Projects under WSL."
         },
+        "vern.spell.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Underline vernacular words the open project's grammar does not accept, with quick fixes from PanGloss suggestions. Needs a project; documents are those of vern.analysis.documentSelector."
+        },
+        "vern.spell.incomplete": {
+          "type": "string",
+          "enum": [
+            "hint",
+            "off"
+          ],
+          "default": "hint",
+          "description": "Words the grammar could not decide (a time or work bound stopped the search): shown as a faint hint, or not at all."
+        },
+        "vern.spell.debounceMs": {
+          "type": "number",
+          "default": 500,
+          "minimum": 0,
+          "description": "Milliseconds to wait after the last edit before checking the document."
+        },
         "vern.pangloss.guess": {
           "type": "boolean",
           "default": false,

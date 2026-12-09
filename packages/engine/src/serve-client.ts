@@ -64,6 +64,17 @@ export interface ServeResult {
 /** Request fields serve accepts, per op that vern sends. An op not listed is not checked. */
 const KNOWN_FIELDS: Record<string, readonly string[]> = {
   parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans"],
+  check: ["checks", "languages", "casePolicy", "maxWork", "wordTimeoutMs", "maxMemMib"],
+  suggest: [
+    "word",
+    "languages",
+    "maxSuggestions",
+    "maxEdits",
+    "timeoutMs",
+    "maxWork",
+    "wordTimeoutMs",
+    "maxMemMib",
+  ],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
 };
 

@@ -3,18 +3,24 @@ import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
 import type {
   AnalyzeOptions,
+  CheckOptions,
+  CheckVerdict,
   EngineState,
   RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
   SegmentResult,
+  SuggestOptions,
+  SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
 
 export interface FakeEngineData {
   analyses: Record<string, WordAnalysis>;
   known: string[];
+  /** Corrections per misspelled word; absent means this fake lacks `suggest`. */
+  suggestions?: Record<string, string[]>;
 }
 
 /** In-memory backend so views can be built before a real backend exists. */
@@ -45,7 +51,12 @@ export class FakeEngine implements PanGlossEngine {
   async loadProject(path: string): Promise<Result<void>> {
     if (path === "") return fail("bad_request", "empty project path");
     this.#loaded = true;
-    this.#set({ kind: "ready", project: path, loadMs: 0 });
+    this.#set({
+      kind: "ready",
+      project: path,
+      loadMs: 0,
+      capabilities: ["parse", "check", ...(this.#data.suggestions ? ["suggest"] : [])],
+    });
     return { ok: true, value: undefined };
   }
 
@@ -76,6 +87,37 @@ export class FakeEngine implements PanGlossEngine {
         const known = this.#data.known.includes(wordform);
         return known ? { index, wordform, outcome: "yes" } : { index, wordform, outcome: "no" };
       }),
+    };
+  }
+
+  async check(words: string[], opts: CheckOptions = {}): Promise<Result<CheckVerdict[]>> {
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    return {
+      ok: true,
+      value: words.map(
+        (w): CheckVerdict => ({
+          status: this.#data.known.includes(w) ? "accepted" : "misspelled",
+        }),
+      ),
+    };
+  }
+
+  async suggest(word: string, opts: SuggestOptions = {}): Promise<Result<SuggestOutcome>> {
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    const table = this.#data.suggestions;
+    if (!table) return fail("unsupported_op", "this fake has no suggest");
+    if (this.#data.known.includes(word))
+      return { ok: true, value: { status: "accepted", suggestions: [], complete: true } };
+    const found = table[word] ?? [];
+    return {
+      ok: true,
+      value: {
+        status: found.length ? "suggestions" : "none",
+        suggestions: found.map((w) => ({ word: w, kind: "edit" as const, edits: 1 })),
+        complete: true,
+      },
     };
   }
 

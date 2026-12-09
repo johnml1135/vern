@@ -307,6 +307,12 @@ class StubEngine implements PanGlossEngine {
   segment(): never {
     throw new Error("not used");
   }
+  check(): never {
+    throw new Error("not used");
+  }
+  suggest(): never {
+    throw new Error("not used");
+  }
   async dispose() {
     this.disposed = true;
   }

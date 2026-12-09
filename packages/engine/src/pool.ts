@@ -4,12 +4,16 @@ import { fail } from "./internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "./language/grammar.ts";
 import type {
   AnalyzeOptions,
+  CheckOptions,
+  CheckVerdict,
   EngineState,
   RequestOptions,
   Result,
   ScreenRow,
   SegmentRequest,
   SegmentResult,
+  SuggestOptions,
+  SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
 
@@ -337,6 +341,14 @@ class PooledEngine implements PanGlossEngine {
 
   screen(words: string[]): Promise<Result<ScreenRow[]>> {
     return this.#pool.use(this.#project, (e) => e.screen(words));
+  }
+
+  check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {
+    return this.#pool.use(this.#project, (e) => e.check(words, opts));
+  }
+
+  suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>> {
+    return this.#pool.use(this.#project, (e) => e.suggest(word, opts));
   }
 
   segment<R extends SegmentRequest>(

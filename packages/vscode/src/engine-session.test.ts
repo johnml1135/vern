@@ -203,6 +203,8 @@ describe("EngineSession", () => {
         loadProject: (path) => inner.loadProject(path),
         screen: (w) => inner.screen(w),
         segment: (r, o) => inner.segment(r, o),
+        check: (w, o) => inner.check(w, o),
+        suggest: (w, o) => inner.suggest(w, o),
         analyze: () =>
           new Promise((resolve) => {
             finish = () => resolve({ ok: false, error: { code: "cancelled", message: "stopped" } });

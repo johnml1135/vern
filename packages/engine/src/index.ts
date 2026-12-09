@@ -1,6 +1,6 @@
 export { CachingEngine, DEFAULT_CACHE_LIMIT } from "./caching-engine.ts";
 export * from "./config/index.ts";
-export type { PanGlossEngine } from "./engine.ts";
+export { type PanGlossEngine, supportsOp } from "./engine.ts";
 export { FakeEngine, type FakeEngineData } from "./fake-engine.ts";
 export * from "./language/index.ts";
 export {
@@ -29,6 +29,7 @@ export {
   type ServeResult,
 } from "./serve-client.ts";
 export { ServeEngine, type ServeEngineOptions } from "./serve-engine.ts";
+export * from "./spell/index.ts";
 export { mapFull, mapLight } from "./trace-details.ts";
 export * from "./types.ts";
 export * from "./words/index.ts";

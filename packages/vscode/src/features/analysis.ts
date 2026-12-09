@@ -47,6 +47,10 @@ export interface AnalysisFeature {
   lastSelection(): SelectionState | undefined;
   /** Forget every computed result: the engine or its settings changed. */
   invalidate(): void;
+  /** Whether `vern.analysis.documentSelector` matches the document: the documents Vern reads as vernacular. */
+  isVernDocument(doc: vscode.TextDocument): boolean;
+  /** Every vernacular word of the document with its project, quietly (a failure is logged, never shown). Empty when cancelled. */
+  quietWords(doc: vscode.TextDocument, signal?: AbortSignal): Promise<RoutedWord[]>;
 }
 
 const SELECTOR_KEY = "analysis.documentSelector";
@@ -382,7 +386,24 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }),
   );
 
+  async function quietWords(doc: vscode.TextDocument, signal?: AbortSignal): Promise<RoutedWord[]> {
+    const routing = await wordRouting(true);
+    if (!routing) return [];
+    const r = await routedWordsOfText(sourceOf(doc), {
+      routing,
+      code,
+      ...(signal ? { signal } : {}),
+    });
+    if (!r.ok) {
+      if (!signal?.aborted) deps.log(`Vern: ${r.error.message}`);
+      return [];
+    }
+    return r.value.words;
+  }
+
   return {
+    isVernDocument: isVernDoc,
+    quietWords,
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
     invalidate: () => controller.invalidate(),

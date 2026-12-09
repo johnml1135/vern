@@ -20,11 +20,13 @@ import { type AnalysisFeature, register as registerAnalysis } from "./features/a
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
+import { register as registerSpell } from "./features/spellcheck.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
+import type { SpellFinding } from "./spell-checker.ts";
 import { type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
 
@@ -56,6 +58,10 @@ export interface VernApi {
   readonly languages: LanguageHost;
   /** The morpheme search page's state (features/search.ts). */
   searchState(): SearchState;
+  /** The spell findings of the last run for a document (features/spellcheck.ts). */
+  spellFindings(uri: vscode.Uri): readonly SpellFinding[];
+  /** Recheck every open vernacular document now. */
+  refreshSpell(): Promise<void>;
 }
 
 export function activate(context: vscode.ExtensionContext): VernApi {
@@ -338,6 +344,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     rpcCalls,
   });
 
+  const spellChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(
+    spellChanged,
+    projectChanged.event(() => spellChanged.fire()),
+    engineReady.event(() => spellChanged.fire()),
+  );
+  const spell = registerSpell(context, {
+    analysis: () => analysis,
+    quietEngine,
+    hasProject: () => session.project !== undefined && session.index !== undefined,
+    onEngineChange: spellChanged.event,
+    log: (line) => output.appendLine(line),
+  });
+
   /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
     await restoring;
@@ -415,6 +435,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     guide,
     languages,
     searchState: () => search.state(),
+    spellFindings: (uri) => spell.findings(uri),
+    refreshSpell: () => spell.refreshAll(),
     getProject: project,
     getIndex: () => session.index,
     get reloadPending() {
