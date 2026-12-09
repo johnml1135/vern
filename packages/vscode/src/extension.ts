@@ -18,6 +18,7 @@ import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
+import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
 import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
@@ -494,6 +495,24 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
 
   registerRoots(context, { index: () => session.index, projectPath: project });
+
+  registerRootFinder(context, {
+    words,
+    catalog: currentCatalog,
+    defaultProject: cachedPath,
+    engineFor: (p) => engineFor(p),
+    nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
+    indexOf: (p) => grammarOf(p)?.index,
+    sourceOf: (p) =>
+      session.project?.cachedPath === p
+        ? session.project.sourcePath
+        : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
+    release: (p) => engineSession.release(p),
+    spell,
+    onProjectChanged: projectChanged.event,
+    rpcCalls,
+    log: (line) => output.appendLine(line),
+  });
 
   return {
     guide,

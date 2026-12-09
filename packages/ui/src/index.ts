@@ -25,6 +25,13 @@ export type {
   SelectionState,
 } from "./protocol.ts";
 export {
+  ROW_HEIGHT,
+  RootFinderView,
+  type RootFinderViewProps,
+  VIEWPORT_HEIGHT,
+  windowOf,
+} from "./RootFinderView.tsx";
+export {
   createRpcClient,
   createRpcServer,
   type Handlers,

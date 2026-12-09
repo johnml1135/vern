@@ -105,6 +105,18 @@ export class WordsController {
     return this.#scan?.groups.find((g) => g.project === project)?.wordforms.get(word);
   }
 
+  /** Every word of a project classified so far (the words the filter kept), with its tokens. */
+  classified(project: string | undefined): { word: string; count: number; class: WordClass }[] {
+    const g = this.#scan?.groups.find((x) => x.project === project);
+    const known = this.#classes.get(project ?? "");
+    const out: { word: string; count: number; class: WordClass }[] = [];
+    for (const [word, occ] of g?.wordforms ?? []) {
+      const c = known?.get(word);
+      if (c) out.push({ word, count: occ.count, class: c });
+    }
+    return out;
+  }
+
   /** Reads the workspace again and classifies the words the filter keeps. */
   refresh(): Promise<void> {
     this.#classes.clear();

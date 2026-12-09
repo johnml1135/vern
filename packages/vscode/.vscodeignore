@@ -13,3 +13,4 @@
 !dist/grammars/*.wasm
 !dist/THIRD-PARTY-NOTICES.md
 !dist/search/**
+!dist/roots/**

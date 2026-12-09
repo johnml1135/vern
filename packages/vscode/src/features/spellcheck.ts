@@ -45,6 +45,8 @@ export interface SpellFeature {
   spellEngine(project: string): Promise<SpellEngine | undefined>;
   /** The ignore list of a workspace folder and language (empty when none or unreadable). */
   ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
+  /** Adds words to the ignore list of a workspace folder and language (the Root finder's Ignore words). */
+  ignoreWords(root: string, lang: string | undefined, words: readonly string[]): Promise<void>;
   /** A word was added to an ignore list. */
   onIgnoreChanged: vscode.Event<string>;
 }
@@ -255,18 +257,22 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
   };
 
-  const ignoreWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
-    const root = rootOf(uri);
-    if (!root) return;
+  /** Adds words to a folder's list for a language, then rechecks the open documents once. */
+  async function ignoreWords(root: string, lang: string | undefined, words: readonly string[]) {
     try {
-      await lists.add(root, lang, word);
+      for (const word of words) await lists.add(root, lang, word);
     } catch (e) {
       deps.log(`Vern spell: could not write the ignore list: ${(e as Error).message}`);
       return;
     }
     // The list is applied after the verdict: recheck the open documents, no new `check` is needed.
     void refreshAll();
-    ignoreChanged.fire(word);
+    for (const word of words) ignoreChanged.fire(word);
+  }
+
+  const ignoreWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
+    const root = rootOf(uri);
+    if (root) await ignoreWords(root, lang, [word]);
   };
 
   const selector = () =>
@@ -359,6 +365,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     clearCaches: () => caches.clear(),
     spellEngine,
     ignoredWords,
+    ignoreWords,
     onIgnoreChanged: ignoreChanged.event,
   };
 }

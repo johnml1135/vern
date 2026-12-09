@@ -20,6 +20,7 @@ import {
   type WordGroupKey,
   type WordRow,
   WordsController,
+  type WordsDeps as WordsControllerDeps,
 } from "../words-controller.ts";
 import type { SearchFeature } from "./search.ts";
 
@@ -51,6 +52,11 @@ export interface WordsDeps {
 
 export interface WordsFeature {
   controller: WordsController;
+  /**
+   * Another controller over the same reading (workspace scan, verdicts, other languages, ignore lists) with its
+   * own filter, for views that count words their own way (the Root finder). `changed` is called as it moves.
+   */
+  createController(changed: () => void): WordsController;
 }
 
 type Node =
@@ -75,7 +81,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const treeChanged = new vscode.EventEmitter<Node | undefined>();
   let ignoreCase = false;
 
-  const controller = new WordsController({
+  const reading: Pick<WordsControllerDeps, "scan" | "classify" | "labelOf" | "log"> = {
     async scan(signal) {
       const ws = await deps.search.workspace(signal);
       const sources = await deps.languages.sourcesResolver();
@@ -131,11 +137,14 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       );
     },
     labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
+    log: deps.log,
+  };
+  const controller = new WordsController({
+    ...reading,
     changed: () => {
       render();
       treeChanged.fire(undefined);
     },
-    log: deps.log,
   });
 
   /** The ignore lists of every workspace folder for the default language and each of `tags`. */
@@ -367,5 +376,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     vscode.commands.registerCommand("vern.words.open", showOccurrences),
   );
   render();
-  return { controller };
+  return {
+    controller,
+    createController: (changed) => new WordsController({ ...reading, changed }),
+  };
 }
