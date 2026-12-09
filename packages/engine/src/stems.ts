@@ -7,6 +7,7 @@ import type {
   StemChoice,
   StemMorph,
   StemParse,
+  StemPreview,
   StemsOutcome,
   WordStems,
 } from "./types.ts";
@@ -72,6 +73,22 @@ export function mapStems(reply: ServeResult, asked: readonly string[]): Result<S
       results: out,
       complete,
       ...(typeof stopReason === "string" ? { stopReason } : {}),
+    },
+  };
+}
+
+/** The answer of a preview request: `{parses, parse?}`. A stopped answer (`complete: false`) is an error, never a "no". */
+export function mapStemPreview(reply: ServeResult): Result<StemPreview> {
+  if (reply.complete === false)
+    return bad(
+      `preview stopped (${typeof reply.stopReason === "string" ? reply.stopReason : "no reason"})`,
+    );
+  if (typeof reply.parses !== "boolean") return bad("parses must be a boolean");
+  return {
+    ok: true,
+    value: {
+      parses: reply.parses,
+      ...(reply.parses && reply.parse !== undefined ? { parse: mapParse(reply.parse) } : {}),
     },
   };
 }

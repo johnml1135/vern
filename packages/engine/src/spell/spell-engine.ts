@@ -1,7 +1,15 @@
 import type { CasePolicy } from "../config/types.ts";
 import { type PanGlossEngine, supportsOp } from "../engine.ts";
 import type { CostTable } from "../keyboard/types.ts";
-import type { CheckVerdict, EngineError, Result, SuggestOutcome } from "../types.ts";
+import type { ClassSignature } from "../roots/types.ts";
+import type {
+  CheckVerdict,
+  EngineError,
+  Result,
+  StemChoice,
+  StemPreview,
+  SuggestOutcome,
+} from "../types.ts";
 import { DICTIONARIES_CAPABILITY } from "./dictionaries.ts";
 
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
@@ -9,6 +17,16 @@ export type SuggestLookup =
   | { kind: "unavailable" }
   /** `slow`: asked for edit-1 only (see `SpellEngine.slow`). */
   | { kind: "ok"; outcome: SuggestOutcome; slow: boolean }
+  | { kind: "error"; error: EngineError };
+
+/**
+ * What asking for Added-stem choices came to. `unavailable`: the loaded PanGloss has no `stems` op (quiet: no
+ * menu entries). `stopped`: the deadline or a cancel ended it, so nothing is offered and nothing is kept.
+ */
+export type StemLookup =
+  | { kind: "unavailable" }
+  | { kind: "stopped" }
+  | { kind: "ok"; choices: StemChoice[] }
   | { kind: "error"; error: EngineError };
 
 /** The slow label: asked edit-1 only up front, or PanGloss says the screen was not used or edits were capped at 1. */
@@ -46,6 +64,9 @@ export class SpellCache {
     this.verdicts.set(key, v);
   }
 }
+
+/** Added-stem choices the menu offers. */
+export const STEM_CHOICES = 3;
 
 /** serve takes at most this many checks in one `check` request. */
 export const MAX_CHECKS = 65_536;
@@ -196,5 +217,34 @@ export class SpellEngine {
         : { kind: "error", error: r.error };
     if (keep && r.value.complete) this.#cache.suggestions.set(key, r.value);
     return { kind: "ok", outcome: r.value, slow: slowOf(r.value, slow) };
+  }
+
+  /**
+   * Up to 3 ranked (stem, class) choices that make `word` parse (PanGloss `stems`), asked with `suggest` when the
+   * menu opens and under the same deadline (`timeoutMs`). Nothing is cached: an answer depends on the session's
+   * lexicon, which an accepted stem changes.
+   */
+  async stemChoices(word: string, signal?: AbortSignal): Promise<StemLookup> {
+    const deadline = AbortSignal.timeout(this.#timeoutMs);
+    const r = await this.#engine.stems([word], {
+      limit: STEM_CHOICES,
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    });
+    if (!r.ok) {
+      if (r.error.code === "unsupported_op") return { kind: "unavailable" };
+      return r.error.code === "cancelled" ? { kind: "stopped" } : { kind: "error", error: r.error };
+    }
+    if (!r.value.complete) return { kind: "stopped" };
+    return { kind: "ok", choices: r.value.results[0]?.choices ?? [] };
+  }
+
+  /** The "Other..." preview: does `word` parse with `stem` added in `cls`? `unsupported_op` where `stems` is absent. */
+  stemPreview(
+    word: string,
+    stem: string,
+    cls: ClassSignature,
+    signal?: AbortSignal,
+  ): Promise<Result<StemPreview>> {
+    return this.#engine.stemPreview(word, stem, cls, signal ? { signal } : {});
   }
 }

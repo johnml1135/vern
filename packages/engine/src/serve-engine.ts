@@ -1,13 +1,13 @@
 import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
-import type { LexiconDocument } from "./roots/types.ts";
+import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
-import { mapStems } from "./stems.ts";
+import { mapStemPreview, mapStems } from "./stems.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
@@ -21,6 +21,7 @@ import type {
   ScreenResult,
   SegmentRequest,
   SegmentResult,
+  StemPreview,
   StemsOptions,
   StemsOutcome,
   SuggestOptions,
@@ -380,6 +381,32 @@ export class ServeEngine implements PanGlossEngine {
         opts.signal ? { signal: opts.signal } : {},
       );
       return mapStems(reply, words);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async stemPreview(
+    word: string,
+    stem: string,
+    cls: ClassSignature,
+    opts: RequestOptions = {},
+  ): Promise<Result<StemPreview>> {
+    if (word === "" || /\s/.test(word) || stem === "" || /\s/.test(stem))
+      return fail("bad_request", "stems preview takes a word and a stem without whitespace");
+    if (opts.signal?.aborted) return fail("cancelled", "stems cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "stems"))
+      return fail("unsupported_op", "this PanGloss does not list stems in its ready capabilities");
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "stems",
+        { word, stem, class: cls },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      return mapStemPreview(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

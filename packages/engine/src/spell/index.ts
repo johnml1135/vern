@@ -4,5 +4,7 @@ export {
   SpellCache,
   SpellEngine,
   type SpellEngineOptions,
+  STEM_CHOICES,
+  type StemLookup,
   type SuggestLookup,
 } from "./spell-engine.ts";

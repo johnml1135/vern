@@ -20,7 +20,7 @@ import {
   type WordProposal,
 } from "../src/index.ts";
 import type { ServeResult } from "../src/serve-client.ts";
-import { mapStems } from "../src/stems.ts";
+import { mapStemPreview, mapStems } from "../src/stems.ts";
 
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
@@ -389,5 +389,46 @@ describe("factsOfClass", () => {
     );
     const r = filterUnknownWords(facts);
     expect(r.ok && r.value.words.map((w) => w.word)).toEqual(["w-unknown"]);
+  });
+});
+
+describe("stems preview (the Other... form)", () => {
+  const reply = (extra: Record<string, unknown>): ServeResult => ({
+    id: "1",
+    type: "result",
+    ...extra,
+  });
+  it("reads {parses, parse?} and treats a stopped answer as an error, never as a no", () => {
+    expect(mapStemPreview(reply({ parses: false }))).toEqual({
+      ok: true,
+      value: { parses: false },
+    });
+    const yes = mapStemPreview(
+      reply({
+        parses: true,
+        parse: { surface: "kitabu", morphs: [{ form: "kitab" }] },
+      }),
+    );
+    expect(yes).toEqual({
+      ok: true,
+      value: { parses: true, parse: { surface: "kitabu", morphs: [{ form: "kitab" }] } },
+    });
+    expect(
+      mapStemPreview(reply({ parses: false, complete: false, stopReason: "deadline" })).ok,
+    ).toBe(false);
+    expect(mapStemPreview(reply({})).ok).toBe(false);
+  });
+
+  it("the fake parses a stem only when it was proposed for the word, and says unsupported without stems", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [], stems: { kitabu: [choice("kitab")] } });
+    await e.loadProject("/p");
+    const yes = await e.stemPreview("kitabu", "kitab", NOUN);
+    expect(yes.ok && yes.value.parses).toBe(true);
+    const no = await e.stemPreview("kitabu", "kit", NOUN);
+    expect(no.ok && no.value.parses).toBe(false);
+    const bare = new FakeEngine({ analyses: {}, known: [] });
+    await bare.loadProject("/p");
+    const r = await bare.stemPreview("kitabu", "kitab", NOUN);
+    expect(!r.ok && r.error.code).toBe("unsupported_op");
   });
 });

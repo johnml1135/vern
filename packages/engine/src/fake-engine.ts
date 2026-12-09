@@ -1,7 +1,7 @@
 import type { PanGlossEngine } from "./engine.ts";
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
-import type { LexiconDocument } from "./roots/types.ts";
+import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { morphMatches } from "./search/query.ts";
 import type {
   AnalyzeOptions,
@@ -16,6 +16,7 @@ import type {
   SegmentRequest,
   SegmentResult,
   StemChoice,
+  StemPreview,
   StemsOptions,
   StemsOutcome,
   SuggestOptions,
@@ -40,6 +41,11 @@ export interface FakeEngineData {
   stems?: Record<string, StemChoice[]>;
   /** Most words one `stems` call answers before it stops with `deadline` (the finished prefix). Absent: all. */
   stemsPerCall?: number;
+  /**
+   * Whether `word` parses with `stem` added in class `classId` (the "Other..." preview). Absent: it parses when
+   * `stems[word]` holds that (stem, class).
+   */
+  previewParses?: (word: string, stem: string, classId: string) => boolean;
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
   noLexicon?: boolean;
 }
@@ -184,6 +190,31 @@ export class FakeEngine implements PanGlossEngine {
         complete: done.length === words.length,
         ...(done.length === words.length ? {} : { stopReason: "deadline" }),
       },
+    };
+  }
+
+  /** The preview requests so far. */
+  readonly previewCalls: { word: string; stem: string; classId: string }[] = [];
+
+  async stemPreview(
+    word: string,
+    stem: string,
+    cls: ClassSignature,
+    opts: RequestOptions = {},
+  ): Promise<Result<StemPreview>> {
+    this.previewCalls.push({ word, stem, classId: cls.id });
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    const table = this.#data.stems;
+    if (!table) return fail("unsupported_op", "this fake has no stems");
+    const parses = this.#data.previewParses
+      ? this.#data.previewParses(word, stem, cls.id)
+      : (table[word] ?? []).some((c) => c.stem === stem && c.class.id === cls.id);
+    return {
+      ok: true,
+      value: parses
+        ? { parses, parse: { surface: word, morphs: [{ form: stem, kind: "root" }] } }
+        : { parses },
     };
   }
 

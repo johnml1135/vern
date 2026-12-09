@@ -206,6 +206,7 @@ describe("EngineSession", () => {
         check: (w, o) => inner.check(w, o),
         suggest: (w, o) => inner.suggest(w, o),
         stems: (w, o) => inner.stems(w, o),
+        stemPreview: (w, s, c, o) => inner.stemPreview(w, s, c, o),
         lexicon: (d, o) => inner.lexicon(d, o),
         analyze: () =>
           new Promise((resolve) => {

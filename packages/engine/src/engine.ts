@@ -1,4 +1,4 @@
-import type { LexiconDocument } from "./roots/types.ts";
+import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -10,6 +10,7 @@ import type {
   ScreenResult,
   SegmentRequest,
   SegmentResult,
+  StemPreview,
   StemsOptions,
   StemsOutcome,
   SuggestOptions,
@@ -66,6 +67,16 @@ export interface PanGlossEngine {
    * whose `ready` does not list `stems` answers `unsupported_op`; callers gate on `supportsOp(engine, "stems")`.
    */
   stems(words: string[], opts?: StemsOptions): Promise<Result<StemsOutcome>>;
+  /**
+   * The same op in its preview mode (`stems {word, stem, class}`, single word): does `word` parse when `stem` is
+   * added in `cls`? Answers `unsupported_op` where `stems` is not listed.
+   */
+  stemPreview(
+    word: string,
+    stem: string,
+    cls: ClassSignature,
+    opts?: RequestOptions,
+  ): Promise<Result<StemPreview>>;
   /**
    * PanGloss serve op `lexicon`: replaces the session's supplied LexiconDocument, so `check` accepts a just-added
    * stem on the next call with no restart. A server that does not list `lexicon` answers `unsupported_op`; callers

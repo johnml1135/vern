@@ -1,5 +1,5 @@
 import type { PanGlossEngine } from "./engine.ts";
-import type { LexiconDocument } from "./roots/types.ts";
+import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
   AnalysisDetail,
   AnalyzeOptions,
@@ -12,6 +12,7 @@ import type {
   ScreenResult,
   SegmentRequest,
   SegmentResult,
+  StemPreview,
   StemsOptions,
   StemsOutcome,
   SuggestOptions,
@@ -100,6 +101,15 @@ export class CachingEngine implements PanGlossEngine {
 
   stems(words: string[], opts?: StemsOptions): Promise<Result<StemsOutcome>> {
     return this.#inner.stems(words, opts);
+  }
+
+  stemPreview(
+    word: string,
+    stem: string,
+    cls: ClassSignature,
+    opts?: RequestOptions,
+  ): Promise<Result<StemPreview>> {
+    return this.#inner.stemPreview(word, stem, cls, opts);
   }
 
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */

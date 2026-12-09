@@ -316,6 +316,9 @@ class StubEngine implements PanGlossEngine {
   stems(): never {
     throw new Error("not used");
   }
+  stemPreview(): never {
+    throw new Error("not used");
+  }
   lexicon(): never {
     throw new Error("not used");
   }

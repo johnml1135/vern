@@ -375,6 +375,15 @@ export interface StemsOutcome {
   stopReason?: string;
 }
 
+/**
+ * The answer of the "Other..." preview (`stems {word, stem, class}`): does the word parse with this one stem added,
+ * and how. Never cached.
+ */
+export interface StemPreview {
+  parses: boolean;
+  parse?: StemParse;
+}
+
 export interface StemsOptions extends RequestOptions {
   /** Choices per word, 1 to 5; PanGloss defaults to 3. */
   limit?: number;
