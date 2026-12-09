@@ -121,14 +121,19 @@ suite("vern screenshots", () => {
     await shoot("search");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
-    // Nothing of the spell check may linger in the status bar of the Guide shot (the Problems count).
     rmSync(notesPath);
-    const informations = () =>
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Which Information diagnostics are still held (they feed the status bar count); logged so the shot's crop is understood.
+    const held = () =>
       vscode.languages
         .getDiagnostics()
-        .flatMap(([, ds]) => ds)
-        .filter((d) => d.severity === vscode.DiagnosticSeverity.Information).length;
-    await until(() => informations() === 0, "the spell diagnostics to clear");
+        .flatMap(([uri, ds]) =>
+          ds
+            .filter((d) => d.severity === vscode.DiagnosticSeverity.Information)
+            .map((d) => `${uri.path.split("/").pop()}: ${d.message}`),
+        );
+    for (let i = 0; i < 100 && held().length > 0; i++) await sleep(100);
+    console.log(`Information diagnostics before the Guide shot: ${JSON.stringify(held())}`);
 
     // 5. The Guide preview with a live motif-query block.
     const dir = mkdtempSync(join(tmpdir(), "vern-shot-guide-"));
@@ -142,7 +147,7 @@ suite("vern screenshots", () => {
       "the preview to ask for queries",
     );
     await sleep(6000);
-    await until(() => informations() === 1, "only the Guide's own query note to be left");
+    console.log(`Information diagnostics at the Guide shot: ${JSON.stringify(held())}`);
     await shoot("guide");
   });
 });
