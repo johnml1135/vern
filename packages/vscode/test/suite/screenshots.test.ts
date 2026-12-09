@@ -34,13 +34,10 @@ async function shoot(name: string): Promise<void> {
 const GUIDE = `---
 fwmd: 1
 analysis: "en"
-vernacular: "qaa"
+vernacular: "en"
 writingSystems:
   en:
     lang: "en"
-    dir: "ltr"
-  qaa:
-    lang: "qaa"
     dir: "ltr"
 ---
 
@@ -58,7 +55,6 @@ The root [ga]{.v} can take prefixes, as in [taga]{.v}. The block below asks PanG
 id: ga-words
 title: Words that use the root ga
 run: motif query words --where 'morph(entry:${ROOT_GA})'
-columns: form
 \`\`\`
 `;
 
@@ -83,6 +79,7 @@ suite("vern screenshots", () => {
     await cfg.update("workbench.layoutControl.enabled", false, g);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("vern.pickProject", { path });
 
     // 1. Hover on a word: morphs, glosses, the entry.
@@ -95,6 +92,7 @@ suite("vern screenshots", () => {
     await vscode.commands.executeCommand("editor.action.showHover");
     await sleep(5000);
     await shoot("hover");
+    await vscode.commands.executeCommand("closeHoverWidget");
 
     // 2. The analysis panel for a word, beside the text.
     await vscode.commands.executeCommand("vern.showAnalysis", { word: "taga" });
@@ -109,11 +107,6 @@ suite("vern screenshots", () => {
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await sleep(2500);
     await shoot("spellcheck");
-    // The quick fix menu on the squiggled word (its fixes are whatever PanGloss answered; at least "Ignore word").
-    editor.selection = new vscode.Selection(0, 7, 0, 7);
-    await vscode.commands.executeCommand("editor.action.quickFix");
-    await sleep(2500);
-    await shoot("quickfix");
     await vscode.commands.executeCommand("workbench.action.closePanel");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
