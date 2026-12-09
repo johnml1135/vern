@@ -14,8 +14,10 @@ import {
   type SuggestOutcome,
 } from "../src/index.ts";
 
-// A fake `pangloss serve` that replays hand-written `check` and `suggest` JSON, shaped as
-// PanGloss serve-protocol.md ("Op `check`") and the suggest contract v1 describe them.
+// A fake `pangloss serve` that replays transcripts. `check` verdicts come from witness.transcript.jsonl, recorded
+// from the pinned PanGloss (scripts/record-transcript.mjs). The rest stays hand-written: `suggest` is not released
+// (vern #104, PanGloss #1065), the pinned v0.39.24 never says `wrong-script` (#1051; probed, it answers
+// `incomplete`/`invalid_shape`), and capability, batching and cache cases need replies a real binary will not give.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const dirs: string[] = [];
 const engines: ServeEngine[] = [];
@@ -150,28 +152,13 @@ describe("ServeEngine check and suggest", () => {
   });
 
   it("sends casePolicy and languages with check", async () => {
-    const e = await serve(
-      ["check"],
-      [
-        {
-          request: {
-            op: "check",
-            checks: [{ word: "a" }],
-            languages: ["swh"],
-            casePolicy: "exact",
-          },
-          response: {
-            type: "result",
-            op: "check",
-            results: [{ status: "accepted" }],
-            wordforms: 1,
-          },
-        },
-      ],
+    // Recorded: the fake only answers a request that matches the recorded one exactly, so a reply proves both were sent.
+    const e = await serveFile(
+      fileURLToPath(new URL("./fixtures/witness.transcript.jsonl", import.meta.url)),
     );
-    expect(await e.check(["a"], { languages: ["swh"], casePolicy: "exact" })).toEqual({
+    expect(await e.check(["ga"], { languages: ["en"], casePolicy: "written-then-lower" })).toEqual({
       ok: true,
-      value: [{ status: "accepted" }],
+      value: [{ status: "accepted", language: "en", form: "written" }],
     });
   });
 });
