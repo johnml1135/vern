@@ -19,6 +19,7 @@ export {
   classifyWord,
   compileWordPattern,
   type FilteredWords,
+  factsOfClass,
   filterUnknownWords,
   outsideScript,
   scriptsOfTags,

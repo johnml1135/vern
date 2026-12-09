@@ -130,3 +130,30 @@ export function filterUnknownWords(
     value: { words: candidates.filter((w) => test.value(w.word)), candidates: candidates.length },
   };
 }
+
+/**
+ * The facts a stored class stands for, so a class read earlier goes through `filterUnknownWords` again: only
+ * `unknown` has this grammar's `misspelled` verdict and nothing that clears it.
+ */
+export function factsOfClass(word: string, count: number, cls: WordClass): WordFacts {
+  const base = {
+    word,
+    count,
+    routing: "own" as const,
+    acceptedElsewhere: false,
+    outsideScript: false,
+    ignored: false,
+  };
+  switch (cls) {
+    case "unknown":
+      return { ...base, status: "misspelled" };
+    case "accepted":
+      return { ...base, status: "accepted" };
+    case "ignored":
+      return { ...base, ignored: true };
+    case "other-language":
+      return { ...base, routing: "elsewhere" };
+    case "undecided":
+      return { ...base, status: "incomplete" };
+  }
+}

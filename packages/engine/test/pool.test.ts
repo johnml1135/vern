@@ -313,6 +313,12 @@ class StubEngine implements PanGlossEngine {
   suggest(): never {
     throw new Error("not used");
   }
+  stems(): never {
+    throw new Error("not used");
+  }
+  lexicon(): never {
+    throw new Error("not used");
+  }
   async dispose() {
     this.disposed = true;
   }

@@ -1,0 +1,334 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  acceptRoots,
+  type ClassSignature,
+  candidateKey,
+  FakeEngine,
+  factsOfClass,
+  filterUnknownWords,
+  groupCandidates,
+  type LexiconDocument,
+  posSignature,
+  proposeStems,
+  readRoots,
+  ServeEngine,
+  type StemChoice,
+  supportsOp,
+  type WordProposal,
+} from "../src/index.ts";
+import type { ServeResult } from "../src/serve-client.ts";
+import { mapStems } from "../src/stems.ts";
+
+const NOUN = posSignature({ id: "n", label: "noun" }, 3);
+const VERB = posSignature({ id: "v", label: "verb" }, 2);
+const choice = (stem: string, cls: ClassSignature = NOUN, surface = stem): StemChoice => ({
+  stem,
+  class: cls,
+  parse: { surface, morphs: [{ form: stem, kind: "stem" }] },
+});
+const prop = (word: string, count: number, ...choices: StemChoice[]): WordProposal => ({
+  word,
+  count,
+  choices,
+});
+
+describe("groupCandidates", () => {
+  it("groups by (NFC stem, class id) across words and ranks by words then tokens", () => {
+    const rows = groupCandidates([
+      prop("kitabu", 2, choice("kitab"), choice("kit", VERB)),
+      prop("kitabuni", 1, choice("kitab")),
+      prop("vitabu", 9, choice("tab")),
+      prop("kiti", 10, choice("kit", VERB)),
+    ]);
+    expect(
+      rows.map((r) => [r.stem, r.class.id === NOUN.id ? "N" : "V", r.wordCount, r.tokens]),
+    ).toEqual([
+      ["kit", "V", 2, 12],
+      ["kitab", "N", 2, 3],
+      ["tab", "N", 1, 9],
+    ]);
+    expect(rows[0]?.words.map((w) => w.word)).toEqual(["kiti", "kitabu"]);
+  });
+
+  it("treats a decomposed and a composed stem as one row, and the same stem in two classes as two", () => {
+    const rows = groupCandidates([
+      prop("a", 1, choice("é")),
+      prop("b", 1, choice("é")),
+      prop("c", 1, choice("é", VERB)),
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.stem).toBe("é");
+    expect(rows[0]?.wordCount).toBe(2);
+    expect(candidateKey("é", NOUN.id)).toBe(candidateKey("é", NOUN.id));
+  });
+
+  it("counts a word once per row even when it proposes the row twice", () => {
+    const rows = groupCandidates([
+      prop("w", 4, choice("s", NOUN, "first"), choice("s", NOUN, "second")),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ wordCount: 1, tokens: 4 });
+    expect(rows[0]?.words[0]?.parse.surface).toBe("first");
+  });
+
+  it("is the same for any input order of equal rows", () => {
+    const a = groupCandidates([prop("x", 1, choice("b")), prop("y", 1, choice("a"))]);
+    const b = groupCandidates([prop("y", 1, choice("a")), prop("x", 1, choice("b"))]);
+    expect(a.map((r) => r.stem)).toEqual(["a", "b"]);
+    expect(b.map((r) => r.stem)).toEqual(["a", "b"]);
+  });
+});
+
+describe("proposeStems", () => {
+  const table = (n: number) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => [`w${i}`, [choice(`s${i}`)]]));
+  const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`);
+
+  it("chunks the words, keeps input order and sends the limit", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [], stems: table(7) });
+    await e.loadProject("p");
+    const seen: string[][] = [];
+    const r = await proposeStems(e, words(7), {
+      chunk: 3,
+      limit: 5,
+      onChunk: (c) => seen.push(c.map((x) => x.word)),
+    });
+    expect(r.ok && r.value.results.map((x) => x.word)).toEqual(words(7));
+    expect(e.stemsCalls.map((c) => c.words.length)).toEqual([3, 3, 1]);
+    expect(e.stemsCalls.every((c) => c.limit === 5)).toBe(true);
+    expect(seen).toEqual([["w0", "w1", "w2"], ["w3", "w4", "w5"], ["w6"]]);
+  });
+
+  it("resumes after a stopped prefix with the words not yet answered", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [], stems: table(7), stemsPerCall: 2 });
+    await e.loadProject("p");
+    const r = await proposeStems(e, words(7), { chunk: 5 });
+    expect(r.ok && r.value.results.map((x) => x.word)).toEqual(words(7));
+    expect(e.stemsCalls.map((c) => c.words)).toEqual([
+      ["w0", "w1", "w2", "w3", "w4"],
+      ["w2", "w3", "w4", "w5", "w6"],
+      ["w4", "w5", "w6"],
+      ["w6"],
+    ]);
+    expect(r.ok && r.value.stopReason).toBe("deadline");
+    expect(r.ok && r.value.undecided).toEqual([]);
+  });
+
+  it("marks a word undecided when a request stops with nothing finished, and goes on", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [], stems: table(3), stemsPerCall: 0 });
+    await e.loadProject("p");
+    const r = await proposeStems(e, words(3), { chunk: 2 });
+    expect(r.ok && r.value.undecided).toEqual(["w0", "w1", "w2"]);
+    expect(r.ok && r.value.results).toEqual([]);
+  });
+
+  it("stops when aborted, keeping what finished", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [], stems: table(6) });
+    await e.loadProject("p");
+    const ac = new AbortController();
+    const r = await proposeStems(e, words(6), {
+      chunk: 2,
+      signal: ac.signal,
+      onChunk: () => ac.abort(),
+    });
+    expect(r.ok && r.value.cancelled).toBe(true);
+    expect(r.ok && r.value.results.map((x) => x.word)).toEqual(["w0", "w1"]);
+  });
+
+  it("returns an engine error as the error, not a partial list", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [] });
+    await e.loadProject("p");
+    const r = await proposeStems(e, words(2));
+    expect(r).toMatchObject({ ok: false, error: { code: "unsupported_op" } });
+  });
+});
+
+describe("capability gating", () => {
+  it("lists stems and lexicon only for a fake that has them, and lexicon separately", async () => {
+    const none = new FakeEngine({ analyses: {}, known: [] });
+    await none.loadProject("p");
+    expect(supportsOp(none, "stems")).toBe(false);
+    expect(supportsOp(none, "lexicon")).toBe(false);
+    const stems = new FakeEngine({ analyses: {}, known: [], stems: {}, noLexicon: true });
+    await stems.loadProject("p");
+    expect(supportsOp(stems, "stems")).toBe(true);
+    expect(supportsOp(stems, "lexicon")).toBe(false);
+    expect(await stems.lexicon({} as LexiconDocument)).toMatchObject({
+      ok: false,
+      error: { code: "unsupported_op" },
+    });
+  });
+});
+
+describe("mapStems", () => {
+  const reply = (extra: Record<string, unknown>): ServeResult => ({
+    id: "1",
+    type: "result",
+    ...extra,
+  });
+  const raw = (word: string) => ({
+    word,
+    choices: [
+      {
+        stem: "s",
+        class: NOUN,
+        parse: { surface: "s+x", morphs: [{ form: "s" }, { form: "x", gloss: "PL" }] },
+      },
+    ],
+  });
+
+  it("maps a complete answer and a stopped prefix", () => {
+    const full = mapStems(reply({ results: [raw("a"), raw("b")], complete: true }), ["a", "b"]);
+    expect(full.ok && full.value.results[1]?.choices[0]?.parse.morphs[1]).toEqual({
+      form: "x",
+      gloss: "PL",
+    });
+    const part = mapStems(reply({ results: [raw("a")], complete: false, stopReason: "deadline" }), [
+      "a",
+      "b",
+    ]);
+    expect(part).toMatchObject({ ok: true, value: { complete: false, stopReason: "deadline" } });
+  });
+
+  it("refuses a reply that is not a prefix in order, a short complete one, or a choice without a class", () => {
+    expect(mapStems(reply({ results: [raw("b")], complete: false }), ["a", "b"]).ok).toBe(false);
+    expect(mapStems(reply({ results: [raw("a")], complete: true }), ["a", "b"]).ok).toBe(false);
+    const noClass = { word: "a", choices: [{ stem: "s", parse: {} }] };
+    expect(mapStems(reply({ results: [noClass], complete: true }), ["a"])).toMatchObject({
+      ok: false,
+      error: { code: "bad_reply" },
+    });
+  });
+});
+
+describe("ServeEngine stems and lexicon", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const script = (caps: string[], log: string) => `const fs=require("fs");
+console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:${JSON.stringify(caps)}}));
+require("readline").createInterface({input:process.stdin}).on("line",l=>{
+  const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
+  if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,
+    results:r.words.map(w=>({word:w,choices:[{stem:w.slice(0,2),class:${JSON.stringify(NOUN)},parse:{surface:w,morphs:[]}}]}))}));
+  else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
+
+  async function serve(caps: string[]) {
+    const dir = mkdtempSync(join(tmpdir(), "vern-stems-"));
+    dirs.push(dir);
+    const log = join(dir, "log");
+    writeFileSync(log, "");
+    const e = new ServeEngine({
+      command: process.execPath,
+      prefixArgs: ["-e", script(caps, log), "--"],
+      readyTimeoutMs: 10_000,
+      requestTimeoutMs: 5_000,
+    });
+    await e.loadProject("ignored");
+    return { e, log, done: () => e.dispose() };
+  }
+
+  it("sends words and limit, and refuses over 500 words or a bad limit before sending", async () => {
+    const s = await serve(["stems", "lexicon"]);
+    const r = await s.e.stems(["abc", "xyz"], { limit: 2 });
+    expect(r.ok && r.value.results.map((x) => x.choices[0]?.stem)).toEqual(["ab", "xy"]);
+    expect(JSON.parse(readFileSync(s.log, "utf8").trim())).toMatchObject({
+      op: "stems",
+      words: ["abc", "xyz"],
+      limit: 2,
+    });
+    expect(await s.e.stems(Array.from({ length: 501 }, (_, i) => `w${i}`))).toMatchObject({
+      ok: false,
+      error: { code: "bad_request" },
+    });
+    expect(await s.e.stems(["a"], { limit: 6 })).toMatchObject({
+      ok: false,
+      error: { code: "bad_request" },
+    });
+    expect(readFileSync(s.log, "utf8").trim().split("\n")).toHaveLength(1);
+    await s.done();
+  });
+
+  it("sends the lexicon document inline, and answers unsupported_op without the capability", async () => {
+    const s = await serve(["stems", "lexicon"]);
+    const doc = { schemaVersion: 1 } as unknown as LexiconDocument;
+    expect(await s.e.lexicon(doc)).toEqual({ ok: true, value: undefined });
+    expect(JSON.parse(readFileSync(s.log, "utf8").trim())).toMatchObject({
+      op: "lexicon",
+      document: doc,
+    });
+    await s.done();
+    const bare = await serve(["parse"]);
+    expect(await bare.e.stems(["a"])).toMatchObject({
+      ok: false,
+      error: { code: "unsupported_op" },
+    });
+    expect(await bare.e.lexicon(doc)).toMatchObject({
+      ok: false,
+      error: { code: "unsupported_op" },
+    });
+    await bare.done();
+  });
+});
+
+describe("acceptRoots", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const target = () => {
+    const d = mkdtempSync(join(tmpdir(), "vern-accept-"));
+    dirs.push(d);
+    mkdirSync(join(d, "ws"));
+    return {
+      workspaceDir: join(d, "ws"),
+      lang: "swh",
+      grammarName: "Swahili",
+      glossLanguage: "en",
+    };
+  };
+
+  it("writes several Added stems in one write, skipping a stem and class already there", () => {
+    const t = target();
+    const first = acceptRoots(t, [
+      { stem: "kitab", gloss: "book", class: NOUN },
+      { stem: "kit", gloss: "", class: VERB },
+    ]);
+    expect(first.ok && first.value.added.map((e) => e.stem)).toEqual(["kitab", "kit"]);
+    const again = acceptRoots(t, [
+      { stem: "kitab", gloss: "other", class: NOUN },
+      { stem: "kitab", gloss: "", class: VERB },
+    ]);
+    expect(again.ok && [again.value.added.length, again.value.skipped.length]).toEqual([1, 1]);
+    const doc = readRoots(t.workspaceDir, t.lang);
+    expect(doc.ok && doc.value?.entries.map((e) => e.stem).sort()).toEqual([
+      "kit",
+      "kitab",
+      "kitab",
+    ]);
+  });
+
+  it("refuses an empty stem and writes nothing", () => {
+    const t = target();
+    expect(acceptRoots(t, [{ stem: " ", gloss: "", class: NOUN }])).toMatchObject({
+      ok: false,
+      error: { code: "invalid_stem" },
+    });
+    const doc = readRoots(t.workspaceDir, t.lang);
+    expect(doc.ok && doc.value).toBeUndefined();
+  });
+});
+
+describe("factsOfClass", () => {
+  it("round-trips through filterUnknownWords: only unknown survives", () => {
+    const facts = (["unknown", "accepted", "ignored", "other-language", "undecided"] as const).map(
+      (c) => factsOfClass(`w-${c}`, 1, c),
+    );
+    const r = filterUnknownWords(facts);
+    expect(r.ok && r.value.words.map((w) => w.word)).toEqual(["w-unknown"]);
+  });
+});

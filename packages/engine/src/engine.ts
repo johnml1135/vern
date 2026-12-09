@@ -1,3 +1,4 @@
+import type { LexiconDocument } from "./roots/types.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -9,6 +10,8 @@ import type {
   ScreenResult,
   SegmentRequest,
   SegmentResult,
+  StemsOptions,
+  StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
@@ -57,6 +60,18 @@ export interface PanGlossEngine {
    * error code `unsupported_op`; callers gate on `supportsOp(engine, "suggest")` first.
    */
   suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>>;
+  /**
+   * Root proposals for unknown words (PanGloss `stems`, batch): up to `STEMS_MAX_WORDS` words, each with up to
+   * `opts.limit` choices, results in input order. A stop returns the finished prefix (`complete: false`). A server
+   * whose `ready` does not list `stems` answers `unsupported_op`; callers gate on `supportsOp(engine, "stems")`.
+   */
+  stems(words: string[], opts?: StemsOptions): Promise<Result<StemsOutcome>>;
+  /**
+   * PanGloss serve op `lexicon`: replaces the session's supplied LexiconDocument, so `check` accepts a just-added
+   * stem on the next call with no restart. A server that does not list `lexicon` answers `unsupported_op`; callers
+   * gate on `supportsOp(engine, "lexicon")` and restart the serve otherwise.
+   */
+  lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<void>>;
   dispose(): Promise<void>;
 }
 

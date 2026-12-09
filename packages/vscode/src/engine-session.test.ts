@@ -205,6 +205,8 @@ describe("EngineSession", () => {
         segment: (r, o) => inner.segment(r, o),
         check: (w, o) => inner.check(w, o),
         suggest: (w, o) => inner.suggest(w, o),
+        stems: (w, o) => inner.stems(w, o),
+        lexicon: (d, o) => inner.lexicon(d, o),
         analyze: () =>
           new Promise((resolve) => {
             finish = () => resolve({ ok: false, error: { code: "cancelled", message: "stopped" } });

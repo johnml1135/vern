@@ -231,7 +231,8 @@ function isFeature(v: unknown): v is CanonicalFeature {
   if (Array.isArray(symbolic)) return symbolic.every(isRef);
   return Array.isArray(complex) && complex.every(isFeature);
 }
-function isSignature(v: unknown): v is ClassSignature {
+/** Whether `v` has the shape of a `ClassSignature` (the id's format is checked separately). */
+export function isClassSignature(v: unknown): v is ClassSignature {
   return (
     isObj(v) &&
     isStr(v.id) &&
@@ -291,7 +292,7 @@ export function validateLexiconDocument(v: unknown): RootsResult<LexiconDocument
   }
   const mapped = new Set<string>();
   for (const s of v.signatures) {
-    if (!isSignature(s)) return fail("invalid_document", "a signature mapping is malformed");
+    if (!isClassSignature(s)) return fail("invalid_document", "a signature mapping is malformed");
     if (!SIG_ID.test(s.id)) return fail("invalid_signature_id", `bad signature id ${s.id}`);
     if (mapped.has(s.id))
       return fail("duplicate_signature_mapping", `duplicate signature mapping ${s.id}`);

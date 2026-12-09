@@ -1,6 +1,7 @@
 import type { PanGlossEngine } from "./engine.ts";
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
+import type { LexiconDocument } from "./roots/types.ts";
 import { morphMatches } from "./search/query.ts";
 import type {
   AnalyzeOptions,
@@ -14,10 +15,14 @@ import type {
   ScriptFix,
   SegmentRequest,
   SegmentResult,
+  StemChoice,
+  StemsOptions,
+  StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
+import { STEMS_DEFAULT_LIMIT, STEMS_MAX_WORDS } from "./types.ts";
 
 export interface FakeEngineData {
   analyses: Record<string, WordAnalysis>;
@@ -28,6 +33,15 @@ export interface FakeEngineData {
   wrongScript?: Record<string, ScriptFix>;
   /** Make `ready` say the screen is unavailable (`no-screen`) or refused for this grammar (`refused`). */
   screen?: "no-screen" | "refused";
+  /**
+   * Root proposals per unknown word (`stems`). Present means the fake lists `stems` and `lexicon`; a word with
+   * choices is rejected by `check` until a `lexicon` document holds one of its (stem, class) choices.
+   */
+  stems?: Record<string, StemChoice[]>;
+  /** Most words one `stems` call answers before it stops with `deadline` (the finished prefix). Absent: all. */
+  stemsPerCall?: number;
+  /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
+  noLexicon?: boolean;
 }
 
 /** In-memory backend so views can be built before a real backend exists. */
@@ -67,6 +81,7 @@ export class FakeEngine implements PanGlossEngine {
         "check",
         ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
         ...(this.#data.suggestions ? ["suggest"] : []),
+        ...(this.#data.stems ? ["stems", ...(this.#data.noLexicon ? [] : ["lexicon"])] : []),
       ],
     });
     return { ok: true, value: undefined };
@@ -130,9 +145,56 @@ export class FakeEngine implements PanGlossEngine {
       value: words.map((w): CheckVerdict => {
         const fix = this.#data.wrongScript?.[w];
         if (fix) return { status: "wrong-script", fix };
-        return { status: this.#data.known.includes(w) ? "accepted" : "misspelled" };
+        return { status: this.#known(w) ? "accepted" : "misspelled" };
       }),
     };
+  }
+
+  /** Known to the grammar, or explained by an entry of the lexicon last sent through `lexicon`. */
+  #known(word: string): boolean {
+    if (this.#data.known.includes(word)) return true;
+    const doc = this.#lexicon;
+    return (this.#data.stems?.[word] ?? []).some((c) =>
+      doc?.entries.some((e) => e.stem === c.stem && e.signatures.includes(c.class.id)),
+    );
+  }
+
+  #lexicon: LexiconDocument | undefined;
+  /** The `stems` requests so far: the words and limit of each. */
+  readonly stemsCalls: { words: string[]; limit: number | undefined }[] = [];
+  /** How many `lexicon` documents were sent. */
+  lexiconCalls = 0;
+
+  async stems(words: string[], opts: StemsOptions = {}): Promise<Result<StemsOutcome>> {
+    this.stemsCalls.push({ words: [...words], limit: opts.limit });
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    const table = this.#data.stems;
+    if (!table) return fail("unsupported_op", "this fake has no stems");
+    if (words.length > STEMS_MAX_WORDS) return fail("bad_request", "too many words");
+    const cap = this.#data.stemsPerCall ?? words.length;
+    const done = words.slice(0, cap);
+    return {
+      ok: true,
+      value: {
+        results: done.map((word) => ({
+          word,
+          choices: (table[word] ?? []).slice(0, opts.limit ?? STEMS_DEFAULT_LIMIT),
+        })),
+        complete: done.length === words.length,
+        ...(done.length === words.length ? {} : { stopReason: "deadline" }),
+      },
+    };
+  }
+
+  async lexicon(doc: LexiconDocument, opts: RequestOptions = {}): Promise<Result<void>> {
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    if (!this.#data.stems || this.#data.noLexicon)
+      return fail("unsupported_op", "this fake has no lexicon");
+    this.lexiconCalls++;
+    this.#lexicon = doc;
+    return { ok: true, value: undefined };
   }
 
   /** The options of every `suggest` call, so a test can see what was sent. */

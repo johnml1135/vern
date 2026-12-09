@@ -360,6 +360,8 @@ describe("FakeEngine and CachingEngine screen", () => {
       segment: (r, o) => inner.segment(r, o),
       check: (w, o) => inner.check(w, o),
       suggest: (w, o) => inner.suggest(w, o),
+      stems: (w, o) => inner.stems(w, o),
+      lexicon: (d, o) => inner.lexicon(d, o),
       screen: (o, w, opts) => {
         calls++;
         return inner.screen(o, w, opts);
@@ -402,6 +404,8 @@ describe("FakeEngine and CachingEngine screen", () => {
       segment: (r, o) => c.engine.segment(r, o),
       check: (w, o) => c.engine.check(w, o),
       suggest: (w, o) => c.engine.suggest(w, o),
+      stems: (w, o) => c.engine.stems(w, o),
+      lexicon: (d, o) => c.engine.lexicon(d, o),
       screen: async () => {
         calls++;
         return { ok: true, value: structuredClone(reply) };

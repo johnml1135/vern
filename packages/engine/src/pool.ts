@@ -2,6 +2,7 @@ import { CachingEngine } from "./caching-engine.ts";
 import type { PanGlossEngine } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "./language/grammar.ts";
+import type { LexiconDocument } from "./roots/types.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -13,6 +14,8 @@ import type {
   ScreenResult,
   SegmentRequest,
   SegmentResult,
+  StemsOptions,
+  StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
@@ -361,6 +364,14 @@ class PooledEngine implements PanGlossEngine {
     opts?: RequestOptions,
   ): Promise<Result<SegmentResult<R>>> {
     return this.#pool.use(this.#project, (e) => e.segment(request, opts));
+  }
+
+  stems(words: string[], opts?: StemsOptions): Promise<Result<StemsOutcome>> {
+    return this.#pool.use(this.#project, (e) => e.stems(words, opts));
+  }
+
+  lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<void>> {
+    return this.#pool.use(this.#project, (e) => e.lexicon(doc, opts));
   }
 
   dispose(): Promise<void> {

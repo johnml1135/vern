@@ -1,5 +1,6 @@
 import type { CasePolicy } from "./config/types.ts";
 import type { CostTable } from "./keyboard/types.ts";
+import type { ClassSignature } from "./roots/types.ts";
 // Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
 // ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, the query's answer, reason).
 
@@ -332,3 +333,49 @@ export interface SuggestOptions extends RequestOptions {
  * that issue).
  */
 export const COST_TABLE_CAPABILITY = "suggest.costTable";
+
+/** Most words PanGloss `stems` takes in one request; more is `bad_request` (a server bound, not a request field). */
+export const STEMS_MAX_WORDS = 500;
+/** The `limit` of choices per word: 1 to 5, default 3. */
+export const STEMS_DEFAULT_LIMIT = 3;
+export const STEMS_MAX_LIMIT = 5;
+
+/** One morpheme of a proposed parse. The wire's `parse` shape is not pinned yet (PanGloss#1084); only these are read. */
+export interface StemMorph {
+  form: string;
+  gloss?: string;
+  kind?: string;
+}
+
+/** How a word parses with the proposed stem: the surface and its morphemes, affixes stripped. */
+export interface StemParse {
+  surface?: string;
+  morphs: StemMorph[];
+}
+
+/** One proposed root for a word: the stem, its class (a `ClassSignature`, whose `id` is the grouping key) and the parse. */
+export interface StemChoice {
+  stem: string;
+  class: ClassSignature;
+  parse: StemParse;
+}
+
+export interface WordStems {
+  word: string;
+  choices: StemChoice[];
+}
+
+/**
+ * The answer of one `stems` request: results in input order. A deadline or cancel stop returns the finished prefix
+ * (`complete: false`, `stopReason`), so `results.length` is where to resume. A stopped answer is never cached.
+ */
+export interface StemsOutcome {
+  results: WordStems[];
+  complete: boolean;
+  stopReason?: string;
+}
+
+export interface StemsOptions extends RequestOptions {
+  /** Choices per word, 1 to 5; PanGloss defaults to 3. */
+  limit?: number;
+}

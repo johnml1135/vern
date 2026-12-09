@@ -1,11 +1,13 @@
 import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
+import type { LexiconDocument } from "./roots/types.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
+import { mapStems } from "./stems.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
@@ -19,11 +21,18 @@ import type {
   ScreenResult,
   SegmentRequest,
   SegmentResult,
+  StemsOptions,
+  StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
-import { COST_TABLE_CAPABILITY } from "./types.ts";
+import {
+  COST_TABLE_CAPABILITY,
+  STEMS_DEFAULT_LIMIT,
+  STEMS_MAX_LIMIT,
+  STEMS_MAX_WORDS,
+} from "./types.ts";
 
 export interface ServeEngineOptions {
   /** Path to the pangloss binary. */
@@ -321,6 +330,59 @@ export class ServeEngine implements PanGlossEngine {
         parts.push(mapped.value);
       }
       return { ok: true, value: joinScreens(parts) };
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async stems(words: string[], opts: StemsOptions = {}): Promise<Result<StemsOutcome>> {
+    if (words.length === 0) return { ok: true, value: { results: [], complete: true } };
+    if (words.length > STEMS_MAX_WORDS)
+      return fail("bad_request", `stems takes at most ${STEMS_MAX_WORDS} words a request`);
+    for (const w of words) {
+      if (w === "" || /\s/.test(w))
+        return fail(
+          "bad_request",
+          `stems takes words without whitespace, got ${JSON.stringify(w)}`,
+        );
+    }
+    const limit = opts.limit ?? STEMS_DEFAULT_LIMIT;
+    if (!Number.isInteger(limit) || limit < 1 || limit > STEMS_MAX_LIMIT)
+      return fail("bad_request", `stems limit is 1 to ${STEMS_MAX_LIMIT}`);
+    if (opts.signal?.aborted) return fail("cancelled", "stems cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "stems"))
+      return fail("unsupported_op", "this PanGloss does not list stems in its ready capabilities");
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "stems",
+        { words, limit },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      return mapStems(reply, words);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async lexicon(doc: LexiconDocument, opts: RequestOptions = {}): Promise<Result<void>> {
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "lexicon"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list lexicon in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      await client.request(
+        "lexicon",
+        { document: doc },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      return { ok: true, value: undefined };
     } catch (e) {
       return this.#failed(client, e);
     }

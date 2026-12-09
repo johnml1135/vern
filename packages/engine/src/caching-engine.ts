@@ -1,4 +1,5 @@
 import type { PanGlossEngine } from "./engine.ts";
+import type { LexiconDocument } from "./roots/types.ts";
 import type {
   AnalysisDetail,
   AnalyzeOptions,
@@ -11,6 +12,8 @@ import type {
   ScreenResult,
   SegmentRequest,
   SegmentResult,
+  StemsOptions,
+  StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
@@ -91,6 +94,21 @@ export class CachingEngine implements PanGlossEngine {
         if (oldest === undefined) break;
         this.#screens.delete(oldest);
       }
+    }
+    return r;
+  }
+
+  stems(words: string[], opts?: StemsOptions): Promise<Result<StemsOutcome>> {
+    return this.#inner.stems(words, opts);
+  }
+
+  /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */
+  async lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<void>> {
+    const r = await this.#inner.lexicon(doc, opts);
+    if (r.ok) {
+      this.#cache.clear();
+      this.#screens.clear();
+      this.#inflight.clear();
     }
     return r;
   }

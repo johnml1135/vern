@@ -1,8 +1,18 @@
+export { type Accepted, type AcceptItem, type AcceptTarget, acceptRoots } from "./accept.ts";
+export {
+  candidateKey,
+  compareCandidates,
+  groupCandidates,
+  type RootCandidate,
+  type RootWord,
+  type WordProposal,
+} from "./candidates.ts";
 export {
   addRoot,
   emptyDocument,
   encodeSignature,
   guidFromEntryId,
+  isClassSignature,
   type NewRoot,
   newEntryId,
   normalizeDocument,
@@ -19,6 +29,7 @@ export {
   classPickerFromIndex,
   UNCHECKED_NOTE,
 } from "./picker.ts";
+export { type ProposeOptions, type ProposeOutcome, proposeStems, STEMS_CHUNK } from "./propose.ts";
 export {
   checkAgainstProject,
   type GrammarCatalog,
