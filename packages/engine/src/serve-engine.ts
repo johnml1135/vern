@@ -4,6 +4,11 @@ import { fail } from "./internal/util.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
+import {
+  DICTIONARIES_CAPABILITY,
+  type DictionaryPack,
+  loadDictionaryPack,
+} from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
@@ -36,6 +41,8 @@ export interface ServeEngineOptions {
   readyTimeoutMs?: number;
   requestTimeoutMs?: number;
   onLog?: (line: string) => void;
+  /** The installed dictionary packs, read after every `ready` (a restart sends them again). */
+  dictionaries?: () => readonly DictionaryPack[];
 }
 
 const asError = (e: unknown): EngineError =>
@@ -93,6 +100,19 @@ export class ServeEngine implements PanGlossEngine {
     ];
   }
 
+  /**
+   * Hands the installed dictionary packs to the loaded PanGloss, only when its `ready` lists `dictionaries`
+   * (#914, assumed). Otherwise nothing is sent and those languages stay unchecked. Refusals go to `onLog`.
+   */
+  async #handOver(client: ServeClient): Promise<void> {
+    const packs = this.#opts.dictionaries?.() ?? [];
+    if (packs.length === 0 || !supportsOp(this, DICTIONARIES_CAPABILITY)) return;
+    for (const pack of packs) {
+      const problem = await loadDictionaryPack((op, f) => client.request(op, f), pack);
+      if (problem) this.#opts.onLog?.(`dictionary ${pack.language} not loaded: ${problem}`);
+    }
+  }
+
   loadProject(path: string): Promise<Result<void>> {
     if (path === "") return Promise.resolve(fail("bad_request", "empty project path"));
     // A call for the project already loading shares that load; another project waits for it.
@@ -136,6 +156,7 @@ export class ServeEngine implements PanGlossEngine {
       if (this.#client !== client)
         return fail("disposed", "the engine was disposed during the load");
       this.#set({ kind: "ready", project: path, loadMs: ready.loadMs, ...readyInfo(ready) });
+      await this.#handOver(client);
       return { ok: true, value: undefined };
     } catch (e) {
       const error = asError(e);

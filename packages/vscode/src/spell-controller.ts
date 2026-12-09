@@ -1,4 +1,4 @@
-import type { RoutedWord, SpellEngine } from "@vern/engine";
+import type { RoutedWord, SpellEngine, SpellSource } from "@vern/engine";
 import { LatestOnly } from "./latest-only.ts";
 import {
   findMisspellings,
@@ -34,6 +34,11 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   spellOf(project: string): Promise<SpellEngine | undefined>;
   /** The ignore list of a document's workspace folder for a language (absent: the session language). Empty when none. */
   ignored(doc: D, lang: string | undefined): Promise<ReadonlySet<string>>;
+  /**
+   * The spelling source of a project's language (vern.spell.sources, else the grammar, else an installed
+   * dictionary, else none). Absent: every language is the project's grammar.
+   */
+  sourceOf?(project: string, lang: string | undefined): SpellSource;
   /** Show the findings of the latest finished run for the document. */
   publish(doc: D, findings: readonly SpellFinding[]): void;
   clear(doc: D): void;
@@ -57,6 +62,15 @@ export class SpellController<D extends SpellDoc> {
 
   constructor(deps: SpellControllerDeps<D>) {
     this.#deps = deps;
+  }
+
+  // Source notes (no source, dictionary support missing) are said once per session, not again after a clean run.
+  readonly #sourceNotes = new Set<string>();
+
+  #sourceNote(line: string): void {
+    if (this.#sourceNotes.has(line)) return;
+    this.#sourceNotes.add(line);
+    this.#deps.log(line);
   }
 
   #logOnce(line: string): void {
@@ -122,14 +136,15 @@ export class SpellController<D extends SpellDoc> {
       const s = await this.#deps.spellOf(p);
       if (s) engines.set(p, s);
     }
+    const checkable = this.#bySource(words, engines);
     const seen = new Map<string, boolean>();
     // The ignore list is applied after the verdict, so the same verdicts serve a changed list.
     const lists = new Map<string, ReadonlySet<string>>();
-    for (const lang of new Set(words.map((w) => w.lang ?? ""))) {
+    for (const lang of new Set(checkable.map((w) => w.lang ?? ""))) {
       lists.set(lang, await this.#deps.ignored(doc, lang === "" ? undefined : lang));
       if (signal.aborted) return;
     }
-    const result = await findMisspellings(words, (p) => engines.get(p), {
+    const result = await findMisspellings(checkable, (p) => engines.get(p), {
       signal,
       severity: this.#deps.settings().severity,
       // Follows the check's casePolicy (written-then-lower): ignoring "kitabu" covers "Kitabu".
@@ -158,6 +173,32 @@ export class SpellController<D extends SpellDoc> {
     if (seen.size > 0 && ![...seen.values()].includes(true)) this.#logged.clear();
     this.#found.set(doc.key, result);
     this.#deps.publish(doc, result);
+  }
+
+  /**
+   * One source per language: grammar words go on; `off` and sourceless languages are dropped, and so are dictionary
+   * languages while the loaded PanGloss does not advertise `dictionaries` (#914). Each drop is one quiet line.
+   */
+  #bySource(words: readonly RoutedWord[], engines: ReadonlyMap<string, SpellEngine>): RoutedWord[] {
+    const sourceOf = this.#deps.sourceOf;
+    if (!sourceOf) return [...words];
+    return words.filter((w) => {
+      const src = sourceOf(w.project, w.lang);
+      const lang = w.lang ?? "the session language";
+      if (src === "grammar") return true;
+      if (src === "off") return false;
+      if (src === "unchecked") {
+        this.#sourceNote(
+          `Vern spell: ${lang} has no spelling source (no grammar, no dictionary installed); not checked.`,
+        );
+        return false;
+      }
+      if (engines.get(w.project)?.dictionariesAvailable === true) return true;
+      this.#sourceNote(
+        `Vern spell: ${lang} uses a dictionary, but this PanGloss does not advertise dictionary support (needs PanGloss #914); not checked.`,
+      );
+      return false;
+    });
   }
 
   /**

@@ -78,6 +78,14 @@
       {
         "command": "vern.spell.importKeyman",
         "title": "Vern: Import Keyman keyboard…"
+      },
+      {
+        "command": "vern.spell.downloadDictionary",
+        "title": "Vern: Download spelling dictionary…"
+      },
+      {
+        "command": "vern.spell.addDictionary",
+        "title": "Vern: Add spelling dictionary files…"
       }
     ],
     "configuration": {
@@ -168,6 +176,19 @@
             "type": "string"
           },
           "markdownDescription": "Keyboard used to weigh typing slips in spell suggestions, per language: `\"vern.spell.keyboard.<BCP 47 tag>\": \"<layout id>\"` (a bundled CLDR layout such as `fr-windows`, `de-osx`) or `\"keyman:<id>\"` (a keyboard imported with *Vern: Import Keyman keyboard…*). Unset: the layout Vern maps to the language, else US QWERTY (`en-windows`)."
+        },
+        "vern.spell.sources": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "string",
+            "enum": [
+              "grammar",
+              "dictionary",
+              "off"
+            ]
+          },
+          "markdownDescription": "Which source checks each language, `\"<BCP 47 tag>\": \"grammar\" | \"dictionary\" | \"off\"`. One source per language, never both. Unset: the project's grammar for its vernacular, else an installed Hunspell dictionary, else unchecked (quietly). Dictionaries come from *Vern: Download spelling dictionary…* (licence shown first) or *Vern: Add spelling dictionary files…*; dictionary checking waits for a PanGloss that advertises dictionary support."
         },
         "vern.spell.debounceMs": {
           "type": "number",

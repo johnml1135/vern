@@ -102,3 +102,7 @@ Except as contained in this notice, the name of a copyright holder
 shall not be used in advertising or otherwise to promote the sale,
 use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
+
+## Spelling dictionaries (downloaded, not shipped)
+
+The VSIX contains no Hunspell dictionary. "Vern: Download spelling dictionary..." fetches one from the pinned list in `packages/engine/src/spell/data/dictionaries.json` (wooorm/dictionaries releases on npm), shows its licence (GPL, LGPL, MPL, MIT or similar, per dictionary) and asks first, then verifies the pinned sha256 before keeping it in the extension's global storage.

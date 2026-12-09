@@ -1,7 +1,8 @@
 import type { CasePolicy } from "../config/types.ts";
-import type { PanGlossEngine } from "../engine.ts";
+import { type PanGlossEngine, supportsOp } from "../engine.ts";
 import type { CostTable } from "../keyboard/types.ts";
 import type { CheckVerdict, EngineError, Result, SuggestOutcome } from "../types.ts";
+import { DICTIONARIES_CAPABILITY } from "./dictionaries.ts";
 
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
 export type SuggestLookup =
@@ -113,6 +114,14 @@ export class SpellEngine {
   get slow(): boolean {
     const st = this.#engine.state;
     return st.kind === "ready" && st.capabilities?.includes("screen") === false;
+  }
+
+  /**
+   * The loaded PanGloss holds dictionary packs (its `ready` lists `dictionaries`, #914). False while the engine
+   * is not ready: a dictionary language is then left unchecked, never sent to a PanGloss that may not know it.
+   */
+  get dictionariesAvailable(): boolean {
+    return supportsOp(this.#engine, DICTIONARIES_CAPABILITY);
   }
 
   #key(word: string, languages: readonly string[] | undefined): string {

@@ -10,6 +10,7 @@ import {
   type SpellSeverity,
 } from "../spell-checker.ts";
 import { SpellController, type SpellDoc } from "../spell-controller.ts";
+import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, ignoreFilePath } from "../spell-ignore.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
@@ -25,6 +26,8 @@ export interface SpellDeps {
   log(line: string): void;
   /** Keyboard cost tables for suggestions and the status bar item (features/spell-keyboard.ts). */
   keyboard?: SpellKeyboardFeature;
+  /** Which source each language gets, and the dictionaries on disk (features/spell-dictionaries.ts). */
+  dictionaries?: SpellDictionaries;
 }
 
 export interface SpellFeature {
@@ -97,6 +100,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   const controller = new SpellController<vscode.TextDocument & SpellDoc>({
     settings,
+    ...(deps.dictionaries
+      ? {
+          sourceOf: (_project: string, lang: string | undefined) =>
+            deps.dictionaries?.sourceOf(lang) ?? "grammar",
+        }
+      : {}),
     eligible: (doc) =>
       deps.hasProject() &&
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
@@ -268,6 +277,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerActions();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
+      // The source of a language changed: verdicts of the old source must not be served from the cache.
+      if (e.affectsConfiguration("vern.spell.sources")) caches.clear();
       if (
         e.affectsConfiguration("vern.spell") ||
         e.affectsConfiguration("vern.analysis.documentSelector")

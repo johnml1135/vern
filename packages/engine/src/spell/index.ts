@@ -1,3 +1,4 @@
+export * from "./dictionaries.ts";
 export { mapCheck, mapSuggest } from "./map.ts";
 export {
   SpellCache,

@@ -20,6 +20,7 @@ import { type AnalysisFeature, register as registerAnalysis } from "./features/a
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
+import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
 import { register as registerSpell } from "./features/spellcheck.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
@@ -118,6 +119,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     statusItem.show();
   };
 
+  let spellDictionaries: ReturnType<typeof registerSpellDictionaries> | undefined;
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
     resolveBinary: () => resolveBinary(context),
@@ -143,6 +145,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onChange: render,
     // The edge into ready for a project: the Guide preview can now run the checks it had to skip.
     onReady: () => engineReady.fire(),
+    dictionaries: () => spellDictionaries?.dictionaries.packs() ?? [],
   });
   render();
 
@@ -355,8 +358,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
     onChange: () => void spell.refreshAll(),
   });
+  /** A dictionary was added or `vern.spell.sources` changed: serves are handed the packs when they next start. */
+  const dictionariesChanged = () => {
+    void (async () => {
+      for (const g of engineSession.loaded()) await engineSession.release(g.project);
+      void spell.refreshAll();
+    })();
+  };
+  spellDictionaries = registerSpellDictionaries(context, {
+    log: (line) => output.appendLine(line),
+    onChange: dictionariesChanged,
+  });
   const spell = registerSpell(context, {
     keyboard: spellKeyboard,
+    dictionaries: spellDictionaries.dictionaries,
     analysis: () => analysis,
     quietEngine,
     hasProject: () => session.project !== undefined && session.index !== undefined,

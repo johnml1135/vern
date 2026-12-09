@@ -1,5 +1,5 @@
 import { resolve, sep } from "node:path";
-import type { Lexicon } from "@vern/engine";
+import type { DictionaryPack, Lexicon } from "@vern/engine";
 import {
   type CatalogProject,
   type ConfigFileSystem,
@@ -48,6 +48,8 @@ export interface EngineSessionDeps {
   onReady(project: string): void;
   /** Seam for tests; defaults to the real serve. */
   createEngine?(opts: ServeEngineOptions): PanGlossEngine;
+  /** The dictionary packs to hand each serve once it is ready (only a PanGloss advertising `dictionaries` gets them). */
+  dictionaries?(): readonly DictionaryPack[];
   /** Quiet period before config events are acted on; default 300 ms. */
   configDebounceMs?: number;
 }
@@ -110,6 +112,7 @@ export class EngineSession {
           guess: settings.guess,
           limits: this.#limitsFor(snapshot.limits, project),
           onLog: d.onLog,
+          ...(d.dictionaries ? { dictionaries: d.dictionaries } : {}),
         });
         let wasReady = false;
         e.onStateChange((st) => {

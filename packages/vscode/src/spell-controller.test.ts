@@ -1,5 +1,5 @@
 import type { CheckVerdict, PanGlossEngine, RoutedWord, SuggestOutcome } from "@vern/engine";
-import { SpellEngine } from "@vern/engine";
+import { SpellEngine, type SpellSource } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";
 import { SpellController, type SpellDoc, type SpellSettings } from "./spell-controller.ts";
@@ -26,6 +26,9 @@ function setup(
     /** Ignore list per language ("" = the session language). */
     ignore?: Record<string, string[]>;
     verdict?: (w: string) => CheckVerdict;
+    sourceOf?: (lang: string | undefined) => SpellSource;
+    /** The `ready` capabilities of the engine's state (default: not ready). */
+    ready?: string[];
   } = {},
 ) {
   const caps = opts.caps ?? ["check", "suggest"];
@@ -36,7 +39,9 @@ function setup(
   const logs: string[] = [];
   const state = { enabled: true, eligible: true };
   const engine = {
-    state: { kind: "idle" },
+    state: opts.ready
+      ? { kind: "ready", project: "/p", loadMs: 1, capabilities: opts.ready }
+      : { kind: "idle" },
     check: async (
       words: string[],
     ): Promise<
@@ -82,6 +87,9 @@ function setup(
       await opts.gate;
       return opts.words ?? [word("bad", 0), word("ok", 4)];
     },
+    ...(opts.sourceOf
+      ? { sourceOf: (_p: string, l: string | undefined) => opts.sourceOf?.(l) ?? "grammar" }
+      : {}),
     spellOf: async () => spell,
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f) => published.push([d.key, [...f]]),
@@ -272,5 +280,55 @@ describe("SpellController categories, ignore list and wrong-script", () => {
   it("ignoring a word also covers its capitalised form (written-then-lower)", async () => {
     const t = setup({ words: [word("Bad", 0), word("bad", 4)], ignore: { "": ["bad"] } });
     expect(await run(t)).toEqual([]);
+  });
+});
+
+describe("SpellController sources", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const run = async (t: ReturnType<typeof setup>) => {
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+  };
+  const mixed = [word("bad", 0, "sw"), word("wrong", 4, "en"), word("ok", 10, "en")];
+
+  it("checks a dictionary language only when PanGloss advertises dictionaries", async () => {
+    const t = setup({
+      words: mixed,
+      ready: ["check", "dictionaries"],
+      sourceOf: (l) => (l === "en" ? "dictionary" : "grammar"),
+    });
+    await run(t);
+    expect(t.published[0]?.[1].map((f) => f.word)).toEqual(["bad", "wrong"]);
+    expect(t.calls.check).toBe(2);
+    expect(t.logs).toEqual([]);
+  });
+
+  it("leaves a dictionary language unchecked with one quiet line when it does not (capability absent)", async () => {
+    const t = setup({
+      words: mixed,
+      ready: ["check"],
+      sourceOf: (l) => (l === "en" ? "dictionary" : "grammar"),
+    });
+    await run(t);
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.published.at(-1)?.[1].map((f) => f.word)).toEqual(["bad"]);
+    expect(t.calls.check).toBe(2);
+    expect(t.logs.filter((l) => l.includes("dictionary"))).toHaveLength(1);
+    expect(t.logs[0]).toContain("#914");
+  });
+
+  it("drops off and sourceless languages, saying the sourceless one once", async () => {
+    const t = setup({
+      words: mixed,
+      ready: ["check", "dictionaries"],
+      sourceOf: (l) => (l === "en" ? "unchecked" : l === "sw" ? "off" : "grammar"),
+    });
+    await run(t);
+    expect(t.published[0]?.[1]).toEqual([]);
+    expect(t.calls.check).toBe(0);
+    expect(t.logs).toHaveLength(1);
+    expect(t.logs[0]).toContain("no spelling source");
   });
 });
