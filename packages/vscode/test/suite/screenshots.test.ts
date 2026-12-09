@@ -92,7 +92,9 @@ suite("vern screenshots", () => {
     await vscode.commands.executeCommand("editor.action.showHover");
     await sleep(5000);
     await shoot("hover");
-    await vscode.commands.executeCommand("closeHoverWidget");
+    // Closing the editor is what dismisses the hover.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.window.showTextDocument(doc);
 
     // 2. The analysis panel for a word, beside the text.
     await vscode.commands.executeCommand("vern.showAnalysis", { word: "taga" });
