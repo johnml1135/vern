@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type CatalogProject, FakeEngine, workspaceWordforms } from "../src/index.ts";
+import {
+  type CatalogProject,
+  FakeEngine,
+  patchWorkspaceWords,
+  type WorkspaceWords,
+  workspaceWordforms,
+} from "../src/index.ts";
 
 const SWH = "/cache/swh.fwdata";
 const IND = "/cache/ind.fwdata";
@@ -82,5 +88,136 @@ describe("workspaceWordforms", () => {
     c.abort();
     const { r } = await run({ signal: c.signal });
     expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+  });
+});
+
+describe("patchWorkspaceWords", () => {
+  const occ = (path: string, n: number) => ({
+    occurrences: Array.from({ length: n }, (_, i) => ({
+      path,
+      line: i,
+      column: 0,
+      start: 0,
+      end: 1,
+    })),
+    count: n,
+    perFile: new Map([[path, n]]),
+  });
+  const base: WorkspaceWords = {
+    groups: [
+      {
+        project: "p",
+        wordforms: new Map([
+          [
+            "kitabu",
+            {
+              ...occ("a.md", 2),
+              count: 5,
+              perFile: new Map([
+                ["a.md", 2],
+                ["b.md", 3],
+              ]),
+            },
+          ],
+          ["gone", occ("a.md", 1)],
+        ]),
+      },
+    ],
+    skipped: ["a.png", "b.png"],
+    readErrors: [{ path: "a.md", message: "old" }],
+    truncated: 1,
+    unrouted: new Map([
+      ["a.md", 4],
+      ["b.md", 1],
+    ]),
+  };
+
+  it("drops what the changed files had and merges what they have now, keeping counts exact", () => {
+    const fresh: WorkspaceWords = {
+      groups: [
+        {
+          project: "p",
+          wordforms: new Map([
+            ["kitabu", occ("a.md", 1)],
+            ["mpya", occ("a.md", 2)],
+          ]),
+        },
+      ],
+      skipped: ["a.png"],
+      readErrors: [],
+      truncated: 0,
+      unrouted: new Map(),
+    };
+    const out = patchWorkspaceWords(base, fresh, new Set(["a.md", "a.png"]));
+    const g = out.groups[0]?.wordforms;
+    expect([...(g?.keys() ?? [])].sort()).toEqual(["kitabu", "mpya"]);
+    expect(g?.get("kitabu")?.count).toBe(4);
+    expect([...(g?.get("kitabu")?.perFile ?? [])]).toEqual([
+      ["b.md", 3],
+      ["a.md", 1],
+    ]);
+    expect(out.skipped.sort()).toEqual(["a.png", "b.png"]);
+    expect(out.readErrors).toEqual([]);
+    expect([...out.unrouted]).toEqual([["b.md", 1]]);
+    expect(out.truncated).toBe(1);
+    expect(base.groups[0]?.wordforms.get("kitabu")?.count).toBe(5);
+  });
+
+  it("applies the wordform cap again and counts what it cut", () => {
+    const fresh: WorkspaceWords = {
+      groups: [
+        {
+          project: "p",
+          wordforms: new Map([
+            ["x", occ("a.md", 1)],
+            ["y", occ("a.md", 1)],
+          ]),
+        },
+      ],
+      skipped: [],
+      readErrors: [],
+      truncated: 0,
+      unrouted: new Map(),
+    };
+    const out = patchWorkspaceWords(base, fresh, new Set(["a.md"]), { maxWordforms: 2 });
+    expect(out.groups[0]?.wordforms.size).toBe(2);
+    expect(out.truncated).toBe(2);
+  });
+});
+
+describe("patching a scan after a save", () => {
+  const xml = (swh: string) => ({ path: "", text: `<r><p xml:lang="swh">${swh}</p></r>` });
+  const scanOf = async (files: { path: string; text: string }[]) => {
+    const e = new FakeEngine({ analyses: {}, known: [] });
+    await e.loadProject(SWH);
+    const r = await workspaceWordforms(files, {
+      routing: {
+        catalog,
+        defaultProject: SWH,
+        sources: () => ({ default: "swh" }),
+        segmenterOf: async () => ({ ok: true, value: e }),
+      },
+    });
+    if (!r.ok) throw new Error("unexpected");
+    return r.value;
+  };
+
+  it("reading only the saved file gives the scan a full re-read of every file would", async () => {
+    const a = { ...xml("kitabu kalamu"), path: "a.xml" };
+    const b = { ...xml("kitabu nyumba"), path: "b.xml" };
+    const c = { ...xml("mtoto"), path: "c.xml" };
+    const base = await scanOf([a, b, c]);
+    const saved = { ...xml("kitabu kitabu mpya"), path: "a.xml" };
+    const fresh = await scanOf([saved]); // the one file the save touched
+    expect(fresh.groups[0]?.wordforms.size).toBe(2);
+    const patched = patchWorkspaceWords(base, fresh, new Set(["a.xml"]));
+    const full = await scanOf([saved, b, c]);
+    const flat = (w: typeof base) =>
+      Object.fromEntries(
+        w.groups.flatMap((g) =>
+          [...g.wordforms].map(([word, o]) => [word, [o.count, [...o.perFile].sort()]]),
+        ),
+      );
+    expect(flat(patched)).toEqual(flat(full));
   });
 });

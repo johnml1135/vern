@@ -265,12 +265,15 @@ describe("SharedScan after Refresh and edits", () => {
   it("records when the scan finished and bumps its generation on reset", async () => {
     const at = new Date("2026-12-09T10:00:00Z");
     const shared = new SharedScan(() => at);
-    expect(shared.scannedAt).toBeUndefined();
-    await shared.get(async () => ({ ok: true, value: scan }), new AbortController().signal, false);
-    expect(shared.scannedAt).toBe(at);
+    expect(shared.timeOf(scan)).toBeUndefined();
+    const r = await shared.get(
+      async () => ({ ok: true, value: { ...scan } }),
+      new AbortController().signal,
+      false,
+    );
+    expect(r.ok && shared.timeOf(r.value)).toBe(at);
     const gen = shared.generation;
     shared.reset();
-    expect(shared.scannedAt).toBeUndefined();
     expect(shared.generation).toBe(gen + 1);
   });
 
@@ -290,6 +293,76 @@ describe("SharedScan after Refresh and edits", () => {
     expect(reads).toBe(1);
     shared.reset(); // a file was saved
     await c.setFilter({ pattern: "" });
+    expect(reads).toBe(2);
+  });
+});
+
+describe("SharedScan patch and in-flight reads", () => {
+  it("patches the scan in hand: waiters get the patched scan, the update sees the old one, the generation moves", async () => {
+    const shared = new SharedScan();
+    const sig = new AbortController().signal;
+    await shared.get(async () => ({ ok: true, value: scan }), sig, false);
+    const gen = shared.generation;
+    const patched = { ...scan, truncated: 9 };
+    let saw: WorkspaceWords | undefined;
+    expect(
+      shared.patch(
+        async (base) => {
+          saw = base;
+          return { ok: true, value: patched };
+        },
+        async () => ({ ok: true, value: scan }),
+      ),
+    ).toBe(true);
+    expect(shared.generation).toBe(gen + 1);
+    const r = await shared.get(async () => ({ ok: true, value: scan }), sig, false);
+    expect(saw).toBe(scan);
+    expect(r.ok && r.value.truncated).toBe(9);
+  });
+
+  it("reads everything when the patch fails, and has nothing to patch before a first scan", async () => {
+    const shared = new SharedScan();
+    expect(
+      shared.patch(
+        async () => ({ ok: true, value: scan }),
+        async () => ({ ok: true, value: scan }),
+      ),
+    ).toBe(false);
+    const sig = new AbortController().signal;
+    await shared.get(async () => ({ ok: true, value: scan }), sig, false);
+    const full = { ...scan, truncated: 4 };
+    shared.patch(
+      async () => ({ ok: false, error: { code: "boom", message: "x" } }),
+      async () => ({ ok: true, value: full }),
+    );
+    const r = await shared.get(async () => ({ ok: true, value: scan }), sig, false);
+    expect(r.ok && r.value).toBe(full);
+  });
+
+  it("a read still in flight when files change is stale on arrival: its waiters get a new read, and a controller stamps the generation it asked at", async () => {
+    const shared = new SharedScan();
+    const stale = { ...scan, truncated: 1 };
+    const fresh = { ...scan, truncated: 2 };
+    let resolveOld: ((r: Result<WorkspaceWords>) => void) | undefined;
+    let reads = 0;
+    const read = () => {
+      reads++;
+      return reads === 1
+        ? new Promise<Result<WorkspaceWords>>((res) => {
+            resolveOld = res;
+          })
+        : Promise.resolve<Result<WorkspaceWords>>({ ok: true, value: fresh });
+    };
+    const { c } = setup({
+      scan: (signal, f) => shared.get(read, signal, f),
+      generation: () => shared.generation,
+    });
+    const first = c.setFilter({ pattern: "" });
+    await Promise.resolve();
+    shared.reset(); // a file was saved while the read ran
+    resolveOld?.({ ok: true, value: stale }); // a read that finished before noticing the abort
+    await first;
+    expect(c.view().truncated).toBe(2);
     expect(reads).toBe(2);
   });
 });
@@ -314,10 +387,23 @@ describe("ScanInvalidator", () => {
       expect(invalidate).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1);
       expect(invalidate).toHaveBeenCalledTimes(1);
-      inv.created();
+      // What was touched is handed over once, as the files of the scan (a folder expanded), then forgotten.
+      expect([...(invalidate.mock.calls[0]?.[0] ?? [])].sort()).toEqual([
+        "/ws/b.md",
+        "/ws/texts/a.md",
+      ]);
+      expect(invalidate.mock.calls[0]?.[1]).toBe(false);
+      inv.created("/ws/new.md");
+      vi.advanceTimersByTime(500);
+      expect(invalidate).toHaveBeenCalledTimes(2);
+      expect([...(invalidate.mock.calls[1]?.[0] ?? [])]).toEqual(["/ws/new.md"]);
+      inv.everything();
+      vi.advanceTimersByTime(500);
+      expect(invalidate.mock.calls[2]?.[1]).toBe(true);
+      inv.created("/ws/x.md");
       inv.dispose();
       vi.advanceTimersByTime(1000);
-      expect(invalidate).toHaveBeenCalledTimes(1);
+      expect(invalidate).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }

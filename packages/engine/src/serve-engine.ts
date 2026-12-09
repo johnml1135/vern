@@ -169,6 +169,8 @@ export class ServeEngine implements PanGlossEngine {
         return fail("disposed", "the engine was disposed during the load");
       const info = readyInfo(ready);
       const doc = info.capabilities?.includes("lexicon") ? this.#opts.lexicon?.() : undefined;
+      // No roots file (removed since): nothing is held, so nothing is refused.
+      if (!doc) this.#opts.onLexiconResent?.(undefined);
       if (doc) {
         try {
           await client.request("lexicon", { document: doc });
@@ -447,6 +449,8 @@ export class ServeEngine implements PanGlossEngine {
     this.#client = undefined;
     this.#project = undefined;
     await client?.dispose();
+    // A stopped serve holds no roots; a refusal shown for it no longer stands (a restart resends and may refuse again).
+    this.#opts.onLexiconResent?.(undefined);
     this.#set({ kind: "idle" });
   }
 }

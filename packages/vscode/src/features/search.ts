@@ -24,6 +24,7 @@ import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
+import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
 import { SearchController } from "../search-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { QueryCorpus } from "./guide-queries.ts";
@@ -64,7 +65,11 @@ export interface SearchFeature {
    * The same files with the uri each was read from, for views that open a place in one (the Words view). Like
    * `corpus` it leaves the search view's own file map alone.
    */
-  workspace(signal: AbortSignal): Promise<
+  workspace(
+    signal: AbortSignal,
+    /** Read only these files (fsPaths); the others are neither read nor listed. */
+    only?: ReadonlySet<string>,
+  ): Promise<
     | {
         files: SourceFile[];
         omitted: FileOmissions;
@@ -73,18 +78,16 @@ export interface SearchFeature {
       }
     | undefined
   >;
+  /** Would a search read this file: a searchable extension, in a workspace folder, outside node_modules, .git and build output. */
+  isScanned(uri: vscode.Uri, directory?: boolean): boolean;
 }
 
 /** The sidebar view the search page lives in (`contributes.views`). */
 export const SEARCH_VIEW = "vern.searchView";
 
 const COMMAND = "vern.searchMorphemes";
-const EXCLUDED_DIRS = ["node_modules", ".git", "dist", "out", ".vscode-test"];
 const EXCLUDE = `**/{${EXCLUDED_DIRS.join(",")}}/**`;
 const LISTING_CAP = DEFAULT_FILE_LIMITS.maxFiles * 5;
-/** The same exclusion for a path (an open document the glob did not filter). */
-const isExcluded = (path: string): boolean =>
-  path.split(/[\\/]/).some((seg) => EXCLUDED_DIRS.includes(seg));
 /** More than this in one file is noise; the first ones say what is wrong. */
 const MAX_PROBLEMS_PER_FILE = 50;
 const LAST_QUERY = "vern.search.lastQuery";
@@ -111,6 +114,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   async function readFiles(
     signal: AbortSignal,
     track = true,
+    only?: ReadonlySet<string>,
   ): Promise<{ files: SourceFile[]; omitted: FileOmissions; uris: Map<string, vscode.Uri> }> {
     const glob = `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`;
     // Listing is cheap; the limits apply when reading, so the overflow can be counted.
@@ -136,6 +140,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     const candidates: FileCandidate[] = [];
     for (const uri of [...found, ...extra]) {
       if (signal.aborted) break;
+      if (only && !only.has(uri.fsPath)) continue;
       const path = vscode.workspace.asRelativePath(uri, true);
       const doc = open.get(uri.toString());
       let size: number;
@@ -437,10 +442,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ...(vernacular?.length ? { vernacular: vernacularFilter(vernacular, sourcesOf) } : {}),
       });
     },
-    async workspace(signal) {
-      const { files, omitted, uris: read } = await readFiles(signal, false);
+    async workspace(signal, only) {
+      const { files, omitted, uris: read } = await readFiles(signal, false, only);
       return { files, omitted, uris: read, code };
     },
+    isScanned: (uri, directory = false) =>
+      uri.scheme === "file" &&
+      vscode.workspace.getWorkspaceFolder(uri) !== undefined &&
+      isScannedPath(vscode.workspace.asRelativePath(uri, true), directory),
     async corpus(signal) {
       const sources = await deps.languages.sourcesResolver();
       if (!sources) return undefined;

@@ -113,3 +113,70 @@ export async function workspaceWordforms(
   }
   return { ok: true, value: { groups, skipped, readErrors, truncated, unrouted: spans.unrouted } };
 }
+
+/**
+ * A scan brought up to date after some files changed: `fresh` is `workspaceWordforms` over just the files that
+ * still exist among `changed` (a deleted file is simply absent). Everything the old scan knew about `changed` is
+ * dropped first, then `fresh` is merged in, so counts and per-file counts stay exact. Places per word are the kept
+ * ones (at most `maxOccurrences`); a word that lost places to the edit may show fewer than it could. The wordform
+ * cap applies again; `truncated` keeps the old figure and adds what the merge cut.
+ */
+export function patchWorkspaceWords(
+  base: WorkspaceWords,
+  fresh: WorkspaceWords,
+  changed: ReadonlySet<string>,
+  opts: { maxWordforms?: number; maxOccurrences?: number } = {},
+): WorkspaceWords {
+  const maxOcc = opts.maxOccurrences ?? 100;
+  let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
+  let truncated = base.truncated;
+  const groups = new Map<string | undefined, FoundWordforms["wordforms"]>();
+  for (const g of base.groups) {
+    const kept: FoundWordforms["wordforms"] = new Map();
+    for (const [word, occ] of g.wordforms) {
+      let entry = occ;
+      if ([...occ.perFile.keys()].some((p) => changed.has(p))) {
+        const perFile = new Map([...occ.perFile].filter(([p]) => !changed.has(p)));
+        if (perFile.size === 0) continue;
+        entry = {
+          occurrences: occ.occurrences.filter((o) => !changed.has(o.path)),
+          count: [...perFile.values()].reduce((a, b) => a + b, 0),
+          perFile,
+        };
+      }
+      kept.set(word, entry);
+      budget--;
+    }
+    groups.set(g.project, kept);
+  }
+  for (const g of fresh.groups) {
+    const target = groups.get(g.project) ?? new Map();
+    groups.set(g.project, target);
+    for (const [word, occ] of g.wordforms) {
+      const old = target.get(word);
+      if (!old) {
+        if (budget <= 0) {
+          truncated++;
+          continue;
+        }
+        budget--;
+        target.set(word, occ);
+        continue;
+      }
+      target.set(word, {
+        occurrences: [...old.occurrences, ...occ.occurrences].slice(0, maxOcc),
+        count: old.count + occ.count,
+        perFile: new Map([...old.perFile, ...occ.perFile]),
+      });
+    }
+  }
+  return {
+    groups: [...groups]
+      .filter(([, wordforms]) => wordforms.size > 0)
+      .map(([project, wordforms]) => ({ project, wordforms })),
+    skipped: [...base.skipped.filter((p) => !changed.has(p)), ...fresh.skipped],
+    readErrors: [...base.readErrors.filter((e) => !changed.has(e.path)), ...fresh.readErrors],
+    truncated,
+    unrouted: new Map([...[...base.unrouted].filter(([p]) => !changed.has(p)), ...fresh.unrouted]),
+  };
+}

@@ -6,6 +6,7 @@ import {
   compileWordPattern,
   type Occurrence,
   type PanGlossEngine,
+  patchWorkspaceWords,
   type Result,
   type SourceFile,
   type SpellEngine,
@@ -16,7 +17,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { LanguageHost } from "../language-host.ts";
-import { inScope, type ReportScope, scopedScan } from "../word-report.ts";
+import { inScope, type ReportScope, type ScanStamp, scopedScan } from "../word-report.ts";
 import {
   type GroupView,
   type LanguageView,
@@ -66,14 +67,14 @@ export interface WordsFeature {
    * A controller for the word report: the same reading, narrowed to a scope. It reuses the scan the Words view or
    * the Root finder already made and reads the workspace once only when there is none; nothing is scanned twice.
    */
-  reportController(scope: ReportScope, changed: () => void): WordsController;
+  reportController(scope: ReportScope, changed: () => void, stamp?: ScanStamp): WordsController;
   /**
    * The source files of a scope, for the report's morpheme search only (the scan keeps wordforms, not text):
    * a morpheme asks PanGloss about each word's parse, which needs the files' own spans.
    */
   filesIn(scope: ReportScope, signal: AbortSignal): Promise<ScopedFiles | undefined>;
-  /** When the scan the views and the report share finished reading; undefined when none is in hand. */
-  scannedAt(): Date | undefined;
+  /** True when files changed since the report took its scan (`reportController`'s stamp). */
+  scanStale(stamp: ScanStamp): boolean;
   /** A saved, renamed, deleted or new file made the shared scan stale and it was dropped. */
   onScanInvalidated: vscode.Event<void>;
 }
@@ -107,30 +108,62 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
 
   /** One scan for the tree and the Root finder: neither reads the workspace twice. */
   const shared = new SharedScan();
+  /**
+   * The wordforms of the workspace's files, or of `only` (fsPaths) alone for an update. Where files were read from
+   * (`uris`) moves with the scan that is kept, never with a read that was dropped meanwhile.
+   */
+  const scanFiles = async (
+    signal: AbortSignal,
+    only?: ReadonlySet<string>,
+  ): Promise<Result<{ words: WorkspaceWords; uris: ReadonlyMap<string, vscode.Uri> }>> => {
+    const ws = await deps.search.workspace(signal, only);
+    const sources = await deps.languages.sourcesResolver();
+    const catalog = await deps.catalog();
+    if (!ws || !sources || catalog.length === 0)
+      return {
+        ok: false,
+        error: { code: "no_project", message: "pick a FieldWorks project first" },
+      };
+    const defaultProject = deps.defaultProject();
+    const r = await workspaceWordforms(ws.files, {
+      routing: {
+        catalog,
+        ...(defaultProject ? { defaultProject } : {}),
+        sources: (file) =>
+          sources({ path: ws.uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
+        segmenterOf: (project) => deps.engineFor(project),
+      },
+      code: ws.code,
+      signal,
+    });
+    if (!r.ok) return r;
+    if (signal.aborted)
+      return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
+    return { ok: true, value: { words: r.value, uris: ws.uris } };
+  };
+
   const readWorkspace = async (signal: AbortSignal): Promise<Result<WorkspaceWords>> => {
-    {
-      const ws = await deps.search.workspace(signal);
-      const sources = await deps.languages.sourcesResolver();
-      const catalog = await deps.catalog();
-      if (!ws || !sources || catalog.length === 0)
-        return {
-          ok: false,
-          error: { code: "no_project", message: "pick a FieldWorks project first" },
-        };
-      uris = ws.uris;
-      const defaultProject = deps.defaultProject();
-      return workspaceWordforms(ws.files, {
-        routing: {
-          catalog,
-          ...(defaultProject ? { defaultProject } : {}),
-          sources: (file) =>
-            sources({ path: ws.uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
-          segmenterOf: (project) => deps.engineFor(project),
-        },
-        code: ws.code,
-        signal,
-      });
-    }
+    const r = await scanFiles(signal);
+    if (!r.ok) return r;
+    uris = r.value.uris;
+    return { ok: true, value: r.value.words };
+  };
+
+  /** More changed files than this: read everything again rather than patch. */
+  const MAX_PATCHED_FILES = 25;
+  /** The scan kept up to date after saves, renames and deletes: only the changed files are read again. */
+  const patchWorkspace = async (
+    base: WorkspaceWords,
+    fsPaths: ReadonlySet<string>,
+    signal: AbortSignal,
+  ): Promise<Result<WorkspaceWords>> => {
+    const r = await scanFiles(signal, fsPaths);
+    if (!r.ok) return r;
+    const changed = new Set<string>();
+    for (const [key, uri] of uris) if (fsPaths.has(uri.fsPath)) changed.add(key);
+    for (const p of fsPaths) changed.add(vscode.workspace.asRelativePath(p, true));
+    uris = new Map([...[...uris].filter(([k]) => !changed.has(k)), ...r.value.uris]);
+    return { ok: true, value: patchWorkspaceWords(base, r.value.words, changed) };
   };
 
   const reading: Pick<WordsControllerDeps, "scan" | "generation" | "classify" | "labelOf" | "log"> =
@@ -360,12 +393,29 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const invalidated = new vscode.EventEmitter<void>();
   const invalidator = new ScanInvalidator({
     known: () => [...uris.values()].map((u) => u.fsPath),
-    invalidate() {
-      shared.reset();
+    invalidate(fsPaths, all) {
+      const patched =
+        !all &&
+        fsPaths.size <= MAX_PATCHED_FILES &&
+        shared.patch((base, signal) => patchWorkspace(base, fsPaths, signal), readWorkspace);
+      if (!patched) shared.reset();
       invalidated.fire();
-      if (started) void controller.refresh();
+      if (started) void (patched ? apply() : controller.refresh());
     },
   });
+  /** A file or folder appeared (or moved here): a file the scan would read is added, a folder means read everything. */
+  async function appeared(uri: vscode.Uri): Promise<void> {
+    if (deps.search.isScanned(uri)) return invalidator.created(uri.fsPath);
+    try {
+      if (
+        deps.search.isScanned(uri, true) &&
+        ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0
+      )
+        invalidator.everything();
+    } catch {
+      // Gone again: nothing to read.
+    }
+  }
 
   context.subscriptions.push(
     treeView,
@@ -376,9 +426,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     vscode.workspace.onDidDeleteFiles((e) => invalidator.touch(e.files.map((u) => u.fsPath))),
     vscode.workspace.onDidRenameFiles((e) => {
       invalidator.touch(e.files.map((f) => f.oldUri.fsPath));
-      invalidator.created();
+      for (const f of e.files) void appeared(f.newUri);
     }),
-    vscode.workspace.onDidCreateFiles(() => invalidator.created()),
+    vscode.workspace.onDidCreateFiles((e) => {
+      for (const f of e.files) void appeared(f);
+    }),
     { dispose: () => controller.dispose() },
     // Nothing is read until the view is first shown: a scan reads every file and may start serves.
     treeView.onDidChangeVisibility((e) => e.visible && ensureStarted()),
@@ -431,10 +483,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   render();
   return {
     controller,
-    scannedAt: () => shared.scannedAt,
+    scanStale: (stamp) => stamp.generation !== shared.generation,
     onScanInvalidated: invalidated.event,
     createController: (changed) => new WordsController({ ...reading, changed }),
-    reportController(scope, changed) {
+    reportController(scope, changed, stamp) {
       const keep =
         scope.kind === "workspace"
           ? undefined
@@ -444,7 +496,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
             };
       return new WordsController({
         ...reading,
-        scan: scopedScan(shared, readWorkspace, keep),
+        scan: scopedScan(shared, readWorkspace, keep, stamp),
         changed,
       });
     },

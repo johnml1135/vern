@@ -343,6 +343,27 @@ console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_re
     await e.dispose();
   });
 
+  it("clears a shown refusal when the roots file is gone at a restart, and when the engine stops", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-stems-"));
+    dirs.push(dir);
+    const log = join(dir, "log");
+    writeFileSync(log, "");
+    let held: LexiconDocument | undefined;
+    const seen: (string | undefined)[] = [];
+    const e = new ServeEngine({
+      command: process.execPath,
+      prefixArgs: ["-e", script(["lexicon"], log), "--"],
+      readyTimeoutMs: 10_000,
+      requestTimeoutMs: 5_000,
+      lexicon: () => held,
+      onLexiconResent: (r) => seen.push(r),
+    });
+    await e.loadProject("a");
+    expect(seen).toEqual([undefined]);
+    await e.dispose();
+    expect(seen).toEqual([undefined, undefined]);
+  });
+
   it("sends the lexicon document inline, and answers unsupported_op without the capability", async () => {
     const s = await serve(["stems", "lexicon"]);
     const doc = { schemaVersion: 1 } as unknown as LexiconDocument;

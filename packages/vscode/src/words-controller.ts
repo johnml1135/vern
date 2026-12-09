@@ -98,7 +98,7 @@ export class SharedScan {
       }
     | undefined;
   #generation = 0;
-  #at: Date | undefined;
+  readonly #times = new WeakMap<WorkspaceWords, Date>();
   readonly #now: () => Date;
 
   constructor(now: () => Date = () => new Date()) {
@@ -110,9 +110,9 @@ export class SharedScan {
     return this.#generation;
   }
 
-  /** When the scan in hand finished reading; undefined while none is. */
-  get scannedAt(): Date | undefined {
-    return this.#at;
+  /** When this scan finished reading (a scan this object handed out); undefined for any other. */
+  timeOf(scan: WorkspaceWords): Date | undefined {
+    return this.#times.get(scan);
   }
 
   reset(): void {
@@ -121,8 +121,49 @@ export class SharedScan {
       this.#current.ctl.abort();
     }
     this.#current = undefined;
-    this.#at = undefined;
     this.#generation++;
+  }
+
+  /**
+   * Brings the scan in hand up to date after some files changed: `update` gets it and returns the new one (reading
+   * only the changed files). Views and the report holding the old scan are stale (the generation moves) and wait
+   * for the new one; if `update` fails, `full` reads everything instead. False when there is
+   * no scan to patch (the next use reads everything anyway).
+   */
+  patch(
+    update: (base: WorkspaceWords, signal: AbortSignal) => Promise<Result<WorkspaceWords>>,
+    /** Reads everything, when the patch cannot be made. */
+    full: (signal: AbortSignal) => Promise<Result<WorkspaceWords>>,
+  ): boolean {
+    const old = this.#current;
+    if (!old) return false;
+    old.dropped = true;
+    this.#generation++;
+    const ctl = new AbortController();
+    const entry = this.#entry(
+      ctl,
+      old.promise.then(async (base) => {
+        if (!base.ok) return base;
+        const patched = await update(base.value, ctl.signal);
+        return patched.ok || ctl.signal.aborted ? patched : full(ctl.signal);
+      }),
+    );
+    this.#current = entry;
+    return true;
+  }
+
+  #entry(ctl: AbortController, read: Promise<Result<WorkspaceWords>>) {
+    const entry = {
+      ctl,
+      dropped: false,
+      promise: read.then((r) => {
+        // A failed or cancelled read is not kept.
+        if (!r.ok && this.#current === entry) this.#current = undefined;
+        if (r.ok) this.#times.set(r.value, this.#now());
+        return r;
+      }),
+    };
+    return entry;
   }
 
   async get(
@@ -133,18 +174,7 @@ export class SharedScan {
     if (fresh) this.reset();
     if (!this.#current) {
       const ctl = new AbortController();
-      const entry = {
-        promise: undefined as unknown as Promise<Result<WorkspaceWords>>,
-        ctl,
-        dropped: false,
-      };
-      entry.promise = read(ctl.signal).then((r) => {
-        // A failed or cancelled read is not kept.
-        if (!r.ok && this.#current === entry) this.#current = undefined;
-        if (r.ok && this.#current === entry) this.#at = this.#now();
-        return r;
-      });
-      this.#current = entry;
+      this.#current = this.#entry(ctl, read(ctl.signal));
     }
     const gone = (): Result<WorkspaceWords> => ({
       ok: false,
@@ -165,42 +195,59 @@ export class SharedScan {
       off();
     }
     // A Refresh or an edit dropped the read this caller waited on: its wait goes on to the new scan, it is not a user cancel.
-    if (!r.ok && cancelled(r.error) && entry.dropped && !signal.aborted)
-      return this.get(read, signal, false);
+    // A read that finished after being dropped (even ok) is a stale scan: the new one is what this caller wants.
+    if (entry.dropped && !signal.aborted) return this.get(read, signal, false);
     return r;
   }
 }
 
 /**
- * Drops the shared scan when a file the last scan read is saved, renamed or deleted (or a file appears), after a
- * quiet period so a burst of saves is one rescan. The host feeds it the paths its events name.
+ * Collects the files saved, renamed, deleted or created since the last quiet period and hands them over once,
+ * after it, so a burst of saves is one update. The host feeds it the paths its events name: `touch` for files the
+ * last scan read (a folder stands for those under it), `created` for new files the scan would read.
  */
 export class ScanInvalidator {
   readonly #opts: {
     known(): Iterable<string>;
-    invalidate(): void;
+    invalidate(paths: ReadonlySet<string>, all: boolean): void;
     delayMs: number;
   };
+  readonly #paths = new Set<string>();
+  #all = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(opts: { known(): Iterable<string>; invalidate(): void; delayMs?: number }) {
+  constructor(opts: {
+    known(): Iterable<string>;
+    invalidate(paths: ReadonlySet<string>, all: boolean): void;
+    delayMs?: number;
+  }) {
     this.#opts = { delayMs: 1000, ...opts };
   }
 
-  /** `touched`: files saved, or renamed or deleted (a folder stands for what lies under it). */
+  /** Files saved, renamed away or deleted: those among the last scan's, and the ones under a folder named. */
   touch(touched: Iterable<string>): void {
     const known = [...this.#opts.known()];
+    let any = false;
     for (const t of touched) {
       const under = `${t}${t.includes("\\") ? "\\" : "/"}`;
-      if (known.some((k) => k === t || k.startsWith(under))) {
-        this.#arm();
-        return;
-      }
+      for (const k of known)
+        if (k === t || k.startsWith(under)) {
+          this.#paths.add(k);
+          any = true;
+        }
     }
+    if (any) this.#arm();
   }
 
-  /** A file appeared: the last scan cannot know it. */
-  created(): void {
+  /** A file appeared that the scan would read (the caller has checked); the last scan cannot know it. */
+  created(path: string): void {
+    this.#paths.add(path);
+    this.#arm();
+  }
+
+  /** A folder appeared or moved: which files it holds is not known here, so the next update reads everything. */
+  everything(): void {
+    this.#all = true;
     this.#arm();
   }
 
@@ -208,13 +255,19 @@ export class ScanInvalidator {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
-      this.#opts.invalidate();
+      const paths = new Set(this.#paths);
+      const all = this.#all;
+      this.#paths.clear();
+      this.#all = false;
+      this.#opts.invalidate(paths, all);
     }, this.#opts.delayMs);
   }
 
   dispose(): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
+    this.#paths.clear();
+    this.#all = false;
   }
 }
 
@@ -347,11 +400,13 @@ export class WordsController {
       const test = compileWordPattern(this.#filter);
       if (!test.ok) return this.#fail(mine, test.error);
       if (rescan) {
+        // Stamped when asked: a scan that was in flight at an invalidation is stale on arrival.
+        const asked = this.#deps.generation?.() ?? 0;
         const r = await this.#deps.scan(signal, fresh);
         if (signal.aborted) return;
         if (!r.ok) return this.#fail(mine, r.error);
         this.#scan = r.value;
-        this.#scanGeneration = this.#deps.generation?.() ?? 0;
+        this.#scanGeneration = asked;
         this.#status = "checking";
         this.#deps.changed();
       }

@@ -6,6 +6,7 @@ import {
   morphemeSectionOf,
   REPORT_PLACES,
   type ReportScope,
+  type ScanStamp,
   scopedScan,
   scopeLabel,
   scopeWords,
@@ -269,13 +270,15 @@ describe("scope filtering over the shared scan", () => {
   it("says, in a folder report, that the workspace wordform limit cut words and shows when the files were read", async () => {
     const shared = new SharedScan(() => new Date("2026-12-09T08:00:00Z"));
     const capped: WorkspaceWords = { ...wide, truncated: 7 };
+    const stamp: ScanStamp = {};
     const r = await generateWordReport({
       scope: "folder texts",
       signal: new AbortController().signal,
       generated: "2026-12-09T09:00:00.000Z",
-      scannedAt: () => shared.scannedAt,
+      stamp,
+      stale: (st) => st.generation !== shared.generation,
       controllerFor: controllerFor({
-        scan: scopedScan(shared, async () => ({ ok: true, value: capped }), inTexts),
+        scan: scopedScan(shared, async () => ({ ok: true, value: capped }), inTexts, stamp),
       }),
     });
     const text = r.ok ? r.value : "";
@@ -285,6 +288,32 @@ describe("scope filtering over the shared scan", () => {
     expect(text).toContain(
       "7 distinct words left out (the workspace wordform limit); words of this scope may be among them.",
     );
+  });
+
+  it("keeps the scan time and says the files changed when an edit lands while the report runs", async () => {
+    const shared = new SharedScan(() => new Date("2026-12-09T08:00:00Z"));
+    const stamp: ScanStamp = {};
+    const r = await generateWordReport({
+      scope: "workspace",
+      signal: new AbortController().signal,
+      stamp,
+      stale: (st) => st.generation !== shared.generation,
+      controllerFor: controllerFor({
+        async scan(signal) {
+          const got = await scopedScan(
+            shared,
+            async () => ({ ok: true, value: wide }),
+            undefined,
+            stamp,
+          )(signal, false);
+          shared.reset(); // a save lands after the scan was taken
+          return got;
+        },
+      }),
+    });
+    const text = r.ok ? r.value : "";
+    expect(text).toContain("Files read 2026-12-09T08:00:00.000Z.");
+    expect(text).toContain("> Files changed while the report ran");
   });
 
   it("builds a folder report with counts from that folder only, and keeps only a few places per word", async () => {

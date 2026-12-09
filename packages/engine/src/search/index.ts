@@ -47,6 +47,7 @@ export {
   type WorkspaceSearchOptions,
 } from "./workspace.ts";
 export {
+  patchWorkspaceWords,
   type WordformGroup,
   type WorkspaceWords,
   type WorkspaceWordsOptions,

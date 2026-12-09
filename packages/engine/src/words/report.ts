@@ -40,6 +40,8 @@ export interface ReportInput {
   scope: string;
   /** ISO time shown under the title; left out when absent (golden files). */
   generated?: string;
+  /** The files were edited while the report ran: it shows them as read at `scanned`. */
+  filesChanged?: boolean;
   /** ISO time the files were read, shown under the title: the scan may be older than the report. */
   scanned?: string;
   languages: readonly ReportLanguage[];
@@ -157,6 +159,8 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
         .join(" "),
       "",
     );
+  if (input.filesChanged)
+    out.push("> Files changed while the report ran; it shows them as they were when read.", "");
   if (input.incomplete) out.push(`> Incomplete: ${input.incomplete}`, "");
 
   const all = input.languages.flatMap((l) => l.words);

@@ -4,6 +4,7 @@ import {
   type MorphemeSection,
   morphemeSectionOf,
   type ReportScope,
+  type ScanStamp,
   scopeLabel,
 } from "../word-report.ts";
 import type { SearchFeature } from "./search.ts";
@@ -87,6 +88,7 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
           },
           async (progress, token) => {
             const abort = new AbortController();
+            const stamp: ScanStamp = {};
             token.onCancellationRequested(() => abort.abort());
             let last = 0;
             const section: MorphemeSection | undefined =
@@ -115,8 +117,9 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
               scope: scopeLabel(scope, (p) => vscode.workspace.asRelativePath(p)),
               signal: abort.signal,
               generated: new Date().toISOString(),
-              scannedAt: () => deps.words.scannedAt(),
-              controllerFor: (changed) => deps.words.reportController(scope, changed),
+              stamp,
+              stale: (st) => deps.words.scanStale(st),
+              controllerFor: (changed) => deps.words.reportController(scope, changed, stamp),
               ...(section ? { morpheme: section } : {}),
               onProgress(view) {
                 if (view.status === "scanning") {

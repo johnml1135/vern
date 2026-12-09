@@ -11,6 +11,12 @@ import {
 } from "@vern/engine";
 import type { SharedScan, WordsController, WordsDeps, WordsView } from "./words-controller.ts";
 
+/** The scan a report used: when its files were read, and the shared generation it belongs to. */
+export interface ScanStamp {
+  at?: Date;
+  generation?: number;
+}
+
 /** What a word report covers (#25). Paths are file-system paths. */
 export type ReportScope =
   | { kind: "workspace" }
@@ -43,8 +49,10 @@ export interface WordReportOptions {
   controllerFor(changed: () => void): WordsController;
   signal: AbortSignal;
   generated?: string;
-  /** When the files the report's scan read were read (the scan may be the Words view's, older than the report). */
-  scannedAt?(): Date | undefined;
+  /** The scan the controller took (`scopedScan` fills it): its time is shown, even when the scan is the Words view's and older. */
+  stamp?: ScanStamp;
+  /** True when the shared scan changed since `stamp` (files were edited while the report ran). */
+  stale?(stamp: ScanStamp): boolean;
   morpheme?: MorphemeSection;
   /** Called as the scan and the checks advance. */
   onProgress?(view: WordsView): void;
@@ -92,9 +100,16 @@ export function scopedScan(
   shared: SharedScan,
   read: (signal: AbortSignal) => Promise<Result<WorkspaceWords>>,
   keep: ((path: string) => boolean) | undefined,
+  /** Filled with when the scan taken was read and its generation, so the report can say how old it is. */
+  stamp?: ScanStamp,
 ): WordsDeps["scan"] {
   return async (signal) => {
     const r = await shared.get(read, signal, false);
+    if (r.ok && stamp) {
+      const at = shared.timeOf(r.value);
+      if (at) stamp.at = at;
+      stamp.generation = shared.generation;
+    }
     return r.ok && keep ? { ok: true, value: scopeWords(r.value, keep) } : r;
   };
 }
@@ -171,7 +186,8 @@ export async function generateWordReport(opts: WordReportOptions): Promise<Resul
   const input: ReportInput = {
     ...reportInputOf(controller, opts.scope),
     ...(opts.generated ? { generated: opts.generated } : {}),
-    ...(opts.scannedAt?.() ? { scanned: opts.scannedAt()?.toISOString() as string } : {}),
+    ...(opts.stamp?.at ? { scanned: opts.stamp.at.toISOString() } : {}),
+    ...(opts.stamp && opts.stale?.(opts.stamp) ? { filesChanged: true } : {}),
     ...(opts.signal.aborted
       ? {
           incomplete: `cancelled after ${view.checked} of ${view.toCheck} words were checked; the totals cover the checked words only`,
