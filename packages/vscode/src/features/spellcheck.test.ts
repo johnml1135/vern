@@ -20,6 +20,7 @@ const h = vi.hoisted(() => {
 });
 
 vi.mock("vscode", () => ({
+  Uri: { parse: (s: string) => ({ toString: () => s }) },
   DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
   Diagnostic: class {
     source?: string;
@@ -84,7 +85,7 @@ vi.mock("vscode", () => ({
     createFileSystemWatcher: () => ({
       onDidChange: () => ({ dispose: () => {} }),
       onDidCreate: () => ({ dispose: () => {} }),
-      onDidDelete: () => ({ dispose: () => {} }),
+      onDidDelete: h.on("watchDelete"),
       dispose: () => {},
     }),
     get textDocuments() {
@@ -93,6 +94,8 @@ vi.mock("vscode", () => ({
     onDidOpenTextDocument: h.on("open"),
     onDidChangeTextDocument: h.on("change"),
     onDidCloseTextDocument: h.on("close"),
+    onDidDeleteFiles: h.on("deleteFiles"),
+    onDidRenameFiles: h.on("renameFiles"),
     onDidChangeConfiguration: h.on("config"),
   },
 }));
@@ -175,6 +178,26 @@ describe("features/spellcheck lifecycle", () => {
     expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
     fire("close", d);
     expect(h.state.diagnostics.has("file:///a.txt")).toBe(false);
+  });
+
+  it("removes diagnostics of a deleted file, a renamed-away file and a deleted folder, and drops a late result", async () => {
+    const t = setup();
+    const a = mkDoc("a.txt");
+    const b = mkDoc("dir/b.txt");
+    const c = mkDoc("c.txt");
+    for (const d of [a, b, c]) fire("open", d);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(h.state.diagnostics.size).toBe(3);
+    fire("deleteFiles", { files: [a.uri] });
+    fire("renameFiles", { files: [{ oldUri: c.uri }] });
+    fire("watchDelete", { toString: () => "file:///dir" });
+    expect(h.state.diagnostics.size).toBe(0);
+    // A run still waiting out its debounce when the file is deleted never publishes.
+    fire("change", { document: a, contentChanges: [{}] });
+    fire("watchDelete", a.uri);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.state.diagnostics.size).toBe(0);
+    expect(t.feature.findings(a.uri as never)).toEqual([]);
   });
 
   it("clears diagnostics when the feature is turned off, and restores them when turned on", async () => {

@@ -263,6 +263,19 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     void refreshAll();
   };
 
+  // vern has no "keep problems for unopened files" setting, so a closed document always clears.
+  const forgetUri = (uri: vscode.Uri) => {
+    const key = uri.toString();
+    const gone = [key, ...[...docs.keys()].filter((k) => k.startsWith(`${key}/`))];
+    for (const k of gone) {
+      controller.forget(k);
+      const d = docs.get(k);
+      collection.delete(d ? d.uri : vscode.Uri.parse(k));
+      docs.delete(k);
+    }
+  };
+  const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
+
   context.subscriptions.push(
     collection,
     watcher,
@@ -281,6 +294,15 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       docs.delete(d.uri.toString());
       collection.delete(d.uri);
     }),
+    // A deleted or renamed-away file (or folder) loses its diagnostics whether or not it is open.
+    vscode.workspace.onDidDeleteFiles((e) => {
+      for (const f of e.files) forgetUri(f);
+    }),
+    vscode.workspace.onDidRenameFiles((e) => {
+      for (const f of e.files) forgetUri(f.oldUri);
+    }),
+    deleteWatcher,
+    deleteWatcher.onDidDelete(forgetUri),
     deps.onEngineChange(() => void refreshAll()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerActions();

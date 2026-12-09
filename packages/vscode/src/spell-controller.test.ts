@@ -162,6 +162,18 @@ describe("SpellController lifecycle", () => {
     expect(t.c.findings(doc.key)).toEqual([]);
   });
 
+  it("a document forgotten by key (deleted) drops a late result and its findings", async () => {
+    let release: () => void = () => {};
+    const t = setup({ gate: new Promise<void>((r) => (release = r)) });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(500);
+    t.c.forget(doc.key);
+    release();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.published).toEqual([]);
+    expect(t.c.findings(doc.key)).toEqual([]);
+  });
+
   it("a project change refreshes each document once, through the same runner", async () => {
     const t = setup();
     t.c.refresh([doc]);

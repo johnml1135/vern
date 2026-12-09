@@ -110,9 +110,14 @@ export class SpellController<D extends SpellDoc> {
 
   /** Forget a closed document. */
   close(doc: D): void {
-    this.#runners.get(doc.key)?.cancel();
-    this.#runners.delete(doc.key);
-    this.#found.delete(doc.key);
+    this.forget(doc.key);
+  }
+
+  /** Forget a document by key (closed, deleted or renamed away): its pending run is cancelled and a late result is dropped. */
+  forget(key: string): void {
+    this.#runners.get(key)?.cancel();
+    this.#runners.delete(key);
+    this.#found.delete(key);
   }
 
   /** The debounce setting changed: runners keep their delay, so drop them (in-flight runs are aborted). */
