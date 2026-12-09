@@ -8,6 +8,7 @@ export {
   RUNTIME_FILE,
   type WasmLoader,
 } from "./code.ts";
+export { formatFor, isSearchable, type Reader, SEARCHABLE_EXTENSIONS } from "./formats.ts";
 export { jsonExtractor } from "./json.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown.ts";
 export {

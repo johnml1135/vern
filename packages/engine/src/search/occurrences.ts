@@ -4,20 +4,14 @@ import {
   type Diagnostic,
   type Extraction,
   type Extractor,
-  fwmdExtractor,
-  jsonExtractor,
-  markdownExtractor,
-  plainTextExtractor,
-  resxExtractor,
-  type Span,
-  tmxExtractor,
-  usfmExtractor,
-  xliffExtractor,
-  xmlExtractor,
+  formatFor,
 } from "@vern/extract";
 import type { PanGlossEngine } from "../engine.ts";
-import { primary } from "../internal/util.ts";
-import { type LanguageSources, resolveSpanLanguages } from "../language/index.ts";
+import {
+  type LanguageSources,
+  matchesVernacular,
+  resolveSpanLanguages,
+} from "../language/index.ts";
 import type { Result } from "../types.ts";
 import { yieldToLoop } from "./files.ts";
 
@@ -44,60 +38,6 @@ export interface WordformOccurrences {
   count: number;
 }
 
-/** How a format is read: a ready extractor, or a code language whose grammar loads on first use. */
-type Reader = { extractor: Extractor } | { code: CodeLanguage };
-
-interface Format {
-  extensions: string[];
-  /** VS Code language ids that select this format when the file name does not. */
-  languageIds?: string[];
-  reader: Reader;
-}
-
-/** The one table of searchable formats: extension and language id to reader. */
-const FORMATS: Format[] = [
-  { extensions: [".fw.md"], reader: { extractor: fwmdExtractor } },
-  {
-    extensions: [".md", ".markdown"],
-    languageIds: ["markdown"],
-    reader: { extractor: markdownExtractor },
-  },
-  { extensions: [".txt"], languageIds: ["plaintext"], reader: { extractor: plainTextExtractor } },
-  { extensions: [".usfm", ".sfm"], reader: { extractor: usfmExtractor } },
-  { extensions: [".json"], languageIds: ["json"], reader: { extractor: jsonExtractor } },
-  { extensions: [".xml"], languageIds: ["xml"], reader: { extractor: xmlExtractor } },
-  { extensions: [".xlf", ".xliff"], reader: { extractor: xliffExtractor } },
-  { extensions: [".tmx"], reader: { extractor: tmxExtractor } },
-  { extensions: [".resx"], reader: { extractor: resxExtractor } },
-  { extensions: [".ts"], languageIds: ["typescript"], reader: { code: "typescript" } },
-  { extensions: [".js"], languageIds: ["javascript"], reader: { code: "javascript" } },
-  { extensions: [".py"], languageIds: ["python"], reader: { code: "python" } },
-  { extensions: [".cs"], languageIds: ["csharp"], reader: { code: "csharp" } },
-  { extensions: [".rs"], languageIds: ["rust"], reader: { code: "rust" } },
-];
-
-/** The glob the host lists to find files this module reads. */
-export const SEARCHABLE_EXTENSIONS: readonly string[] = [
-  ...new Set(FORMATS.flatMap((f) => f.extensions.map((e) => e.slice(e.lastIndexOf(".") + 1)))),
-];
-
-/** By the longest matching extension, else by language id. */
-function formatFor(path: string, languageId?: string): Reader | undefined {
-  const p = path.toLowerCase();
-  let best: { len: number; reader: Reader } | undefined;
-  for (const f of FORMATS)
-    for (const e of f.extensions)
-      if (p.endsWith(e) && (!best || e.length > best.len))
-        best = { len: e.length, reader: f.reader };
-  if (best) return best.reader;
-  return languageId ? FORMATS.find((f) => f.languageIds?.includes(languageId))?.reader : undefined;
-}
-
-/** Whether a file of this name (or language id) is read for search. */
-export function isSearchable(path: string, languageId?: string): boolean {
-  return formatFor(path, languageId) !== undefined;
-}
-
 const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
   typescript: "TypeScript",
   javascript: "JavaScript",
@@ -114,19 +54,58 @@ export interface ReadError {
   message: string;
 }
 
-type Found = { extractor: Extractor } | { skip: true } | { error: string };
+/** One file read once: its spans and diagnostics, or why it has none. */
+export type Extracted =
+  | { file: SourceFile; extraction: Extraction }
+  /** No reader for its extension (or no code extractors for a code file). */
+  | { file: SourceFile; skipped: true }
+  | { file: SourceFile; error: string };
 
 /** No reader is a skip; a reader that cannot start (a grammar that will not load) is an error value. */
-async function extractorFor(file: SourceFile, code: CodeExtractors | undefined): Promise<Found> {
+async function extractorFor(
+  file: SourceFile,
+  code: CodeExtractors | undefined,
+): Promise<{ extractor: Extractor } | { skipped: true } | { error: string }> {
   const reader = formatFor(file.path, file.languageId);
-  if (!reader) return { skip: true };
+  if (!reader) return { skipped: true };
   if ("extractor" in reader) return reader;
-  if (!code) return { skip: true };
+  if (!code) return { skipped: true };
   try {
     return { extractor: await code.get(reader.code) };
   } catch (e) {
     return { error: `could not load the ${LANGUAGE_NAMES[reader.code]} grammar: ${reason(e)}` };
   }
+}
+
+/**
+ * Reads each file once: the one extraction a search's routing and word-finding both use. An abort
+ * between files returns the files read so far.
+ */
+export async function extractFiles(
+  files: SourceFile[],
+  opts: { code?: CodeExtractors; signal?: AbortSignal; sliceMs?: number } = {},
+): Promise<Extracted[]> {
+  const out: Extracted[] = [];
+  const slice = opts.sliceMs ?? 15;
+  let sliceStart = Date.now();
+  for (const file of files) {
+    if (opts.signal?.aborted) break;
+    if (Date.now() - sliceStart >= slice) {
+      await yieldToLoop();
+      sliceStart = Date.now();
+    }
+    const found = await extractorFor(file, opts.code);
+    if (!("extractor" in found)) {
+      out.push({ file, ...found });
+      continue;
+    }
+    try {
+      out.push({ file, extraction: found.extractor.extract(file.text) });
+    } catch (e) {
+      out.push({ file, error: `extraction failed: ${reason(e)}` });
+    }
+  }
+  return out;
 }
 
 /**
@@ -229,16 +208,6 @@ async function segmentPieces(
   return { ok: true, value: out };
 }
 
-function spanCounts(
-  span: Pick<Span, "languages">,
-  sources: LanguageSources,
-  filter: VernacularFilter,
-): boolean {
-  const { languages } = resolveSpanLanguages(span, sources);
-  if (filter.route) return filter.route.choose(languages) === filter.route.project;
-  return languages.some((l) => filter.tags.some((v) => primary(v) === primary(l)));
-}
-
 /** Where each span of the files goes, without reading its words (#21). */
 export interface SpanRouting {
   /** Projects that at least one span goes to, in order of first span. */
@@ -247,48 +216,43 @@ export interface SpanRouting {
   unrouted: Map<string, number>;
 }
 
-/** Extracts every file and routes its spans with `choose`; nothing is segmented or screened, so no grammar loads. */
-export async function routeSpans(
-  files: SourceFile[],
+/** Routes the spans of already extracted files with `choose`; nothing is segmented or screened, so no grammar loads. */
+export function routeSpans(
+  extracted: readonly Extracted[],
   opts: {
     sources: (file: SourceFile) => LanguageSources;
     choose(languages: readonly string[]): string | undefined;
-    code?: CodeExtractors;
-    signal?: AbortSignal;
   },
-): Promise<SpanRouting> {
+): SpanRouting {
   const projects = new Set<string>();
   const unrouted = new Map<string, number>();
-  for (const file of files) {
-    if (opts.signal?.aborted) break;
-    const found = await extractorFor(file, opts.code);
-    if (!("extractor" in found)) continue;
-    let extraction: Extraction;
-    try {
-      extraction = found.extractor.extract(file.text);
-    } catch {
-      continue; // findWordforms reports it
-    }
-    const sources = opts.sources(file);
-    for (const span of extraction.spans) {
+  for (const e of extracted) {
+    if (!("extraction" in e)) continue; // findWordforms reports it
+    const sources = opts.sources(e.file);
+    for (const span of e.extraction.spans) {
       const project = opts.choose(resolveSpanLanguages(span, sources).languages);
       if (project) projects.add(project);
-      else unrouted.set(file.path, (unrouted.get(file.path) ?? 0) + 1);
+      else unrouted.set(e.file.path, (unrouted.get(e.file.path) ?? 0) + 1);
     }
   }
   return { projects: [...projects], unrouted };
 }
 
-/** The vernacular writing systems and the declared language sources of each file (the host's `languageSourcesFor`). */
+/**
+ * Which spans a search reads: those `accepts` takes, given the span's declared languages (`sources`
+ * finds them per file). `tags` are the vernacular writing systems the run's casing rules come from.
+ */
 export interface VernacularFilter {
   readonly tags: readonly string[];
   readonly sources: (file: SourceFile) => LanguageSources;
-  /**
-   * Several projects (#21): a span counts for this run only when `choose` (`chooseGrammar` over the
-   * catalog) picks `project` for its languages. Replaces the `tags` test.
-   */
-  readonly route?: { project: string; choose(languages: readonly string[]): string | undefined };
+  accepts(languages: readonly string[]): boolean;
 }
+
+/** One project's vernacular: `chooseGrammar`'s matching, so sr-Latn text is not sr-Cyrl's. */
+export const vernacularFilter = (
+  tags: readonly string[],
+  sources: VernacularFilter["sources"],
+): VernacularFilter => ({ tags, sources, accepts: (l) => matchesVernacular(l, tags) });
 
 export interface FindOptions {
   /** Finds the words of a text (`segment`); the loaded project's writing systems decide what a letter is. */
@@ -297,8 +261,8 @@ export interface FindOptions {
   maxOccurrences?: number;
   /**
    * The project's vernacular writing systems. A span whose declared languages (`resolveSpanLanguages`,
-   * #20) include none of them is skipped; a span with no language information counts. Tags match by
-   * primary subtag (`id` accepts `id-ID`). Absent: every span counts.
+   * #20) include none of them is skipped; a span with no language information counts. Absent: every
+   * span counts.
    */
   vernacular?: VernacularFilter;
   /** Code extractors, loaded per language on first use; without them code files are skipped. */
@@ -343,13 +307,26 @@ function lineOf(starts: number[], offset: number): number {
   return lo;
 }
 
+/** `findWordformsIn` over files it reads itself. */
+export async function findWordforms(
+  files: SourceFile[],
+  opts: FindOptions,
+): Promise<FoundWordforms> {
+  const extracted = await extractFiles(files, {
+    ...(opts.code ? { code: opts.code } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.sliceMs === undefined ? {} : { sliceMs: opts.sliceMs }),
+  });
+  return findWordformsIn(extracted, opts);
+}
+
 /**
- * Every word of the prose the extractors find, with its place in the raw file. Words come from decoded
+ * Every word of the prose the extractors found, with its place in the raw file. Words come from decoded
  * spans (markup, escapes and code are not prose), and each maps back to the raw text through the
  * span's offset map, so a word inside an escape or a Markdown span still lands on the right range.
  */
-export async function findWordforms(
-  files: SourceFile[],
+export async function findWordformsIn(
+  extracted: readonly Extracted[],
   opts: FindOptions,
 ): Promise<FoundWordforms> {
   const max = opts.maxOccurrences ?? 100;
@@ -357,36 +334,26 @@ export async function findWordforms(
   const skipped: string[] = [];
   const errors: ReadError[] = [];
   const diagnosed: string[] = [];
-  const filter =
-    opts.vernacular && (opts.vernacular.tags.length > 0 || opts.vernacular.route)
-      ? opts.vernacular
-      : undefined;
-  const vern = filter;
+  const filter = opts.vernacular;
   const slice = opts.sliceMs ?? 15;
   let sliceStart = Date.now();
-  for (const file of files) {
+  for (const e of extracted) {
     if (opts.signal?.aborted) break;
     if (Date.now() - sliceStart >= slice) {
       await yieldToLoop();
       sliceStart = Date.now();
     }
-    const found = await extractorFor(file, opts.code);
-    if ("skip" in found) {
+    const file = e.file;
+    if ("skipped" in e) {
       skipped.push(file.path);
       continue;
     }
-    if ("error" in found) {
-      errors.push({ path: file.path, message: found.error });
+    if ("error" in e) {
+      errors.push({ path: file.path, message: e.error });
       continue;
     }
+    const extraction = e.extraction;
     const starts = lineStarts(file.text);
-    let extraction: Extraction;
-    try {
-      extraction = found.extractor.extract(file.text);
-    } catch (e) {
-      errors.push({ path: file.path, message: `extraction failed: ${reason(e)}` });
-      continue;
-    }
     if (extraction.diagnostics.length > 0) diagnosed.push(file.path);
     try {
       opts.onDiagnostics?.(file, extraction.diagnostics);
@@ -395,7 +362,10 @@ export async function findWordforms(
     }
     const sources = filter?.sources(file);
     const pieces = extraction.spans
-      .filter((span) => !(vern && sources && !spanCounts(span, sources, filter)))
+      .filter(
+        (span) =>
+          !(filter && sources && !filter.accepts(resolveSpanLanguages(span, sources).languages)),
+      )
       .flatMap((span) => [...piecesOf(span)]);
     let failed: string | undefined;
     for (const batch of batches(pieces)) {

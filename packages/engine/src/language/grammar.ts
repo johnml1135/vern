@@ -59,3 +59,16 @@ export function chooseGrammar(
   }
   return undefined;
 }
+
+/**
+ * Whether a span's languages count for a project with these vernacular writing systems: the same
+ * rule as `chooseGrammar` over that one project (primary-subtag match, never across scripts; an
+ * empty set counts, as it goes to the default project).
+ */
+export function matchesVernacular(
+  languages: readonly string[],
+  vernacular: readonly string[],
+): boolean {
+  const only = "vernacular";
+  return chooseGrammar(languages, [{ project: only, vernacular }], only) !== undefined;
+}

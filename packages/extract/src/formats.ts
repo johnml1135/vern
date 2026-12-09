@@ -1,0 +1,61 @@
+import type { CodeLanguage } from "./code.ts";
+import { jsonExtractor } from "./json.ts";
+import { fwmdExtractor, markdownExtractor } from "./markdown.ts";
+import { plainTextExtractor } from "./plain.ts";
+import type { Extractor } from "./types.ts";
+import { usfmExtractor } from "./usfm.ts";
+import { resxExtractor, tmxExtractor, xliffExtractor, xmlExtractor } from "./xml.ts";
+
+/** How a format is read: a ready extractor, or a code language whose grammar the caller loads on first use. */
+export type Reader = { extractor: Extractor } | { code: CodeLanguage };
+
+interface Format {
+  extensions: string[];
+  /** VS Code language ids that select this format when the file name does not. */
+  languageIds?: string[];
+  reader: Reader;
+}
+
+/** The one table of readable formats: extension and language id to reader. */
+const FORMATS: Format[] = [
+  { extensions: [".fw.md"], reader: { extractor: fwmdExtractor } },
+  {
+    extensions: [".md", ".markdown"],
+    languageIds: ["markdown"],
+    reader: { extractor: markdownExtractor },
+  },
+  { extensions: [".txt"], languageIds: ["plaintext"], reader: { extractor: plainTextExtractor } },
+  { extensions: [".usfm", ".sfm"], reader: { extractor: usfmExtractor } },
+  { extensions: [".json"], languageIds: ["json"], reader: { extractor: jsonExtractor } },
+  { extensions: [".xml"], languageIds: ["xml"], reader: { extractor: xmlExtractor } },
+  { extensions: [".xlf", ".xliff"], reader: { extractor: xliffExtractor } },
+  { extensions: [".tmx"], reader: { extractor: tmxExtractor } },
+  { extensions: [".resx"], reader: { extractor: resxExtractor } },
+  { extensions: [".ts"], languageIds: ["typescript"], reader: { code: "typescript" } },
+  { extensions: [".js"], languageIds: ["javascript"], reader: { code: "javascript" } },
+  { extensions: [".py"], languageIds: ["python"], reader: { code: "python" } },
+  { extensions: [".cs"], languageIds: ["csharp"], reader: { code: "csharp" } },
+  { extensions: [".rs"], languageIds: ["rust"], reader: { code: "rust" } },
+];
+
+/** The bare extensions (`md`, not `.md`) of every readable format, for a host's file glob. */
+export const SEARCHABLE_EXTENSIONS: readonly string[] = [
+  ...new Set(FORMATS.flatMap((f) => f.extensions.map((e) => e.slice(e.lastIndexOf(".") + 1)))),
+];
+
+/** The reader for a file: by the longest matching extension, else by language id. */
+export function formatFor(path: string, languageId?: string): Reader | undefined {
+  const p = path.toLowerCase();
+  let best: { len: number; reader: Reader } | undefined;
+  for (const f of FORMATS)
+    for (const e of f.extensions)
+      if (p.endsWith(e) && (!best || e.length > best.len))
+        best = { len: e.length, reader: f.reader };
+  if (best) return best.reader;
+  return languageId ? FORMATS.find((f) => f.languageIds?.includes(languageId))?.reader : undefined;
+}
+
+/** Whether a file of this name (or language id) has a reader. */
+export function isSearchable(path: string, languageId?: string): boolean {
+  return formatFor(path, languageId) !== undefined;
+}

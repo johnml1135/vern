@@ -26,6 +26,13 @@ export interface ResolvedToken {
   msas: number;
 }
 
+/** A query resolved against the lexicon: what reaches the screen, what each token became, and the MSA limits. */
+export interface ResolvedQuery {
+  query: unknown;
+  resolved: ResolvedToken[];
+  restrict: MsaRestriction;
+}
+
 /** Entries (lowercase ids) whose matches are limited to these MSAs (lowercase ids): the analyses the gloss or category named. */
 export type MsaRestriction = ReadonlyMap<string, ReadonlySet<string>>;
 
@@ -49,10 +56,7 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * inflection class is refused (`unsupported_query`): resolving only its gloss meaning would answer a
  * narrower question than Motif.
  */
-export function resolveQuery(
-  q: unknown,
-  lexicon: Lexicon,
-): Result<{ query: unknown; resolved: ResolvedToken[]; restrict: MsaRestriction }> {
+export function resolveQuery(q: unknown, lexicon: Lexicon): Result<ResolvedQuery> {
   const none = (query: unknown) => ({
     ok: true as const,
     value: { query, resolved: [] as ResolvedToken[], restrict: new Map() as MsaRestriction },

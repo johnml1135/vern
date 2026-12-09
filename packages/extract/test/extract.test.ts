@@ -3,9 +3,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  formatFor,
   fwmdExtractor,
   markdownExtractor,
   plainTextExtractor,
+  SEARCHABLE_EXTENSIONS,
   usfmExtractor,
 } from "../src/index.ts";
 
@@ -385,5 +387,17 @@ describe("usfm", () => {
     expect(note("\\p A\\f + \\ft one//two and // three\\f* B")).toEqual(["one//two and three"]);
     expect(note("\\p A\\f + \\ft see\\*\\f* B")).toEqual(["see"]);
     expect(note("\\p A\\x - \\xta see \\xt Gen 1:2\\xt* done\\x* B")).toEqual(["see done"]);
+  });
+});
+
+describe("the format table", () => {
+  it("picks the longest extension, then the language id, else nothing", () => {
+    expect(formatFor("a.fw.md")).toEqual({ extractor: fwmdExtractor });
+    expect(formatFor("A.MD")).toEqual({ extractor: markdownExtractor });
+    expect(formatFor("a.ts")).toEqual({ code: "typescript" });
+    expect(formatFor("untitled", "python")).toEqual({ code: "python" });
+    expect(formatFor("a.bin")).toBeUndefined();
+    expect(SEARCHABLE_EXTENSIONS).toContain("md");
+    expect(SEARCHABLE_EXTENSIONS).not.toContain("fw.md");
   });
 });

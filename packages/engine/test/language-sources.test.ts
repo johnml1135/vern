@@ -11,6 +11,7 @@ import {
   projectDefaultLanguage,
   resolveConfig,
   resolveSpanLanguages,
+  vernacularFilter,
 } from "../src/index.ts";
 import { segmenter } from "./segmenter.ts";
 
@@ -171,7 +172,7 @@ describe("the search's vernacular filter uses every source", () => {
   const find = (path: string, text: string, s: LanguageSettings, vernacular = ["swh"]) =>
     findWordforms([{ path, text }], {
       segmenter,
-      vernacular: { tags: vernacular, sources: (file) => languageSourcesFor(s, file) },
+      vernacular: vernacularFilter(vernacular, (file) => languageSourcesFor(s, file)),
     }).then((r) => [...r.wordforms.keys()]);
   const config = { languages: [], languageMap: { sw: ["swh"], en: ["en"] } };
 

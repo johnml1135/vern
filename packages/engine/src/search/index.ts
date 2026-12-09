@@ -1,3 +1,4 @@
+export { isSearchable, SEARCHABLE_EXTENSIONS } from "@vern/extract";
 export { CliQueryScreen, type CliQueryScreenOptions } from "./cli-screen.ts";
 export {
   collectFiles,
@@ -8,17 +9,19 @@ export {
   noOmissions,
 } from "./files.ts";
 export {
+  type Extracted,
+  extractFiles,
   type FindOptions,
   type FoundWordforms,
   findWordforms,
-  isSearchable,
+  findWordformsIn,
   type Occurrence,
   type ReadError,
   routeSpans,
-  SEARCHABLE_EXTENSIONS,
   type SourceFile,
   type SpanRouting,
   type VernacularFilter,
+  vernacularFilter,
   type WordformOccurrences,
 } from "./occurrences.ts";
 export { normalizePath, samePath } from "./path.ts";

@@ -6,7 +6,12 @@ export {
   type SentenceDetector,
 } from "./detect.ts";
 export { fileLanguages } from "./file.ts";
-export { type CatalogProject, chooseGrammar, type GrammarChoice } from "./grammar.ts";
+export {
+  type CatalogProject,
+  chooseGrammar,
+  type GrammarChoice,
+  matchesVernacular,
+} from "./grammar.ts";
 export {
   type LanguageFile,
   type LanguageSettings,

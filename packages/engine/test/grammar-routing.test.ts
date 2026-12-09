@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { xmlExtractor } from "@vern/extract";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   type CatalogProject,
   chooseGrammar,
   createRouter,
   EnginePool,
+  extractFiles,
   FakeEngine,
   type Lexicon,
   type PanGlossEngine,
@@ -244,13 +246,24 @@ describe("searchWorkspaceRouted", () => {
 
   it("reports the files that have no span in a project once, not per project", async () => {
     const t = routed();
-    const spans = await routeSpans([MIXED], {
+    const spans = routeSpans(await extractFiles([MIXED]), {
       sources: () => ({ default: "swh" }),
       choose: (l) => chooseGrammar(l, catalog)?.project,
     });
     expect(spans.projects).toEqual([SWH, IND]);
     expect(spans.unrouted.get("mixed.xml")).toBe(1);
     void t;
+  });
+});
+
+describe("a routed search extracts each file once", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("parses the file one time however many projects its spans go to", async () => {
+    const extract = vi.spyOn(xmlExtractor, "extract");
+    const t = routed();
+    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED]);
+    expect(r.ok && [...new Set(r.value.hits.map((h) => h.project))]).toEqual([SWH, IND]);
+    expect(extract).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -14,6 +14,7 @@ import {
   type SourceFile,
   searchWorkspace,
   searchWorkspaceRouted,
+  vernacularFilter,
   type WorkspaceDeps,
 } from "@vern/engine";
 import type { Diagnostic } from "@vern/extract";
@@ -249,11 +250,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         omitted,
         ...(vernacular?.length && sources
           ? {
-              vernacular: {
-                tags: vernacular,
-                sources: (file) =>
-                  sources({ path: uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
-              },
+              vernacular: vernacularFilter(vernacular, (file) =>
+                sources({ path: uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
+              ),
             }
           : {}),
       });

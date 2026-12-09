@@ -17,11 +17,12 @@ import {
   SEARCHABLE_EXTENSIONS,
   ServeEngine,
   searchWorkspace,
+  vernacularFilter,
 } from "../src/index.ts";
 import { segmenter } from "./segmenter.ts";
 
 /** A vernacular filter where every span with no declared language is the one given. */
-const vern = (tag: string) => ({ tags: [tag], sources: () => ({ default: tag }) });
+const vern = (tag: string) => vernacularFilter([tag], () => ({ default: tag }));
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 const fakeServe = here("../src/fake-pangloss.ts");
 const transcript = here("./fixtures/indonesian.transcript.jsonl");

@@ -3,14 +3,17 @@ import { type CatalogProject, chooseGrammar, type LanguageSources } from "../lan
 import type { Result, SearchHit } from "../types.ts";
 import { type FileOmissions, noOmissions } from "./files.ts";
 import {
+  type Extracted,
+  extractFiles,
   type FindOptions,
-  findWordforms,
+  findWordformsIn,
   type Occurrence,
   type ReadError,
   routeSpans,
   type SourceFile,
+  type VernacularFilter,
 } from "./occurrences.ts";
-import { type Lexicon, type ResolvedToken, resolveQuery } from "./resolve.ts";
+import { type Lexicon, type ResolvedQuery, type ResolvedToken, resolveQuery } from "./resolve.ts";
 import {
   type SearchCounts,
   type SearchDeps,
@@ -93,12 +96,25 @@ export async function searchWorkspace(
 ): Promise<Result<WorkspaceOutcome>> {
   const resolved = resolveQuery(query, deps.lexicon);
   if (!resolved.ok) return resolved;
-  const found = await findWordforms(files, {
+  const extracted = await extractFiles(files, {
+    ...(opts.code ? { code: opts.code } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  return searchExtracted(deps, resolved.value, extracted, opts);
+}
+
+/** `searchWorkspace` over files already extracted, with the query already resolved. */
+async function searchExtracted(
+  deps: WorkspaceDeps,
+  resolvedQuery: ResolvedQuery,
+  extracted: readonly Extracted[],
+  opts: WorkspaceSearchOptions,
+): Promise<Result<WorkspaceOutcome>> {
+  const found = await findWordformsIn(extracted, {
     segmenter: deps.engine,
     ...(opts.signal ? { signal: opts.signal } : {}),
     ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
     ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),
-    ...(opts.code ? { code: opts.code } : {}),
     ...(opts.onDiagnostics ? { onDiagnostics: opts.onDiagnostics } : {}),
   });
   if (opts.signal?.aborted)
@@ -113,9 +129,9 @@ export async function searchWorkspace(
   const tag = opts.vernacular?.tags[0];
   const lower = (w: string) => lowerCase(w, tag);
   const sent = [...new Set([...words, ...words.map(lower)])];
-  const r = await searchMorphemes(deps, resolved.value.query, sent, {
+  const r = await searchMorphemes(deps, resolvedQuery.query, sent, {
     ...opts,
-    restrict: resolved.value.restrict,
+    restrict: resolvedQuery.restrict,
   });
   if (!r.ok) return r;
   const answered = new Map(r.value.hits.map((h) => [h.wordform, h]));
@@ -145,14 +161,14 @@ export async function searchWorkspace(
     value: {
       hits,
       counts,
-      files: files.length - found.skipped.length - found.errors.length,
+      files: extracted.length - found.skipped.length - found.errors.length,
       skipped: found.skipped,
       readErrors: found.errors,
       problemFiles: found.diagnosed,
       wordforms: all.length,
       truncated: all.length - words.length,
       omitted: opts.omitted ?? noOmissions(),
-      resolved: resolved.value.resolved,
+      resolved: resolvedQuery.resolved,
     },
   };
 }
@@ -186,14 +202,16 @@ export async function searchWorkspaceRouted(
 ): Promise<Result<WorkspaceOutcome>> {
   const choose = (languages: readonly string[]) =>
     chooseGrammar(languages, deps.catalog, deps.defaultProject)?.project;
-  const routing = await routeSpans(files, {
-    sources: deps.sources,
-    choose,
+  // One extraction per file serves the routing and every project's word-finding.
+  const extracted = await extractFiles(files, {
     ...(opts.code ? { code: opts.code } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
+  if (opts.signal?.aborted)
+    return { ok: false, error: { code: "cancelled", message: "search cancelled" } };
+  const routing = routeSpans(extracted, { sources: deps.sources, choose });
   for (const [path, spans] of routing.unrouted) opts.onUnrouted?.(path, spans);
-  const { onUnrouted: _, ...rest } = opts;
+  const { onUnrouted: _, onDiagnostics, ...rest } = opts;
   let merged: WorkspaceOutcome | undefined;
   // One wordform budget for the whole run, not one per project.
   let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
@@ -203,13 +221,20 @@ export async function searchWorkspaceRouted(
       return { ok: false, error: { code: "cancelled", message: "search cancelled" } };
     const d = await deps.depsFor(project);
     if (!d.ok) return d;
-    const r = await searchWorkspace(d.value, query, files, {
+    const resolved = resolveQuery(query, d.value.lexicon);
+    if (!resolved.ok) return resolved;
+    const vernacular: VernacularFilter = {
+      tags: deps.catalog.find((p) => p.project === project)?.vernacular ?? [],
+      sources: deps.sources,
+      accepts: (languages) => choose(languages) === project,
+    };
+    const r = await searchExtracted(d.value, resolved.value, extracted, {
       ...rest,
       maxWordforms: budget,
-      // Every run extracts the same files; their problems are shown once.
-      ...(merged ? { onDiagnostics: undefined } : {}),
-      vernacular: { tags: [], sources: deps.sources, route: { project, choose } },
-    } as WorkspaceSearchOptions);
+      // Every run reads the same extraction; its problems are shown once.
+      ...(merged || !onDiagnostics ? {} : { onDiagnostics }),
+      vernacular,
+    });
     if (!r.ok) return r;
     budget -= r.value.wordforms - r.value.truncated;
     const tagged = r.value.hits.map((h) => ({ ...h, project }));
