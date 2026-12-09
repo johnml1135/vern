@@ -37,6 +37,9 @@ export default defineConfig({
         test: { name: "ui", environment: "happy-dom", include: ["packages/ui/**/*.test.{ts,tsx}"] },
       },
       {
+        test: { name: "repo", environment: "node", include: ["scripts/**/*.test.ts"] },
+      },
+      {
         test: {
           name: "vscode",
           environment: "node",

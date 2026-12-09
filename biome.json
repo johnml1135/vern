@@ -17,24 +17,9 @@
       "!**/*.md"
     ]
   },
-  "formatter": {
-    "indentStyle": "space",
-    "indentWidth": 2,
-    "lineWidth": 100
-  },
-  "linter": {
-    "enabled": true,
-    "rules": {
-      "preset": "recommended"
-    }
-  },
-  "assist": {
-    "actions": {
-      "source": {
-        "organizeImports": "on"
-      }
-    }
-  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "overrides": [
     {
       "includes": ["packages/ui/**"],
@@ -46,38 +31,78 @@
               "options": {
                 "paths": {
                   "vscode": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_http_agent": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_http_client": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_http_common": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_http_incoming": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_http_outgoing": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_http_server": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_stream_duplex": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_stream_passthrough": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_stream_readable": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_stream_transform": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_stream_wrap": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_stream_writable": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_tls_common": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "_tls_wrap": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "assert": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "assert/strict": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "async_hooks": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "buffer": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "child_process": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "cluster": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "console": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "constants": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "crypto": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "dgram": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "diagnostics_channel": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "dns": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "dns/promises": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "domain": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "events": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "fs": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "fs/promises": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "http": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "http2": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "https": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "inspector": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "inspector/promises": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "module": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "net": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "os": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "path": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "path/posix": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "path/win32": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "perf_hooks": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "process": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "punycode": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "querystring": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "readline": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "readline/promises": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "repl": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "stream": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "stream/consumers": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "stream/promises": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "stream/web": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "string_decoder": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "sys": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "timers": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "timers/promises": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "tls": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "trace_events": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "tty": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "url": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "util": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "util/types": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "v8": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "vm": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
+                  "wasi": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "worker_threads": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts.",
                   "zlib": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts."
                 },
                 "patterns": [
                   {
-                    "group": ["node:*", "fs/*", "path/*", "util/*", "stream/*", "timers/*"],
+                    "group": ["node:*"],
                     "message": "packages/ui must stay host-agnostic (Paratext 10, #16): no vscode or Node imports; go through the host interface in host.ts."
                   }
                 ]
