@@ -19,6 +19,7 @@ import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
+import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
@@ -333,9 +334,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     userRoot: userConfigRoot(),
   });
   // The language sources are kept until a config file, a workspace folder or the project changes.
-  context.subscriptions.push(projectChanged.event(() => languages.invalidate()));
+  const languagesChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(
+    languagesChanged,
+    projectChanged.event(() => {
+      languages.invalidate();
+      languagesChanged.fire();
+    }),
+  );
   const configChanged = () => {
     languages.invalidate();
+    languagesChanged.fire();
     void engineSession.configFilesChanged().then((reset) => reset && analysis?.invalidate());
   };
   const configWatcher = vscode.workspace.createFileSystemWatcher(
@@ -406,6 +415,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     hasProject: () => session.project !== undefined && session.index !== undefined,
     onEngineChange: spellChanged.event,
     log: (line) => output.appendLine(line),
+  });
+
+  registerLanguageLens(context, {
+    analysis: () => analysis,
+    languages,
+    hasProject: () => session.project !== undefined && session.index !== undefined,
+    onChange: languagesChanged.event,
   });
 
   /** The engine on the cached copy (it screens and confirms) and the project's lexicon. */

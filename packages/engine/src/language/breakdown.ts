@@ -1,0 +1,117 @@
+import type { Extraction } from "@vern/extract";
+import { applyDetection, type Detection } from "./detect.ts";
+import { type LanguageSource, type LanguageSources, resolveSpanLanguages } from "./resolve.ts";
+
+/** Where a span's language came from: the declared sources of `resolveSpanLanguages`, or a detection (O25). */
+export type LensSource = LanguageSource | "detection";
+
+/** One span's language for the lens: the first of its ordered set (O24), with the raw range it covers. */
+export interface LensSpan {
+  /** Raw range `[start, end)` in the file. */
+  readonly start: number;
+  readonly end: number;
+  /** Letters and numbers of the decoded text in code points, the weight of the span in a share (`wordCharacters`). */
+  readonly chars: number;
+  readonly language: string;
+  readonly source: LensSource;
+}
+
+/**
+ * The one unit of a language share: Unicode code points that are letters or numbers. Whitespace and
+ * punctuation do not count, and a combining mark rides on its base letter instead of adding weight, so
+ * a script written with marks is not counted twice. Order does not matter, so right-to-left needs nothing.
+ */
+export function wordCharacters(text: string): number {
+  let n = 0;
+  for (const _ of text.matchAll(/[\p{L}\p{N}]/gu)) n++;
+  return n;
+}
+
+/**
+ * The language of every span of an extraction. `detect` is the sentence-detection seam (PanGloss #916):
+ * absent until a PanGloss answers it, in which case no span is ever "detection".
+ */
+export function lensSpans(
+  extraction: Pick<Extraction, "spans">,
+  sources: LanguageSources,
+  detect?: (text: string, languages: readonly string[]) => Detection,
+): LensSpan[] {
+  return extraction.spans.map((span) => {
+    const declared = resolveSpanLanguages(span, sources);
+    const detection = detect?.(span.text, declared.languages);
+    const resolved = detection ? applyDetection(declared, detection) : declared;
+    const detected = resolved !== declared;
+    return {
+      start: span.raw[0],
+      end: span.raw[1],
+      chars: wordCharacters(span.text),
+      language: resolved.languages[0] as string,
+      source: detected ? "detection" : resolved.source,
+    };
+  });
+}
+
+/** How a source reads in a hover and the breakdown. `default` is a guess, so it says so (O25). */
+export function sourceLabel(source: LensSource): string {
+  switch (source) {
+    case "markup":
+      return "markup";
+    case "file":
+      return "file setting";
+    case "folder":
+      return "folder setting";
+    case "config":
+      return "project setting";
+    case "detection":
+      return "detection";
+    case "default":
+      return "(assumed) primary";
+  }
+}
+
+export interface LanguageShare {
+  readonly language: string;
+  readonly chars: number;
+  readonly spans: number;
+  /** 0..1 of all characters. */
+  readonly share: number;
+}
+
+export interface LanguageBreakdown {
+  /** The language with the most characters; absent when there is no text. */
+  readonly primary?: string;
+  /** No language reaches `PRIMARY_MIN_SHARE`. */
+  readonly multilingual: boolean;
+  /** Largest first; equal shares in language order. */
+  readonly shares: readonly LanguageShare[];
+}
+
+/** A language is the document's primary one when it holds at least this share; none does, and it is multilingual. The one rule for vern. */
+export const PRIMARY_MIN_SHARE = 0.9;
+
+export function languageBreakdown(spans: readonly LensSpan[]): LanguageBreakdown {
+  const by = new Map<string, { chars: number; spans: number }>();
+  let total = 0;
+  for (const s of spans) {
+    const e = by.get(s.language) ?? { chars: 0, spans: 0 };
+    e.chars += s.chars;
+    e.spans += 1;
+    by.set(s.language, e);
+    total += s.chars;
+  }
+  const shares = [...by]
+    .map(([language, e]) => ({
+      language,
+      chars: e.chars,
+      spans: e.spans,
+      share: total === 0 ? 0 : e.chars / total,
+    }))
+    .sort((a, b) => b.chars - a.chars || a.language.localeCompare(b.language));
+  const [first] = shares;
+  if (!first || total === 0) return { multilingual: false, shares: [] };
+  return {
+    primary: first.language,
+    multilingual: first.share < PRIMARY_MIN_SHARE,
+    shares,
+  };
+}

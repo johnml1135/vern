@@ -88,6 +88,14 @@
         "title": "Vern: Add spelling dictionary files…"
       },
       {
+        "command": "vern.languageLens.toggle",
+        "title": "Vern: Toggle Language Lens"
+      },
+      {
+        "command": "vern.languageLens.breakdown",
+        "title": "Vern: Show Language Breakdown"
+      },
+      {
         "command": "vern.words.refresh",
         "title": "Vern: Refresh Words",
         "icon": "$(refresh)"
@@ -224,6 +232,16 @@
           "default": 500,
           "minimum": 0,
           "description": "Milliseconds to wait after the last edit before checking the document."
+        },
+        "vern.languageLens.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Underline each span of a Vern document with a dotted line in its language's colour; hover shows the language and where it came from (markup, file or project setting, detection, or `(assumed) primary`). The status bar item and its breakdown are always on."
+        },
+        "vern.languageLens.codeLens": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show a CodeLens above each span with its language and source. Click it for the document's language breakdown."
         },
         "vern.pangloss.guess": {
           "type": "boolean",

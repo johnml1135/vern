@@ -1,4 +1,15 @@
 export {
+  type LanguageBreakdown,
+  type LanguageShare,
+  type LensSource,
+  type LensSpan,
+  languageBreakdown,
+  lensSpans,
+  PRIMARY_MIN_SHARE,
+  sourceLabel,
+  wordCharacters,
+} from "./breakdown.ts";
+export {
   applyDetection,
   type Detection,
   noDetector,
