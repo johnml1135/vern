@@ -28,7 +28,7 @@ describe("SpellKeyboard", () => {
 
   it("imports a .kmp and uses it through a keyman: setting", () => {
     const { kb, log } = make({ sw: "keyman:test_az" });
-    expect(kb.costTable("p", "sw").source).toBe("cldr:en-windows"); // not imported yet: skipped, with a log line
+    expect(kb.costTable("p", "sw").source).toBe("cldr:en-t-k0-windows"); // not imported yet: skipped, with a log line
     expect(log.join()).toContain("not imported");
     expect(kb.importKmp(fixtureKmp())).toEqual({ id: "keyman:test_az", name: "Test AZ" });
     const t = kb.costTable("p", "sw");

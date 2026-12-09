@@ -27,8 +27,8 @@ export function bundledLayout(id: string): KeyboardLayout | undefined {
   return {
     id,
     name: l.name,
-    version: `cldr-${generated.cldr.tag.replace(/^release-/, "")}`,
-    source: `cldr:${id}`,
+    version: generated.cldr.tag.replace(/^release-/, ""),
+    source: `cldr:${id.replace(/^(.+?)-(windows|osx)/, "$1-t-k0-$2")}`,
     layers: l.layers,
   };
 }

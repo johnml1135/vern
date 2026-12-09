@@ -57,12 +57,16 @@ export function buildCostTable(layout: KeyboardLayout): CostTable {
   }
   return {
     schema: "pangloss.costTable/1",
-    id: layout.source,
-    version: `${layout.version}+m${COST_MODEL_VERSION}`,
+    // Content-unique id: two different .kmp files with one Keyman id and version never share a table or cache key.
+    id: layout.sha256
+      ? `${layout.source}#${layout.sha256.slice(0, 12)}`
+      : `${layout.source}@${layout.version}`,
+    version: `${layout.version}+cost${COST_MODEL_VERSION}`,
     source: layout.source,
     defaultCosts: { ...DEFAULT_COSTS },
     sub,
     ins,
     del,
+    trans: {},
   };
 }

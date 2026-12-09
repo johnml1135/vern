@@ -30,9 +30,10 @@ describe("cost table from a layout", () => {
 
   it("is a pangloss.costTable/1 with source, id, version and the default costs", () => {
     expect(fr.schema).toBe("pangloss.costTable/1");
-    expect(fr.source).toBe("cldr:fr-windows");
-    expect(fr.id).toBe("cldr:fr-windows");
-    expect(fr.version).toMatch(/^cldr-42\+m\d+$/);
+    expect(fr.source).toBe("cldr:fr-t-k0-windows");
+    expect(fr.id).toBe("cldr:fr-t-k0-windows@42");
+    expect(fr.version).toBe("42+cost1");
+    expect(fr.trans).toEqual({});
     expect(fr.defaultCosts).toEqual({ sub: 1, ins: 1, del: 1, trans: 0.8 });
   });
 
@@ -179,6 +180,74 @@ describe("Keyman import", () => {
     const cd = lie.indexOf(sig, lie.indexOf(sig) + 4); // the .kmx entry
     lie.writeUInt32LE(1, cd + 24);
     expect(() => importKmp(lie)).toThrow(KeyboardImportError);
+  });
+});
+
+describe("hostile input", () => {
+  const good = makeKmx([{ vk: 0x51, flags: 0x4200, out: "a" }]);
+  const zipped = (kmx: Buffer) => makeZip([{ name: "k.kmx", data: kmx }]);
+
+  it("refuses a truncated .kmx and counts that point past the file, quickly", () => {
+    expect(() => importKmp(zipped(good.subarray(0, 40)))).toThrow(KeyboardImportError);
+    for (const [offset, value] of [
+      [24, 0xffffffff],
+      [28, 0xffffffff],
+      [32, 0xfffffff0],
+      [36, 0xfffffff0],
+    ] as const) {
+      const bad = Buffer.from(good);
+      bad.writeUInt32LE(value, offset);
+      expect(() => importKmp(zipped(bad)), `header ${offset}`).toThrow(KeyboardImportError);
+    }
+    const bigKeys = Buffer.from(good);
+    bigKeys.writeUInt32LE(0xffffffff, 64 + 24 + 16); // the main group claims 4 billion keys
+    expect(() => importKmp(zipped(bigKeys))).toThrow(KeyboardImportError);
+  });
+
+  it("refuses a rule whose output offset points outside the file", () => {
+    const bad = Buffer.from(good);
+    bad.writeUInt32LE(0x7fffffff, 64 + 48 + 12);
+    expect(() => importKmp(zipped(bad))).toThrow(KeyboardImportError);
+  });
+
+  it("refuses a .kmx entry declared larger than the entry limit without inflating it", () => {
+    const big = makeZip([{ name: "k.kmx", data: Buffer.alloc(16), declaredSize: 9 * 1024 * 1024 }]);
+    expect(() => importKmp(big)).toThrow(/larger than/);
+  });
+
+  it("stops a real deflate bomb: 40 MiB of zeros declared as 1 KiB", () => {
+    const bomb = makeZip([
+      { name: "k.kmx", data: Buffer.alloc(40 * 1024 * 1024), declaredSize: 1024 },
+    ]);
+    expect(bomb.length).toBeLessThan(100 * 1024);
+    expect(() => importKmp(bomb)).toThrow(/damaged or larger than it declares/);
+  });
+
+  it("refuses too many entries and ZIP64 markers", () => {
+    const many = makeZip(
+      Array.from({ length: 1001 }, (_, i) => ({
+        name: `f${i}`,
+        data: Buffer.alloc(1),
+        method: 0 as const,
+      })),
+    );
+    expect(() => importKmp(many)).toThrow(/entries/);
+    const z64 = Buffer.from(zipped(good));
+    z64.writeUInt16LE(0xffff, z64.length - 22 + 10);
+    expect(() => importKmp(z64)).toThrow(/ZIP64/);
+  });
+});
+
+describe("table identity", () => {
+  it("differs for two .kmp files with the same id and version", () => {
+    const a = importKmp(fixtureKmp());
+    const b = importKmp(fixtureKmp([{ name: "extra.txt", data: Buffer.from("x") }]));
+    expect(a.layout.source).toBe(b.layout.source);
+    const ta = buildCostTable(a.layout);
+    const tb = buildCostTable(b.layout);
+    expect(ta.id).toMatch(/^keyman:test_az@1\.2#[0-9a-f]{12}$/);
+    expect(ta.id).not.toBe(tb.id);
+    expect(ta.version).toBe("1.2+cost1");
   });
 });
 

@@ -324,7 +324,7 @@ export interface SuggestOptions extends RequestOptions {
 }
 
 /**
- * The `ready` capability that says `suggest` takes `costTable` (PanGloss #1058, not built yet). The exact string
- * is an assumption to confirm when #1058 lands.
+ * The `ready` capability that says `suggest` takes `costTable` (PanGloss #1058; the string is the one pinned on
+ * that issue).
  */
 export const COST_TABLE_CAPABILITY = "suggest.costTable";

@@ -82,6 +82,8 @@ export interface ZipFile {
   data: Buffer;
   method?: 0 | 8;
   flags?: number;
+  /** Declared uncompressed size when it should differ from the data (a lying archive). */
+  declaredSize?: number;
 }
 
 export function makeZip(files: ZipFile[]): Buffer {
@@ -99,7 +101,7 @@ export function makeZip(files: ZipFile[]): Buffer {
     lh.writeUInt16LE(method, 8);
     lh.writeUInt32LE(crc32(f.data), 14);
     lh.writeUInt32LE(body.length, 18);
-    lh.writeUInt32LE(f.data.length, 22);
+    lh.writeUInt32LE(f.declaredSize ?? f.data.length, 22);
     lh.writeUInt16LE(name.length, 26);
     parts.push(lh, name, body);
     const ch = Buffer.alloc(46);
@@ -110,7 +112,7 @@ export function makeZip(files: ZipFile[]): Buffer {
     ch.writeUInt16LE(method, 10);
     ch.writeUInt32LE(crc32(f.data), 16);
     ch.writeUInt32LE(body.length, 20);
-    ch.writeUInt32LE(f.data.length, 24);
+    ch.writeUInt32LE(f.declaredSize ?? f.data.length, 24);
     ch.writeUInt16LE(name.length, 28);
     ch.writeUInt32LE(off, 42);
     central.push(ch, name);

@@ -8,7 +8,7 @@ export interface KeyboardLayout {
   /** `fr-windows`, `keyman:basic_kbdfr`. */
   id: string;
   name: string;
-  /** Data version: `cldr-42`, or the Keyman keyboard's version. */
+  /** Data version: `42` (CLDR release), , or the Keyman keyboard's version. */
   version: string;
   /** `cldr:<layout>` or `keyman:<id>@<version>`: the `source` of the cost table. */
   source: string;
@@ -28,4 +28,6 @@ export interface CostTable {
   sub: Record<string, Record<string, number>>;
   ins: Record<string, number>;
   del: Record<string, number>;
+  /** `trans["xy"]`: typed xy, meant yx. Empty means `defaultCosts.trans`. */
+  trans: Record<string, number>;
 }
