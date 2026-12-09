@@ -2,18 +2,15 @@ import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
 import { type CatalogProject, chooseGrammar, type LanguageSources } from "../language/index.ts";
 import type { Result, SearchHit } from "../types.ts";
-import { type FileOmissions, noOmissions } from "./files.ts";
 import {
   type Extracted,
   extractFiles,
-  type FindOptions,
-  findWordformsIn,
-  type Occurrence,
   type ReadError,
-  routeSpans,
   type SourceFile,
   type VernacularFilter,
-} from "./occurrences.ts";
+} from "../words/index.ts";
+import { type FileOmissions, noOmissions } from "./files.ts";
+import { type FindOptions, findWordformsIn, type Occurrence, routeSpans } from "./occurrences.ts";
 import { type Lexicon, type ResolvedQuery, type ResolvedToken, resolveQuery } from "./resolve.ts";
 import {
   type SearchCounts,

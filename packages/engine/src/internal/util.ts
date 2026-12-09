@@ -11,3 +11,6 @@ export const fail = <T>(code: string, message: string): Result<T> => ({
 
 /** The primary language subtag of a BCP 47 tag, lowercased. */
 export const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
+
+/** Lets timers and I/O run; used between files so a large workspace cannot freeze the host. */
+export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r, 0));

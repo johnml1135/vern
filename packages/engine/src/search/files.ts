@@ -1,4 +1,5 @@
-import type { SourceFile } from "./occurrences.ts";
+import { yieldToLoop } from "../internal/util.ts";
+import type { SourceFile } from "../words/index.ts";
 
 /** A file the host could read: its size is known before it is read. */
 export interface FileCandidate {
@@ -40,9 +41,6 @@ export const noOmissions = (): FileOmissions => ({
   overTotal: 0,
   listingCapped: false,
 });
-
-/** Lets timers and I/O run; used between files so a large workspace cannot freeze the host. */
-export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 /**
  * Reads candidates in order within the limits, never reading what it leaves out, and counts each

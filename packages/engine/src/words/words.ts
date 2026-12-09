@@ -2,7 +2,7 @@ import type { Extraction } from "@vern/extract";
 import type { PanGlossEngine } from "../engine.ts";
 import { resolveSpanLanguages } from "../language/index.ts";
 import type { Result } from "../types.ts";
-import type { SourceFile, VernacularFilter } from "./occurrences.ts";
+import type { RawWord, SourceFile, VernacularFilter } from "./types.ts";
 
 /**
  * Most UTF-16 units sent in one `segment` request. serve refuses a request line over 1,048,576 bytes
@@ -109,18 +109,12 @@ async function segmentPieces(
   return { ok: true, value: out };
 }
 
-/** A word of a file: its text as decoded, and its raw range (UTF-16 offsets into the file). */
-export interface RawWord {
-  text: string;
-  start: number;
-  end: number;
-}
-
 /**
  * Decoded units kept either side of a raw window: enough that no word within it is cut by the window's
- * edge, small enough that a hover sends a few hundred characters rather than the paragraph.
+ * edge, small enough that a hover sends a few hundred characters rather than the paragraph. A word
+ * longer than that comes back flagged `cutAtStart`/`cutAtEnd`, and the caller widens the pad.
  */
-const WINDOW_PAD = 256;
+export const WINDOW_PAD = 256;
 
 /** Smallest decoded index of `span` whose raw offset is at least `raw` (the span's length if none). */
 function decodedAtOrAfter(span: Extraction["spans"][number], raw: number): number {
@@ -138,11 +132,12 @@ function decodedAtOrAfter(span: Extraction["spans"][number], raw: number): numbe
 function windowOf(
   span: Extraction["spans"][number],
   [a, b]: readonly [number, number],
+  pad: number,
 ): [number, number] | undefined {
   if (span.raw[1] < a || span.raw[0] > b) return undefined;
   const text = span.text;
-  let from = Math.max(0, decodedAtOrAfter(span, a) - 1 - WINDOW_PAD);
-  let to = Math.min(text.length, decodedAtOrAfter(span, b + 1) + WINDOW_PAD);
+  let from = Math.max(0, decodedAtOrAfter(span, a) - 1 - pad);
+  let to = Math.min(text.length, decodedAtOrAfter(span, b + 1) + pad);
   if (from > 0 && isHighSurrogate(text.charCodeAt(from - 1))) from--;
   if (to < text.length && isHighSurrogate(text.charCodeAt(to - 1))) to++;
   return [from, to];
@@ -162,6 +157,8 @@ export async function wordsOfExtraction(
     segmenter: Pick<PanGlossEngine, "segment">;
     vernacular?: VernacularFilter;
     window?: readonly [number, number];
+    /** Units kept either side of the window; default `WINDOW_PAD`. */
+    pad?: number;
     signal?: AbortSignal;
   },
 ): Promise<{ words: RawWord[]; failed?: string }> {
@@ -172,7 +169,7 @@ export async function wordsOfExtraction(
     if (filter && sources && !filter.accepts(resolveSpanLanguages(span, sources).languages))
       continue;
     if (opts.window) {
-      const w = windowOf(span, opts.window);
+      const w = windowOf(span, opts.window, opts.pad ?? WINDOW_PAD);
       if (w) pieces.push(...piecesOf(span, w[0], w[1]));
     } else pieces.push(...piecesOf(span));
   }
@@ -187,7 +184,14 @@ export async function wordsOfExtraction(
     }
     for (const w of r.value) {
       const [start, end] = w.piece.span.map.rangeToRaw([w.piece.at + w.start, w.piece.at + w.end]);
-      words.push({ text: w.piece.text.slice(w.start, w.end), start, end });
+      const { span, at, text } = w.piece;
+      const word: RawWord = { text: text.slice(w.start, w.end), start, end };
+      // A word touching an edge the window made (not whitespace or the span's end) may be longer.
+      if (w.start === 0 && at > 0 && !/\s/.test(span.text.charAt(at - 1))) word.cutAtStart = true;
+      const after = at + text.length;
+      if (w.end === text.length && after < span.text.length && !/\s/.test(span.text.charAt(after)))
+        word.cutAtEnd = true;
+      words.push(word);
     }
   }
   return { words };

@@ -1,28 +1,15 @@
-import {
-  type CodeExtractors,
-  type CodeLanguage,
-  type Diagnostic,
-  type Extraction,
-  type Extractor,
-  formatFor,
-} from "@vern/extract";
+import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import type { PanGlossEngine } from "../engine.ts";
+import { yieldToLoop } from "../internal/util.ts";
+import { type LanguageSources, resolveSpanLanguages } from "../language/index.ts";
 import {
-  type LanguageSources,
-  resolveSpanLanguages,
-  vernacularMatcher,
-} from "../language/index.ts";
-import type { Result } from "../types.ts";
-import { yieldToLoop } from "./files.ts";
-import { type RawWord, wordsOfExtraction } from "./words.ts";
-
-/** A file the host read: `path` is the host's name for it, kept in every occurrence. */
-export interface SourceFile {
-  path: string;
-  text: string;
-  /** The editor's language id for an open buffer; used when the path's extension names no format. */
-  languageId?: string;
-}
+  type Extracted,
+  extractFiles,
+  type ReadError,
+  type SourceFile,
+  type VernacularFilter,
+  wordsOfExtraction,
+} from "../words/index.ts";
 
 /** Where a wordform sits in a file. Line and column are 0-based UTF-16 positions; start and end are raw offsets. */
 export interface Occurrence {
@@ -37,76 +24,6 @@ export interface WordformOccurrences {
   /** Capped at `maxOccurrences`; `count` is the true total. */
   occurrences: Occurrence[];
   count: number;
-}
-
-const LANGUAGE_NAMES: Record<CodeLanguage, string> = {
-  typescript: "TypeScript",
-  javascript: "JavaScript",
-  python: "Python",
-  csharp: "C#",
-  rust: "Rust",
-};
-
-const reason = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-
-/** A file a reader exists for but could not be read, and why. */
-export interface ReadError {
-  path: string;
-  message: string;
-}
-
-/** One file read once: its spans and diagnostics, or why it has none. */
-export type Extracted =
-  | { file: SourceFile; extraction: Extraction }
-  /** No reader for its extension (or no code extractors for a code file). */
-  | { file: SourceFile; skipped: true }
-  | { file: SourceFile; error: string };
-
-/** No reader is a skip; a reader that cannot start (a grammar that will not load) is an error value. */
-async function extractorFor(
-  file: SourceFile,
-  code: CodeExtractors | undefined,
-): Promise<{ extractor: Extractor } | { skipped: true } | { error: string }> {
-  const reader = formatFor(file.path, file.languageId);
-  if (!reader) return { skipped: true };
-  if ("extractor" in reader) return reader;
-  if (!code) return { skipped: true };
-  try {
-    return { extractor: await code.get(reader.code) };
-  } catch (e) {
-    return { error: `could not load the ${LANGUAGE_NAMES[reader.code]} grammar: ${reason(e)}` };
-  }
-}
-
-/**
- * Reads each file once: the one extraction a search's routing and word-finding both use. An abort
- * between files returns the files read so far.
- */
-export async function extractFiles(
-  files: SourceFile[],
-  opts: { code?: CodeExtractors; signal?: AbortSignal; sliceMs?: number } = {},
-): Promise<Extracted[]> {
-  const out: Extracted[] = [];
-  const slice = opts.sliceMs ?? 15;
-  let sliceStart = Date.now();
-  for (const file of files) {
-    if (opts.signal?.aborted) break;
-    if (Date.now() - sliceStart >= slice) {
-      await yieldToLoop();
-      sliceStart = Date.now();
-    }
-    const found = await extractorFor(file, opts.code);
-    if (!("extractor" in found)) {
-      out.push({ file, ...found });
-      continue;
-    }
-    try {
-      out.push({ file, extraction: found.extractor.extract(file.text) });
-    } catch (e) {
-      out.push({ file, error: `extraction failed: ${reason(e)}` });
-    }
-  }
-  return out;
 }
 
 /** Where each span of the files goes, without reading its words (#21). */
@@ -138,22 +55,6 @@ export function routeSpans(
   }
   return { projects: [...projects], unrouted };
 }
-
-/**
- * Which spans a search reads: those `accepts` takes, given the span's declared languages (`sources`
- * finds them per file). `tags` are the vernacular writing systems the run's casing rules come from.
- */
-export interface VernacularFilter {
-  readonly tags: readonly string[];
-  readonly sources: (file: SourceFile) => LanguageSources;
-  accepts(languages: readonly string[]): boolean;
-}
-
-/** One project's vernacular: `chooseGrammar`'s matching, so sr-Latn text is not sr-Cyrl's. */
-export const vernacularFilter = (
-  tags: readonly string[],
-  sources: VernacularFilter["sources"],
-): VernacularFilter => ({ tags, sources, accepts: vernacularMatcher(tags) });
 
 export interface FindOptions {
   /** Finds the words of a text (`segment`); the loaded project's writing systems decide what a letter is. */
@@ -284,61 +185,4 @@ export async function findWordformsIn(
     if (failed) errors.push({ path: file.path, message: failed });
   }
   return { wordforms, skipped, errors, diagnosed };
-}
-
-/** What `wordsOfText` and `wordAtOffset` need beyond the file. */
-export type WordsOptions = Pick<FindOptions, "segmenter" | "vernacular" | "code" | "signal">;
-
-async function wordsNear(
-  file: SourceFile,
-  window: readonly [number, number] | undefined,
-  opts: WordsOptions,
-): Promise<Result<RawWord[]>> {
-  const [e] = await extractFiles([file], {
-    ...(opts.code ? { code: opts.code } : {}),
-    ...(opts.signal ? { signal: opts.signal } : {}),
-  });
-  if (!e || "skipped" in e) return { ok: true, value: [] };
-  if ("error" in e) return { ok: false, error: { code: "unreadable", message: e.error } };
-  const { words, failed } = await wordsOfExtraction(file, e.extraction, {
-    segmenter: opts.segmenter,
-    ...(opts.vernacular ? { vernacular: opts.vernacular } : {}),
-    ...(window ? { window } : {}),
-    ...(opts.signal ? { signal: opts.signal } : {}),
-  });
-  return failed
-    ? { ok: false, error: { code: "segment_failed", message: failed } }
-    : { ok: true, value: words };
-}
-
-/**
- * The words of this file, the same words a search finds: decoded prose only, the project's
- * vernacular only, a single hyphen joining (`rata-rata`), an apostrophe kept (`ng'ombe`). With
- * `range` (raw offsets) the words lying wholly inside it, reading only that stretch of the file.
- * The panel's selection and whole-document runs use this.
- */
-export async function wordsOfText(
-  file: SourceFile,
-  opts: WordsOptions & { range?: readonly [number, number] },
-): Promise<Result<RawWord[]>> {
-  const r = await wordsNear(file, opts.range, opts);
-  if (!r.ok || !opts.range) return r;
-  const [a, b] = opts.range;
-  return { ok: true, value: r.value.filter((w) => w.start >= a && w.end <= b) };
-}
-
-/**
- * The word at a raw offset (a cursor between a word's first and last character, edges included), or
- * undefined where there is none. Segments a window around the offset, not the paragraph, so a hover
- * stays fast.
- */
-export async function wordAtOffset(
-  file: SourceFile,
-  offset: number,
-  opts: WordsOptions,
-): Promise<Result<RawWord | undefined>> {
-  const r = await wordsNear(file, [offset, offset], opts);
-  if (!r.ok) return r;
-  const inside = r.value.filter((w) => w.start <= offset && offset <= w.end);
-  return { ok: true, value: inside.find((w) => offset < w.end) ?? inside[0] };
 }

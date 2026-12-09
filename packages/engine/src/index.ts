@@ -31,3 +31,4 @@ export {
 export { ServeEngine, type ServeEngineOptions } from "./serve-engine.ts";
 export { mapFull, mapLight } from "./trace-details.ts";
 export * from "./types.ts";
+export * from "./words/index.ts";

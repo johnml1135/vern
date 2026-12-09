@@ -70,4 +70,67 @@ describe("the words of a text, for the panel, hover and selection", () => {
     const r = await wordsOfText(file(text, "a.xml"), { segmenter });
     expect(r.ok && r.value.map((w) => text.slice(w.start, w.end))).toEqual(["a&#98;c", "dd"]);
   });
+
+  describe("a word at the window's edge", () => {
+    const hit = async (text: string, offset: number) => {
+      const r = await wordAtOffset(file(text), offset, { segmenter });
+      return r.ok ? r.value : "error";
+    };
+
+    it("comes back whole when it is far longer than the window", async () => {
+      const text = `aa ${"x".repeat(600)} bb`;
+      for (const at of [3, 303, 603]) {
+        expect(await hit(text, at)).toEqual({ text: "x".repeat(600), start: 3, end: 603 });
+      }
+    });
+
+    it("comes back whole at 300 units, and a word crossing the edge is read from both sides", async () => {
+      const long = "y".repeat(300);
+      const text = `${"word ".repeat(100)}${long} ${"word ".repeat(100)}`;
+      const start = 500;
+      for (const at of [start, start + 150, start + 300]) {
+        expect(await hit(text, at)).toEqual({ text: long, start, end: start + 300 });
+      }
+    });
+
+    it("keeps an astral letter whole when the window edge falls inside it", async () => {
+      const long = "\u{1d431}".repeat(300); // 600 units
+      const text = `aa ${long} bb`;
+      // Cursors near each end, so only one edge of the window cuts the word. PanGloss does not take U+FFFD (what a cut pair becomes on the wire) for a letter.
+      const strict = {
+        segment: async (req: { text: string }) => ({
+          ok: true,
+          value: {
+            words: [...req.text.matchAll(/[^\s\uFFFD]+/gu)].map((m) => ({
+              start: m.index,
+              end: m.index + m[0].length,
+              text: m[0],
+            })),
+          },
+        }),
+      } as unknown as typeof segmenter;
+      for (const at of [5, 6, 7, 8, 598, 599, 600, 601]) {
+        const r = await wordAtOffset(file(text), at, { segmenter: strict });
+        expect(r).toEqual({ ok: true, value: { text: long, start: 3, end: 603 } });
+      }
+    });
+
+    it("gives the later word when two words touch at the cursor", async () => {
+      const touching = {
+        segment: async (req: { text: string }) => ({
+          ok: true,
+          value: {
+            words: [
+              { start: 0, end: 2, text: req.text.slice(0, 2) },
+              { start: 2, end: 4, text: req.text.slice(2, 4) },
+            ],
+          },
+        }),
+      } as unknown as typeof segmenter;
+      const r = await wordAtOffset(file("abcd"), 2, { segmenter: touching });
+      expect(r).toEqual({ ok: true, value: { text: "cd", start: 2, end: 4 } });
+      const end = await wordAtOffset(file("abcd"), 4, { segmenter: touching });
+      expect(end).toEqual({ ok: true, value: { text: "cd", start: 2, end: 4 } });
+    });
+  });
 });
