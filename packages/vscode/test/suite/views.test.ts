@@ -10,7 +10,7 @@ interface Manifest {
 }
 
 suite("vern sidebar views (#135)", () => {
-  test("the Vern container holds Search, Words and the Grammar Guide, and the editor panel is gone", async () => {
+  test("the Vern container holds Search, Words, the Root finder and the Grammar Guide, and the editor panel is gone", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext, "extension is installed in the test host");
     await ext.activate();
@@ -21,13 +21,13 @@ suite("vern sidebar views (#135)", () => {
     );
     assert.deepStrictEqual(
       manifest.contributes.views.vern?.map((v) => v.id),
-      ["vern.searchView", "vern.words", "vern.guide"],
+      ["vern.searchView", "vern.words", "vern.rootFinder", "vern.guide"],
     );
     assert.strictEqual(manifest.contributes.views.explorer, undefined);
 
     // VS Code adds a `<view>.focus` command for each registered view: the providers are all there.
     const commands = await vscode.commands.getCommands(true);
-    for (const id of ["vern.searchView", "vern.words", "vern.guide"])
+    for (const id of ["vern.searchView", "vern.words", "vern.rootFinder", "vern.guide"])
       assert.ok(commands.includes(`${id}.focus`), `${id} is registered`);
     assert.ok(!commands.includes("vern.search.focus"), "no vern.search view remains");
     for (const c of ["vern.words.filter", "vern.words.refresh", "vern.words.open"])
