@@ -230,6 +230,37 @@ describe("EnginePool", () => {
     expect(lines[0]).toContain("dispose boom");
   });
 
+  it("hands out one handle per project", () => {
+    const { pool } = setup();
+    expect(pool.engine(A)).toBe(pool.engine(A));
+    expect(pool.engine(A)).not.toBe(pool.engine(B));
+  });
+
+  it("clears a project's memo when its serve stops, by release or by eviction", async () => {
+    const { pool } = setup({ maxLoaded: 1 });
+    const a = pool.engine(A);
+    await a.loadProject(A); // an idle engine passes through uncached, so start it first
+    await a.analyze("waefrathi", light);
+    expect(a.peek("waefrathi", "light")).toBeDefined();
+    await pool.release(A);
+    // Restart on the same grammar: nothing was asked of the old handle while idle, so only an eager clear empties it.
+    await pool.engine(A).loadProject(A);
+    expect(a.peek("waefrathi", "light")).toBeUndefined();
+    const b = pool.engine(A);
+    await b.analyze("waefrathi", light);
+    expect(b.peek("waefrathi", "light")).toBeDefined();
+    await pool.engine(B).analyze("membacanya", light); // maxLoaded 1: evicts A
+    await pool.engine(A).loadProject(A); // evicts B, restarts A
+    expect(b.peek("waefrathi", "light")).toBeUndefined();
+  });
+
+  it("drops the handle of a released project", async () => {
+    const { pool } = setup();
+    const before = pool.engine(A);
+    await pool.release(A);
+    expect(pool.engine(A)).not.toBe(before);
+  });
+
   it("refuses to load a different project through a project's engine", async () => {
     const { pool } = setup();
     expect(await pool.engine(A).loadProject(B)).toMatchObject({

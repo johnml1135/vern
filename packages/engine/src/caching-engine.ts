@@ -65,9 +65,15 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.segment(request, opts);
   }
 
-  dispose(): Promise<void> {
+  /** Forgets every memoised answer now (the serve behind it stopped, so they would only pin memory). */
+  clear(): void {
     this.#cache.clear();
     this.#inflight.clear();
+    this.#grammar = undefined;
+  }
+
+  dispose(): Promise<void> {
+    this.clear();
     return this.#inner.dispose();
   }
 

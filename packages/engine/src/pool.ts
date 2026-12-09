@@ -248,6 +248,8 @@ export class EnginePool {
         this.#opts.onLog?.(`stopping ${entry.project}: dispose failed: ${String(e)}`);
       } finally {
         if (this.#entries.get(entry.project) === entry) this.#entries.delete(entry.project);
+        // The memo belongs to the serve's grammar; a stopped serve's answers only pin memory.
+        this.#handles.get(entry.project)?.clear();
         this.#emit(entry.project, { kind: "idle" });
       }
     })();
@@ -288,10 +290,11 @@ export class EnginePool {
     entry.idleTimer = undefined;
   }
 
-  /** Stops one project's engine. A later request starts it again. */
+  /** Stops one project's engine and forgets its handle (the project is replaced or no longer configured). A later request starts it again. */
   async release(project: string): Promise<void> {
     const entry = this.#entries.get(project);
     if (entry) await this.#stop(entry);
+    this.#handles.delete(project);
   }
 
   /** Stops every engine; later requests fail with `disposed`. */
