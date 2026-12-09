@@ -9,7 +9,7 @@ import { mapSegment } from "../src/segment.ts";
 import { MAX_REQUEST_LINE_BYTES } from "../src/serve-client.ts";
 
 // Cancel (PanGloss #1002, serve-protocol.md "Bounds and cancel"). cancel.wire.jsonl was recorded from
-// pangloss v0.39.23 on a copy of Motif-J5-Indonesian (O41); FakePangloss is held to it here and the
+// pangloss v0.39.24 on a copy of an MIT conformance witness (O41); FakePangloss is held to it here and the
 // live test replays it against the binary.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const basic = fileURLToPath(new URL("./fixtures/basic.transcript.jsonl", import.meta.url));
@@ -27,9 +27,9 @@ const readWire = (): Exchange[] =>
     .slice(1)
     .map((l) => JSON.parse(l) as Exchange);
 
-/** The replies carry the grammar's identity, which a fake does not have; everything else is compared. */
+/** The replies carry the grammar's identity, which a fake does not have; everything else is compared (a screen's counters depend on the grammar's tables). */
 const withoutIdentity = (m: Record<string, unknown>) => {
-  const { grammarId: _g, configHash: _c, ...rest } = m;
+  const { grammarId: _g, configHash: _c, screen: _s, ...rest } = m;
   // FakePangloss leaves a word's `lang` out (fake-segment.ts); the rest of the word is compared.
   if (Array.isArray(rest.words)) {
     rest.words = rest.words.map(({ lang: _l, ...w }: Record<string, unknown>) => w);

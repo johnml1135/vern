@@ -6,7 +6,7 @@ import { fakeSegment } from "../src/fake-segment.ts";
 import { FakeEngine, type PanGlossEngine, type SegmentRequest, ServeEngine } from "../src/index.ts";
 
 // Acceptance transcript for the `segment` op (O41): test/fixtures/segment.transcript.jsonl was
-// recorded from pangloss v0.39.23 on a copy of Motif-J5-Indonesian; the live test replays it
+// recorded from pangloss v0.39.24 on a copy of an MIT conformance witness (scripts/record-transcript.mjs); the live test replays it
 // against the real binary.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const transcriptPath = fileURLToPath(
@@ -45,11 +45,11 @@ describe("segment over the recorded transcript", () => {
     const e = await loaded();
     expect(await e.segment(asked(0))).toEqual({
       ok: true,
-      value: { results: [true, false, true, false, false, true], lang: "id" },
+      value: { results: [true, false, true, false, false, true], lang: "en" },
     });
     expect(await e.segment(asked(2))).toEqual({
       ok: true,
-      value: { results: [true, true, true, true, false, false], lang: "id" },
+      value: { results: [true, true, true, true, false, false], lang: "en" },
     });
   });
 
@@ -90,7 +90,7 @@ describe("segment over the recorded transcript", () => {
       [6, 8, "ef"],
     ]);
     expect(spanned.ok && (spanned.value as { words: { lang?: string }[] }).words[0]?.lang).toBe(
-      "id",
+      "en",
     );
   });
 

@@ -175,7 +175,7 @@ export interface SegmentSpan {
 export type OffsetCheckpoint = readonly [number, number] | readonly [number, number, number];
 
 /**
- * A `segment` request (PanGloss serve op, v0.39.23). `isWordForming` and `joinsWords` ask about single
+ * A `segment` request (PanGloss serve op, v0.39.24). `isWordForming` and `joinsWords` ask about single
  * characters (one Unicode scalar value each, at most 4096) in the writing system `lang` (default: the
  * default vernacular one). `words` splits `text` (at most 1 MiB of UTF-8) into words; `spans` limits it
  * and names each span's writing system, `offsetMap` makes the answer's offsets raw instead of decoded.

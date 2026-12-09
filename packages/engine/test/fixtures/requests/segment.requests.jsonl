@@ -1,0 +1,11 @@
+{"op": "segment", "mode": "isWordForming", "lang": "en", "chars": ["a", "'", "7", "-", "​", "é"]}
+{"op": "segment", "mode": "isWordForming", "chars": ["a", "'"]}
+{"op": "segment", "mode": "joinsWords", "chars": ["'", "’", "‍", "‌", "-", "a"]}
+{"op": "segment", "mode": "words", "text": "don't well-known é"}
+{"op": "segment", "mode": "words", "text": "'tis dogs' a''b"}
+{"op": "segment", "mode": "words", "text": "x𝒜y z"}
+{"op": "segment", "mode": "words", "text": "a‍b a-b"}
+{"op": "segment", "mode": "words", "text": "ab cd ef", "spans": [{"start": 0, "end": 2}, {"start": 6, "end": 8}]}
+{"op": "segment", "mode": "words", "text": "don't é", "offsetMap": [[7, 12]]}
+{"op": "segment", "mode": "words", "text": "  "}
+{"op": "segment", "mode": "isWordForming", "lang": "zz", "chars": ["a"]}

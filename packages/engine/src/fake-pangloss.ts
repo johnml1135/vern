@@ -8,7 +8,7 @@ import type { SegmentRequest } from "./types.ts";
 // transcript. Run it as `node fake-pangloss.ts <transcript.jsonl>`.
 //
 // Transcript format, one JSON object per line:
-//   {"type":"transcript","pin":"v0.39.23","schema":"pangloss.serve","schemaVersion":4}
+//   {"type":"transcript","pin":"v0.39.24","schema":"pangloss.serve","schemaVersion":4}
 //   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
 //   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
 //   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying
@@ -72,19 +72,26 @@ export function runFakePangloss(
   const held = new Map<string, Record<string, unknown>>();
   const pendingCancels = new Set<string>();
   const answered = new Set<string>();
+  const cancelledBody = (req: Record<string, unknown>): Record<string, unknown> => {
+    if (req.op === "segment") {
+      return {
+        mode: req.mode,
+        ...(req.mode === "words" ? { words: [] } : { lang: req.lang ?? "en", results: [] }),
+      };
+    }
+    // A cancelled screen keeps the rows it reached (none here) and says nothing about the rest.
+    if (req.op === "screen") {
+      return {
+        build: { status: "built" },
+        counts: { yes: 0, no: 0, undecided: 0 },
+        rows: [],
+        screen: { cycleSkips: 0, peakStates: 0, preimages: 0, steps: 0, tableBytes: 0 },
+      };
+    }
+    return { status: "CANCELLED", exitCode: 0, result: "", workSteps: 0, guessed: false };
+  };
   const cancelled = (id: string, req: Record<string, unknown>) =>
-    send({
-      id,
-      type: "result",
-      op: req.op,
-      stopReason: "cancelled",
-      ...(req.op === "segment"
-        ? {
-            mode: req.mode,
-            ...(req.mode === "words" ? { words: [] } : { lang: req.lang ?? "id", results: [] }),
-          }
-        : { status: "CANCELLED", exitCode: 0, result: "", workSteps: 0, guessed: false }),
-    });
+    send({ id, type: "result", op: req.op, stopReason: "cancelled", ...cancelledBody(req) });
   createInterface({ input })
     .on("line", (line) => {
       if (line.trim() === "") return;

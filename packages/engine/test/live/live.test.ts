@@ -3,12 +3,7 @@ import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
-import {
-  CliQueryScreen,
-  type SegmentRequest,
-  ServeEngine,
-  searchMorphemes,
-} from "../../src/index.ts";
+import { ServeClient, ServeEngine, type ServeError } from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
 const bin = process.env.PANGLOSS_BIN;
@@ -26,126 +21,80 @@ describe.skipIf(!bin)("live pangloss", () => {
   });
 });
 
-// Needs a COPY of a project too: VERN_TEST_FWDATA=/tmp/.../Motif-J5-Indonesian.fwdata (never the
-// original). The words are Indonesian: one parses (meN- + baca), one does not, one has letters
-// outside the alphabet.
+// Needs a COPY of the MIT conformance witness the transcripts were recorded on:
+// VERN_TEST_FWDATA=/tmp/.../project.fwdata, from fieldworks-parser-conformance
+// edge-cases/adhoc-prohibition-affix-environment-copies/fieldworks (never the original, never lane data).
 const fwdata = process.env.VERN_TEST_FWDATA;
 
 describe.skipIf(!bin || !fwdata)("live ServeEngine", () => {
-  it("analyzes three words in full and light mode", async () => {
+  it("analyzes words in full and light mode", async () => {
     const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000 });
     try {
       expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
       expect(engine.state).toMatchObject({ kind: "ready", loadMs: expect.any(Number) });
 
-      const full = async (w: string) => {
-        const r = await engine.analyze(w, { detail: "full" });
+      const analyze = async (w: string, detail: "full" | "light") => {
+        const r = await engine.analyze(w, { detail });
         if (!r.ok) throw new Error(r.error.message);
         return r.value;
       };
-      const light = async (w: string) => {
-        const r = await engine.analyze(w, { detail: "light" });
-        if (!r.ok) throw new Error(r.error.message);
-        return r.value;
-      };
-
-      const membaca = await full("membaca");
-      expect(membaca.status).toBe("ok");
-      expect(membaca.analyses[0]?.morphs.map((m) => [m.headword, m.gloss])).toEqual([
-        ["meN", "AV"],
-        ["baca", "read"],
+      const taga = await analyze("taga", "full");
+      expect(taga.status).toBe("ok");
+      expect(taga.analyses.map((a) => a.morphs.map((m) => m.headword))).toEqual([
+        ["ta", "ga"],
+        ["ta", "ga"],
       ]);
-      expect(await full("waefrathi")).toMatchObject({ status: "no-parse", analyses: [] });
-      expect(await full("xqzvk")).toMatchObject({ status: "invalid-shape", analyses: [] });
+      expect(await analyze("tada", "full")).toMatchObject({ status: "no-parse", analyses: [] });
+      expect(await analyze("zzz", "full")).toMatchObject({ status: "invalid-shape", analyses: [] });
+      expect(await analyze("taga", "light")).toMatchObject({ status: "ok", analyses: [] });
+      expect(await analyze("tada", "light")).toMatchObject({ status: "no-parse", signature: "-" });
+    } finally {
+      await engine.dispose();
+    }
+  }, 120_000);
+});
 
-      expect(await light("membaca")).toMatchObject({
-        status: "ok",
-        analyses: [],
-        signature: "+|mem+?baca",
+/** Timings differ run to run; every other byte of a reply must be what was recorded. */
+const stable = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(stable);
+  if (typeof v !== "object" || v === null) return v;
+  return Object.fromEntries(
+    Object.entries(v)
+      .filter(([k]) => !/(Seconds|Ns|Ms)$/.test(k))
+      .map(([k, x]) => [k, stable(x)]),
+  );
+};
+
+// Every recorded transcript was recorded from this binary on the witness; replaying each request
+// live must give the recorded reply, so the recordings cannot drift from what the pin does.
+describe.skipIf(!bin || !fwdata)("live transcripts", () => {
+  for (const name of ["witness", "segment"]) {
+    it(`replays ${name}.transcript.jsonl as recorded`, async () => {
+      const { entries } = parseTranscript(
+        readFileSync(new URL(`../fixtures/${name}.transcript.jsonl`, import.meta.url), "utf8"),
+      );
+      const client = new ServeClient({
+        command: bin as string,
+        args: ["serve", "--project", fwdata as string, "--guess=false"],
+        readyTimeoutMs: 60_000,
       });
-      expect(await light("waefrathi")).toMatchObject({ status: "no-parse", signature: "-" });
-      expect(await light("xqzvk")).toMatchObject({ status: "invalid-shape" });
-    } finally {
-      await engine.dispose();
-    }
-  }, 120_000);
-});
-
-// `screen --query` then analyze: the root baca (entry id from the Indonesian transcript) is used by
-// membaca and not by xqzvk. Same copy of the project, same binary.
-describe.skipIf(!bin || !fwdata)("live morpheme search", () => {
-  it("confirms membaca for the root baca", async () => {
-    const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000 });
-    try {
-      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
-      const r = await searchMorphemes(
-        {
-          screen: new CliQueryScreen({
-            command: bin as string,
-            grammar: fwdata as string,
-            timeoutMs: 120_000,
-          }),
-          engine,
-        },
-        {
-          version: "motif.query.v2",
-          from: "wordforms",
-          where: { morph: "entry:22821834-bee9-4902-a6bc-8507ab88dfc4" },
-        },
-        ["membaca", "xqzvk"],
-      );
-      if (!r.ok) throw new Error(r.error.message);
-      expect(r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([["membaca", "confirmed"]]);
-
-      // A stale id is an error, not an empty result.
-      const stale = await searchMorphemes(
-        {
-          screen: new CliQueryScreen({
-            command: bin as string,
-            grammar: fwdata as string,
-            timeoutMs: 120_000,
-          }),
-          engine,
-        },
-        {
-          version: "motif.query.v2",
-          from: "wordforms",
-          where: { morph: "entry:00000000-0000-0000-0000-000000000001" },
-        },
-        ["membaca"],
-      );
-      expect(stale).toMatchObject({ ok: false, error: { code: "query_refused" } });
-    } finally {
-      await engine.dispose();
-    }
-  });
-});
-
-// The segment transcript (O41) was recorded from this binary on the same project; replaying each
-// request live and mapping it the way the engine does must give the recorded answer.
-describe.skipIf(!bin || !fwdata)("live segment", () => {
-  it("answers every recorded request as recorded", async () => {
-    const entries = parseTranscript(
-      readFileSync(new URL("../fixtures/segment.transcript.jsonl", import.meta.url), "utf8"),
-    ).entries;
-    const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000 });
-    try {
-      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
-      for (const { request, response } of entries) {
-        const { op: _op, ...req } = request;
-        const r = await engine.segment(req as unknown as SegmentRequest);
-        if (response.type === "error") {
-          expect(r).toMatchObject({ ok: false, error: { code: response.code } });
-        } else if (response.mode === "words") {
-          expect(r).toMatchObject({ ok: true, value: { words: response.words } });
-        } else {
-          expect(r).toMatchObject({ ok: true, value: { results: response.results } });
+      try {
+        await client.start();
+        for (const { request, response } of entries) {
+          const { op, ...params } = request as { op: string } & Record<string, unknown>;
+          const got = await client.request(op, params).then(
+            ({ id: _id, ...r }) => r,
+            (e: ServeError) => ({ type: "error", code: e.code }),
+          );
+          const want =
+            response.type === "error" ? { type: "error", code: response.code } : response;
+          expect(stable(got), JSON.stringify(request).slice(0, 120)).toEqual(stable(want));
         }
+      } finally {
+        await client.dispose();
       }
-    } finally {
-      await engine.dispose();
-    }
-  }, 120_000);
+    }, 120_000);
+  }
 });
 
 // The cancel exchanges (O41) were recorded from this binary; replaying them must give the same

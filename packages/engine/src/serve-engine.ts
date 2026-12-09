@@ -28,7 +28,7 @@ export interface ServeEngineOptions {
   prefixArgs?: string[];
   /** Let the root guesser run. Off by default (L7): guesses blur known and unknown words. */
   guess?: boolean;
-  /** The resolved config's limits, passed as serve flags; serve takes no other config (v0.39.23). */
+  /** The resolved config's limits, passed as serve flags; serve takes no other config (v0.39.24). */
   limits?: ConfigLimits;
   readyTimeoutMs?: number;
   requestTimeoutMs?: number;

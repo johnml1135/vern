@@ -1,0 +1,15 @@
+{"op": "parse", "word": "taga"}
+{"op": "parse", "word": "taga", "traceDetails": true}
+{"op": "parse", "word": "ga", "traceDetails": true}
+{"op": "parse", "word": "tada"}
+{"op": "parse", "word": "zzz"}
+{"op": "check", "checks": [{"word": "ga"}, {"word": "Ga"}, {"word": "tada"}, {"word": "zzz"}, {"word": "taga"}]}
+{"op": "check", "checks": [{"word": "Ga"}], "casePolicy": "exact"}
+{"op": "check", "checks": [{"word": "ga"}], "languages": ["zz"]}
+{"op": "check", "checks": [{"word": "ga"}], "languages": ["en"], "casePolicy": "written-then-lower"}
+{"op": "screen", "words": ["ga", "taga", "tada", "da", "zzz"]}
+{"op": "screen", "words": ["ga", "taga", "tada", "da"], "queries": [{"name": "q", "objects": [{"kind": "root", "id": "949b5f1e-7bdb-4516-8559-fd35f7360972"}]}]}
+{"op": "screen", "words": ["ga", "taga"], "queries": [{"name": "q", "objects": [{"kind": "root", "id": "00000000-0000-0000-0000-000000000001"}]}]}
+{"op": "screen", "words": ["ga", "taga"], "queries": [{"name": "q", "objects": [{"kind": "root", "id": "00000000-0000-0000-0000-000000000001", "mayBeAbsent": true}]}]}
+{"op": "screen", "words": ["ga", "taga", "da"], "maxWork": 1}
+{"op": "screen", "words": []}
