@@ -356,6 +356,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const onChange = new Map<string, () => void>();
   context.subscriptions.push(
     treeChanged,
+    queries,
     docChanged,
     diagnostics,
     problems,

@@ -2,15 +2,18 @@ export const DEBOUNCE_MS = 150;
 /** A continuous writer (a build) must not hold results back for ever. */
 export const MAX_WAIT_MS = 2000;
 
-/** Trailing debounce; a burst longer than `maxWaitMs` still fires once that long after its first call. */
+/**
+ * Trailing debounce; a burst longer than `maxWaitMs` still fires once that long after its first call. Every
+ * debounce in the Guide shares that maximum wait on purpose, per-document changes included. `cancel` drops a pending call.
+ */
 export function debounced(
   fn: () => void,
   delayMs = DEBOUNCE_MS,
   maxWaitMs = MAX_WAIT_MS,
-): () => void {
+): (() => void) & { cancel(): void } {
   let t: ReturnType<typeof setTimeout> | undefined;
   let first = 0;
-  return () => {
+  const call = () => {
     const now = Date.now();
     if (t) clearTimeout(t);
     else first = now;
@@ -20,6 +23,11 @@ export function debounced(
       fn();
     }, wait);
   };
+  call.cancel = () => {
+    if (t) clearTimeout(t);
+    t = undefined;
+  };
+  return call;
 }
 
 /** What the Guide's query results depend on changed: drop them now, show the new ones after one debounced refresh. */
@@ -29,6 +37,8 @@ export function queryRefresher(
 ): {
   workspaceChanged(): void;
   configurationChanged(e: { affectsConfiguration(section: string): boolean }): void;
+  /** Cancels a pending refresh, so nothing fires after deactivation. */
+  dispose(): void;
 } {
   const refreshQueries = debounced(refresh);
   const workspaceChanged = () => {
@@ -37,6 +47,7 @@ export function queryRefresher(
   };
   return {
     workspaceChanged,
+    dispose: () => refreshQueries.cancel(),
     configurationChanged(e) {
       if (e.affectsConfiguration("vern") || e.affectsConfiguration("files")) workspaceChanged();
     },

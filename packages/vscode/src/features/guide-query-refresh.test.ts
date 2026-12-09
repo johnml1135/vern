@@ -45,6 +45,15 @@ describe("queryRefresher", () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it("dispose with a refresh pending: it never runs", () => {
+    const refresh = vi.fn();
+    const q = queryRefresher({ workspaceChanged: vi.fn() }, refresh);
+    q.workspaceChanged();
+    q.dispose();
+    vi.advanceTimersByTime(5000);
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
   it("an unrelated setting does nothing", () => {
     const runs = { workspaceChanged: vi.fn() };
     const refresh = vi.fn();
