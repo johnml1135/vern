@@ -142,6 +142,17 @@ jobs:
           export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
           export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness-vscode")"
           xvfb-run -a npm run test -w vern -- --grep "on the witness"
+      - name: README screenshots on the witness copy (artifact only, never gates)
+        continue-on-error: true
+        run: |
+          command -v import >/dev/null || sudo apt-get install -y imagemagick
+          xvfb-run -a -s "-screen 0 1440x900x24" node scripts/screenshots.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/screenshots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: warn
       - name: screen timing note (#107, never gates)
         continue-on-error: true
         run: |
