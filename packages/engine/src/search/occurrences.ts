@@ -24,6 +24,8 @@ export interface WordformOccurrences {
   /** Capped at `maxOccurrences`; `count` is the true total. */
   occurrences: Occurrence[];
   count: number;
+  /** Tokens per file, exact whatever the cap (one entry per file the word is in, not per token). */
+  perFile: Map<string, number>;
 }
 
 /** Where each span of the files goes, without reading its words (#21). */
@@ -168,8 +170,13 @@ export async function findWordformsIn(
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
     for (const w of words) {
-      const entry = wordforms.get(w.text) ?? { occurrences: [], count: 0 };
+      const entry = wordforms.get(w.text) ?? {
+        occurrences: [],
+        count: 0,
+        perFile: new Map<string, number>(),
+      };
       entry.count++;
+      entry.perFile.set(file.path, (entry.perFile.get(file.path) ?? 0) + 1);
       if (entry.occurrences.length < max) {
         const line = lineOf(starts, w.start);
         entry.occurrences.push({

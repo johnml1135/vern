@@ -70,6 +70,8 @@ export interface WordsView {
   status: WordsStatus;
   /** Why the filter or the run failed, shown in the view; never thrown. */
   error?: string;
+  /** The failing call's code (`unsupported_op` when PanGloss lacks `check`), with `error`. */
+  errorCode?: string;
   filter: WordPattern;
   languages: LanguageView[];
   /** Distinct wordforms the cap left out. */
@@ -126,6 +128,8 @@ export class SharedScan {
   }
 }
 
+type WordformOccurrencesMap = Map<string, WordformOccurrences>;
+
 const cancelled = (e: EngineError) => e.code === "cancelled";
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -143,6 +147,7 @@ export class WordsController {
   #filter: WordPattern = { pattern: "" };
   #status: WordsStatus = "idle";
   #error: string | undefined;
+  #errorCode: string | undefined;
   #run: AbortController | undefined;
   #checked = 0;
   #toCheck = 0;
@@ -160,17 +165,29 @@ export class WordsController {
     return this.#scan;
   }
 
+  #index:
+    | { scan: WorkspaceWords; groups: Map<string | undefined, WordformOccurrencesMap> }
+    | undefined;
+
+  #group(project: string | undefined): WordformOccurrencesMap | undefined {
+    const scan = this.#scan;
+    if (!scan) return undefined;
+    if (this.#index?.scan !== scan)
+      this.#index = { scan, groups: new Map(scan.groups.map((g) => [g.project, g.wordforms])) };
+    return this.#index.groups.get(project);
+  }
+
   /** The occurrences kept for a word of a group, or undefined. */
   wordform(project: string | undefined, word: string): WordformOccurrences | undefined {
-    return this.#scan?.groups.find((g) => g.project === project)?.wordforms.get(word);
+    return this.#group(project)?.get(word);
   }
 
   /** Every word of a project classified so far (the words the filter kept), with its tokens. */
   classified(project: string | undefined): { word: string; count: number; class: WordClass }[] {
-    const g = this.#scan?.groups.find((x) => x.project === project);
+    const g = this.#group(project);
     const known = this.#classes.get(project ?? "");
     const out: { word: string; count: number; class: WordClass }[] = [];
-    for (const [word, occ] of g?.wordforms ?? []) {
+    for (const [word, occ] of g ?? []) {
       const c = known?.get(word);
       if (c) out.push({ word, count: occ.count, class: c });
     }
@@ -182,6 +199,13 @@ export class WordsController {
     this.#classes.clear();
     this.#scan = undefined;
     return this.#start(true, true);
+  }
+
+  /** Classifies the words of the scan another view already made, or reads once when there is none (the word report). */
+  load(): Promise<void> {
+    this.#classes.clear();
+    this.#scan = undefined;
+    return this.#start(true, false);
   }
 
   /** A new filter: re-reads nothing, classifies what is new, replaces the run in flight. */
@@ -274,6 +298,7 @@ export class WordsController {
     this.#run = undefined;
     this.#status = "error";
     this.#error = error.message;
+    this.#errorCode = error.code;
     this.#deps.log(`Vern words: ${error.message}`);
     this.#deps.changed();
   }
@@ -304,6 +329,7 @@ export class WordsController {
     return {
       status: this.#status,
       ...(error ? { error } : {}),
+      ...(this.#error && this.#errorCode ? { errorCode: this.#errorCode } : {}),
       filter: this.#filter,
       languages,
       truncated: this.#scan?.truncated ?? 0,

@@ -7,6 +7,7 @@ import {
   type Occurrence,
   type PanGlossEngine,
   type Result,
+  type SourceFile,
   type SpellEngine,
   scriptsOfTags,
   type WordClass,
@@ -15,6 +16,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { LanguageHost } from "../language-host.ts";
+import { inScope, type ReportScope, scopedScan } from "../word-report.ts";
 import {
   type GroupView,
   type LanguageView,
@@ -59,6 +61,21 @@ export interface WordsFeature {
    * own filter, for views that count words their own way (the Root finder). `changed` is called as it moves.
    */
   createController(changed: () => void): WordsController;
+  /**
+   * A controller for the word report: the same reading, narrowed to a scope. It reuses the scan the Words view or
+   * the Root finder already made and reads the workspace once only when there is none; nothing is scanned twice.
+   */
+  reportController(scope: ReportScope, changed: () => void): WordsController;
+  /**
+   * The source files of a scope, for the report's morpheme search only (the scan keeps wordforms, not text):
+   * a morpheme asks PanGloss about each word's parse, which needs the files' own spans.
+   */
+  filesIn(scope: ReportScope, signal: AbortSignal): Promise<ScopedFiles | undefined>;
+}
+
+export interface ScopedFiles {
+  files: SourceFile[];
+  uris: ReadonlyMap<string, vscode.Uri>;
 }
 
 type Node =
@@ -388,5 +405,28 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   return {
     controller,
     createController: (changed) => new WordsController({ ...reading, changed }),
+    reportController(scope, changed) {
+      const keep =
+        scope.kind === "workspace"
+          ? undefined
+          : (path: string) => {
+              const uri = uris.get(path);
+              return uri !== undefined && inScope(scope, uri.fsPath);
+            };
+      return new WordsController({
+        ...reading,
+        scan: scopedScan(shared, readWorkspace, keep),
+        changed,
+      });
+    },
+    async filesIn(scope, signal) {
+      const ws = await deps.search.workspace(signal);
+      if (!ws) return undefined;
+      const files = ws.files.filter((f) => {
+        const uri = ws.uris.get(f.path);
+        return uri !== undefined && inScope(scope, uri.fsPath);
+      });
+      return { files, uris: ws.uris };
+    },
   };
 }

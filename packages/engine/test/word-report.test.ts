@@ -4,22 +4,31 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   buildWordReport,
+  PRIMARY_MIN_SHARE,
   primaryLanguage,
   type ReportInput,
   type ReportWord,
 } from "../src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
+/** A word with its places; per-file counts follow the places unless `files` says otherwise. */
 const w = (
   word: string,
   cls: ReportWord["cls"],
   places: [string, number][],
   count = places.length,
+  files?: [string, number][],
 ): ReportWord => ({
   word,
   cls,
   count,
-  occurrences: places.map(([path, line]) => ({ path, line })),
+  places: places.map(([path, line]) => ({ path, line })),
+  files: new Map(
+    files ??
+      [...new Set(places.map(([p]) => p))].map(
+        (p) => [p, places.filter(([q]) => q === p).length] as [string, number],
+      ),
+  ),
 });
 const lang = (label: string, words: ReportWord[]) => ({ project: label, label, words });
 
@@ -65,6 +74,10 @@ describe("buildWordReport (#25)", () => {
     expect(buildWordReport({ ...input, generated: "2026-12-09T00:00:00Z" })).toContain(
       "Generated 2026-12-09T00:00:00Z.",
     );
+  });
+
+  it("names the primary share as a constant", () => {
+    expect(PRIMARY_MIN_SHARE).toBe(0.9);
   });
 
   it("names a language primary at 90% of accepted tokens and multilingual below it, with percentages", () => {
@@ -113,17 +126,33 @@ describe("buildWordReport (#25)", () => {
     expect(r).toContain("`` a`b ``");
   });
 
-  it("says per-file counts are lower bounds when places were capped, and lists cap notes and an incomplete run", () => {
+  it("counts files from exact per-file counts even when only a few places are kept", () => {
     const r = buildWordReport({
       scope: "workspace",
-      languages: [lang("L", [w("x", "accepted", [["f.md", 0]], 5)])],
+      languages: [
+        lang("L", [
+          w("x", "accepted", [["f.md", 0]], 500, [
+            ["f.md", 300],
+            ["g.md", 200],
+          ]),
+        ]),
+      ],
+    });
+    expect(r).toContain("| f.md | 300 | 300 | 0 | 0 | 0 | 0 |");
+    expect(r).toContain("| g.md | 200 | 200 | 0 | 0 | 0 | 0 |");
+    expect(r).not.toContain("lower bounds");
+  });
+
+  it("lists cap notes and an incomplete run", () => {
+    const r = buildWordReport({
+      scope: "workspace",
+      languages: [lang("L", [w("x", "accepted", [["f.md", 0]])])],
       truncated: 2,
       omittedFiles: 1,
       skippedFiles: ["img.png"],
       readErrors: [{ path: "bad.md", message: "boom" }],
       incomplete: "cancelled after 10 of 20 words",
     });
-    expect(r).toContain("lower bounds");
     expect(r).toContain("> Incomplete: cancelled after 10 of 20 words");
     expect(r).toContain("2 distinct words left out");
     expect(r).toContain("1 file left out");

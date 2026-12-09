@@ -51,12 +51,8 @@ export interface SearchFeature {
    */
   corpus(signal: AbortSignal): Promise<QueryCorpus | undefined>;
   /**
-   * The same files with the uri each was read from, for views that open a place in one (the Words view). Like
-   * `corpus` it leaves the search view's own file map alone.
-   */
-  /**
    * A morpheme search over files already read (the word report's optional section), routed like the search view
-   * but touching none of its state: no Problems, no result map. Needs the router (a project and a catalog).
+   * but touching none of its state: no Problems, no result map. Uses the router when several projects are configured, else the open project.
    */
   morphemeWords(
     text: string,
@@ -64,6 +60,10 @@ export interface SearchFeature {
     uris: ReadonlyMap<string, vscode.Uri>,
     signal: AbortSignal,
   ): Promise<Result<WorkspaceOutcome>>;
+  /**
+   * The same files with the uri each was read from, for views that open a place in one (the Words view). Like
+   * `corpus` it leaves the search view's own file map alone.
+   */
   workspace(signal: AbortSignal): Promise<
     | {
         files: SourceFile[];

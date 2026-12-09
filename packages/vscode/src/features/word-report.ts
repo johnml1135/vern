@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import {
   generateWordReport,
   type MorphemeSection,
+  morphemeSectionOf,
   type ReportScope,
   scopeLabel,
 } from "../word-report.ts";
@@ -87,12 +88,6 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
           async (progress, token) => {
             const abort = new AbortController();
             token.onCancellationRequested(() => abort.abort());
-            const read = await deps.words.readScope(scope, abort.signal);
-            if (!read)
-              return {
-                ok: false as const,
-                error: { code: "no_project", message: "pick a FieldWorks project first" },
-              };
             let last = 0;
             const section: MorphemeSection | undefined =
               morpheme.trim() === ""
@@ -101,29 +96,26 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
                     query: morpheme.trim(),
                     async run(signal) {
                       progress.report({ message: "Searching for the morpheme..." });
+                      const scoped = await deps.words.filesIn(scope, signal);
+                      if (!scoped)
+                        return {
+                          ok: false,
+                          error: { code: "no_project", message: "pick a FieldWorks project first" },
+                        };
                       const r = await deps.search.morphemeWords(
                         morpheme,
-                        read.files,
-                        read.uris,
+                        scoped.files,
+                        scoped.uris,
                         signal,
                       );
-                      if (!r.ok) return r;
-                      return {
-                        ok: true,
-                        value: {
-                          confirmed: r.value.hits
-                            .filter((h) => h.answer === "confirmed")
-                            .map((h) => ({ word: h.wordform, count: h.occurrenceCount })),
-                          maybe: r.value.hits.filter((h) => h.answer === "maybe").length,
-                        },
-                      };
+                      return r.ok ? { ok: true, value: morphemeSectionOf(r.value) } : r;
                     },
                   };
             return generateWordReport({
               scope: scopeLabel(scope, (p) => vscode.workspace.asRelativePath(p)),
               signal: abort.signal,
               generated: new Date().toISOString(),
-              controllerFor: (changed) => deps.words.controllerFor(read, changed),
+              controllerFor: (changed) => deps.words.reportController(scope, changed),
               ...(section ? { morpheme: section } : {}),
               onProgress(view) {
                 if (view.status === "scanning") {

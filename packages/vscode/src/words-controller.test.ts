@@ -2,7 +2,7 @@ import type { Result, WordClass, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import { CLASSIFY_CHUNK, SharedScan, WordsController, type WordsDeps } from "./words-controller.ts";
 
-const occ = (count: number) => ({ occurrences: [], count });
+const occ = (count: number) => ({ occurrences: [], count, perFile: new Map([["f.md", count]]) });
 const scan: WorkspaceWords = {
   groups: [
     {

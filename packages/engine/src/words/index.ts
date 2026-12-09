@@ -3,6 +3,7 @@ export { type Extracted, extractFiles, type ReadError } from "./extract.ts";
 export {
   buildWordReport,
   type MorphemeWord,
+  PRIMARY_MIN_SHARE,
   primaryLanguage,
   type ReportInput,
   type ReportLanguage,

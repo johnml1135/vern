@@ -6,8 +6,10 @@ export interface ReportWord {
   cls: WordClass;
   /** Tokens in the scope. */
   count: number;
-  /** Places, 0-based line; may be fewer than `count` when the scan capped them. */
-  occurrences: readonly { path: string; line: number }[];
+  /** A few places (0-based line), the first ones found; `count` stays the true total. */
+  places: readonly { path: string; line: number }[];
+  /** Tokens per file, exact. */
+  files: ReadonlyMap<string, number>;
 }
 
 export interface ReportLanguage {
@@ -49,8 +51,11 @@ export interface ReportInput {
   morpheme?: ReportMorpheme;
 }
 
+/** One language holding at least this share of the accepted tokens is the primary one (owner O30). */
+export const PRIMARY_MIN_SHARE = 0.9;
+
 export interface ReportOptions {
-  /** One language holding at least this share of the accepted tokens is the primary one; default 0.9 (owner O30). */
+  /** Default `PRIMARY_MIN_SHARE`. */
   primaryShare?: number;
   /** Rows in each top-words list; default 20. */
   topWords?: number;
@@ -104,7 +109,7 @@ function table(
 /** The primary language line: over accepted tokens, one language at or above the share is primary, else multilingual with percentages. */
 export function primaryLanguage(
   languages: readonly ReportLanguage[],
-  share = 0.9,
+  share = PRIMARY_MIN_SHARE,
 ):
   | { kind: "none" }
   | { kind: "primary"; label: string; percent: number }
@@ -164,17 +169,14 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     "",
   );
 
-  // Per file, from the places each word was found. A capped place list undercounts, which the note says.
+  // Per file, from each word's exact per-file counts.
   const files = new Map<string, Map<WordClass, number>>();
-  let capped = 0;
-  for (const w of all) {
-    if (w.occurrences.length < w.count) capped++;
-    for (const o of w.occurrences) {
-      const f = files.get(o.path) ?? new Map<WordClass, number>();
-      f.set(w.cls, (f.get(w.cls) ?? 0) + 1);
-      files.set(o.path, f);
+  for (const w of all)
+    for (const [path, n] of w.files) {
+      const f = files.get(path) ?? new Map<WordClass, number>();
+      f.set(w.cls, (f.get(w.cls) ?? 0) + n);
+      files.set(path, f);
     }
-  }
   out.push("## Files", "");
   if (files.size === 0) out.push("No files had words.", "");
   else {
@@ -183,11 +185,6 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
       .sort((a, b) => b.total - a.total || (a.path < b.path ? -1 : 1))
       .map((f) => [f.path, f.total, ...CLASSES.map((c) => f.m.get(c.key) ?? 0)]);
     out.push(...table(["File", "Tokens", ...CLASSES.map((c) => c.label)], rows), "");
-    if (capped > 0)
-      out.push(
-        `Per-file counts are lower bounds: ${plural(capped, "word")} had more tokens than places kept.`,
-        "",
-      );
   }
 
   out.push("## Unknown words", "");
@@ -201,11 +198,11 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
       "",
     );
     for (const w of unknown.slice(0, maxUnknown)) {
-      const places = w.occurrences
+      const places = w.places
         .slice(0, maxPlaces)
         .map((o) => `${o.path}:${o.line + 1}`)
         .join(", ");
-      const more = w.count > Math.min(maxPlaces, w.occurrences.length) ? ", ..." : "";
+      const more = w.count > Math.min(maxPlaces, w.places.length) ? ", ..." : "";
       out.push(`- ${code(w.word)} (${w.count})${places ? `: ${places}${more}` : ""}`);
     }
     if (unknown.length > maxUnknown)

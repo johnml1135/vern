@@ -1,11 +1,21 @@
-import type { Result, WordClass, WorkspaceWords } from "@vern/engine";
+import type { Result, WordClass, WorkspaceOutcome, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { generateWordReport, inScope, type ReportScope, scopeLabel } from "./word-report.ts";
-import { WordsController, type WordsDeps } from "./words-controller.ts";
+import {
+  generateWordReport,
+  inScope,
+  morphemeSectionOf,
+  REPORT_PLACES,
+  type ReportScope,
+  scopedScan,
+  scopeLabel,
+  scopeWords,
+} from "./word-report.ts";
+import { SharedScan, WordsController, type WordsDeps } from "./words-controller.ts";
 
 const occ = (path: string, lines: number[]) => ({
   occurrences: lines.map((line) => ({ path, line, column: 0, start: 0, end: 1 })),
   count: lines.length,
+  perFile: new Map([[path, lines.length]]),
 });
 const scan: WorkspaceWords = {
   groups: [
@@ -85,7 +95,7 @@ describe("generateWordReport", () => {
     });
     expect(r).toEqual({
       ok: false,
-      error: { code: "words_failed", message: "this PanGloss has no check" },
+      error: { code: "unsupported_op", message: "this PanGloss has no check" },
     });
   });
 
@@ -174,5 +184,155 @@ describe("generateWordReport", () => {
     const text = r.ok ? r.value : "";
     expect(text).toContain("Skipped: this PanGloss has no screen");
     expect(text).toContain("## Unknown words");
+  });
+});
+
+describe("scope filtering over the shared scan", () => {
+  // kitabu is in a.md (3) and in texts/b.md (2, capped places: only one kept); kalamu only in other/c.md.
+  const wide: WorkspaceWords = {
+    ...scan,
+    groups: [
+      {
+        project: "swh",
+        wordforms: new Map([
+          [
+            "kitabu",
+            {
+              occurrences: [
+                { path: "a.md", line: 0, column: 0, start: 0, end: 1 },
+                { path: "texts/b.md", line: 1, column: 0, start: 0, end: 1 },
+              ],
+              count: 5,
+              perFile: new Map([
+                ["a.md", 3],
+                ["texts/b.md", 2],
+              ]),
+            },
+          ],
+          ["kalamu", occ("other/c.md", [0])],
+        ]),
+      },
+    ],
+  };
+  const inTexts = (p: string) => p.startsWith("texts/");
+
+  it("keeps a word's exact count and per-file counts for the files in scope, and drops words with none", () => {
+    const g = scopeWords(wide, inTexts).groups[0]?.wordforms;
+    expect([...(g?.keys() ?? [])]).toEqual(["kitabu"]);
+    const k = g?.get("kitabu");
+    expect(k?.count).toBe(2);
+    expect([...(k?.perFile ?? [])]).toEqual([["texts/b.md", 2]]);
+    expect(k?.occurrences.map((o) => o.path)).toEqual(["texts/b.md"]);
+  });
+
+  it("leaves a word wholly in scope as it is and does not touch the scan it was given", () => {
+    const all = scopeWords(wide, () => true);
+    expect(all.groups[0]?.wordforms.get("kalamu")).toBe(wide.groups[0]?.wordforms.get("kalamu"));
+    expect(wide.groups[0]?.wordforms.get("kitabu")?.count).toBe(5);
+  });
+
+  it("reads once for the Words view and the report together, and a workspace scope is the scan itself", async () => {
+    const shared = new SharedScan();
+    let reads = 0;
+    const read = async (): Promise<Result<WorkspaceWords>> => {
+      reads++;
+      return { ok: true, value: wide };
+    };
+    const signal = new AbortController().signal;
+    await shared.get(read, signal, false); // the Words view scanned
+    const folder = await scopedScan(shared, read, inTexts)(signal, true); // `fresh` is not forwarded
+    const everything = await scopedScan(shared, read, undefined)(signal, false);
+    expect(reads).toBe(1);
+    expect(folder.ok && folder.value.groups[0]?.wordforms.size).toBe(1);
+    expect(everything.ok && everything.value).toBe(wide);
+  });
+
+  it("builds a folder report with counts from that folder only, and keeps only a few places per word", async () => {
+    const shared = new SharedScan();
+    const many: WorkspaceWords = {
+      ...scan,
+      groups: [
+        {
+          project: "swh",
+          wordforms: new Map([
+            [
+              "kitabu",
+              {
+                occurrences: Array.from({ length: 100 }, (_, i) => ({
+                  path: "texts/a.md",
+                  line: i,
+                  column: 0,
+                  start: 0,
+                  end: 1,
+                })),
+                count: 1000,
+                perFile: new Map([
+                  ["texts/a.md", 1000 - 5],
+                  ["x/b.md", 5],
+                ]),
+              },
+            ],
+          ]),
+        },
+      ],
+    };
+    const r = await generateWordReport({
+      scope: "folder texts",
+      signal: new AbortController().signal,
+      controllerFor: controllerFor({
+        scan: scopedScan(
+          shared,
+          async () => ({ ok: true, value: many }),
+          (p) => p.startsWith("texts/"),
+        ),
+      }),
+    });
+    const text = r.ok ? r.value : "";
+    expect(text).toContain("| texts/a.md | 995 | 995 |");
+    expect(text).not.toContain("x/b.md");
+    expect(REPORT_PLACES).toBeLessThan(100);
+  });
+});
+
+describe("morpheme section and cancel", () => {
+  it("reads a search outcome as confirmed words with tokens and a count of maybes", () => {
+    const hit = (
+      wordform: string,
+      answer: "confirmed" | "maybe" | "no",
+      occurrenceCount: number,
+    ) => ({
+      wordform,
+      answer,
+      analyses: [],
+      occurrences: [],
+      occurrenceCount,
+    });
+    const outcome = {
+      hits: [hit("vitabu", "confirmed", 2), hit("kitu", "maybe", 1), hit("nyumba", "no", 4)],
+    } as unknown as WorkspaceOutcome;
+    expect(morphemeSectionOf(outcome)).toEqual({
+      confirmed: [{ word: "vitabu", count: 2 }],
+      maybe: 1,
+    });
+  });
+
+  it("keeps the finished word report, marked incomplete, when the cancel lands in the morpheme search", async () => {
+    const ctl = new AbortController();
+    const r = await generateWordReport({
+      scope: "workspace",
+      signal: ctl.signal,
+      controllerFor: controllerFor(),
+      morpheme: {
+        query: "PL",
+        async run() {
+          ctl.abort();
+          return { ok: false, error: { code: "cancelled", message: "search cancelled" } };
+        },
+      },
+    });
+    const text = r.ok ? r.value : "";
+    expect(text).toContain("> Incomplete: cancelled during the morpheme search");
+    expect(text).toContain("Skipped: search cancelled");
+    expect(text).toContain("| a.md | 3 |");
   });
 });
