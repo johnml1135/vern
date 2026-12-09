@@ -162,5 +162,5 @@ Platform
 - O60 (owner 2026-12-09 Q2) A resolved span language with no grammar project uses its Hunspell dictionary automatically. The dictionary is downloaded on first need, after its licence is shown. There is no `vern.spell.languages` setting. Built in #129 (issue #110): the dictionary is offered once per language with its licence first, and stays dormant until PanGloss lists `serve --dictionary` (PanGloss #1070).
 - O61 (owner 2026-12-09 Q3) v0.2.0 is cut by hand as a draft GitHub release. No Marketplace publish.
 - O62 (owner 2026-12-09 Q4) Breaking changes (renamed or removed settings and commands) are listed in each GitHub release's notes. There is no CHANGELOG file.
-- O63 (owner 2026-12-09 Q5) The Windows install smoke test is a CI job on release tags only. Built in #127 (Windows install smoke job in `release.yml`, part of #17).
+- O63 (owner 2026-12-09 Q5) The Windows install smoke test is a CI job on release tags and on manual dry runs (`workflow_dispatch`), which never create a release. Built in #127 (Windows install smoke job in `release.yml`, part of #17).
 - O64 (#5, #15, owner 2026-12-09 Q6) The WASM backend stays parked until after Speller 1.0. The pack-building question is decided then.

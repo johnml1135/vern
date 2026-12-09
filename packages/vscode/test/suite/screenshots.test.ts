@@ -1,6 +1,6 @@
 import * as assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
@@ -83,9 +83,12 @@ suite("vern screenshots", () => {
     await vscode.commands.executeCommand("vern.pickProject", { path });
 
     // 1. Hover on a word: morphs, glosses, the entry.
-    const notes = (await vscode.workspace.findFiles("notes/witness.txt"))[0];
-    assert.ok(notes);
-    const doc = await vscode.workspace.openTextDocument(notes);
+    // Only real witness words: taga and ga parse, tada and da are rejected by the grammar. The file is removed at the end.
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    assert.ok(folder);
+    const notesPath = join(folder.uri.fsPath, "notes", "screenshot-words.txt");
+    writeFileSync(notesPath, "taga ga\ntada da\n");
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(notesPath));
     const editor = await vscode.window.showTextDocument(doc);
     editor.selection = new vscode.Selection(0, 2, 0, 2);
     await sleep(1500);
@@ -104,7 +107,7 @@ suite("vern screenshots", () => {
     // 3. Spell check: a squiggle on the word the grammar does not accept, and the Problems list.
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await vscode.window.showTextDocument(doc);
-    await until(() => api.spellFindings(doc.uri).length > 0, "a spell finding for xqzvk");
+    await until(() => api.spellFindings(doc.uri).length > 0, "a spell finding for tada");
     await sleep(1500);
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await sleep(2500);
@@ -118,6 +121,15 @@ suite("vern screenshots", () => {
     await shoot("search");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
+    // Nothing of the spell check may linger in the status bar of the Guide shot (the Problems count).
+    rmSync(notesPath);
+    const informations = () =>
+      vscode.languages
+        .getDiagnostics()
+        .flatMap(([, ds]) => ds)
+        .filter((d) => d.severity === vscode.DiagnosticSeverity.Information).length;
+    await until(() => informations() === 0, "the spell diagnostics to clear");
+
     // 5. The Guide preview with a live motif-query block.
     const dir = mkdtempSync(join(tmpdir(), "vern-shot-guide-"));
     const file = join(dir, "ga.fw.md");
@@ -130,6 +142,7 @@ suite("vern screenshots", () => {
       "the preview to ask for queries",
     );
     await sleep(6000);
+    await until(() => informations() === 1, "only the Guide's own query note to be left");
     await shoot("guide");
   });
 });

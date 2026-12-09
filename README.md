@@ -6,7 +6,7 @@ Meet Vern the Fern.
 
 vern is a tech demo. It lets people try [PanGloss](https://github.com/sillsdev/PanGloss) on a local FieldWorks grammar, especially one they built with [Motif](https://github.com/sillsdev/motif). It is also the testbed for deploying PanGloss into editors and the web.
 
-To try it, see [Getting started](docs/getting-started.md). Version 0.2.0 is a VS Code extension; install it from the `.vsix` on the [releases page](https://github.com/johnml1135/vern/releases). Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
+To try it, see [Getting started](docs/getting-started.md). Version 0.2.0 is a VS Code extension; download the `.vsix` for your platform from the v0.2.0 [GitHub release](https://github.com/johnml1135/vern/releases) (it is a draft until the owner publishes it) and install it with `Extensions: Install from VSIX...`. Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
 
 ## What works now
 
@@ -14,7 +14,7 @@ All of it reads your FieldWorks project and never writes to it.
 
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens a panel with every parse.
 - **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss's `screen` rules words out and a parse confirms the rest.
-- **Spell check.** Words the grammar does not accept get a squiggle, through PanGloss `check`. Severity, ignore list and limits are settings. A span in a language with no grammar project is offered that language's Hunspell dictionary, once per language, with its licence shown first (or add dictionary files yourself). Dictionary checking stays dormant until PanGloss lists `serve --dictionary` (PanGloss #1070). Suggestions weigh typing slips by a keyboard cost table (bundled CLDR layouts, or a Keyman keyboard you import).
+- **Spell check.** Words the grammar does not accept get a squiggle, through PanGloss `check`. A word with letters the grammar does not have at all is reported as incomplete, which is off by default, so it gets no squiggle; set `vern.spell.severity.incomplete` to turn it on. Severity, ignore list and limits are settings. A span in a language with no grammar project is offered that language's Hunspell dictionary, once per language, with its licence shown first (or add dictionary files yourself). Dictionary checking stays dormant until PanGloss lists `serve --dictionary` (PanGloss #1070). Suggestions weigh typing slips by a keyboard cost table (bundled CLDR layouts, or a Keyman keyboard you import).
 - **Grammar Guide.** View a project's Guide, start a working copy as a `*.fw.md` file, and edit it with diagnostics, a formatter and a live preview. `motif-query` blocks run against your workspace in the preview.
 
 ![Hover on the word taga: two parses, each with morphs, glosses and entries](docs/images/hover.png)
