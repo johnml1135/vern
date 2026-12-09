@@ -90,7 +90,7 @@ suite("vern analysis", () => {
       [ID.meSense, ID.bacaSense],
     );
 
-    // A command URI naming a project outside the catalog is refused: nothing is analysed or loaded.
+    // A project outside the catalog (a command link, the webview RPC and a stale item all take this path) is refused: nothing is analysed or loaded.
     const stranger = join(dir, "Elsewhere", "Elsewhere.fwdata");
     await vscode.commands.executeCommand("vern.showAnalysis", {
       word: "waefrathi",

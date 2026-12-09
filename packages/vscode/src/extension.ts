@@ -163,6 +163,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** A project's engine (the open project's when none is named). */
   async function engineFor(project?: string): Promise<Result<PanGlossEngine>> {
     await restoring;
+    // The one gate: a project named by a command link, an RPC call or a stale list item is loaded only if it is in the catalog.
+    if (project && !catalogOf(openGrammar(), extraProjects).some((c) => c.project === project))
+      return {
+        ok: false,
+        error: { code: "no_project", message: `project ${project} is not open` },
+      };
     return engineSession.engineOf(project ?? cachedPath());
   }
 

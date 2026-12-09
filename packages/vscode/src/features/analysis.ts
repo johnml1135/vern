@@ -244,7 +244,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const at = await wordAt(editor.document, sel.active);
     if (at?.unrouted)
       void vscode.window.showInformationMessage(
-        "Vern: this text has no language, or a language no Vern project has, so there is no analysis.",
+        "Vern: no Vern project matches the language of this text, so there is no analysis.",
       );
     return at?.hit && { word: at.hit.word, project: at.hit.project };
   }
@@ -256,13 +256,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         await showWords(await selectionWords(editor.document, editor.selection), "selection");
         return;
       }
-    }
-    // A command URI is untrusted input: only a project in the current catalog is ever loaded for it.
-    if (arg?.project && !(await deps.routing()).catalog.some((c) => c.project === arg.project)) {
-      void vscode.window.showWarningMessage(
-        "Vern: that project is not open (it may have been removed from vern.grammarProjects).",
-      );
-      return;
     }
     const target: Target | undefined = arg?.word
       ? { word: arg.word, ...(arg.project ? { project: arg.project } : {}) }
