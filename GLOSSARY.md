@@ -27,3 +27,5 @@ Terms as docs/design uses them. Terms only, no implementation.
 **Apply**: The person's act, in Motif, of accepting a Draft so the change is made. Avoid: "commit", "merge".
 
 **engine**: PanGloss, the parser and checker vern asks for every verdict. Avoid: "backend", "server" for this.
+
+**Added stem**: A stem a person adds for a word the grammar does not recognize, with a word class from the grammar and an optional gloss. A name is an Added stem in a proper-noun class. All of a grammar's Added stems are kept in one roots file, the file handed to Motif. Avoid: "name list", "supplied root", "user dictionary".
