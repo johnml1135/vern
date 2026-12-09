@@ -71,10 +71,26 @@ function readStatus(reply: ServeResult): QueryStatus | undefined {
 }
 
 /**
+ * The code of a `deadline` that stopped the cascade build itself (`build.status` "stopped"), not the word
+ * work after it. No smaller request helps, since the next one builds again under the same deadline.
+ */
+export const BUILD_DEADLINE = "build_deadline";
+
+/**
  * One answer per word. A stopped request (`stopReason`) keeps the rows it reached, and vern never takes
- * those for the whole answer: it is an error with the stop reason as its code.
+ * those for the whole answer: it is an error with the stop reason as its code. A `deadline` that stopped
+ * the build (no rows, nothing kept) has its own code, `build_deadline`; a cancelled build stays `cancelled`.
  */
 export function mapScreen(reply: ServeResult, words: string[]): Result<ScreenResult> {
+  if (reply.stopReason === "deadline" && isObj(reply.build) && reply.build.status === "stopped") {
+    return {
+      ok: false,
+      error: {
+        code: BUILD_DEADLINE,
+        message: "screen stopped early: the deadline stopped the cascade build",
+      },
+    };
+  }
   if (typeof reply.stopReason === "string") {
     return {
       ok: false,

@@ -1,6 +1,6 @@
 import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
-import { joinScreens, screenCannotAnswer } from "../screen.ts";
+import { BUILD_DEADLINE, joinScreens, screenCannotAnswer } from "../screen.ts";
 import {
   type QueryStatus,
   type Result,
@@ -40,10 +40,15 @@ export interface SearchOutcome {
 export const DEFAULT_MAX_CONFIRM = 500;
 
 /**
- * Screens `words`; a request the serve stopped with `deadline` is split in half and each half retried,
- * down to one word. A single word that still hits the deadline is an `undecided` row with reason `deadline`
- * (counted in `tally.settled`), never a failure of the whole search. Any other error, and a cancel between
- * halves, ends it. A stopped request is an error, so the engine never caches one (#105).
+ * Screens `words`. A request the serve stopped with `deadline` is split in half and each half retried,
+ * down to one word. A single word that still hits the deadline is an `undecided` row with reason
+ * `deadline` (counted in `tally.settled`), never a failure of the whole search.
+ *
+ * `build_deadline` is not split: the deadline stopped the cascade build, so a smaller request would only
+ * rebuild it. That request's words are settled as `undecided`/`deadline` rows, never `no`.
+ *
+ * Any other error, and a cancel between halves, ends the search. A stopped request is an error, so the
+ * engine never caches one (#105).
  *
  * Requests are capped at `2 * ceil(log2 n) + 8` a call: one slow word costs about 2 log2 n (one failed
  * request per level and the sibling that succeeds), so the cap leaves room for a few slow words, while a
@@ -81,6 +86,11 @@ async function screenSplitting(
     const r = await engine.screen(objects, part, signal ? { signal } : {});
     if (r.ok) {
       leaves.push(r.value);
+      return { ok: true, value: undefined };
+    }
+    if (r.error.code === BUILD_DEADLINE) {
+      // Settled, not split. A sibling part after this one rebuilds on purpose; the request budget bounds it.
+      settle(part);
       return { ok: true, value: undefined };
     }
     if (r.error.code !== "deadline") return r;

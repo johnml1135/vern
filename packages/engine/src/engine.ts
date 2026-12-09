@@ -28,7 +28,8 @@ export interface PanGlossEngine {
    * ORed `objects` (`maybe`), provably cannot (`no`) or the FST cannot tell (`undecided`), and how the query
    * was taken. FST only; a `maybe` is confirmed by `analyze`. A server whose `ready` does not list `screen`
    * answers `unsupported_op`. A run a bound or a cancel stopped is an error with that code (`work_limit`,
-   * `deadline`, `cancelled`), never a partial list: a missing row is not a `no`.
+   * `deadline`, `cancelled`), never a partial list: a missing row is not a `no`. `build_deadline` is a
+   * `deadline` that stopped the first cascade build; nothing was kept.
    */
   screen(
     objects: ScreenObject[],

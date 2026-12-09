@@ -482,6 +482,50 @@ describe("searchMorphemes on FakeEngine", () => {
       expect(calls).toBe(1);
     });
 
+    it("makes one request, no split, and fails with deadline when the stopped build answers nothing", async () => {
+      const fake = new FakeEngine(data(words));
+      await fake.loadProject("p");
+      let calls = 0;
+      const engine: Pick<PanGlossEngine, "analyze" | "screen"> = {
+        analyze: (w, o) => fake.analyze(w, o),
+        screen: async (objects, ws, o) => {
+          calls++;
+          if (calls === 1) {
+            return { ok: false, error: { code: "build_deadline", message: "build stopped" } };
+          }
+          return fake.screen(objects, ws, o);
+        },
+      };
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words);
+      expect(calls).toBe(1);
+      // Nothing was answered, so no status is invented.
+      expect(r).toMatchObject({ ok: false, error: { code: "deadline" } });
+    });
+
+    it("settles a build_deadline request as undecided deadline rows, never no, when another part answered", async () => {
+      const fake = new FakeEngine(data(words));
+      await fake.loadProject("p");
+      const asked: number[] = [];
+      const engine: Pick<PanGlossEngine, "analyze" | "screen"> = {
+        analyze: (w, o) => fake.analyze(w, o),
+        screen: async (objects, ws, o) => {
+          asked.push(ws.length);
+          if (ws.length === 8) return { ok: false, error: { code: "deadline", message: "x" } };
+          if (ws.includes("aa")) {
+            return { ok: false, error: { code: "build_deadline", message: "build stopped" } };
+          }
+          return fake.screen(objects, ws, o);
+        },
+      };
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words, {
+        maxConfirm: 0,
+      });
+      // 8 -> 4 (build stopped, settled, not split) -> 4 (answered).
+      expect(asked).toEqual([8, 4, 4]);
+      expect(r.ok && r.value.deadlineSettled).toBe(4);
+      expect(r.ok && r.value.counts).toMatchObject({ no: 0, undecided: 4, maybe: 4 });
+    });
+
     it("fails with deadline, inventing no status, when no part is ever answered", async () => {
       const { engine } = await scripted(["aa"], () => true);
       const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), ["aa"]);

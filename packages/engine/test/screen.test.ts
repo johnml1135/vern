@@ -142,6 +142,45 @@ describe("mapScreen", () => {
     });
   });
 
+  describe("a stopped cascade build (build.status stopped)", () => {
+    const stopped = (stopReason: string): ServeResult =>
+      ({
+        id: "1",
+        type: "result",
+        stopReason,
+        build: { status: "stopped", reason: stopReason },
+        counts: { yes: 0, no: 0, undecided: 0 },
+        rows: [],
+      }) as unknown as ServeResult;
+
+    it("maps a deadline to build_deadline", () => {
+      expect(mapScreen(stopped("deadline"), ["ga", "da"])).toMatchObject({
+        ok: false,
+        error: { code: "build_deadline" },
+      });
+    });
+
+    it("keeps a cancel as cancelled", () => {
+      expect(mapScreen(stopped("cancelled"), ["ga"])).toMatchObject({
+        ok: false,
+        error: { code: "cancelled", message: "screen cancelled" },
+      });
+    });
+
+    it("leaves a deadline with a built build as deadline", () => {
+      const reply = { ...stopped("deadline"), build: { status: "built" } } as ServeResult;
+      expect(mapScreen(reply, ["ga"])).toMatchObject({ ok: false, error: { code: "deadline" } });
+    });
+
+    it("maps an unknown future build status with normal rows as before", () => {
+      const reply = recorded(["ga", "taga", "tada", "da"]);
+      const future = { ...reply, build: { ...(reply.build as object), status: "warming" } };
+      expect(mapScreen(future as ServeResult, ["ga", "taga", "tada", "da"])).toEqual(
+        mapScreen(reply, ["ga", "taga", "tada", "da"]),
+      );
+    });
+  });
+
   it("carries the build's own words when the cascade is refused", () => {
     // Output of v0.39.24 on the MIT witness fw-metathesis-switch-indices (a metathesis rule the FST does not model).
     const reply = {
