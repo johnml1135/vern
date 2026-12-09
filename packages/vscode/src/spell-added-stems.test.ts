@@ -6,7 +6,6 @@ import {
   type CheckVerdict,
   type ClassChoice,
   FakeEngine,
-  isProperNounClass,
   type PanGlossEngine,
   posSignature,
   type Result,
@@ -28,7 +27,8 @@ import {
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const PROPER = posSignature({ id: "pn", label: "proper noun" }, 1);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
-const choice = (stem: string, cls = NOUN): StemChoice => ({
+const choice = (stem: string, cls = NOUN, properNoun = false): StemChoice => ({
+  ...(properNoun ? { properNoun: true as const } : {}),
   stem,
   class: cls,
   parse: { surface: stem, morphs: [{ form: stem, kind: "root" }] },
@@ -127,6 +127,7 @@ const ui = (over: Partial<StemFormUi> & { stem?: string; gloss?: string; cls?: t
       return s;
     },
     askGloss: async () => over.gloss ?? "",
+    retry: async () => false,
     ...over,
   };
   return { form, notes };
@@ -193,7 +194,7 @@ describe("Add stem menu", () => {
   });
 
   it("titles a proposal with its class and carries the gloss it would save", async () => {
-    const t = await setup({ stems: { bad: [choice("bad", PROPER), choice("ba", NOUN)] } });
+    const t = await setup({ stems: { bad: [choice("bad", PROPER, true), choice("ba", NOUN)] } });
     const r = await t.c.fixesFor(doc, 0, "bad");
     expect(r?.stems[0]?.title).toBe('Add stem "bad" as proper noun');
     expect(r?.stems[1]?.title).toBe('Add stem "ba" as noun (parses "bad")');
@@ -203,12 +204,15 @@ describe("Add stem menu", () => {
 });
 
 describe("gloss", () => {
-  it("is blank unless typed, and a proper noun's is the name", () => {
-    expect(glossOf("kitabu", NOUN)).toBe("");
-    expect(glossOf("Juma", PROPER)).toBe("Juma");
-    expect(glossOf("Juma", PROPER, "the man")).toBe("the man");
-    expect(isProperNounClass(PROPER)).toBe(true);
-    expect(isProperNounClass(NOUN)).toBe(false);
+  it("is blank unless typed, and a name's (PanGloss's properNoun flag) is the name", () => {
+    expect(glossOf("kitabu", false)).toBe("");
+    expect(glossOf("Juma", true)).toBe("Juma");
+    expect(glossOf("Juma", true, "the man")).toBe("the man");
+  });
+
+  it("is blank for a proper-noun-looking class PanGloss did not flag", async () => {
+    const t = await setup({ stems: { bad: [choice("bad", PROPER)] } });
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.stems[0]?.gloss).toBe("");
   });
 });
 
@@ -247,8 +251,12 @@ describe("Other... form", () => {
     expect(t.adds).toHaveLength(1);
   });
 
-  it("prefills a proper noun's gloss with the name and a blank gloss otherwise", async () => {
-    const t = await setup({ previewParses: () => true });
+  it("prefills a flagged name's gloss with the name", async () => {
+    const t = await setup({
+      stems: { bad: [choice("Juma", PROPER, true)] },
+      previewParses: () => true,
+    });
+    await t.c.fixesFor(doc, 0, "bad");
     const seen: string[] = [];
     const base = ui({ stem: "Juma", cls: PROPER });
     await t.c.addOther("/p", "Juma", {
@@ -260,6 +268,65 @@ describe("Other... form", () => {
     });
     expect(seen).toEqual(["Juma"]);
     expect(t.adds[0]?.[1].gloss).toBe("Juma");
+  });
+
+  it("offers the grammar's classes first, then the project's other parts of speech unchecked", async () => {
+    const t = await setup({ stems: { bad: [choice("ba", NOUN)] }, previewParses: () => true });
+    await t.c.fixesFor(doc, 0, "bad");
+    let offered: ClassChoice[] = [];
+    await t.c.addOther("/p", "bad", {
+      ...ui({}).form,
+      pickClass: async (c) => {
+        offered = [...c];
+        return undefined;
+      },
+    });
+    // The noun came from the grammar (checked); the port's noun is the same part of speech, so it is not repeated.
+    expect(offered.map((c) => [c.signature.pos?.id, c.checkedAgainstGrammar])).toEqual([
+      ["n", true],
+      ["pn", false],
+      ["v", false],
+    ]);
+  });
+
+  it("refuses a preview that stopped at its deadline, offers Retry, and saves only once it parses", async () => {
+    const answers = [
+      { ok: false, error: { code: "stopped", message: "stopped" } },
+      { ok: true, value: { parses: true } },
+    ];
+    const t = await setup({
+      stems: { bad: [] },
+      wrap: (e) => over(e, { stemPreview: async () => answers.shift() }),
+    });
+    const retries: string[] = [];
+    const { form } = ui({ stem: "bd" });
+    // The live preview consumes the first (stopped) answer, the final check the second.
+    const r = await t.c.addOther("/p", "bad", {
+      ...form,
+      retry: async (m) => {
+        retries.push(m);
+        return true;
+      },
+    });
+    expect(r).toEqual({ ok: true, value: { added: true } });
+    expect(retries).toEqual([]);
+    expect(t.adds).toHaveLength(1);
+  });
+
+  it("saves nothing when the final preview stops and the person declines Retry", async () => {
+    const t = await setup({
+      stems: { bad: [] },
+      wrap: (e) =>
+        over(e, {
+          stemPreview: async () => ({ ok: false, error: { code: "stopped", message: "s" } }),
+        }),
+    });
+    const r = await t.c.addOther("/p", "bad", {
+      ...ui({ stem: "bd" }).form,
+      retry: async () => false,
+    });
+    expect(r).toBeUndefined();
+    expect(t.adds).toEqual([]);
   });
 
   it("saves nothing when the person cancels any step", async () => {

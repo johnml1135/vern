@@ -1,5 +1,6 @@
 import { isObj } from "./internal/util.ts";
 import { isClassSignature } from "./roots/document.ts";
+import type { ClassSignature } from "./roots/types.ts";
 import type { ServeResult } from "./serve-client.ts";
 import type {
   EngineError,
@@ -63,7 +64,17 @@ export function mapStems(reply: ServeResult, asked: readonly string[]): Result<S
         !/^sig_[0-9a-f]{64}$/.test(c.class.id)
       )
         return bad(`a choice for ${JSON.stringify(asked[i])} lacks a stem or a class signature`);
-      choices.push({ stem: c.stem, class: c.class, parse: mapParse(c.parse) });
+      // `properNoun` rides on the wire class (derived by PanGloss from the GOLD ProperNoun POS) but is not part of the
+      // signature that is saved, so it is lifted onto the choice.
+      const { properNoun: _flag, ...signature } = c.class as ClassSignature & {
+        properNoun?: boolean;
+      };
+      choices.push({
+        stem: c.stem,
+        class: signature,
+        parse: mapParse(c.parse),
+        ...(_flag === true ? { properNoun: true as const } : {}),
+      });
     }
     out.push({ word: asked[i] as string, choices });
   }
@@ -80,9 +91,13 @@ export function mapStems(reply: ServeResult, asked: readonly string[]): Result<S
 /** The answer of a preview request: `{parses, parse?}`. A stopped answer (`complete: false`) is an error, never a "no". */
 export function mapStemPreview(reply: ServeResult): Result<StemPreview> {
   if (reply.complete === false)
-    return bad(
-      `preview stopped (${typeof reply.stopReason === "string" ? reply.stopReason : "no reason"})`,
-    );
+    return {
+      ok: false,
+      error: {
+        code: "stopped",
+        message: `stems preview stopped (${typeof reply.stopReason === "string" ? reply.stopReason : "no reason"})`,
+      },
+    };
   if (typeof reply.parses !== "boolean") return bad("parses must be a boolean");
   return {
     ok: true,

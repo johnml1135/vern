@@ -247,3 +247,59 @@ describe("ServeEngine lifecycle", () => {
     expect(e.state).toEqual({ kind: "idle" });
   });
 });
+
+describe("ServeEngine.stemPreview (the Other... form)", () => {
+  const cls = {
+    id: `sig_${"a".repeat(64)}`,
+    pos: { id: "n", label: "noun" },
+    features: [],
+    mpr: [],
+    canonical_encoding: "n",
+    entry_count: 3,
+  };
+
+  // The transcript holds the exact request body {op, word, stem, class}; FakePangloss answers only a request
+  // that matches it key for key, so a parse here proves what went on the wire.
+  it("sends {word, stem, class} on the stems op and reads {parses, parse?}", async () => {
+    const e = await loaded("stems-preview");
+    const yes = await e.stemPreview("kitabu", "kitab", cls);
+    expect(yes).toEqual({
+      ok: true,
+      value: {
+        parses: true,
+        parse: { surface: "kitabu", morphs: [{ form: "kitab", kind: "root" }] },
+      },
+    });
+    expect(await e.stemPreview("kitabu", "kit", cls)).toEqual({
+      ok: true,
+      value: { parses: false },
+    });
+  });
+
+  it("answers a preview stopped at its deadline as the error `stopped`, never as a no", async () => {
+    const e = await loaded("stems-preview");
+    const r = await e.stemPreview("slow", "s", cls);
+    expect(!r.ok && r.error.code).toBe("stopped");
+  });
+
+  it("refuses an empty or whitespace word or stem before sending anything", async () => {
+    const e = engine();
+    for (const [w, s] of [
+      ["", "x"],
+      ["a b", "x"],
+      ["a", ""],
+      ["a", "x y"],
+    ] as const) {
+      const r = await e.stemPreview(w, s, cls);
+      expect(!r.ok && r.error.code).toBe("bad_request");
+    }
+    // Nothing was sent, so no serve was started.
+    expect(e.state.kind).toBe("idle");
+  });
+
+  it("answers unsupported_op where ready does not list stems", async () => {
+    const e = await loaded("basic");
+    const r = await e.stemPreview("kitabu", "kitab", cls);
+    expect(!r.ok && r.error.code).toBe("unsupported_op");
+  });
+});

@@ -3,7 +3,6 @@ import {
   type ClassChoice,
   type ClassSignature,
   classPickerFromCatalog,
-  isProperNounClass,
   type Result,
   type RoutedWord,
   type SpellEngine,
@@ -51,6 +50,8 @@ export interface StemOption {
 export type StemNote =
   | { kind: "parses"; message: string }
   | { kind: "unchecked"; message: string }
+  /** The preview ran out of time: not a "parses", so the save is refused until a retry answers. */
+  | { kind: "stopped"; message: string }
   | { kind: "refused"; message: string };
 
 /** The prompts of the "Other..." form; the host draws them. */
@@ -62,11 +63,13 @@ export interface StemFormUi {
     validate(stem: string): Promise<StemNote | undefined>;
   }): Promise<string | undefined>;
   askGloss(opts: { value: string }): Promise<string | undefined>;
+  /** The preview stopped at its deadline: offer Retry. False: give up, nothing is saved. */
+  retry(message: string): Promise<boolean>;
 }
 
-/** The gloss an Added stem is saved with: blank unless typed, and a proper noun's gloss is the name. */
-export const glossOf = (stem: string, cls: ClassSignature, typed = ""): string =>
-  typed !== "" ? typed : isProperNounClass(cls) ? stem : "";
+/** The gloss an Added stem is saved with: blank unless typed, and a name's (PanGloss's `properNoun` flag) is the name. */
+export const glossOf = (stem: string, properNoun: boolean, typed = ""): string =>
+  typed !== "" ? typed : properNoun ? stem : "";
 
 const classLabel = (c: ClassSignature): string => classPickerFromCatalog([c])[0]?.label ?? c.id;
 
@@ -337,6 +340,7 @@ export class SpellController<D extends SpellDoc> {
     if (!port) return { finding: f, fixes, ...none };
     if (stems?.kind === "error")
       this.#logOnce(`Vern spell: stem proposals failed: ${stems.error.message}`);
+    if (stems?.kind === "ok") this.#remember(f.project, stems.choices);
     const options =
       stems?.kind === "ok"
         ? stems.choices.slice(0, MAX_STEMS).map((c) => this.#stemOption(c, word))
@@ -350,13 +354,35 @@ export class SpellController<D extends SpellDoc> {
     };
   }
 
+  // Per project, the classes (and which are names') PanGloss has proposed: the grammar's own, for the Other... picker.
+  readonly #seen = new Map<string, { classes: Map<string, ClassSignature>; proper: Set<string> }>();
+
+  #remember(project: string, choices: readonly StemChoice[]): void {
+    const seen = this.#seen.get(project) ?? { classes: new Map(), proper: new Set() };
+    this.#seen.set(project, seen);
+    for (const c of choices) {
+      seen.classes.set(c.class.id, c.class);
+      if (c.properNoun) seen.proper.add(c.class.id);
+    }
+  }
+
+  /**
+   * The classes the Other... form offers: the grammar's (from the stems choices seen, checked) first, then the
+   * project's parts of speech the grammar did not show (not yet checked against the grammar).
+   */
+  #classChoices(project: string, port: AddedStemsPort): ClassChoice[] {
+    const grammar = classPickerFromCatalog([...(this.#seen.get(project)?.classes.values() ?? [])]);
+    const have = new Set(grammar.map((g) => g.signature.pos?.id));
+    return [...grammar, ...port.classes(project).filter((c) => !have.has(c.signature.pos?.id))];
+  }
+
   #stemOption(c: StemChoice, word: string): StemOption {
     const parse = c.stem !== word ? ` (parses "${word}")` : "";
     return {
       title: `Add stem "${c.stem}" as ${classLabel(c.class)}${parse}`,
       stem: c.stem,
       class: c.class,
-      gloss: glossOf(c.stem, c.class),
+      gloss: glossOf(c.stem, c.properNoun === true),
     };
   }
 
@@ -381,7 +407,7 @@ export class SpellController<D extends SpellDoc> {
   /**
    * The live preview of the "Other..." form: does the word parse with this stem in this class? A newer call
    * supersedes the one in flight (undefined). Where PanGloss lacks `stems` the answer is `unchecked`, which may
-   * be saved; where it answers "no" the save is refused.
+   * be saved; where it answers "no", or stops at its deadline, the save is refused.
    */
   async previewStem(
     project: string,
@@ -407,6 +433,8 @@ export class SpellController<D extends SpellDoc> {
     if (mine.signal.aborted) return undefined;
     if (!r.ok) {
       if (r.error.code === "cancelled") return undefined;
+      if (r.error.code === "stopped")
+        return { kind: "stopped", message: `Could not check "${word}" in time; try again.` };
       return unchecked(
         r.error.code === "unsupported_op" ? "This PanGloss cannot preview" : r.error.message,
       );
@@ -428,7 +456,7 @@ export class SpellController<D extends SpellDoc> {
   ): Promise<Result<{ added: boolean }> | undefined> {
     const port = this.#deps.addedStems;
     if (!port) return undefined;
-    const choices = port.classes(project);
+    const choices = this.#classChoices(project, port);
     const picked = await ui.pickClass(choices);
     if (!picked) return undefined;
     const cls = picked.signature;
@@ -438,12 +466,24 @@ export class SpellController<D extends SpellDoc> {
     });
     if (stem === undefined || stem.trim() === "") return undefined;
     // The form's own check is not trusted alone: a stem the grammar does not accept for this word is never saved.
-    const last = await this.previewStem(project, word, stem, cls, false);
-    if (last?.kind === "refused")
+    // A preview that stopped is not a "parses": retry, or save nothing.
+    let last = await this.previewStem(project, word, stem, cls, false);
+    while (last?.kind === "stopped") {
+      if (!(await ui.retry(last.message))) return undefined;
+      last = await this.previewStem(project, word, stem, cls, false);
+    }
+    if (last === undefined) return undefined;
+    if (last.kind === "refused")
       return { ok: false, error: { code: "no_parse", message: last.message } };
-    const gloss = await ui.askGloss({ value: glossOf(stem, cls) });
+    const proper = this.#seen.get(project)?.proper.has(cls.id) === true;
+    const gloss = await ui.askGloss({ value: glossOf(stem, proper) });
     if (gloss === undefined) return undefined;
-    return port.add(project, { stem, gloss: glossOf(stem, cls, gloss.trim()), class: cls });
+    const clean = stem.trim().normalize("NFC");
+    return port.add(project, {
+      stem: clean,
+      gloss: glossOf(clean, proper, gloss.trim()),
+      class: cls,
+    });
   }
 
   /** Every wrong-script word of the last run with its corrected text: "Fix all wrong-script letters". */

@@ -355,6 +355,8 @@ export interface StemParse {
 
 /** One proposed root for a word: the stem, its class (a `ClassSignature`, whose `id` is the grouping key) and the parse. */
 export interface StemChoice {
+  /** PanGloss's `class.properNoun` (from the GOLD ProperNoun POS): the gloss defaults to the name. Absent: not said. */
+  properNoun?: true;
   stem: string;
   class: ClassSignature;
   parse: StemParse;

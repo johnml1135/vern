@@ -70,12 +70,3 @@ export function classPickerFromCatalog(signatures: readonly ClassSignature[]): C
     })
     .sort((a, b) => a.label.localeCompare(b.label) || (a.signature.id < b.signature.id ? -1 : 1));
 }
-
-/**
- * A proper-noun class: its part of speech's label or id says "proper" or "name" (a grammar has no flag for it).
- * A name's gloss is the name (spellcheck.md, Added stems).
- */
-export function isProperNounClass(c: Pick<ClassSignature, "pos">): boolean {
-  const text = `${c.pos?.label ?? ""} ${c.pos?.id ?? ""}`;
-  return /\bproper\b|\bnames?\b|\bpn\b|\bnprop\b/i.test(text);
-}

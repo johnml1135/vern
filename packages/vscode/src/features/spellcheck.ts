@@ -382,7 +382,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       ? {
           message: n.message,
           severity:
-            n.kind === "refused"
+            n.kind === "refused" || n.kind === "stopped"
               ? vscode.InputBoxValidationSeverity.Error
               : n.kind === "unchecked"
                 ? vscode.InputBoxValidationSeverity.Warning
@@ -410,6 +410,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           validateInput: async (s) => noteOf(await validate(s)),
         }),
       ),
+    async retry(message) {
+      return (await vscode.window.showWarningMessage(`Vern: ${message}`, "Retry")) === "Retry";
+    },
     askGloss: ({ value }) =>
       Promise.resolve(vscode.window.showInputBox({ prompt: "Gloss (optional)", value })),
   };

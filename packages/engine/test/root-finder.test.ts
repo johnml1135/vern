@@ -432,3 +432,21 @@ describe("stems preview (the Other... form)", () => {
     expect(!r.ok && r.error.code).toBe("unsupported_op");
   });
 });
+
+describe("mapStems properNoun", () => {
+  it("lifts class.properNoun onto the choice and keeps it out of the saved signature", () => {
+    const wire = { ...NOUN, properNoun: true };
+    const r = mapStems(
+      {
+        id: "1",
+        type: "result",
+        complete: true,
+        results: [{ word: "w", choices: [{ stem: "w", class: wire, parse: {} }] }],
+      },
+      ["w"],
+    );
+    const c = r.ok ? r.value.results[0]?.choices[0] : undefined;
+    expect(c?.properNoun).toBe(true);
+    expect(c?.class).toEqual(NOUN);
+  });
+});
