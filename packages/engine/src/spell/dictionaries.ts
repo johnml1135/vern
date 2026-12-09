@@ -104,40 +104,47 @@ export function chooseSource(
   return dict ? "dictionary" : "unchecked";
 }
 
-/** A dictionary on disk: both files, ready for PanGloss. */
+/** A dictionary on disk: `<prefix>.aff`, `<prefix>.dic` and `<prefix>.pgdict.json`, as PanGloss `--dictionary` reads them. */
 export interface DictionaryPack {
   language: string;
-  aff: string;
-  dic: string;
+  prefix: string;
   /** `pinned` came from the list and was checked against its hashes; `user` is the user's own pair. */
   origin: "pinned" | "user";
 }
 
 /**
- * The `ready` capability that says this PanGloss holds dictionary packs (PanGloss #914). ASSUMPTION, written down
- * because #914 is not built: the name is `dictionaries`. Change it here when #914 fixes it.
+ * The `ready` capability PanGloss lists when at least one pack is loaded (PanGloss #914, branch multi-source-914,
+ * PROVISIONAL until merged): `dictionaries`.
  */
 export const DICTIONARIES_CAPABILITY = "dictionaries";
 
-/**
- * ASSUMPTION about #914's loading mechanism: after `ready` lists `dictionaries`, vern sends one
- * `load_dictionary` request per pack, `{ language, aff, dic }` with absolute local paths, and PanGloss rejects a
- * second source for a language it already holds. This is the only function that names the request; a changed
- * design touches only it. Returns the problem text, or undefined when the pack loaded.
- */
-export async function loadDictionaryPack(
-  request: (op: string, fields: Record<string, unknown>) => Promise<unknown>,
-  pack: DictionaryPack,
-): Promise<string | undefined> {
-  try {
-    await request("load_dictionary", { language: pack.language, aff: pack.aff, dic: pack.dic });
-    return undefined;
-  } catch (e) {
-    return e instanceof Error ? e.message : String(e);
-  }
+/** `serve` arguments for the packs: one repeatable `--dictionary <language>=<absolute prefix>` each (#914, provisional). */
+export function dictionaryArgs(packs: readonly DictionaryPack[]): string[] {
+  return packs.flatMap((p) => ["--dictionary", `${p.language}=${p.prefix}`]);
 }
 
-export type FetchBytes = (url: string) => Promise<Uint8Array>;
+/**
+ * Whether `pangloss --describe` (its JSON) lists `--dictionary` among the flags of `serve`. This is the signal for
+ * passing the flag: a PanGloss without #914 rejects it and would not start.
+ */
+export function describeHasDictionaryFlag(describe: unknown): boolean {
+  const commands = (describe as { commands?: unknown })?.commands;
+  if (!Array.isArray(commands)) return false;
+  const serve = commands.find((c) => (c as { name?: unknown })?.name === "serve") as
+    | { flags?: unknown }
+    | undefined;
+  return (
+    Array.isArray(serve?.flags) &&
+    serve.flags.some((f) => (f as { name?: unknown })?.name === "--dictionary")
+  );
+}
+
+/** A language tag fit for a folder name and a `--dictionary` argument: BCP 47 shaped, no dots or separators. */
+export const isLanguageTag = (tag: string): boolean =>
+  /^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$/.test(tag);
+
+/** Fetches a URL; must stop and fail when the body would pass `maxBytes`. */
+export type FetchBytes = (url: string, maxBytes: number) => Promise<Uint8Array>;
 
 export class DictionaryDownloadError extends Error {
   constructor(message: string) {
@@ -179,14 +186,9 @@ export class DictionaryStore {
 
   /** The installed pack for a tag, or undefined. A pinned file is re-hashed, so a corrupted copy is not used. */
   packFor(tag: string, l: DictionaryList = PINNED_DICTIONARIES): DictionaryPack | undefined {
+    if (!isLanguageTag(tag)) return undefined;
     const user = this.#userDir(tag);
-    if (existsSync(join(user, "index.aff")) && existsSync(join(user, "index.dic")))
-      return {
-        language: tag,
-        aff: join(user, "index.aff"),
-        dic: join(user, "index.dic"),
-        origin: "user",
-      };
+    if (this.#complete(user)) return { language: tag, prefix: join(user, "index"), origin: "user" };
     const d = dictionaryFor(tag, l);
     if (!d) return undefined;
     const dir = this.#pinnedDir(d);
@@ -199,12 +201,12 @@ export class DictionaryStore {
     } catch {
       return undefined;
     }
-    return {
-      language: tag,
-      aff: join(dir, "index.aff"),
-      dic: join(dir, "index.dic"),
-      origin: "pinned",
-    };
+    if (!existsSync(join(dir, "index.pgdict.json"))) return undefined;
+    return { language: tag, prefix: join(dir, "index"), origin: "pinned" };
+  }
+
+  #complete(dir: string): boolean {
+    return ["aff", "dic", "pgdict.json"].every((e) => existsSync(join(dir, `index.${e}`)));
   }
 
   /**
@@ -217,8 +219,8 @@ export class DictionaryStore {
     l: DictionaryList = PINNED_DICTIONARIES,
   ): Promise<DictionaryPack> {
     const got: Record<"aff" | "dic", Uint8Array> = {
-      aff: await fetchBytes(dictionaryUrl(d, "aff", l)),
-      dic: await fetchBytes(dictionaryUrl(d, "dic", l)),
+      aff: await fetchBytes(dictionaryUrl(d, "aff", l), d.aff.bytes),
+      dic: await fetchBytes(dictionaryUrl(d, "dic", l), d.dic.bytes),
     };
     for (const ext of ["aff", "dic"] as const) {
       const want = d[ext];
@@ -233,29 +235,37 @@ export class DictionaryStore {
     mkdirSync(tmp, { recursive: true });
     writeFileSync(join(tmp, "index.aff"), got.aff);
     writeFileSync(join(tmp, "index.dic"), got.dic);
+    // PanGloss reads the licence and version from this manifest; both come from the pinned list.
+    writeFileSync(
+      join(tmp, "index.pgdict.json"),
+      `${JSON.stringify({ version: d.version, licence: d.licence })}\n`,
+    );
     rmSync(dir, { recursive: true, force: true });
     renameSync(tmp, dir);
     return {
       language: d.tag,
-      aff: join(dir, "index.aff"),
-      dic: join(dir, "index.dic"),
+      prefix: join(dir, "index"),
       origin: "pinned",
     };
   }
 
   /** Keep the user's own pair for a tag (copied, so moving the originals does not break spelling). */
   addUser(tag: string, aff: Uint8Array, dic: Uint8Array): DictionaryPack {
-    if (!tag.trim()) throw new DictionaryDownloadError("a language tag is needed");
+    if (!isLanguageTag(tag))
+      throw new DictionaryDownloadError(`"${tag}" is not a language tag such as sw or en-GB`);
     if (aff.length === 0 || dic.length === 0)
       throw new DictionaryDownloadError("the .aff and .dic files must not be empty");
     const dir = this.#userDir(tag);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "index.aff"), aff);
     writeFileSync(join(dir, "index.dic"), dic);
+    writeFileSync(
+      join(dir, "index.pgdict.json"),
+      `${JSON.stringify({ version: "user-supplied", licence: "user-supplied" })}\n`,
+    );
     return {
       language: tag,
-      aff: join(dir, "index.aff"),
-      dic: join(dir, "index.dic"),
+      prefix: join(dir, "index"),
       origin: "user",
     };
   }

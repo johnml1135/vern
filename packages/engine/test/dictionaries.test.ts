@@ -2,20 +2,22 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   chooseSource,
   DICTIONARIES_CAPABILITY,
   type DictionaryEntry,
   type DictionaryList,
   DictionaryStore,
+  describeHasDictionaryFlag,
+  dictionaryArgs,
   dictionaryFor,
   dictionaryListProblems,
   dictionaryUrl,
   PINNED_DICTIONARIES,
   parseSourceOverrides,
   ServeEngine,
+  supportsOp,
 } from "../src/index.ts";
 
 const dirs: string[] = [];
@@ -121,12 +123,6 @@ describe("downloading a dictionary", () => {
     urlTemplate: "https://x/{package}@{version}/index.{ext}",
     dictionaries: [entry],
   };
-  const fetchOf = (files: Record<string, Uint8Array>) => async (url: string) => {
-    const f = files[url];
-    if (!f) throw new Error(`no ${url}`);
-    return f;
-  };
-
   it("keeps both files when the pinned sha256 match, and finds them again", async () => {
     const store = new DictionaryStore(tmp());
     const urls: string[] = [];
@@ -143,8 +139,12 @@ describe("downloading a dictionary", () => {
       "https://x/dictionary-sw@1.2.3/index.dic",
     ]);
     expect(pack.origin).toBe("pinned");
-    expect(readFileSync(pack.dic)).toEqual(Buffer.from(dic));
-    expect(store.packFor("sw", list)?.aff).toBe(pack.aff);
+    expect(readFileSync(`${pack.prefix}.dic`)).toEqual(Buffer.from(dic));
+    expect(store.packFor("sw", list)?.prefix).toBe(pack.prefix);
+    expect(JSON.parse(readFileSync(`${pack.prefix}.pgdict.json`, "utf8"))).toEqual({
+      version: "1.2.3",
+      licence: "MIT",
+    });
     expect(dictionaryUrl(entry, "dic", list)).toBe(urls[1]);
   });
 
@@ -162,7 +162,7 @@ describe("downloading a dictionary", () => {
   it("does not use a pinned copy that was changed on disk", async () => {
     const store = new DictionaryStore(tmp());
     const pack = await store.download(entry, async (u) => (u.endsWith(".aff") ? aff : dic), list);
-    writeFileSync(pack.dic, "changed");
+    writeFileSync(`${pack.prefix}.dic`, "changed");
     expect(store.packFor("sw", list)).toBeUndefined();
   });
 
@@ -172,60 +172,98 @@ describe("downloading a dictionary", () => {
     store.addUser("sw", aff, dic);
     expect(store.packFor("sw", list)?.origin).toBe("user");
     expect(() => store.addUser("sw", new Uint8Array(), dic)).toThrow(/empty/);
+    for (const bad of ["..", ".", "a/b", "en us", ""])
+      expect(() => store.addUser(bad, aff, dic)).toThrow(/language tag/);
+    expect(store.packFor("..", list)).toBeUndefined();
+  });
+
+  it("passes the pinned size as the cap on each fetch", async () => {
+    const caps: number[] = [];
+    await new DictionaryStore(tmp()).download(
+      entry,
+      async (u, max) => {
+        caps.push(max);
+        return u.endsWith(".aff") ? aff : dic;
+      },
+      list,
+    );
+    expect(caps).toEqual([aff.length, dic.length]);
   });
 });
 
 describe("handing packs to PanGloss", () => {
-  const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
-  const pack = { language: "en", aff: "/d/en.aff", dic: "/d/en.dic", origin: "pinned" as const };
-  const load = async (capabilities: string[], extra: object[]) => {
-    const path = join(tmp(), "t.jsonl");
-    const lines = [
-      { type: "transcript", pin: "t", schema: "pangloss.serve", schemaVersion: 4 },
-      {
-        type: "ready",
-        schema: "pangloss.serve",
-        schemaVersion: 4,
-        loadMs: 1,
-        diagnostics: [],
-        grammarId: "pg1:aa:bb:0.39.99+0123456789ab",
-        capabilities,
-      },
-      ...extra,
-    ];
-    writeFileSync(path, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
+  const pack = { language: "en", prefix: "/d/sw/index", origin: "pinned" as const };
+  // A stand-in serve: a `fatal` bad_request when it is given --dictionary (or always, with REFUSE_ALL), else `ready`.
+  const script = join(mkdtempSync(join(tmpdir(), "vern-dict-script-")), "serve.mjs");
+  afterAll(() => rmSync(join(script, ".."), { recursive: true, force: true }));
+  writeFileSync(
+    script,
+    `const a = process.argv.slice(2);
+const refuse = a.includes("--dictionary") && process.env.REFUSE === "1";
+const caps = a.includes("--dictionary") ? ["check", "dictionaries"] : ["check"];
+console.log(JSON.stringify(refuse
+  ? { type: "fatal", code: "bad_request", message: "en: a second source", language: "en" }
+  : { type: "ready", schema: "pangloss.serve", schemaVersion: 4, loadMs: 1, diagnostics: [], grammarId: "pg1:aa:bb:0.39.99+0123456789ab", capabilities: caps, args: a }));
+if (refuse) process.exit(1);
+process.stdin.resume();
+`,
+  );
+  const make = (opts: { flag: boolean; refuse?: boolean }) => {
+    process.env.REFUSE = opts.refuse ? "1" : "0";
     const log: string[] = [];
     const e = new ServeEngine({
       command: process.execPath,
-      prefixArgs: [fake],
+      prefixArgs: [script],
       readyTimeoutMs: 10_000,
-      requestTimeoutMs: 5_000,
       onLog: (l) => log.push(l),
       dictionaries: () => [pack],
+      dictionaryFlag: opts.flag,
     });
     engines.push(e);
-    expect(await e.loadProject(path)).toEqual({ ok: true, value: undefined });
     return { e, log };
   };
-  const loadEntry = {
-    request: { op: "load_dictionary", language: "en", aff: "/d/en.aff", dic: "/d/en.dic" },
-    response: { type: "result", op: "load_dictionary", language: "en" },
-  };
 
-  it("sends nothing to a PanGloss that does not advertise dictionaries (the capability-absent path)", async () => {
-    const { e, log } = await load(["check", "suggest"], []);
-    expect(e.state.kind).toBe("ready");
-    expect(log.filter((l) => l.includes("dictionary"))).toEqual([]);
+  it("builds one repeatable --dictionary <language>=<prefix> per pack", () => {
+    expect(dictionaryArgs([pack, { ...pack, language: "fr", prefix: "/d/fr/index" }])).toEqual([
+      "--dictionary",
+      "en=/d/sw/index",
+      "--dictionary",
+      "fr=/d/fr/index",
+    ]);
   });
 
-  it("sends one load_dictionary per pack when it does", async () => {
-    const { log } = await load(["check", "suggest", DICTIONARIES_CAPABILITY], [loadEntry]);
-    expect(log.filter((l) => l.includes("not loaded"))).toEqual([]);
+  it("recognises the flag in pangloss --describe, and its absence", () => {
+    const serve = (flags: string[]) => ({
+      commands: [
+        { name: "parse", flags: [] },
+        { name: "serve", flags: flags.map((name) => ({ name })) },
+      ],
+    });
+    expect(describeHasDictionaryFlag(serve(["--project", "--dictionary"]))).toBe(true);
+    expect(describeHasDictionaryFlag(serve(["--project"]))).toBe(false);
+    expect(describeHasDictionaryFlag({})).toBe(false);
   });
 
-  it("logs a refused pack once and stays ready", async () => {
-    const { e, log } = await load(["check", DICTIONARIES_CAPABILITY], []);
-    expect(e.state.kind).toBe("ready");
-    expect(log.some((l) => l.startsWith("dictionary en not loaded"))).toBe(true);
+  it("passes no flag to a PanGloss whose --describe lacks it (the capability-absent path)", async () => {
+    const { e } = make({ flag: false });
+    expect(e.commandLine("/p")).not.toContain("--dictionary");
+    expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+    expect(e.state.kind === "ready" && e.state.capabilities).toEqual(["check"]);
+  });
+
+  it("passes --dictionary at start when it has the flag, and the capability follows", async () => {
+    const { e } = make({ flag: true });
+    expect(e.commandLine("/p").slice(-2)).toEqual(["--dictionary", "en=/d/sw/index"]);
+    expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+    expect(supportsOp(e, DICTIONARIES_CAPABILITY)).toBe(true);
+  });
+
+  it("restarts without packs after a refusal and says so quietly", async () => {
+    const { e, log } = make({ flag: true, refuse: true });
+    expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+    expect(supportsOp(e, DICTIONARIES_CAPABILITY)).toBe(false);
+    expect(log.some((l) => l.startsWith("dictionary packs refused") && l.includes("en:"))).toBe(
+      true,
+    );
   });
 });

@@ -35,6 +35,8 @@ export interface SpellFeature {
   findings(uri: vscode.Uri): readonly SpellFinding[];
   /** Recheck every open vernacular document now (through the debounce-free runner, so an edit replaces it). */
   refreshAll(): Promise<void>;
+  /** Drop every cached verdict and suggestion (a dictionary or a language's source changed). */
+  clearCaches(): void;
 }
 
 const SOURCE = "Vern spell";
@@ -288,5 +290,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   );
   void refreshAll();
 
-  return { findings: (uri) => controller.findings(uri.toString()), refreshAll };
+  return {
+    findings: (uri) => controller.findings(uri.toString()),
+    refreshAll,
+    clearCaches: () => caches.clear(),
+  };
 }

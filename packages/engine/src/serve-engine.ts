@@ -4,11 +4,7 @@ import { fail } from "./internal/util.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
-import {
-  DICTIONARIES_CAPABILITY,
-  type DictionaryPack,
-  loadDictionaryPack,
-} from "./spell/dictionaries.ts";
+import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
@@ -41,8 +37,14 @@ export interface ServeEngineOptions {
   readyTimeoutMs?: number;
   requestTimeoutMs?: number;
   onLog?: (line: string) => void;
-  /** The installed dictionary packs, read after every `ready` (a restart sends them again). */
+  /**
+   * The installed dictionary packs, read at every start and passed as `--dictionary <language>=<prefix>`
+   * (PanGloss #914, provisional), only when `dictionaryFlag` says this binary has the flag. A change of the pack set
+   * is a restart.
+   */
   dictionaries?: () => readonly DictionaryPack[];
+  /** `pangloss --describe` lists `--dictionary` for `serve` (`describeHasDictionaryFlag`). Default false. */
+  dictionaryFlag?: boolean;
 }
 
 const asError = (e: unknown): EngineError =>
@@ -90,27 +92,16 @@ export class ServeEngine implements PanGlossEngine {
   }
 
   /** The arguments after the binary. `--guess=false` is forced; the flag's default is not relied on. */
-  commandLine(project: string): string[] {
+  commandLine(project: string, withPacks = true): string[] {
+    const packs = withPacks && this.#opts.dictionaryFlag ? (this.#opts.dictionaries?.() ?? []) : [];
     return [
       "serve",
       "--project",
       project,
       this.#opts.guess ? "--guess" : "--guess=false",
       ...limitFlags(this.#opts.limits),
+      ...dictionaryArgs(packs),
     ];
-  }
-
-  /**
-   * Hands the installed dictionary packs to the loaded PanGloss, only when its `ready` lists `dictionaries`
-   * (#914, assumed). Otherwise nothing is sent and those languages stay unchecked. Refusals go to `onLog`.
-   */
-  async #handOver(client: ServeClient): Promise<void> {
-    const packs = this.#opts.dictionaries?.() ?? [];
-    if (packs.length === 0 || !supportsOp(this, DICTIONARIES_CAPABILITY)) return;
-    for (const pack of packs) {
-      const problem = await loadDictionaryPack((op, f) => client.request(op, f), pack);
-      if (problem) this.#opts.onLog?.(`dictionary ${pack.language} not loaded: ${problem}`);
-    }
   }
 
   loadProject(path: string): Promise<Result<void>> {
@@ -135,7 +126,7 @@ export class ServeEngine implements PanGlossEngine {
     return run;
   }
 
-  async #load(path: string): Promise<Result<void>> {
+  async #load(path: string, withPacks = true): Promise<Result<void>> {
     const old = this.#client;
     this.#client = undefined;
     await old?.dispose();
@@ -144,7 +135,7 @@ export class ServeEngine implements PanGlossEngine {
     const { command, readyTimeoutMs, requestTimeoutMs, onLog } = this.#opts;
     const client = new ServeClient({
       command,
-      args: [...(this.#opts.prefixArgs ?? []), ...this.commandLine(path)],
+      args: [...(this.#opts.prefixArgs ?? []), ...this.commandLine(path, withPacks)],
       ...(readyTimeoutMs !== undefined ? { readyTimeoutMs } : {}),
       ...(requestTimeoutMs !== undefined ? { requestTimeoutMs } : {}),
       ...(onLog ? { onLog } : {}),
@@ -156,11 +147,21 @@ export class ServeEngine implements PanGlossEngine {
       if (this.#client !== client)
         return fail("disposed", "the engine was disposed during the load");
       this.#set({ kind: "ready", project: path, loadMs: ready.loadMs, ...readyInfo(ready) });
-      await this.#handOver(client);
       return { ok: true, value: undefined };
     } catch (e) {
       const error = asError(e);
       if (this.#client !== client) return { ok: false, error };
+      // A refused pack (`fatal` bad_request naming its language) must not take the grammar down with it: say so
+      // quietly in the output channel and start again without packs.
+      if (
+        withPacks &&
+        error.code === "bad_request" &&
+        this.#opts.dictionaryFlag &&
+        (this.#opts.dictionaries?.().length ?? 0) > 0
+      ) {
+        this.#opts.onLog?.(`dictionary packs refused, checking without them: ${error.message}`);
+        return await this.#load(path, false);
+      }
       this.#set({ kind: "error", project: path, error });
       return { ok: false, error };
     }

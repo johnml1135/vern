@@ -361,10 +361,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** A dictionary was added or `vern.spell.sources` changed: serves are handed the packs when they next start. */
   const dictionariesChanged = () => {
     void (async () => {
+      // Packs are passed at serve start, so a changed set is a restart; old verdicts are not kept.
+      spell.clearCaches();
       for (const g of engineSession.loaded()) await engineSession.release(g.project);
       void spell.refreshAll();
     })();
   };
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("vern.spell.sources")) dictionariesChanged();
+    }),
+  );
   spellDictionaries = registerSpellDictionaries(context, {
     log: (line) => output.appendLine(line),
     onChange: dictionariesChanged,

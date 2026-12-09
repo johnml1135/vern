@@ -11,11 +11,21 @@ const DOWNLOAD = "vern.spell.downloadDictionary";
 const ADD = "vern.spell.addDictionary";
 const MAX_BYTES = 64 * 1024 * 1024;
 
-/** Downloads over HTTPS only, in the extension host (Node 24 fetch). */
-async function fetchBytes(url: string): Promise<Uint8Array> {
+/** Downloads in the extension host (Node fetch); stops reading once the body passes `maxBytes` (the pinned size). */
+async function fetchBytes(url: string, maxBytes: number): Promise<Uint8Array> {
   const r = await fetch(url);
   if (!r.ok) throw new DictionaryDownloadError(`${url}: HTTP ${r.status}`);
-  return new Uint8Array(await r.arrayBuffer());
+  const declared = Number(r.headers.get("content-length"));
+  if (declared > maxBytes) throw new DictionaryDownloadError(`${url}: larger than the pinned size`);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  if (!r.body) throw new DictionaryDownloadError(`${url}: no body`);
+  for await (const c of r.body as unknown as AsyncIterable<Uint8Array>) {
+    total += c.length;
+    if (total > maxBytes) throw new DictionaryDownloadError(`${url}: larger than the pinned size`);
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks);
 }
 
 /**

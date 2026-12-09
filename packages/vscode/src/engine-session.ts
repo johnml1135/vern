@@ -1,13 +1,17 @@
+import { execFile } from "node:child_process";
 import { resolve, sep } from "node:path";
-import type { DictionaryPack, Lexicon } from "@vern/engine";
+import { promisify } from "node:util";
 import {
   type CatalogProject,
   type ConfigFileSystem,
   type ConfigLimits,
   createRouter,
+  type DictionaryPack,
+  describeHasDictionaryFlag,
   EnginePool,
   type EngineRouter,
   type EngineState,
+  type Lexicon,
   type LoadedGrammar,
   type PanGlossEngine,
   type Result,
@@ -24,6 +28,19 @@ export interface SessionSettings {
   guess: boolean;
   maxResident: number | undefined;
   idleMinutes: number | undefined;
+}
+
+/** The signal for passing `--dictionary`: `pangloss --describe` lists it for `serve`. A failure to run it means no. */
+async function describedDictionaryFlag(binary: string): Promise<boolean> {
+  try {
+    const { stdout } = await promisify(execFile)(binary, ["--describe"], {
+      timeout: 15_000,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    return describeHasDictionaryFlag(JSON.parse(stdout));
+  } catch {
+    return false;
+  }
 }
 
 export interface EngineSessionDeps {
@@ -48,8 +65,10 @@ export interface EngineSessionDeps {
   onReady(project: string): void;
   /** Seam for tests; defaults to the real serve. */
   createEngine?(opts: ServeEngineOptions): PanGlossEngine;
-  /** The dictionary packs to hand each serve once it is ready (only a PanGloss advertising `dictionaries` gets them). */
+  /** The dictionary packs passed to each serve at start as `--dictionary` (only to a binary whose `--describe` lists the flag). */
   dictionaries?(): readonly DictionaryPack[];
+  /** Seam for tests: does this binary take `serve --dictionary`? Default: read `pangloss --describe`. */
+  hasDictionaryFlag?(binary: string): Promise<boolean>;
   /** Quiet period before config events are acted on; default 300 ms. */
   configDebounceMs?: number;
 }
@@ -102,6 +121,9 @@ export class EngineSession {
     if (binary === undefined) return undefined;
     const settings = d.settings();
     const limits = await this.#readLimits();
+    const dictionaryFlag = d.dictionaries
+      ? await (d.hasDictionaryFlag ?? describedDictionaryFlag)(binary)
+      : false;
     const createEngine = d.createEngine ?? ((o) => new ServeEngine(o));
     const pool = new EnginePool({
       ...poolOptions(settings.maxResident, settings.idleMinutes),
@@ -112,7 +134,9 @@ export class EngineSession {
           guess: settings.guess,
           limits: this.#limitsFor(snapshot.limits, project),
           onLog: d.onLog,
-          ...(d.dictionaries ? { dictionaries: d.dictionaries } : {}),
+          ...(d.dictionaries && dictionaryFlag
+            ? { dictionaries: d.dictionaries, dictionaryFlag }
+            : {}),
         });
         let wasReady = false;
         e.onStateChange((st) => {

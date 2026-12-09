@@ -68,8 +68,6 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   suggest: ["word", "languages", "maxSuggestions", "maxEdits", "timeoutMs", "costTable"],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
   screen: ["words", "queries"],
-  // ASSUMED shape of PanGloss #914 (see spell/dictionaries.ts); isolated to `loadDictionaryPack`.
-  load_dictionary: ["language", "aff", "dic"],
 };
 
 /** serve discards a request line longer than this (newline excluded) and answers `request_too_large` with a null id. */
