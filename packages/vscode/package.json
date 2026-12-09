@@ -31,6 +31,10 @@
         "title": "Vern: Check Added Roots"
       },
       {
+        "command": "vern.showOutput",
+        "title": "Vern: Show Output"
+      },
+      {
         "command": "vern.reloadProject",
         "title": "Vern: Reload Project"
       },

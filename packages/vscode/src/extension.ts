@@ -197,7 +197,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     hide: () => hintItem.hide(),
   });
-  context.subscriptions.push(hintItem);
+  hintItem.command = "vern.showOutput";
+  context.subscriptions.push(
+    hintItem,
+    vscode.commands.registerCommand("vern.showOutput", () => output.show(true)),
+  );
   let lastQuiet: string | undefined;
   /** `engineFor` for work the user did not ask for (hover, cursor follow): a failure goes to the output channel, once. */
   async function quietEngine(): Promise<PanGlossEngine | undefined> {

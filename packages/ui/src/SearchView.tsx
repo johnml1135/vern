@@ -139,8 +139,9 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
           ) : null}
           {o.projectsLeftOut.length > 0 ? (
             <p role="note">
-              {o.projectsLeftOut.length} grammar projects were not searched: the wordform limit was
-              reached first.
+              Not searched, because the wordform limit was reached first:{" "}
+              {o.projectsLeftOut.join(", ")}. Raise the result limit or search fewer files to
+              include {o.projectsLeftOut.length === 1 ? "it" : "them"}.
             </p>
           ) : null}
           {o.omitted.files > 0 ? (

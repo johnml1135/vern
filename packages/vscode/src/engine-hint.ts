@@ -13,7 +13,7 @@ export const HINT_AFTER = 3;
  */
 export class EngineHint {
   #failures = 0;
-  #shown = false;
+  #shown: string | undefined;
   readonly #sink: HintSink;
 
   constructor(sink: HintSink) {
@@ -22,15 +22,15 @@ export class EngineHint {
 
   failed(message: string): void {
     this.#failures++;
-    if (this.#shown || this.#failures < HINT_AFTER) return;
-    this.#shown = true;
+    if (this.#failures < HINT_AFTER || this.#shown === message) return;
+    this.#shown = message;
     this.#sink.show(message);
   }
 
   recovered(): void {
     this.#failures = 0;
-    if (!this.#shown) return;
-    this.#shown = false;
+    if (this.#shown === undefined) return;
+    this.#shown = undefined;
     this.#sink.hide();
   }
 }

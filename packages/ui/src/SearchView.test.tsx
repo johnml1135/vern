@@ -104,6 +104,16 @@ describe("SearchView", () => {
     expect(screen.getByText(/1 files have no reader/)).toBeTruthy();
   });
 
+  it("names the grammar projects the wordform limit left out", () => {
+    view({ status: "done", outcome: { ...outcome, projectsLeftOut: ["ind"] } });
+    expect(
+      screen.getByText(/Not searched.*: ind\. Raise the result limit.*include it\./),
+    ).toBeTruthy();
+    cleanup();
+    view({ status: "done", outcome: { ...outcome, projectsLeftOut: ["ind", "sme"] } });
+    expect(screen.getByText(/: ind, sme\. .*include them\./)).toBeTruthy();
+  });
+
   it("says which readers failed and lists the files with extraction problems", () => {
     view({
       status: "done",

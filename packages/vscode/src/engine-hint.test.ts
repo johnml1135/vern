@@ -31,4 +31,12 @@ describe("EngineHint", () => {
     hint.failed("a");
     expect(log).toEqual([]);
   });
+
+  it("updates the text when the error changes", () => {
+    const { hint, log } = setup();
+    for (let i = 0; i < HINT_AFTER; i++) hint.failed("a");
+    hint.failed("b");
+    hint.failed("b");
+    expect(log).toEqual(["show a", "show b"]);
+  });
 });

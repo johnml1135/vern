@@ -326,6 +326,14 @@ describe("searchWorkspaceRouted limits", () => {
     expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["kitabu", "mtoto"]);
   });
 
+  it("still runs the next project while some of the cap is left", async () => {
+    const t = routed();
+    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { maxWordforms: 3 });
+    expect(t.created).toContain(IND);
+    expect(t.asked[IND]?.length).toBe(1);
+    expect(r.ok && r.value.projectsLeftOut).toEqual([]);
+  });
+
   it("starts no serve for a project once the cap is spent, and reports it left out", async () => {
     const t = routed();
     const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { maxWordforms: 1 });
