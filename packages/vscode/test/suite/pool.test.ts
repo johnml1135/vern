@@ -26,6 +26,26 @@ async function until(cond: () => boolean, what: string): Promise<void> {
   assert.ok(cond(), `timed out waiting for ${what}`);
 }
 
+/**
+ * Sets a `vern.*` setting and returns once the extension has seen the change. The extension resets its pool from
+ * onDidChangeConfiguration, which can be delivered after `update` resolves; a reset landing mid-test would stop
+ * the serves the test is counting (issue #141). Listeners run in registration order, so ours runs after the extension's.
+ */
+async function setSetting(key: string, value: unknown): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration("vern");
+  const changed = cfg.get(key) !== value;
+  let seen = false;
+  const sub = vscode.workspace.onDidChangeConfiguration((e) => {
+    if (e.affectsConfiguration(`vern.${key}`)) seen = true;
+  });
+  try {
+    await cfg.update(key, value, vscode.ConfigurationTarget.Global);
+    if (changed) await until(() => seen, `the extension to see vern.${key} change`);
+  } finally {
+    sub.dispose();
+  }
+}
+
 const names = (api: VernApi) => api.loadedProjects().map((l) => basename(l.project, ".fwdata"));
 
 suite("vern engine pool", () => {
@@ -52,9 +72,8 @@ suite("vern engine pool", () => {
     const beta = projectPath("Beta");
     const starts = () =>
       existsSync(argsLog) ? readFileSync(argsLog, "utf8").split("\n").filter(Boolean).length : 0;
-    const cfg = vscode.workspace.getConfiguration("vern");
-    await cfg.update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
-    await cfg.update("engine.maxResident", 2, vscode.ConfigurationTarget.Global);
+    await setSetting("pangloss.path", bin);
+    await setSetting("engine.maxResident", 2);
 
     try {
       const analyze = async (path: string) => {
@@ -74,14 +93,14 @@ suite("vern engine pool", () => {
       assert.strictEqual(starts(), 2, "no restart when returning to a loaded project");
 
       // A limit of 1 rebuilds the pool; the second project then evicts the first.
-      await cfg.update("engine.maxResident", 1, vscode.ConfigurationTarget.Global);
+      await setSetting("engine.maxResident", 1);
       await until(() => api.loadedProjects().length === 0, "the pool to be rebuilt");
       await analyze(alpha);
       await analyze(beta);
       assert.deepStrictEqual(names(api), ["Beta"], "the least recently used project was stopped");
     } finally {
-      await cfg.update("pangloss.path", undefined, vscode.ConfigurationTarget.Global);
-      await cfg.update("engine.maxResident", undefined, vscode.ConfigurationTarget.Global);
+      await setSetting("pangloss.path", undefined);
+      await setSetting("engine.maxResident", undefined);
     }
   });
 });
