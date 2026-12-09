@@ -170,6 +170,8 @@ export type Result<T, E = EngineError> = { ok: true; value: T } | { ok: false; e
 export interface EngineError {
   code: string;
   message: string;
+  /** The language a refused dictionary pack was for (serve `fatal` bad_request), when it names one. */
+  language?: string;
 }
 
 /** Which grammar answers, from serve `ready`. Opaque ids: compare for equality only. */

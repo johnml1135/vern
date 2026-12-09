@@ -72,6 +72,8 @@ export interface EngineSessionDeps {
   lexiconOf?(project: string): LexiconDocument | undefined;
   /** What became of that resend for a project: PanGloss's refusal message, or undefined when it took the roots. */
   onLexiconResent?(project: string, refusal: string | undefined): void;
+  /** PanGloss refused a dictionary pack at start; the host tells the person (see `ServeEngineOptions.onPackRefused`). */
+  onPackRefused?(project: string, language: string | undefined, message: string): void;
   /** Seam for tests: does this binary take `serve --dictionary`? Default: read `pangloss --describe`. */
   hasDictionaryFlag?(binary: string): Promise<boolean>;
   /** Quiet period before config events are acted on; default 300 ms. */
@@ -144,7 +146,12 @@ export class EngineSession {
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
             : {}),
           ...(d.dictionaries && dictionaryFlag
-            ? { dictionaries: d.dictionaries, dictionaryFlag }
+            ? {
+                dictionaries: d.dictionaries,
+                dictionaryFlag,
+                onPackRefused: (language: string | undefined, message: string) =>
+                  d.onPackRefused?.(project, language, message),
+              }
             : {}),
         });
         let wasReady = false;

@@ -169,6 +169,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     // The edge into ready for a project: the Guide preview can now run the checks it had to skip.
     onReady: () => engineReady.fire(),
     dictionaries: () => spellDictionaries?.dictionaries.packs() ?? [],
+    onPackRefused: (_project, language, message) =>
+      void vscode.window.showWarningMessage(
+        language
+          ? `Vern: PanGloss refused the ${language} dictionary (${message}). It is not used for this project.`
+          : `Vern: PanGloss refused the spelling dictionaries (${message}). None is used for this project.`,
+      ),
   });
   render();
 

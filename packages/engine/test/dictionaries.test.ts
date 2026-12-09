@@ -223,10 +223,13 @@ describe("handing packs to PanGloss", () => {
   writeFileSync(
     script,
     `const a = process.argv.slice(2);
-const refuse = a.includes("--dictionary") && process.env.REFUSE === "1";
-const caps = a.includes("--dictionary") ? ["check", "dictionaries"] : ["check"];
+const packs = a.flatMap((x, i) => (a[i - 1] === "--dictionary" ? [x.split("=")[0]] : []));
+const refuse = packs.length > 0 && (process.env.REFUSE === "1" || (process.env.REFUSE_LANG && packs.includes(process.env.REFUSE_LANG)));
+const refused = process.env.REFUSE_LANG || "en";
+const nameless = process.env.REFUSE_NO_LANGUAGE === "1";
+const caps = packs.length ? ["check", "dictionaries"] : ["check"];
 console.log(JSON.stringify(refuse
-  ? { type: "fatal", code: "bad_request", message: "en: a second source", language: "en" }
+  ? { type: "fatal", code: "bad_request", message: refused + ": a second source", ...(nameless ? {} : { language: refused }) }
   : { type: "ready", schema: "pangloss.serve", schemaVersion: 4, loadMs: 1, diagnostics: [], grammarId: "pg1:aa:bb:0.39.99+0123456789ab", capabilities: caps, args: a }));
 if (refuse) process.exit(1);
 process.stdin.resume();
@@ -282,12 +285,153 @@ process.stdin.resume();
     expect(supportsOp(e, DICTIONARIES_CAPABILITY)).toBe(true);
   });
 
+  it("drops only the refused pack, keeps the others, and remembers it for the project", async () => {
+    process.env.REFUSE = "0";
+    process.env.REFUSE_LANG = "en";
+    try {
+      const log: string[] = [];
+      const told: Array<string | undefined> = [];
+      const e = new ServeEngine({
+        command: process.execPath,
+        prefixArgs: [script],
+        readyTimeoutMs: 10_000,
+        onLog: (l) => log.push(l),
+        dictionaries: () => [pack, { ...pack, language: "fr", prefix: "/d/fr/index" }],
+        dictionaryFlag: true,
+        onPackRefused: (language) => told.push(language),
+      });
+      engines.push(e);
+      expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+      // The other pack still loaded, and the person was told which one went.
+      expect(supportsOp(e, DICTIONARIES_CAPABILITY)).toBe(true);
+      expect(told).toEqual(["en"]);
+      // The next start does not hand it over again.
+      expect(e.commandLine("/p")).toEqual(expect.arrayContaining(["fr=/d/fr/index"]));
+      expect(e.commandLine("/p").join(" ")).not.toContain("en=");
+      expect(e.commandLine("/other").join(" ")).toContain("en=");
+    } finally {
+      process.env.REFUSE_LANG = "";
+    }
+  });
+
+  it("remembers a drop-all refusal per project: a respawn neither retries nor warns again", async () => {
+    const told: Array<string | undefined> = [];
+    process.env.REFUSE = "1";
+    process.env.REFUSE_LANG = "";
+    process.env.REFUSE_NO_LANGUAGE = "1";
+    try {
+      const e = new ServeEngine({
+        command: process.execPath,
+        prefixArgs: [script],
+        readyTimeoutMs: 10_000,
+        dictionaries: () => [pack],
+        dictionaryFlag: true,
+        onPackRefused: (language) => told.push(language),
+      });
+      engines.push(e);
+      expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+      expect(told).toEqual([undefined]);
+      expect(e.commandLine("/p").join(" ")).not.toContain("--dictionary");
+      expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+      expect(told).toEqual([undefined]);
+    } finally {
+      process.env.REFUSE_NO_LANGUAGE = "";
+    }
+  });
+
+  it("forgets a refusal when the pack files change, so a fixed pack is tried again", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-pack-"));
+    try {
+      const prefix = join(dir, "index");
+      for (const ext of ["aff", "dic", "pgdict.json"]) writeFileSync(`${prefix}.${ext}`, "a");
+      process.env.REFUSE = "1";
+      process.env.REFUSE_LANG = "";
+      const told: Array<string | undefined> = [];
+      const e = new ServeEngine({
+        command: process.execPath,
+        prefixArgs: [script],
+        readyTimeoutMs: 10_000,
+        dictionaries: () => [{ ...pack, prefix }],
+        dictionaryFlag: true,
+        onPackRefused: (language) => told.push(language),
+      });
+      engines.push(e);
+      expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+      expect(e.commandLine("/p").join(" ")).not.toContain("en=");
+      writeFileSync(`${prefix}.dic`, "a longer replacement");
+      expect(e.commandLine("/p").join(" ")).toContain(`en=${prefix}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("restarts after a refusal and only then sends the lexicon, in that order", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-order-"));
+    try {
+      const log = join(dir, "events");
+      const order = join(dir, "serve.mjs");
+      writeFileSync(
+        order,
+        `import { appendFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+const a = process.argv.slice(2);
+const dict = a.includes("--dictionary");
+appendFileSync(${JSON.stringify(log)}, dict ? "spawn-with-pack\\n" : "spawn-without-pack\\n");
+if (dict) {
+  console.log(JSON.stringify({ type: "fatal", code: "bad_request", message: "en: a second source", language: "en" }));
+  process.exit(1);
+}
+console.log(JSON.stringify({ type: "ready", schema: "pangloss.serve", schemaVersion: 4, loadMs: 1, diagnostics: [], grammarId: "pg1:aa:bb:0.39.99+0123456789ab", capabilities: ["check", "lexicon"] }));
+createInterface({ input: process.stdin }).on("line", (l) => {
+  const r = JSON.parse(l);
+  appendFileSync(${JSON.stringify(log)}, r.op + "\\n");
+  console.log(JSON.stringify({ id: r.id, type: "result", op: r.op }));
+});
+`,
+      );
+      const e = new ServeEngine({
+        command: process.execPath,
+        prefixArgs: [order],
+        readyTimeoutMs: 10_000,
+        dictionaries: () => [pack],
+        dictionaryFlag: true,
+        lexicon: () => ({ schemaVersion: 1, entries: [] }) as never,
+      });
+      engines.push(e);
+      expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+      expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([
+        "spawn-with-pack",
+        "spawn-without-pack",
+        "lexicon",
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("tells the host when every pack is dropped", async () => {
+    const told: Array<string | undefined> = [];
+    process.env.REFUSE = "1";
+    process.env.REFUSE_LANG = "";
+    const e = new ServeEngine({
+      command: process.execPath,
+      prefixArgs: [script],
+      readyTimeoutMs: 10_000,
+      dictionaries: () => [pack],
+      dictionaryFlag: true,
+      onPackRefused: (language) => told.push(language),
+    });
+    engines.push(e);
+    expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
+    expect(told).toEqual(["en"]);
+  });
+
   it("restarts without packs after a refusal and says so quietly", async () => {
     const { e, log } = make({ flag: true, refuse: true });
     expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
     expect(supportsOp(e, DICTIONARIES_CAPABILITY)).toBe(false);
-    expect(log.some((l) => l.startsWith("dictionary packs refused") && l.includes("en:"))).toBe(
-      true,
-    );
+    expect(
+      log.some((l) => l.startsWith("dictionary pack for en refused") && l.includes("en:")),
+    ).toBe(true);
   });
 });

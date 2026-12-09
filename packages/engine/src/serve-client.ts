@@ -77,7 +77,7 @@ export const MAX_REQUEST_LINE_BYTES = 1_048_576;
 
 /**
  * Fields of the objects nested in a request, by op and path (`[]` is an array item): no narrower than
- * PanGloss v0.39.24's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject).
+ * PanGloss v0.39.25's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject).
  * Only these paths are walked, so a `suggest` costTable is never visited. Add a path when vern sends a new one.
  */
 const NESTED_FIELDS: Record<string, readonly string[]> = {
@@ -129,10 +129,13 @@ function unknownFields(op: string, params: Record<string, unknown>): string | un
 
 export class ServeError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** The language a `fatal` bad_request is about (a refused dictionary pack), when serve names one. */
+  readonly language?: string;
+  constructor(code: string, message: string, language?: string) {
     super(message);
     this.name = "ServeError";
     this.code = code;
+    if (language !== undefined) this.language = language;
   }
 }
 
@@ -281,7 +284,13 @@ export class ServeClient {
         return;
       }
       case "fatal":
-        onFatal(new ServeError(String(msg.code), String(msg.message)));
+        onFatal(
+          new ServeError(
+            String(msg.code),
+            String(msg.message),
+            typeof msg.language === "string" ? msg.language : undefined,
+          ),
+        );
         return;
       case "result":
       case "error": {

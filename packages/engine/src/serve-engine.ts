@@ -1,3 +1,4 @@
+import { statSync } from "node:fs";
 import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
@@ -49,7 +50,7 @@ export interface ServeEngineOptions {
   onLog?: (line: string) => void;
   /**
    * The installed dictionary packs, read at every start and passed as `--dictionary <language>=<prefix>`
-   * (PanGloss #914, provisional), only when `dictionaryFlag` says this binary has the flag. A change of the pack set
+   * (PanGloss #914 / #1070, v0.39.25), only when `dictionaryFlag` says this binary has the flag. A change of the pack set
    * is a restart.
    */
   dictionaries?: () => readonly DictionaryPack[];
@@ -66,11 +67,37 @@ export interface ServeEngineOptions {
    * PanGloss took it. The host shows a refusal in its views; the log line stays.
    */
   onLexiconResent?: (refusal: string | undefined) => void;
+  /**
+   * A pack PanGloss refused at start (a `fatal` bad_request naming its `language`, or none when it names no one and
+   * every pack is dropped). The engine drops that pack, restarts and remembers it for the project, so this fires once
+   * per refusal; the host shows it.
+   */
+  onPackRefused?: (language: string | undefined, message: string) => void;
+}
+
+/** The pack set and what is on disk for it: a changed language, prefix, or `.aff`/`.dic`/manifest stat differs. */
+function packSignature(packs: readonly DictionaryPack[]): string {
+  const part = (p: DictionaryPack) => {
+    const files = ["aff", "dic", "pgdict.json"].map((ext) => {
+      try {
+        const st = statSync(`${p.prefix}.${ext}`);
+        return `${st.size}:${st.mtimeMs}`;
+      } catch {
+        return "-";
+      }
+    });
+    return `${p.language.toLowerCase()}=${p.prefix}|${files.join(",")}`;
+  };
+  return packs.map(part).sort().join("\n");
 }
 
 const asError = (e: unknown): EngineError =>
   e instanceof ServeError
-    ? { code: e.code, message: e.message }
+    ? {
+        code: e.code,
+        message: e.message,
+        ...(e.language !== undefined ? { language: e.language } : {}),
+      }
     : { code: "internal", message: e instanceof Error ? e.message : String(e) };
 
 /** workSteps -> --work-cap, timeMs -> --word-timeout-ms, memMib -> --word-mem-cap-mib. */
@@ -114,7 +141,7 @@ export class ServeEngine implements PanGlossEngine {
 
   /** The arguments after the binary. `--guess=false` is forced; the flag's default is not relied on. */
   commandLine(project: string, withPacks = true): string[] {
-    const packs = withPacks && this.#opts.dictionaryFlag ? (this.#opts.dictionaries?.() ?? []) : [];
+    const packs = withPacks && this.#opts.dictionaryFlag ? this.#packsFor(project) : [];
     return [
       "serve",
       "--project",
@@ -123,6 +150,39 @@ export class ServeEngine implements PanGlossEngine {
       ...limitFlags(this.#opts.limits),
       ...dictionaryArgs(packs),
     ];
+  }
+
+  /**
+   * What PanGloss refused, per project: the languages (lowercase) whose pack is never handed over again, and `all`
+   * once every pack was dropped. It is tied to the pack set it answered (`signature`): a changed set, setting or
+   * pack file starts afresh, so a fixed or replaced pack is tried again.
+   */
+  readonly #refusedPacks = new Map<
+    string,
+    { signature: string; languages: Set<string>; all: boolean }
+  >();
+
+  #packsFor(project: string): readonly DictionaryPack[] {
+    const all = this.#opts.dictionaries?.() ?? [];
+    const memory = this.#refusedPacks.get(project);
+    if (!memory) return all;
+    if (memory.signature !== packSignature(all)) {
+      this.#refusedPacks.delete(project);
+      return all;
+    }
+    return memory.all ? [] : all.filter((p) => !memory.languages.has(p.language.toLowerCase()));
+  }
+
+  #remember(project: string, language: string | undefined): void {
+    const signature = packSignature(this.#opts.dictionaries?.() ?? []);
+    const memory = this.#refusedPacks.get(project);
+    const now =
+      memory?.signature === signature
+        ? memory
+        : { signature, languages: new Set<string>(), all: false };
+    if (language === undefined) now.all = true;
+    else now.languages.add(language);
+    this.#refusedPacks.set(project, now);
   }
 
   loadProject(path: string): Promise<Result<void>> {
@@ -195,10 +255,22 @@ export class ServeEngine implements PanGlossEngine {
         withPacks &&
         error.code === "bad_request" &&
         this.#opts.dictionaryFlag &&
-        (this.#opts.dictionaries?.().length ?? 0) > 0
+        this.#packsFor(path).length > 0
       ) {
-        this.#opts.onLog?.(`dictionary packs refused, checking without them: ${error.message}`);
-        return await this.#load(path, false);
+        const language = error.language?.toLowerCase();
+        const drops =
+          language !== undefined &&
+          this.#packsFor(path).some((p) => p.language.toLowerCase() === language);
+        this.#opts.onLog?.(
+          drops
+            ? `dictionary pack for ${language} refused, checking without it: ${error.message}`
+            : `dictionary packs refused, checking without them: ${error.message}`,
+        );
+        this.#opts.onPackRefused?.(drops ? language : undefined, error.message);
+        // Only a named pack goes and the others are tried again; with no name every pack goes. Either is
+        // remembered for the project, so a respawn neither retries it nor warns again.
+        this.#remember(path, drops ? language : undefined);
+        return await this.#load(path, drops);
       }
       this.#set({ kind: "error", project: path, error });
       return { ok: false, error };
