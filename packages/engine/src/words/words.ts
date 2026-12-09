@@ -173,6 +173,7 @@ export async function wordsOfExtraction(
       if (w) pieces.push(...piecesOf(span, w[0], w[1]));
     } else pieces.push(...piecesOf(span));
   }
+  const languagesOf = new Map<Piece["span"], readonly string[]>();
   const words: RawWord[] = [];
   for (const batch of batches(pieces)) {
     if (opts.signal?.aborted) break;
@@ -191,6 +192,11 @@ export async function wordsOfExtraction(
       const after = at + text.length;
       if (w.end === text.length && after < span.text.length && !/\s/.test(span.text.charAt(after)))
         word.cutAtEnd = true;
+      if (sources) {
+        const langs = languagesOf.get(span) ?? resolveSpanLanguages(span, sources).languages;
+        languagesOf.set(span, langs);
+        word.languages = langs;
+      }
       words.push(word);
     }
   }

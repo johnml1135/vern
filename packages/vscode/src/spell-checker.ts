@@ -8,6 +8,8 @@ export interface SpellFinding {
   end: number;
   word: string;
   project: string;
+  /** The language the word was checked in (absent: the session language). */
+  lang?: string;
   /** `incomplete`: a bound stopped the search, so the word may still be right. */
   status: "misspelled" | "incomplete";
   /** Why a search stopped (`timed_out`, `capped`, `invalid_shape`, ...). */
@@ -27,27 +29,42 @@ export async function findMisspellings(
     log?: (line: string) => void;
     /** Called for a project whose PanGloss lacks `check`: it is skipped quietly, not an error. */
     onUnavailable?: (project: string) => void;
+    /** Called for a project whose PanGloss answered `check`. */
+    onAvailable?: (project: string) => void;
   } = {},
 ): Promise<SpellFinding[] | undefined> {
-  const byProject = new Map<string, RoutedWord[]>();
-  for (const w of words) byProject.set(w.project, [...(byProject.get(w.project) ?? []), w]);
+  // One check per (project, language): a project with several vernacular tags checks each span in its own.
+  const groups = new Map<string, { project: string; lang?: string; list: RoutedWord[] }>();
+  for (const w of words) {
+    const key = `${w.project}\0${w.lang ?? ""}`;
+    const g = groups.get(key) ?? {
+      project: w.project,
+      ...(w.lang ? { lang: w.lang } : {}),
+      list: [],
+    };
+    g.list.push(w);
+    groups.set(key, g);
+  }
   const found: SpellFinding[] = [];
-  for (const [project, list] of byProject) {
+  for (const { project, lang, list } of groups.values()) {
     const spell = spellOf(project);
     if (!spell) continue;
-    if (!spell.checkAvailable) {
-      opts.onUnavailable?.(project);
-      continue;
-    }
     const r = await spell.verdicts(
       list.map((w) => w.text),
       opts.signal,
+      lang ? [lang] : undefined,
     );
     if (!r.ok) {
+      // Decided only by a loaded server's answer: the engine loads on this first request.
+      if (r.error.code === "unsupported_op") {
+        opts.onUnavailable?.(project);
+        continue;
+      }
       if (r.error.code === "cancelled" || opts.signal?.aborted) return undefined;
       opts.log?.(`Vern spell: ${r.error.message}`);
       continue;
     }
+    opts.onAvailable?.(project);
     for (const w of list) {
       const v = r.value.get(w.text);
       if (v?.status === "misspelled" || (v?.status === "incomplete" && opts.incomplete !== "off")) {
@@ -56,6 +73,7 @@ export async function findMisspellings(
           end: w.end,
           word: w.text,
           project,
+          ...(lang ? { lang } : {}),
           status: v.status,
           ...(v.limits ? { limits: v.limits } : {}),
         });
@@ -67,29 +85,24 @@ export async function findMisspellings(
 
 export interface QuickFix {
   title: string;
-  /** The text that replaces the word; absent on an informational entry. */
-  replacement?: string;
-  /** Set on an entry that cannot be applied, with the reason shown to the user. */
-  disabled?: string;
+  /** The text that replaces the word. */
+  replacement: string;
 }
 
-export const NO_SUGGEST = "No suggestions available (PanGloss lacks suggest)";
-
-/** The quick fixes for one word: one per suggestion, or a single disabled entry that says why there are none. */
-export function quickFixes(lookup: SuggestLookup, word: string): QuickFix[] {
-  if (lookup.kind === "unavailable") return [{ title: NO_SUGGEST, disabled: NO_SUGGEST }];
-  if (lookup.kind === "error") {
-    const why = `Suggestions failed: ${lookup.error.message}`;
-    return [{ title: why, disabled: why }];
-  }
-  const { outcome } = lookup;
-  const fixes = outcome.suggestions
+/**
+ * The quick fixes for one word: one per suggestion. None when PanGloss lacks `suggest`, found nothing or failed:
+ * the lightbulb then offers nothing rather than a placeholder (spellcheck.md D4); a failure goes to `log`.
+ */
+export function quickFixes(
+  lookup: SuggestLookup,
+  word: string,
+  log?: (line: string) => void,
+): QuickFix[] {
+  if (lookup.kind === "error") log?.(`Vern spell: suggestions failed: ${lookup.error.message}`);
+  if (lookup.kind !== "ok") return [];
+  return lookup.outcome.suggestions
     .filter((s) => s.word !== word)
     .map((s): QuickFix => ({ title: `Change to "${s.word}"`, replacement: s.word }));
-  if (fixes.length > 0) return fixes;
-  const why =
-    outcome.status === "accepted" ? "This word is accepted" : "No suggestions found for this word";
-  return [{ title: why, disabled: why }];
 }
 
 /** The diagnostic text for a finding. */

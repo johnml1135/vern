@@ -1,14 +1,18 @@
 import type { CasePolicy } from "../config/types.ts";
-import { type PanGlossEngine, supportsOp } from "../engine.ts";
+import type { PanGlossEngine } from "../engine.ts";
 import type { CheckVerdict, EngineError, Result, SuggestOutcome } from "../types.ts";
 
-/** What asking for corrections came to. `unavailable`: the PanGloss behind the engine has no `suggest` op. */
+/** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
 export type SuggestLookup =
   | { kind: "unavailable" }
   | { kind: "ok"; outcome: SuggestOutcome }
   | { kind: "error"; error: EngineError };
 
-/** Verdicts and suggestions of one project, kept while its grammar identity is unchanged. */
+/**
+ * Verdicts and suggestions of one project. The grammar's identity (project, grammarId, configHash) empties the
+ * cache when it changes; every entry's own key adds the case policy and the language set, so none is shared
+ * across them: the key is (grammarId, configHash, casePolicy, languages, word).
+ */
 export class SpellCache {
   readonly #limit: number;
   #identity: string | undefined;
@@ -29,28 +33,36 @@ export class SpellCache {
     return identity !== undefined;
   }
 
-  setVerdict(word: string, v: CheckVerdict): void {
+  setVerdict(key: string, v: CheckVerdict): void {
     if (this.verdicts.size >= this.#limit)
       this.verdicts.delete(this.verdicts.keys().next().value as string);
-    this.verdicts.set(word, v);
+    this.verdicts.set(key, v);
   }
 }
 
+/** serve takes at most this many checks in one `check` request. */
+export const MAX_CHECKS = 65_536;
+/**
+ * Default checks per request. serve is one FIFO per project, so a large batch holds up hover and cursor
+ * follow behind it; a small one lets them in between.
+ */
+export const DEFAULT_BATCH = 100;
+
 export interface SpellEngineOptions {
   cache?: SpellCache;
-  /** Words per `check` request; default 500 (serve takes up to 65,536). */
+  /** Words per `check` request, clamped to 1..65,536; default 100. */
   batchSize?: number;
   maxSuggestions?: number;
   /** Default `written-then-lower`. Part of the cache key. */
   casePolicy?: CasePolicy;
-  /** Ordered languages asked of `check`; absent means the session language. Part of the cache key. */
-  languages?: readonly string[];
 }
 
 /**
  * Spelling on a resident PanGloss engine. Verdicts come from `check` (distinct words, in batches, cancellable
  * by a signal); suggestions come from `suggest`, one word at a time and only when asked.
  * Only finished verdicts (`accepted`, `misspelled`) are cached: an `incomplete` one is asked again.
+ * There is no gate on the engine's `state`: a pooled engine is idle until a request loads it, so "this PanGloss
+ * lacks the op" is decided only by a loaded server's `unsupported_op` answer.
  */
 export class SpellEngine {
   readonly #engine: PanGlossEngine;
@@ -58,45 +70,41 @@ export class SpellEngine {
   readonly #batch: number;
   readonly #max: number;
   readonly #casePolicy: CasePolicy;
-  readonly #languages: readonly string[] | undefined;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
     this.#cache = opts.cache ?? new SpellCache();
-    this.#batch = opts.batchSize ?? 500;
+    this.#batch = Math.min(MAX_CHECKS, Math.max(1, Math.floor(opts.batchSize ?? DEFAULT_BATCH)));
     this.#max = opts.maxSuggestions ?? 8;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
-    this.#languages = opts.languages;
-  }
-
-  /** True when the server lists `check`. Without it spell checking is off for this project. */
-  get checkAvailable(): boolean {
-    return supportsOp(this.#engine, "check");
-  }
-
-  /** True when the server lists `suggest`. Known only after the project loaded. */
-  get suggestAvailable(): boolean {
-    return supportsOp(this.#engine, "suggest");
   }
 
   #identity(): string | undefined {
     const st = this.#engine.state;
     const g = st.kind === "ready" ? st.grammar : undefined;
     return g?.cacheable
-      ? `${st.kind === "ready" ? st.project : ""}\0${g.grammarId}\0${g.configHash ?? ""}`
+      ? [st.kind === "ready" ? st.project : "", g.grammarId, g.configHash ?? ""].join("\0")
       : undefined;
   }
 
-  /** One verdict per distinct word. A cancelled run is the error `cancelled`. */
+  #key(word: string, languages: readonly string[] | undefined): string {
+    return [this.#casePolicy, (languages ?? []).join(","), word].join("\0");
+  }
+
+  /**
+   * One verdict per distinct word, in `languages` (absent: the session language). A cancelled run is the error
+   * `cancelled`; a server without `check` is `unsupported_op`.
+   */
   async verdicts(
     words: Iterable<string>,
     signal?: AbortSignal,
+    languages?: readonly string[],
   ): Promise<Result<Map<string, CheckVerdict>>> {
     const out = new Map<string, CheckVerdict>();
     this.#cache.sync(this.#identity());
     const todo: string[] = [];
     for (const w of new Set(words)) {
-      const hit = this.#cache.verdicts.get(w);
+      const hit = this.#cache.verdicts.get(this.#key(w, languages));
       if (hit) out.set(w, hit);
       else todo.push(w);
     }
@@ -106,7 +114,7 @@ export class SpellEngine {
       const chunk = todo.slice(i, i + this.#batch);
       const r = await this.#engine.check(chunk, {
         casePolicy: this.#casePolicy,
-        ...(this.#languages ? { languages: [...this.#languages] } : {}),
+        ...(languages?.length ? { languages: [...languages] } : {}),
         ...(signal ? { signal } : {}),
       });
       if (!r.ok) return r;
@@ -117,26 +125,31 @@ export class SpellEngine {
         if (!v) return;
         out.set(w, v);
         if (keep && (v.status === "accepted" || v.status === "misspelled"))
-          this.#cache.setVerdict(w, v);
+          this.#cache.setVerdict(this.#key(w, languages), v);
       });
     }
     return { ok: true, value: out };
   }
 
-  async suggestions(word: string, signal?: AbortSignal): Promise<SuggestLookup> {
-    if (!this.suggestAvailable) return { kind: "unavailable" };
+  async suggestions(
+    word: string,
+    signal?: AbortSignal,
+    languages?: readonly string[],
+  ): Promise<SuggestLookup> {
     const keep = this.#cache.sync(this.#identity());
-    const hit = this.#cache.suggestions.get(word);
+    const key = this.#key(word, languages);
+    const hit = this.#cache.suggestions.get(key);
     if (hit) return { kind: "ok", outcome: hit };
     const r = await this.#engine.suggest(word, {
       maxSuggestions: this.#max,
+      ...(languages?.length ? { languages: [...languages] } : {}),
       ...(signal ? { signal } : {}),
     });
     if (!r.ok)
       return r.error.code === "unsupported_op"
         ? { kind: "unavailable" }
         : { kind: "error", error: r.error };
-    if (keep && r.value.complete) this.#cache.suggestions.set(word, r.value);
+    if (keep && r.value.complete) this.#cache.suggestions.set(key, r.value);
     return { kind: "ok", outcome: r.value };
   }
 }

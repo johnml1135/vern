@@ -23,6 +23,7 @@ The status bar shows each loaded project and its state; click it to pick another
 ## What you see
 
 - `Vern: Show Analysis` opens the analysis panel for the word at the cursor in a plain-text file or a `*.fw.md` file. `Vern: Show Analysis for Whole Document` analyses every word. In `*.fw.md` files only `[text]{.v}` spans count as vernacular. In any file, text that declares another language (for example `xml:lang`, or a language set in a `pangloss.config.json` map) is skipped, exactly as search skips it.
+- Spell checking (`vern.spell.enabled`, on by default): vernacular words the open project's grammar does not accept get a warning squiggle, with a quick fix per PanGloss suggestion. It needs a PanGloss whose serve has the `check` op (and `suggest` for the fixes); with an older one it stays off and says so once in the Vern output channel. Settings: `vern.spell.incomplete` (`off` or `hint`, for words the grammar could not decide), `vern.spell.debounceMs` (500), `vern.spell.maxWords` (5000 distinct words; larger documents are skipped).
 - The Grammar Guide view in the Explorer lists the project's Guide sections, if it has one. `Vern: Open Guide Section`, `Vern: Start Guide working copy from this section` and `Vern: New Guide working copy` work on `*.fw.md` Guide working copies in `vern.guide.workingCopyFolder`.
 
 Spell checking and morpheme search are not built yet.

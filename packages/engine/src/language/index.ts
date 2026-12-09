@@ -11,6 +11,7 @@ export {
   chooseGrammar,
   type GrammarChoice,
   vernacularMatcher,
+  vernacularTagFor,
 } from "./grammar.ts";
 export {
   type LanguageFile,

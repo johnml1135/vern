@@ -1,6 +1,6 @@
 import { FakeEngine, type RoutedWord, SpellEngine } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { findMisspellings, messageOf, NO_SUGGEST, quickFixes } from "./spell-checker.ts";
+import { findMisspellings, messageOf, quickFixes } from "./spell-checker.ts";
 
 const w = (text: string, start: number, project = "/p"): RoutedWord => ({
   text,
@@ -27,7 +27,6 @@ describe("findMisspellings", () => {
 
   it("shows an incomplete word as incomplete, or leaves it out when set off", async () => {
     const stub = {
-      checkAvailable: true,
       verdicts: async () => ({
         ok: true as const,
         value: new Map([["slow", { status: "incomplete" as const, limits: ["timed_out"] }]]),
@@ -40,12 +39,31 @@ describe("findMisspellings", () => {
   });
 
   it("skips a project whose PanGloss lacks check, and says so", async () => {
-    const stub = { checkAvailable: false } as unknown as SpellEngine;
+    const stub = {
+      verdicts: async () => ({
+        ok: false as const,
+        error: { code: "unsupported_op", message: "no check" },
+      }),
+    } as unknown as SpellEngine;
     const seen: string[] = [];
     expect(
       await findMisspellings([w("x", 0)], () => stub, { onUnavailable: (p) => seen.push(p) }),
     ).toEqual([]);
     expect(seen).toEqual(["/p"]);
+  });
+
+  it("leaves skipped, mixed and unknown-language words alone", async () => {
+    const stub = {
+      verdicts: async () => ({
+        ok: true as const,
+        value: new Map([
+          ["a", { status: "skipped" as const }],
+          ["b", { status: "mixed" as const }],
+          ["c", { status: "unknown-language" as const }],
+        ]),
+      }),
+    } as unknown as SpellEngine;
+    expect(await findMisspellings([w("a", 0), w("b", 2), w("c", 4)], () => stub)).toEqual([]);
   });
 
   it("returns undefined when cancelled and skips a project with no engine", async () => {
@@ -80,22 +98,17 @@ describe("quickFixes", () => {
     ).toEqual([{ title: 'Change to "kitabu"', replacement: "kitabu" }]);
   });
 
-  it("says why there is no fix when PanGloss lacks suggest", () => {
-    expect(quickFixes({ kind: "unavailable" }, "x")).toEqual([
-      { title: NO_SUGGEST, disabled: NO_SUGGEST },
-    ]);
-    expect(NO_SUGGEST).toBe("No suggestions available (PanGloss lacks suggest)");
-  });
-
-  it("explains an empty answer and an error", () => {
+  it("offers nothing when PanGloss lacks suggest, found nothing, or failed (the failure is logged)", () => {
+    const log: string[] = [];
+    expect(quickFixes({ kind: "unavailable" }, "x")).toEqual([]);
     expect(
-      quickFixes(
-        { kind: "ok", outcome: { status: "none", suggestions: [], complete: true } },
-        "x",
-      )[0]?.disabled,
-    ).toMatch(/No suggestions found/);
+      quickFixes({ kind: "ok", outcome: { status: "none", suggestions: [], complete: true } }, "x"),
+    ).toEqual([]);
     expect(
-      quickFixes({ kind: "error", error: { code: "internal", message: "boom" } }, "x")[0]?.disabled,
-    ).toMatch(/boom/);
+      quickFixes({ kind: "error", error: { code: "internal", message: "boom" } }, "x", (l) =>
+        log.push(l),
+      ),
+    ).toEqual([]);
+    expect(log[0]).toMatch(/boom/);
   });
 });

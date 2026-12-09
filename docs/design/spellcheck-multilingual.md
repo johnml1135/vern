@@ -1,5 +1,8 @@
 # vern research: multilingual, punctuation-aware spell check (2026-12-07)
 
+> **Status 2026-12-08.** Slice 1 of #8 checks vernacular spans only, through PanGloss `check`/`suggest` (see the status note in spellcheck.md). `LangChecker`, nspell/Hunspell for other languages, `languageMap` and the dictionary route are not built; the checker sends each span's project tag as `languages`.
+
+
 Builds on spellcheck.md (read first; its F1-F7, D1-D5 stand unless said). Framing now fixed by the owner: a word the grammar cannot parse is shown as a **misspelling**; other languages go to Hunspell; documents switch languages. Scratch: /tmp/claude-1000/vern-spellcheck2/ (copies of swh/sme .fwdata from /home/johnm/work/_scratch780/g; nothing run in a FieldWorks folder). Labels: [obs] observed, [src] read in source, [inf] inference, [unv] unverified.
 
 ## Findings

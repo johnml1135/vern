@@ -72,3 +72,22 @@ export function vernacularMatcher(
   const catalog = [{ project: only, vernacular }];
   return (languages) => chooseGrammar(languages, catalog, only) !== undefined;
 }
+
+/** The tag, among a project's vernacular writing systems, that stands for a span language: the exact tag, else the same language by primary subtag, never across scripts. */
+export function vernacularTagFor(
+  language: string,
+  vernacular: readonly string[],
+): string | undefined {
+  const only = [{ project: "p", vernacular }];
+  const hit = exact(language, only).length > 0 || byPrimary(language, only).length > 0;
+  if (!hit) return undefined;
+  const t = language.toLowerCase();
+  const sc = script(language);
+  return (
+    vernacular.find((v) => v.toLowerCase() === t) ??
+    vernacular.find((v) => {
+      const vs = script(v);
+      return primary(v) === primary(language) && !(sc && vs && sc !== vs);
+    })
+  );
+}

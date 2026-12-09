@@ -55,6 +55,24 @@ describe("words routed by their span's language (#95)", () => {
     expect(await at("kitabu")).toMatchObject({ value: { word: { project: SWH } } });
   });
 
+  it("carries the project's own tag for the span's language, so a check is made in that language", async () => {
+    const { r } = await routing({
+      catalog: [{ project: SWH, vernacular: ["swh", "swh-Latn"] }],
+      sources: () => ({ default: "swh" }),
+    });
+    const got = await routedWordsOfText(
+      {
+        path: "m.xml",
+        text: '<r><p xml:lang="swh-Latn">kitabu</p><p xml:lang="swh">vitabu</p></r>',
+      },
+      { routing: r },
+    );
+    expect(got.ok && got.value.words.map((w) => [w.text, w.lang])).toEqual([
+      ["kitabu", "swh-Latn"],
+      ["vitabu", "swh"],
+    ]);
+  });
+
   it("finds no word in a span no project matches, and says so", async () => {
     const { r, asked } = await routing();
     const got = await routedWordAtOffset(file, text.indexOf("livre") + 1, { routing: r });

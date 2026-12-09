@@ -134,7 +134,8 @@ describe("ServeEngine check and suggest", () => {
       ok: false,
       error: { code: "unsupported_op" },
     });
-    expect(new SpellEngine(e).checkAvailable).toBe(false);
+    const spell = await new SpellEngine(e).verdicts(["kitabu"]);
+    expect(spell).toMatchObject({ ok: false, error: { code: "unsupported_op" } });
   });
 
   it("sends casePolicy and languages with check", async () => {
@@ -213,11 +214,9 @@ describe("SpellEngine", () => {
   it("reports unavailable suggestions on a server without suggest, then serves them when present", async () => {
     const without = await serve(["parse", "check"], []);
     expect(await new SpellEngine(without).suggestions("kitbu")).toEqual({ kind: "unavailable" });
-    expect(new SpellEngine(without).suggestAvailable).toBe(false);
 
     const withIt = await serve(["parse", "check", "suggest"], [suggestEntry]);
     const spell = new SpellEngine(withIt, { cache: new SpellCache() });
-    expect(spell.suggestAvailable).toBe(true);
     const got = await spell.suggestions("kitbu");
     expect(got.kind === "ok" && got.outcome.suggestions.map((s) => s.word)).toEqual([
       "kitabu",
@@ -240,5 +239,110 @@ describe("SpellEngine", () => {
       kind: "error",
       error: { code: "internal" },
     });
+  });
+});
+
+// An engine as the pool hands it out: idle until the first request loads it (pool.ts), then ready with the
+// capabilities of its server. Spell must start the load, never read `state` first.
+function lazyEngine(capabilities: string[]) {
+  let state: unknown = { kind: "idle" };
+  const calls: string[] = [];
+  const ready = {
+    kind: "ready",
+    project: "/p",
+    loadMs: 0,
+    capabilities,
+    grammar: { grammarId: "g", cacheable: true },
+  };
+  const engine = {
+    get state() {
+      return state;
+    },
+    check: async (words: string[]): Promise<Result<CheckVerdict[]>> => {
+      calls.push("check");
+      state = ready;
+      if (!capabilities.includes("check"))
+        return { ok: false, error: { code: "unsupported_op", message: "no check" } };
+      return { ok: true, value: words.map(() => ({ status: "misspelled" as const })) };
+    },
+    suggest: async (): Promise<Result<SuggestOutcome>> => {
+      calls.push("suggest");
+      state = ready;
+      if (!capabilities.includes("suggest"))
+        return { ok: false, error: { code: "unsupported_op", message: "no suggest" } };
+      return {
+        ok: true,
+        value: {
+          status: "suggestions",
+          complete: true,
+          suggestions: [{ word: "b", kind: "edit", edits: 1 }],
+        },
+      };
+    },
+  } as unknown as PanGlossEngine;
+  return { engine, calls };
+}
+
+describe("SpellEngine on an engine that is not loaded yet", () => {
+  it("asks a capable idle engine, which loads it", async () => {
+    const { engine, calls } = lazyEngine(["check", "suggest"]);
+    const spell = new SpellEngine(engine);
+    expect(await spell.verdicts(["a"])).toMatchObject({ ok: true });
+    expect(calls).toEqual(["check"]);
+    const got = await new SpellEngine(lazyEngine(["check", "suggest"]).engine).suggestions("a");
+    expect(got.kind).toBe("ok");
+  });
+
+  it("calls an incapable idle engine unavailable only after it answered", async () => {
+    const { engine } = lazyEngine(["parse"]);
+    const spell = new SpellEngine(engine);
+    expect(await spell.verdicts(["a"])).toMatchObject({
+      ok: false,
+      error: { code: "unsupported_op" },
+    });
+    expect(await spell.suggestions("a")).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("SpellEngine cache key and batches", () => {
+  const counting = () => {
+    const sent: { words: string[]; casePolicy?: string }[] = [];
+    const engine = {
+      state: {
+        kind: "ready",
+        project: "/p",
+        loadMs: 0,
+        grammar: { grammarId: "g", configHash: "c", cacheable: true },
+      },
+      check: async (words: string[], opts: { casePolicy?: string }) => {
+        sent.push({ words, ...(opts.casePolicy ? { casePolicy: opts.casePolicy } : {}) });
+        return { ok: true as const, value: words.map(() => ({ status: "misspelled" as const })) };
+      },
+    } as unknown as PanGlossEngine;
+    return { engine, sent };
+  };
+
+  it("does not share verdicts between case policies or language sets", async () => {
+    const { engine, sent } = counting();
+    const cache = new SpellCache();
+    await new SpellEngine(engine, { cache }).verdicts(["a"]);
+    await new SpellEngine(engine, { cache, casePolicy: "exact" }).verdicts(["a"]);
+    await new SpellEngine(engine, { cache }).verdicts(["a"], undefined, ["swh"]);
+    await new SpellEngine(engine, { cache }).verdicts(["a"], undefined, ["swh"]);
+    expect(sent.map((s) => s.casePolicy)).toEqual([
+      "written-then-lower",
+      "exact",
+      "written-then-lower",
+    ]);
+  });
+
+  it("clamps the batch size to serve's 65,536 checks and at least 1", async () => {
+    const { engine, sent } = counting();
+    const words = Array.from({ length: 65_537 }, (_, i) => `w${i}`);
+    await new SpellEngine(engine, { batchSize: 1_000_000 }).verdicts(words);
+    expect(sent.map((s) => s.words.length)).toEqual([65_536, 1]);
+    const { engine: e2, sent: s2 } = counting();
+    await new SpellEngine(e2, { batchSize: 0 }).verdicts(["a", "b"]);
+    expect(s2.map((s) => s.words.length)).toEqual([1, 1]);
   });
 });

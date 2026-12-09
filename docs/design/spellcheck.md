@@ -1,5 +1,8 @@
 # vern research: the spell checker (2026-12-07)
 
+> **Status 2026-12-08 (slice 1 of #8).** The built checker does not follow the parse-and-screen design below. It uses PanGloss's service ops over the resident `serve`: words from `segment` (mode `words`, routed by span language), verdicts from `check` (batched, deduplicated, cancellable), suggestions from `suggest` (asked only when a quick fix is requested). There is no `parse` fallback and no `screen` use: a PanGloss without `check` leaves spell checking off with one output-channel line. `incomplete` words are off by default (a hint when `vern.spell.incomplete` is `hint`); a missing `suggest` or an empty answer gives no lightbulb entry (D4 stands). Case is PanGloss's `casePolicy` (`written-then-lower`), not a client retry. Cache key: grammarId, configHash, casePolicy, language set, word; only `accepted` and `misspelled` are kept. Documents over `vern.spell.maxWords` distinct words are skipped. Deferred, unchanged: tokenizer package, ignore list, Why-not, persisted cache, USFM, per-file language prompts. The F-findings and D1-D5 below stay as research record. See AGENTS.md (spell layout).
+
+
 Scratch and raw outputs: /tmp/claude-1000/vern-spellcheck/ (binary v0.39.17 in bin/, copy of Motif-J5-Indonesian in work/). Nothing was run in the FieldWorks project folder; the .fwdata and WritingSystemStore were copied first. Runs used `systemd-run --user --scope -p MemoryMax=4G nice -n 10`.
 
 ## Findings

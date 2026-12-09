@@ -5,6 +5,7 @@ import {
   chooseGrammar,
   type LanguageSources,
   resolveSpanLanguages,
+  vernacularTagFor,
 } from "../language/index.ts";
 import type { Result } from "../types.ts";
 import { extractFiles } from "./extract.ts";
@@ -31,6 +32,8 @@ export interface WordRouting {
 /** A word and the project `chooseGrammar` picked for its span (#95). */
 export interface RoutedWord extends RawWord {
   project: string;
+  /** The project's own vernacular tag that the word's span language stands for; absent when the span declares none (the session language then applies). */
+  lang?: string;
 }
 
 type RoutedOptions = Pick<WordsOptions, "code" | "signal"> & { routing: WordRouting };
@@ -126,7 +129,11 @@ export async function routedWordsOfText(
     if (failed) return { ok: false, error: { code: "segment_failed", message: failed } };
     for (const w of found) {
       if (opts.range && !(w.start >= opts.range[0] && w.end <= opts.range[1])) continue;
-      words.push({ text: w.text, start: w.start, end: w.end, project });
+      const vernacular = opts.routing.catalog.find((c) => c.project === project)?.vernacular ?? [];
+      const lang = (w.languages ?? [])
+        .map((l) => vernacularTagFor(l, vernacular))
+        .find((t) => t !== undefined);
+      words.push({ text: w.text, start: w.start, end: w.end, project, ...(lang ? { lang } : {}) });
     }
   }
   words.sort((a, b) => a.start - b.start);

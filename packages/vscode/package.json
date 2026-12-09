@@ -92,7 +92,13 @@
             "off"
           ],
           "default": "hint",
-          "description": "Words the grammar could not decide (a time or work bound stopped the search): shown as a faint hint, or not at all."
+          "description": "Words the grammar could not decide (a time or work bound stopped the search): off (default) or shown as a faint hint."
+        },
+        "vern.spell.maxWords": {
+          "type": "number",
+          "default": 5000,
+          "minimum": 1,
+          "description": "A document with more distinct vernacular words than this is not spell checked (a note goes to the Vern output channel). Keeps a large file from keeping the project's PanGloss busy."
         },
         "vern.spell.debounceMs": {
           "type": "number",

@@ -17,6 +17,8 @@ export interface RawWord {
   /** Set when a window cut the word's piece at this edge, so the word may be longer than it looks. */
   cutAtStart?: true;
   cutAtEnd?: true;
+  /** The languages declared for the word's span, when the run knew the file's language sources. */
+  languages?: readonly string[];
 }
 
 /**

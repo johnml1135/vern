@@ -13,7 +13,8 @@ export class LatestOnly {
     this.delayMs = delayMs;
   }
 
-  run(work: (signal: AbortSignal) => Promise<void>): void {
+  /** `delayMs` replaces the pause for this request (0 runs at the next tick). */
+  run(work: (signal: AbortSignal) => Promise<void>, delayMs?: number): void {
     this.cancel();
     const mine = new AbortController();
     this.current = mine;
@@ -22,7 +23,7 @@ export class LatestOnly {
       void work(mine.signal).catch(() => {
         // The work reports its own failures; a throw here must not become an unhandled rejection.
       });
-    }, this.delayMs);
+    }, delayMs ?? this.delayMs);
   }
 
   /** Drops what is waiting and aborts what is running. */
