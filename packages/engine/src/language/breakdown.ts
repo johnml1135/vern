@@ -10,20 +10,23 @@ export interface LensSpan {
   /** Raw range `[start, end)` in the file. */
   readonly start: number;
   readonly end: number;
-  /** Letters and numbers of the decoded text in code points, the weight of the span in a share (`wordCharacters`). */
+  /** Letters and numbers of the decoded text in grapheme clusters, the weight of the span in a share (`wordCharacters`). */
   readonly chars: number;
   readonly language: string;
   readonly source: LensSource;
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
 /**
- * The one unit of a language share: Unicode code points that are letters or numbers. Whitespace and
- * punctuation do not count, and a combining mark rides on its base letter instead of adding weight, so
- * a script written with marks is not counted twice. Order does not matter, so right-to-left needs nothing.
+ * The one unit of a language share: extended grapheme clusters that hold a letter or a number. Whitespace
+ * and punctuation do not count; a base letter with its combining marks or a vowel sign is one unit, so a
+ * script written with marks is neither undercounted nor counted twice. Order does not matter, so
+ * right-to-left needs nothing.
  */
 export function wordCharacters(text: string): number {
   let n = 0;
-  for (const _ of text.matchAll(/[\p{L}\p{N}]/gu)) n++;
+  for (const { segment } of graphemes.segment(text)) if (/[\p{L}\p{N}]/u.test(segment)) n++;
   return n;
 }
 

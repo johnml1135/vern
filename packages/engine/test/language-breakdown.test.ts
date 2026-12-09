@@ -97,15 +97,35 @@ describe("languageBreakdown", () => {
 });
 
 describe("wordCharacters", () => {
-  it("counts letters and numbers in code points, not spaces or punctuation", () => {
+  it("counts letters and numbers by grapheme, not spaces or punctuation", () => {
     expect(wordCharacters("kitabu, changu! 12")).toBe(14);
     expect(wordCharacters("   \n\t ")).toBe(0);
     expect(wordCharacters("\u{1D4D0}\u{1D4D1}")).toBe(2); // astral letters are one each
   });
 
-  it("does not count combining marks, so a script written with marks is weighted by its letters", () => {
+  it("counts a base letter with its marks or vowel signs as one grapheme", () => {
     expect(wordCharacters("e\u0301")).toBe(1);
     expect(wordCharacters("\u0915\u093F")).toBe(1); // Devanagari ka + vowel sign i
+    expect(wordCharacters("\u0915\u093F\u0924\u093E\u092C")).toBe(3); // kitab: ki ta ba
+  });
+
+  it("counts a Devanagari conjunct as one unit, so the script is weighed by its graphemes", () => {
+    // ksha = ka + virama + ssa: two letters, one cluster (the old letter count said 2).
+    expect(wordCharacters("\u0915\u094D\u0937")).toBe(1);
+    const b = languageBreakdown([
+      {
+        start: 0,
+        end: 1,
+        chars: wordCharacters("\u0915\u094D\u0937\u0915\u094D\u0937"),
+        language: "hi",
+        source: "markup",
+      },
+      { start: 0, end: 1, chars: wordCharacters("ab"), language: "en", source: "markup" },
+    ]);
+    expect(b.shares.map((s) => [s.language, s.chars])).toEqual([
+      ["en", 2],
+      ["hi", 2],
+    ]);
   });
 
   it("counts right-to-left text the same as its reverse", () => {
