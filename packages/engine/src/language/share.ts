@@ -20,7 +20,8 @@ export type PrimaryLanguage =
 
 export type SentenceLanguage =
   | { readonly assumed: false; readonly language: string }
-  | { readonly assumed: true; readonly language: string; readonly label: string };
+  | { readonly assumed: true; readonly language: string; readonly label: string }
+  | { readonly none: true };
 
 /** Counts accepted words per language; unaccepted words are not counted. */
 export function acceptedCounts(sentences: readonly SentenceResult[]): Map<string, number> {
@@ -48,17 +49,20 @@ export function primaryLanguage(
   if (top && top.e[1] / total >= threshold) return { kind: "primary", language: top.e[0] };
   return {
     kind: "multilingual",
-    shares: sorted.map(({ e: [language, n] }) => ({ language, percent: (n / total) * 100 })),
+    shares: sorted.map(({ e: [language, n] }) => ({ language, percent: (n * 100) / total })),
   };
 }
 
 /**
  * The language a sentence is reported in. A sentence with an accepted word takes the language
- * with most accepted words (ties: earlier in `orderedSet`); one with none is "(assumed) <first
- * language>" of the ordered set.
+ * with most accepted words (ties: earlier in `orderedSet`). One with none is "(assumed)
+ * <primary>" (O25, #916): the document's primary language, or, when the document is
+ * multilingual, the first language of the ordered set. With neither, `{ none: true }` and no label.
+ * `percent` is not rounded; callers round where they display it.
  */
 export function assumedPrimary(
   sentence: SentenceResult,
+  primary: PrimaryLanguage,
   orderedSet: readonly string[],
 ): SentenceLanguage {
   const counts = acceptedCounts([sentence]);
@@ -70,6 +74,7 @@ export function assumedPrimary(
     const [language] = [...counts].sort((a, b) => b[1] - a[1] || rank(a[0]) - rank(b[0]))[0] ?? [];
     if (language !== undefined) return { assumed: false, language };
   }
-  const first = orderedSet[0] ?? "";
-  return { assumed: true, language: first, label: `(assumed) ${first}` };
+  const language = primary.kind === "primary" ? primary.language : orderedSet[0];
+  if (language === undefined) return { none: true };
+  return { assumed: true, language, label: `(assumed) ${language}` };
 }

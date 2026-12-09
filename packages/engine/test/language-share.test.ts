@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acceptedCounts, assumedPrimary, primaryLanguage } from "../src/index.ts";
 
+const multi = { kind: "multilingual", shares: [] } as const;
 const c = (...e: [string, number][]) => new Map(e);
 
 describe("primaryLanguage", () => {
@@ -12,8 +13,8 @@ describe("primaryLanguage", () => {
     expect(r.kind).toBe("multilingual");
     if (r.kind === "multilingual") {
       expect(r.shares.map((s) => s.language)).toEqual(["a", "b"]);
-      expect(r.shares[0]?.percent).toBeCloseTo(89.9);
-      expect(r.shares[1]?.percent).toBeCloseTo(10.1);
+      expect(r.shares[0]?.percent).toBe(89.9);
+      expect(r.shares[1]?.percent).toBe(10.1);
     }
   });
   it("is primary just over 90%", () => {
@@ -43,14 +44,14 @@ describe("primaryLanguage", () => {
 describe("assumedPrimary", () => {
   it("marks a sentence with no accepted word (assumed) first language", () => {
     const s = { words: [{ language: "swh", accepted: false }] };
-    expect(assumedPrimary(s, ["swh", "en"])).toEqual({
+    expect(assumedPrimary(s, multi, ["swh", "en"])).toEqual({
       assumed: true,
       language: "swh",
       label: "(assumed) swh",
     });
   });
   it("marks an empty sentence the same way", () => {
-    expect(assumedPrimary({ words: [] }, ["en"])).toMatchObject({
+    expect(assumedPrimary({ words: [] }, multi, ["en"])).toMatchObject({
       assumed: true,
       label: "(assumed) en",
     });
@@ -64,7 +65,7 @@ describe("assumedPrimary", () => {
         { language: "swh", accepted: false },
       ],
     };
-    expect(assumedPrimary(s, ["swh", "en"])).toEqual({ assumed: false, language: "en" });
+    expect(assumedPrimary(s, multi, ["swh", "en"])).toEqual({ assumed: false, language: "en" });
   });
   it("breaks a tie by the ordered set", () => {
     const s = {
@@ -73,7 +74,34 @@ describe("assumedPrimary", () => {
         { language: "swh", accepted: true },
       ],
     };
-    expect(assumedPrimary(s, ["swh", "en"])).toEqual({ assumed: false, language: "swh" });
+    expect(assumedPrimary(s, multi, ["swh", "en"])).toEqual({ assumed: false, language: "swh" });
+  });
+});
+
+describe("assumedPrimary fallbacks", () => {
+  const none = { words: [{ language: "swh", accepted: false }] };
+  it("uses the document primary, not the first of the set", () => {
+    expect(assumedPrimary(none, { kind: "primary", language: "en" }, ["swh", "en"])).toEqual({
+      assumed: true,
+      language: "en",
+      label: "(assumed) en",
+    });
+  });
+  it("falls back to the first of the set when multilingual", () => {
+    expect(assumedPrimary(none, multi, ["swh", "en"])).toMatchObject({ label: "(assumed) swh" });
+  });
+  it("gives no label without a primary or an ordered set", () => {
+    expect(assumedPrimary(none, multi, [])).toEqual({ none: true });
+  });
+  it("computes exact percents", () => {
+    const r = primaryLanguage(c(["a", 29], ["b", 71]));
+    expect(r).toEqual({
+      kind: "multilingual",
+      shares: [
+        { language: "b", percent: 71 },
+        { language: "a", percent: 29 },
+      ],
+    });
   });
 });
 

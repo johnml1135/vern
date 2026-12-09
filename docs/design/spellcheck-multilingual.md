@@ -163,4 +163,5 @@ The 90% rule comes from PanGloss #916; this doc and #916 are silent on the edges
 - A language is primary when its share of accepted words is at least the threshold (default 0.9): exactly 90% is primary, 89.9% is multilingual.
 - Otherwise the document is multilingual with every language's percentage, largest first. Equal counts keep the order given (the ordered set). A 50/50 split is therefore multilingual; no tie can reach the threshold.
 - No accepted word at all is multilingual with no shares (nothing to report, no primary invented).
-- A sentence takes the language with most accepted words, ties by position in the ordered set. A sentence with no accepted word is reported "(assumed) <first language of the ordered set>".
+- A sentence takes the language with most accepted words, ties by position in the ordered set. A sentence with no accepted word is reported "(assumed) <primary>" (O25, #916): the document primary language; when the document is multilingual (or has no accepted word), the first language of the ordered set, the simplest rule consistent with O25; with no primary and an empty ordered set there is no label.
+- `percent` is `n*100/total`, unrounded; callers round where they display it.
