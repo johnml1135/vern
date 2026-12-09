@@ -339,6 +339,35 @@ describe("SharedScan patch and in-flight reads", () => {
     expect(r.ok && r.value).toBe(full);
   });
 
+  it("a reset aborts every patch stacked on the one in flight, so none writes after the full read starts", async () => {
+    const shared = new SharedScan();
+    const sig = new AbortController().signal;
+    await shared.get(async () => ({ ok: true, value: scan }), sig, false);
+    const signals: AbortSignal[] = [];
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((res) => {
+      release = res;
+    });
+    shared.patch(
+      async (_b, s) => {
+        signals.push(s);
+        await gate;
+        return { ok: true, value: scan };
+      },
+      async () => ({ ok: true, value: scan }),
+    );
+    shared.patch(
+      async (_b, s) => {
+        signals.push(s);
+        return { ok: true, value: scan };
+      },
+      async () => ({ ok: true, value: scan }),
+    );
+    shared.reset(); // a full read starts
+    expect(signals[0]?.aborted).toBe(true);
+    release?.();
+  });
+
   it("a read still in flight when files change is stale on arrival: its waiters get a new read, and a controller stamps the generation it asked at", async () => {
     const shared = new SharedScan();
     const stale = { ...scan, truncated: 1 };

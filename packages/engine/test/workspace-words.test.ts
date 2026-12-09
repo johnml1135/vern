@@ -125,7 +125,7 @@ describe("patchWorkspaceWords", () => {
     ],
     skipped: ["a.png", "b.png"],
     readErrors: [{ path: "a.md", message: "old" }],
-    truncated: 1,
+    truncated: 0,
     unrouted: new Map([
       ["a.md", 4],
       ["b.md", 1],
@@ -149,6 +149,7 @@ describe("patchWorkspaceWords", () => {
       unrouted: new Map(),
     };
     const out = patchWorkspaceWords(base, fresh, new Set(["a.md", "a.png"]));
+    if (!out) throw new Error("unexpected");
     const g = out.groups[0]?.wordforms;
     expect([...(g?.keys() ?? [])].sort()).toEqual(["kitabu", "mpya"]);
     expect(g?.get("kitabu")?.count).toBe(4);
@@ -159,7 +160,7 @@ describe("patchWorkspaceWords", () => {
     expect(out.skipped.sort()).toEqual(["a.png", "b.png"]);
     expect(out.readErrors).toEqual([]);
     expect([...out.unrouted]).toEqual([["b.md", 1]]);
-    expect(out.truncated).toBe(1);
+    expect(out.truncated).toBe(0);
     expect(base.groups[0]?.wordforms.get("kitabu")?.count).toBe(5);
   });
 
@@ -180,8 +181,60 @@ describe("patchWorkspaceWords", () => {
       unrouted: new Map(),
     };
     const out = patchWorkspaceWords(base, fresh, new Set(["a.md"]), { maxWordforms: 2 });
-    expect(out.groups[0]?.wordforms.size).toBe(2);
-    expect(out.truncated).toBe(2);
+    expect(out?.groups[0]?.wordforms.size).toBe(2);
+    expect(out?.truncated).toBe(1);
+  });
+
+  it("gives no patch once the cap has cut words: a cut word would come back with only the changed file's count", () => {
+    const capped: WorkspaceWords = { ...base, truncated: 1 };
+    const fresh: WorkspaceWords = {
+      groups: [{ project: "p", wordforms: new Map([["cut", occ("a.md", 1)]]) }],
+      skipped: [],
+      readErrors: [],
+      truncated: 0,
+      unrouted: new Map(),
+    };
+    expect(patchWorkspaceWords(capped, fresh, new Set(["a.md"]))).toBeUndefined();
+  });
+
+  it("moves a word to the other language when its file's language changes", () => {
+    const two: WorkspaceWords = {
+      groups: [
+        { project: "p", wordforms: new Map([["kitabu", occ("a.md", 2)]]) },
+        { project: "q", wordforms: new Map([["buku", occ("b.md", 1)]]) },
+      ],
+      skipped: [],
+      readErrors: [],
+      truncated: 0,
+      unrouted: new Map(),
+    };
+    const fresh: WorkspaceWords = {
+      groups: [{ project: "q", wordforms: new Map([["kitabu", occ("a.md", 2)]]) }],
+      skipped: [],
+      readErrors: [],
+      truncated: 0,
+      unrouted: new Map(),
+    };
+    const out = patchWorkspaceWords(two, fresh, new Set(["a.md"]));
+    expect(out?.groups.map((g) => [g.project, [...g.wordforms.keys()]])).toEqual([
+      ["q", ["buku", "kitabu"]],
+    ]);
+  });
+
+  it("drops a deleted file's words and entries when the fresh read no longer has it", () => {
+    const fresh: WorkspaceWords = {
+      groups: [],
+      skipped: [],
+      readErrors: [],
+      truncated: 0,
+      unrouted: new Map(),
+    };
+    const out = patchWorkspaceWords(base, fresh, new Set(["a.md"]));
+    const g = out?.groups[0]?.wordforms;
+    expect([...(g?.keys() ?? [])]).toEqual(["kitabu"]);
+    expect(g?.get("kitabu")?.count).toBe(3);
+    expect([...(out?.unrouted ?? [])]).toEqual([["b.md", 1]]);
+    expect(out?.readErrors).toEqual([]);
   });
 });
 
@@ -211,6 +264,7 @@ describe("patching a scan after a save", () => {
     const fresh = await scanOf([saved]); // the one file the save touched
     expect(fresh.groups[0]?.wordforms.size).toBe(2);
     const patched = patchWorkspaceWords(base, fresh, new Set(["a.xml"]));
+    if (!patched) throw new Error("unexpected");
     const full = await scanOf([saved, b, c]);
     const flat = (w: typeof base) =>
       Object.fromEntries(
