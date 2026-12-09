@@ -29,6 +29,9 @@ export type StemLookup =
   | { kind: "ok"; choices: StemChoice[] }
   | { kind: "error"; error: EngineError };
 
+/** The longest word PanGloss `suggest` accepts (serve-protocol.md, "Op `suggest`"). */
+export const MAX_SUGGEST_CHARS = 64;
+
 /** The slow label: asked edit-1 only up front, or PanGloss says the screen was not used or edits were capped at 1. */
 const slowOf = (o: SuggestOutcome, asked: boolean): boolean =>
   asked || (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1;
@@ -197,6 +200,14 @@ export class SpellEngine {
     signal?: AbortSignal,
     languages?: readonly string[],
   ): Promise<SuggestLookup> {
+    // `suggest` takes one word of at most 64 characters with no whitespace; anything else is not asked.
+    if ([...word].length > MAX_SUGGEST_CHARS || /\p{White_Space}/u.test(word)) {
+      return {
+        kind: "ok",
+        outcome: { status: "none", suggestions: [], complete: true },
+        slow: false,
+      };
+    }
     const keep = this.#cache.sync(this.#identity());
     const slow = this.slow;
     const table = this.#costTable?.(languages?.[0]);

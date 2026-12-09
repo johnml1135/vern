@@ -461,6 +461,36 @@ function lazyEngine(capabilities: string[]) {
   return { engine, calls };
 }
 
+describe("SpellEngine.suggestions asks only for a word PanGloss accepts", () => {
+  it.each([
+    ["a word over 64 characters", "a".repeat(65)],
+    ["a word with a space", "kit bu"],
+    ["a word with a tab", "kit\tbu"],
+    ["a word with U+0085, which Rust counts as whitespace", "kit\u0085bu"],
+    ["a word with a no-break space", "kit\u00a0bu"],
+  ])("sends no request for %s", async (_n, word) => {
+    const { engine, calls } = lazyEngine(["check", "suggest"]);
+    expect(await new SpellEngine(engine).suggestions(word)).toEqual({
+      kind: "ok",
+      outcome: { status: "none", suggestions: [], complete: true },
+      slow: false,
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("asks for a word with U+FEFF, which Rust does not count as whitespace", async () => {
+    const { engine, calls } = lazyEngine(["check", "suggest"]);
+    await new SpellEngine(engine).suggestions("kit\ufeffbu");
+    expect(calls).toEqual(["suggest"]);
+  });
+
+  it("still asks for a word of exactly 64 characters", async () => {
+    const { engine, calls } = lazyEngine(["check", "suggest"]);
+    await new SpellEngine(engine).suggestions("a".repeat(64));
+    expect(calls).toEqual(["suggest"]);
+  });
+});
+
 describe("SpellEngine on an engine that is not loaded yet", () => {
   it("asks a capable idle engine, which loads it", async () => {
     const { engine, calls } = lazyEngine(["check", "suggest"]);
