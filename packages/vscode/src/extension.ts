@@ -435,7 +435,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onEngineReady: engineReady.event,
   });
 
-  registerRoots(context, { index: () => session.index, projectPath: project });
+  registerRoots(context, {
+    index: () => session.index,
+    projectPath: project,
+    semantic: () => {
+      const cached = cachedPath();
+      const st = cached ? engineSession.stateOf(cached) : undefined;
+      return st?.kind === "ready" ? st.grammarIdParts?.semantic : undefined;
+    },
+  });
 
   return {
     guide,

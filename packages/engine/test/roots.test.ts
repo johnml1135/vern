@@ -18,6 +18,7 @@ import type { ClassSignature, LexiconDocument, SuppliedEntry } from "../src/root
 import {
   addRoot,
   checkAgainstProject,
+  checkSemanticFingerprint,
   classPickerFromCatalog,
   classPickerFromIndex,
   emptyDocument,
@@ -35,6 +36,7 @@ import {
   serializeLexiconDocument,
   writeRoots,
 } from "../src/roots/index.ts";
+import { readyInfo } from "../src/serve-client.ts";
 
 const demoDir = join(import.meta.dirname, "../../fieldworks/test/fixtures/Demo");
 const NOUN = "10000000-0000-0000-0000-000000000001";
@@ -262,6 +264,45 @@ describe("reconcile", () => {
   test("another grammar's document is a hard stop", () => {
     const r = reconcile(doc(), { ...catalog([]), grammarName: "Other" });
     expect(r).toMatchObject({ ok: false, error: { code: "grammar_name_mismatch" } });
+  });
+});
+
+describe("checkSemanticFingerprint", () => {
+  // A realistic ready: grammarId pg1:<semantic>:<writingSystems>:<engineBuild>, parsed by the real parser.
+  const parts = (id: string) => {
+    const [, semantic, writingSystems, engineBuild] = id.split(":");
+    const ready = { grammarId: id, grammarIdParts: { semantic, writingSystems, engineBuild } };
+    return readyInfo(ready as never).grammarIdParts?.semantic;
+  };
+  const sem = "9f2c41aa7b";
+  const a = parts(`pg1:${sem}:ws11:build-0.39.20`);
+  const docWith = (fp: string) => emptyDocument("Demo", fp, null);
+
+  test("same semantic: same", () => {
+    expect(checkSemanticFingerprint(docWith(sem), a)).toEqual({ kind: "same" });
+  });
+  test("a different engineBuild with the same semantic is not changed", () => {
+    const bumped = parts(`pg1:${sem}:ws11:build-0.39.24`);
+    expect(checkSemanticFingerprint(docWith(sem), bumped)).toEqual({ kind: "same" });
+  });
+  test("a different writing-system part with the same semantic is not changed", () => {
+    expect(checkSemanticFingerprint(docWith(sem), parts(`pg1:${sem}:ws22:build-0.39.20`))).toEqual({
+      kind: "same",
+    });
+  });
+  test("a different semantic is changed, naming the saved one", () => {
+    expect(
+      checkSemanticFingerprint(docWith(sem), parts("pg1:1111111111:ws11:build-0.39.20")),
+    ).toEqual({
+      kind: "changed",
+      saved: sem,
+    });
+  });
+  test("an empty fingerprint is unchecked, not changed", () => {
+    expect(checkSemanticFingerprint(docWith(""), a)).toEqual({ kind: "unchecked" });
+  });
+  test("no loaded grammar: not-loaded, whatever the document holds", () => {
+    expect(checkSemanticFingerprint(docWith(sem), undefined)).toEqual({ kind: "not-loaded" });
   });
 });
 

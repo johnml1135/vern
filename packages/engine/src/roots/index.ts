@@ -21,11 +21,13 @@ export {
 } from "./picker.ts";
 export {
   checkAgainstProject,
+  checkSemanticFingerprint,
   type GrammarCatalog,
   type InactiveRoot,
   type ProjectCheck,
   type ReconciliationReport,
   reconcile,
+  type SemanticCheck,
 } from "./reconcile.ts";
 export {
   fieldWorksLocationProblem,

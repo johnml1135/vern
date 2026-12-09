@@ -100,3 +100,29 @@ export function checkAgainstProject(
   }
   return out;
 }
+
+/**
+ * Whether a roots document's `sourceGrammarFingerprint` matches the loaded grammar's semantic part
+ * (`grammarIdParts.semantic` of the serve `ready`; PanGloss derives the fingerprint from the
+ * semantic hash). Only that part is compared: a PanGloss pin bump (`engineBuild`) or a
+ * writing-system change does not flag the roots. `grammarName` is PanGloss's lineage key and is
+ * not touched here.
+ */
+export type SemanticCheck =
+  | { kind: "same" }
+  /** Saved under another semantic hash: entries need a re-check. */
+  | { kind: "changed"; saved: string }
+  /** The document recorded no fingerprint (written with no engine, or before this field was filled). */
+  | { kind: "unchecked" }
+  /** No grammar is loaded, so there is nothing to compare; nothing is started to find out. */
+  | { kind: "not-loaded" };
+
+export function checkSemanticFingerprint(
+  doc: LexiconDocument,
+  loadedSemantic: string | undefined,
+): SemanticCheck {
+  if (loadedSemantic === undefined) return { kind: "not-loaded" };
+  const saved = doc.sourceGrammarFingerprint;
+  if (saved === "") return { kind: "unchecked" };
+  return saved === loadedSemantic ? { kind: "same" } : { kind: "changed", saved };
+}
