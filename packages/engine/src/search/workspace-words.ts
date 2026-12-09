@@ -1,0 +1,106 @@
+import type { CodeExtractors } from "@vern/extract";
+import { chooseGrammar, type LanguageSources } from "../language/index.ts";
+import type { Result } from "../types.ts";
+import {
+  type Extracted,
+  extractFiles,
+  type ReadError,
+  type SourceFile,
+  type VernacularFilter,
+  type WordRouting,
+} from "../words/index.ts";
+import { type FoundWordforms, findWordformsIn, routeSpans } from "./occurrences.ts";
+import { DEFAULT_MAX_WORDFORMS } from "./workspace.ts";
+
+/** The wordforms of the spans that go to one project, or to none (`project` undefined). */
+export interface WordformGroup {
+  /** The project (pool key) whose grammar covers these spans; undefined for spans no project covers. */
+  project: string | undefined;
+  /** As written, with where each occurs; capped per word and (`maxWordforms`) in all. */
+  wordforms: FoundWordforms["wordforms"];
+}
+
+export interface WorkspaceWords {
+  groups: WordformGroup[];
+  /** Files with no extractor, and files that failed. */
+  skipped: string[];
+  readErrors: ReadError[];
+  /** Distinct wordforms left out because the shared cap was spent. */
+  truncated: number;
+  /** Spans no project covers, per file (also in the `project: undefined` group as words, when a segmenter could read them). */
+  unrouted: Map<string, number>;
+}
+
+export interface WorkspaceWordsOptions {
+  routing: Omit<WordRouting, "sources"> & { sources(file: SourceFile): LanguageSources };
+  code?: CodeExtractors;
+  signal?: AbortSignal;
+  /** Distinct wordforms kept in all groups together; default `DEFAULT_MAX_WORDFORMS`. */
+  maxWordforms?: number;
+  maxOccurrences?: number;
+}
+
+/**
+ * The distinct wordforms of the files per project, each span routed by `chooseGrammar` (the rule search
+ * and hover use), with spans no project covers read by the default (else first) project's segmenter into
+ * a group of their own. One extraction serves every group; the wordform cap is shared, like routed search.
+ */
+export async function workspaceWordforms(
+  files: SourceFile[],
+  opts: WorkspaceWordsOptions,
+): Promise<Result<WorkspaceWords>> {
+  const { routing } = opts;
+  const extracted: Extracted[] = await extractFiles(files, {
+    ...(opts.code ? { code: opts.code } : {}),
+    ...(opts.signal ? { signal: opts.signal } : {}),
+  });
+  if (opts.signal?.aborted)
+    return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
+  const choose = (languages: readonly string[]) =>
+    chooseGrammar(languages, routing.catalog, routing.defaultProject)?.project;
+  const spans = routeSpans(extracted, { sources: routing.sources, choose });
+  const groups: WordformGroup[] = [];
+  let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
+  let truncated = 0;
+  const skipped: string[] = [];
+  const readErrors: ReadError[] = [];
+  const carrier = routing.defaultProject ?? routing.catalog[0]?.project;
+  const targets: (string | undefined)[] = [
+    ...spans.projects,
+    ...(spans.unrouted.size > 0 && carrier ? [undefined] : []),
+  ];
+  for (const project of targets) {
+    if (opts.signal?.aborted)
+      return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
+    const seg = await routing.segmenterOf(project ?? (carrier as string));
+    if (!seg.ok) return seg;
+    const vernacular: VernacularFilter = {
+      tags: project ? (routing.catalog.find((c) => c.project === project)?.vernacular ?? []) : [],
+      sources: routing.sources,
+      accepts: (languages) => choose(languages) === project,
+    };
+    const found = await findWordformsIn(extracted, {
+      segmenter: seg.value,
+      vernacular,
+      ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
+      ...(opts.signal ? { signal: opts.signal } : {}),
+    });
+    if (opts.signal?.aborted)
+      return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
+    if (groups.length === 0) {
+      skipped.push(...found.skipped);
+      readErrors.push(...found.errors);
+    }
+    const kept: FoundWordforms["wordforms"] = new Map();
+    for (const [w, o] of found.wordforms) {
+      if (budget <= 0) {
+        truncated++;
+        continue;
+      }
+      kept.set(w, o);
+      budget--;
+    }
+    groups.push({ project, wordforms: kept });
+  }
+  return { ok: true, value: { groups, skipped, readErrors, truncated, unrouted: spans.unrouted } };
+}

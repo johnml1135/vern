@@ -1,3 +1,4 @@
+export { type Acceptor, type ClassifyDeps, classifyOwnWords } from "./classify.ts";
 export { type Extracted, extractFiles, type ReadError } from "./extract.ts";
 export {
   type DictionaryRouting,
@@ -14,4 +15,15 @@ export {
   type VernacularFilter,
   vernacularFilter,
 } from "./types.ts";
+export {
+  classifyWord,
+  compileWordPattern,
+  type FilteredWords,
+  filterUnknownWords,
+  outsideScript,
+  scriptsOfTags,
+  type WordClass,
+  type WordFacts,
+  type WordPattern,
+} from "./word-filter.ts";
 export { wordsOfExtraction } from "./words.ts";

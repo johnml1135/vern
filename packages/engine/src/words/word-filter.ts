@@ -1,0 +1,132 @@
+import type { CheckStatus, Result } from "../types.ts";
+
+/**
+ * Where a wordform stands for one language. `undecided`: PanGloss did not settle it (`incomplete`, `skipped`,
+ * `unknown-language`, `mixed`, `wrong-script`), so it is neither accused as unknown nor cleared.
+ */
+export type WordClass = "unknown" | "accepted" | "other-language" | "ignored" | "undecided";
+
+/** What is known about one wordform of one language, gathered by the host. */
+export interface WordFacts {
+  /** The wordform, as written. */
+  word: string;
+  /** Tokens in the workspace. */
+  count: number;
+  /**
+   * Where its spans route: `own` (this language's grammar), `elsewhere` (another project's grammar or a
+   * dictionary-only language) or `unrouted` (no grammar covers the span's language).
+   */
+  routing: "own" | "elsewhere" | "unrouted";
+  /** The verdict of this language's grammar (`check`); absent when it was not asked. */
+  status?: CheckStatus;
+  /** Another loaded language accepts it: its grammar, or its Hunspell dictionary. */
+  acceptedElsewhere: boolean;
+  /** Every letter is outside the language's writing-system script (see `outsideScript`). */
+  outsideScript: boolean;
+  /** On the language's ignore list. */
+  ignored: boolean;
+}
+
+/**
+ * The one reading of the facts, in this order: ignored; a span routed away; accepted by this grammar;
+ * a rejected word that is outside the script or accepted by another language (not this language's
+ * word at all); a rejected word (`misspelled`) is unknown; anything else is undecided.
+ */
+export function classifyWord(f: WordFacts): WordClass {
+  if (f.ignored) return "ignored";
+  if (f.routing !== "own") return "other-language";
+  if (f.status === "accepted") return "accepted";
+  if (f.status === "misspelled") {
+    return f.outsideScript || f.acceptedElsewhere ? "other-language" : "unknown";
+  }
+  return "undecided";
+}
+
+/** Unicode script names of a BCP 47 tag: its script subtag, else the likely one (`swh` is Latn). Empty when unknowable. */
+export function scriptsOfTags(tags: readonly string[]): string[] {
+  const out = new Set<string>();
+  for (const tag of tags) {
+    try {
+      const script = new Intl.Locale(tag).maximize().script;
+      if (script) out.add(script);
+    } catch {
+      // An invalid tag has no script; the word is then never outside it.
+    }
+  }
+  return [...out];
+}
+
+const LETTER = /\p{L}/u;
+const SCRIPT_CACHE = new Map<string, RegExp>();
+
+function inScript(script: string): RegExp {
+  let re = SCRIPT_CACHE.get(script);
+  if (!re) {
+    // Common and Inherited letters (digits, marks, ZWJ) belong to every script.
+    re = new RegExp(`[^\\p{L}]|\\p{Script=${script}}`, "u");
+    SCRIPT_CACHE.set(script, re);
+  }
+  return re;
+}
+
+/**
+ * True when the word has letters and none of them is in one of `scripts`. A word that mixes scripts is
+ * not outside (it is a look-alike case, `wrong-script`, which PanGloss reports); no scripts means no
+ * answer, so false.
+ */
+export function outsideScript(word: string, scripts: readonly string[]): boolean {
+  if (scripts.length === 0 || !LETTER.test(word)) return false;
+  const res = scripts.map(inScript);
+  for (const ch of word) {
+    if (!LETTER.test(ch)) continue;
+    if (res.some((re) => re.test(ch))) return false;
+  }
+  return true;
+}
+
+export interface WordPattern {
+  /** A JavaScript regular expression source, matched with the `u` flag over the NFC word. */
+  pattern: string;
+  caseInsensitive?: boolean;
+}
+
+/** The compiled test, or the error text of a bad pattern: never a throw. */
+export function compileWordPattern(p: WordPattern | undefined): Result<(word: string) => boolean> {
+  if (!p || p.pattern === "") return { ok: true, value: () => true };
+  let re: RegExp;
+  try {
+    re = new RegExp(p.pattern, p.caseInsensitive ? "iu" : "u");
+  } catch (e) {
+    return {
+      ok: false,
+      error: { code: "bad_pattern", message: e instanceof Error ? e.message : String(e) },
+    };
+  }
+  // No g or y flag, so `test` keeps no state between words.
+  return { ok: true, value: (word) => re.test(word.normalize("NFC")) };
+}
+
+export interface FilteredWords {
+  /** Words kept, in input order. */
+  words: WordFacts[];
+  /** Unknown words that were not another language, before the pattern. */
+  candidates: number;
+}
+
+/**
+ * The first stage of the Root finder: the words that are unknown (`misspelled` under their span's grammar),
+ * not another language (routing, outside the script, accepted by another loaded language, ignored), and
+ * matching the pattern. A bad pattern is an error value.
+ */
+export function filterUnknownWords(
+  words: readonly WordFacts[],
+  pattern?: WordPattern,
+): Result<FilteredWords> {
+  const test = compileWordPattern(pattern);
+  if (!test.ok) return test;
+  const candidates = words.filter((w) => classifyWord(w) === "unknown");
+  return {
+    ok: true,
+    value: { words: candidates.filter((w) => test.value(w.word)), candidates: candidates.length },
+  };
+}

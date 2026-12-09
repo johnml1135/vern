@@ -46,3 +46,9 @@ export {
   type WorkspaceOutcome,
   type WorkspaceSearchOptions,
 } from "./workspace.ts";
+export {
+  type WordformGroup,
+  type WorkspaceWords,
+  type WorkspaceWordsOptions,
+  workspaceWordforms,
+} from "./workspace-words.ts";
