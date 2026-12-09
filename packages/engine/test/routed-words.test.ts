@@ -200,4 +200,25 @@ describe("words in a language no grammar covers (dictionary routing, owner 2026-
     expect(got.ok && got.value.dictionaryTags?.sort()).toEqual(["en", "fr"]);
     expect(asked).toEqual([SWH]);
   });
+
+  it("asks only about declared languages, never about what the text looks like (detected-only languages never prompt)", async () => {
+    const asked: (readonly string[])[] = [];
+    // The text is English, but nothing declares it: the project default (a language no catalog project has) is all there is.
+    const { r } = await routing({ sources: () => ({ default: "xx" }) });
+    const got = await routedWordsOfText(
+      { path: "m.xml", text: "<r><p>the book is on the table</p></r>" },
+      {
+        routing: r,
+        dictionaries: {
+          tagOf: (l) => {
+            asked.push(l);
+            return undefined;
+          },
+        },
+      },
+    );
+    expect(asked).toEqual([["xx"]]);
+    expect(got.ok && got.value.words).toEqual([]);
+    expect(got.ok && got.value.dictionaryTags).toEqual([]);
+  });
 });

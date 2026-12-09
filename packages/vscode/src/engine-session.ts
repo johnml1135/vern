@@ -109,7 +109,8 @@ export class EngineSession {
   #waiters: Array<(reset: boolean) => void> = [];
   #running = false;
   #again = false;
-  #dictionaryFlag = false;
+  // `pangloss --describe` answers per binary, asked once and never by starting a pool.
+  readonly #flags = new Map<string, Promise<boolean>>();
 
   constructor(deps: EngineSessionDeps) {
     this.#deps = deps;
@@ -122,10 +123,7 @@ export class EngineSession {
     if (binary === undefined) return undefined;
     const settings = d.settings();
     const limits = await this.#readLimits();
-    const dictionaryFlag = d.dictionaries
-      ? await (d.hasDictionaryFlag ?? describedDictionaryFlag)(binary)
-      : false;
-    this.#dictionaryFlag = dictionaryFlag;
+    const dictionaryFlag = d.dictionaries ? await this.#flagOf(binary) : false;
     const createEngine = d.createEngine ?? ((o) => new ServeEngine(o));
     const pool = new EnginePool({
       ...poolOptions(settings.maxResident, settings.idleMinutes),
@@ -191,9 +189,24 @@ export class EngineSession {
     return (chosen !== undefined ? limits.byFolder.get(chosen) : undefined) ?? limits.user;
   }
 
-  /** The built pool's binary takes `serve --dictionary` (its `--describe` lists it). False before the first build. */
-  dictionaryFlag(): boolean {
-    return this.#dictionaryFlag;
+  #flagOf(binary: string): Promise<boolean> {
+    let p = this.#flags.get(binary);
+    if (!p) {
+      p = (this.#deps.hasDictionaryFlag ?? describedDictionaryFlag)(binary);
+      this.#flags.set(binary, p);
+    }
+    return p;
+  }
+
+  /**
+   * The binary takes `serve --dictionary` (its `--describe` lists it). Asked of the binary itself, cached per binary,
+   * and never starts a pool or a serve: a document of dictionary languages alone gets a true answer. False when there
+   * is no binary or the host passes no packs.
+   */
+  async dictionaryFlag(): Promise<boolean> {
+    if (!this.#deps.dictionaries) return false;
+    const binary = await this.#deps.resolveBinary();
+    return binary === undefined ? false : this.#flagOf(binary);
   }
 
   /** The built pool, if any; undefined before first use and after a reset. */

@@ -46,7 +46,7 @@ export interface SpellControllerDeps<D extends SpellDoc> {
    */
   offerDictionary?(lang: string): boolean;
   /** The PanGloss serve takes dictionary packs (`--describe` lists the flag), known before any pack is loaded. */
-  dictionaryFlag?(): boolean;
+  dictionaryFlag?(): boolean | Promise<boolean>;
   /** Show the findings of the latest finished run for the document. */
   publish(doc: D, findings: readonly SpellFinding[]): void;
   clear(doc: D): void;
@@ -144,7 +144,9 @@ export class SpellController<D extends SpellDoc> {
       const s = await this.#deps.spellOf(p);
       if (s) engines.set(p, s);
     }
-    const checkable = this.#bySource(words, engines);
+    const flag = words.some((w) => w.dictionary) ? await this.#deps.dictionaryFlag?.() : false;
+    if (signal.aborted) return;
+    const checkable = this.#bySource(words, engines, flag === true);
     const seen = new Map<string, boolean>();
     // The ignore list is applied after the verdict, so the same verdicts serve a changed list.
     const lists = new Map<string, ReadonlySet<string>>();
@@ -189,7 +191,11 @@ export class SpellController<D extends SpellDoc> {
    * (owner 2026-12-09 Q4): an installed dictionary checks it, a pinned one not yet installed is offered once. Each
    * drop is one quiet line.
    */
-  #bySource(words: readonly RoutedWord[], engines: ReadonlyMap<string, SpellEngine>): RoutedWord[] {
+  #bySource(
+    words: readonly RoutedWord[],
+    engines: ReadonlyMap<string, SpellEngine>,
+    flag: boolean,
+  ): RoutedWord[] {
     const sourceOf = this.#deps.sourceOf;
     if (!sourceOf) return [...words];
     return words.filter((w) => {
@@ -197,9 +203,7 @@ export class SpellController<D extends SpellDoc> {
       const lang = w.lang ?? "the session language";
       if (src === "grammar") return true;
       if (src === "off") return false;
-      const capable =
-        engines.get(w.project)?.dictionariesAvailable === true ||
-        this.#deps.dictionaryFlag?.() === true;
+      const capable = engines.get(w.project)?.dictionariesAvailable === true || flag;
       if (w.dictionary && !capable) {
         // Dormant until PanGloss takes dictionaries: nothing is checked and nothing is offered for download.
         this.#sourceNote(

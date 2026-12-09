@@ -66,8 +66,15 @@ export class SpellDictionaries {
    * does): its tag. Undefined for a language with no dictionary at all, which stays unchecked and quiet.
    */
   tagOf(languages: readonly string[]): string | undefined {
+    const overrides = parseSourceOverrides(this.#deps.setting());
     for (const l of languages) {
       const entry = dictionaryFor(l, this.#list);
+      // A language set to off is not read at all.
+      if (
+        overrides.get(l.toLowerCase()) === "off" ||
+        overrides.get((entry?.tag ?? "").toLowerCase()) === "off"
+      )
+        continue;
       if (entry) return entry.tag;
       if (this.store.packFor(l, this.#list)) return l;
     }
@@ -121,7 +128,9 @@ export class SpellDictionaries {
           h.note(
             `Vern spell: ${entry.tag} has no grammar and its dictionary was declined; not checked. Use "Download spelling dictionary…" to install it.`,
           );
-          await this.#deps.declined?.set([...declined, entry.tag]);
+          // Read the stored list now, not the one seen when the offer began: two declines in one run both persist.
+          const stored = this.#deps.declined?.get() ?? [];
+          await this.#deps.declined?.set([...new Set([...stored, entry.tag])]);
         }
       })(),
     );

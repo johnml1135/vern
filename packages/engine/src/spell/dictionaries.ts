@@ -181,8 +181,18 @@ const safe = (s: string) => s.replace(/[^A-Za-z0-9._-]/g, "_");
  */
 export class DictionaryStore {
   readonly #dir: string;
-  constructor(dir: string) {
+  readonly #hash: (b: Uint8Array) => string;
+  // Verified packs by lower-cased tag (undefined = checked and absent). A pack is hashed once, when first looked up
+  // after startup or after `refresh()`, or when it is installed here; never per word or per span.
+  readonly #verified = new Map<string, DictionaryPack | undefined>();
+  constructor(dir: string, hash: (b: Uint8Array) => string = sha256) {
     this.#dir = dir;
+    this.#hash = hash;
+  }
+
+  /** Forget what was verified: the packs on disk changed (dictionariesChanged). The next lookups hash again, once. */
+  refresh(): void {
+    this.#verified.clear();
   }
 
   #pinnedDir(d: DictionaryEntry) {
@@ -195,6 +205,14 @@ export class DictionaryStore {
   /** The installed pack for a tag, or undefined. A pinned file is re-hashed, so a corrupted copy is not used. */
   packFor(tag: string, l: DictionaryList = PINNED_DICTIONARIES): DictionaryPack | undefined {
     if (!isLanguageTag(tag)) return undefined;
+    const key = lower(tag);
+    if (this.#verified.has(key)) return this.#verified.get(key);
+    const found = this.#find(tag, l);
+    this.#verified.set(key, found);
+    return found;
+  }
+
+  #find(tag: string, l: DictionaryList): DictionaryPack | undefined {
     const user = this.#userDir(tag);
     if (this.#complete(user)) return { language: tag, prefix: join(user, "index"), origin: "user" };
     const d = dictionaryFor(tag, l);
@@ -202,8 +220,8 @@ export class DictionaryStore {
     const dir = this.#pinnedDir(d);
     try {
       if (
-        sha256(readFileSync(join(dir, "index.aff"))) !== d.aff.sha256 ||
-        sha256(readFileSync(join(dir, "index.dic"))) !== d.dic.sha256
+        this.#hash(readFileSync(join(dir, "index.aff"))) !== d.aff.sha256 ||
+        this.#hash(readFileSync(join(dir, "index.dic"))) !== d.dic.sha256
       )
         return undefined;
     } catch {
@@ -248,7 +266,7 @@ export class DictionaryStore {
     };
     for (const ext of ["aff", "dic"] as const) {
       const want = d[ext];
-      if (got[ext].length !== want.bytes || sha256(got[ext]) !== want.sha256)
+      if (got[ext].length !== want.bytes || this.#hash(got[ext]) !== want.sha256)
         throw new DictionaryDownloadError(
           `${d.package}@${d.version} index.${ext} does not match the pinned sha256; nothing was kept`,
         );
@@ -266,11 +284,11 @@ export class DictionaryStore {
     );
     rmSync(dir, { recursive: true, force: true });
     renameSync(tmp, dir);
-    return {
-      language: d.tag,
-      prefix: join(dir, "index"),
-      origin: "pinned",
-    };
+    // Both files were just verified against the pinned hashes: no second hashing.
+    this.refresh();
+    const pack: DictionaryPack = { language: d.tag, prefix: join(dir, "index"), origin: "pinned" };
+    if (!this.#complete(this.#userDir(d.tag))) this.#verified.set(lower(d.tag), pack);
+    return pack;
   }
 
   /** Keep the user's own pair for a tag (copied, so moving the originals does not break spelling). */
@@ -287,6 +305,7 @@ export class DictionaryStore {
       join(dir, "index.pgdict.json"),
       `${JSON.stringify({ version: "user-supplied", licence: "user-supplied" })}\n`,
     );
+    this.refresh();
     return {
       language: tag,
       prefix: join(dir, "index"),

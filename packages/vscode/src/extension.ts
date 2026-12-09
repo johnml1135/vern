@@ -365,6 +365,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     void (async () => {
       // Packs are passed at serve start, so a changed set is a restart; old verdicts are not kept.
       spell.clearCaches();
+      spellDictionaries?.dictionaries.store.refresh();
       for (const g of engineSession.loaded()) await engineSession.release(g.project);
       void spell.refreshAll();
     })();

@@ -39,7 +39,7 @@ export interface AnalysisDeps {
   /** The dictionary tag a span's languages stand for when no grammar covers it (quiet word reading for spelling only). */
   dictionaryTagOf?(languages: readonly string[]): string | undefined;
   /** PanGloss can take dictionary packs; false keeps those spans unread (no engine starts for them) and says so once. */
-  dictionaryReady?(): boolean;
+  dictionaryReady?(): Promise<boolean>;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
 }
@@ -393,6 +393,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   async function quietWords(doc: vscode.TextDocument, signal?: AbortSignal): Promise<RoutedWord[]> {
     const routing = await wordRouting(true);
     if (!routing) return [];
+    const ready = deps.dictionaryReady ? await deps.dictionaryReady() : false;
     const r = await routedWordsOfText(sourceOf(doc), {
       routing,
       code,
@@ -400,7 +401,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         ? {
             dictionaries: {
               tagOf: deps.dictionaryTagOf,
-              dormant: deps.dictionaryReady?.() !== true,
+              dormant: !ready,
             },
           }
         : {}),
@@ -410,7 +411,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       if (!signal?.aborted) deps.log(`Vern: ${r.error.message}`);
       return [];
     }
-    if (deps.dictionaryReady?.() !== true) {
+    if (!ready) {
       for (const tag of r.value.dictionaryTags ?? []) {
         if (dormantNoted.has(tag)) continue;
         dormantNoted.add(tag);

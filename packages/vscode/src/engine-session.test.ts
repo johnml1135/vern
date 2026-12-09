@@ -65,6 +65,25 @@ describe("EngineSession", () => {
     });
   });
 
+  it("answers the dictionary flag from --describe without building a pool, once per binary", async () => {
+    let asked = 0;
+    const t = setup({
+      dictionaries: () => [],
+      hasDictionaryFlag: async () => {
+        asked++;
+        return true;
+      },
+    });
+    expect(await t.session.dictionaryFlag()).toBe(true);
+    expect(await t.session.dictionaryFlag()).toBe(true);
+    expect(asked).toBe(1);
+    expect(t.session.pool()).toBeUndefined();
+    expect(t.engines).toEqual([]);
+    expect(await setup({ resolveBinary: async () => undefined }).session.dictionaryFlag()).toBe(
+      false,
+    );
+  });
+
   it("hands search the project's own engine, which screens and confirms", async () => {
     const { session } = setup();
     const first = await session.searchDepsFor("/p", lexicon);

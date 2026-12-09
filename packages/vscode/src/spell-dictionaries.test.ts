@@ -130,6 +130,21 @@ describe("SpellDictionaries.offer (first need of a dictionary)", () => {
     expect(store.get()).toEqual([]);
   });
 
+  it("two declines in one run both persist", async () => {
+    const store = mem();
+    const s = dirFor({}, store);
+    const { h } = handlers("no");
+    s.offer("en", h);
+    s.offer("fr", h);
+    await new Promise((r) => setTimeout(r, 0));
+    expect([...store.get()].sort()).toEqual(["en", "fr"]);
+  });
+
+  it("does not read a language set to off", () => {
+    const s = dirFor({ en: "off" });
+    expect(s.tagOf(["en", "fr"])).toBe("fr");
+  });
+
   it("a dismissed prompt is not remembered but is not repeated this session", async () => {
     const store = mem();
     const s = dirFor({}, store);

@@ -99,7 +99,7 @@ function setup(
         }
       : {}),
     ...(opts.offer ? { offerDictionary: opts.offer } : {}),
-    dictionaryFlag: () => opts.flag === true,
+    dictionaryFlag: async () => opts.flag === true,
     spellOf: async () => spell,
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f) => published.push([d.key, [...f]]),

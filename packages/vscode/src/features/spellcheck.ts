@@ -31,7 +31,7 @@ export interface SpellDeps {
   /** First need of a language's pinned dictionary: offer it (licence first). False when there is nothing to offer. */
   offerDictionary?(tag: string): boolean;
   /** The loaded PanGloss binary takes dictionary packs. */
-  dictionaryFlag?(): boolean;
+  dictionaryFlag?(): boolean | Promise<boolean>;
 }
 
 export interface SpellFeature {

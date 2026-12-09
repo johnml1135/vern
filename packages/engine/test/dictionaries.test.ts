@@ -163,7 +163,31 @@ describe("downloading a dictionary", () => {
     const store = new DictionaryStore(tmp());
     const pack = await store.download(entry, async (u) => (u.endsWith(".aff") ? aff : dic), list);
     writeFileSync(`${pack.prefix}.dic`, "changed");
+    store.refresh();
     expect(store.packFor("sw", list)).toBeUndefined();
+  });
+
+  it("hashes a pack once at startup load or install, never per lookup, and again only after refresh", async () => {
+    const dir = tmp();
+    let hashes = 0;
+    const counting = (b: Uint8Array) => {
+      hashes++;
+      return sha(b);
+    };
+    const first = new DictionaryStore(dir, counting);
+    await first.download(entry, async (u) => (u.endsWith(".aff") ? aff : dic), list);
+    expect(hashes).toBe(2); // the download's check; the pack is then known verified
+    for (let i = 0; i < 5000; i++) first.packFor("sw", list);
+    expect(hashes).toBe(2);
+    // A new session: the first lookup verifies (startup load), later ones do not.
+    hashes = 0;
+    const next = new DictionaryStore(dir, counting);
+    for (let i = 0; i < 5000; i++) expect(next.packFor("sw", list)?.origin).toBe("pinned");
+    expect(next.installed(list).map((p) => p.language)).toEqual(["sw"]);
+    expect(hashes).toBe(2);
+    next.refresh();
+    next.packFor("sw", list);
+    expect(hashes).toBe(4);
   });
 
   it("prefers the user's own pair", async () => {
