@@ -38,7 +38,7 @@ const withoutIdentity = (m: Record<string, unknown>) => {
 };
 
 const READY =
-  'console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:["parse","segment","cancel"]}))';
+  'console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:["parse","segment","screen","cancel"]}))';
 
 /**
  * A server that holds every request until a `cancel` names it, then answers it as serve does
@@ -55,6 +55,8 @@ const holder = (log: string) => `${READY};
       const h=held.get(r.target);held.delete(r.target);
       if(h)console.log(JSON.stringify(h.op==="segment"
         ?{id:h.id,type:"result",op:"segment",mode:h.mode,words:[],stopReason:"cancelled"}
+        :h.op==="screen"
+        ?{id:h.id,type:"result",op:"screen",build:{status:"built"},counts:{yes:0,no:0,undecided:0},rows:[],queries:{q:{status:"followed",members:[]}},queriesRefused:0,wholeCorpus:false,stopReason:"cancelled"}
         :{id:h.id,type:"result",op:"parse",status:"CANCELLED",stopReason:"cancelled",result:"",exitCode:0,workSteps:0,guessed:false}));
       return}
     held.set(r.id,r)})`;
@@ -307,6 +309,17 @@ describe("ServeEngine and search with an abort signal", () => {
     ctl.abort();
     await expect(p).resolves.toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(sent(log).map((m) => m.op)).toEqual(["segment", "cancel"]);
+  });
+
+  it("screen sends cancel for the request in flight and returns the error code cancelled, not the rows reached", async () => {
+    const { e, log } = await heldEngine();
+    const ctl = new AbortController();
+    const p = e.screen([{ kind: "root", id: "r1" }], ["kata", "kita"], { signal: ctl.signal });
+    await sentCount(log, 1);
+    ctl.abort();
+    await expect(p).resolves.toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(sent(log).map((m) => m.op)).toEqual(["screen", "cancel"]);
+    expect(sent(log)[1]).toMatchObject({ op: "cancel", target: "1" });
   });
 
   it("analyze returns the error code cancelled after the abort", async () => {

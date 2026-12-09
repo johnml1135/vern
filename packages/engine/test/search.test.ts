@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   compileQuery,
+  FakeEngine,
   type Morph,
   morphMatches,
   type PanGlossEngine,
@@ -357,5 +358,43 @@ describe("morphMatches", () => {
     expect(morphMatches(m, { kind: "root", id: "entry" })).toBe(true);
     expect(morphMatches(m, { kind: "root", id: "MSA" })).toBe(false);
     expect(morphMatches(m, { kind: "root", id: "INFL-TYPE" })).toBe(false);
+  });
+});
+
+describe("searchMorphemes on FakeEngine", () => {
+  const morph = (entryId: string): Morph => ({
+    form: "ga",
+    formWs: "en",
+    headword: "ga",
+    gloss: "g",
+    glossWs: "en",
+    kind: "stem",
+    guessed: false,
+    entryId,
+    formId: "f",
+    msaId: "m",
+  });
+  const analysis = (word: string, entryId: string) => ({
+    word,
+    detail: "full" as const,
+    status: "ok" as const,
+    analyses: [
+      { id: "analysis-0", index: 0, surface: word, morphs: [morph(entryId)], guessed: false },
+    ],
+    capped: false,
+    guessed: false,
+    workSteps: 1,
+    elapsedMs: 0,
+  });
+
+  it("screens then confirms: the word its analysis uses is a hit, the other is no", async () => {
+    const e = new FakeEngine({
+      analyses: { aa: analysis("aa", ROOT_BACA), bb: analysis("bb", "other-entry") },
+      known: ["aa", "bb"],
+    });
+    await e.loadProject("p");
+    const r = await searchMorphemes({ engine: e }, morphQuery(`entry:${ROOT_BACA}`), ["aa", "bb"]);
+    expect(r.ok && r.value.hits.map((h) => [h.wordform, h.answer])).toEqual([["aa", "confirmed"]]);
+    expect(r.ok && r.value.counts).toMatchObject({ confirmed: 1, no: 1 });
   });
 });
