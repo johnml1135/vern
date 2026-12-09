@@ -104,3 +104,15 @@ describe("words routed by their span's language (#95)", () => {
     expect(got).toEqual({ ok: false, error: { code: "no_project", message: "gone" } });
   });
 });
+
+describe("a project with no vernacular writing system (no language sources)", () => {
+  it("sends every span to the open project", async () => {
+    const { r } = await routing({
+      catalog: [{ project: SWH, vernacular: [] }],
+      defaultProject: SWH,
+    });
+    const { sources: _, ...bare } = r;
+    const got = await routedWordAtOffset(file, text.indexOf("livre") + 1, { routing: bare });
+    expect(got).toMatchObject({ ok: true, value: { word: { text: "livre", project: SWH } } });
+  });
+});

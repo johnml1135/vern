@@ -18,8 +18,11 @@ export interface WordRouting {
   catalog: readonly CatalogProject[];
   /** The open project: takes spans with no language and wins a tie. */
   defaultProject?: string;
-  /** The declared language sources of a file (the host's `LanguageHost`). */
-  sources(file: SourceFile): LanguageSources;
+  /**
+   * The declared language sources of a file (the host's `LanguageHost`). Absent when the project has no
+   * vernacular writing system to default to: no span then has a language, so all go to `defaultProject`.
+   */
+  sources?(file: SourceFile): LanguageSources;
   /** The segmenter of one project, loaded on first use; only projects with a span at hand are asked. */
   segmenterOf(project: string): Promise<Result<Pick<PanGlossEngine, "segment">>>;
 }
@@ -47,14 +50,14 @@ function plan(
   routing: WordRouting,
   window: readonly [number, number] | undefined,
 ) {
-  const sources = routing.sources(file);
+  const sources = routing.sources?.(file);
   const choose = (languages: readonly string[]) =>
     chooseGrammar(languages, routing.catalog, routing.defaultProject)?.project;
   const projects = new Set<string>();
   let unrouted = 0;
   for (const span of extraction.spans) {
     if (window && !overlaps(span, window)) continue;
-    const p = choose(resolveSpanLanguages(span, sources).languages);
+    const p = choose(sources ? resolveSpanLanguages(span, sources).languages : []);
     if (p) projects.add(p);
     else unrouted++;
   }
@@ -65,11 +68,23 @@ const filterFor = (
   project: string,
   routing: WordRouting,
   choose: (languages: readonly string[]) => string | undefined,
-): VernacularFilter => ({
-  tags: routing.catalog.find((c) => c.project === project)?.vernacular ?? [],
-  sources: routing.sources,
-  accepts: (languages) => choose(languages) === project,
-});
+): VernacularFilter | undefined =>
+  routing.sources
+    ? {
+        tags: routing.catalog.find((c) => c.project === project)?.vernacular ?? [],
+        sources: routing.sources,
+        accepts: (languages) => choose(languages) === project,
+      }
+    : undefined;
+
+const vernacularOf = (
+  project: string,
+  routing: WordRouting,
+  choose: (languages: readonly string[]) => string | undefined,
+) => {
+  const vernacular = filterFor(project, routing, choose);
+  return vernacular ? { vernacular } : {};
+};
 
 async function extract(file: SourceFile, opts: RoutedOptions): Promise<Result<Extraction | null>> {
   const [e] = await extractFiles([file], {
@@ -100,7 +115,7 @@ export async function routedWordsOfText(
     if (!seg.ok) return seg;
     const { words: found, failed } = await wordsOfExtraction(file, got.value, {
       segmenter: seg.value,
-      vernacular: filterFor(project, opts.routing, choose),
+      ...vernacularOf(project, opts.routing, choose),
       ...(opts.range ? { window: opts.range } : {}),
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
@@ -136,7 +151,7 @@ export async function routedWordAtOffset(
     for (let pad = WINDOW_PAD; ; pad *= 4) {
       const { words, failed } = await wordsOfExtraction(file, got.value, {
         segmenter: seg.value,
-        vernacular: filterFor(project, opts.routing, choose),
+        ...vernacularOf(project, opts.routing, choose),
         window,
         pad,
         ...(opts.signal ? { signal: opts.signal } : {}),

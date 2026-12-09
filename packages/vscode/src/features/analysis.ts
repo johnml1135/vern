@@ -5,6 +5,7 @@ import {
   type RoutedWord,
   routedWordAtOffset,
   routedWordsOfText,
+  type SourceFile,
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
@@ -106,13 +107,12 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       else void vscode.window.showErrorMessage(message);
       return undefined;
     }
-    if (!sources) return undefined;
     const { catalog, defaultProject } = await deps.routing();
     const read = sources;
     return {
       catalog,
       ...(defaultProject ? { defaultProject } : {}),
-      sources: (f) => read({ path: f.path, text: f.text }),
+      ...(read ? { sources: (f: SourceFile) => read({ path: f.path, text: f.text }) } : {}),
       async segmenterOf(project) {
         const engine = await (quiet ? deps.quietEngine(project) : deps.ensureEngine(project));
         return engine
