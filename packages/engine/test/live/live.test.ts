@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
-import { ServeClient, ServeEngine, type ServeError } from "../../src/index.ts";
+import { ServeClient, ServeEngine, type ServeError, searchMorphemes } from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
 const bin = process.env.PANGLOSS_BIN;
@@ -54,6 +54,40 @@ describe.skipIf(!bin || !fwdata)("live ServeEngine", () => {
   }, 120_000);
 });
 
+describe.skipIf(!bin || !fwdata)("live screen and search", () => {
+  const ROOT_GA = "949b5f1e-7bdb-4516-8559-fd35f7360972";
+  const query = (id: string) => ({
+    version: "motif.query.v2" as const,
+    from: "wordforms" as const,
+    where: { morph: `entry:${id}` },
+  });
+  it("screens a root, confirms by parse, and refuses a stale id", async () => {
+    const engine = new ServeEngine({
+      command: bin as string,
+      readyTimeoutMs: 60_000,
+      guess: false,
+    });
+    try {
+      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      const s = await engine.screen([{ kind: "root", id: ROOT_GA }], ["ga", "taga", "tada", "da"]);
+      expect(s.ok && s.value.rows.map((r) => r.answer)).toEqual(["maybe", "maybe", "no", "no"]);
+      const found = await searchMorphemes({ engine }, query(ROOT_GA), ["ga", "taga", "tada", "da"]);
+      expect(found.ok && found.value.hits.map((h) => [h.wordform, h.answer])).toEqual([
+        ["ga", "confirmed"],
+        ["taga", "confirmed"],
+      ]);
+      const stale = await searchMorphemes(
+        { engine },
+        query("00000000-0000-0000-0000-000000000001"),
+        ["ga"],
+      );
+      expect(stale).toMatchObject({ ok: false, error: { code: "query_refused" } });
+    } finally {
+      await engine.dispose();
+    }
+  }, 120_000);
+});
+
 /** Timings differ run to run; every other byte of a reply must be what was recorded. */
 const stable = (v: unknown): unknown => {
   if (Array.isArray(v)) return v.map(stable);
@@ -81,6 +115,9 @@ describe.skipIf(!bin || !fwdata)("live transcripts", () => {
       try {
         await client.start();
         for (const { request, response } of entries) {
+          // vern sends no per-request bounds (the session's serve flags apply), so ServeClient refuses
+          // `maxWork`; that recorded stop reply is the shape the unit tests map, not a live replay.
+          if ("maxWork" in request) continue;
           const { op, ...params } = request as { op: string } & Record<string, unknown>;
           const got = await client.request(op, params).then(
             ({ id: _id, ...r }) => r,
