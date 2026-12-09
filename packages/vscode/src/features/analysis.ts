@@ -14,6 +14,7 @@ import { AnalysisController } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverMarkdown, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
+import { LatestOnly } from "../latest-only.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 
@@ -24,6 +25,10 @@ export interface AnalysisDeps {
   session: ProjectSession;
   /** Language per span: what counts as vernacular is what search counts. */
   languages: LanguageHost;
+  /** The same, for work the user did not ask for (hover, cursor follow): a failure is logged, never shown. */
+  quietEngine(): Promise<PanGlossEngine | undefined>;
+  /** A line for the Vern output channel. */
+  log(line: string): void;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
 }
@@ -81,19 +86,25 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
 
   // The words of a document are search's words (extractors, language resolution, `segment`).
   const code = loadCodeExtractors(context.extensionPath);
-  /** The language sources, read once and kept a moment: a hover must not read config files each time. */
-  let sourcesCache:
-    | { at: number; key: string | undefined; sources: ReturnType<typeof sourcesOf> }
-    | undefined;
-  const SOURCES_TTL_MS = 2000;
-  const sourcesOf = () => deps.languages.sourcesResolver();
-  async function wordsOptions(): Promise<WordsOptions | undefined> {
-    const engine = await deps.ensureEngine();
+  /**
+   * What reading words needs. `quiet` (hover, cursor follow: nothing the user asked for) never
+   * pops up an error; the failure goes to the output channel and there are no words.
+   */
+  async function wordsOptions(
+    quiet: boolean,
+    signal?: AbortSignal,
+  ): Promise<WordsOptions | undefined> {
+    const engine = await (quiet ? deps.quietEngine() : deps.ensureEngine());
     if (!engine) return undefined;
-    const key = grammarKey();
-    if (!sourcesCache || sourcesCache.key !== key || Date.now() - sourcesCache.at > SOURCES_TTL_MS)
-      sourcesCache = { at: Date.now(), key, sources: sourcesOf() };
-    const sources = await sourcesCache.sources;
+    let sources: Awaited<ReturnType<LanguageHost["sourcesResolver"]>>;
+    try {
+      sources = await deps.languages.sourcesResolver();
+    } catch (e) {
+      const message = `Vern: cannot read the language settings: ${e instanceof Error ? e.message : String(e)}`;
+      if (quiet) deps.log(message);
+      else void vscode.window.showErrorMessage(message);
+      return undefined;
+    }
     const vern = session.index
       ?.ws()
       .filter((w) => w.kind === "vern")
@@ -101,6 +112,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return {
       segmenter: engine,
       code,
+      ...(signal ? { signal } : {}),
       ...(vern?.length && sources
         ? { vernacular: vernacularFilter(vern, (f) => sources({ path: f.path, text: f.text })) }
         : {}),
@@ -118,23 +130,31 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   async function wordAt(
     doc: vscode.TextDocument,
     pos: vscode.Position,
+    how: { quiet: boolean; signal?: AbortSignal } = { quiet: false },
   ): Promise<{ word: string; range: vscode.Range } | undefined> {
-    const opts = await wordsOptions();
+    const opts = await wordsOptions(how.quiet, how.signal);
     if (!opts) return undefined;
     const r = await wordAtOffset(sourceOf(doc), doc.offsetAt(pos), opts);
     return r.ok && r.value ? { word: r.value.text, range: rangeOf(doc, r.value) } : undefined;
   }
 
   /** The unique vernacular words in a range (the whole document by default). */
-  async function selectionWords(doc: vscode.TextDocument, range?: vscode.Range): Promise<string[]> {
-    const opts = await wordsOptions();
+  async function selectionWords(
+    doc: vscode.TextDocument,
+    range?: vscode.Range,
+    how: { quiet: boolean; signal?: AbortSignal } = { quiet: false },
+  ): Promise<string[]> {
+    const opts = await wordsOptions(how.quiet, how.signal);
     if (!opts) return [];
     const r = await wordsOfText(sourceOf(doc), {
       ...opts,
       ...(range ? { range: [doc.offsetAt(range.start), doc.offsetAt(range.end)] as const } : {}),
     });
     if (!r.ok) {
-      void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
+      // A cancelled read is not a failure; a quiet one is logged, not shown.
+      if (how.signal?.aborted) return [];
+      if (how.quiet) deps.log(`Vern: ${r.error.message}`);
+      else void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
       return [];
     }
     return [...new Set(r.value.map((w) => w.text))];
@@ -251,20 +271,29 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   }
 
   /** Cursor or selection moved in a vernacular document while the panel is open. */
-  async function follow(editor: vscode.TextEditor | undefined): Promise<void> {
+  /** A caret that moves faster than a read finishes: only the last move is read, the earlier ones aborted. */
+  const followLatest = new LatestOnly(150);
+
+  /** Caret or selection moved: after a pause, read the word or words there and show them. */
+  function follow(editor: vscode.TextEditor | undefined): void {
+    followLatest.cancel();
     if (!panel || !editor || !hasProject() || !isVernDoc(editor.document)) return;
+    followLatest.run((signal) => followNow(editor, signal));
+  }
+
+  async function followNow(editor: vscode.TextEditor, signal: AbortSignal): Promise<void> {
+    if (!panel || !hasProject()) return;
     syncGrammar();
     const doc = editor.document;
     const sel = editor.selection;
+    const how = { quiet: true, signal };
     if (sel.isEmpty) {
-      const hit = await wordAt(doc, sel.active);
-      // The cursor may have moved while the window was read.
-      if (hit && editor.selection.isEmpty && editor.selection.active.isEqual(sel.active))
-        controller.cursor(hit.word);
+      const hit = await wordAt(doc, sel.active, how);
+      if (hit && !signal.aborted) controller.cursor(hit.word);
       return;
     }
-    const words = await selectionWords(doc, sel);
-    if (!editor.selection.isEqual(sel) || words.length === 0) return;
+    const words = await selectionWords(doc, sel, how);
+    if (signal.aborted || words.length === 0) return;
     if (words.length === 1) controller.cursor(words[0]);
     else void controller.selection(words);
   }
@@ -276,7 +305,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       async provideHover(doc, pos, token) {
         if (!hasProject()) return undefined;
         syncGrammar();
-        const hit = await wordAt(doc, pos);
+        const run = new AbortController();
+        token.onCancellationRequested(() => run.abort());
+        const hit = await wordAt(doc, pos, { quiet: true, signal: run.signal });
         if (!hit || token.isCancellationRequested) return undefined;
         const { word, range } = hit;
         const r = await controller.lookup(word, "full").catch((e: unknown) => ({
@@ -301,10 +332,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
 
   context.subscriptions.push(
     { dispose: () => hover?.dispose() },
+    { dispose: () => followLatest.cancel() },
     vscode.commands.registerCommand(OPEN, showAnalysis),
     vscode.commands.registerCommand(OPEN_DOCUMENT, showDocumentAnalysis),
-    vscode.window.onDidChangeTextEditorSelection((e) => void follow(e.textEditor)),
-    vscode.window.onDidChangeActiveTextEditor((e) => void follow(e)),
+    vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
+    vscode.window.onDidChangeActiveTextEditor((e) => follow(e)),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration(`vern.${SELECTOR_KEY}`)) registerHover();
     }),

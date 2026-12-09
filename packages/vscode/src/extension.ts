@@ -187,6 +187,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     };
   }
 
+  let lastQuiet: string | undefined;
+  /** `engineFor` for work the user did not ask for (hover, cursor follow): a failure goes to the output channel, once. */
+  async function quietEngine(): Promise<PanGlossEngine | undefined> {
+    const r = await engineFor();
+    if (r.ok) {
+      lastQuiet = undefined;
+      return r.value;
+    }
+    if (r.error.code !== "no_binary" && r.error.message !== lastQuiet)
+      output.appendLine(`Vern: ${r.error.message}`);
+    lastQuiet = r.error.message;
+    return undefined;
+  }
+
   /** `engineFor`, telling the user about a failure with a popup. */
   async function ensureEngine(): Promise<PanGlossEngine | undefined> {
     const r = await engineFor();
@@ -232,8 +246,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     }),
   );
   // Serve limits come from `pangloss.config.json` (user scope and each workspace folder): re-read when one changes.
-  const configChanged = () =>
+  const languages = createLanguageHost({
+    index: () => session.index,
+    folders: () => vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
+    userRoot: userConfigRoot(),
+  });
+  // The language sources are kept until a config file, a workspace folder or the project changes.
+  context.subscriptions.push(projectChanged.event(() => languages.invalidate()));
+  const configChanged = () => {
+    languages.invalidate();
     void engineSession.configFilesChanged().then((reset) => reset && analysis?.invalidate());
+  };
   const configWatcher = vscode.workspace.createFileSystemWatcher(
     new vscode.RelativePattern(vscode.Uri.file(userConfigRoot()), CONFIG_FILE),
   );
@@ -249,12 +272,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
   );
 
-  const languages = createLanguageHost({
-    index: () => session.index,
-    folders: () => vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
-    userRoot: userConfigRoot(),
+  analysis = registerAnalysis(context, {
+    ensureEngine,
+    quietEngine,
+    log: (line) => output.appendLine(line),
+    session,
+    languages,
+    rpcCalls,
   });
-  analysis = registerAnalysis(context, { ensureEngine, session, languages, rpcCalls });
 
   /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
