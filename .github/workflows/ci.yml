@@ -137,6 +137,11 @@ jobs:
           "$PANGLOSS_BIN" --describe > "$RUNNER_TEMP/describe.json"
           head -c 300 "$RUNNER_TEMP/describe.json"; echo
           npx vitest run packages/engine/test/live packages/fieldworks/test/live.test.ts
+      - name: vscode host search on the witness copy (#123)
+        run: |
+          export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
+          export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness-vscode")"
+          xvfb-run -a npm run test -w vern -- --grep "on the witness"
       - name: screen timing note (#107, never gates)
         continue-on-error: true
         run: |

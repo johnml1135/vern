@@ -1,2 +1,2 @@
-// Anak itu suka bacaan.
+// Anak itu suka taga.
 export const unrelated = 1;

@@ -42,6 +42,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
   on WSL it pops VS Code windows on the owner's desktop. No xvfb installed? Let CI run it (push and watch the vscode job).
 - `npm run test:e2e`     Playwright (chromium) against `apps/web`; first `npx playwright install chromium`
 - Live swh test (`packages/vscode/src/analysis-live.test.ts`): also `VERN_TEST_SWH` = a COPY of swh.fwdata.
+- VS Code host search test (`packages/vscode/test/suite/search.test.ts`): skipped unless `PANGLOSS_BIN` and `VERN_TEST_FWDATA` (a `scripts/witness-copy.mjs` copy of the MIT witness) are set; the `live` CI job runs it under `xvfb-run`. No node proxy fakes `screen` any more.
 - Live test: set `PANGLOSS_BIN` to a real pangloss binary; otherwise `engine/test/live` is skipped. CI job `live` runs them on every PR: it fetches the pinned binary with `scripts/fetch-pangloss.mjs` (sha256 and size checked) and the MIT witness at a pinned fieldworks-parser-conformance commit, then prints cold and warm `screen` timing (`scripts/time-screen.mjs`, #107; its step is `continue-on-error`). The copy rule (project file alone, named `w.fwdata`, no WritingSystemStore) is code in `scripts/witness-copy.mjs`, used by the job and by `record-transcript.mjs`. The pin `WITNESS_SHA` (ci.yml) moves with the transcripts, and a PanGloss pin bump changes the `engineBuild` part of `grammarId`, so every transcript is re-recorded with the new pin.
 - F5 in VS Code (Remote-WSL) runs "Run Extension" from `.vscode/launch.json`.
 
