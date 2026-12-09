@@ -13,6 +13,7 @@ export type {
   RpcResponse,
   SearchState,
   SelectionItem,
+  SelectionProject,
   SelectionState,
 } from "./protocol.ts";
 export {

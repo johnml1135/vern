@@ -108,12 +108,17 @@ function readings(a: WordAnalysis, label: string): string {
 
 function Selection({
   selection,
+  ws,
   onShowWord,
 }: {
   selection: SelectionState;
+  /** The panel's writing systems: what an item's project does not supply. */
+  ws: readonly WsInfo[];
   onShowWord?: ((word: string, project?: string) => void) | undefined;
 }) {
   const running = selection.done < selection.total;
+  // A project label only helps when the list mixes projects.
+  const several = new Set(selection.items.map((it) => it.project ?? "")).size > 1;
   return (
     <section className="vern-sel" aria-label="Selection">
       <div>
@@ -129,6 +134,8 @@ function Selection({
       <ul className="vern-sel-list" data-scope={selection.scope ?? "selection"}>
         {selection.items.map((it) => {
           const v = statusView(it.analysis);
+          const info = selection.projects?.[it.project ?? ""];
+          const vern = defaultVern(info?.ws ?? ws);
           return (
             <li key={`${it.project ?? ""}\u0000${it.word}`}>
               <button
@@ -140,8 +147,11 @@ function Selection({
                 }
               >
                 <span className="vern-dot" data-tone={v.tone} />
-                {it.word}
+                <WsText ws={vern} id={vern?.id ?? ""}>
+                  {it.word}
+                </WsText>
               </button>
+              {several && info ? <span className="vern-sel-project">{info.name}</span> : null}
               <span className="vern-sel-readings">{readings(it.analysis, v.label)}</span>
             </li>
           );
@@ -291,7 +301,9 @@ export function AnalysisPanel({ state, loadEntry, onShowWord, onCopyLink }: Anal
         </p>
       ) : null}
       {state.busy && state.analysis ? <p className="vern-panel-note">Analyzing...</p> : null}
-      {state.selection ? <Selection selection={state.selection} onShowWord={onShowWord} /> : null}
+      {state.selection ? (
+        <Selection selection={state.selection} ws={state.ws} onShowWord={onShowWord} />
+      ) : null}
     </div>
   );
 }

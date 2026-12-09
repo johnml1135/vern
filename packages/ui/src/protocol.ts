@@ -10,8 +10,16 @@ export interface SelectionItem {
   project?: string;
 }
 
+/** What the list needs to draw one project's words: its display name and writing systems. */
+export interface SelectionProject {
+  name: string;
+  ws: WsInfo[];
+}
+
 export interface SelectionState {
   items: SelectionItem[];
+  /** Per project (key: `SelectionItem.project`, "" for the open project). A missing entry draws with the panel's own `ws`. */
+  projects?: Record<string, SelectionProject>;
   /** `full` for up to 50 unique words, `light` (status dots only) beyond that. */
   mode: "full" | "light";
   /** A text selection, or a whole document (always `light`, L1). */

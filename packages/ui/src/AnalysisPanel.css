@@ -136,6 +136,11 @@
 .vern-sel-list[data-scope="document"] {
   flex-direction: column;
 }
+.vern-sel-project {
+  color: var(--vern-muted);
+  font-size: 0.85em;
+  margin-inline-start: 6px;
+}
 .vern-sel-readings {
   color: var(--vern-muted);
   margin-inline-start: 6px;

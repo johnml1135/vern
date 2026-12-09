@@ -214,6 +214,67 @@ describe("AnalysisPanel selection", () => {
   });
 });
 
+describe("AnalysisPanel selection across projects", () => {
+  const arabic = {
+    id: "ar",
+    kind: "vern",
+    rtl: true,
+    isDefault: true,
+    ldml: "none",
+    fontFamily: "Scheherazade",
+  } as const;
+  const mixed: PanelState = {
+    ...selectionState,
+    selection: {
+      mode: "full",
+      done: 2,
+      total: 2,
+      items: [
+        { word: "membaca", analysis: membaca, project: "Id" },
+        { word: "كتب", analysis: membaca, project: "Ar" },
+      ],
+      projects: {
+        Id: { name: "Indonesian", ws: selectionState.ws },
+        Ar: { name: "Arabic", ws: [arabic] },
+      },
+    },
+  };
+
+  it("labels each item with its project when the list spans several", () => {
+    show(mixed);
+    const region = screen.getByRole("region", { name: "Selection" });
+    expect(within(region).getByText("Indonesian")).toBeTruthy();
+    expect(within(region).getByText("Arabic")).toBeTruthy();
+  });
+
+  it("draws each item with its own project's font and direction", () => {
+    show(mixed);
+    const region = screen.getByRole("region", { name: "Selection" });
+    const id = within(region).getByText("membaca", { selector: "span[lang]" });
+    const ar = within(region).getByText("كتب").closest("span") as HTMLElement;
+    expect(id.getAttribute("lang")).toBe("id");
+    expect(id.getAttribute("dir")).toBe("ltr");
+    expect(id.style.fontFamily).toContain("Charis");
+    expect(ar.getAttribute("lang")).toBe("ar");
+    expect(ar.getAttribute("dir")).toBe("rtl");
+    expect(ar.style.fontFamily).toContain("Scheherazade");
+  });
+
+  it("shows no project label when the list has one project", () => {
+    const one: PanelState = {
+      ...mixed,
+      selection: {
+        ...(mixed.selection as NonNullable<PanelState["selection"]>),
+        items: (mixed.selection?.items ?? []).map((it) => ({ ...it, project: "Id" })),
+      },
+    };
+    show(one);
+    const region = screen.getByRole("region", { name: "Selection" });
+    expect(within(region).queryByText("Indonesian")).toBeNull();
+    expect(region.querySelector(".vern-sel-project")).toBeNull();
+  });
+});
+
 describe("grammar id", () => {
   it("shows the short form, muted, with the full id as the title", () => {
     const id = "pg1:8f3a0c5e1b7d4a96c2e0f1d3b5a79e48:2c1d9e0a47b3f5d6:0.39.21+55253ad82f7b";

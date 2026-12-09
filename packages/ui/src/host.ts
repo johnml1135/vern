@@ -9,6 +9,7 @@ export type {
   RpcResponse,
   SearchState,
   SelectionItem,
+  SelectionProject,
   SelectionState,
 } from "./protocol.ts";
 export { createRpcServer, type Handlers } from "./rpc.ts";
