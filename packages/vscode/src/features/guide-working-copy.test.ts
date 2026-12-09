@@ -51,9 +51,14 @@ describe("planFromSection", () => {
     expect(p?.sidecar).toMatchObject({ vern: 1, project: "/p/P.fwdata", from: "project" });
 
     const s = planFromSection({ ...base, node: section });
+    expect(p?.file).toBe(join("/wc", "phonology.fw.md"));
+    expect(s?.file).toBe(join("/wc", "phonology-gdr-2.fw.md"));
     expect(s).toBeDefined();
     expect((s?.sidecar.items as unknown[] | undefined)?.length).toBe(1);
     expect(s?.text).toContain(section.title);
+
+    // A node the Guide has no text for gives no plan.
+    expect(planFromSection({ ...base, node: { ...section, id: "no-such-item" } })).toBeUndefined();
   });
 });
 
