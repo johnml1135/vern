@@ -13,6 +13,7 @@ import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { resolveBinary } from "./binary.ts";
+import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
@@ -187,17 +188,31 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     };
   }
 
+  const hintItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
+  const engineHint = new EngineHint({
+    show: (message) => {
+      hintItem.text = "$(warning) Vern engine";
+      hintItem.tooltip = `${message} Hover and cursor follow stay empty until the engine recovers; the Vern output channel has the details.`;
+      hintItem.show();
+    },
+    hide: () => hintItem.hide(),
+  });
+  context.subscriptions.push(hintItem);
   let lastQuiet: string | undefined;
   /** `engineFor` for work the user did not ask for (hover, cursor follow): a failure goes to the output channel, once. */
   async function quietEngine(): Promise<PanGlossEngine | undefined> {
     const r = await engineFor();
     if (r.ok) {
       lastQuiet = undefined;
+      engineHint.recovered();
       return r.value;
     }
     if (r.error.code !== "no_binary" && r.error.message !== lastQuiet)
       output.appendLine(`Vern: ${r.error.message}`);
     lastQuiet = r.error.message;
+    // no_binary was already shown while the binary was prepared; no_project is not a broken engine.
+    if (r.error.code !== "no_binary" && r.error.code !== "no_project")
+      engineHint.failed(r.error.message);
     return undefined;
   }
 

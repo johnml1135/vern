@@ -47,6 +47,7 @@ const outcome: WorkspaceOutcome = {
   problemFiles: [],
   wordforms: 7,
   truncated: 0,
+  projectsLeftOut: [],
   resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 2 }],
   omitted: { files: 0, oversize: 0, overTotal: 0, listingCapped: false },
 };

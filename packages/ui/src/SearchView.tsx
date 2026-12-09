@@ -137,6 +137,12 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
           {o.truncated > 0 ? (
             <p role="note">{o.truncated} wordforms were left out: too many to search at once.</p>
           ) : null}
+          {o.projectsLeftOut.length > 0 ? (
+            <p role="note">
+              {o.projectsLeftOut.length} grammar projects were not searched: the wordform limit was
+              reached first.
+            </p>
+          ) : null}
           {o.omitted.files > 0 ? (
             <p role="note">{o.omitted.files} files were left out: over the file limit.</p>
           ) : null}

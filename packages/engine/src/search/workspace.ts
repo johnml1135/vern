@@ -61,6 +61,8 @@ export interface WorkspaceOutcome {
   problemFiles: string[];
   wordforms: number;
   truncated: number;
+  /** Routed search only: projects not started because the shared wordform cap was spent (their words were never counted). */
+  projectsLeftOut: string[];
   /** Files the limits left out; zero everywhere when none were. */
   omitted: FileOmissions;
   /** What a gloss or category in the query resolved to. */
@@ -165,6 +167,7 @@ async function searchExtracted(
       problemFiles: found.diagnosed,
       wordforms: all.length,
       truncated: all.length - words.length,
+      projectsLeftOut: [],
       omitted: opts.omitted ?? noOmissions(),
       resolved: resolvedQuery.resolved,
     },
@@ -214,7 +217,13 @@ export async function searchWorkspaceRouted(
   let merged: WorkspaceOutcome | undefined;
   // One wordform budget for the whole run, not one per project.
   let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
+  const leftOut: string[] = [];
   for (const project of routing.projects) {
+    // The cap is spent: starting this project's serve would only count what it must leave out.
+    if (merged && budget <= 0) {
+      leftOut.push(project);
+      continue;
+    }
     // A cancelled run must not start another serve.
     if (opts.signal?.aborted)
       return { ok: false, error: { code: "cancelled", message: "search cancelled" } };
@@ -245,7 +254,7 @@ export async function searchWorkspaceRouted(
     }
     merged = mergeOutcome(merged, { ...r.value, hits: tagged });
   }
-  if (merged) return { ok: true, value: merged };
+  if (merged) return { ok: true, value: { ...merged, projectsLeftOut: leftOut } };
   // No span goes anywhere: nothing was loaded, nothing was found.
   return {
     ok: true,
@@ -258,6 +267,7 @@ export async function searchWorkspaceRouted(
       problemFiles: [],
       wordforms: 0,
       truncated: 0,
+      projectsLeftOut: [],
       omitted: opts.omitted ?? noOmissions(),
       resolved: [],
     },
@@ -282,6 +292,7 @@ function mergeOutcome(a: WorkspaceOutcome, b: WorkspaceOutcome): WorkspaceOutcom
     problemFiles: [...new Set([...a.problemFiles, ...b.problemFiles])],
     wordforms: a.wordforms + b.wordforms,
     truncated: a.truncated + b.truncated,
+    projectsLeftOut: [...a.projectsLeftOut, ...b.projectsLeftOut],
     omitted: a.omitted,
     resolved: a.resolved,
   };
