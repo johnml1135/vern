@@ -27,7 +27,7 @@ import { SearchController } from "../search-controller.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 
 export interface SearchDeps {
-  /** The engine, screen and lexicon for the open project, or why there are none. */
+  /** The engine (screens and confirms) and lexicon for the open project, or why there are none. */
   ensureSearch(): Promise<Result<WorkspaceDeps>>;
   /**
    * When more than one project is configured (`vern.grammarProjects`): the catalog, default and

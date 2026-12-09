@@ -1,6 +1,6 @@
 import type { CasePolicy } from "./config/types.ts";
 // Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
-// ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, outcome, reason).
+// ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, the query's answer, reason).
 
 /** Writing-system id, for example `id` or `en`. */
 export type WsId = string;
@@ -78,16 +78,51 @@ export interface WordAnalysis {
   configHash?: string;
 }
 
-export type ScreenOutcome = "yes" | "no" | "undecided";
+/** One object of a screen query (PanGloss screen.md, "Kinds and ids"): a root by its entry, an affix by its MSA or inflection type. */
+export interface ScreenObject {
+  kind: string;
+  id?: string;
+}
 
+/** The screen's answer for one wordform and the query: `no` is proof, `maybe` is not excluded, `undecided` is unproven. */
+export type QueryAnswer = "maybe" | "no" | "undecided";
+
+/** The answer for one wordform. `index` is its position in the list sent. */
 export interface ScreenRow {
-  /** 0-based index of the input line. */
   index: number;
-  /** The word form, echoed exactly. */
   wordform: string;
-  outcome: ScreenOutcome;
-  /** Present, and required, when the outcome is `undecided`. */
+  answer: QueryAnswer;
+  /** Present for `undecided`: the screen's stable reason code. */
   reason?: string;
+}
+
+/** One queried object as the screen resolved it (the summary's `queries.<name>.members`). */
+export interface QueryMemberStatus {
+  kind: string;
+  id?: string;
+  status: string;
+  code?: string;
+  /** How many grammar objects the id marked. */
+  matched?: number;
+}
+
+/**
+ * How the screen took the query. `refused`: the screen could not follow it, so every row is `undecided`;
+ * `code` says why (`mark.*` for an object it could not follow, a build or budget code otherwise) and
+ * `detail` carries the build's own words when the cascade could not be built. `absent`: every object is
+ * missing from the grammar, every row `no`.
+ */
+export interface QueryStatus {
+  state: "followed" | "absent" | "refused";
+  code?: string;
+  detail?: string;
+  members: QueryMemberStatus[];
+}
+
+/** What `PanGlossEngine.screen` returns: one row per wordform sent, in order, and how the query was taken. */
+export interface ScreenResult {
+  rows: ScreenRow[];
+  status: QueryStatus;
 }
 
 /**

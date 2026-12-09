@@ -67,6 +67,7 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   check: ["checks", "languages", "casePolicy"],
   suggest: ["word", "languages", "maxSuggestions", "maxEdits", "timeoutMs"],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
+  screen: ["words", "queries"],
 };
 
 /** serve discards a request line longer than this (newline excluded) and answers `request_too_large` with a null id. */

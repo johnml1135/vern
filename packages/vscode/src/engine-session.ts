@@ -2,8 +2,6 @@ import { resolve, sep } from "node:path";
 import type { Lexicon } from "@vern/engine";
 import {
   type CatalogProject,
-  CliQueryScreen,
-  type CliQueryScreenOptions,
   type ConfigFileSystem,
   type ConfigLimits,
   createRouter,
@@ -12,7 +10,6 @@ import {
   type EngineState,
   type LoadedGrammar,
   type PanGlossEngine,
-  type QueryScreen,
   type Result,
   resolveConfig,
   ServeEngine,
@@ -22,7 +19,7 @@ import {
 import { PoolHolder } from "./pool-holder.ts";
 import { poolOptions } from "./pool-settings.ts";
 
-/** The settings a pool is built from; read once per pool, so the serves and the query screens agree. */
+/** The settings a pool is built from; read once per pool. */
 export interface SessionSettings {
   guess: boolean;
   maxResident: number | undefined;
@@ -49,19 +46,17 @@ export interface EngineSessionDeps {
   onChange(): void;
   /** A project's serve just became ready (the edge, not every state change). */
   onReady(project: string): void;
-  /** Seams for tests; default to the real serve and `pangloss screen`. */
+  /** Seam for tests; defaults to the real serve. */
   createEngine?(opts: ServeEngineOptions): PanGlossEngine;
   /** Quiet period before config events are acted on; default 300 ms. */
   configDebounceMs?: number;
-  createScreen?(spec: CliQueryScreenOptions): QueryScreen;
 }
 
-/** Everything fixed when a pool is built: the binary, the settings, the limits per folder, the screens. */
+/** Everything fixed when a pool is built: the binary, the settings, the limits per folder. */
 interface Snapshot {
   binary: string;
   settings: SessionSettings;
   limits: Limits;
-  screens: Map<string, QueryScreen>;
   router: EngineRouter;
 }
 
@@ -78,15 +73,13 @@ const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p)
 
 /**
  * The engine side of the extension, with no `vscode` import (so it is tested on its own): the resolved
- * binary, one pool and router, the settings snapshot they were built from, and one query screen per
- * project. Hosts reach engines only through `engineOf` and `searchDepsFor`.
+ * binary, one pool and router, and the settings snapshot they were built from. Hosts reach engines only through `engineOf` and `searchDepsFor`.
  *
  * - A pool is built lazily on first use and rebuilt after `reset` (a setting changed) or after
  *   `configFilesChanged` finds different limits (a `pangloss.config.json` changed).
  * - Serve limits (`pangloss.config` `limits`) are resolved per owning workspace folder: the folder that
  *   contains the project's source, else the first folder (the cached copy lives elsewhere, so a project
  *   outside every folder still takes the workspace's limits), else the user scope.
- * - The query screen of a project is built once per pool (until the project is released), with the pool's `guess`.
  */
 export class EngineSession {
   readonly #deps: EngineSessionDeps;
@@ -132,7 +125,6 @@ export class EngineSession {
       binary,
       settings,
       limits,
-      screens: new Map(),
       router: createRouter(pool, { catalog: d.catalog, defaultProject: d.defaultProject }),
     };
     return { pool, router: snapshot };
@@ -187,7 +179,6 @@ export class EngineSession {
   async release(project: string | undefined): Promise<void> {
     if (project) {
       await this.pool()?.release(project);
-      this.#holder.currentRouter()?.screens.delete(project);
     }
     this.#deps.onChange();
   }
@@ -221,27 +212,15 @@ export class EngineSession {
     return r.ok ? { ok: true, value: { engine, snap } } : r;
   }
 
-  /** The engine of `project`, the one query screen reading that same copy, and its lexicon. */
+  /** The engine of `project` (it screens and confirms on the one serve) and its lexicon. */
   async searchDepsFor(
     project: string | undefined,
     lexicon: Lexicon | undefined,
   ): Promise<Result<WorkspaceDeps>> {
     const got = await this.#engineAndSnapshot(project);
     if (!got.ok) return got;
-    const { engine, snap } = got.value;
     if (!project || !lexicon) return noProject(`project ${project} is not open`);
-    let screen = snap.screens.get(project);
-    if (!screen) {
-      // `pangloss screen` takes no limit flags (0.39.x), so only the serve runs under the config's limits.
-      const spec: CliQueryScreenOptions = {
-        command: snap.binary,
-        grammar: project,
-        guess: snap.settings.guess,
-      };
-      screen = (this.#deps.createScreen ?? ((s) => new CliQueryScreen(s)))(spec);
-      snap.screens.set(project, screen);
-    }
-    return { ok: true, value: { screen, engine, lexicon } };
+    return { ok: true, value: { engine: got.value.engine, lexicon } };
   }
 
   /** A setting changed: drop the pool and snapshot; the next request builds afresh. */

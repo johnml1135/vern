@@ -5,7 +5,8 @@ import type {
   EngineState,
   RequestOptions,
   Result,
-  ScreenRow,
+  ScreenObject,
+  ScreenResult,
   SegmentRequest,
   SegmentResult,
   SuggestOptions,
@@ -22,7 +23,18 @@ export interface PanGlossEngine {
   loadProject(path: string): Promise<Result<void>>;
   /** Analyze one word. `full` (default) returns morphs; `light` returns status and signature. */
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>>;
-  screen(words: string[]): Promise<Result<ScreenRow[]>>;
+  /**
+   * PanGloss's `screen` op with one query: for each wordform, whether some analysis could use one of the
+   * ORed `objects` (`maybe`), provably cannot (`no`) or the FST cannot tell (`undecided`), and how the query
+   * was taken. FST only; a `maybe` is confirmed by `analyze`. A server whose `ready` does not list `screen`
+   * answers `unsupported_op`. A run a bound or a cancel stopped is an error with that code (`work_limit`,
+   * `deadline`, `cancelled`), never a partial list: a missing row is not a `no`.
+   */
+  screen(
+    objects: ScreenObject[],
+    words: string[],
+    opts?: RequestOptions,
+  ): Promise<Result<ScreenResult>>;
   /**
    * PanGloss's `segment` op: which characters form or join words, and the words of a text, judged by
    * the loaded project's writing systems. The answer type follows `request.mode`. An aborted

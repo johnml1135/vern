@@ -1,14 +1,11 @@
 import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
 import { type Result, SETTLED_STATUSES, type SearchAnswer, type SearchHit } from "../types.ts";
-import { samePath } from "./path.ts";
 import { compileQuery, matchingAnalyses } from "./query.ts";
-import type { QueryScreen } from "./screen.ts";
 
 export interface SearchDeps {
-  screen: QueryScreen;
-  /** Loaded with the same grammar the screen reads; confirms survivors with `analyze`. */
-  engine: Pick<PanGlossEngine, "analyze" | "state">;
+  /** Screens the wordforms, then confirms the survivors with `analyze`: one serve, one grammar. */
+  engine: Pick<PanGlossEngine, "analyze" | "screen">;
 }
 
 export interface SearchOptions {
@@ -31,11 +28,18 @@ export interface SearchOutcome {
 export const DEFAULT_MAX_CONFIRM = 500;
 
 /**
- * Pass the same path to the engine's `loadProject` and to the screen. When the extension opens a
- * project through `openProject`, that is the handle's `cachedPath` for both (L17), never the original.
- * The two are compared after normalising (absolute, symlinks, Windows case); a mismatch is
- * `grammar_mismatch` and is raised before the screen runs.
- *
+ * Why the screen answered nothing. A `mark.*` code is about the ids (a stale or mistyped one); any other
+ * code is the screen unable to answer for this grammar (a construct its FST does not model, a spent
+ * budget), where every wordform is `undecided` and the ids are not the cause.
+ */
+function refusal(code: string | undefined, detail: string | undefined, members: string): string {
+  const named = code ?? "unknown";
+  return named.startsWith("mark.")
+    ? `the screen refused the query (${named}); check the ids: ${members}`
+    : `the screen cannot answer for this grammar (${named}${detail ? `: ${detail}` : ""}); no wordform was ruled out`;
+}
+
+/**
  * Morpheme search: screen the wordforms against the query, then parse each survivor and keep the
  * analyses that use a queried object. A `no` from the screen is final. A refused query (a stale id)
  * or one whose objects are all absent is an error, never `no`, and nothing is parsed. A survivor no
@@ -52,17 +56,9 @@ export async function searchMorphemes(
   if (!compiled.ok) return compiled;
   const objects = compiled.value;
   const signal = opts.signal;
-  const st = deps.engine.state;
-  const loaded = st.kind === "ready" ? st : undefined;
-  if (deps.screen.grammar && loaded && !samePath(loaded.project, deps.screen.grammar)) {
-    return fail(
-      "grammar_mismatch",
-      `the screen reads ${deps.screen.grammar}, the engine loaded ${loaded.project}`,
-    );
-  }
-  const screened = await deps.screen.screen(objects, wordforms, signal ? { signal } : {});
+  const screened = await deps.engine.screen(objects, wordforms, signal ? { signal } : {});
   if (!screened.ok) return screened;
-  const { rows, status, build } = screened.value;
+  const { rows, status } = screened.value;
 
   if (status.state !== "followed") {
     const members = status.members
@@ -71,12 +67,9 @@ export async function searchMorphemes(
     return fail(
       status.state === "refused" ? "query_refused" : "query_absent",
       status.state === "refused"
-        ? `the screen refused the query (${status.code ?? "unknown"}); check the ids: ${members}`
+        ? refusal(status.code, status.detail, members)
         : `no queried object is in the grammar: ${members}`,
     );
-  }
-  if (build && loaded?.engine?.build && loaded.engine.build !== build) {
-    return fail("engine_mismatch", `the screen ran ${build}, the engine is ${loaded.engine.build}`);
   }
   const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
   const hits: SearchHit[] = [];

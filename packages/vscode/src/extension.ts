@@ -117,7 +117,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     statusItem.show();
   };
 
-  // The engine side (binary, pool, router, settings snapshot, screens) lives in EngineSession, which has no vscode import.
+  // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
     resolveBinary: () => resolveBinary(context),
     settings: () => {
@@ -358,7 +358,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
   });
 
-  /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
+  /** The engine on the cached copy (it screens and confirms) and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
     await restoring;
     return engineSession.searchDepsFor(cachedPath(), session.index);

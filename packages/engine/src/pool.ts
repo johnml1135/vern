@@ -9,7 +9,8 @@ import type {
   EngineState,
   RequestOptions,
   Result,
-  ScreenRow,
+  ScreenObject,
+  ScreenResult,
   SegmentRequest,
   SegmentResult,
   SuggestOptions,
@@ -339,8 +340,12 @@ class PooledEngine implements PanGlossEngine {
     return this.#pool.use(this.#project, (e) => e.analyze(word, opts));
   }
 
-  screen(words: string[]): Promise<Result<ScreenRow[]>> {
-    return this.#pool.use(this.#project, (e) => e.screen(words));
+  screen(
+    objects: ScreenObject[],
+    words: string[],
+    opts?: RequestOptions,
+  ): Promise<Result<ScreenResult>> {
+    return this.#pool.use(this.#project, (e) => e.screen(objects, words, opts));
   }
 
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {

@@ -2,11 +2,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  type CliQueryScreenOptions,
   FakeEngine,
   type Lexicon,
   type PanGlossEngine,
-  type QueryScreen,
   type ServeEngineOptions,
 } from "@vern/engine";
 import { describe, expect, it } from "vitest";
@@ -28,7 +26,6 @@ function setup(over: Partial<EngineSessionDeps> = {}) {
   const user = join(root, "user");
   mkdirSync(user);
   const engines: ServeEngineOptions[] = [];
-  const screens: CliQueryScreenOptions[] = [];
   const events = { changes: 0, ready: [] as string[] };
   const state = { guess: false };
   const deps: EngineSessionDeps = {
@@ -48,14 +45,10 @@ function setup(over: Partial<EngineSessionDeps> = {}) {
       engines.push(o);
       return new FakeEngine({ analyses: {}, known: [] });
     },
-    createScreen: (s) => {
-      screens.push(s);
-      return { grammar: s.grammar } as QueryScreen;
-    },
     ...over,
   };
   const make = (extra: Partial<EngineSessionDeps> = {}) => new EngineSession({ ...deps, ...extra });
-  return { session: make(), make, root, user, engines, screens, events, state };
+  return { session: make(), make, root, user, engines, events, state };
 }
 
 describe("EngineSession", () => {
@@ -72,25 +65,21 @@ describe("EngineSession", () => {
     });
   });
 
-  it("builds one query screen per project and reuses it", async () => {
-    const { session, screens } = setup();
+  it("hands search the project's own engine, which screens and confirms", async () => {
+    const { session } = setup();
     const first = await session.searchDepsFor("/p", lexicon);
-    const second = await session.searchDepsFor("/p", lexicon);
-    await session.searchDepsFor("/q", lexicon);
-    expect(first.ok && second.ok && first.value.screen === second.value.screen).toBe(true);
-    expect(screens.map((s) => s.grammar)).toEqual(["/p", "/q"]);
+    expect(first.ok && typeof first.value.engine.screen).toBe("function");
+    expect(first.ok && first.value.lexicon).toBe(lexicon);
   });
 
   it("takes guess from the pool's settings snapshot until the pool is rebuilt", async () => {
-    const { session, screens, engines, state } = setup();
+    const { session, engines, state } = setup();
     await session.searchDepsFor("/p", lexicon);
     state.guess = true; // the live setting moved, but this pool was built with false
     await session.searchDepsFor("/q", lexicon);
-    expect(screens.map((s) => s.guess)).toEqual([false, false]);
     expect(engines.map((e) => e.guess)).toEqual([false, false]);
     await session.reset();
     await session.searchDepsFor("/p", lexicon);
-    expect(screens.at(-1)?.guess).toBe(true);
     expect(engines.at(-1)?.guess).toBe(true);
   });
 
@@ -183,14 +172,6 @@ describe("EngineSession", () => {
     expect(a.engines.at(-1)?.limits).toEqual({ workSteps: 3 });
   });
 
-  it("drops a released project's screen so the next search builds a fresh one", async () => {
-    const { session, screens } = setup();
-    await session.searchDepsFor("/p", lexicon);
-    await session.release("/p");
-    await session.searchDepsFor("/p", lexicon);
-    expect(screens.map((s) => s.grammar)).toEqual(["/p", "/p"]);
-  });
-
   it("fails an analyze that is in flight when the pool is reset, without throwing", async () => {
     let finish: (() => void) | undefined;
     const slow = (): PanGlossEngine => {
@@ -201,7 +182,7 @@ describe("EngineSession", () => {
         },
         onStateChange: (l) => inner.onStateChange(l),
         loadProject: (path) => inner.loadProject(path),
-        screen: (w) => inner.screen(w),
+        screen: (o, w, opts) => inner.screen(o, w, opts),
         segment: (r, o) => inner.segment(r, o),
         check: (w, o) => inner.check(w, o),
         suggest: (w, o) => inner.suggest(w, o),

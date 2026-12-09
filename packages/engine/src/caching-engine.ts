@@ -7,7 +7,8 @@ import type {
   EngineState,
   RequestOptions,
   Result,
-  ScreenRow,
+  ScreenObject,
+  ScreenResult,
   SegmentRequest,
   SegmentResult,
   SuggestOptions,
@@ -20,6 +21,9 @@ const FINISHED = ["ok", "no-parse", "invalid-shape"];
 
 export const DEFAULT_CACHE_LIMIT = 5000;
 
+/** Whole screens kept: a search repeated or refined over the same words asks for the same answer. */
+export const SCREEN_CACHE_LIMIT = 16;
+
 /**
  * The in-session memo of word analyses (#74), at the engine seam: wraps any engine and answers `analyze` from
  * memory while the grammar it reports is unchanged. This is the only place that decides when an analysis may be
@@ -31,6 +35,10 @@ export const DEFAULT_CACHE_LIMIT = 5000;
  * - Stores only finished, uncapped, successful parses; one request per word and detail is in flight at a time;
  *   a `full` result satisfies a `light` request.
  *
+ * - `screen` answers (query and wordforms, whole) are kept the same way under the same grammar identity: only a
+ *   completed, successful screen, and only when the engine reports a cacheable grammar; a stopped or failed one
+ *   is asked again.
+ *
  * It keeps breakdowns and lives for the session. It is not the persistent verdict store of O21/O47, which lives in
  * PanGloss and holds surface-form verdicts only.
  */
@@ -39,6 +47,7 @@ export class CachingEngine implements PanGlossEngine {
   readonly #limit: number;
   readonly #cache = new Map<string, WordAnalysis>();
   readonly #inflight = new Map<string, Promise<Result<WordAnalysis>>>();
+  readonly #screens = new Map<string, ScreenResult>();
   #grammar: string | undefined;
 
   constructor(inner: PanGlossEngine, opts: { limit?: number } = {}) {
@@ -58,8 +67,31 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.loadProject(path);
   }
 
-  screen(words: string[]): Promise<Result<ScreenRow[]>> {
-    return this.#inner.screen(words);
+  async screen(
+    objects: ScreenObject[],
+    words: string[],
+    opts?: RequestOptions,
+  ): Promise<Result<ScreenResult>> {
+    const identity = this.#identity();
+    if (identity === undefined) return this.#inner.screen(objects, words, opts);
+    const key = JSON.stringify([objects, words]);
+    const hit = this.#screens.get(key);
+    if (hit) {
+      this.#screens.delete(key);
+      this.#screens.set(key, hit);
+      return { ok: true, value: hit };
+    }
+    const r = await this.#inner.screen(objects, words, opts);
+    // Only what the grammar in force at the start produced.
+    if (r.ok && identity === this.#identity()) {
+      this.#screens.set(key, r.value);
+      while (this.#screens.size > SCREEN_CACHE_LIMIT) {
+        const oldest = this.#screens.keys().next().value;
+        if (oldest === undefined) break;
+        this.#screens.delete(oldest);
+      }
+    }
+    return r;
   }
 
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {
@@ -79,6 +111,7 @@ export class CachingEngine implements PanGlossEngine {
 
   /** Forgets every memoised answer now (the serve behind it stopped, so they would only pin memory). */
   clear(): void {
+    this.#screens.clear();
     this.#cache.clear();
     this.#inflight.clear();
     this.#grammar = undefined;
@@ -117,6 +150,7 @@ export class CachingEngine implements PanGlossEngine {
       ? `${st.kind === "ready" ? st.project : ""}\0${g.grammarId}\0${g.configHash ?? ""}`
       : undefined;
     if (id !== this.#grammar) {
+      this.#screens.clear();
       this.#cache.clear();
       this.#inflight.clear();
       this.#grammar = id;

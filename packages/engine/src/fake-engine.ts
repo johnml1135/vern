@@ -1,6 +1,7 @@
 import type { PanGlossEngine } from "./engine.ts";
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
+import { morphMatches } from "./search/query.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -8,7 +9,8 @@ import type {
   EngineState,
   RequestOptions,
   Result,
-  ScreenRow,
+  ScreenObject,
+  ScreenResult,
   SegmentRequest,
   SegmentResult,
   SuggestOptions,
@@ -55,7 +57,7 @@ export class FakeEngine implements PanGlossEngine {
       kind: "ready",
       project: path,
       loadMs: 0,
-      capabilities: ["parse", "check", ...(this.#data.suggestions ? ["suggest"] : [])],
+      capabilities: ["parse", "check", "screen", ...(this.#data.suggestions ? ["suggest"] : [])],
     });
     return { ok: true, value: undefined };
   }
@@ -79,14 +81,31 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
-  async screen(words: string[]): Promise<Result<ScreenRow[]>> {
+  /** `maybe` when a recorded analysis of the word uses a queried object, `no` when it has analyses that do not, else `undecided`. */
+  async screen(
+    objects: ScreenObject[],
+    words: string[],
+    opts: RequestOptions = {},
+  ): Promise<Result<ScreenResult>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     return {
       ok: true,
-      value: words.map((wordform, index): ScreenRow => {
-        const known = this.#data.known.includes(wordform);
-        return known ? { index, wordform, outcome: "yes" } : { index, wordform, outcome: "no" };
-      }),
+      value: {
+        status: { state: "followed", members: [] },
+        rows: words.map((wordform, index) => {
+          const known = this.#data.analyses[wordform];
+          if (!known) {
+            return this.#data.known.includes(wordform)
+              ? { index, wordform, answer: "undecided" as const, reason: "fake.no-analysis" }
+              : { index, wordform, answer: "no" as const };
+          }
+          const uses = known.analyses.some((a) =>
+            a.morphs.some((m) => objects.some((o) => morphMatches(m, o))),
+          );
+          return { index, wordform, answer: uses ? ("maybe" as const) : ("no" as const) };
+        }),
+      },
     };
   }
 

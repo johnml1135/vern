@@ -22,7 +22,7 @@ import {
 export interface WorkspaceDeps extends SearchDeps {
   lexicon: Lexicon;
   /** Also finds the words of the files (`segment`), with the grammar's own writing systems. */
-  engine: Pick<PanGlossEngine, "analyze" | "state" | "segment">;
+  engine: Pick<PanGlossEngine, "analyze" | "screen" | "state" | "segment">;
 }
 
 export interface WorkspaceSearchOptions extends SearchOptions {

@@ -1,5 +1,4 @@
 export { isSearchable, SEARCHABLE_EXTENSIONS } from "@vern/extract";
-export { CliQueryScreen, type CliQueryScreenOptions } from "./cli-screen.ts";
 export {
   collectFiles,
   DEFAULT_FILE_LIMITS,
@@ -18,8 +17,7 @@ export {
   type SpanRouting,
   type WordformOccurrences,
 } from "./occurrences.ts";
-export { normalizePath, samePath } from "./path.ts";
-export { compileQuery, morphMatches, type ScreenObject } from "./query.ts";
+export { compileQuery, morphMatches } from "./query.ts";
 export {
   type Lexicon,
   type MsaMatch,
@@ -28,15 +26,6 @@ export {
   type ResolvedToken,
   resolveQuery,
 } from "./resolve.ts";
-export type {
-  QueryAnswer,
-  QueryMemberStatus,
-  QueryScreen,
-  QueryScreenOptions,
-  QueryScreenResult,
-  QueryScreenRow,
-  QueryStatus,
-} from "./screen.ts";
 export {
   DEFAULT_MAX_CONFIRM,
   type SearchCounts,

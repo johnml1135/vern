@@ -1,11 +1,5 @@
 import { isObj } from "../internal/util.ts";
-import type { Analysis, Morph, Result } from "../types.ts";
-
-/** One object of a `pangloss screen --query` query (screen.md, "Kinds and ids"). */
-export interface ScreenObject {
-  kind: string;
-  id?: string;
-}
+import type { Analysis, Morph, Result, ScreenObject } from "../types.ts";
 
 const unsupported = <T>(message: string): Result<T> => ({
   ok: false,

@@ -1,6 +1,7 @@
 import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
+import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
@@ -13,7 +14,8 @@ import type {
   EngineState,
   RequestOptions,
   Result,
-  ScreenRow,
+  ScreenObject,
+  ScreenResult,
   SegmentRequest,
   SegmentResult,
   SuggestOptions,
@@ -256,8 +258,46 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
-  async screen(_words: string[]): Promise<Result<ScreenRow[]>> {
-    return fail("not_implemented", "screen is not built yet");
+  async screen(
+    objects: ScreenObject[],
+    words: string[],
+    opts: RequestOptions = {},
+  ): Promise<Result<ScreenResult>> {
+    if (objects.length === 0) return fail("bad_request", "a query needs at least one object");
+    for (const w of words) {
+      if (w === "" || /\s/.test(w)) {
+        return fail(
+          "bad_request",
+          `wordform ${JSON.stringify(w)} must be non-empty without whitespace`,
+        );
+      }
+    }
+    if (opts.signal?.aborted) return fail("cancelled", "screen cancelled");
+    if (words.length === 0) {
+      return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
+    }
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "screen"))
+      return fail("unsupported_op", "this PanGloss does not list screen in its ready capabilities");
+    const client = ready.value;
+    const parts: ScreenResult[] = [];
+    try {
+      // Serve takes 100,000 words and 1 MiB a request; batches keep each reply quick and a cancel prompt.
+      for (const batch of screenBatches(words)) {
+        const reply = await client.request(
+          "screen",
+          { words: batch, queries: [{ name: QUERY_NAME, objects }] },
+          opts.signal ? { signal: opts.signal } : {},
+        );
+        const mapped = mapScreen(reply, batch);
+        if (!mapped.ok) return mapped;
+        parts.push(mapped.value);
+      }
+      return { ok: true, value: joinScreens(parts) };
+    } catch (e) {
+      return this.#failed(client, e);
+    }
   }
 
   async dispose(): Promise<void> {
