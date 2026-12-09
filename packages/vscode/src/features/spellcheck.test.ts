@@ -200,6 +200,36 @@ describe("features/spellcheck lifecycle", () => {
     expect(t.feature.findings(a.uri as never)).toEqual([]);
   });
 
+  it("a deleted document still listed by VS Code gets nothing back on a refresh", async () => {
+    setup();
+    const a = mkDoc("a.txt");
+    h.state.docs = [a];
+    fire("open", a);
+    await vi.advanceTimersByTimeAsync(600);
+    fire("deleteFiles", { files: [a.uri] });
+    expect(h.state.diagnostics.size).toBe(0);
+    h.state.config.severity = 1;
+    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.state.diagnostics.size).toBe(0);
+    // A closed document that is still listed is skipped too.
+    const b = { ...mkDoc("b.txt"), isClosed: true };
+    h.state.docs = [b];
+    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(h.state.diagnostics.size).toBe(0);
+  });
+
+  it("a renamed folder clears the open documents under its old uri", async () => {
+    setup();
+    const b = mkDoc("dir/b.txt");
+    fire("open", b);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(h.state.diagnostics.size).toBe(1);
+    fire("renameFiles", { files: [{ oldUri: { toString: () => "file:///dir" } }] });
+    expect(h.state.diagnostics.size).toBe(0);
+  });
+
   it("clears diagnostics when the feature is turned off, and restores them when turned on", async () => {
     setup();
     const d = mkDoc("a.txt");

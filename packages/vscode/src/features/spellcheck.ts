@@ -99,6 +99,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const collection = vscode.languages.createDiagnosticCollection("vern-spell");
   const caches = new Map<string, SpellCache>();
   const docs = new Map<string, vscode.TextDocument>();
+  // Open documents whose file was deleted or renamed away, until they are opened again.
+  const deleted = new Set<string>();
+  // Uris with diagnostics in the collection, so a delete of anything else is a no-op.
+  const shown = new Set<string>();
   const lists = new IgnoreLists();
   const rootOf = (uri: vscode.Uri): string | undefined =>
     (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
@@ -144,6 +148,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       }
     },
     publish: (doc, findings) => {
+      shown.add(doc.uri.toString());
       deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
       collection.set(
         doc.uri,
@@ -159,7 +164,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         }),
       );
     },
-    clear: (doc) => collection.delete(doc.uri),
+    clear: (doc) => {
+      shown.delete(doc.uri.toString());
+      collection.delete(doc.uri);
+    },
     log: deps.log,
   });
 
@@ -171,7 +179,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     controller.schedule(track(d), delay);
 
   async function refreshAll(): Promise<void> {
-    controller.refresh([...vscode.workspace.textDocuments].map(track));
+    // A document VS Code still lists after a delete or a lost close event must not get its diagnostics back.
+    controller.refresh(
+      [...vscode.workspace.textDocuments]
+        .filter((d) => !d.isClosed && !deleted.has(d.uri.toString()))
+        .map(track),
+    );
   }
 
   const provider: vscode.CodeActionProvider = {
@@ -266,11 +279,15 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   // vern has no "keep problems for unopened files" setting, so a closed document always clears.
   const forgetUri = (uri: vscode.Uri) => {
     const key = uri.toString();
-    const gone = [key, ...[...docs.keys()].filter((k) => k.startsWith(`${key}/`))];
+    const under = (k: string) => k === key || k.startsWith(`${key}/`);
+    const gone = new Set([...docs.keys(), ...shown].filter(under));
+    // Early exit: a file never opened or checked has nothing to clear.
     for (const k of gone) {
       controller.forget(k);
       const d = docs.get(k);
       collection.delete(d ? d.uri : vscode.Uri.parse(k));
+      if (d) deleted.add(k);
+      shown.delete(k);
       docs.delete(k);
     }
   };
@@ -285,13 +302,18 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.commands.registerCommand(IGNORE_COMMAND, ignoreWord),
     { dispose: () => registration?.dispose() },
     { dispose: () => controller.dispose() },
-    vscode.workspace.onDidOpenTextDocument((d) => scheduleDoc(d)),
+    vscode.workspace.onDidOpenTextDocument((d) => {
+      deleted.delete(d.uri.toString());
+      scheduleDoc(d);
+    }),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.contentChanges.length > 0) scheduleDoc(e.document);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => {
       controller.close(track(d));
       docs.delete(d.uri.toString());
+      shown.delete(d.uri.toString());
+      deleted.delete(d.uri.toString());
       collection.delete(d.uri);
     }),
     // A deleted or renamed-away file (or folder) loses its diagnostics whether or not it is open.
