@@ -111,7 +111,7 @@ export interface UnsupportedBlock {
 }
 
 export interface GuideChecks {
-  /** `no-project` and `engine-not-loaded`: only the checks that need no parse ran. `cancelled`: a newer draft superseded this run. */
+  /** `no-project` and `engine-not-loaded`: only the checks that need no parse ran. `cancelled`: a newer revision superseded this run. */
   state: "checked" | "no-project" | "engine-not-loaded" | "cancelled";
   note?: string;
   interlinears: InterlinearCheck[];

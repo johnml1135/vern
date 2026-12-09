@@ -51,12 +51,12 @@
         "title": "Vern: Open Guide Section (read only)"
       },
       {
-        "command": "vern.guide.startDraft",
-        "title": "Vern: Start draft from this section"
+        "command": "vern.guide.startWorkingCopy",
+        "title": "Vern: Start Guide working copy from this section"
       },
       {
-        "command": "vern.guide.newDraft",
-        "title": "Vern: New Guide draft"
+        "command": "vern.guide.newWorkingCopy",
+        "title": "Vern: New Guide working copy"
       },
       {
         "command": "vern.guide.openPreview",
@@ -106,10 +106,10 @@
           },
           "description": "Further FieldWorks projects (.fwdata paths), each with its own grammar. A span goes to the project whose vernacular writing systems include the span's language (its first language, then the rest of its set); the open project is the default. Spans in a language no project has are skipped. At most vern.engine.maxResident projects stay loaded; the least recently used is stopped. Morpheme search routes this way; the analysis panel and hover use the open project."
         },
-        "vern.guide.draftFolder": {
+        "vern.guide.workingCopyFolder": {
           "type": "string",
-          "default": "guide-drafts",
-          "description": "Folder for Guide drafts (*.fw.md): relative to the workspace folder, or absolute."
+          "default": "guide-working-copies",
+          "description": "Folder for Guide working copies (*.fw.md): relative to the workspace folder, or absolute."
         },
         "vern.analysis.documentSelector": {
           "type": "array",
@@ -171,13 +171,13 @@
     "viewsWelcome": [
       {
         "view": "vern.guide",
-        "contents": "No Grammar Guide yet. Pick a FieldWorks project that has one.\n[Pick Project](command:vern.pickProject)\n[New Guide draft](command:vern.guide.newDraft)"
+        "contents": "No Grammar Guide yet. Pick a FieldWorks project that has one.\n[Pick Project](command:vern.pickProject)\n[New Guide working copy](command:vern.guide.newWorkingCopy)"
       }
     ],
     "menus": {
       "view/item/context": [
         {
-          "command": "vern.guide.startDraft",
+          "command": "vern.guide.startWorkingCopy",
           "when": "view == vern.guide",
           "group": "inline"
         }

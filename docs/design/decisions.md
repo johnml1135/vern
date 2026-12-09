@@ -4,7 +4,7 @@ Sources: docs/design research reports (analysis, spellcheck, search, guide, plat
 
 ## Owner decisions
 - O1 Engine for v0 is the PanGloss CLI (`pangloss serve`, `screen`, `batch`). WASM comes later, behind the same engine interface.
-- O2 vern only views FieldWorks data. Users draft Guide content in fwmd (`*.fw.md`) in the workspace, and none of it goes into FieldWorks.
+- O2 vern only views FieldWorks data. Users edit Guide working copies in fwmd (`*.fw.md`) in the workspace, and none of it goes into FieldWorks.
 - O3 Spell check: words the grammar can't parse are shown as **misspellings**. The checker is punctuation-aware and language-aware: other languages in the text are checked with Hunspell or similar, and it handles switching languages within a document. PanGloss use should feel multilingual.
 - O4 "Add a word / add a root" is wanted as a separate scope. It adds an entry usable in several places, never changes the grammar or FieldWorks, and needs at least a class to group the entry.
 - O5 Corpus from day one: both the project's FieldWorks Texts and wordforms (read-only) and workspace files (plain text, USFM, `.fw.md`).
@@ -43,7 +43,7 @@ Search
 Guide
 - L12 Read the Guide straight out of the `.fwdata`; Motif is not required. Own `fwmd-ts` parser on micromark, vendoring Motif's conformance fixtures at a pinned sha, with the Motif `fwmd` CLI as a test oracle.
 - L13 Live blocks: render interlinear examples, and show query, claim and show blocks with their definition and saved table. Running queries comes later and reuses L11.
-- L14 Drafts: per-part file layout compatible with Motif's export, a sidecar JSON for base hash and project, no vern-only syntax in the body. No footnotes.
+- L14 Guide working copies: per-part file layout compatible with Motif's export, a sidecar JSON for base hash and project, no vern-only syntax in the body. No footnotes.
 
 Platform
 - L15 Stack per platform.md: npm workspaces, Node 24, TS 7 (fall back to 6 if a tool breaks), Biome, esbuild, Vite, Vitest, @vscode/test-cli under xvfb, and Playwright on the browser harness. Screenshots are review artifacts, not a gate.

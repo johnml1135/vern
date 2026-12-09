@@ -20,6 +20,8 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **Grammar Guide**: The sections of prose in a FieldWorks project that explain the grammar's choices. Avoid: "Guide" alone where it could mean a user manual.
 
+**Guide working copy**: The file in the workspace that vern writes from a Guide section (or a template), so a person can edit it with checks and preview. Nothing in it goes into FieldWorks. Avoid: "draft" for this; a Draft is Motif's.
+
 **Draft**: A set of proposed changes to a project, prepared in Motif. Nothing in the project changes until a person Applies it.
 
 **Apply**: The person's act, in Motif, of accepting a Draft so the change is made. Avoid: "commit", "merge".

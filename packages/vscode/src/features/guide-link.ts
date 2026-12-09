@@ -102,7 +102,7 @@ function allCandidates(index: ProjectIndex, project: Project): LinkCandidate[] {
 }
 
 /**
- * What a draft may link to that matches `query` (a case-insensitive substring of the name or description),
+ * What a working copy may link to that matches `query` (a case-insensitive substring of the name or description),
  * Guide sections first, then texts, then lexicon entries; at most `limit`.
  */
 export function linkCandidates(

@@ -254,7 +254,7 @@ describe("live parse (vern codes)", () => {
     expect(two.asked.sort()).toEqual(["kitabu", "nilisoma"]);
   });
 
-  it("stops with state cancelled when the draft has moved on", async () => {
+  it("stops with state cancelled when the document has moved on", async () => {
     let calls = 0;
     const r = await checkInterlinears(doc(SWAHILI), {
       ...deps({}).d,

@@ -1,44 +1,30 @@
-// The Grammar Guide in VS Code (issues #12, #13): a read-only tree and `vern-guide:` documents (L12), drafting
-// into the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
-import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+// The Grammar Guide in VS Code (issues #12, #13): a read-only tree and `vern-guide:` documents (L12), working copies
+// in the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
 import type { PanGlossEngine } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   canonicalize,
   type Finding,
-  frameSkeleton,
   GDR_TABLE_STYLES,
   isGuideExport,
   type Project,
   parse,
   parseGuideExport,
-  sectionSkeleton,
 } from "@vern/fwmd";
 import type { GuidePreview, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { guideChecksReply, runGuideChecks } from "./guide-checks.ts";
-import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
+import { insertLink } from "./guide-link-command.ts";
 import { guideProblems } from "./guide-problems.ts";
 import { guideReferences } from "./guide-references.ts";
-import {
-  type GuideNode,
-  guideNodes,
-  itemText,
-  partOf,
-  partText,
-  projectOf,
-  sectionInPartText,
-  sha256,
-  slug,
-} from "./guide-source.ts";
+import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
 import { blockAtLine, blockStartLines, lineOfBlock } from "./guide-sync.ts";
+import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
 
 export interface GuideDeps {
   index(): ProjectIndex | undefined;
-  /** The source `.fwdata` path of the open project (kept in the draft sidecar, never written to). */
+  /** The source `.fwdata` path of the open project (kept in the working copy sidecar, never written to). */
   projectPath(): string | undefined;
   /** The open project's engine only when it is already loaded; never starts, downloads or prompts. */
   loadedEngine(): PanGlossEngine | undefined;
@@ -152,122 +138,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       ? String((arg as { id: unknown }).id)
       : undefined;
 
-  const draftFolder = (): string | undefined => {
-    const configured =
-      vscode.workspace.getConfiguration("vern").get<string>("guide.draftFolder") || "guide-drafts";
-    if (isAbsolute(configured)) return configured;
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    return root ? join(root, configured) : undefined;
-  };
-
-  async function writeDraft(
-    file: string,
-    text: string,
-    sidecar: Record<string, unknown>,
-  ): Promise<string | undefined> {
-    if (existsSync(file)) {
-      void vscode.window.showWarningMessage(
-        `Vern: ${file} already exists; opening it instead of overwriting.`,
-      );
-      return file;
-    }
-    await mkdir(join(file, ".."), { recursive: true });
-    // The text is a draft in the workspace; nothing is written to FieldWorks (O2).
-    await writeFile(file, text, "utf8");
-    await writeFile(
-      `${file}.json`,
-      `${JSON.stringify({ ...sidecar, baseHash: sha256(text) }, null, 2)}\n`,
-      "utf8",
-    );
-    return file;
-  }
-
-  async function startDraft(arg: unknown): Promise<string | undefined> {
-    const g = guide();
-    const id = idOf(arg);
-    const n = nodes().find((x) => x.id === id);
-    const dir = draftFolder();
-    if (!g || !n) {
-      void vscode.window.showWarningMessage(
-        "Vern: pick a project with a Grammar Guide and a section first.",
-      );
-      return undefined;
-    }
-    if (!dir) {
-      void vscode.window.showWarningMessage("Vern: open a folder to hold the draft.");
-      return undefined;
-    }
-    const proj = project();
-    const part = partOf(g, n.id);
-    const partTitle = nodes().find((x) => x.id === part?.id)?.title ?? n.title;
-    const text = n.level === 1 ? partText(g, n.id, proj) : sectionInPartText(g, n.id, proj);
-    if (text === undefined) return undefined;
-    const name =
-      n.level === 1 ? slug(partTitle) : `${slug(partTitle)}-${slug(n.abbreviation || n.title)}`;
-    const file = join(dir, `${name}.fw.md`);
-    const covered = nodes().filter((x) => x.id === n.id || (n.level === 1 && x.parentId === n.id));
-    const written = await writeDraft(file, text, {
-      vern: 1,
-      project: deps.projectPath(),
-      from: "project",
-      items: covered.map((x) => ({
-        guid: x.id,
-        id: x.abbreviation,
-        baseHash: sha256(itemText(g, x.id, proj) ?? ""),
-      })),
-    });
-    if (written) await vscode.window.showTextDocument(vscode.Uri.file(written));
-    return written;
-  }
-
-  async function newDraft(arg?: {
-    title?: string;
-    kind?: "section" | "frame";
-  }): Promise<string | undefined> {
-    const dir = draftFolder();
-    if (!dir) {
-      void vscode.window.showWarningMessage("Vern: open a folder to hold the draft.");
-      return undefined;
-    }
-    let kind = arg?.kind;
-    if (!kind) {
-      const pick = await vscode.window.showQuickPick(
-        [
-          { label: "Part with one section", draft: "section" as const },
-          { label: "Frame (the names the grammar may use)", draft: "frame" as const },
-        ],
-        { placeHolder: "What do you want to draft?" },
-      );
-      kind = pick?.draft;
-    }
-    if (!kind) return undefined;
-    let title = arg?.title;
-    if (kind === "section" && title === undefined)
-      title = await vscode.window.showInputBox({
-        prompt: "Title of the new Guide part",
-        value: "New part",
-      });
-    if (kind === "section" && !title) return undefined;
-    const proj = project();
-    const skeleton =
-      kind === "frame" ? frameSkeleton() : sectionSkeleton(title as string, "New section");
-    const text = canonicalize(`${skeleton}\n`, {
-      ...PARSE,
-      project: { ...proj, tableStyles: GDR_TABLE_STYLES },
-      analysis: proj.analysis,
-      vernacular: proj.vernacular,
-    });
-    const file = join(dir, `${kind === "frame" ? "frame" : slug(title as string)}.fw.md`);
-    const written = await writeDraft(file, text, {
-      vern: 1,
-      project: deps.projectPath(),
-      from: "template",
-      items: [],
-    });
-    if (written) await vscode.window.showTextDocument(vscode.Uri.file(written));
-    return written;
-  }
-
   // ---- diagnostics and formatter ----
   const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
@@ -289,8 +159,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const problems = vscode.languages.createDiagnosticCollection("vern-guide-checks");
   const problemRuns = new Map<string, number>();
   async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
-    // Drafts only: the vern-guide: views are read-only projections of the project.
-    // A document VS Code keeps after its tab closed is not "open"; only shown drafts are checked.
+    // Working copies only: the vern-guide: views are read-only projections of the project.
+    // A document VS Code keeps after its tab closed is not "open"; only shown working copies are checked.
     if (doc.languageId !== "fwmd" || doc.uri.scheme !== "file") return;
     if (!vscode.window.visibleTextEditors.some((e) => e.document === doc)) return;
     const key = doc.uri.toString();
@@ -334,7 +204,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   }
   const refreshAllProblems = () => {
     const shown = new Set(vscode.window.visibleTextEditors.map((e) => e.document));
-    // A hidden draft's verdicts may be out of date now; it is checked again when shown.
+    // A hidden working copy's verdicts may be out of date now; it is checked again when shown.
     for (const d of vscode.workspace.textDocuments)
       if (!shown.has(d)) {
         problemRuns.set(d.uri.toString(), (problemRuns.get(d.uri.toString()) ?? 0) + 1);
@@ -437,63 +307,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     void panel.webview.postMessage({ type: "guide.scroll", block });
   }
 
-  // ---- link picker ----
-  const quickLabel = (c: LinkCandidate) => ({ label: c.name, description: c.description, c });
-
-  // The list is searched as the user types and capped, so a large lexicon never fills the pick.
-  function pickCandidate(ix: ProjectIndex, proj: Project): Promise<LinkCandidate | undefined> {
-    const qp = vscode.window.createQuickPick<ReturnType<typeof quickLabel>>();
-    qp.placeholder = "Link to a Guide section, text or lexicon entry (type to search)";
-    const refresh = () => {
-      qp.items = linkCandidates(ix, proj, qp.value).map((c) => ({
-        ...quickLabel(c),
-        // The list is already filtered; VS Code must not filter it again by its own rules.
-        alwaysShow: true,
-      }));
-    };
-    refresh();
-    return new Promise((resolve) => {
-      qp.onDidChangeValue(refresh);
-      qp.onDidAccept(() => {
-        resolve(qp.selectedItems[0]?.c);
-        qp.hide();
-      });
-      qp.onDidHide(() => {
-        resolve(undefined);
-        qp.dispose();
-      });
-      qp.show();
-    });
-  }
-
-  async function insertLink(arg?: { guid?: string }): Promise<string | undefined> {
-    const editor = vscode.window.activeTextEditor;
-    if (editor?.document.languageId !== "fwmd") {
-      void vscode.window.showInformationMessage("Vern: open a Guide draft (*.fw.md) first.");
-      return undefined;
-    }
-    const ix = deps.index();
-    if (!ix) {
-      void vscode.window.showWarningMessage("Vern: pick a FieldWorks project to link into first.");
-      return undefined;
-    }
-    const proj = project();
-    const chosen = arg?.guid
-      ? linkCandidates(ix, proj, "", Number.POSITIVE_INFINITY).find((c) => c.guid === arg.guid)
-      : await pickCandidate(ix, proj);
-    if (!chosen) return undefined;
-    const markup = linkMarkup(chosen, proj);
-    await editor.edit((b) => {
-      for (const s of editor.selections) b.replace(s, markup);
-    });
-    return markup;
-  }
-
   function openPreview(): void {
     const editor = vscode.window.activeTextEditor;
     if (editor?.document.languageId === "fwmd") previewDoc = editor.document;
     if (!previewDoc) {
-      void vscode.window.showInformationMessage("Vern: open a Guide draft (*.fw.md) first.");
+      void vscode.window.showInformationMessage("Vern: open a Guide working copy (*.fw.md) first.");
       return;
     }
     if (panel) {
@@ -578,10 +396,16 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       });
       return uri.toString();
     }),
-    vscode.commands.registerCommand("vern.guide.startDraft", startDraft),
-    vscode.commands.registerCommand("vern.guide.newDraft", newDraft),
+    ...registerWorkingCopyCommands({
+      guide,
+      nodes,
+      project,
+      projectPath: () => deps.projectPath(),
+    }),
     vscode.commands.registerCommand("vern.guide.openPreview", openPreview),
-    vscode.commands.registerCommand("vern.guide.insertLink", insertLink),
+    vscode.commands.registerCommand("vern.guide.insertLink", (arg?: { guid?: string }) =>
+      insertLink({ index: deps.index, project }, arg),
+    ),
     vscode.window.onDidChangeTextEditorVisibleRanges(onVisibleRanges),
   );
   for (const d of vscode.workspace.textDocuments) refreshDiagnostics(d);

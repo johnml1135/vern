@@ -48,7 +48,7 @@ export interface VernApi {
   lastAnalysis(): WordAnalysis | undefined;
   /** The word list a selection or the whole-document command produced. */
   lastSelection(): SelectionState | undefined;
-  /** The Grammar Guide viewer, drafting and editor (features/guide.ts). */
+  /** The Grammar Guide viewer, working copies and editor (features/guide.ts). */
   readonly guide: GuideApi;
   /** The one language-per-span resolution (language-host.ts); later features reuse it. */
   readonly languages: LanguageHost;

@@ -1,4 +1,4 @@
-// The FieldWorks text a Guide draft's links name, read through the project index for the preview. Read only:
+// The FieldWorks text a Guide working copy's links name, read through the project index for the preview. Read only:
 // nothing here writes to FieldWorks; a change to that text goes through Motif Draft and a person's Apply.
 import type { MultiStr, ProjectIndex } from "@vern/fieldworks";
 import { documentLinkGuids, type FwmdDocument } from "@vern/fwmd";

@@ -75,20 +75,20 @@ export function runGuideChecks(doc: FwmdDocument, deps: GuideCheckDeps): Promise
 
 export type { AnalysisLike };
 
-/** What the previewed draft is, as `guide.current` last sent it. */
-export interface ShownDraft {
+/** What the previewed working copy is, as `guide.current` last sent it. */
+export interface ShownWorkingCopy {
   document: FwmdDocument;
   revision: number;
   uri: string;
 }
 
 /**
- * The host's `guide.checks`: answers only for the draft and revision the view rendered, skips the engine when the
+ * The host's `guide.checks`: answers only for the working copy and revision the view rendered, skips the engine when the
  * Guide has no interlinear example, and stops (returns undefined) when the buffer moves on during the run.
  */
 export async function guideChecksReply(
   req: { revision: number; uri: string },
-  shown: ShownDraft | undefined,
+  shown: ShownWorkingCopy | undefined,
   live: () => { uri: string; version: number } | undefined,
   deps: Omit<GuideCheckDeps, "engine" | "isCurrent"> & { engine: () => GuideCheckDeps["engine"] },
 ): Promise<{ revision: number; uri: string; checks: GuideChecks } | undefined> {

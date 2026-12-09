@@ -19,7 +19,7 @@ async function until(cond: () => boolean, what: string): Promise<void> {
 const hash = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 suite("vern guide", () => {
-  test("view a Guide read only, draft from it, and edit the draft with diagnostics, formatter and preview", async () => {
+  test("view a Guide read only, start a working copy from it, and edit the working copy with diagnostics, formatter and preview", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);
     const api = await ext.activate();
@@ -29,10 +29,10 @@ suite("vern guide", () => {
     const fwdata = join(dir, "Demo", "Demo.fwdata");
     cpSync(guideFixture, fwdata);
     const before = hash(fwdata);
-    const drafts = join(dir, "drafts");
+    const copies = join(dir, "working-copies");
     await vscode.workspace
       .getConfiguration("vern")
-      .update("guide.draftFolder", drafts, vscode.ConfigurationTarget.Global);
+      .update("guide.workingCopyFolder", copies, vscode.ConfigurationTarget.Global);
 
     await vscode.commands.executeCommand("vern.pickProject", { path: fwdata });
     const nodes = api.guide.nodes();
@@ -52,12 +52,12 @@ suite("vern guide", () => {
     assert.ok(viewed.getText().includes("## GDR-2 Nasal assimilation"));
     assert.ok(viewed.getText().includes("```motif-query"));
 
-    // Drafting writes a file and a sidecar into the workspace folder and nothing to the project.
-    const file = await vscode.commands.executeCommand<string>("vern.guide.startDraft", {
+    // Starting a working copy writes a file and a sidecar into the workspace folder and nothing to the project.
+    const file = await vscode.commands.executeCommand<string>("vern.guide.startWorkingCopy", {
       id: section.id,
     });
-    assert.ok(file && existsSync(file), "the draft file exists");
-    assert.ok(file.startsWith(drafts));
+    assert.ok(file && existsSync(file), "the working copy file exists");
+    assert.ok(file.startsWith(copies));
     const sidecar = JSON.parse(readFileSync(`${file}.json`, "utf8"));
     assert.strictEqual(sidecar.project, fwdata);
     assert.strictEqual(sidecar.items[0].id, "GDR-2");
@@ -71,7 +71,7 @@ suite("vern guide", () => {
     assert.deepStrictEqual(
       vscode.languages.getDiagnostics(doc.uri).filter((d) => d.severity === 0),
       [],
-      "a draft from the Guide has no errors",
+      "a working copy from the Guide has no errors",
     );
 
     // Diagnostics: raw HTML is not fwmd.
@@ -180,8 +180,8 @@ suite("vern guide", () => {
     assert.strictEqual(markup, `[Nasal assimilation](/objects/${section.id}){.name}`);
     assert.ok(doc.getText().includes(markup));
 
-    // A brand new draft from the template.
-    const created = await vscode.commands.executeCommand<string>("vern.guide.newDraft", {
+    // A brand new working copy from the template.
+    const created = await vscode.commands.executeCommand<string>("vern.guide.newWorkingCopy", {
       title: "Verbs",
       kind: "section",
     });
@@ -190,7 +190,7 @@ suite("vern guide", () => {
     for (const h of ["How it works", "Examples", "In the grammar"])
       assert.ok(text.includes(`### ${h}`), h);
     assert.ok(text.includes("# Verbs"));
-    // Open drafts are checked when an engine becomes ready; later tests must not find this one open.
+    // Open working copies are checked when an engine becomes ready; later tests must not find this one open.
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
   test("interlinear findings reach the Problems panel without starting the engine, and clear on change and close", async () => {

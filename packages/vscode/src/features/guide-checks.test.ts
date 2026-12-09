@@ -82,7 +82,7 @@ describe("runGuideChecks", () => {
     );
   });
 
-  test("stops when the draft is no longer current", async () => {
+  test("stops when the working copy is no longer current", async () => {
     const r = await runGuideChecks(DOC, {
       engine: await engine(),
       index: index(LEX),
@@ -98,7 +98,7 @@ describe("guideChecksReply", () => {
     (version = 3, uri = "file:///a.fw.md") =>
     () => ({ uri, version });
 
-  test("answers for the draft and revision it was shown, with the uri", async () => {
+  test("answers for the working copy and revision it was shown, with the uri", async () => {
     const e = await engine();
     const r = await guideChecksReply({ revision: 3, uri: shown.uri }, shown, live(), {
       index: index(LEX),
@@ -107,7 +107,7 @@ describe("guideChecksReply", () => {
     expect(r).toMatchObject({ revision: 3, uri: shown.uri, checks: { state: "checked" } });
   });
 
-  test("refuses another revision, another draft or no preview", async () => {
+  test("refuses another revision, another working copy or no preview", async () => {
     const e = await engine();
     const deps = { index: index(LEX), engine: () => e };
     expect(

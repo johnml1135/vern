@@ -41,14 +41,14 @@ export interface Api {
   "link.copy": { params: { link: string }; result: null };
   /** Show one word of a selection in full. */
   "analysis.show": { params: { word: string }; result: null };
-  /** The Guide draft the preview shows, parsed by the host from the editor buffer. */
+  /** The Guide working copy the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
-  /** Read-only checks of the previewed draft's `{.interlinear}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the draft's. */
+  /** Read-only checks of the previewed working copy's `{.interlinear}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the working copy's. */
   "guide.checks": {
     params: { revision: number; uri: string };
     result: GuideChecksReply | undefined;
   };
-  /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the draft is not visible in an editor. */
+  /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the working copy is not visible in an editor. */
   "guide.reveal": { params: { block: number }; result: null };
   /** What the search view shows now. */
   "search.current": { params: undefined; result: SearchState };
@@ -71,7 +71,7 @@ export interface SearchState {
   project?: string;
 }
 
-/** The checks of one draft revision; the view shows them only against that revision. */
+/** The checks of one working copy revision; the view shows them only against that revision. */
 export interface GuideChecksReply {
   revision: number;
   uri: string;
@@ -95,9 +95,9 @@ export interface GuidePreview {
   revision: number;
   /** The file name, for the preview's title. */
   name: string;
-  /** The draft's document uri; checks are shown only for the draft they were made for. */
+  /** The working copy's document uri; checks are shown only for the working copy they were made for. */
   uri: string;
-  /** The texts, paragraphs and segments the draft's links name, by lower-case guid. Absent without an open project. */
+  /** The texts, paragraphs and segments the working copy's links name, by lower-case guid. Absent without an open project. */
   references?: Record<string, GuideReference>;
 }
 

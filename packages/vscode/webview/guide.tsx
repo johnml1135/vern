@@ -29,12 +29,12 @@ function App() {
     rpc.call("guide.current", undefined).then(
       (p) => {
         setPreview(p);
-        setError(p ? undefined : "Open a Guide draft (*.fw.md) to preview it.");
+        setError(p ? undefined : "Open a Guide working copy (*.fw.md) to preview it.");
         // The engine's checks are slower than the text; the preview shows first and they follow.
         if (p) {
           const mine = ++seq;
           const revision = p.revision;
-          // Block numbers of an older draft would mark the wrong blocks.
+          // Block numbers of an older working copy would mark the wrong blocks.
           setChecks(undefined);
           setCheckError(undefined);
           rpc.call("guide.checks", { revision, uri: p.uri }).then(
