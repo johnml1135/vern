@@ -249,6 +249,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
   );
 
+  const languages = createLanguageHost({
+    index: () => session.index,
+    folders: () => vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
+    userRoot: userConfigRoot(),
+  });
   analysis = registerAnalysis(context, { ensureEngine, session, languages, rpcCalls });
 
   /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
