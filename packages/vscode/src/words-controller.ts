@@ -28,6 +28,8 @@ export interface WordsDeps {
    * scan another view already made may be reused (`SharedScan`).
    */
   scan(signal: AbortSignal, fresh: boolean): Promise<Result<WorkspaceWords>>;
+  /** The shared scan's generation; a scan of an older one is stale and is read again at the next use. */
+  generation?(): number;
   /**
    * The words of a project's own spans, classified (verdicts, other languages, script, ignore list). Project
    * undefined: spans no grammar covers, which are another language unless ignored.
@@ -87,11 +89,40 @@ export interface WordsView {
  * `fresh` (Refresh) and `reset` (project changed) drop it.
  */
 export class SharedScan {
-  #current: { promise: Promise<Result<WorkspaceWords>>; ctl: AbortController } | undefined;
+  #current:
+    | {
+        promise: Promise<Result<WorkspaceWords>>;
+        ctl: AbortController;
+        /** `reset` dropped this read: a waiter that did not cancel itself goes on to the new one. */
+        dropped: boolean;
+      }
+    | undefined;
+  #generation = 0;
+  #at: Date | undefined;
+  readonly #now: () => Date;
+
+  constructor(now: () => Date = () => new Date()) {
+    this.#now = now;
+  }
+
+  /** Bumped by every `reset`: a view holding a scan of an older generation must read again. */
+  get generation(): number {
+    return this.#generation;
+  }
+
+  /** When the scan in hand finished reading; undefined while none is. */
+  get scannedAt(): Date | undefined {
+    return this.#at;
+  }
 
   reset(): void {
-    this.#current?.ctl.abort();
+    if (this.#current) {
+      this.#current.dropped = true;
+      this.#current.ctl.abort();
+    }
     this.#current = undefined;
+    this.#at = undefined;
+    this.#generation++;
   }
 
   async get(
@@ -102,29 +133,88 @@ export class SharedScan {
     if (fresh) this.reset();
     if (!this.#current) {
       const ctl = new AbortController();
-      const promise = read(ctl.signal).then((r) => {
+      const entry = {
+        promise: undefined as unknown as Promise<Result<WorkspaceWords>>,
+        ctl,
+        dropped: false,
+      };
+      entry.promise = read(ctl.signal).then((r) => {
         // A failed or cancelled read is not kept.
-        if (!r.ok && this.#current?.promise === promise) this.#current = undefined;
+        if (!r.ok && this.#current === entry) this.#current = undefined;
+        if (r.ok && this.#current === entry) this.#at = this.#now();
         return r;
       });
-      this.#current = { promise, ctl };
+      this.#current = entry;
     }
     const gone = (): Result<WorkspaceWords> => ({
       ok: false,
       error: { code: "cancelled", message: "cancelled" },
     });
     if (signal.aborted) return gone();
+    const entry = this.#current;
     let off = () => {};
     const aborted = new Promise<Result<WorkspaceWords>>((resolve) => {
       const f = () => resolve(gone());
       signal.addEventListener("abort", f, { once: true });
       off = () => signal.removeEventListener("abort", f);
     });
+    let r: Result<WorkspaceWords>;
     try {
-      return await Promise.race([this.#current.promise, aborted]);
+      r = await Promise.race([entry.promise, aborted]);
     } finally {
       off();
     }
+    // A Refresh or an edit dropped the read this caller waited on: its wait goes on to the new scan, it is not a user cancel.
+    if (!r.ok && cancelled(r.error) && entry.dropped && !signal.aborted)
+      return this.get(read, signal, false);
+    return r;
+  }
+}
+
+/**
+ * Drops the shared scan when a file the last scan read is saved, renamed or deleted (or a file appears), after a
+ * quiet period so a burst of saves is one rescan. The host feeds it the paths its events name.
+ */
+export class ScanInvalidator {
+  readonly #opts: {
+    known(): Iterable<string>;
+    invalidate(): void;
+    delayMs: number;
+  };
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(opts: { known(): Iterable<string>; invalidate(): void; delayMs?: number }) {
+    this.#opts = { delayMs: 1000, ...opts };
+  }
+
+  /** `touched`: files saved, or renamed or deleted (a folder stands for what lies under it). */
+  touch(touched: Iterable<string>): void {
+    const known = [...this.#opts.known()];
+    for (const t of touched) {
+      const under = `${t}${t.includes("\\") ? "\\" : "/"}`;
+      if (known.some((k) => k === t || k.startsWith(under))) {
+        this.#arm();
+        return;
+      }
+    }
+  }
+
+  /** A file appeared: the last scan cannot know it. */
+  created(): void {
+    this.#arm();
+  }
+
+  #arm(): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      this.#opts.invalidate();
+    }, this.#opts.delayMs);
+  }
+
+  dispose(): void {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
   }
 }
 
@@ -142,6 +232,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export class WordsController {
   readonly #deps: WordsDeps;
   #scan: WorkspaceWords | undefined;
+  #scanGeneration = 0;
   /** Per group (project or `""` for no project), the class of every word classified so far. */
   readonly #classes = new Map<string, Map<string, WordClass>>();
   #filter: WordPattern = { pattern: "" };
@@ -211,7 +302,9 @@ export class WordsController {
   /** A new filter: re-reads nothing, classifies what is new, replaces the run in flight. */
   setFilter(filter: WordPattern): Promise<void> {
     this.#filter = filter;
-    return this.#start(this.#scan === undefined, false);
+    const stale =
+      this.#scan !== undefined && (this.#deps.generation?.() ?? 0) !== this.#scanGeneration;
+    return this.#start(this.#scan === undefined || stale, false);
   }
 
   /** A word was added to an ignore list: only its class is read again (verdicts are cached), nothing is rescanned. */
@@ -258,6 +351,7 @@ export class WordsController {
         if (signal.aborted) return;
         if (!r.ok) return this.#fail(mine, r.error);
         this.#scan = r.value;
+        this.#scanGeneration = this.#deps.generation?.() ?? 0;
         this.#status = "checking";
         this.#deps.changed();
       }

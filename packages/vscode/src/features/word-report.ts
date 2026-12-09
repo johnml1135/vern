@@ -115,6 +115,7 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
               scope: scopeLabel(scope, (p) => vscode.workspace.asRelativePath(p)),
               signal: abort.signal,
               generated: new Date().toISOString(),
+              scannedAt: () => deps.words.scannedAt(),
               controllerFor: (changed) => deps.words.reportController(scope, changed),
               ...(section ? { morpheme: section } : {}),
               onProgress(view) {

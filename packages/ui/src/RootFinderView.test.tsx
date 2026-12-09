@@ -57,6 +57,13 @@ describe("windowOf", () => {
   });
 });
 
+describe("RootFinderView lexicon refusal", () => {
+  it("shows that PanGloss refused the saved roots and says why", () => {
+    render(<RootFinderView {...props(base({ lexiconRefused: "grammar fingerprint mismatch" }))} />);
+    expect(screen.getByRole("alert").textContent).toContain("grammar fingerprint mismatch");
+  });
+});
+
 describe("RootFinderView", () => {
   it("shows the live count and runs", () => {
     const p = props(base({ status: "idle", rows: [] }));

@@ -247,6 +247,46 @@ describe("scope filtering over the shared scan", () => {
     expect(everything.ok && everything.value).toBe(wide);
   });
 
+  it("lists only the skipped files, read errors and unrouted counts of the scope", () => {
+    const withNotes: WorkspaceWords = {
+      ...wide,
+      skipped: ["texts/pic.png", "other/pic.png"],
+      readErrors: [
+        { path: "texts/bad.md", message: "boom" },
+        { path: "other/bad.md", message: "boom" },
+      ],
+      unrouted: new Map([
+        ["texts/x.md", 2],
+        ["other/y.md", 3],
+      ]),
+    };
+    const folder = scopeWords(withNotes, inTexts);
+    expect(folder.skipped).toEqual(["texts/pic.png"]);
+    expect(folder.readErrors).toEqual([{ path: "texts/bad.md", message: "boom" }]);
+    expect([...folder.unrouted]).toEqual([["texts/x.md", 2]]);
+  });
+
+  it("says, in a folder report, that the workspace wordform limit cut words and shows when the files were read", async () => {
+    const shared = new SharedScan(() => new Date("2026-12-09T08:00:00Z"));
+    const capped: WorkspaceWords = { ...wide, truncated: 7 };
+    const r = await generateWordReport({
+      scope: "folder texts",
+      signal: new AbortController().signal,
+      generated: "2026-12-09T09:00:00.000Z",
+      scannedAt: () => shared.scannedAt,
+      controllerFor: controllerFor({
+        scan: scopedScan(shared, async () => ({ ok: true, value: capped }), inTexts),
+      }),
+    });
+    const text = r.ok ? r.value : "";
+    expect(text).toContain(
+      "Generated 2026-12-09T09:00:00.000Z. Files read 2026-12-09T08:00:00.000Z.",
+    );
+    expect(text).toContain(
+      "7 distinct words left out (the workspace wordform limit); words of this scope may be among them.",
+    );
+  });
+
   it("builds a folder report with counts from that folder only, and keeps only a few places per word", async () => {
     const shared = new SharedScan();
     const many: WorkspaceWords = {

@@ -1,6 +1,12 @@
 import type { Result, WordClass, WorkspaceWords } from "@vern/engine";
-import { describe, expect, it } from "vitest";
-import { CLASSIFY_CHUNK, SharedScan, WordsController, type WordsDeps } from "./words-controller.ts";
+import { describe, expect, it, vi } from "vitest";
+import {
+  CLASSIFY_CHUNK,
+  ScanInvalidator,
+  SharedScan,
+  WordsController,
+  type WordsDeps,
+} from "./words-controller.ts";
 
 const occ = (count: number) => ({ occurrences: [], count, perFile: new Map([["f.md", count]]) });
 const scan: WorkspaceWords = {
@@ -209,5 +215,111 @@ describe("SharedScan", () => {
     expect(await waiting).toMatchObject({ ok: false, error: { code: "cancelled" } });
     release?.();
     expect((await other).ok).toBe(true);
+  });
+});
+
+describe("SharedScan after Refresh and edits", () => {
+  it("a Refresh during another view's wait moves that wait to the new scan, not to a cancel", async () => {
+    const shared = new SharedScan();
+    const releases: (() => void)[] = [];
+    const read = (signal: AbortSignal) =>
+      new Promise<Result<WorkspaceWords>>((resolve) => {
+        releases.push(() =>
+          resolve(
+            signal.aborted
+              ? { ok: false, error: { code: "cancelled", message: "word scan cancelled" } }
+              : { ok: true, value: scan },
+          ),
+        );
+      });
+    const waiting = shared.get(read, new AbortController().signal, false); // the Root finder
+    const refreshed = shared.get(read, new AbortController().signal, true); // Words Refresh
+    releases[0]?.(); // the dropped read ends cancelled
+    await Promise.resolve();
+    releases[1]?.();
+    expect((await refreshed).ok).toBe(true);
+    expect((await waiting).ok).toBe(true);
+    expect(releases).toHaveLength(2);
+  });
+
+  it("its own abort is still a cancel, and a failed read is not retried", async () => {
+    const shared = new SharedScan();
+    const ctl = new AbortController();
+    const waiting = shared.get(() => new Promise(() => {}), ctl.signal, false);
+    ctl.abort();
+    expect(await waiting).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    let reads = 0;
+    const failing = new SharedScan();
+    const r = await failing.get(
+      async () => {
+        reads++;
+        return { ok: false, error: { code: "boom", message: "x" } };
+      },
+      new AbortController().signal,
+      false,
+    );
+    expect(r).toMatchObject({ ok: false, error: { code: "boom" } });
+    expect(reads).toBe(1);
+  });
+
+  it("records when the scan finished and bumps its generation on reset", async () => {
+    const at = new Date("2026-12-09T10:00:00Z");
+    const shared = new SharedScan(() => at);
+    expect(shared.scannedAt).toBeUndefined();
+    await shared.get(async () => ({ ok: true, value: scan }), new AbortController().signal, false);
+    expect(shared.scannedAt).toBe(at);
+    const gen = shared.generation;
+    shared.reset();
+    expect(shared.scannedAt).toBeUndefined();
+    expect(shared.generation).toBe(gen + 1);
+  });
+
+  it("a controller holding a scan of an older generation reads again at its next filter", async () => {
+    const shared = new SharedScan();
+    let reads = 0;
+    const read = async (): Promise<Result<WorkspaceWords>> => {
+      reads++;
+      return { ok: true, value: scan };
+    };
+    const { c } = setup({
+      scan: (signal, fresh) => shared.get(read, signal, fresh),
+      generation: () => shared.generation,
+    });
+    await c.setFilter({ pattern: "" });
+    await c.setFilter({ pattern: "^k" });
+    expect(reads).toBe(1);
+    shared.reset(); // a file was saved
+    await c.setFilter({ pattern: "" });
+    expect(reads).toBe(2);
+  });
+});
+
+describe("ScanInvalidator", () => {
+  it("drops the scan once, a quiet moment after a save of a file it read, and ignores other files", () => {
+    vi.useFakeTimers();
+    try {
+      const invalidate = vi.fn();
+      const inv = new ScanInvalidator({
+        known: () => ["/ws/texts/a.md", "/ws/b.md"],
+        invalidate,
+        delayMs: 500,
+      });
+      inv.touch(["/ws/elsewhere.md"]);
+      vi.advanceTimersByTime(1000);
+      expect(invalidate).not.toHaveBeenCalled();
+      inv.touch(["/ws/b.md"]);
+      vi.advanceTimersByTime(300);
+      inv.touch(["/ws/texts"]); // a renamed or deleted folder stands for what is under it
+      vi.advanceTimersByTime(499);
+      expect(invalidate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(invalidate).toHaveBeenCalledTimes(1);
+      inv.created();
+      inv.dispose();
+      vi.advanceTimersByTime(1000);
+      expect(invalidate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

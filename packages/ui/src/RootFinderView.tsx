@@ -175,6 +175,12 @@ export function RootFinderView(props: RootFinderViewProps) {
         {state.status === "cancelled" ? " Cancelled." : ""}
       </p>
       {state.availability !== "ready" && state.message ? <p role="note">{state.message}</p> : null}
+      {state.lexiconRefused ? (
+        <p role="alert">
+          PanGloss refused the saved roots, so the added stems are not in use:{" "}
+          {state.lexiconRefused}
+        </p>
+      ) : null}
       {state.error ? <p role="alert">{state.error}</p> : null}
       {state.notes.map((n) => (
         <p key={n} role="note" className="vern-muted">

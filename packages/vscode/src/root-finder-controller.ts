@@ -37,6 +37,10 @@ export interface RootFinderDeps {
   ignore(project: string, words: string[]): Promise<void>;
   /** Roots changed what the grammar accepts: drop what was remembered about it and refresh the squiggles. */
   accepted(project: string): void;
+  /** PanGloss's refusal of the roots file it was handed when its serve started, if any (shown in the view). */
+  lexiconRefusal(project: string): string | undefined;
+  /** PanGloss took the roots just sent: an earlier refusal no longer holds. */
+  lexiconTaken(project: string): void;
   changed(): void;
   log(line: string): void;
 }
@@ -93,6 +97,11 @@ export class RootFinderController {
   open(): Promise<void> {
     this.#project ??= this.#deps.defaultProject();
     return this.#count();
+  }
+
+  /** The files changed under a count that is only counted: count again. A run or rows in hand are left as they are. */
+  rescan(): Promise<void> {
+    return this.#status === "idle" && this.#project ? this.#count() : Promise.resolve();
   }
 
   /** The project or its settings changed: everything read is stale. */
@@ -322,11 +331,12 @@ export class RootFinderController {
     if (!saved.ok) return this.#acceptFailed(saved.error);
     const { written, applied } = saved.value;
     this.#deps.accepted(project);
+    if (applied?.ok) this.#deps.lexiconTaken(project);
     const n = written.added.length;
     this.#notes.push(
       `Added ${n} root${n === 1 ? "" : "s"}${written.skipped.length ? `, ${written.skipped.length} already there` : ""}.`,
     );
-    if (!applied || !applied.ok) {
+    if (!applied?.ok) {
       this.#notes.push(
         applied
           ? `PanGloss did not take the new roots (${applied.error.message}); they are saved in the roots file.`
@@ -393,6 +403,7 @@ export class RootFinderController {
     );
     const projects = this.#deps.projects();
     const matching = this.#matching;
+    const refusal = this.#project ? this.#deps.lexiconRefusal(this.#project) : undefined;
     return {
       availability: this.#availability,
       ...(this.#availabilityMessage ? { message: this.#availabilityMessage } : {}),
@@ -420,6 +431,7 @@ export class RootFinderController {
       ),
       classes: [...labels].map(([id, label]) => ({ id, label })),
       notes: [...this.#notes],
+      ...(refusal ? { lexiconRefused: refusal } : {}),
       ...(this.#error ? { error: this.#error } : {}),
     };
   }

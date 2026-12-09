@@ -46,7 +46,20 @@ function part(l: LoadedState): { icon: string; label: string; detail: string } {
 export function statusView(
   loaded: readonly LoadedState[],
   project: string | undefined,
+  notices: readonly { project: string; message: string }[] = [],
 ): StatusView {
+  const base = statusBase(loaded, project);
+  if (notices.length === 0) return base;
+  return {
+    text: `${base.text} $(warning)`,
+    tooltip: [
+      ...notices.map((n) => `${baseName(n.project)}: PanGloss refused the roots: ${n.message}`),
+      base.tooltip,
+    ].join("\n"),
+  };
+}
+
+function statusBase(loaded: readonly LoadedState[], project: string | undefined): StatusView {
   if (loaded.length === 0) {
     return project
       ? {

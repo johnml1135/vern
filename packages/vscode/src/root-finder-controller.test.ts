@@ -70,6 +70,8 @@ async function setup(data: Partial<FakeEngineData> = {}, over: Partial<RootFinde
     store: () => ({ ok: true, value: target }),
     ignore: async (_p, words) => void log.ignored.push(...words),
     accepted: () => void log.accepted++,
+    lexiconRefusal: () => undefined,
+    lexiconTaken: () => {},
     changed: () => void log.changed++,
     log: () => {},
     ...over,
@@ -81,6 +83,29 @@ async function setup(data: Partial<FakeEngineData> = {}, over: Partial<RootFinde
 
 const summary = (c: RootFinderController) =>
   c.state().rows.map((r) => [r.stem, r.classLabel, r.wordCount, r.tokens]);
+
+describe("RootFinderController lexicon refusal", () => {
+  it("shows PanGloss's refusal of the resent roots in its state, and clears it when PanGloss takes a send", async () => {
+    let refusal: string | undefined = "grammar fingerprint mismatch";
+    const taken: string[] = [];
+    const { c } = await setup(
+      {},
+      {
+        lexiconRefusal: () => refusal,
+        lexiconTaken: (p) => {
+          taken.push(p);
+          refusal = undefined;
+        },
+      },
+    );
+    expect(c.state().lexiconRefused).toBe("grammar fingerprint mismatch");
+    await c.run();
+    const row = c.state().rows[0];
+    await c.accept([{ key: row?.key as string }]);
+    expect(taken).toEqual(["/p"]);
+    expect(c.state().lexiconRefused).toBeUndefined();
+  });
+});
 
 describe("RootFinderController", () => {
   it("counts the unknown words that are not another language before any run", async () => {

@@ -312,6 +312,37 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     await bare.dispose();
   });
 
+  it("tells the host when a restart's resent lexicon is refused, and when it is taken", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-stems-"));
+    dirs.push(dir);
+    const refusing = `console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:["lexicon"]}));
+require("readline").createInterface({input:process.stdin}).on("line",l=>{const r=JSON.parse(l);
+console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_request",message:"grammar fingerprint mismatch"}:{id:r.id,type:"result",op:r.op}))})`;
+    const seen: (string | undefined)[] = [];
+    const logs: string[] = [];
+    const e = new ServeEngine({
+      command: process.execPath,
+      prefixArgs: ["-e", refusing, "--"],
+      readyTimeoutMs: 10_000,
+      requestTimeoutMs: 5_000,
+      lexicon: () => ({ schemaVersion: 1 }) as unknown as LexiconDocument,
+      onLexiconResent: (r) => seen.push(r),
+      onLog: (l) => logs.push(l),
+    });
+    await e.loadProject("a");
+    process.env.REFUSE = "1";
+    try {
+      await e.loadProject("b");
+    } finally {
+      delete process.env.REFUSE;
+    }
+    expect(seen).toEqual([undefined, "grammar fingerprint mismatch"]);
+    expect(logs.join("\n")).toContain(
+      "lexicon not resent after start: grammar fingerprint mismatch",
+    );
+    await e.dispose();
+  });
+
   it("sends the lexicon document inline, and answers unsupported_op without the capability", async () => {
     const s = await serve(["stems", "lexicon"]);
     const doc = { schemaVersion: 1 } as unknown as LexiconDocument;

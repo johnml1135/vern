@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { statusView } from "./status.ts";
 
+describe("statusView lexicon notices", () => {
+  it("marks the status bar and names the refusal in the tooltip", () => {
+    const v = statusView([], "/p/Demo/Demo.fwdata", [
+      { project: "/p/Demo.fwdata", message: "fingerprint mismatch" },
+    ]);
+    expect(v.text).toBe("$(book) Vern: Demo $(warning)");
+    expect(v.tooltip).toContain("Demo: PanGloss refused the roots: fingerprint mismatch");
+    expect(statusView([], undefined, []).text).not.toContain("warning");
+  });
+});
+
 describe("statusView", () => {
   it("shows the picked project while nothing is loaded", () => {
     expect(statusView([], undefined).text).toContain("no project");

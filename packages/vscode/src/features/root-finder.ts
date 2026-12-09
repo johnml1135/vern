@@ -3,6 +3,7 @@ import type { ProjectIndex } from "@vern/fieldworks";
 import type { Api, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { type StemStoreDeps, storeTarget } from "../added-stems.ts";
+import type { LexiconNotices } from "../lexicon-notices.ts";
 import { RootFinderController } from "../root-finder-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { SpellFeature } from "./spellcheck.ts";
@@ -23,6 +24,8 @@ export interface RootFinderDeps {
   /** The FieldWorks project the cached copy came from, for the write guard. */
   sourceOf(project: string): string | undefined;
   spell: Pick<SpellFeature, "clearCaches" | "refreshAll" | "ignoreWords">;
+  /** PanGloss's refusals of a resent lexicon; the view shows them. */
+  lexiconNotices: LexiconNotices;
   onProjectChanged: vscode.Event<void>;
   rpcCalls: (keyof Api)[];
   log(line: string): void;
@@ -88,6 +91,8 @@ export function register(
       deps.spell.clearCaches();
       void deps.spell.refreshAll();
     },
+    lexiconRefusal: (project) => deps.lexiconNotices.get(project),
+    lexiconTaken: (project) => deps.lexiconNotices.set(project, undefined),
     changed: notify,
     log: deps.log,
   });
@@ -159,6 +164,10 @@ export function register(
     },
     vscode.window.registerWebviewViewProvider(ROOT_FINDER_VIEW, provider, {
       webviewOptions: { retainContextWhenHidden: true },
+    }),
+    { dispose: deps.lexiconNotices.onChange(notify) },
+    deps.words.onScanInvalidated(() => {
+      if (view) void controller.rescan();
     }),
     deps.onProjectChanged(() => {
       reading.invalidate();

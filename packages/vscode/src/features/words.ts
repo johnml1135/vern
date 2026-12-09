@@ -20,6 +20,7 @@ import { inScope, type ReportScope, scopedScan } from "../word-report.ts";
 import {
   type GroupView,
   type LanguageView,
+  ScanInvalidator,
   SharedScan,
   type WordGroupKey,
   type WordRow,
@@ -71,6 +72,10 @@ export interface WordsFeature {
    * a morpheme asks PanGloss about each word's parse, which needs the files' own spans.
    */
   filesIn(scope: ReportScope, signal: AbortSignal): Promise<ScopedFiles | undefined>;
+  /** When the scan the views and the report share finished reading; undefined when none is in hand. */
+  scannedAt(): Date | undefined;
+  /** A saved, renamed, deleted or new file made the shared scan stale and it was dropped. */
+  onScanInvalidated: vscode.Event<void>;
 }
 
 export interface ScopedFiles {
@@ -128,42 +133,44 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     }
   };
 
-  const reading: Pick<WordsControllerDeps, "scan" | "classify" | "labelOf" | "log"> = {
-    scan: (signal, fresh) => shared.get(readWorkspace, signal, fresh),
-    async classify(project, words, signal): Promise<Result<Map<string, WordClass>>> {
-      if (project === undefined) {
-        // No grammar covers these spans: another language, unless on the (default-language) ignore list.
-        const ignored = await ignoredFor([]);
-        return {
-          ok: true,
-          value: new Map(
-            words.map((w) => [w, ignored.has(w.normalize("NFC")) ? "ignored" : "other-language"]),
-          ),
-        };
-      }
-      const spell = await deps.spell.spellEngine(project);
-      if (!spell)
-        return {
-          ok: false,
-          error: { code: "engine_unavailable", message: `no engine for ${deps.nameOf(project)}` },
-        };
-      const catalog = await deps.catalog();
-      const tags = catalog.find((c) => c.project === project)?.vernacular ?? [];
-      const ignored = await ignoredFor(tags);
-      return classifyOwnWords(
-        words,
-        {
-          verdicts: (w, s) => spell.verdicts(w, s),
-          acceptors: await acceptorsFor(project, spell, catalog, tags),
-          ignored,
-          scripts: scriptsOfTags(tags),
-        },
-        signal,
-      );
-    },
-    labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
-    log: deps.log,
-  };
+  const reading: Pick<WordsControllerDeps, "scan" | "generation" | "classify" | "labelOf" | "log"> =
+    {
+      scan: (signal, fresh) => shared.get(readWorkspace, signal, fresh),
+      generation: () => shared.generation,
+      async classify(project, words, signal): Promise<Result<Map<string, WordClass>>> {
+        if (project === undefined) {
+          // No grammar covers these spans: another language, unless on the (default-language) ignore list.
+          const ignored = await ignoredFor([]);
+          return {
+            ok: true,
+            value: new Map(
+              words.map((w) => [w, ignored.has(w.normalize("NFC")) ? "ignored" : "other-language"]),
+            ),
+          };
+        }
+        const spell = await deps.spell.spellEngine(project);
+        if (!spell)
+          return {
+            ok: false,
+            error: { code: "engine_unavailable", message: `no engine for ${deps.nameOf(project)}` },
+          };
+        const catalog = await deps.catalog();
+        const tags = catalog.find((c) => c.project === project)?.vernacular ?? [];
+        const ignored = await ignoredFor(tags);
+        return classifyOwnWords(
+          words,
+          {
+            verdicts: (w, s) => spell.verdicts(w, s),
+            acceptors: await acceptorsFor(project, spell, catalog, tags),
+            ignored,
+            scripts: scriptsOfTags(tags),
+          },
+          signal,
+        );
+      },
+      labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
+      log: deps.log,
+    };
   const controller = new WordsController({
     ...reading,
     changed: () => {
@@ -349,9 +356,29 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     void controller.refresh();
   };
 
+  // Edits to the files the scan read make it stale: every view and the report read again at their next use.
+  const invalidated = new vscode.EventEmitter<void>();
+  const invalidator = new ScanInvalidator({
+    known: () => [...uris.values()].map((u) => u.fsPath),
+    invalidate() {
+      shared.reset();
+      invalidated.fire();
+      if (started) void controller.refresh();
+    },
+  });
+
   context.subscriptions.push(
     treeView,
     treeChanged,
+    invalidated,
+    { dispose: () => invalidator.dispose() },
+    vscode.workspace.onDidSaveTextDocument((d) => invalidator.touch([d.uri.fsPath])),
+    vscode.workspace.onDidDeleteFiles((e) => invalidator.touch(e.files.map((u) => u.fsPath))),
+    vscode.workspace.onDidRenameFiles((e) => {
+      invalidator.touch(e.files.map((f) => f.oldUri.fsPath));
+      invalidator.created();
+    }),
+    vscode.workspace.onDidCreateFiles(() => invalidator.created()),
     { dispose: () => controller.dispose() },
     // Nothing is read until the view is first shown: a scan reads every file and may start serves.
     treeView.onDidChangeVisibility((e) => e.visible && ensureStarted()),
@@ -404,6 +431,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   render();
   return {
     controller,
+    scannedAt: () => shared.scannedAt,
+    onScanInvalidated: invalidated.event,
     createController: (changed) => new WordsController({ ...reading, changed }),
     reportController(scope, changed) {
       const keep =

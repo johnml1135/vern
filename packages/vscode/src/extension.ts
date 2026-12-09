@@ -30,6 +30,7 @@ import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
+import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
@@ -120,12 +121,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       project: l.project,
       state: engineSession.stateOf(l.project),
     }));
+  const lexiconNotices = new LexiconNotices();
   const render = () => {
-    const v = statusView(loadedStates(), project());
+    const v = statusView(loadedStates(), project(), lexiconNotices.list());
     statusItem.text = v.text;
     statusItem.tooltip = v.tooltip;
     statusItem.show();
   };
+  lexiconNotices.onChange(render);
 
   let spellDictionaries: ReturnType<typeof registerSpellDictionaries> | undefined;
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
@@ -159,6 +162,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const read = readRoots(folder, lang);
       return read.ok ? read.value : undefined;
     },
+    onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
     onLog: (line) => output.appendLine(line),
     onChange: render,
     // The edge into ready for a project: the Guide preview can now run the checks it had to skip.
@@ -548,6 +552,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         ? session.project.sourcePath
         : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
     spell,
+    lexiconNotices,
     onProjectChanged: projectChanged.event,
     rpcCalls,
     log: (line) => output.appendLine(line),

@@ -158,6 +158,26 @@ describe("buildWordReport (#25)", () => {
     expect(r).not.toContain("lower bounds");
   });
 
+  it("words the cap note for the whole workspace and for a part of it", () => {
+    const input = { languages: [lang("L", [w("x", "accepted", [["f.md", 0]])])], truncated: 3 };
+    expect(buildWordReport({ ...input, scope: "workspace" })).toContain(
+      "3 distinct words left out (the workspace wordform limit).",
+    );
+    expect(buildWordReport({ ...input, scope: "folder texts" })).toContain(
+      "(the workspace wordform limit); words of this scope may be among them.",
+    );
+  });
+
+  it("shows when the files were read next to when the report was made", () => {
+    const r = buildWordReport({
+      scope: "workspace",
+      languages: [],
+      generated: "2026-12-09T09:00:00.000Z",
+      scanned: "2026-12-09T08:00:00.000Z",
+    });
+    expect(r).toContain("Generated 2026-12-09T09:00:00.000Z. Files read 2026-12-09T08:00:00.000Z.");
+  });
+
   it("lists cap notes and an incomplete run", () => {
     const r = buildWordReport({
       scope: "workspace",

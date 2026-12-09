@@ -159,6 +159,8 @@ export interface RootFinderState {
   classes: { id: string; label: string }[];
   /** Quiet lines: words PanGloss could not decide, what an accept did. */
   notes: string[];
+  /** PanGloss refused the roots file it was handed at start (a grammar-fingerprint mismatch): the added stems are not in use. */
+  lexiconRefused?: string;
   error?: string;
 }
 

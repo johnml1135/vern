@@ -40,8 +40,10 @@ export interface ReportInput {
   scope: string;
   /** ISO time shown under the title; left out when absent (golden files). */
   generated?: string;
+  /** ISO time the files were read, shown under the title: the scan may be older than the report. */
+  scanned?: string;
   languages: readonly ReportLanguage[];
-  /** Distinct wordforms the wordform cap left out. */
+  /** Distinct wordforms the wordform cap left out; the cap is the workspace's, so a folder or file may be missing some. */
   truncated?: number;
   /** Files with no extractor, files that failed (with the reason) and what the file limits left out. */
   skippedFiles?: readonly string[];
@@ -137,7 +139,7 @@ export function primaryLanguage(
 
 /**
  * The Markdown word report (#25), pure over what the host gathered: per-language totals, the primary language
- * (or "multilingual" with percentages, from accepted tokens), a per-file table, unknown words with places, top
+ * (or "multilingual" with percentages, from accepted word characters), a per-file table, unknown words with places, top
  * words and an optional morpheme section. No clock, no I/O; the same input gives the same text.
  */
 export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): string {
@@ -145,7 +147,16 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
   const maxUnknown = opts.maxUnknown ?? 200;
   const maxPlaces = opts.maxPlaces ?? 3;
   const out: string[] = [`# Word report: ${input.scope}`, ""];
-  if (input.generated) out.push(`Generated ${input.generated}.`, "");
+  if (input.generated || input.scanned)
+    out.push(
+      [
+        input.generated ? `Generated ${input.generated}.` : "",
+        input.scanned ? `Files read ${input.scanned}.` : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      "",
+    );
   if (input.incomplete) out.push(`> Incomplete: ${input.incomplete}`, "");
 
   const all = input.languages.flatMap((l) => l.words);
@@ -257,7 +268,11 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
 
   const notes: string[] = [];
   if (input.truncated)
-    notes.push(`${plural(input.truncated, "distinct word")} left out (the wordform limit).`);
+    notes.push(
+      `${plural(input.truncated, "distinct word")} left out (the workspace wordform limit)${
+        input.scope === "workspace" ? "" : "; words of this scope may be among them"
+      }.`,
+    );
   if (input.omittedFiles)
     notes.push(`${plural(input.omittedFiles, "file")} left out (the file limits).`);
   for (const f of input.skippedFiles ?? []) notes.push(`Skipped, no extractor or unreadable: ${f}`);

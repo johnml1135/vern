@@ -70,6 +70,8 @@ export interface EngineSessionDeps {
   dictionaries?(): readonly DictionaryPack[];
   /** The LexiconDocument (the workspace's roots file) a project's serve is handed at every start, when PanGloss lists `lexicon`. */
   lexiconOf?(project: string): LexiconDocument | undefined;
+  /** What became of that resend for a project: PanGloss's refusal message, or undefined when it took the roots. */
+  onLexiconResent?(project: string, refusal: string | undefined): void;
   /** Seam for tests: does this binary take `serve --dictionary`? Default: read `pangloss --describe`. */
   hasDictionaryFlag?(binary: string): Promise<boolean>;
   /** Quiet period before config events are acted on; default 300 ms. */
@@ -138,6 +140,9 @@ export class EngineSession {
           limits: this.#limitsFor(snapshot.limits, project),
           onLog: d.onLog,
           ...(d.lexiconOf ? { lexicon: () => d.lexiconOf?.(project) } : {}),
+          ...(d.onLexiconResent
+            ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
+            : {}),
           ...(d.dictionaries && dictionaryFlag
             ? { dictionaries: d.dictionaries, dictionaryFlag }
             : {}),

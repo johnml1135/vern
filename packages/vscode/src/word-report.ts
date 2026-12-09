@@ -43,6 +43,8 @@ export interface WordReportOptions {
   controllerFor(changed: () => void): WordsController;
   signal: AbortSignal;
   generated?: string;
+  /** When the files the report's scan read were read (the scan may be the Words view's, older than the report). */
+  scannedAt?(): Date | undefined;
   morpheme?: MorphemeSection;
   /** Called as the scan and the checks advance. */
   onProgress?(view: WordsView): void;
@@ -59,6 +61,9 @@ export const REPORT_PLACES = 20;
 export function scopeWords(scan: WorkspaceWords, keep: (path: string) => boolean): WorkspaceWords {
   return {
     ...scan,
+    skipped: scan.skipped.filter(keep),
+    readErrors: scan.readErrors.filter((e) => keep(e.path)),
+    unrouted: new Map([...scan.unrouted].filter(([p]) => keep(p))),
     groups: scan.groups.map((g) => {
       const wordforms: WorkspaceWords["groups"][number]["wordforms"] = new Map();
       for (const [word, occ] of g.wordforms) {
@@ -166,6 +171,7 @@ export async function generateWordReport(opts: WordReportOptions): Promise<Resul
   const input: ReportInput = {
     ...reportInputOf(controller, opts.scope),
     ...(opts.generated ? { generated: opts.generated } : {}),
+    ...(opts.scannedAt?.() ? { scanned: opts.scannedAt()?.toISOString() as string } : {}),
     ...(opts.signal.aborted
       ? {
           incomplete: `cancelled after ${view.checked} of ${view.toCheck} words were checked; the totals cover the checked words only`,

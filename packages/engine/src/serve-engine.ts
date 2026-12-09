@@ -61,6 +61,11 @@ export interface ServeEngineOptions {
    * reload) never loses the added stems. A failed send is logged; the load still succeeds.
    */
   lexicon?: () => LexiconDocument | undefined;
+  /**
+   * What became of that resend: the refusal's message (a grammar-fingerprint mismatch, say), or undefined when
+   * PanGloss took it. The host shows a refusal in its views; the log line stays.
+   */
+  onLexiconResent?: (refusal: string | undefined) => void;
 }
 
 const asError = (e: unknown): EngineError =>
@@ -167,9 +172,12 @@ export class ServeEngine implements PanGlossEngine {
       if (doc) {
         try {
           await client.request("lexicon", { document: doc });
+          this.#opts.onLexiconResent?.(undefined);
         } catch (e) {
           // Not fatal: the roots stay in their file and the next Accept sends them again.
-          this.#opts.onLog?.(`lexicon not resent after start: ${asError(e).message}`);
+          const message = asError(e).message;
+          this.#opts.onLog?.(`lexicon not resent after start: ${message}`);
+          this.#opts.onLexiconResent?.(message);
         }
         if (this.#client !== client)
           return fail("disposed", "the engine was disposed during the load");
