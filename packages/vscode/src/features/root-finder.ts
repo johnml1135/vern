@@ -1,13 +1,8 @@
-import {
-  type AcceptTarget,
-  type CatalogProject,
-  factsOfClass,
-  type PanGlossEngine,
-  type Result,
-} from "@vern/engine";
+import { type CatalogProject, factsOfClass, type PanGlossEngine, type Result } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import type { Api, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { type StemStoreDeps, storeTarget } from "../added-stems.ts";
 import { RootFinderController } from "../root-finder-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { SpellFeature } from "./spellcheck.ts";
@@ -51,6 +46,13 @@ export function register(
   const notify = () => void view?.webview.postMessage({ type: "vern.changed" });
   const reading = deps.words.createController(() => {});
 
+  const stemStore: StemStoreDeps = {
+    workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    nameOf: deps.nameOf,
+    indexOf: deps.indexOf,
+    sourceOf: deps.sourceOf,
+    engineFor: deps.engineFor,
+  };
   const controller = new RootFinderController({
     projects: () => projects,
     defaultProject: deps.defaultProject,
@@ -72,33 +74,7 @@ export function register(
       };
     },
     engine: deps.engineFor,
-    store(project): Result<AcceptTarget> {
-      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-      if (!folder)
-        return {
-          ok: false,
-          error: { code: "no_workspace", message: "open a workspace folder to keep added roots" },
-        };
-      const ix = deps.indexOf(project);
-      const lang = ix?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id;
-      if (!ix || !lang)
-        return {
-          ok: false,
-          error: { code: "no_language", message: "the project has no default vernacular language" },
-        };
-      const gloss = ix.ws().find((w) => w.kind === "analysis" && w.isDefault)?.id ?? "en";
-      const source = deps.sourceOf(project);
-      return {
-        ok: true,
-        value: {
-          workspaceDir: folder,
-          lang,
-          ...(source ? { projectPath: source } : {}),
-          grammarName: deps.nameOf(project),
-          glossLanguage: gloss,
-        },
-      };
-    },
+    store: (project) => storeTarget(stemStore, project),
     async ignore(project, words) {
       const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
       const lang = deps

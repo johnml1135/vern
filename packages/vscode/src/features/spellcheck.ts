@@ -1,5 +1,15 @@
-import { type PanGlossEngine, SpellCache, SpellEngine } from "@vern/engine";
+import { existsSync } from "node:fs";
+import {
+  type ClassChoice,
+  type PanGlossEngine,
+  type Result,
+  rootsPath,
+  SpellCache,
+  SpellEngine,
+  UNCHECKED_NOTE,
+} from "@vern/engine";
 import * as vscode from "vscode";
+import { projectClasses, type StemStoreDeps, saveStems, storeTarget } from "../added-stems.ts";
 import {
   DEFAULT_SEVERITY,
   messageOf,
@@ -9,7 +19,14 @@ import {
   type SpellFinding,
   type SpellSeverity,
 } from "../spell-checker.ts";
-import { SpellController, type SpellDoc } from "../spell-controller.ts";
+import {
+  type AddedStemsPort,
+  SpellController,
+  type SpellDoc,
+  type StemFormUi,
+  type StemNote,
+  type StemOption,
+} from "../spell-controller.ts";
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, ignoreFilePath } from "../spell-ignore.ts";
 import type { AnalysisFeature } from "./analysis.ts";
@@ -32,6 +49,8 @@ export interface SpellDeps {
   offerDictionary?(tag: string): boolean;
   /** The loaded PanGloss binary takes dictionary packs. */
   dictionaryFlag?(): boolean | Promise<boolean>;
+  /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
+  addedStems?: StemStoreDeps;
 }
 
 export interface SpellFeature {
@@ -53,6 +72,9 @@ export interface SpellFeature {
 
 const SOURCE = "Vern spell";
 export const IGNORE_COMMAND = "vern.spell.ignoreWord";
+export const ADD_STEM_COMMAND = "vern.spell.addStem";
+export const ADD_STEM_OTHER_COMMAND = "vern.spell.addStemOther";
+export const EDIT_ADDED_COMMAND = "vern.spell.editAdded";
 
 const clamp = (v: number | undefined, lo: number, hi: number, d: number) =>
   Math.min(hi, Math.max(lo, Math.floor(v ?? d)));
@@ -141,8 +163,41 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
   }
 
+  const stores = deps.addedStems;
+  const addedStems: AddedStemsPort | undefined = stores && {
+    classes: (project) => projectClasses(stores, project),
+    async add(project, item) {
+      const saved = await saveStems(
+        {
+          engineFor: stores.engineFor,
+          store: (p) => storeTarget(stores, p),
+        },
+        project,
+        [item],
+      );
+      if (!saved.ok) return saved;
+      // The grammar accepts different words now: what was remembered about it is stale.
+      caches.clear();
+      void refreshAll();
+      const { applied } = saved.value;
+      if (applied && !applied.ok)
+        deps.log(
+          `Vern spell: PanGloss did not take the new stem (${applied.error.message}); it is saved in the roots file.`,
+        );
+      return { ok: true, value: { added: saved.value.written.added.length > 0 } };
+    },
+    async edit(project) {
+      const target = storeTarget(stores, project);
+      const path = target.ok ? rootsPath(target.value.workspaceDir, target.value.lang) : target;
+      if (!path.ok || !existsSync(path.value)) return false;
+      await vscode.window.showTextDocument(vscode.Uri.file(path.value));
+      return true;
+    },
+  };
+
   const controller = new SpellController<vscode.TextDocument & SpellDoc>({
     settings,
+    ...(addedStems ? { addedStems } : {}),
     ...(deps.dictionaries
       ? {
           sourceOf: (_project: string, lang: string | undefined, hasGrammar: boolean) =>
@@ -224,6 +279,30 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             a.edit.replace(doc.uri, d.range, fix.replacement);
             actions.push(a);
           }
+          // Add stem..., then Other...: the Added stem entries (grammar words only; none when PanGloss lacks stems).
+          for (const o of r.stems) {
+            const a = new vscode.CodeAction(o.title, vscode.CodeActionKind.QuickFix);
+            a.diagnostics = [d];
+            a.command = {
+              command: ADD_STEM_COMMAND,
+              title: "Add stem",
+              arguments: [r.finding.project, o],
+            };
+            actions.push(a);
+          }
+          if (r.other) {
+            const a = new vscode.CodeAction(
+              `Other... (add "${r.finding.word}" with another stem, class or gloss)`,
+              vscode.CodeActionKind.QuickFix,
+            );
+            a.diagnostics = [d];
+            a.command = {
+              command: ADD_STEM_OTHER_COMMAND,
+              title: "Add stem: other",
+              arguments: [r.finding.project, r.finding.word],
+            };
+            actions.push(a);
+          }
           if (root) {
             const a = new vscode.CodeAction(
               `Ignore word "${r.finding.word}" (${vscode.workspace.asRelativePath(ignoreFilePath(root, r.finding.lang))})`,
@@ -234,6 +313,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
               command: IGNORE_COMMAND,
               title: "Ignore word",
               arguments: [doc.uri, r.finding.lang, r.finding.word],
+            };
+            actions.push(a);
+          }
+          if (r.edit) {
+            const a = new vscode.CodeAction("Edit added words...", vscode.CodeActionKind.QuickFix);
+            a.diagnostics = [d];
+            a.command = {
+              command: EDIT_ADDED_COMMAND,
+              title: "Edit added words",
+              arguments: [r.finding.project],
             };
             actions.push(a);
           }
@@ -273,6 +362,66 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const ignoreWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
     const root = rootOf(uri);
     if (root) await ignoreWords(root, lang, [word]);
+  };
+
+  const fail = (r: Result<unknown>) => {
+    if (!r.ok) void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
+    return r.ok;
+  };
+  const addStem = async (project: string, o: StemOption) => {
+    const r = await controller.addStem(project, o);
+    if (fail(r) && r.ok)
+      void vscode.window.showInformationMessage(
+        r.value.added
+          ? `Vern: added the stem "${o.stem}".`
+          : `Vern: "${o.stem}" was already added.`,
+      );
+  };
+  const noteOf = (n: StemNote | undefined): vscode.InputBoxValidationMessage | null =>
+    n
+      ? {
+          message: n.message,
+          severity:
+            n.kind === "refused"
+              ? vscode.InputBoxValidationSeverity.Error
+              : n.kind === "unchecked"
+                ? vscode.InputBoxValidationSeverity.Warning
+                : vscode.InputBoxValidationSeverity.Info,
+        }
+      : null;
+  // The "Other..." form as prompts: class, then the stem with its live preview, then the gloss.
+  const formUi: StemFormUi = {
+    async pickClass(choices: readonly ClassChoice[]) {
+      const pick = await vscode.window.showQuickPick(
+        choices.map((c) => ({
+          label: c.label,
+          description: `${c.entryCount} entries${c.checkedAgainstGrammar ? "" : `, ${UNCHECKED_NOTE}`}`,
+          choice: c,
+        })),
+        { placeHolder: "Word class of the stem" },
+      );
+      return pick?.choice;
+    },
+    askStem: ({ value, validate }) =>
+      Promise.resolve(
+        vscode.window.showInputBox({
+          prompt: "Stem",
+          value,
+          validateInput: async (s) => noteOf(await validate(s)),
+        }),
+      ),
+    askGloss: ({ value }) =>
+      Promise.resolve(vscode.window.showInputBox({ prompt: "Gloss (optional)", value })),
+  };
+  const addStemOther = async (project: string, word: string, ui: StemFormUi = formUi) => {
+    const r = await controller.addOther(project, word, ui);
+    if (r) fail(r);
+  };
+  const editAdded = async (project: string) => {
+    if (!(await controller.editAdded(project)))
+      void vscode.window.showInformationMessage(
+        "Vern: no words have been added to this grammar yet.",
+      );
   };
 
   const selector = () =>
@@ -319,6 +468,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     watcher.onDidCreate(listChanged),
     watcher.onDidDelete(listChanged),
     vscode.commands.registerCommand(IGNORE_COMMAND, ignoreWord),
+    vscode.commands.registerCommand(ADD_STEM_COMMAND, addStem),
+    vscode.commands.registerCommand(ADD_STEM_OTHER_COMMAND, addStemOther),
+    vscode.commands.registerCommand(EDIT_ADDED_COMMAND, editAdded),
     { dispose: () => registration?.dispose() },
     { dispose: () => controller.dispose() },
     vscode.workspace.onDidOpenTextDocument((d) => {

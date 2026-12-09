@@ -1,0 +1,320 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type AcceptItem,
+  type CheckVerdict,
+  type ClassChoice,
+  FakeEngine,
+  isProperNounClass,
+  type PanGlossEngine,
+  posSignature,
+  type Result,
+  readRoots,
+  SpellEngine,
+  type StemChoice,
+} from "@vern/engine";
+import { afterEach, describe, expect, it } from "vitest";
+import { saveStems } from "./added-stems.ts";
+import { DEFAULT_SEVERITY } from "./spell-checker.ts";
+import {
+  type AddedStemsPort,
+  glossOf,
+  SpellController,
+  type SpellDoc,
+  type StemFormUi,
+} from "./spell-controller.ts";
+
+const NOUN = posSignature({ id: "n", label: "noun" }, 3);
+const PROPER = posSignature({ id: "pn", label: "proper noun" }, 1);
+const VERB = posSignature({ id: "v", label: "verb" }, 2);
+const choice = (stem: string, cls = NOUN): StemChoice => ({
+  stem,
+  class: cls,
+  parse: { surface: stem, morphs: [{ form: stem, kind: "root" }] },
+});
+const pick = (c: typeof NOUN): ClassChoice => ({
+  label: c.pos?.label ?? "",
+  signature: c,
+  entryCount: 1,
+  checkedAgainstGrammar: false,
+});
+
+/** A view of an engine with some members replaced; the rest are bound to the original (it has private fields). */
+const over = (e: PanGlossEngine, repl: Record<string, unknown>): PanGlossEngine =>
+  new Proxy(e, {
+    get: (t, k) => {
+      if (typeof k === "string" && k in repl) return repl[k];
+      const v = Reflect.get(t, k, t);
+      return typeof v === "function" ? v.bind(t) : v;
+    },
+  });
+
+const doc: SpellDoc = { key: "file:///a.txt", version: 1 };
+
+interface Setup {
+  stems?: Record<string, StemChoice[]>;
+  stemsPerCall?: number;
+  suggestions?: string[];
+  previewParses?: (w: string, s: string, c: string) => boolean;
+  /** Make `check` say the word is a dictionary's "misspelled". */
+  dictionary?: boolean;
+  noPort?: boolean;
+  timeoutMs?: number;
+  wrap?: (e: PanGlossEngine) => PanGlossEngine;
+}
+
+async function setup(o: Setup = {}) {
+  const fake = new FakeEngine({
+    analyses: {},
+    known: [],
+    suggestions: { bad: o.suggestions ?? [] },
+    ...(o.stems || o.previewParses ? { stems: o.stems ?? {} } : {}),
+    ...(o.stemsPerCall !== undefined ? { stemsPerCall: o.stemsPerCall } : {}),
+    ...(o.previewParses ? { previewParses: o.previewParses } : {}),
+  });
+  await fake.loadProject("/p");
+  let engine: PanGlossEngine = fake;
+  if (o.dictionary)
+    engine = over(fake, {
+      check: async (): Promise<Result<CheckVerdict[]>> => ({
+        ok: true,
+        value: [{ status: "misspelled", source: "dictionary" }],
+      }),
+    });
+  if (o.wrap) engine = o.wrap(engine);
+  const adds: [string, AcceptItem][] = [];
+  const opened: string[] = [];
+  const logs: string[] = [];
+  const port: AddedStemsPort = {
+    classes: () => [pick(NOUN), pick(PROPER), pick(VERB)],
+    add: async (p, item) => {
+      adds.push([p, item]);
+      return { ok: true, value: { added: true } };
+    },
+    edit: async (p) => {
+      opened.push(p);
+      return true;
+    },
+  };
+  const spell = new SpellEngine(engine, { timeoutMs: o.timeoutMs ?? 1000 });
+  const c = new SpellController<SpellDoc>({
+    settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 0, maxWords: 100 }),
+    eligible: () => true,
+    words: async () => [{ text: "bad", start: 0, end: 3, project: "/p" }],
+    spellOf: async () => spell,
+    ignored: async () => new Set(),
+    publish: () => {},
+    clear: () => {},
+    log: (l) => logs.push(l),
+    previewDebounceMs: 0,
+    ...(o.noPort ? {} : { addedStems: port }),
+  });
+  c.schedule(doc, 0);
+  // The run is debounced through LatestOnly; wait for the finding.
+  for (let i = 0; i < 50 && c.findings(doc.key).length === 0; i++)
+    await new Promise((r) => setTimeout(r, 5));
+  return { c, fake, adds, opened, logs };
+}
+
+const ui = (over: Partial<StemFormUi> & { stem?: string; gloss?: string; cls?: typeof NOUN }) => {
+  const notes: unknown[] = [];
+  const form: StemFormUi = {
+    pickClass: async (choices) => choices.find((x) => x.signature.id === (over.cls ?? NOUN).id),
+    askStem: async ({ value, validate }) => {
+      const s = over.stem ?? value;
+      notes.push(await validate(s));
+      return s;
+    },
+    askGloss: async () => over.gloss ?? "",
+    ...over,
+  };
+  return { form, notes };
+};
+
+describe("Add stem menu", () => {
+  it("offers at most 5 fixes, at most 3 stems, Other and Edit, asking suggest and stems once together", async () => {
+    const t = await setup({
+      suggestions: ["a", "b", "c", "d", "e", "f", "g"],
+      stems: { bad: [choice("ba"), choice("bad"), choice("b", VERB), choice("extra")] },
+    });
+    const r = await t.c.fixesFor(doc, 0, "bad");
+    expect(r?.fixes).toHaveLength(5);
+    expect(r?.stems.map((s) => s.stem)).toEqual(["ba", "bad", "b"]);
+    expect(r?.other).toBe(true);
+    expect(r?.edit).toBe(true);
+    expect(t.fake.stemsCalls).toEqual([{ words: ["bad"], limit: 3 }]);
+  });
+
+  it("gives no Add stem entries, and no log line, when PanGloss has no stems op", async () => {
+    const t = await setup({ suggestions: ["x"] });
+    const r = await t.c.fixesFor(doc, 0, "bad");
+    expect(r?.stems).toEqual([]);
+    expect(r?.fixes).toHaveLength(1);
+    // Other... stays: it saves unchecked.
+    expect(r?.other).toBe(true);
+    expect(t.logs.filter((l) => /stem/i.test(l))).toEqual([]);
+  });
+
+  it("offers none of it for a dictionary language's misspelling", async () => {
+    const t = await setup({ dictionary: true, stems: { bad: [choice("ba")] } });
+    const r = await t.c.fixesFor(doc, 0, "bad");
+    expect(r?.stems).toEqual([]);
+    expect(r?.other).toBe(false);
+    expect(r?.edit).toBe(false);
+    expect(t.fake.stemsCalls).toEqual([]);
+  });
+
+  it("offers nothing from a stopped answer and asks again next time (nothing is kept)", async () => {
+    const t = await setup({ stems: { bad: [choice("ba")] }, stemsPerCall: 0 });
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.stems).toEqual([]);
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.stems).toEqual([]);
+    expect(t.fake.stemsCalls).toHaveLength(2);
+  });
+
+  it("stops waiting for stems at suggest's deadline", async () => {
+    const t = await setup({
+      timeoutMs: 20,
+      stems: { bad: [choice("ba")] },
+      wrap: (e) =>
+        over(e, {
+          stems: (_w: string[], o: { signal?: AbortSignal }) =>
+            new Promise((resolve) =>
+              o.signal?.addEventListener("abort", () =>
+                resolve({ ok: false, error: { code: "cancelled", message: "stopped" } }),
+              ),
+            ),
+        }),
+    });
+    const started = Date.now();
+    const r = await t.c.fixesFor(doc, 0, "bad");
+    expect(r?.stems).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(900);
+  });
+
+  it("titles a proposal with its class and carries the gloss it would save", async () => {
+    const t = await setup({ stems: { bad: [choice("bad", PROPER), choice("ba", NOUN)] } });
+    const r = await t.c.fixesFor(doc, 0, "bad");
+    expect(r?.stems[0]?.title).toBe('Add stem "bad" as proper noun');
+    expect(r?.stems[1]?.title).toBe('Add stem "ba" as noun (parses "bad")');
+    // A name's gloss is the name; a common noun's is blank.
+    expect(r?.stems.map((s) => s.gloss)).toEqual(["bad", ""]);
+  });
+});
+
+describe("gloss", () => {
+  it("is blank unless typed, and a proper noun's is the name", () => {
+    expect(glossOf("kitabu", NOUN)).toBe("");
+    expect(glossOf("Juma", PROPER)).toBe("Juma");
+    expect(glossOf("Juma", PROPER, "the man")).toBe("the man");
+    expect(isProperNounClass(PROPER)).toBe(true);
+    expect(isProperNounClass(NOUN)).toBe(false);
+  });
+});
+
+describe("Other... form", () => {
+  it("saves the typed stem, class and gloss when the word parses with it", async () => {
+    const t = await setup({
+      previewParses: (w, s, c) => w === "bad" && s === "bd" && c === VERB.id,
+    });
+    const { form, notes } = ui({ stem: "bd", cls: VERB, gloss: "go" });
+    const r = await t.c.addOther("/p", "bad", form);
+    expect(r).toEqual({ ok: true, value: { added: true } });
+    expect(t.adds).toEqual([["/p", { stem: "bd", gloss: "go", class: VERB }]]);
+    expect(notes).toMatchObject([{ kind: "parses" }]);
+  });
+
+  it("refuses to save a stem the word does not parse with", async () => {
+    const t = await setup({ stems: { bad: [choice("ba")] }, previewParses: () => false });
+    const { form, notes } = ui({ stem: "zz" });
+    const r = await t.c.addOther("/p", "bad", form);
+    expect(r).toMatchObject({ ok: false, error: { code: "no_parse" } });
+    expect(notes).toMatchObject([{ kind: "refused" }]);
+    expect(t.adds).toEqual([]);
+  });
+
+  it("allows saving, with the unchecked note, where PanGloss cannot preview", async () => {
+    const t = await setup({});
+    const { form, notes } = ui({ stem: "bad" });
+    const r = await t.c.addOther("/p", "bad", form);
+    expect(r).toEqual({ ok: true, value: { added: true } });
+    expect(notes).toMatchObject([
+      {
+        kind: "unchecked",
+        message: expect.stringContaining("not yet checked against the grammar"),
+      },
+    ]);
+    expect(t.adds).toHaveLength(1);
+  });
+
+  it("prefills a proper noun's gloss with the name and a blank gloss otherwise", async () => {
+    const t = await setup({ previewParses: () => true });
+    const seen: string[] = [];
+    const base = ui({ stem: "Juma", cls: PROPER });
+    await t.c.addOther("/p", "Juma", {
+      ...base.form,
+      askGloss: async ({ value }) => {
+        seen.push(value);
+        return value;
+      },
+    });
+    expect(seen).toEqual(["Juma"]);
+    expect(t.adds[0]?.[1].gloss).toBe("Juma");
+  });
+
+  it("saves nothing when the person cancels any step", async () => {
+    const t = await setup({ previewParses: () => true });
+    expect(await t.c.addOther("/p", "bad", ui({}).form)).toBeDefined();
+    t.adds.length = 0;
+    expect(
+      await t.c.addOther("/p", "bad", { ...ui({}).form, pickClass: async () => undefined }),
+    ).toBeUndefined();
+    expect(
+      await t.c.addOther("/p", "bad", { ...ui({}).form, askStem: async () => undefined }),
+    ).toBeUndefined();
+    expect(
+      await t.c.addOther("/p", "bad", { ...ui({}).form, askGloss: async () => undefined }),
+    ).toBeUndefined();
+    expect(t.adds).toEqual([]);
+  });
+});
+
+describe("Edit added words...", () => {
+  it("opens the grammar's roots file", async () => {
+    const t = await setup({});
+    expect(await t.c.editAdded("/p")).toBe(true);
+    expect(t.opened).toEqual(["/p"]);
+  });
+});
+
+describe("saving an Added stem", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  it("writes the roots file, hands PanGloss the lexicon, and the word is then accepted", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-addstem-"));
+    dirs.push(dir);
+    const fake = new FakeEngine({ analyses: {}, known: [], stems: { bad: [choice("ba")] } });
+    await fake.loadProject("/p");
+    const saved = await saveStems(
+      {
+        engineFor: async () => ({ ok: true, value: fake }),
+        store: () => ({
+          ok: true,
+          value: { workspaceDir: dir, lang: "sw", grammarName: "g", glossLanguage: "en" },
+        }),
+      },
+      "/p",
+      [{ stem: "ba", gloss: "", class: NOUN }],
+    );
+    expect(saved.ok).toBe(true);
+    const doc = readRoots(dir, "sw");
+    expect(doc.ok && doc.value?.entries.map((e) => [e.stem, e.gloss])).toEqual([["ba", ""]]);
+    expect(fake.lexiconCalls).toBe(1);
+    const check = await fake.check(["bad"]);
+    expect(check.ok && check.value[0]?.status).toBe("accepted");
+    expect(readFileSync(join(dir, ".pangloss", "roots.sw.json"), "utf8")).toContain('"ba"');
+  });
+});

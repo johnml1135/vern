@@ -1,6 +1,5 @@
 import {
   type AcceptTarget,
-  acceptRoots,
   type CheckVerdict,
   type ClassSignature,
   classPickerFromCatalog,
@@ -18,6 +17,7 @@ import {
   type WordProposal,
 } from "@vern/engine";
 import type { RootAcceptItem, RootFinderState, RootRowState } from "@vern/ui/host";
+import { saveStems } from "./added-stems.ts";
 
 /** What the host gives the controller; no `vscode` in it. */
 export interface RootFinderDeps {
@@ -311,21 +311,20 @@ export class RootFinderController {
       chosen.push({ item: { stem: it.stem ?? row.stem, gloss: it.gloss ?? "", class: cls }, row });
     }
     if (chosen.length === 0) return { ok: true, value: 0 };
-    const target = this.#deps.store(project);
-    if (!target.ok) return this.#acceptFailed(target.error);
-    const written = acceptRoots(
-      target.value,
+    const saved = await saveStems(
+      {
+        engineFor: (p) => this.#deps.engine(p),
+        store: (p) => this.#deps.store(p),
+      },
+      project,
       chosen.map((c) => c.item),
     );
-    if (!written.ok) return this.#acceptFailed(written.error);
-    const engine = await this.#deps.engine(project);
-    if (!engine.ok) return this.#acceptFailed(engine.error);
-    const lexicon = supportsOp(engine.value, "lexicon");
-    const applied = lexicon ? await engine.value.lexicon(written.value.document) : undefined;
+    if (!saved.ok) return this.#acceptFailed(saved.error);
+    const { written, applied } = saved.value;
     this.#deps.accepted(project);
-    const n = written.value.added.length;
+    const n = written.added.length;
     this.#notes.push(
-      `Added ${n} root${n === 1 ? "" : "s"}${written.value.skipped.length ? `, ${written.value.skipped.length} already there` : ""}.`,
+      `Added ${n} root${n === 1 ? "" : "s"}${written.skipped.length ? `, ${written.skipped.length} already there` : ""}.`,
     );
     if (!applied || !applied.ok) {
       this.#notes.push(

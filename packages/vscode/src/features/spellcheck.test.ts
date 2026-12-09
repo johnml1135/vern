@@ -143,6 +143,7 @@ const fire = (name: string, e?: unknown) => {
 function setup(
   verdict: (w: string) => unknown = () => ({ status: "misspelled" }),
   words: RoutedWord[] = [{ text: "bad", start: 0, end: 3, project: "/p" }],
+  stems?: { suggestions: string[]; choices: unknown[] },
 ) {
   const engineChanged: (() => void)[] = [];
   const engine = {
@@ -151,7 +152,27 @@ function setup(
       ok: true as const,
       value: w.map(verdict),
     }),
-    suggest: async () => ({ ok: false as const, error: { code: "unsupported_op", message: "" } }),
+    suggest: async () =>
+      stems
+        ? {
+            ok: true as const,
+            value: {
+              status: "suggestions",
+              complete: true,
+              suggestions: stems.suggestions.map((word) => ({ word, kind: "edit", edits: 1 })),
+            },
+          }
+        : { ok: false as const, error: { code: "unsupported_op", message: "" } },
+    stems: async (w: string[]) =>
+      stems
+        ? {
+            ok: true as const,
+            value: {
+              results: w.map((word) => ({ word, choices: stems.choices })),
+              complete: true,
+            },
+          }
+        : { ok: false as const, error: { code: "unsupported_op", message: "" } },
   } as unknown as PanGlossEngine;
   const ctx = { subscriptions: [] as { dispose(): void }[] };
   const deps = {
@@ -163,6 +184,17 @@ function setup(
       return { dispose: () => {} };
     },
     log: () => {},
+    ...(stems
+      ? {
+          addedStems: {
+            workspaceFolder: () => "/ws",
+            nameOf: () => "g",
+            indexOf: () => undefined,
+            sourceOf: () => undefined,
+            engineFor: async () => ({ ok: true as const, value: engine }),
+          },
+        }
+      : {}),
   };
   const feature = register(ctx as never, deps);
   return { feature, engineChanged };
@@ -329,6 +361,54 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     const all = acts.find((a) => a.kind === "source.fixAll");
     expect(all?.title).toBe("Fix all wrong-script letters");
     expect(all?.edit?.edits.map((e) => e[1])).toEqual(["kitabu", "kitabu"]);
+  });
+
+  it("orders the menu: Fix to (5), Add stem (3), Other, Ignore word, Edit added words", async () => {
+    const noun = {
+      id: `sig_${"a".repeat(64)}`,
+      pos: { id: "n", label: "noun" },
+      features: [],
+      mpr: [],
+      canonical_encoding: "n",
+      entry_count: 1,
+    };
+    const choices = ["s1", "s2", "s3", "s4"].map((stem) => ({
+      stem,
+      class: noun,
+      parse: { morphs: [] },
+    }));
+    setup(undefined, undefined, { suggestions: ["a", "b", "c", "d", "e", "f"], choices });
+    h.state.root = "/ws";
+    const d = mkDoc("a.txt", 1, "bad");
+    const diags = (await shown(d)) as never[];
+    const acts = (await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: diags, only: undefined },
+      { onCancellationRequested: () => {} },
+    )) as { title: string; command?: { command: string } }[];
+    const kinds = acts.map((a) =>
+      a.title.startsWith("Change to")
+        ? "fix"
+        : a.title.startsWith("Add stem")
+          ? "stem"
+          : a.title.startsWith("Other...")
+            ? "other"
+            : a.title.startsWith("Ignore word")
+              ? "ignore"
+              : a.title.startsWith("Edit added words")
+                ? "edit"
+                : a.title,
+    );
+    // The choices were asked for 3 and the fake answered 4: still at most 3 shown.
+    expect(kinds).toEqual([
+      ...Array(5).fill("fix"),
+      ...Array(3).fill("stem"),
+      "other",
+      "ignore",
+      "edit",
+    ]);
+    expect(acts.at(-1)?.command?.command).toBe("vern.spell.editAdded");
   });
 
   it("offers no Ignore word without a workspace folder", async () => {

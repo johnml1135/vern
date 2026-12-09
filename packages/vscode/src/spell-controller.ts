@@ -1,4 +1,16 @@
-import type { RoutedWord, SpellEngine, SpellSource } from "@vern/engine";
+import {
+  type AcceptItem,
+  type ClassChoice,
+  type ClassSignature,
+  classPickerFromCatalog,
+  isProperNounClass,
+  type Result,
+  type RoutedWord,
+  type SpellEngine,
+  type SpellSource,
+  type StemChoice,
+  UNCHECKED_NOTE,
+} from "@vern/engine";
 import { LatestOnly } from "./latest-only.ts";
 import {
   findMisspellings,
@@ -8,6 +20,55 @@ import {
   type SpellFinding,
   scriptQuickFix,
 } from "./spell-checker.ts";
+
+/** The most Fix to... entries the menu shows (owner order, 2026-12-09 R4 Q4). */
+export const MAX_FIXES = 5;
+/** The most Add stem... entries (PanGloss is asked for 3 too). */
+export const MAX_STEMS = 3;
+
+/** What the Added stem entries need from the host: the roots file's classes, writing, opening. */
+export interface AddedStemsPort {
+  /** The classes the "Other..." form picks from (the project's), none checked against the grammar. */
+  classes(project: string): ClassChoice[];
+  /**
+   * Writes one Added stem to the grammar's roots file, hands PanGloss the new lexicon and rechecks the open
+   * documents. An error is shown to the person by the caller.
+   */
+  add(project: string, item: AcceptItem): Promise<Result<{ added: boolean }>>;
+  /** Opens the roots file; false when there is none yet. */
+  edit(project: string): Promise<boolean>;
+}
+
+/** One "Add stem..." entry: PanGloss's proposal with the gloss it would be saved with. */
+export interface StemOption {
+  title: string;
+  stem: string;
+  class: ClassSignature;
+  gloss: string;
+}
+
+/** What the preview of the "Other..." form says about a typed stem. */
+export type StemNote =
+  | { kind: "parses"; message: string }
+  | { kind: "unchecked"; message: string }
+  | { kind: "refused"; message: string };
+
+/** The prompts of the "Other..." form; the host draws them. */
+export interface StemFormUi {
+  pickClass(choices: readonly ClassChoice[]): Promise<ClassChoice | undefined>;
+  /** `validate` is the live preview: called as the person types, `undefined` when it was superseded. */
+  askStem(opts: {
+    value: string;
+    validate(stem: string): Promise<StemNote | undefined>;
+  }): Promise<string | undefined>;
+  askGloss(opts: { value: string }): Promise<string | undefined>;
+}
+
+/** The gloss an Added stem is saved with: blank unless typed, and a proper noun's gloss is the name. */
+export const glossOf = (stem: string, cls: ClassSignature, typed = ""): string =>
+  typed !== "" ? typed : isProperNounClass(cls) ? stem : "";
+
+const classLabel = (c: ClassSignature): string => classPickerFromCatalog([c])[0]?.label ?? c.id;
 
 /** A document as the controller sees it: a stable key and a version that changes with every edit. */
 export interface SpellDoc {
@@ -47,6 +108,10 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   offerDictionary?(lang: string): boolean;
   /** The PanGloss serve takes dictionary packs (`--describe` lists the flag), known before any pack is loaded. */
   dictionaryFlag?(): boolean | Promise<boolean>;
+  /** The Added stem entries; absent: none are offered. */
+  addedStems?: AddedStemsPort;
+  /** Milliseconds a typed stem waits before its preview is asked (default 200). */
+  previewDebounceMs?: number;
   /** Show the findings of the latest finished run for the document. */
   publish(doc: D, findings: readonly SpellFinding[]): void;
   clear(doc: D): void;
@@ -232,30 +297,153 @@ export class SpellController<D extends SpellDoc> {
   }
 
   /**
-   * The finding at `start` (the text is `word`) with its quick fixes. This is the only place `suggest` is asked,
-   * and not for a wrong-script word, whose fix came with the verdict. Matches on position and text, so a
-   * diagnostic left over from before an edit cannot reach another word's project.
+   * The finding at `start` (the text is `word`) with its menu: Fix to... (at most 5), Add stem... (at most 3),
+   * `other` (the form), `edit` (the roots file). This is the only place `suggest` and `stems` are asked, together
+   * under one deadline, and not for a wrong-script word, whose fix came with the verdict. The Added stem entries
+   * are only for a word the grammar rejects (`notRecognized`), never a dictionary's or an incomplete one; a
+   * PanGloss without `stems` gives none, quietly. Matches on position and text, so a diagnostic left over from
+   * before an edit cannot reach another word's project.
    */
   async fixesFor(
     doc: D,
     start: number,
     word: string,
     signal?: AbortSignal,
-  ): Promise<{ finding: SpellFinding; fixes: QuickFix[] } | undefined> {
+  ): Promise<
+    | {
+        finding: SpellFinding;
+        fixes: QuickFix[];
+        stems: StemOption[];
+        other: boolean;
+        edit: boolean;
+      }
+    | undefined
+  > {
     const f = this.#found.get(doc.key)?.find((x) => x.start === start && x.word === word);
     if (!f) return undefined;
+    const none = { stems: [], other: false, edit: false };
     if (f.category === "wrongScript") {
       const fix = scriptQuickFix(f);
-      return { finding: f, fixes: fix ? [fix] : [] };
+      return { finding: f, fixes: fix ? [fix] : [], ...none };
     }
     const spell = await this.#deps.spellOf(f.project);
-    if (!spell) return { finding: f, fixes: [] };
-    const fixes = quickFixes(
-      await spell.suggestions(word, signal, f.lang ? [f.lang] : undefined),
-      word,
-      (line) => this.#logOnce(line),
-    );
-    return { finding: f, fixes };
+    if (!spell) return { finding: f, fixes: [], ...none };
+    const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
+    const [lookup, stems] = await Promise.all([
+      spell.suggestions(word, signal, f.lang ? [f.lang] : undefined),
+      port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
+    ]);
+    const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
+    if (!port) return { finding: f, fixes, ...none };
+    if (stems?.kind === "error")
+      this.#logOnce(`Vern spell: stem proposals failed: ${stems.error.message}`);
+    const options =
+      stems?.kind === "ok"
+        ? stems.choices.slice(0, MAX_STEMS).map((c) => this.#stemOption(c, word))
+        : [];
+    return {
+      finding: f,
+      fixes,
+      stems: options,
+      other: true,
+      edit: true,
+    };
+  }
+
+  #stemOption(c: StemChoice, word: string): StemOption {
+    const parse = c.stem !== word ? ` (parses "${word}")` : "";
+    return {
+      title: `Add stem "${c.stem}" as ${classLabel(c.class)}${parse}`,
+      stem: c.stem,
+      class: c.class,
+      gloss: glossOf(c.stem, c.class),
+    };
+  }
+
+  /** Saves a proposed Added stem for a finding. The host rechecks the documents once it is written. */
+  addStem(project: string, o: StemOption): Promise<Result<{ added: boolean }>> {
+    const port = this.#deps.addedStems;
+    if (!port)
+      return Promise.resolve({
+        ok: false,
+        error: { code: "no_roots", message: "this host keeps no Added stems" },
+      });
+    return port.add(project, { stem: o.stem, gloss: o.gloss, class: o.class });
+  }
+
+  /** Opens the grammar's roots file (Edit added words...). */
+  editAdded(project: string): Promise<boolean> {
+    return this.#deps.addedStems?.edit(project) ?? Promise.resolve(false);
+  }
+
+  #previewRun: AbortController | undefined;
+
+  /**
+   * The live preview of the "Other..." form: does the word parse with this stem in this class? A newer call
+   * supersedes the one in flight (undefined). Where PanGloss lacks `stems` the answer is `unchecked`, which may
+   * be saved; where it answers "no" the save is refused.
+   */
+  async previewStem(
+    project: string,
+    word: string,
+    stem: string,
+    cls: ClassSignature,
+    debounce = true,
+  ): Promise<StemNote | undefined> {
+    this.#previewRun?.abort();
+    const mine = new AbortController();
+    this.#previewRun = mine;
+    if (stem.trim() === "") return { kind: "refused", message: "A stem is needed." };
+    const wait = debounce ? (this.#deps.previewDebounceMs ?? 200) : 0;
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    if (mine.signal.aborted) return undefined;
+    const spell = await this.#deps.spellOf(project);
+    const unchecked = (why: string): StemNote => ({
+      kind: "unchecked",
+      message: `${why}: ${UNCHECKED_NOTE}.`,
+    });
+    if (!spell) return unchecked("No engine");
+    const r = await spell.stemPreview(word, stem.trim().normalize("NFC"), cls, mine.signal);
+    if (mine.signal.aborted) return undefined;
+    if (!r.ok) {
+      if (r.error.code === "cancelled") return undefined;
+      return unchecked(
+        r.error.code === "unsupported_op" ? "This PanGloss cannot preview" : r.error.message,
+      );
+    }
+    if (!r.value.parses)
+      return { kind: "refused", message: `"${word}" does not parse with the stem "${stem}".` };
+    const text = r.value.parse?.morphs.map((m) => m.form).join("+");
+    return { kind: "parses", message: `"${word}" parses${text ? `: ${text}` : ""}.` };
+  }
+
+  /**
+   * The "Other..." form: class, stem (prefilled with the word, live preview, refused when it does not parse),
+   * optional gloss; then saves. Undefined when the person cancelled.
+   */
+  async addOther(
+    project: string,
+    word: string,
+    ui: StemFormUi,
+  ): Promise<Result<{ added: boolean }> | undefined> {
+    const port = this.#deps.addedStems;
+    if (!port) return undefined;
+    const choices = port.classes(project);
+    const picked = await ui.pickClass(choices);
+    if (!picked) return undefined;
+    const cls = picked.signature;
+    const stem = await ui.askStem({
+      value: word,
+      validate: (s) => this.previewStem(project, word, s, cls),
+    });
+    if (stem === undefined || stem.trim() === "") return undefined;
+    // The form's own check is not trusted alone: a stem the grammar does not accept for this word is never saved.
+    const last = await this.previewStem(project, word, stem, cls, false);
+    if (last?.kind === "refused")
+      return { ok: false, error: { code: "no_parse", message: last.message } };
+    const gloss = await ui.askGloss({ value: glossOf(stem, cls) });
+    if (gloss === undefined) return undefined;
+    return port.add(project, { stem, gloss: glossOf(stem, cls, gloss.trim()), class: cls });
   }
 
   /** Every wrong-script word of the last run with its corrected text: "Fix all wrong-script letters". */

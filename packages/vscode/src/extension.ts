@@ -414,6 +414,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     analysis: () => analysis,
     quietEngine,
     hasProject: () => session.project !== undefined && session.index !== undefined,
+    addedStems: {
+      workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
+      indexOf: (p) => grammarOf(p)?.index,
+      sourceOf: (p) =>
+        session.project?.cachedPath === p
+          ? session.project.sourcePath
+          : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
+      engineFor: (p) => engineFor(p),
+    },
     onEngineChange: spellChanged.event,
     log: (line) => output.appendLine(line),
   });

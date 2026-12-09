@@ -76,6 +76,18 @@
         "title": "Vern: Ignore Word in Spell Check"
       },
       {
+        "command": "vern.spell.addStem",
+        "title": "Vern: Add Stem for an Unrecognized Word"
+      },
+      {
+        "command": "vern.spell.addStemOther",
+        "title": "Vern: Add Stem with Another Stem or Class"
+      },
+      {
+        "command": "vern.spell.editAdded",
+        "title": "Vern: Edit Added Words"
+      },
+      {
         "command": "vern.spell.importKeyman",
         "title": "Vern: Import Keyman keyboard…"
       },
@@ -396,6 +408,18 @@
         },
         {
           "command": "vern.spell.ignoreWord",
+          "when": "false"
+        },
+        {
+          "command": "vern.spell.addStem",
+          "when": "false"
+        },
+        {
+          "command": "vern.spell.addStemOther",
+          "when": "false"
+        },
+        {
+          "command": "vern.spell.editAdded",
           "when": "false"
         },
         {
