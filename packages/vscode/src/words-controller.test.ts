@@ -365,8 +365,10 @@ describe("SharedScan patch and in-flight reads", () => {
     );
     await new Promise((r) => setTimeout(r, 0)); // the first update is running
     shared.reset(); // a full read starts
-    expect(signals[0]?.aborted).toBe(true);
     release?.();
+    await new Promise((r) => setTimeout(r, 0)); // the stacked update runs after the first
+    expect(signals).toHaveLength(2);
+    expect(signals.every((s) => s.aborted)).toBe(true);
   });
 
   it("a read still in flight when files change is stale on arrival: its waiters get a new read, and a controller stamps the generation it asked at", async () => {

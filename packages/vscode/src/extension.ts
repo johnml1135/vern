@@ -129,6 +129,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     statusItem.show();
   };
   lexiconNotices.onChange(render);
+  context.subscriptions.push({ dispose: () => lexiconNotices.dispose() });
 
   let spellDictionaries: ReturnType<typeof registerSpellDictionaries> | undefined;
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.

@@ -43,6 +43,25 @@ export const noOmissions = (): FileOmissions => ({
 });
 
 /**
+ * True when the limits (or the host's listing cap) cut what a full read would keep, so a patch cannot know what
+ * the files it did not read would add. An oversize file alone does not count: it stays out of a patch as well.
+ */
+export function scanIsLimited(o: FileOmissions): boolean {
+  return o.files > 0 || o.overTotal > 0 || o.listingCapped;
+}
+
+/** Would a scan patched to this many files and bytes pass a limit that a full read applies by leaving files out. */
+export function patchExceedsLimits(files: number, bytes: number, limits: FileLimits = {}): boolean {
+  const { maxFiles, maxTotalBytes } = { ...DEFAULT_FILE_LIMITS, ...limits };
+  return files > maxFiles || bytes > maxTotalBytes;
+}
+
+/** A new folder with entries holds files the scan cannot know: read everything. An empty one holds none. */
+export function folderNeedsRescan(isDirectory: boolean, entries: number): boolean {
+  return isDirectory && entries > 0;
+}
+
+/**
  * Reads candidates in order within the limits, never reading what it leaves out, and counts each
  * kind of omission. A file that cannot be read is skipped (it went away between listing and reading).
  * Checks the signal and yields between files; an abort returns what was read so far.

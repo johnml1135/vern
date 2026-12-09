@@ -40,6 +40,13 @@ export class LexiconNotices {
     for (const l of this.#listeners) l();
   }
 
+  /** Drops pending clears so no timer outlives the extension. */
+  dispose(): void {
+    for (const t of this.#clearing.values()) clearTimeout(t);
+    this.#clearing.clear();
+    this.#listeners.clear();
+  }
+
   get(project: string): string | undefined {
     return this.#by.get(project);
   }

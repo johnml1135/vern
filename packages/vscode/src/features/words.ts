@@ -4,13 +4,15 @@ import {
   type CheckVerdict,
   classifyOwnWords,
   compileWordPattern,
-  DEFAULT_FILE_LIMITS,
+  folderNeedsRescan,
   type Occurrence,
   type PanGlossEngine,
+  patchExceedsLimits,
   patchWorkspaceWords,
   type Result,
   type SourceFile,
   type SpellEngine,
+  scanIsLimited,
   scriptsOfTags,
   type WordClass,
   type WorkspaceWords,
@@ -114,11 +116,18 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
    * (`uris`) moves with the scan that is kept, never with a read that was dropped meanwhile.
    */
   let limited = false;
+  /** Bytes of each file of the kept scan, for the total-bytes limit a patch must honour like a full read. */
+  let sizes: ReadonlyMap<string, number> = new Map();
   const scanFiles = async (
     signal: AbortSignal,
     only?: ReadonlySet<string>,
   ): Promise<
-    Result<{ words: WorkspaceWords; uris: ReadonlyMap<string, vscode.Uri>; limited: boolean }>
+    Result<{
+      words: WorkspaceWords;
+      uris: ReadonlyMap<string, vscode.Uri>;
+      limited: boolean;
+      sizes: ReadonlyMap<string, number>;
+    }>
   > => {
     const ws = await deps.search.workspace(signal, only);
     const sources = await deps.languages.sourcesResolver();
@@ -149,7 +158,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       value: {
         words: r.value,
         uris: ws.uris,
-        limited: o.files > 0 || o.oversize > 0 || o.overTotal > 0 || o.listingCapped,
+        limited: scanIsLimited(o),
+        sizes: new Map(ws.files.map((f) => [f.path, Buffer.byteLength(f.text)])),
       },
     };
   };
@@ -160,6 +170,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     uris = r.value.uris;
     // Anything the limits left out means a patch cannot know what the files it did not read would add.
     limited = r.value.limited;
+    sizes = r.value.sizes;
     return { ok: true, value: r.value.words };
   };
 
@@ -186,11 +197,16 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     for (const [key, uri] of uris) if (fsPaths.has(uri.fsPath)) changed.add(key);
     for (const p of fsPaths) changed.add(vscode.workspace.asRelativePath(p, true));
     const merged = new Map([...[...uris].filter(([k]) => !changed.has(k)), ...r.value.uris]);
-    // New files past the count limit would be left out by a full read, so a patch that reads them is not exact.
-    if (merged.size > DEFAULT_FILE_LIMITS.maxFiles) return noPatch("the file limit is reached");
+    const mergedSizes = new Map([...sizes].filter(([k]) => !changed.has(k)));
+    for (const [k, n] of r.value.sizes) mergedSizes.set(k, n);
+    let bytes = 0;
+    for (const n of mergedSizes.values()) bytes += n;
+    // New files past the count or byte limit would be left out by a full read, so a patch that reads them is not exact.
+    if (patchExceedsLimits(merged.size, bytes)) return noPatch("the file limits are reached");
     const words = patchWorkspaceWords(base, r.value.words, changed);
     if (!words) return noPatch("the wordform cap is in effect");
     uris = merged;
+    sizes = mergedSizes;
     return { ok: true, value: words };
   };
 
@@ -437,9 +453,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     try {
       if (
         deps.search.isScanned(uri, true) &&
-        ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0 &&
-        // An empty folder holds nothing to read; files created in it arrive as their own events.
-        (await vscode.workspace.fs.readDirectory(uri)).length > 0
+        folderNeedsRescan(
+          ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0,
+          // An empty folder holds nothing to read; files created in it arrive as their own events.
+          (await vscode.workspace.fs.readDirectory(uri)).length,
+        )
       )
         invalidator.everything();
     } catch {

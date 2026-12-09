@@ -29,3 +29,18 @@ describe("LexiconNotices", () => {
     expect(n.get("p")).toBeUndefined();
   });
 });
+
+describe("LexiconNotices dispose", () => {
+  it("drops a pending clear, so no timer fires after teardown", () => {
+    vi.useFakeTimers();
+    const n = new LexiconNotices();
+    n.set("p", "x");
+    let changes = 0;
+    n.onChange(() => changes++);
+    n.set("p", undefined);
+    n.dispose();
+    vi.advanceTimersByTime(5000);
+    expect(changes).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
