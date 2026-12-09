@@ -49,6 +49,11 @@ type RoutedOptions = Pick<WordsOptions, "code" | "signal"> & { routing: WordRout
  */
 export interface DictionaryRouting {
   tagOf(languages: readonly string[]): string | undefined;
+  /**
+   * Nothing can use dictionaries yet (PanGloss #914): the tags are reported in `dictionaryTags` but no segmenter is
+   * asked, so no engine is started for words that will not be checked.
+   */
+  dormant?: boolean;
 }
 
 /** What reading a window of a file found: its words by project, and how many spans no project matches. */
@@ -56,6 +61,8 @@ export interface RoutedRead {
   words: RoutedWord[];
   /** Spans in the window that no project's vernacular includes: skipped, never sent to the default project. */
   unrouted: number;
+  /** The dictionary tags of spans no grammar covers (only when `dictionaries` was asked for), with or without words. */
+  dictionaryTags?: string[];
 }
 
 const overlaps = (span: Extraction["spans"][number], [a, b]: readonly [number, number]) =>
@@ -164,7 +171,7 @@ export async function routedWordsOfText(
   const carrier = opts.routing.defaultProject ?? opts.routing.catalog[0]?.project;
   const sources = opts.routing.sources;
   const dictionaries = opts.dictionaries;
-  if (carrier && sources && dictionaries && dictionaryTags.length > 0) {
+  if (carrier && sources && dictionaries && !dictionaries.dormant && dictionaryTags.length > 0) {
     const seg = await opts.routing.segmenterOf(carrier);
     if (!seg.ok) return seg;
     for (const tag of dictionaryTags) {
@@ -194,7 +201,10 @@ export async function routedWordsOfText(
     }
   }
   words.sort((a, b) => a.start - b.start);
-  return { ok: true, value: { words, unrouted } };
+  return {
+    ok: true,
+    value: { words, unrouted, ...(opts.dictionaries ? { dictionaryTags } : {}) },
+  };
 }
 
 /**

@@ -38,6 +38,8 @@ export interface AnalysisDeps {
   log(line: string): void;
   /** The dictionary tag a span's languages stand for when no grammar covers it (quiet word reading for spelling only). */
   dictionaryTagOf?(languages: readonly string[]): string | undefined;
+  /** PanGloss can take dictionary packs; false keeps those spans unread (no engine starts for them) and says so once. */
+  dictionaryReady?(): boolean;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
 }
@@ -394,15 +396,32 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const r = await routedWordsOfText(sourceOf(doc), {
       routing,
       code,
-      ...(deps.dictionaryTagOf ? { dictionaries: { tagOf: deps.dictionaryTagOf } } : {}),
+      ...(deps.dictionaryTagOf
+        ? {
+            dictionaries: {
+              tagOf: deps.dictionaryTagOf,
+              dormant: deps.dictionaryReady?.() !== true,
+            },
+          }
+        : {}),
       ...(signal ? { signal } : {}),
     });
     if (!r.ok) {
       if (!signal?.aborted) deps.log(`Vern: ${r.error.message}`);
       return [];
     }
+    if (deps.dictionaryReady?.() !== true) {
+      for (const tag of r.value.dictionaryTags ?? []) {
+        if (dormantNoted.has(tag)) continue;
+        dormantNoted.add(tag);
+        deps.log(
+          `Vern spell: ${tag} uses a dictionary, but this PanGloss does not advertise dictionary support (needs PanGloss #914); not checked.`,
+        );
+      }
+    }
     return r.value.words;
   }
+  const dormantNoted = new Set<string>();
 
   return {
     isVernDocument: isVernDoc,

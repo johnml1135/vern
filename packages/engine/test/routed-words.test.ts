@@ -189,4 +189,15 @@ describe("words in a language no grammar covers (dictionary routing, owner 2026-
     expect(got.ok && got.value.words.map((w) => w.text)).toEqual(["kitabu"]);
     expect(got.ok && got.value.unrouted).toBe(3);
   });
+
+  it("dormant: reports the tags but asks no segmenter, so no engine starts", async () => {
+    const { r, asked } = await routing();
+    const got = await routedWordsOfText(
+      { path: "m.xml", text: mixed },
+      { routing: r, dictionaries: { tagOf, dormant: true } },
+    );
+    expect(got.ok && got.value.words.map((w) => w.text)).toEqual(["kitabu"]);
+    expect(got.ok && got.value.dictionaryTags?.sort()).toEqual(["en", "fr"]);
+    expect(asked).toEqual([SWH]);
+  });
 });

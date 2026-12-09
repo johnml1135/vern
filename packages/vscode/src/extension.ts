@@ -344,6 +344,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     grammar: grammarOf,
     log: (line) => output.appendLine(line),
     dictionaryTagOf: (languages) => spellDictionaries?.dictionaries.tagOf(languages),
+    dictionaryReady: () => engineSession.dictionaryFlag(),
     session,
     languages,
     rpcCalls,
