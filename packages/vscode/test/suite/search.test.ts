@@ -8,9 +8,7 @@ import { fwdata, ID } from "./indonesian-fixture.ts";
 
 const root = resolve(__dirname, "../../../..");
 const fakePangloss = join(root, "packages/engine/src/fake-pangloss.ts");
-const fakeScreen = join(root, "packages/engine/test/fixtures/search/fake-screen.ts");
 const transcript = join(root, "packages/engine/test/fixtures/indonesian.transcript.jsonl");
-const screenFixture = join(root, "packages/engine/test/fixtures/search/screen-indonesian.json");
 
 async function until(cond: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + 15_000;
@@ -24,42 +22,43 @@ suite("vern morpheme search", () => {
     assert.ok(ext, "extension is installed in the test host");
     const api = await ext.activate();
 
-    // A COPY of a project. The stand-in binary serves from the recorded transcript, and answers
-    // `screen` from the recorded screen rows (the grammar argument becomes the fixture).
+    // A COPY of a project. The stand-in binary is a proxy over the transcript replay: it adds `screen` to
+    // the ready capabilities and answers `screen` requests itself, as PanGloss's serve op does (rows built
+    // from the words sent: maybe for membaca, bacaan and baca, no for the rest), and forwards everything else.
     const dir = mkdtempSync(join(tmpdir(), "vern-search-"));
     mkdirSync(join(dir, "Indo"));
     const path = join(dir, "Indo", "Indo.fwdata");
     writeFileSync(path, fwdata);
-    // The workspace holds other words (its README), so the screen's rows are built from the words it is sent:
-    // the recorded rows for membaca, bacaan and baca, and "no" for the rest.
-    const screenShim = join(dir, "screen.cjs");
+    const proxy = join(dir, "proxy.cjs");
     writeFileSync(
-      screenShim,
-      `const fs = require("fs");
-const { spawnSync } = require("child_process");
-const [, , grammar, wordsPath, ...rest] = process.argv;
-const fx = JSON.parse(fs.readFileSync(${JSON.stringify(screenFixture)}, "utf8"));
-const byWord = Object.fromEntries(fx.rows.map((r) => [r.wordform, r]));
-const no = byWord.xqzvk;
-const words = fs.readFileSync(wordsPath, "utf8").split("\\n").filter(Boolean);
-fx.rows = words.map((w, index) => ({ ...(byWord[w] ?? no), index, wordform: w }));
-const own = ${JSON.stringify(dir)} + "/screen-fixture.json";
-fs.writeFileSync(own, JSON.stringify(fx));
-const r = spawnSync(process.execPath, [${JSON.stringify(fakeScreen)}, "screen", own, wordsPath, ...rest], { stdio: "inherit" });
-process.exit(r.status ?? 1);
+      proxy,
+      `const { spawn } = require("child_process");
+const readline = require("readline");
+const child = spawn(process.execPath, [${JSON.stringify(fakePangloss)}, ${JSON.stringify(transcript)}], {
+  stdio: ["pipe", "pipe", "inherit"],
+});
+const maybe = new Set(["membaca", "bacaan", "baca"]);
+readline.createInterface({ input: child.stdout }).on("line", (l) => {
+  const m = JSON.parse(l);
+  if (m.type === "ready") m.capabilities = [...m.capabilities, "screen"];
+  console.log(JSON.stringify(m));
+});
+readline.createInterface({ input: process.stdin }).on("line", (l) => {
+  const r = JSON.parse(l);
+  if (r.op !== "screen") return void child.stdin.write(l + "\\n");
+  const name = r.queries[0].name;
+  console.log(JSON.stringify({
+    id: r.id, type: "result", op: "screen", build: { status: "built" },
+    queries: { [name]: { status: "followed", members: r.queries[0].objects.map((o) => ({ kind: o.kind, id: o.id, status: "followed", matched: 1 })) } },
+    rows: r.words.map((w, index) => ({ index, wordform: w, queries: { [name]: maybe.has(w) ? "maybe" : "no" } })),
+  }));
+});
+process.stdin.on("end", () => child.stdin.end());
+child.on("exit", (c) => process.exit(c ?? 0));
 `,
     );
     const bin = join(dir, "pangloss");
-    writeFileSync(
-      bin,
-      `#!/bin/sh
-if [ "$1" = screen ]; then
-  shift
-  exec node "${screenShim}" "$@"
-fi
-exec node "${fakePangloss}" "${transcript}"
-`,
-    );
+    writeFileSync(bin, `#!/bin/sh\nexec node "${proxy}"\n`);
     chmodSync(bin, 0o755);
     await vscode.workspace
       .getConfiguration("vern")

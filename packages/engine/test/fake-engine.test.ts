@@ -31,7 +31,7 @@ describe("FakeEngine", () => {
     expect(a.ok && a.value.analyses.length).toBe(1);
     const z = await e.analyze("zzz");
     expect(z.ok && z.value.status).toBe("no-parse");
-    const s = await e.screen(["bakhanhun", "zzz"]);
-    expect(s.ok && s.value.map((r) => r.outcome)).toEqual(["yes", "no"]);
+    const s = await e.screen([{ kind: "root", id: "x" }], ["bakhanhun", "zzz"]);
+    expect(s.ok && s.value.rows.map((r) => r.answer)).toEqual(["no", "no"]); // its one analysis uses no morph "x"
   });
 });

@@ -9,8 +9,8 @@ import {
   FakeEngine,
   type Lexicon,
   type PanGlossEngine,
-  type QueryScreen,
   routeSpans,
+  type ScreenObject,
   type SourceFile,
   searchWorkspaceRouted,
 } from "../src/index.ts";
@@ -134,35 +134,33 @@ const MIXED = file(
   '<p xml:lang="swh">kitabu</p><p xml:lang="id">buku</p><p xml:lang="fr">livre</p><p xml:lang="swh">mtoto</p>',
 );
 
-/** The pool's engine for segmenting; confirmation is stubbed to fail so every screened word stays a hit. */
-const pooled = (e: PanGlossEngine) => ({
+/** The pool's engine for segmenting; screening says `undecided` and confirmation is stubbed to fail, so every screened word stays a hit. */
+const pooled = (e: PanGlossEngine, asked: (words: string[]) => void) => ({
   get state() {
     return e.state;
   },
   segment: e.segment.bind(e),
   analyze: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
+  screen: async (_objects: ScreenObject[], words: string[]) => {
+    asked(words);
+    return {
+      ok: true as const,
+      value: {
+        rows: words.map((wordform, index) => ({
+          index,
+          wordform,
+          answer: "undecided" as const,
+          reason: "test",
+        })),
+        status: { state: "followed" as const, members: [] },
+      },
+    };
+  },
 });
 
 function routed(maxLoaded = 2) {
   const { pool, created, disposed } = setup(maxLoaded);
   const asked: Record<string, string[]> = {};
-  const screenFor = (project: string): QueryScreen => ({
-    async screen(_objects, words) {
-      asked[project] = words;
-      return {
-        ok: true,
-        value: {
-          rows: words.map((wordform, index) => ({
-            index,
-            wordform,
-            answer: "undecided" as const,
-            reason: "test",
-          })),
-          status: { state: "followed", members: [] },
-        },
-      };
-    },
-  });
   return {
     pool,
     created,
@@ -174,7 +172,12 @@ function routed(maxLoaded = 2) {
       sources: () => ({ default: "swh" }),
       depsFor: async (project: string) => ({
         ok: true as const,
-        value: { screen: screenFor(project), engine: pooled(pool.engine(project)), lexicon },
+        value: {
+          engine: pooled(pool.engine(project), (words) => {
+            asked[project] = words;
+          }),
+          lexicon,
+        },
       }),
       ...extra,
     }),

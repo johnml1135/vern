@@ -35,6 +35,18 @@ const ready = (capabilities: string[]) => ({
   capabilities,
 });
 
+async function serveFile(path: string): Promise<ServeEngine> {
+  const e = new ServeEngine({
+    command: process.execPath,
+    prefixArgs: [fake],
+    readyTimeoutMs: 10_000,
+    requestTimeoutMs: 5_000,
+  });
+  engines.push(e);
+  expect(await e.loadProject(path)).toEqual({ ok: true, value: undefined });
+  return e;
+}
+
 async function serve(capabilities: string[], entries: object[]): Promise<ServeEngine> {
   const dir = mkdtempSync(join(tmpdir(), "vern-spell-"));
   dirs.push(dir);
@@ -56,19 +68,6 @@ async function serve(capabilities: string[], entries: object[]): Promise<ServeEn
   return e;
 }
 
-const checkEntry = {
-  request: { op: "check", checks: [{ word: "kitabu" }, { word: "kitbu" }, { word: "zzzz" }] },
-  response: {
-    type: "result",
-    op: "check",
-    results: [
-      { status: "accepted", language: "swh", form: "written" },
-      { status: "misspelled" },
-      { status: "incomplete", limits: ["timed_out"] },
-    ],
-    wordforms: 3,
-  },
-};
 const suggestEntry = {
   request: { op: "suggest", word: "kitbu", maxSuggestions: 8 },
   response: {
@@ -93,16 +92,28 @@ const suggestEntry = {
 };
 
 describe("ServeEngine check and suggest", () => {
-  it("maps check statuses in order", async () => {
-    const e = await serve(["parse", "check", "suggest"], [checkEntry]);
-    const r = await e.check(["kitabu", "kitbu", "zzzz"]);
-    expect(r).toEqual({
+  it("maps the verdicts PanGloss v0.39.24 recorded, in order", async () => {
+    // Recorded from the real binary on the MIT conformance witness (see scripts/record-transcript.mjs).
+    const e = await serveFile(
+      fileURLToPath(new URL("./fixtures/witness.transcript.jsonl", import.meta.url)),
+    );
+    expect(await e.check(["ga", "Ga", "tada", "zzz", "taga"])).toEqual({
       ok: true,
       value: [
-        { status: "accepted", language: "swh", form: "written" },
-        { status: "misspelled" },
-        { status: "incomplete", limits: ["timed_out"] },
+        { status: "accepted", language: "en", form: "written" },
+        { status: "accepted", language: "en", form: "lowercase" },
+        { status: "misspelled", language: "en" },
+        { status: "incomplete", language: "en", limits: ["invalid_shape"] },
+        { status: "accepted", language: "en", form: "written" },
       ],
+    });
+    expect(await e.check(["Ga"], { casePolicy: "exact" })).toMatchObject({
+      ok: true,
+      value: [{ status: "incomplete", limits: ["invalid_shape"] }],
+    });
+    expect(await e.check(["ga"], { languages: ["zz"] })).toMatchObject({
+      ok: true,
+      value: [{ status: "unknown-language" }],
     });
   });
 

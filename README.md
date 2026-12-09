@@ -14,9 +14,9 @@ Status: scaffold only (engine types, a placeholder analysis view, CI). Work is t
 
 | Feature | Status |
 |---|---|
-| Spell checker for vernacular text, using `pangloss screen` | planned |
+| Spell checker for vernacular text, using PanGloss `serve` `check` | planned |
 | Analysis view: words, morphemes, glosses; hover a morpheme for its entry (description, senses) | planned |
-| Morpheme search using PanGloss `screen --query` and the analysis engine (aligned with Motif Query v2) | planned |
+| Morpheme search using the PanGloss `screen` serve op and the analysis engine (aligned with Motif Query v2) | planned |
 | Grammar Guide viewer and editor for Motif's multi-writing-system markdown (`fwmd: 1`) | planned |
 
 The Guide viewer and editor are meant to become the basis for Paratext 10 apps later.
@@ -44,7 +44,7 @@ TypeScript and React. The views never talk to PanGloss directly; they use one en
 Decisions:
 
 - D1: one TypeScript interface, `PanGlossEngine`: `loadProject`, `analyze(word|text)`, `screen(words)`, `search(query)`.
-- D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` and `pangloss screen`. The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, which needs PanGloss `import_bytes` and `fromFwdata` to load `.fwdata`). That is future work.
+- D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` (parse, check, screen, segment). The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, which needs PanGloss `import_bytes` and `fromFwdata` to load `.fwdata`). That is future work.
 - D3: the VS Code extension is Node-hosted, because a web extension cannot read `ProgramData`. Views are React webviews in host-agnostic React packages.
 - D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension), `apps/web` (Vite demo page, later). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
 - D6: the demo never writes to the FieldWorks project. Guide editing edits exported `*.fw.md` files. Writing back to FieldWorks is out of scope for v0; Motif owns that path.
@@ -67,7 +67,7 @@ PanGloss reads the `.fwdata` file as last saved. A running FLEx may hold unsaved
 
 ## Relation to PanGloss and Motif
 
-- PanGloss (`sillsdev/PanGloss`) is the parsing engine. vern consumes tagged releases (`pangloss serve`, `pangloss screen`). Anything vern needs that PanGloss lacks is filed as an `upstream` issue.
+- PanGloss (`sillsdev/PanGloss`) is the parsing engine. vern consumes tagged releases (`pangloss serve`). Anything vern needs that PanGloss lacks is filed as an `upstream` issue.
 - Motif (`sillsdev/motif`) is where grammars are built. vern reuses its data shapes (`ParserReading`, `ParserReadingMorph`, screen rows), the Query v2 AST (`motif.query.v2`) and the Grammar Guide format.
 - Research snapshots from 2026-12-07 are in [docs/notes](docs/notes): [PanGloss](docs/notes/pangloss-orientation.md) and [Motif](docs/notes/motif-orientation.md).
 

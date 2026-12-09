@@ -7,7 +7,7 @@ projects people have locally (`C:\ProgramData\SIL\FieldWorks\Projects\<name>\<na
 
 Owner decisions:
 - A VS Code extension in TypeScript, with React views (webviews). The UI should later be reusable in Paratext 10 and on the web, but not yet.
-- **v0 engine = the PanGloss CLI** (`pangloss serve`, `pangloss screen`, and other verbs), bundled or downloaded at a pinned release. WASM is future work; keep one TS engine interface so it can be swapped later.
+- **v0 engine = the PanGloss CLI** (`pangloss serve`; `screen` is a serve op since v0.39.24), bundled or downloaded at a pinned release. WASM is future work; keep one TS engine interface so it can be swapped later.
 - The demo never writes to the FieldWorks project.
 - Features: spell checker; analysis view (words, then morphemes, then glosses; hover a morpheme for its entry: description, senses, ...); morpheme search (screen + analysis; Motif has Query v2 for this); Grammar Guide viewer AND editor for Motif's multi-writing-system Markdown (`fwmd: 1`).
 - There will be quite a few views and a lot of grilling. Your job is research plus a proposed design, with the open questions ranked so the owner can be grilled on them.

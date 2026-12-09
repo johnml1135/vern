@@ -7,7 +7,7 @@ Scratch and raw outputs: /tmp/claude-1000/vern-spellcheck/ (binary v0.39.17 in b
 
 ## Findings
 
-### F1. `pangloss screen` is batch-only; `serve` has no screen op
+### F1. `pangloss screen` is batch-only; `serve` has no screen op (superseded: v0.39.24 serve has `screen` and `check`; vern uses them and no CLI)
 - Command: `pangloss screen <grammar> <wordforms.tsv> --summary-out <path> [--out <path>] [--morphemes none] [--guess[=bool]] [--query q.json]` (docs/formats/screen.md:5-9; flags parsed in pg-cli/src/screen_cmd.rs:569-627). Observed: `--guess=false` is accepted.
 - `<grammar>` is anything `batch` reads, so the `.fwdata` directly. No separate FST compile or cache step: the cascade is built inside the run (summary `buildSeconds`). "Without --query it reports no morpheme sets and keeps no cache" (screen.md:9). The WritingSystemStore/*.ldml next to the fwdata is read by the importer (see orientation note).
 - Input: UTF-8, one `wordform<TAB>count` per line (count optional), NFD-normalised by PanGloss, one writing system per run (screen.md:13-19). Output: JSONL `pangloss.screen-row` v1 `{type, index, wordform, outcome, reason?}` to `--out` or stdout, plus a required summary JSON (`counts`, `undecidedByReason`, `noByReason`, `loadSeconds`, `buildSeconds`, `runSeconds`, `build.status`, `grammar.fingerprint`, `guessRoots`).

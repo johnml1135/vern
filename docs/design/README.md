@@ -9,8 +9,8 @@ Research reports from 2026-12-07. They are snapshots: facts were checked against
 | [CONTEXT.md](CONTEXT.md) | Shared context for round 1: what vern is, constraints, ground rules |
 | [platform.md](platform.md) | Repo layout, toolchain, React in webviews, test framework, CI, shipping the PanGloss CLI, WSL and Windows dev loop |
 | [analysis.md](analysis.md) | Analysis view: words, morphemes, glosses, entry hover |
-| [search.md](search.md) | Morpheme search with `screen --query` and Motif Query v2 |
-| [spellcheck.md](spellcheck.md) | Spell checker for vernacular text using `pangloss screen` |
+| [search.md](search.md) | Morpheme search with the `screen` serve op and Motif Query v2 |
+| [spellcheck.md](spellcheck.md) | Spell checker for vernacular text using `pangloss serve` `check` |
 | [spellcheck-multilingual.md](spellcheck-multilingual.md) | Multilingual spell checking: language per span, Hunspell, PanGloss analyze-text, add a word/root |
 | [guide.md](guide.md) | Grammar Guide viewer and working-copy editor for fwmd |
 | [motif-workflow.md](motif-workflow.md) | Motif workflow and concepts vern relies on |

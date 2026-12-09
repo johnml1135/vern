@@ -328,13 +328,16 @@ describe("ServeEngine and search with an abort signal", () => {
       stemMsasByCategory: () => [],
       classToken: () => undefined,
     };
-    const screen = {
+    const refuses = {
+      state: e.state,
+      analyze: e.analyze.bind(e),
+      segment: e.segment.bind(e),
       screen: async () => {
         throw new Error("a cancelled search must not screen");
       },
     };
     const search = searchWorkspace(
-      { screen, engine: e, lexicon },
+      { engine: refuses, lexicon },
       {
         version: "motif.query.v2",
         from: "wordforms",
