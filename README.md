@@ -43,7 +43,7 @@ TypeScript and React. The views never talk to PanGloss directly; they use one en
 
 Decisions:
 
-- D1: one TypeScript interface, `PanGlossEngine`: `loadProject`, `analyze(word|text)`, `screen(words)`, `search(query)`, `entry(id)`.
+- D1: one TypeScript interface, `PanGlossEngine`: `loadProject`, `analyze(word|text)`, `screen(words)`, `search(query)`.
 - D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` and `pangloss screen`. The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, which needs PanGloss `import_bytes` and `fromFwdata` to load `.fwdata`). That is future work.
 - D3: the VS Code extension is Node-hosted, because a web extension cannot read `ProgramData`. Views are React webviews in host-agnostic React packages.
 - D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension), `apps/web` (Vite demo page, later). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
