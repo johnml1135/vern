@@ -411,26 +411,40 @@ describe("analysis under the project of the word's span (#95)", () => {
     expect(engines.get("swh")?.calls).toEqual([]);
   });
 
-  it("a selection analyses each word under its own project, and a click uses the same one", async () => {
+  it("a selection analyses each word under its own project, and the same spelling in two projects is two items", async () => {
     const { c, engines } = twoProjects();
     await c.selection([
       { word: "buku", project: "ind" },
       { word: "kitabu", project: "swh" },
+      { word: "kitabu", project: "ind" },
+      { word: "kitabu", project: "swh" },
     ]);
-    expect(engines.get("ind")?.calls.map((x) => x.word)).toEqual(["buku"]);
+    expect(engines.get("ind")?.calls.map((x) => x.word)).toEqual(["buku", "kitabu"]);
     expect(engines.get("swh")?.calls.map((x) => x.word)).toEqual(["kitabu"]);
-    expect(c.selectedProject("kitabu")).toBe("swh");
-    await c.showNow("kitabu", c.selectedProject("kitabu"));
-    expect(c.state.analysisProject).toBe("swh");
+    expect(c.state.selection?.items.map((i) => [i.word, i.project])).toEqual([
+      ["buku", "ind"],
+      ["kitabu", "swh"],
+      ["kitabu", "ind"],
+    ]);
   });
 
-  it("the cursor shows a cached word of one project without asking another", async () => {
+  it("the cursor shows the cached word of its own project, not another's", async () => {
     const { c, engines } = twoProjects();
-    const ind = engines.get("ind") as FakeAnalyzer;
-    ind.peek = (word) => result(word, "full");
-    await c.showNow("buku", "ind"); // resolves and remembers the project's engine
+    for (const [p, steps] of [
+      ["ind", 1],
+      ["swh", 2],
+    ] as const)
+      (engines.get(p) as FakeAnalyzer).peek = (word) => ({
+        ...result(word, "full"),
+        workSteps: steps,
+      });
+    // Resolve both engines so each is remembered.
+    await c.lookup("x", "full", "ind");
+    await c.lookup("x", "full", "swh");
+    c.cursor("buku", "swh");
+    expect(c.state.analysis?.workSteps).toBe(2);
+    expect(c.state.analysisProject).toBe("swh");
     c.cursor("buku", "ind");
-    expect(c.state.analysisProject).toBe("ind");
-    expect(c.state.analysis?.word).toBe("buku");
+    expect(c.state.analysis?.workSteps).toBe(1);
   });
 });

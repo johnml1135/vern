@@ -120,6 +120,8 @@ export interface CheckFinding {
 export interface InterlinearCheck {
   /** Index of the example among the document's top-level blocks. */
   block: number;
+  /** This example's own state: `checked`, or why none of its words was parsed (#95). */
+  state: Unavailable | "checked";
   findings: CheckFinding[];
   columns: ColumnCheck[];
 }
@@ -376,7 +378,7 @@ export async function checkInterlinears(
         );
       }
     }
-    interlinears.push({ block, findings, columns });
+    interlinears.push({ block, state: overallState([d]), findings, columns });
   }
   return {
     state: overallState(used.length > 0 ? used : [deps]),

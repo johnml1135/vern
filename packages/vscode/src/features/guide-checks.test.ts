@@ -250,4 +250,17 @@ describe("an example is checked against the project for its language (#95)", () 
     await runGuideChecks(both, two(asked));
     expect(asked.sort()).toEqual([`${IND}:membaca`, `${SWH}:membaca`]);
   });
+
+  test("each example carries its own state in a mixed Guide", async () => {
+    const mixed = parse(
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n\n::: {.interlinear}\nword: [livre]{ws=fr}\nmorphemes: [livre]{ws=fr}\ngloss: book\n:::\n\n::: {.interlinear}\nword: [kitabu]{ws=swh}\nmorphemes: [kitabu]{ws=swh}\ngloss: book\n:::\n',
+    );
+    const r = await runGuideChecks(mixed, two([], [IND]));
+    expect(r.state).toBe("checked");
+    expect(r.interlinears.map((c) => c.state)).toEqual([
+      "checked",
+      "no-grammar",
+      "engine-not-loaded",
+    ]);
+  });
 });

@@ -166,14 +166,21 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return engineSession.engineOf(project ?? cachedPath());
   }
 
-  /** The open project and the `vern.grammarProjects` extras, synced with the setting: what a span can be routed to (#21, #95). */
-  async function currentCatalog(): Promise<CatalogProject[]> {
+  /** Makes the open extras equal `vern.grammarProjects` (opens a cached copy each, never starts a serve). */
+  async function syncExtras(): Promise<void> {
     await restoring;
     const configured =
       vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
-    // Nothing to open or close: skip the sync, so hover costs nothing extra without extra projects.
     if (configured.length > 0 || extraProjects.length > 0)
       extraProjects = await grammarProjects.sync(configured);
+  }
+
+  /**
+   * The open project and the extras as last synced (at start, when the setting changes, and at each
+   * search), so a hover does no file check: what a span can be routed to (#21, #95).
+   */
+  async function currentCatalog(): Promise<CatalogProject[]> {
+    await restoring;
     return catalogOf(openGrammar(), extraProjects);
   }
 
@@ -190,6 +197,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   /** What a routed search needs, or undefined when `vern.grammarProjects` adds no project to the open one. */
   async function routing(): Promise<Omit<RoutedSearchDeps, "sources"> | undefined> {
+    await syncExtras();
     const catalog = await currentCatalog();
     if (catalog.length < 2) return undefined;
     const indexes = new Map<string, ProjectIndex>([
@@ -340,6 +348,18 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // Restore the last project quietly; a failure shows once and the user can pick again.
   const lastPick = project();
   const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
+  // The Guide and hover read the extras as synced, so sync them now and when the setting changes (#95).
+  const resync = () =>
+    void syncExtras().then(
+      () => engineReady.fire(),
+      (e: unknown) => output.appendLine(`Vern: cannot open grammar projects: ${String(e)}`),
+    );
+  resync();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("vern.grammarProjects")) resync();
+    }),
+  );
 
   async function openPicked(path: string): Promise<boolean> {
     if (!(await session.open(path))) return false;

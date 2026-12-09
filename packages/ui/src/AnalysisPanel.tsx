@@ -13,7 +13,7 @@ export interface AnalysisPanelProps {
   /** Reads an entry for a clicked morph; the host answers from the project index. */
   loadEntry: (id: string) => Promise<Entry | undefined>;
   /** Shows one word of the selection in full. */
-  onShowWord?: (word: string) => void;
+  onShowWord?: (word: string, project?: string) => void;
   onCopyLink?: (link: string) => void | Promise<void>;
 }
 
@@ -111,7 +111,7 @@ function Selection({
   onShowWord,
 }: {
   selection: SelectionState;
-  onShowWord?: ((word: string) => void) | undefined;
+  onShowWord?: ((word: string, project?: string) => void) | undefined;
 }) {
   const running = selection.done < selection.total;
   return (
@@ -130,12 +130,14 @@ function Selection({
         {selection.items.map((it) => {
           const v = statusView(it.analysis);
           return (
-            <li key={it.word}>
+            <li key={`${it.project ?? ""}\u0000${it.word}`}>
               <button
                 type="button"
                 className="vern-sel-item"
                 title={v.label}
-                onClick={() => onShowWord?.(it.word)}
+                onClick={() =>
+                  it.project ? onShowWord?.(it.word, it.project) : onShowWord?.(it.word)
+                }
               >
                 <span className="vern-dot" data-tone={v.tone} />
                 {it.word}

@@ -215,7 +215,9 @@ const joinMorphs = (r: { morphemes: string[]; glosses: string[] }) =>
   `${r.morphemes.join("-")} / ${r.glosses.join("-")}`;
 
 /** The engine's verdict on one example. It is not part of the Guide: its own aside, labelled so. */
-function EngineCheck({ check, state }: { check: InterlinearCheck; state: GuideChecks["state"] }) {
+function EngineCheck({ check }: { check: InterlinearCheck }) {
+  // Each example says for itself whether it was parsed: another example in the Guide may have been.
+  const state = check.state;
   const total = check.columns.length;
   const agree = check.columns.filter((c) => c.status === "agrees").length;
   const differ = check.columns.filter((c) =>
@@ -412,7 +414,7 @@ function BlockView({
       return (
         <>
           <Interlinear block={block} systems={systems} check={check} />
-          {check && checks ? <EngineCheck check={check} state={checks.state} /> : null}
+          {check && checks ? <EngineCheck check={check} /> : null}
         </>
       );
     }

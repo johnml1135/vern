@@ -116,3 +116,13 @@ describe("a project with no vernacular writing system (no language sources)", ()
     expect(got).toMatchObject({ ok: true, value: { word: { text: "livre", project: SWH } } });
   });
 });
+
+describe("no language sources with several projects", () => {
+  it("routes nothing, as routed search does, rather than sending every span to the open project", async () => {
+    const { r, asked } = await routing();
+    const { sources: _, ...bare } = r;
+    const got = await routedWordAtOffset(file, text.indexOf("buku") + 1, { routing: bare });
+    expect(got).toEqual({ ok: true, value: { unrouted: true } });
+    expect(asked).toEqual([]);
+  });
+});

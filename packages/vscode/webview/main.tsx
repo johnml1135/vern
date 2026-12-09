@@ -29,7 +29,9 @@ function App() {
       state={state}
       loadEntry={(id) => rpc.call("entry.get", { id })}
       onCopyLink={async (link) => void (await rpc.call("link.copy", { link }))}
-      onShowWord={(word) => void rpc.call("analysis.show", { word })}
+      onShowWord={(word, project) =>
+        void rpc.call("analysis.show", { word, ...(project ? { project } : {}) })
+      }
     />
   );
 }

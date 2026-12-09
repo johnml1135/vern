@@ -177,10 +177,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       else void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
       return [];
     }
-    const seen = new Set<string>();
-    return r.value.words
-      .filter((w) => !seen.has(w.text) && seen.add(w.text))
-      .map((w) => ({ word: w.text, project: w.project }));
+    // One entry per (project, word); the controller dedupes the same way.
+    return r.value.words.map((w) => ({ word: w.text, project: w.project }));
   }
 
   function state(): PanelState {
@@ -220,8 +218,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         await vscode.env.clipboard.writeText(link);
         return null;
       },
-      "analysis.show": async ({ word }) => {
-        await controller.showNow(word, controller.selectedProject(word));
+      "analysis.show": async ({ word, project }) => {
+        await controller.showNow(word, project);
         return null;
       },
     };
@@ -258,6 +256,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         await showWords(await selectionWords(editor.document, editor.selection), "selection");
         return;
       }
+    }
+    // A command URI is untrusted input: only a project in the current catalog is ever loaded for it.
+    if (arg?.project && !(await deps.routing()).catalog.some((c) => c.project === arg.project)) {
+      void vscode.window.showWarningMessage(
+        "Vern: that project is not open (it may have been removed from vern.grammarProjects).",
+      );
+      return;
     }
     const target: Target | undefined = arg?.word
       ? { word: arg.word, ...(arg.project ? { project: arg.project } : {}) }

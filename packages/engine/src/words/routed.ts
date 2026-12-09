@@ -20,7 +20,8 @@ export interface WordRouting {
   defaultProject?: string;
   /**
    * The declared language sources of a file (the host's `LanguageHost`). Absent when the project has no
-   * vernacular writing system to default to: no span then has a language, so all go to `defaultProject`.
+   * vernacular writing system to default to. With one project every span then goes to it; with several,
+   * routing has nothing to go on and no span is routed (as in routed search), never all to the default.
    */
   sources?(file: SourceFile): LanguageSources;
   /** The segmenter of one project, loaded on first use; only projects with a span at hand are asked. */
@@ -57,7 +58,10 @@ function plan(
   let unrouted = 0;
   for (const span of extraction.spans) {
     if (window && !overlaps(span, window)) continue;
-    const p = choose(sources ? resolveSpanLanguages(span, sources).languages : []);
+    const blind = !sources && routing.catalog.length > 1;
+    const p = blind
+      ? undefined
+      : choose(sources ? resolveSpanLanguages(span, sources).languages : []);
     if (p) projects.add(p);
     else unrouted++;
   }

@@ -90,6 +90,15 @@ suite("vern analysis", () => {
       [ID.meSense, ID.bacaSense],
     );
 
+    // A command URI naming a project outside the catalog is refused: nothing is analysed or loaded.
+    const stranger = join(dir, "Elsewhere", "Elsewhere.fwdata");
+    await vscode.commands.executeCommand("vern.showAnalysis", {
+      word: "waefrathi",
+      project: stranger,
+    });
+    assert.strictEqual(api.lastAnalysis()?.word, "membaca");
+    assert.ok(!api.loadedProjects().some((l) => l.project.includes("Elsewhere")));
+
     const back = await vscode.window.showTextDocument(doc, { viewColumn: editor.viewColumn });
     back.selection = new vscode.Selection(0, 12, 0, 12);
     await until(() => api.lastAnalysis()?.word === "waefrathi", "the panel to follow the cursor");

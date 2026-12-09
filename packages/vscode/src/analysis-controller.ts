@@ -55,8 +55,7 @@ export class AnalysisController {
     string,
     { analyzer: Analyzer | undefined; seenGrammar: string | undefined; unwatch?: () => void }
   >();
-  /** The project of each word of the running selection, so a click on one analyses it under its own grammar. */
-  private selectionProjects = new Map<string, string | undefined>();
+
   private seq = 0;
   /** Generation of the selection or document run; a cursor move leaves a document run alone. */
   private runSeq = 0;
@@ -93,11 +92,6 @@ export class AnalysisController {
     return this.show1(word, project);
   }
 
-  /** The project of a word in the selection list shown (a click on it analyses it under that grammar). */
-  selectedProject(word: string): string | undefined {
-    return this.selectionProjects.get(word);
-  }
-
   /**
    * The text selection changed to these words (already split; this dedupes). `scope: "document"`
    * is a whole document: always a plain parse (L1), and a cursor move does not cancel it.
@@ -107,12 +101,14 @@ export class AnalysisController {
     opts: { scope?: "selection" | "document" } = {},
   ): Promise<void> {
     this.clearTimer();
-    // One entry per word text: the same spelling in two languages shows once, under the first one's project.
+    // One entry per (project, word): the same spelling in two languages is two words with their own analyses.
     const first = new Map<string, Target>();
-    for (const t of words) if (!first.has(t.word)) first.set(t.word, t);
+    for (const t of words) {
+      const key = `${t.project ?? ""}\u0000${t.word}`;
+      if (!first.has(key)) first.set(key, t);
+    }
     const all = [...first.values()];
     const unique = all.slice(0, this.opts.selectionCap);
-    this.selectionProjects = new Map(unique.map((t) => [t.word, t.project]));
     if (unique.length === 0) return;
     const scope = opts.scope ?? "selection";
     this.capNote = undefined;
@@ -130,7 +126,7 @@ export class AnalysisController {
       const analyzer = await this.resolve(project);
       if (!live()) return;
       if (!analyzer) {
-        this.finishRun(run, "No project is open.");
+        this.finishRun(run, "The engine for this word's project is not available.");
         return;
       }
       const r = await analyzer.analyze(word, { detail: mode });
@@ -139,14 +135,14 @@ export class AnalysisController {
         this.finishRun(run, r.error.message);
         return;
       }
-      items.push({ word, analysis: r.value });
+      items.push({ word, analysis: r.value, ...(project ? { project } : {}) });
       sel.done++;
       if (mode === "full" || sel.done % LIGHT_NOTIFY_EVERY === 0) this.opts.onChange();
     }
     const shown = mode === "full" ? items.find((i) => i.analysis.analyses.length > 0) : undefined;
     if (shown) {
       this.state.analysis = shown.analysis;
-      this.state.analysisProject = this.selectionProjects.get(shown.word);
+      this.state.analysisProject = shown.project;
     }
     const cut = all.length - unique.length;
     if (cut > 0) this.capNote = `Showing the first ${unique.length} of ${all.length} words.`;

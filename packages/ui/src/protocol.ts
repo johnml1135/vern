@@ -6,6 +6,8 @@ import type { FwmdDocument, GuideChecks } from "@vern/fwmd";
 export interface SelectionItem {
   word: string;
   analysis: WordAnalysis;
+  /** The project whose grammar analysed it (the same spelling in two languages is two items); absent: the open project. */
+  project?: string;
 }
 
 export interface SelectionState {
@@ -40,7 +42,7 @@ export interface Api {
   /** Copy a `silfw:` link to the clipboard; the host owns the clipboard. */
   "link.copy": { params: { link: string }; result: null };
   /** Show one word of a selection in full. */
-  "analysis.show": { params: { word: string }; result: null };
+  "analysis.show": { params: { word: string; project?: string }; result: null };
   /** The Guide working copy the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
   /** Read-only checks of the previewed working copy's `{.interlinear}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the working copy's. */
