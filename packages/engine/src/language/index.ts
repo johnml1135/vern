@@ -10,7 +10,7 @@ export {
   type CatalogProject,
   chooseGrammar,
   type GrammarChoice,
-  matchesVernacular,
+  vernacularMatcher,
 } from "./grammar.ts";
 export {
   type LanguageFile,

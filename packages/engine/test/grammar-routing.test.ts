@@ -267,6 +267,33 @@ describe("a routed search extracts each file once", () => {
   });
 });
 
+describe("a routed search keeps its project's casing rules", () => {
+  it("lowercases a Turkish project's words by Turkish rules", async () => {
+    const TR = "/cache/tr.fwdata";
+    const t = routed();
+    const r = await searchWorkspaceRouted(
+      t.deps({ catalog: [{ project: TR, vernacular: ["tr"] }], defaultProject: TR }),
+      query,
+      [file("t.xml", '<p xml:lang="tr">\u0130stanbul I\u015f\u0131k</p>')],
+    );
+    expect(r.ok).toBe(true);
+    expect(t.asked[TR]).toEqual([
+      "\u0130stanbul",
+      "I\u015f\u0131k",
+      "istanbul",
+      "\u0131\u015f\u0131k",
+    ]);
+  });
+
+  it("returns cancelled when the run is aborted before any span routes", async () => {
+    const t = routed();
+    const ac = new AbortController();
+    ac.abort();
+    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { signal: ac.signal });
+    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+  });
+});
+
 describe("searchWorkspaceRouted limits", () => {
   it("starts no further serve once the run is aborted", async () => {
     const t = routed();

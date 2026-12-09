@@ -9,8 +9,8 @@ import {
 import type { PanGlossEngine } from "../engine.ts";
 import {
   type LanguageSources,
-  matchesVernacular,
   resolveSpanLanguages,
+  vernacularMatcher,
 } from "../language/index.ts";
 import type { Result } from "../types.ts";
 import { yieldToLoop } from "./files.ts";
@@ -252,7 +252,7 @@ export interface VernacularFilter {
 export const vernacularFilter = (
   tags: readonly string[],
   sources: VernacularFilter["sources"],
-): VernacularFilter => ({ tags, sources, accepts: (l) => matchesVernacular(l, tags) });
+): VernacularFilter => ({ tags, sources, accepts: vernacularMatcher(tags) });
 
 export interface FindOptions {
   /** Finds the words of a text (`segment`); the loaded project's writing systems decide what a letter is. */

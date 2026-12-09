@@ -1,4 +1,5 @@
 import type { PanGlossEngine } from "../engine.ts";
+import { fail } from "../internal/util.ts";
 import { type CatalogProject, chooseGrammar, type LanguageSources } from "../language/index.ts";
 import type { Result, SearchHit } from "../types.ts";
 import { type FileOmissions, noOmissions } from "./files.ts";
@@ -202,7 +203,8 @@ export async function searchWorkspaceRouted(
 ): Promise<Result<WorkspaceOutcome>> {
   const choose = (languages: readonly string[]) =>
     chooseGrammar(languages, deps.catalog, deps.defaultProject)?.project;
-  // One extraction per file serves the routing and every project's word-finding.
+  // One extraction per file serves the routing and every project's word-finding. All of them are held
+  // for the run; the host's file caps (`collectFiles`) bound that.
   const extracted = await extractFiles(files, {
     ...(opts.code ? { code: opts.code } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
@@ -223,8 +225,10 @@ export async function searchWorkspaceRouted(
     if (!d.ok) return d;
     const resolved = resolveQuery(query, d.value.lexicon);
     if (!resolved.ok) return resolved;
+    const entry = deps.catalog.find((p) => p.project === project);
+    if (!entry) return fail("unknown_project", `project ${project} is not in the grammar catalog`);
     const vernacular: VernacularFilter = {
-      tags: deps.catalog.find((p) => p.project === project)?.vernacular ?? [],
+      tags: entry.vernacular,
       sources: deps.sources,
       accepts: (languages) => choose(languages) === project,
     };
