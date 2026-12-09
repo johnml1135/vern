@@ -1,0 +1,242 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  type AcceptTarget,
+  FakeEngine,
+  type FakeEngineData,
+  factsOfClass,
+  posSignature,
+  readRoots,
+  type StemChoice,
+  type WordClass,
+  type WordFacts,
+} from "@vern/engine";
+import { afterEach, describe, expect, it } from "vitest";
+import { RootFinderController, type RootFinderDeps } from "./root-finder-controller.ts";
+
+const NOUN = posSignature({ id: "n", label: "noun" }, 3);
+const VERB = posSignature({ id: "v", label: "verb" }, 2);
+const choice = (stem: string, cls = NOUN): StemChoice => ({
+  stem,
+  class: cls,
+  parse: { surface: stem, morphs: [{ form: stem, kind: "stem" }] },
+});
+
+const stems: Record<string, StemChoice[]> = {
+  kitabu: [choice("kitab")],
+  kitabuni: [choice("kitab")],
+  vitabu: [choice("kitab"), choice("tab")],
+  kiti: [choice("kit", VERB)],
+};
+
+const classes: Record<string, [number, WordClass]> = {
+  kitabu: [5, "unknown"],
+  kitabuni: [1, "unknown"],
+  vitabu: [2, "unknown"],
+  kiti: [10, "unknown"],
+  mtoto: [7, "accepted"],
+  chat: [3, "other-language"],
+};
+const facts = (): WordFacts[] =>
+  Object.entries(classes).map(([w, [n, c]]) => factsOfClass(w, n, c));
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+async function setup(data: Partial<FakeEngineData> = {}, over: Partial<RootFinderDeps> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "vern-rootfinder-"));
+  dirs.push(dir);
+  mkdirSync(join(dir, "ws"));
+  const engine = new FakeEngine({ analyses: {}, known: ["mtoto"], stems, ...data });
+  await engine.loadProject("/p");
+  const target: AcceptTarget = {
+    workspaceDir: join(dir, "ws"),
+    lang: "swh",
+    grammarName: "Swahili",
+    glossLanguage: "en",
+  };
+  const log = { changed: 0, reloads: 0, ignored: [] as string[], accepted: 0, prepared: 0 };
+  const deps: RootFinderDeps = {
+    projects: () => [{ project: "/p", label: "Swahili" }],
+    defaultProject: () => "/p",
+    prepare: async () => {
+      log.prepared++;
+      return { ok: true, value: facts() };
+    },
+    engine: async () => ({ ok: true, value: engine }),
+    store: () => ({ ok: true, value: target }),
+    reload: async () => {
+      log.reloads++;
+      return { ok: true, value: undefined };
+    },
+    ignore: async (_p, words) => void log.ignored.push(...words),
+    accepted: () => void log.accepted++,
+    changed: () => void log.changed++,
+    log: () => {},
+    ...over,
+  };
+  const c = new RootFinderController(deps);
+  await c.open();
+  return { c, engine, target, log };
+}
+
+const summary = (c: RootFinderController) =>
+  c.state().rows.map((r) => [r.stem, r.classLabel, r.wordCount, r.tokens]);
+
+describe("RootFinderController", () => {
+  it("counts the unknown words that are not another language before any run", async () => {
+    const { c, engine } = await setup();
+    expect(c.state()).toMatchObject({
+      availability: "ready",
+      matching: 4,
+      tokens: 18,
+      status: "idle",
+    });
+    expect(engine.stemsCalls).toEqual([]);
+  });
+
+  it("proposes, groups across words and ranks by words explained then tokens", async () => {
+    const { c, engine } = await setup();
+    await c.run();
+    const s = c.state();
+    expect(s.status).toBe("done");
+    expect(s.progress).toEqual({ done: 4, total: 4 });
+    expect(summary(c)).toEqual([
+      ["kitab", "noun", 3, 8],
+      ["kit", "verb", 1, 10],
+      ["tab", "noun", 1, 2],
+    ]);
+    expect(s.rows[0]?.words.map((w) => w.word)).toEqual(["kitabu", "vitabu", "kitabuni"]);
+    expect(s.rows[0]?.words[0]?.parse).toBe("kitab");
+    expect(engine.stemsCalls[0]?.limit).toBe(5);
+    // Most frequent words go first.
+    expect(engine.stemsCalls[0]?.words[0]).toBe("kiti");
+  });
+
+  it("resumes the words a stopped request did not finish", async () => {
+    const { c, engine } = await setup({ stemsPerCall: 2 });
+    await c.run();
+    expect(summary(c)).toHaveLength(3);
+    expect(engine.stemsCalls.length).toBeGreaterThan(1);
+    expect(c.state().notes).toEqual([]);
+  });
+
+  it("is quiet when PanGloss lacks stems: no error, no request, the count still shows", async () => {
+    const { c, engine } = await setup({ stems: undefined });
+    await c.run();
+    const s = c.state();
+    expect(s).toMatchObject({ availability: "no-stems", status: "idle", matching: 4 });
+    expect(s.message).toBe("This PanGloss does not offer root proposals yet.");
+    expect(s.error).toBeUndefined();
+    expect(s.rows).toEqual([]);
+    expect(engine.stemsCalls).toEqual([]);
+  });
+
+  it("accepts rows into the roots file, sends the lexicon, and drops rows whose words now parse", async () => {
+    const { c, engine, target, log } = await setup();
+    await c.run();
+    const key = c.state().rows[0]?.key as string;
+    const r = await c.accept([{ key }]);
+    expect(r).toEqual({ ok: true, value: 1 });
+    const doc = readRoots(target.workspaceDir, "swh");
+    expect(doc.ok && doc.value?.entries.map((e) => [e.stem, e.signatures])).toEqual([
+      ["kitab", [NOUN.id]],
+    ]);
+    expect(engine.lexiconCalls).toBe(1);
+    expect(log.reloads).toBe(0);
+    expect(log.accepted).toBe(1);
+    // kitabu, vitabu and kitabuni parse now; "vitabu" also left the "tab" row, which had only it.
+    expect(summary(c)).toEqual([["kit", "verb", 1, 10]]);
+    expect(c.state().notes).toEqual(["Added 1 root."]);
+  });
+
+  it("accepts several rows at once, with an edited stem and gloss", async () => {
+    const { c, target } = await setup();
+    await c.run();
+    const rows = c.state().rows;
+    const kitab = rows.find((r) => r.stem === "kitab")?.key as string;
+    const kit = rows.find((r) => r.stem === "kit")?.key as string;
+    const r = await c.accept([
+      { key: kitab, gloss: "book" },
+      { key: kit, stem: "kiti", gloss: "chair" },
+    ]);
+    expect(r).toEqual({ ok: true, value: 2 });
+    const doc = readRoots(target.workspaceDir, "swh");
+    expect(doc.ok && doc.value?.entries.map((e) => [e.stem, e.gloss]).sort()).toEqual([
+      ["kitab", "book"],
+      ["kiti", "chair"],
+    ]);
+    // The edited stem does not explain "kiti" (the grammar wants "kit"), so that row stays for another look.
+    expect(summary(c)).toEqual([["kit", "verb", 1, 10]]);
+  });
+
+  it("restarts the serve when PanGloss lacks lexicon", async () => {
+    const { c, engine, log } = await setup({ noLexicon: true });
+    await c.run();
+    await c.accept([{ key: c.state().rows[0]?.key as string }]);
+    expect(engine.lexiconCalls).toBe(0);
+    expect(log.reloads).toBe(1);
+  });
+
+  it("keeps the rows and says so when the roots cannot be written", async () => {
+    const { c } = await setup(
+      {},
+      { store: () => ({ ok: false, error: { code: "no_workspace", message: "open a folder" } }) },
+    );
+    await c.run();
+    const r = await c.accept([{ key: c.state().rows[0]?.key as string }]);
+    expect(r.ok).toBe(false);
+    expect(c.state().error).toBe("open a folder");
+    expect(c.state().rows).toHaveLength(3);
+  });
+
+  it("rejects rows for the session and ignores the words of a row", async () => {
+    const { c, log } = await setup();
+    await c.run();
+    const rows = c.state().rows;
+    c.reject([rows.find((r) => r.stem === "tab")?.key as string]);
+    expect(summary(c).map((r) => r[0])).toEqual(["kitab", "kit"]);
+    await c.ignore([rows.find((r) => r.stem === "kit")?.key as string]);
+    expect(log.ignored).toEqual(["kiti"]);
+    expect(summary(c)).toEqual([["kitab", "noun", 3, 8]]);
+  });
+
+  it("a new filter cancels, clears the rows and recounts; a bad pattern is an error value", async () => {
+    const { c, log } = await setup();
+    await c.run();
+    const before = log.prepared;
+    await c.setFilter({ pattern: "^k", caseInsensitive: true });
+    expect(c.state()).toMatchObject({
+      status: "idle",
+      rows: [],
+      filter: { pattern: "^k", caseInsensitive: true },
+    });
+    expect(log.prepared).toBe(before + 1);
+    expect(c.state().matching).toBe(3);
+    await c.setFilter({ pattern: "(" });
+    expect(c.state().status).toBe("error");
+    expect(c.state().error).toMatch(/./);
+  });
+
+  it("cancel keeps the rows that arrived", async () => {
+    let release: (() => void) | undefined;
+    const { c, engine } = await setup({ stemsPerCall: 1 });
+    const inner = engine.stems.bind(engine);
+    let n = 0;
+    engine.stems = async (w, o) => {
+      if (++n === 2) await new Promise<void>((r) => (release = r));
+      return inner(w, o);
+    };
+    const running = c.run();
+    while (!release) await new Promise((r) => setTimeout(r, 1));
+    expect(c.state().status).toBe("running");
+    c.cancel();
+    release();
+    await running;
+    expect(c.state().status).toBe("cancelled");
+    expect(c.state().rows.length).toBeGreaterThan(0);
+  });
+});

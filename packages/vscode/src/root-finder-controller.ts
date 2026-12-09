@@ -1,0 +1,429 @@
+import {
+  type AcceptTarget,
+  acceptRoots,
+  type CheckVerdict,
+  type ClassSignature,
+  classPickerFromCatalog,
+  type EngineError,
+  filterUnknownWords,
+  groupCandidates,
+  type PanGlossEngine,
+  proposeStems,
+  type Result,
+  type RootCandidate,
+  type StemParse,
+  supportsOp,
+  type WordFacts,
+  type WordPattern,
+  type WordProposal,
+} from "@vern/engine";
+import type { RootAcceptItem, RootFinderState, RootRowState } from "@vern/ui/host";
+
+/** What the host gives the controller; no `vscode` in it. */
+export interface RootFinderDeps {
+  /** The languages (grammar projects) a run can be for, and the one a view starts on. */
+  projects(): { project: string; label: string }[];
+  defaultProject(): string | undefined;
+  /**
+   * Reads the workspace and classifies the words `filter` keeps for one project (the Words view's reading), and
+   * returns what is known of every word it classified, with its tokens.
+   */
+  prepare(project: string, filter: WordPattern, signal: AbortSignal): Promise<Result<WordFacts[]>>;
+  /** The project's engine, loaded on first use. */
+  engine(project: string): Promise<Result<PanGlossEngine>>;
+  /** Where an accepted root is written, or why it cannot be. */
+  store(project: string): Result<AcceptTarget>;
+  /** Stops the project's serve and loads it again: the native way to pick up a new lexicon when PanGloss lacks `lexicon`. */
+  reload(project: string): Promise<Result<void>>;
+  /** Puts words on the project's ignore list. */
+  ignore(project: string, words: string[]): Promise<void>;
+  /** Roots changed what the grammar accepts: drop what was remembered about it and refresh the squiggles. */
+  accepted(project: string): void;
+  changed(): void;
+  log(line: string): void;
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const cancelled = (e: EngineError) => e.code === "cancelled";
+
+/** A parse as text: morphemes joined with `+`, a gloss in brackets; the surface when the morphs are not said. */
+export function parseText(p: StemParse): string {
+  const morphs = p.morphs.map((m) => (m.gloss ? `${m.form}(${m.gloss})` : m.form)).join("+");
+  return morphs !== "" ? morphs : (p.surface ?? "");
+}
+
+const emptyFilter = (): WordPattern => ({ pattern: "" });
+
+/**
+ * The Root finder's model: the unknown words that are not another language and match a regex (the Words view's
+ * `filterUnknownWords`), PanGloss's batch `stems` over them in chunks, candidates grouped by (stem, class), and
+ * Accept (write the Added stems, hand PanGloss the new lexicon, re-check) / Reject / Ignore.
+ */
+export class RootFinderController {
+  readonly #deps: RootFinderDeps;
+  #project: string | undefined;
+  #filter: WordPattern = emptyFilter();
+  #availability: RootFinderState["availability"] = "ready";
+  #availabilityMessage: string | undefined;
+  #status: RootFinderState["status"] = "idle";
+  #matching: WordFacts[] | undefined;
+  #progress = { done: 0, total: 0 };
+  #proposals = new Map<string, WordProposal>();
+  /** Words that parse now (after an accept) or that were ignored: no row shows them. */
+  readonly #settled = new Set<string>();
+  readonly #rejected = new Set<string>();
+  #notes: string[] = [];
+  #error: string | undefined;
+  #run: AbortController | undefined;
+  /** Bumped by every filter, project change and run, so a late answer to an older one is dropped. */
+  #epoch = 0;
+
+  constructor(deps: RootFinderDeps) {
+    this.#deps = deps;
+  }
+
+  get filter(): WordPattern {
+    return this.#filter;
+  }
+
+  /** The words a run would ask about, now. */
+  get matching(): readonly WordFacts[] | undefined {
+    return this.#matching;
+  }
+
+  /** First sight of the view: count the matching words for the default project. */
+  open(): Promise<void> {
+    this.#project ??= this.#deps.defaultProject();
+    return this.#count();
+  }
+
+  /** The project or its settings changed: everything read is stale. */
+  invalidate(): void {
+    this.#run?.abort();
+    this.#run = undefined;
+    this.#epoch++;
+    this.#project = undefined;
+    this.#matching = undefined;
+    this.#clearResults();
+    this.#status = "idle";
+    this.#availability = "ready";
+    this.#availabilityMessage = undefined;
+    this.#error = undefined;
+    this.#deps.changed();
+  }
+
+  dispose(): void {
+    this.#run?.abort();
+  }
+
+  /** A new filter (or language): cancels the run, clears the rows, recounts. */
+  setFilter(filter: WordPattern, project?: string): Promise<void> {
+    this.#filter = filter;
+    if (project !== undefined) this.#project = project;
+    this.#clearResults();
+    return this.#count();
+  }
+
+  #clearResults(): void {
+    this.#run?.abort();
+    this.#run = undefined;
+    this.#epoch++;
+    this.#proposals.clear();
+    this.#settled.clear();
+    this.#rejected.clear();
+    this.#notes = [];
+    this.#progress = { done: 0, total: 0 };
+    if (this.#status === "running" || this.#status === "cancelled" || this.#status === "done")
+      this.#status = "idle";
+  }
+
+  /** Reads the workspace for the matching words (no PanGloss `stems` yet). */
+  async #count(): Promise<void> {
+    const project = this.#project;
+    if (!project) {
+      this.#availability = "no-project";
+      this.#availabilityMessage = "Pick a FieldWorks project first.";
+      this.#deps.changed();
+      return;
+    }
+    this.#availability = "ready";
+    this.#availabilityMessage = undefined;
+    const mine = new AbortController();
+    this.#run?.abort();
+    this.#run = mine;
+    const epoch = ++this.#epoch;
+    this.#error = undefined;
+    this.#status = "scanning";
+    this.#deps.changed();
+    const r = await this.#read(project, mine.signal);
+    if (epoch !== this.#epoch) return;
+    if (this.#run === mine) this.#run = undefined;
+    if (!r.ok) {
+      if (!cancelled(r.error)) this.#fail(r.error);
+      return;
+    }
+    this.#matching = r.value;
+    this.#status = "idle";
+    await this.#gate(project);
+    this.#deps.changed();
+  }
+
+  async #read(project: string, signal: AbortSignal): Promise<Result<WordFacts[]>> {
+    try {
+      const facts = await this.#deps.prepare(project, this.#filter, signal);
+      if (!facts.ok) return facts;
+      // The one reading of "unknown, not another language, matching": the Words view's own filter.
+      const kept = filterUnknownWords(facts.value, this.#filter);
+      if (!kept.ok) return kept;
+      return { ok: true, value: kept.value.words };
+    } catch (e) {
+      return { ok: false, error: { code: "roots_failed", message: message(e) } };
+    }
+  }
+
+  /** Says quietly whether the loaded PanGloss offers root proposals. */
+  async #gate(project: string): Promise<void> {
+    const engine = await this.#deps.engine(project);
+    if (!engine.ok) {
+      this.#availability = "no-project";
+      this.#availabilityMessage = engine.error.message;
+      return;
+    }
+    if (!supportsOp(engine.value, "stems")) {
+      this.#availability = "no-stems";
+      this.#availabilityMessage = "This PanGloss does not offer root proposals yet.";
+    }
+  }
+
+  /** Asks PanGloss for roots for every matching word, in chunks; rows appear as the chunks arrive. */
+  async run(): Promise<void> {
+    const project = this.#project;
+    if (!project) return this.#count();
+    this.#run?.abort();
+    const mine = new AbortController();
+    this.#run = mine;
+    const epoch = ++this.#epoch;
+    this.#proposals.clear();
+    this.#settled.clear();
+    this.#rejected.clear();
+    this.#notes = [];
+    this.#error = undefined;
+    this.#status = "scanning";
+    this.#progress = { done: 0, total: 0 };
+    this.#deps.changed();
+    const read = await this.#read(project, mine.signal);
+    if (epoch !== this.#epoch) return;
+    if (!read.ok) return this.#end(mine, read.error);
+    this.#matching = read.value;
+    const engine = await this.#deps.engine(project);
+    if (epoch !== this.#epoch) return;
+    if (!engine.ok) return this.#end(mine, engine.error);
+    if (!supportsOp(engine.value, "stems")) {
+      this.#availability = "no-stems";
+      this.#availabilityMessage = "This PanGloss does not offer root proposals yet.";
+      this.#status = "idle";
+      if (this.#run === mine) this.#run = undefined;
+      this.#deps.changed();
+      return;
+    }
+    this.#availability = "ready";
+    this.#availabilityMessage = undefined;
+    const counts = new Map(read.value.map((w) => [w.word, w.count]));
+    // Most frequent first: the words that explain most appear in the first chunks.
+    const words = [...counts.keys()].sort(
+      (a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || (a < b ? -1 : a > b ? 1 : 0),
+    );
+    this.#status = "running";
+    this.#progress = { done: 0, total: words.length };
+    this.#deps.changed();
+    const outcome = await proposeStems(engine.value, words, {
+      signal: mine.signal,
+      onChunk: (chunk) => {
+        if (epoch !== this.#epoch) return;
+        for (const r of chunk)
+          this.#proposals.set(r.word, {
+            word: r.word,
+            count: counts.get(r.word) ?? 0,
+            choices: r.choices,
+          });
+        this.#progress = { done: this.#progress.done + chunk.length, total: words.length };
+        this.#deps.changed();
+      },
+    });
+    if (epoch !== this.#epoch) return;
+    if (!outcome.ok) return this.#end(mine, outcome.error);
+    const { undecided, cancelled: stopped, stopReason } = outcome.value;
+    if (undecided.length > 0)
+      this.#notes.push(
+        `PanGloss could not decide ${undecided.length} word${undecided.length === 1 ? "" : "s"} (${stopReason ?? "stopped"}); they have no proposal.`,
+      );
+    this.#status = stopped ? "cancelled" : "done";
+    if (this.#run === mine) this.#run = undefined;
+    this.#deps.changed();
+  }
+
+  cancel(): void {
+    if (this.#status !== "running" && this.#status !== "scanning") return;
+    this.#run?.abort();
+    this.#run = undefined;
+    this.#epoch++;
+    this.#status = "cancelled";
+    this.#deps.changed();
+  }
+
+  reject(keys: readonly string[]): void {
+    for (const k of keys) this.#rejected.add(k);
+    this.#deps.changed();
+  }
+
+  /** Puts every word of the rows on the ignore list; the rows drop the words at once. */
+  async ignore(keys: readonly string[]): Promise<void> {
+    const project = this.#project;
+    if (!project) return;
+    const words = new Set<string>();
+    for (const row of this.#rows())
+      if (keys.includes(row.key)) for (const w of row.words) words.add(w.word);
+    if (words.size === 0) return;
+    await this.#deps.ignore(project, [...words]);
+    for (const w of words) this.#settled.add(w);
+    this.#notes.push(`Ignored ${words.size} word${words.size === 1 ? "" : "s"}.`);
+    this.#deps.changed();
+  }
+
+  /**
+   * Writes the rows as Added stems in one write, hands PanGloss the new lexicon (`lexicon`, else a restart of the
+   * serve), then re-checks the words those rows explained: a word that now parses leaves every row.
+   */
+  async accept(items: readonly RootAcceptItem[]): Promise<Result<number>> {
+    const project = this.#project;
+    if (!project) return this.#acceptFailed({ code: "no_project", message: "no project" });
+    const rows = new Map(this.#rows().map((r) => [r.key, r]));
+    const classes = new Map<string, ClassSignature>();
+    for (const p of this.#proposals.values())
+      for (const c of p.choices) classes.set(c.class.id, c.class);
+    const chosen: {
+      item: { stem: string; gloss: string; class: ClassSignature };
+      row: RootCandidate;
+    }[] = [];
+    for (const it of items) {
+      const row = rows.get(it.key);
+      if (!row) continue;
+      const cls = classes.get(it.classId ?? row.class.id);
+      if (!cls)
+        return this.#acceptFailed({ code: "bad_class", message: `unknown class ${it.classId}` });
+      chosen.push({ item: { stem: it.stem ?? row.stem, gloss: it.gloss ?? "", class: cls }, row });
+    }
+    if (chosen.length === 0) return { ok: true, value: 0 };
+    const target = this.#deps.store(project);
+    if (!target.ok) return this.#acceptFailed(target.error);
+    const written = acceptRoots(
+      target.value,
+      chosen.map((c) => c.item),
+    );
+    if (!written.ok) return this.#acceptFailed(written.error);
+    const engine = await this.#deps.engine(project);
+    if (!engine.ok) return this.#acceptFailed(engine.error);
+    const applied = supportsOp(engine.value, "lexicon")
+      ? await engine.value.lexicon(written.value.document)
+      : await this.#deps.reload(project);
+    this.#deps.accepted(project);
+    const n = written.value.added.length;
+    this.#notes.push(
+      `Added ${n} root${n === 1 ? "" : "s"}${written.value.skipped.length ? `, ${written.value.skipped.length} already there` : ""}.`,
+    );
+    if (!applied.ok) {
+      this.#notes.push(
+        `PanGloss did not take the new roots (${applied.error.message}); they are saved and apply when the grammar reloads.`,
+      );
+      this.#deps.changed();
+      return { ok: true, value: n };
+    }
+    const asked = [...new Set(chosen.flatMap((c) => c.row.words.map((w) => w.word)))];
+    const after = await this.#check(project, asked);
+    if (after.ok) for (const w of after.value) this.#settled.add(w);
+    else this.#notes.push(`Could not re-check the words: ${after.error.message}`);
+    this.#deps.changed();
+    return { ok: true, value: n };
+  }
+
+  #acceptFailed(error: EngineError): Result<number> {
+    this.#error = error.message;
+    this.#deps.log(`Vern roots: ${error.message}`);
+    this.#deps.changed();
+    return { ok: false, error };
+  }
+
+  /** The words `check` accepts now. */
+  async #check(project: string, words: string[]): Promise<Result<Set<string>>> {
+    const engine = await this.#deps.engine(project);
+    if (!engine.ok) return engine;
+    const r = await engine.value.check(words);
+    if (!r.ok) return r;
+    const verdicts: CheckVerdict[] = r.value;
+    return { ok: true, value: new Set(words.filter((_, i) => verdicts[i]?.status === "accepted")) };
+  }
+
+  #fail(error: EngineError): void {
+    this.#run = undefined;
+    this.#status = "error";
+    this.#error = error.message;
+    this.#deps.log(`Vern roots: ${error.message}`);
+    this.#deps.changed();
+  }
+
+  #end(mine: AbortController, error: EngineError): void {
+    if (this.#run === mine) this.#run = undefined;
+    if (cancelled(error)) {
+      this.#status = "cancelled";
+      this.#deps.changed();
+    } else this.#fail(error);
+  }
+
+  /** The grouped rows now: settled words and rejected rows left out, counts recomputed. */
+  #rows(): ReturnType<typeof groupCandidates> {
+    const live = [...this.#proposals.values()].filter((p) => !this.#settled.has(p.word));
+    return groupCandidates(live).filter((r) => !this.#rejected.has(r.key));
+  }
+
+  state(): RootFinderState {
+    const rows = this.#rows();
+    const classes = new Map<string, ClassSignature>();
+    for (const r of rows) classes.set(r.class.id, r.class);
+    for (const p of this.#proposals.values())
+      for (const c of p.choices) classes.set(c.class.id, c.class);
+    const labels = new Map(
+      classPickerFromCatalog([...classes.values()]).map((c) => [c.signature.id, c.label]),
+    );
+    const projects = this.#deps.projects();
+    const matching = this.#matching;
+    return {
+      availability: this.#availability,
+      ...(this.#availabilityMessage ? { message: this.#availabilityMessage } : {}),
+      ...(this.#project ? { project: this.#project } : {}),
+      projects,
+      filter: {
+        pattern: this.#filter.pattern,
+        caseInsensitive: this.#filter.caseInsensitive ?? false,
+      },
+      ...(matching
+        ? { matching: matching.length, tokens: matching.reduce((a, w) => a + w.count, 0) }
+        : {}),
+      status: this.#status,
+      progress: this.#progress,
+      rows: rows.map(
+        (r): RootRowState => ({
+          key: r.key,
+          stem: r.stem,
+          classId: r.class.id,
+          classLabel: labels.get(r.class.id) ?? r.class.id,
+          wordCount: r.wordCount,
+          tokens: r.tokens,
+          words: r.words.map((w) => ({ word: w.word, count: w.count, parse: parseText(w.parse) })),
+        }),
+      ),
+      classes: [...labels].map(([id, label]) => ({ id, label })),
+      notes: [...this.#notes],
+      ...(this.#error ? { error: this.#error } : {}),
+    };
+  }
+}

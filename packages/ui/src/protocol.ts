@@ -79,6 +79,22 @@ export interface Api {
   "search.run": { params: { query: string }; result: null };
   /** Stop the running search; the state becomes `cancelled`. */
   "search.cancel": { params: undefined; result: null };
+  /** What the Root finder shows now. */
+  "roots.current": { params: undefined; result: RootFinderState };
+  /** A new filter (and optionally another language): cancels a run in flight, clears the rows and recounts the matching words. */
+  "roots.filter": {
+    params: { pattern: string; caseInsensitive: boolean; project?: string };
+    result: null;
+  };
+  /** Ask PanGloss for roots for the matching words; a running one is cancelled first. The host posts `vern.changed` as rows arrive. */
+  "roots.run": { params: undefined; result: null };
+  "roots.cancel": { params: undefined; result: null };
+  /** Write the rows as Added stems (`edit` changes a row's stem, class or gloss first), then re-check their words. */
+  "roots.accept": { params: { items: RootAcceptItem[] }; result: null };
+  /** Hide rows for this session. */
+  "roots.reject": { params: { keys: string[] }; result: null };
+  /** Put every word of these rows on the ignore list. */
+  "roots.ignore": { params: { keys: string[] }; result: null };
   /** Reveal an occurrence in an editor. */
   "occurrence.open": { params: { occurrence: Occurrence }; result: null };
 }
@@ -92,6 +108,58 @@ export interface SearchState {
   error?: { code: string; message: string };
   outcome?: WorkspaceOutcome;
   project?: string;
+}
+
+/** One row to accept: its key, and what the person changed in the Edit form (absent fields keep the proposal's). */
+export interface RootAcceptItem {
+  key: string;
+  stem?: string;
+  gloss?: string;
+  classId?: string;
+}
+
+/** One word a root candidate explains, with its parse as text (affixes stripped). */
+export interface RootWordState {
+  word: string;
+  count: number;
+  parse: string;
+}
+
+/** One root candidate: a stem in a class and the unknown words it explains. */
+export interface RootRowState {
+  /** NFC stem and class id: what accept, reject and ignore name. */
+  key: string;
+  stem: string;
+  classId: string;
+  classLabel: string;
+  /** Distinct words explained, and their tokens. */
+  wordCount: number;
+  tokens: number;
+  words: RootWordState[];
+}
+
+/** The Root finder's whole state as plain JSON. */
+export interface RootFinderState {
+  /** `no-stems`: the loaded PanGloss does not offer root proposals yet (quiet: the filter and count still work). */
+  availability: "ready" | "no-project" | "no-stems";
+  message?: string;
+  project?: string;
+  projects: { project: string; label: string }[];
+  filter: { pattern: string; caseInsensitive: boolean };
+  /** Unknown words, not another language, matching the filter; undefined until counted. */
+  matching?: number;
+  /** Their tokens. */
+  tokens?: number;
+  status: "idle" | "scanning" | "running" | "done" | "cancelled" | "error";
+  /** Words asked about, of the matching ones. */
+  progress: { done: number; total: number };
+  /** Ranked by words explained, then tokens. */
+  rows: RootRowState[];
+  /** Classes seen in the proposals, for the Edit form. */
+  classes: { id: string; label: string }[];
+  /** Quiet lines: words PanGloss could not decide, what an accept did. */
+  notes: string[];
+  error?: string;
 }
 
 /** The checks of one working copy revision; the view shows them only against that revision. */
