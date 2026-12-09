@@ -1,0 +1,68 @@
+import { COST_MODEL_VERSION, DEFAULT_COSTS, KEY_COSTS } from "./costs.ts";
+import { keyDistance, keyPosition } from "./grid.ts";
+import type { CostTable, KeyboardLayout, LayerName } from "./types.ts";
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** The NFC grapheme a key types, or undefined when it types nothing a word contains (space, control, several graphemes). */
+export function keyGrapheme(typed: string): string | undefined {
+  const s = typed.normalize("NFC");
+  if (s === "" || /[\p{Cc}\p{Z}\p{Cf}]/u.test(s)) return undefined;
+  const parts = [...segmenter.segment(s)];
+  return parts.length === 1 ? s : undefined;
+}
+
+/**
+ * The sparse cost table of a layout: neighbours on the same layer cost `subAdjacent` scaled by distance, the same
+ * physical key on another layer costs `layerSwitch`, every typeable grapheme gets the cheaper `indelKeyed`, and
+ * transposition keeps the default. Where a pair arises twice the cheaper cost wins.
+ */
+export function buildCostTable(layout: KeyboardLayout): CostTable {
+  const sub: Record<string, Record<string, number>> = {};
+  const ins: Record<string, number> = {};
+  const del: Record<string, number> = {};
+  const put = (a: string, b: string, cost: number) => {
+    if (a === b) return;
+    sub[a] ??= {};
+    const row = sub[a] as Record<string, number>;
+    row[b] = Math.min(row[b] ?? 1, round(cost));
+  };
+
+  const keys: { layer: LayerName; iso: string; g: string }[] = [];
+  for (const [layer, map] of Object.entries(layout.layers) as [
+    LayerName,
+    Record<string, string>,
+  ][]) {
+    for (const [iso, typed] of Object.entries(map)) {
+      const g = keyGrapheme(typed);
+      if (g && keyPosition(iso)) keys.push({ layer, iso, g });
+    }
+  }
+  for (const { g } of keys) {
+    ins[g] = KEY_COSTS.indelKeyed;
+    del[g] = KEY_COSTS.indelKeyed;
+  }
+  for (const a of keys) {
+    for (const b of keys) {
+      if (a === b || a.g === b.g) continue;
+      if (a.layer === b.layer) {
+        const d = keyDistance(a.iso, b.iso);
+        if (d !== undefined && d > 0 && d <= KEY_COSTS.maxNeighbourDistance)
+          put(a.g, b.g, KEY_COSTS.subAdjacent * Math.max(d, 1));
+      } else if (a.iso === b.iso) {
+        put(a.g, b.g, KEY_COSTS.layerSwitch);
+      }
+    }
+  }
+  return {
+    schema: "pangloss.costTable/1",
+    id: layout.source,
+    version: `${layout.version}+m${COST_MODEL_VERSION}`,
+    source: layout.source,
+    defaultCosts: { ...DEFAULT_COSTS },
+    sub,
+    ins,
+    del,
+  };
+}

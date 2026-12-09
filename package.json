@@ -15,7 +15,7 @@
     "typecheck": "tsc -b",
     "lint": "biome ci .",
     "test:unit": "vitest run",
-    "check": "node scripts/gen-usfm-markers.mjs --check && biome ci . && tsc -b && vitest run",
+    "check": "node scripts/gen-usfm-markers.mjs --check && node scripts/gen-keyboard-layouts.mjs --check && biome ci . && tsc -b && vitest run",
     "package": "node scripts/package-vsix.mjs",
     "test:vscode": "npm run test -w vern",
     "test:e2e": "npm run test:e2e -w @vern/web"

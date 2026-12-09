@@ -12,6 +12,7 @@
   "dependencies": {
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
-    "@vern/fwmd": "*"
+    "@vern/fwmd": "*",
+    "@keymanapp/common-types": "18.0.255"
   }
 }

@@ -1,6 +1,6 @@
 # Third-party notices
 
-The vern extension bundles or ships the components below. Each is MIT-licensed except saxes (ISC). The licence texts follow the list. The WASM grammars are shipped as files in `dist/grammars/`; the JavaScript libraries are bundled into `dist/extension.cjs` when the extension imports `@vern/extract`.
+The vern extension bundles or ships the components below. Each is MIT-licensed except saxes (ISC) and the CLDR key layouts (Unicode licence, text at the end). The licence texts follow the list. The WASM grammars are shipped as files in `dist/grammars/`; the JavaScript libraries are bundled into `dist/extension.cjs` when the extension imports `@vern/extract`.
 
 - web-tree-sitter 0.27.2 (the tree-sitter runtime, web-tree-sitter.wasm)
   Source: https://github.com/tree-sitter/tree-sitter
@@ -29,6 +29,9 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - USFM marker definitions: `markers-3.1.json` from paranext/usfm-tools, vendored in `packages/extract/vendor/usfm-tools/` (commit e33ce54d1d66564898369c0a250108894bcf060f); `usfm-markers.generated.ts` is generated from it
   Source: https://github.com/paranext/usfm-tools
   Copyright (c) 2025 SIL Global and United Bible Societies.
+- @keymanapp/common-types 18.0.255 (reads a user's Keyman .kmx), with @keymanapp/keyman-version, @keymanapp/ldml-keyboard-constants and restructure 3.0.1
+  Source: https://github.com/keymanapp/keyman (common/web/types), https://github.com/foliojs/restructure
+  Copyright (c) SIL Global / Marc Durdin (Keyman); Copyright (c) Devon Govett (restructure)
 - saxes 6.0.0
   Source: https://github.com/lddubeau/saxes
   Copyright (c) Louis-Dominique Dubeau (ISC)
@@ -48,3 +51,54 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.
 
 THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+## Unicode License (CLDR keyboard layouts)
+
+The key layouts bundled for spell suggestions (`packages/engine/src/keyboard/data/layouts.generated.json`) are generated from the Unicode CLDR release-42 `keyboards/windows` and `keyboards/osx` data (https://github.com/unicode-org/cldr, tag release-42, commit f800890ea86482c2eb5f73224897f4a8bc0b653a), copyright (c) Unicode, Inc. The licence text shipped with that tag, which applies to those data files:
+
+UNICODE, INC. LICENSE AGREEMENT - DATA FILES AND SOFTWARE
+
+See Terms of Use for definitions of Unicode Inc.'s
+Data Files and Software.
+
+NOTICE TO USER: Carefully read the following legal agreement.
+BY DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING UNICODE INC.'S
+DATA FILES ("DATA FILES"), AND/OR SOFTWARE ("SOFTWARE"),
+YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT.
+IF YOU DO NOT AGREE, DO NOT DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE
+THE DATA FILES OR SOFTWARE.
+
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 1991-2022 Unicode, Inc. All rights reserved.
+Distributed under the Terms of Use in https://www.unicode.org/copyright.html.
+
+Permission is hereby granted, free of charge, to any person obtaining
+a copy of the Unicode data files and any associated documentation
+(the "Data Files") or Unicode software and any associated documentation
+(the "Software") to deal in the Data Files or Software
+without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, and/or sell copies of
+the Data Files or Software, and to permit persons to whom the Data Files
+or Software are furnished to do so, provided that either
+(a) this copyright and permission notice appear with all copies
+of the Data Files or Software, or
+(b) this copyright and permission notice appear in associated
+Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT OF THIRD PARTY RIGHTS.
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS
+NOTICE BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL
+DAMAGES, OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE,
+DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+PERFORMANCE OF THE DATA FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder
+shall not be used in advertising or otherwise to promote the sale,
+use or other dealings in these Data Files or Software without prior
+written authorization of the copyright holder.

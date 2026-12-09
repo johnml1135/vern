@@ -7,6 +7,8 @@
       "!**/.tsc",
       "!**/node_modules",
       "!packages/extract/vendor",
+      "!packages/engine/vendor",
+      "!packages/engine/src/keyboard/data/layouts.generated.json",
       "!packages/extract/src/usfm-markers.generated.ts",
       "!**/.vscode-test",
       "!**/test-results",
