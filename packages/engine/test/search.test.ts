@@ -466,15 +466,51 @@ describe("searchMorphemes on FakeEngine", () => {
       expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
     });
 
-    it("passes any other screen error through", async () => {
+    it("passes any other screen error through without splitting", async () => {
       const fake = new FakeEngine(data(words));
       await fake.loadProject("p");
+      let calls = 0;
       const engine = {
         analyze: fake.analyze.bind(fake),
-        screen: async () => ({ ok: false as const, error: { code: "work_limit", message: "x" } }),
+        screen: async () => {
+          calls++;
+          return { ok: false as const, error: { code: "work_limit", message: "x" } };
+        },
       };
       const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), words);
       expect(r).toMatchObject({ ok: false, error: { code: "work_limit" } });
+      expect(calls).toBe(1);
+    });
+
+    it("fails with deadline, inventing no status, when no part is ever answered", async () => {
+      const { engine } = await scripted(["aa"], () => true);
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), ["aa"]);
+      expect(r).toMatchObject({ ok: false, error: { code: "deadline" } });
+    });
+
+    it("stops splitting after a bounded number of requests when every request is refused", async () => {
+      const many = Array.from({ length: 2000 }, (_, i) => `w${i}`);
+      const { engine, asked } = await scripted(many, () => true);
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), many);
+      expect(r).toMatchObject({ ok: false, error: { code: "deadline" } });
+      expect(asked.length).toBe(2 * 11 + 8);
+    });
+
+    it("settles the words left past the cap when some part was answered", async () => {
+      const many = Array.from({ length: 2000 }, (_, i) => `w${i}`);
+      // Only the first quarter-or-smaller request is answered; everything else is refused.
+      const { engine, asked } = await scripted(
+        many,
+        (ws) => !ws.every((w) => many.indexOf(w) < 100) || ws.length > 50,
+      );
+      const r = await searchMorphemes({ engine }, morphQuery(`entry:${ROOT_BACA}`), many, {
+        maxConfirm: 0,
+      });
+      expect(asked.length).toBeLessThanOrEqual(2 * 11 + 8);
+      expect(r.ok && r.value.deadlineSettled).toBeGreaterThan(0);
+      expect(r.ok && r.value.counts.maybe + r.value.counts.undecided + r.value.counts.no).toBe(
+        2000,
+      );
     });
   });
 });

@@ -136,8 +136,8 @@ export function SearchView({ state, onRun, onCancel, onOpen }: SearchViewProps) 
           ))}
           {o.deadlineSettled > 0 ? (
             <p role="note">
-              {o.deadlineSettled} wordforms are undecided: the screen hit its time limit on each
-              (reason deadline).
+              {o.deadlineSettled} {o.deadlineSettled === 1 ? "word was" : "words were"} not screened
+              in time and {o.deadlineSettled === 1 ? "was" : "were"} checked by parsing.
             </p>
           ) : null}
           {o.truncated > 0 ? (

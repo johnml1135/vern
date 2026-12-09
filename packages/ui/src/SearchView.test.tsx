@@ -99,6 +99,16 @@ describe("SearchView", () => {
     expect(p.onOpen).toHaveBeenCalledWith(occ(4));
   });
 
+  it("says how many words were not screened in time", () => {
+    view({ status: "done", outcome: { ...outcome, deadlineSettled: 1 } });
+    expect(
+      screen.getByText(/1 word was not screened in time and was checked by parsing/),
+    ).toBeTruthy();
+    cleanup();
+    view({ status: "done", outcome: { ...outcome, deadlineSettled: 3 } });
+    expect(screen.getByText(/3 words were not screened in time and were checked/)).toBeTruthy();
+  });
+
   it("notes skipped files and wordforms left out", () => {
     view({ status: "done", outcome: { ...outcome, truncated: 12 } });
     expect(screen.getByText(/12 wordforms were left out/)).toBeTruthy();

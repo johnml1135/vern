@@ -44,6 +44,12 @@ export const DEFAULT_MAX_CONFIRM = 500;
  * down to one word. A single word that still hits the deadline is an `undecided` row with reason `deadline`
  * (counted in `tally.settled`), never a failure of the whole search. Any other error, and a cancel between
  * halves, ends it. A stopped request is an error, so the engine never caches one (#105).
+ *
+ * Requests are capped at `2 * ceil(log2 n) + 8` a call: one slow word costs about 2 log2 n (one failed
+ * request per level and the sibling that succeeds), so the cap leaves room for a few slow words, while a
+ * serve that stops every request ends after a few dozen waits, not 2n. Past the cap the words left are
+ * settled as `deadline` rows. If no request at all was answered, the result is the `deadline` error:
+ * nothing then says how the query was taken, and a status is never invented.
  */
 async function screenSplitting(
   engine: SearchDeps["engine"],
@@ -53,8 +59,25 @@ async function screenSplitting(
   tally: { settled: number },
 ): Promise<Result<ScreenResult>> {
   const leaves: { rows: ScreenRow[]; status?: QueryStatus }[] = [];
+  let budget = 2 * Math.ceil(Math.log2(Math.max(words.length, 2))) + 8;
+  const settle = (part: string[]) => {
+    tally.settled += part.length;
+    leaves.push({
+      rows: part.map((wordform) => ({
+        index: 0,
+        wordform,
+        answer: "undecided" as const,
+        reason: "deadline",
+      })),
+    });
+  };
   const go = async (part: string[]): Promise<Result<void>> => {
     if (signal?.aborted) return fail("cancelled", "search cancelled");
+    if (budget <= 0) {
+      settle(part);
+      return { ok: true, value: undefined };
+    }
+    budget--;
     const r = await engine.screen(objects, part, signal ? { signal } : {});
     if (r.ok) {
       leaves.push(r.value);
@@ -62,10 +85,7 @@ async function screenSplitting(
     }
     if (r.error.code !== "deadline") return r;
     if (part.length === 1) {
-      tally.settled++;
-      leaves.push({
-        rows: [{ index: 0, wordform: part[0] as string, answer: "undecided", reason: "deadline" }],
-      });
+      settle(part);
       return { ok: true, value: undefined };
     }
     const mid = part.length >> 1;
@@ -76,10 +96,10 @@ async function screenSplitting(
   const done = await go(words);
   if (!done.ok) return done;
   const answered = leaves.filter((l): l is ScreenResult => l.status !== undefined);
-  // Every part was a deadline-settled word: nothing says how the query was taken, so it counts as followed.
-  const status: QueryStatus = answered.length
-    ? joinScreens(answered).status
-    : { state: "followed", members: [] };
+  if (answered.length === 0) {
+    return fail("deadline", "screen stopped early: deadline, and no part of it was answered");
+  }
+  const status = joinScreens(answered).status;
   const rows: ScreenRow[] = [];
   for (const l of leaves) for (const r of l.rows) rows.push({ ...r, index: rows.length });
   return { ok: true, value: { rows, status } };
