@@ -56,12 +56,11 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
   for (const raw of results) {
     if (!isObj(raw) || typeof raw.status !== "string" || !CHECK_STATUSES.includes(raw.status))
       return bad("check", "a result lacks a known status");
-    // A `wrong-script` verdict is useless without its fix: a malformed one is a bad reply, never a bare status.
+    // One without a usable fix is still a wrong word, so only that word degrades to `misspelled`.
     const fix = raw.status === "wrong-script" ? mapFix(raw.fix) : undefined;
-    if (raw.status === "wrong-script" && !fix)
-      return bad("check", "wrong-script without a valid fix");
+    const degraded = raw.status === "wrong-script" && !fix;
     out.push({
-      status: raw.status as CheckStatus,
+      status: (degraded ? "misspelled" : raw.status) as CheckStatus,
       ...(fix ? { fix } : {}),
       ...(raw.source === "grammar" || raw.source === "dictionary" ? { source: raw.source } : {}),
       ...(typeof raw.language === "string" ? { language: raw.language } : {}),
@@ -95,9 +94,22 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
   const statuses: string[] = [];
   let complete = true;
   let stopReason: string | undefined;
+  // `screen` and `maxEditsApplied` ride on the reply or on each group; the least favourable one wins.
+  let screen: SuggestOutcome["screen"];
+  let maxEditsApplied: number | undefined;
+  const note = (o: Record<string, unknown>) => {
+    const s = o.screen;
+    if (s === "used" || s === "unavailable" || s === "refused") {
+      if (screen === undefined || screen === "used") screen = s;
+    }
+    if (typeof o.maxEditsApplied === "number")
+      maxEditsApplied = Math.min(maxEditsApplied ?? o.maxEditsApplied, o.maxEditsApplied);
+  };
+  note(reply);
   for (const g of results) {
     if (!isObj(g) || typeof g.status !== "string") return bad("suggest", "a group lacks a status");
     statuses.push(g.status);
+    note(g);
     if (g.complete === false) {
       complete = false;
       if (typeof g.stopReason === "string") stopReason ??= g.stopReason;
@@ -122,6 +134,13 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
           : "unknown-language";
   return {
     ok: true,
-    value: { status, suggestions, complete, ...(stopReason ? { stopReason } : {}) },
+    value: {
+      status,
+      suggestions,
+      complete,
+      ...(stopReason ? { stopReason } : {}),
+      ...(screen ? { screen } : {}),
+      ...(maxEditsApplied !== undefined ? { maxEditsApplied } : {}),
+    },
   };
 }

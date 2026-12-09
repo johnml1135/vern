@@ -1,6 +1,13 @@
 import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
-import { type Result, SETTLED_STATUSES, type SearchAnswer, type SearchHit } from "../types.ts";
+import { screenCannotAnswer } from "../screen.ts";
+import {
+  type QueryStatus,
+  type Result,
+  SETTLED_STATUSES,
+  type SearchAnswer,
+  type SearchHit,
+} from "../types.ts";
 import { compileQuery, matchingAnalyses } from "./query.ts";
 
 export interface SearchDeps {
@@ -32,9 +39,10 @@ export const DEFAULT_MAX_CONFIRM = 500;
  * code is the screen unable to answer for this grammar (a construct its FST does not model, a spent
  * budget), where every wordform is `undecided` and the ids are not the cause.
  */
-function refusal(code: string | undefined, detail: string | undefined, members: string): string {
-  const named = code ?? "unknown";
-  return named.startsWith("mark.")
+function refusal(status: QueryStatus, members: string): string {
+  const named = status.code ?? "unknown";
+  const detail = status.detail;
+  return !screenCannotAnswer(status)
     ? `the screen refused the query (${named}); check the ids: ${members}`
     : `the screen cannot answer for this grammar (${named}${detail ? `: ${detail}` : ""}); no wordform was ruled out`;
 }
@@ -67,7 +75,7 @@ export async function searchMorphemes(
     return fail(
       status.state === "refused" ? "query_refused" : "query_absent",
       status.state === "refused"
-        ? refusal(status.code, status.detail, members)
+        ? refusal(status, members)
         : `no queried object is in the grammar: ${members}`,
     );
   }

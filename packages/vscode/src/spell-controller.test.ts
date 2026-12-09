@@ -268,4 +268,9 @@ describe("SpellController categories, ignore list and wrong-script", () => {
       { start: 0, end: 6, word: "kit\u0430bu", replacement: "kitabu" },
     ]);
   });
+
+  it("ignoring a word also covers its capitalised form (written-then-lower)", async () => {
+    const t = setup({ words: [word("Bad", 0), word("bad", 4)], ignore: { "": ["bad"] } });
+    expect(await run(t)).toEqual([]);
+  });
 });

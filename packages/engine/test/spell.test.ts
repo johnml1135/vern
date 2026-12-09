@@ -206,22 +206,25 @@ describe("wrong-script (feature-detected, PanGloss #1051)", () => {
     });
   });
 
-  it("refuses a wrong-script verdict that carries no usable fix", async () => {
+  it("degrades a wrong-script verdict with no usable fix to misspelled, for that word only", async () => {
     const e = await serve(
       ["check"],
       [
         {
-          request: { op: "check", checks: [{ word: "x" }] },
+          request: { op: "check", checks: [{ word: "x" }, { word: "y" }] },
           response: {
             type: "result",
             op: "check",
-            results: [{ status: "wrong-script" }],
-            wordforms: 1,
+            results: [{ status: "wrong-script" }, { status: "accepted" }],
+            wordforms: 2,
           },
         },
       ],
     );
-    expect(await e.check(["x"])).toMatchObject({ ok: false, error: { code: "bad_reply" } });
+    expect(await e.check(["x", "y"])).toEqual({
+      ok: true,
+      value: [{ status: "misspelled" }, { status: "accepted" }],
+    });
   });
 
   it("maps a script suggestion", async () => {
@@ -286,50 +289,66 @@ describe("suggest settings and slow mode", () => {
     expect(e.suggestCalls[1]).toMatchObject({ timeoutMs: 250, maxSuggestions: 3 });
   });
 
-  it.each(["no-screen", "refused"] as const)(
+  it.each(["no-screen"] as const)(
     "sends maxEdits 1 and says slow when the screen is %s",
     async (screen) => {
       const e = await loaded({ screen });
       const spell = new SpellEngine(e);
-      expect(await spell.isSlow()).toBe(true);
+      expect(spell.slow).toBe(true);
       const r = await spell.suggestions("kitbu");
       expect(e.suggestCalls[0]).toMatchObject({ maxEdits: 1 });
       expect(r).toMatchObject({ kind: "ok", slow: true });
     },
   );
 
-  it("probes the screen once per grammar and keeps the answer; a bad-id refusal is not slow", async () => {
-    let probes = 0;
-    let code = "construct.phonology-rules";
-    const stub = {
-      state: {
-        kind: "ready",
-        project: "/p",
-        loadMs: 0,
-        capabilities: ["suggest", "screen"],
-        grammar: { grammarId: "g1", cacheable: true },
-      },
-      screen: async () => {
-        probes++;
-        return { ok: true, value: { rows: [], status: { state: "refused", code, members: [] } } };
-      },
-      suggest: async () => ({
-        ok: true,
-        value: { status: "none", suggestions: [], complete: true },
-      }),
-    } as unknown as PanGlossEngine;
-    const cache = new SpellCache();
-    expect(await new SpellEngine(stub, { cache }).isSlow()).toBe(true);
-    expect(await new SpellEngine(stub, { cache }).isSlow()).toBe(true);
-    expect(probes).toBe(1);
-    code = "mark.unknown-id";
-    const fresh = new SpellCache();
-    expect(await new SpellEngine(stub, { cache: fresh }).isSlow()).toBe(false);
+  it("shows slow when suggest says the screen was not used or capped edits at 1, and stays silent when it says nothing", async () => {
+    const stub = (extra: object) =>
+      ({
+        state: { kind: "ready", project: "/p", loadMs: 0, capabilities: ["suggest", "screen"] },
+        suggest: async () => ({
+          ok: true,
+          value: { status: "none", suggestions: [], complete: true, ...extra },
+        }),
+      }) as unknown as PanGlossEngine;
+    const slow = async (extra: object) =>
+      (await new SpellEngine(stub(extra)).suggestions("x")) as { slow: boolean };
+    expect((await slow({})).slow).toBe(false);
+    expect((await slow({ screen: "used", maxEditsApplied: 2 })).slow).toBe(false);
+    expect((await slow({ screen: "refused" })).slow).toBe(true);
+    expect((await slow({ screen: "unavailable" })).slow).toBe(true);
+    expect((await slow({ maxEditsApplied: 1 })).slow).toBe(true);
+  });
+
+  it("reads screen and maxEditsApplied from the suggest reply or its groups", async () => {
+    const e = await serve(
+      ["suggest", "screen"],
+      [
+        {
+          request: { op: "suggest", word: "q", maxSuggestions: 10, timeoutMs: 1000 },
+          response: {
+            type: "result",
+            op: "suggest",
+            word: "q",
+            results: [
+              {
+                language: "swh",
+                status: "none",
+                complete: true,
+                screen: "refused",
+                maxEditsApplied: 1,
+              },
+            ],
+          },
+        },
+      ],
+    );
+    const r = await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 });
+    expect(r).toMatchObject({ ok: true, value: { screen: "refused", maxEditsApplied: 1 } });
   });
 
   it("is not slow with a working screen", async () => {
     const spell = new SpellEngine(await loaded());
-    expect(await spell.isSlow()).toBe(false);
+    expect(spell.slow).toBe(false);
     expect(await spell.suggestions("kitbu")).toMatchObject({ slow: false });
   });
 });

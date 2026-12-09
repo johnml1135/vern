@@ -132,7 +132,12 @@ export class SpellController<D extends SpellDoc> {
     const result = await findMisspellings(words, (p) => engines.get(p), {
       signal,
       severity: this.#deps.settings().severity,
-      ignored: (lang, word) => lists.get(lang ?? "")?.has(word.normalize("NFC")) === true,
+      // Follows the check's casePolicy (written-then-lower): ignoring "kitabu" covers "Kitabu".
+      ignored: (lang, word) => {
+        const l = lists.get(lang ?? "");
+        const w = word.normalize("NFC");
+        return l?.has(w) === true || l?.has(w.toLowerCase()) === true;
+      },
       log: (line) => this.#logOnce(line),
       onUnavailable: (p) => seen.set(p, true),
       // One language group lacking `check` outweighs another that answered: unavailable wins.

@@ -4,8 +4,10 @@ import { join } from "node:path";
 /** The ignore list of a language lives at `<workspace folder>/.vern/spell/<language>.txt`. */
 export const IGNORE_DIR = join(".vern", "spell");
 
+/** A tag keeps its letters, digits and `-`; any other character becomes `~hex~`, so two tags never share a file. */
 const safe = (lang: string | undefined) =>
-  (lang ?? "").replace(/[^A-Za-z0-9_-]/g, "_") || "default";
+  (lang ?? "").replace(/[^A-Za-z0-9-]/g, (c) => `~${(c.codePointAt(0) ?? 0).toString(16)}~`) ||
+  "default";
 
 export const ignoreFilePath = (root: string, lang: string | undefined): string =>
   join(root, IGNORE_DIR, `${safe(lang)}.txt`);
@@ -50,7 +52,12 @@ export class IgnoreLists {
     const w = word.normalize("NFC");
     if (!set.has(w)) {
       await mkdir(join(root, IGNORE_DIR), { recursive: true });
-      await appendFile(path, `${w}\n`, "utf8");
+      // A hand-edited file may lack its last newline: the new word must not glue onto the old one.
+      const lead = await readFile(path, "utf8").then(
+        (t) => (t !== "" && !t.endsWith("\n") ? "\n" : ""),
+        () => "",
+      );
+      await appendFile(path, `${lead}${w}\n`, "utf8");
       set.add(w);
       this.#sets.set(path, set);
     }

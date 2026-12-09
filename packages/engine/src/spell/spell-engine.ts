@@ -1,6 +1,5 @@
 import type { CasePolicy } from "../config/types.ts";
 import type { PanGlossEngine } from "../engine.ts";
-import { screenCannotAnswer } from "../screen.ts";
 import type { CheckVerdict, EngineError, Result, SuggestOutcome } from "../types.ts";
 
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
@@ -10,6 +9,10 @@ export type SuggestLookup =
   | { kind: "ok"; outcome: SuggestOutcome; slow: boolean }
   | { kind: "error"; error: EngineError };
 
+/** The slow label: asked edit-1 only up front, or PanGloss says the screen was not used or edits were capped at 1. */
+const slowOf = (o: SuggestOutcome, asked: boolean): boolean =>
+  asked || (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1;
+
 /**
  * Verdicts and suggestions of one project. The grammar's identity (project, grammarId, configHash) empties the
  * cache when it changes; every entry's own key adds the case policy and the language set, so none is shared
@@ -18,8 +21,6 @@ export type SuggestLookup =
 export class SpellCache {
   readonly #limit: number;
   #identity: string | undefined;
-  /** Whether the screen cannot answer for this grammar, learned once by a probe and kept per identity. */
-  screenCannotAnswer: boolean | undefined;
   readonly verdicts = new Map<string, CheckVerdict>();
   readonly suggestions = new Map<string, SuggestOutcome>();
 
@@ -32,7 +33,6 @@ export class SpellCache {
     if (identity !== this.#identity) {
       this.verdicts.clear();
       this.suggestions.clear();
-      this.screenCannotAnswer = undefined;
       this.#identity = identity;
     }
     return identity !== undefined;
@@ -98,26 +98,13 @@ export class SpellEngine {
   }
 
   /**
-   * Slow mode: the screen cannot prefilter this grammar, so `suggest` is asked for edit-1 only. True when the
-   * loaded PanGloss has no `screen`, or when one probe screen is refused for a reason other than a bad id
-   * (`screenCannotAnswer`, the same reading search uses); the probe's answer is kept per grammar identity.
-   * False while the engine is not ready or the probe fails (nothing is known, nothing is kept).
+   * Slow mode known before asking: the loaded PanGloss has no `screen` capability, so `suggest` is capped at
+   * edit-1. False while the engine is not ready. After a reply, `suggest` itself says (`screen`,
+   * `maxEditsApplied`) and that wins; older PanGloss sends neither and stays silent.
    */
-  async isSlow(signal?: AbortSignal): Promise<boolean> {
+  get slow(): boolean {
     const st = this.#engine.state;
-    if (st.kind !== "ready") return false;
-    if (st.capabilities?.includes("screen") === false) return true;
-    const keep = this.#cache.sync(this.#identity());
-    if (this.#cache.screenCannotAnswer !== undefined) return this.#cache.screenCannotAnswer;
-    const r = await this.#engine.screen(
-      [{ kind: "root", id: "00000000-0000-0000-0000-000000000000" }],
-      ["a"],
-      signal ? { signal } : {},
-    );
-    if (!r.ok) return false;
-    const cannot = screenCannotAnswer(r.value.status);
-    if (keep) this.#cache.screenCannotAnswer = cannot;
-    return cannot;
+    return st.kind === "ready" && st.capabilities?.includes("screen") === false;
   }
 
   #key(word: string, languages: readonly string[] | undefined): string {
@@ -173,10 +160,10 @@ export class SpellEngine {
     languages?: readonly string[],
   ): Promise<SuggestLookup> {
     const keep = this.#cache.sync(this.#identity());
-    const slow = await this.isSlow(signal);
+    const slow = this.slow;
     const key = `${this.#key(word, languages)}\0${this.#max}\0${this.#timeoutMs}\0${slow ? 1 : 2}`;
     const hit = this.#cache.suggestions.get(key);
-    if (hit) return { kind: "ok", outcome: hit, slow };
+    if (hit) return { kind: "ok", outcome: hit, slow: slowOf(hit, slow) };
     const r = await this.#engine.suggest(word, {
       maxSuggestions: this.#max,
       timeoutMs: this.#timeoutMs,
@@ -189,6 +176,6 @@ export class SpellEngine {
         ? { kind: "unavailable" }
         : { kind: "error", error: r.error };
     if (keep && r.value.complete) this.#cache.suggestions.set(key, r.value);
-    return { kind: "ok", outcome: r.value, slow };
+    return { kind: "ok", outcome: r.value, slow: slowOf(r.value, slow) };
   }
 }

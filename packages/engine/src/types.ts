@@ -305,6 +305,10 @@ export interface SuggestOutcome {
   /** False when the search stopped early (deadline, cancel, ...); the list is then what was found so far. */
   complete: boolean;
   stopReason?: string;
+  /** Whether the screen prefiltered this search; absent on a PanGloss that does not say (#912). */
+  screen?: "used" | "unavailable" | "refused";
+  /** The edit distance the search was capped at; 1 when the screen was not used. Absent when not said. */
+  maxEditsApplied?: number;
 }
 
 export interface SuggestOptions extends RequestOptions {
