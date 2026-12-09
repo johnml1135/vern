@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import type { ClassSignature, LexiconDocument, SuppliedEntry } from "../src/roots/index.ts";
 import {
   addRoot,
@@ -38,7 +40,22 @@ const demoDir = join(import.meta.dirname, "../../fieldworks/test/fixtures/Demo")
 const NOUN = "10000000-0000-0000-0000-000000000001";
 const VERB = "10000000-0000-0000-0000-000000000002";
 
-const tmp = () => mkdtempSync(join(tmpdir(), "vern-roots-"));
+const made: string[] = [];
+const tmp = () => {
+  const d = mkdtempSync(join(tmpdir(), "vern-roots-"));
+  made.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+/** The value of an ok Result; throws so a failed one fails the test with its error. */
+function must<T>(r: { ok: true; value: T } | { ok: false; error: unknown }): T {
+  if (!r.ok) throw new Error(JSON.stringify(r.error));
+  return r.value;
+}
+const pathOf = (ws: string, lang: string) => must(rootsPath(ws, lang));
+const revOf = (ws: string, lang: string) => must(rootsRevision(ws, lang));
 const sig = (pos: string, label = pos): ClassSignature => posSignature({ id: pos, label }, 1);
 
 function doc(over: Partial<LexiconDocument> = {}): LexiconDocument {
@@ -169,15 +186,15 @@ describe("stable ordering", () => {
 
 describe("read and write", () => {
   test("path is .pangloss/roots.<lang>.json", () => {
-    expect(rootsPath("/w", "swh")).toBe(join("/w", ".pangloss", "roots.swh.json"));
-    expect(() => rootsPath("/w", "../x")).toThrow();
+    expect(pathOf("/w", "swh")).toBe(join("/w", ".pangloss", "roots.swh.json"));
+    expect(rootsPath("/w", "../x")).toMatchObject({ ok: false, error: { code: "bad_language" } });
   });
 
   test("missing file reads as undefined; write then read round trips; no temp file left", () => {
     const ws = tmp();
     expect(readRoots(ws, "xx")).toEqual({ ok: true, value: undefined });
     const d = doc();
-    expect(writeRoots(ws, "xx", d, MISSING)).toEqual({ ok: true, value: rootsPath(ws, "xx") });
+    expect(writeRoots(ws, "xx", d, MISSING)).toEqual({ ok: true, value: pathOf(ws, "xx") });
     expect(readRoots(ws, "xx")).toEqual({ ok: true, value: d });
     expect(readdirSync(join(ws, ".pangloss"))).toEqual(["roots.xx.json"]);
   });
@@ -186,16 +203,16 @@ describe("read and write", () => {
     const ws = tmp();
     const d = doc();
     writeRoots(ws, "xx", d, MISSING);
-    const before = readFileSync(rootsPath(ws, "xx"), "utf8");
+    const before = readFileSync(pathOf(ws, "xx"), "utf8");
     const bad = { ...d, entries: [{ ...(d.entries[0] as SuppliedEntry), stem: "" }] };
-    expect(writeRoots(ws, "xx", bad, { expectedRevision: rootsRevision(ws, "xx") }).ok).toBe(false);
-    expect(readFileSync(rootsPath(ws, "xx"), "utf8")).toBe(before);
+    expect(writeRoots(ws, "xx", bad, { expectedRevision: revOf(ws, "xx") }).ok).toBe(false);
+    expect(readFileSync(pathOf(ws, "xx"), "utf8")).toBe(before);
   });
 
   test("a corrupt file is an error value, not a throw", () => {
     const ws = tmp();
     mkdirSync(join(ws, ".pangloss"));
-    writeFileSync(rootsPath(ws, "xx"), "nope");
+    writeFileSync(pathOf(ws, "xx"), "nope");
     const r = readRoots(ws, "xx");
     expect(r.ok).toBe(false);
   });
@@ -394,20 +411,18 @@ describe("workspace guard and revision", () => {
   test("a write after the file changed is refused and keeps the other edit", () => {
     const ws = tmp();
     writeRoots(ws, "xx", doc(), MISSING);
-    const rev = rootsRevision(ws, "xx");
+    const rev = revOf(ws, "xx");
     const other = emptyDocument("Demo", "fp1", "en");
     writeRoots(ws, "xx", other, { expectedRevision: rev }); // another writer
     const r = writeRoots(ws, "xx", doc(), { expectedRevision: rev });
     expect(r).toMatchObject({ ok: false, error: { code: "revision_conflict" } });
     expect(readRoots(ws, "xx")).toEqual({ ok: true, value: other });
-    expect(writeRoots(ws, "xx", doc(), { expectedRevision: rootsRevision(ws, "xx") }).ok).toBe(
-      true,
-    );
+    expect(writeRoots(ws, "xx", doc(), { expectedRevision: revOf(ws, "xx") }).ok).toBe(true);
   });
 
   test("a missing file has the revision 'missing'", () => {
     const ws = tmp();
-    expect(rootsRevision(ws, "xx")).toBe("missing");
+    expect(revOf(ws, "xx")).toBe("missing");
     expect(writeRoots(ws, "xx", doc(), { expectedRevision: "missing" }).ok).toBe(true);
   });
 });
@@ -416,12 +431,12 @@ describe("revision is required and re-checked at the rename", () => {
   test("a write between the check and the rename is refused and the other edit survives", () => {
     const ws = tmp();
     writeRoots(ws, "xx", doc(), MISSING);
-    const rev = rootsRevision(ws, "xx");
+    const rev = revOf(ws, "xx");
     const other = emptyDocument("Demo", "fp9", "en");
     const r = writeRoots(ws, "xx", doc(), {
       expectedRevision: rev,
       beforeRename: () => {
-        writeFileSync(rootsPath(ws, "xx"), serializeLexiconDocument(other));
+        writeFileSync(pathOf(ws, "xx"), serializeLexiconDocument(other));
       },
     });
     expect(r).toMatchObject({ ok: false, error: { code: "revision_conflict" } });
@@ -496,7 +511,46 @@ describe("FieldWorks guard depth", () => {
 
   test("rootsRevision of a vanished file is 'missing', not a throw", () => {
     const ws = tmp();
-    expect(rootsRevision(ws, "xx")).toBe("missing");
+    expect(revOf(ws, "xx")).toBe("missing");
+  });
+});
+
+describe("the roots store never throws", () => {
+  test("a bad language tag is an error value from every entry point", () => {
+    const ws = tmp();
+    expect(rootsPath(ws, "../x")).toMatchObject({ ok: false, error: { code: "bad_language" } });
+    expect(rootsRevision(ws, "../x")).toMatchObject({ ok: false, error: { code: "bad_language" } });
+    expect(readRoots(ws, "../x")).toMatchObject({ ok: false, error: { code: "bad_language" } });
+    expect(writeRoots(ws, "../x", doc(), MISSING)).toMatchObject({
+      ok: false,
+      error: { code: "bad_language" },
+    });
+  });
+
+  test("a roots file that is a directory (EISDIR) is read_failed, not a throw", () => {
+    const ws = tmp();
+    mkdirSync(pathOf(ws, "xx"), { recursive: true });
+    expect(rootsRevision(ws, "xx")).toMatchObject({ ok: false, error: { code: "read_failed" } });
+    expect(writeRoots(ws, "xx", doc(), MISSING)).toMatchObject({
+      ok: false,
+      error: { code: "read_failed" },
+    });
+  });
+
+  test.skipIf(process.getuid?.() === 0)("an unreadable roots file (EACCES) is read_failed", () => {
+    const ws = tmp();
+    writeRoots(ws, "xx", doc(), MISSING);
+    const file = pathOf(ws, "xx");
+    chmodSync(file, 0o000);
+    try {
+      expect(rootsRevision(ws, "xx")).toMatchObject({ ok: false, error: { code: "read_failed" } });
+      expect(writeRoots(ws, "xx", doc(), { expectedRevision: "x" })).toMatchObject({
+        ok: false,
+        error: { code: "read_failed" },
+      });
+    } finally {
+      chmodSync(file, 0o600);
+    }
   });
 });
 

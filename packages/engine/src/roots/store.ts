@@ -18,10 +18,14 @@ import {
 import type { LexiconDocument, RootsResult } from "./types.ts";
 
 /** `<workspace>/.pangloss/roots.<lang>.json` (decisions O17). */
-export function rootsPath(workspaceDir: string, lang: string): string {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(lang))
-    throw new Error(`invalid language tag ${JSON.stringify(lang)}`);
-  return join(workspaceDir, ".pangloss", `roots.${lang}.json`);
+export function rootsPath(workspaceDir: string, lang: string): RootsResult<string> {
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(lang)) {
+    return {
+      ok: false,
+      error: { code: "bad_language", message: `invalid language tag ${JSON.stringify(lang)}` },
+    };
+  }
+  return { ok: true, value: join(workspaceDir, ".pangloss", `roots.${lang}.json`) };
 }
 
 /** realpath of `p`, or of its nearest existing ancestor with the missing tail re-appended. */
@@ -93,13 +97,14 @@ export function fieldWorksLocationProblem(dir: string, projectPath?: string): st
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A token for the file's current content ("missing" when absent), for `WriteOptions.expectedRevision`. */
-export function rootsRevision(workspaceDir: string, lang: string): string {
+export function rootsRevision(workspaceDir: string, lang: string): RootsResult<string> {
   const file = rootsPath(workspaceDir, lang);
+  if (!file.ok) return file;
   try {
-    return sha(readFileSync(file, "utf8"));
+    return { ok: true, value: sha(readFileSync(file.value, "utf8")) };
   } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return "missing";
-    throw e;
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return { ok: true, value: "missing" };
+    return { ok: false, error: { code: "read_failed", message: String(e) } };
   }
 }
 
@@ -108,9 +113,11 @@ export function readRoots(
   workspaceDir: string,
   lang: string,
 ): RootsResult<LexiconDocument | undefined> {
+  const file = rootsPath(workspaceDir, lang);
+  if (!file.ok) return file;
   let text: string;
   try {
-    text = readFileSync(rootsPath(workspaceDir, lang), "utf8");
+    text = readFileSync(file.value, "utf8");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { ok: true, value: undefined };
     return { ok: false, error: { code: "read_failed", message: String(e) } };
@@ -153,7 +160,9 @@ export function writeRoots(
   }
   const valid = validateLexiconDocument(doc);
   if (!valid.ok) return valid;
-  const file = rootsPath(workspaceDir, lang);
+  const path = rootsPath(workspaceDir, lang);
+  if (!path.ok) return path;
+  const file = path.value;
   const conflict = (): RootsResult<string> => ({
     ok: false,
     error: {
@@ -161,15 +170,18 @@ export function writeRoots(
       message: `${basename(file)} changed since it was read; try again`,
     },
   });
-  if (rootsRevision(workspaceDir, lang) !== opts.expectedRevision) return conflict();
+  const current = rootsRevision(workspaceDir, lang);
+  if (!current.ok) return current;
+  if (current.value !== opts.expectedRevision) return conflict();
   const tmp = `${file}.${process.pid}.tmp`;
   try {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(tmp, serializeLexiconDocument(valid.value));
     opts.beforeRename?.();
-    if (rootsRevision(workspaceDir, lang) !== opts.expectedRevision) {
+    const again = rootsRevision(workspaceDir, lang);
+    if (!again.ok || again.value !== opts.expectedRevision) {
       rmSync(tmp, { force: true });
-      return conflict();
+      return again.ok ? conflict() : again;
     }
     renameSync(tmp, file);
   } catch (e) {

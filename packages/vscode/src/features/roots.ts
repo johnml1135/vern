@@ -102,6 +102,10 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
       if (!choice) return undefined;
 
       const revision = rootsRevision(ws, vern);
+      if (!revision.ok) {
+        void vscode.window.showErrorMessage(`Vern: ${revision.error.message}`);
+        return undefined;
+      }
       const read = readRoots(ws, vern);
       if (!read.ok) {
         void vscode.window.showErrorMessage(`Vern: ${read.error.message}`);
@@ -116,7 +120,7 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         return undefined;
       }
       const written = writeRoots(ws, vern, added.value.document, {
-        expectedRevision: revision,
+        expectedRevision: revision.value,
         projectPath: project,
       });
       if (!written.ok) {
