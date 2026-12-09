@@ -25,7 +25,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 - `packages/fieldworks` `openProject` (cache copy, L17) and `ProjectIndex` (streaming saxes reader of the .fwdata and LDML). Node only; see its README.
 - `packages/ui`      React components (`AnalysisPanel`, `EntryCard`, `GuideView`), `primitives/` wrapping vscode-elements, typed RPC. `ui/host` is the React-free entry.
 - `packages/vscode`  extension (`src/`), webview entry (`webview/`), `build.mjs` (esbuild), `vite.webview.config.ts`.
-  Package name is `vern` (extension id `johnml1135.vern`).
+  Package name is `vern` (extension id `johnml1135.vern`). `src/engine-session.ts` is the vscode-free engine side (binary, pool and router, settings snapshot, serve limits per owning folder, one query screen per project; tested on its own); `src/webview-panel.ts` opens every panel and the rpc server records calls; `webview/host-rpc.ts` is the one page rpc client; `extension.ts` only wires.
 - `apps/web`         Vite browser harness for UI iteration; Playwright smoke test in `e2e/`.
 - Notes and research live in /home/johnm/work/vern-notes (a local notes folder, not a repo); the design reports are indexed in `docs/design/`.
 

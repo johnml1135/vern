@@ -1,6 +1,7 @@
 /** Owns the one live pool and its router; a reset while a build is in flight cannot leak the stale pool. */
 export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
   #pool: P | undefined;
+  #router: R | undefined;
   #starting: Promise<R | undefined> | undefined;
   #generation = 0;
   #closed = false;
@@ -12,6 +13,11 @@ export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
 
   current(): P | undefined {
     return this.#pool;
+  }
+
+  /** The router built with the current pool. */
+  currentRouter(): R | undefined {
+    return this.#router;
   }
 
   /** The router, building the pool on first use; undefined when the build failed or the holder is closed (the next call retries unless closed). */
@@ -45,6 +51,7 @@ export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
       return undefined;
     }
     this.#pool = built.pool;
+    this.#router = built.router;
     return built.router;
   }
 
@@ -52,6 +59,7 @@ export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
   async reset(): Promise<void> {
     const old = this.#pool;
     this.#pool = undefined;
+    this.#router = undefined;
     this.#starting = undefined;
     this.#generation++;
     await old?.dispose();

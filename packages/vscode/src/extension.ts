@@ -1,23 +1,19 @@
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
-  CliQueryScreen,
-  createRouter,
-  EnginePool,
-  type EngineRouter,
+  CONFIG_FILE,
   type EngineState,
   type PanGlossEngine,
   type Result,
   type RoutedSearchDeps,
-  resolveConfig,
-  ServeEngine,
   type WordAnalysis,
   type WorkspaceDeps,
 } from "@vern/engine";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { resolveBinary } from "./binary.ts";
+import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerRoots } from "./features/roots.ts";
@@ -25,9 +21,6 @@ import { register as registerSearch, type SearchFeature } from "./features/searc
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
-import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
-import { PoolHolder } from "./pool-holder.ts";
-import { poolOptions } from "./pool-settings.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
 import { type LoadedState, statusView } from "./status.ts";
@@ -65,17 +58,13 @@ export interface VernApi {
 
 export function activate(context: vscode.ExtensionContext): VernApi {
   const rpcCalls: (keyof Api)[] = [];
+  /** The projects of `vern.grammarProjects` besides the open one, as of the last search. */
+  let extraProjects: GrammarProject[] = [];
   const state = context.workspaceState;
   const output = vscode.window.createOutputChannel("Vern");
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   statusItem.command = "vern.pickProject";
-  // One serve per project behind the router; built once the binary is resolved, rebuilt when settings change.
-  // The holder shares one in-flight creation and drops a pool built for settings that changed meanwhile.
-  const poolHolder = new PoolHolder<EnginePool, EngineRouter>(createPool);
-  const pool = () => poolHolder.current();
   let analysis: AnalysisFeature | undefined;
-  /** The binary `createPool` resolved; the search screen runs it too. */
-  let panglossPath: string | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
   const indexOptions = { repositoryDir: repositoryDir() };
@@ -92,7 +81,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       // stopped by idleMinutes or eviction, and the pruned copy makes its load fail once the cache
       // grace period (pruneGraceMs) has passed (a quick restart often still loads), which the user sees
       // as an error on a request they had already superseded. Not worth a retire list in a demo.
-      void releaseEngine(previousCachedPath);
+      void engineSession.release(previousCachedPath);
       projectChanged.fire();
     },
     (name, problems) => reportLoadProblems(name, problems, problemSink),
@@ -106,12 +95,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const cachedPath = () => session.project?.cachedPath;
   const engineState = (): EngineState => {
     const cached = cachedPath();
-    return (cached && pool()?.stateOf(cached)) || { kind: "idle" };
+    return (cached && engineSession.stateOf(cached)) || { kind: "idle" };
   };
   const loadedStates = (): LoadedState[] =>
-    (pool()?.loaded() ?? []).map((l) => ({
+    engineSession.loaded().map((l) => ({
       project: l.project,
-      state: pool()?.stateOf(l.project) ?? { kind: "idle" },
+      state: engineSession.stateOf(l.project),
     }));
   const render = () => {
     const v = statusView(loadedStates(), project());
@@ -119,95 +108,42 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     statusItem.tooltip = v.tooltip;
     statusItem.show();
   };
+
+  // The engine side (binary, pool, router, settings snapshot, screens) lives in EngineSession, which has no vscode import.
+  const engineSession = new EngineSession({
+    resolveBinary: () => resolveBinary(context),
+    settings: () => {
+      const cfg = vscode.workspace.getConfiguration("vern");
+      return {
+        guess: cfg.get<boolean>("pangloss.guess") === true,
+        maxResident: cfg.get<number>("engine.maxResident"),
+        idleMinutes: cfg.get<number>("engine.idleMinutes"),
+      };
+    },
+    folders: () => vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
+    // Tests point this at an empty directory so a developer's own ~/.pangloss cannot change a result.
+    userRoot: userConfigRoot(),
+    fs: nodeFs,
+    sourceOf: (cached) =>
+      session.project?.cachedPath === cached
+        ? session.project.sourcePath
+        : extraProjects.find((p) => p.handle.cachedPath === cached)?.source,
+    catalog: () => catalogOf(openGrammar(), extraProjects),
+    defaultProject: cachedPath,
+    onLog: (line) => output.appendLine(line),
+    onChange: render,
+    // The edge into ready for the open project: the Guide preview can now run the checks it had to skip.
+    onReady: (p) => {
+      if (p === cachedPath()) engineReady.fire();
+    },
+  });
   render();
-
-  /** Stops one project's serve; the next analysis starts it again. */
-  async function releaseEngine(cached: string | undefined): Promise<void> {
-    if (cached) await pool()?.release(cached);
-    render();
-  }
-
-  /** Resolves the binary once and builds the pool and router. It does not start a serve. */
-  const getRouter = () => poolHolder.get();
-
-  async function createPool(): Promise<{ pool: EnginePool; router: EngineRouter } | undefined> {
-    const cfg = vscode.workspace.getConfiguration("vern");
-    const resolved = await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: "Vern: preparing PanGloss",
-        cancellable: true,
-      },
-      (progress, token) => {
-        let shown = 0;
-        const abort = new AbortController();
-        token.onCancellationRequested(() => abort.abort(new Error("cancelled")));
-        return resolvePangloss({
-          pin: parsePin(
-            readFileSync(join(context.extensionPath, "dist", "pangloss.pin.json"), "utf8"),
-          ),
-          platform: process.platform,
-          arch: process.arch,
-          storageDir: context.globalStorageUri.fsPath,
-          bundledDir: join(context.extensionPath, "dist", "bin"),
-          override: cfg.get<string>("pangloss.path"),
-          signal: abort.signal,
-          onProgress: (got, total) => {
-            const pct = total > 0 ? Math.floor((got / total) * 100) : 0;
-            progress.report({ increment: pct - shown, message: `${pct}%` });
-            shown = pct;
-          },
-        });
-      },
-    );
-    if (resolved.kind !== "ready") {
-      void vscode.window.showErrorMessage(`Vern: ${resolved.message}`);
-      return undefined;
-    }
-    panglossPath = resolved.path;
-    // Serve takes limits as flags and no other config; read at pool creation, so a change applies on the next pool.
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    const { config } = await resolveConfig(nodeFs, {
-      user: process.env.VERN_USER_CONFIG_ROOT ?? homedir(),
-      ...(folder ? { workspace: folder } : {}),
-    });
-    const p = new EnginePool({
-      ...poolOptions(cfg.get<number>("engine.maxResident"), cfg.get<number>("engine.idleMinutes")),
-      onLog: (line) => output.appendLine(line),
-      create: () => {
-        const e = new ServeEngine({
-          command: resolved.path,
-          guess: cfg.get<boolean>("pangloss.guess") === true,
-          limits: config.limits,
-          onLog: (line) => output.appendLine(line),
-        });
-        let wasReady = false;
-        e.onStateChange((st) => {
-          render();
-          // The edge into ready for the open project: the Guide preview can now run the checks it had to skip.
-          const ready = st.kind === "ready";
-          if (ready && !wasReady && st.project === cachedPath()) engineReady.fire();
-          wasReady = ready;
-        });
-        return e;
-      },
-    });
-    return {
-      pool: p,
-      router: createRouter(p, {
-        catalog: () => catalogOf(openGrammar(), extraProjects),
-        defaultProject: cachedPath,
-      }),
-    };
-  }
 
   /** The open project's cached copy and index, as a catalog entry. */
   const openGrammar = () =>
     session.project && session.index
       ? { cachedPath: session.project.cachedPath, index: session.index }
       : undefined;
-  /** The projects of `vern.grammarProjects` besides the open one, as of the last search. */
-  let extraProjects: GrammarProject[] = [];
   const grammarProjects = new GrammarProjects({
     open: async (source) => {
       const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
@@ -216,38 +152,18 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       return { handle, index };
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),
-    onReplaced: (previous) => void releaseEngine(previous),
-    onRemoved: (cached) => void releaseEngine(cached),
+    onReplaced: (previous) => void engineSession.release(previous),
+    onRemoved: (cached) => void engineSession.release(cached),
     onError: (source, e) =>
       void vscode.window.showErrorMessage(
         `Vern: cannot open grammar project "${source}": ${String(e)}`,
       ),
   });
 
-  /** The engine of one project, loaded on its cached copy (L17), never on the source; or why there is none. */
-  async function engineOf(cached: string | undefined): Promise<Result<PanGlossEngine>> {
-    if (!cached)
-      return {
-        ok: false,
-        error: { code: "no_project", message: "pick a FieldWorks project first" },
-      };
-    const route = await getRouter();
-    if (!route)
-      return {
-        ok: false,
-        error: { code: "no_binary", message: "the pangloss binary could not be prepared" },
-      };
-    const e = route({ project: cached });
-    const r = await e.loadProject(cached);
-    render();
-    if (!r.ok) return r;
-    return { ok: true, value: e };
-  }
-
   /** The open project's engine. */
   async function engineFor(): Promise<Result<PanGlossEngine>> {
     await restoring;
-    return engineOf(cachedPath());
+    return engineSession.engineOf(cachedPath());
   }
 
   /** What a routed search needs, or undefined when `vern.grammarProjects` adds no project to the open one. */
@@ -267,22 +183,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return {
       catalog,
       ...(open ? { defaultProject: open } : {}),
-      depsFor: async (project) => {
-        const engine = await engineOf(project);
-        const lexicon = indexes.get(project);
-        if (!engine.ok) return engine;
-        if (!lexicon || !panglossPath)
-          return {
-            ok: false,
-            error: { code: "no_project", message: `project ${project} is not open` },
-          };
-        const screen = new CliQueryScreen({
-          command: panglossPath,
-          grammar: project,
-          guess: vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
-        });
-        return { ok: true, value: { screen, engine: engine.value, lexicon } };
-      },
+      depsFor: (project) => engineSession.searchDepsFor(project, indexes.get(project)),
     };
   }
 
@@ -301,7 +202,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(
     output,
     statusItem,
-    { dispose: () => void poolHolder.dispose() },
+    { dispose: () => void engineSession.dispose() },
     // `vern.pickProject` takes an optional `{ path }` so tests can skip the QuickPick.
     vscode.commands.registerCommand("vern.pickProject", async (arg?: { path?: string }) => {
       const pick = await pickProject(arg);
@@ -327,44 +228,38 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (!e.affectsConfiguration("vern.pangloss") && !e.affectsConfiguration("vern.engine"))
         return;
       analysis?.invalidate();
-      void poolHolder.reset().then(render);
+      void engineSession.reset();
     }),
+  );
+  // Serve limits come from `pangloss.config.json` (user scope and each workspace folder): re-read when one changes.
+  const configChanged = () =>
+    void engineSession.configFilesChanged().then((reset) => reset && analysis?.invalidate());
+  const configWatcher = vscode.workspace.createFileSystemWatcher(
+    new vscode.RelativePattern(vscode.Uri.file(userConfigRoot()), CONFIG_FILE),
+  );
+  const workspaceWatcher = vscode.workspace.createFileSystemWatcher(`**/${CONFIG_FILE}`);
+  for (const w of [configWatcher, workspaceWatcher]) {
+    w.onDidChange(configChanged);
+    w.onDidCreate(configChanged);
+    w.onDidDelete(configChanged);
+  }
+  context.subscriptions.push(
+    configWatcher,
+    workspaceWatcher,
+    vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
   );
 
   analysis = registerAnalysis(context, { ensureEngine, session, rpcCalls });
 
   /** The engine on the cached copy, a screen reading that same copy, and the project's lexicon. */
   async function ensureSearch(): Promise<Result<WorkspaceDeps>> {
-    const loaded = await engineFor();
-    if (!loaded.ok) return loaded;
-    const engine = loaded.value;
-    const grammar = cachedPath();
-    const lexicon = session.index;
-    if (!grammar || !lexicon) {
-      return {
-        ok: false,
-        error: { code: "no_project", message: "pick a FieldWorks project first" },
-      };
-    }
-    // engineFor resolved the binary through the pool, so panglossPath is set once it returns an engine.
-    if (!panglossPath) {
-      return {
-        ok: false,
-        error: { code: "no_binary", message: "the pangloss binary is not resolved" },
-      };
-    }
-    const screen = new CliQueryScreen({
-      command: panglossPath,
-      grammar,
-      guess: vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
-    });
-    return { ok: true, value: { screen, engine, lexicon } };
+    await restoring;
+    return engineSession.searchDepsFor(cachedPath(), session.index);
   }
   const languages = createLanguageHost({
     index: () => session.index,
     folders: () => vscode.workspace.workspaceFolders?.map((f) => f.uri.fsPath) ?? [],
-    // Tests point this at an empty directory so a developer's own ~/.pangloss cannot change a result.
-    ...(process.env.VERN_USER_CONFIG_ROOT ? { userRoot: process.env.VERN_USER_CONFIG_ROOT } : {}),
+    userRoot: userConfigRoot(),
   });
   const search: SearchFeature = registerSearch(context, {
     ensureSearch,
@@ -408,11 +303,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   const guide = registerGuide(context, {
     index: () => session.index,
-    loadedEngine: () => {
-      const cached = cachedPath();
-      const p = pool();
-      return cached && p?.stateOf(cached).kind === "ready" ? p.engine(cached) : undefined;
-    },
+    loadedEngine: () => engineSession.readyEngine(cachedPath()),
     projectPath: project,
     onProjectChanged: projectChanged.event,
     onEngineReady: engineReady.event,
@@ -438,6 +329,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     lastSelection: () => analysis?.lastSelection(),
   };
 }
+
+/** Where the user-scope `.pangloss/` is; tests point VERN_USER_CONFIG_ROOT at an empty directory so a developer's own ~/.pangloss cannot change a result. */
+const userConfigRoot = () => process.env.VERN_USER_CONFIG_ROOT ?? homedir();
 
 /** ProgramData's WritingSystemRepository, where it exists (Windows, or WSL via /mnt/c). */
 function repositoryDir(): string | undefined {
