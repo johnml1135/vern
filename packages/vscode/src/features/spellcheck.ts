@@ -28,6 +28,10 @@ export interface SpellDeps {
   keyboard?: SpellKeyboardFeature;
   /** Which source each language gets, and the dictionaries on disk (features/spell-dictionaries.ts). */
   dictionaries?: SpellDictionaries;
+  /** First need of a language's pinned dictionary: offer it (licence first). False when there is nothing to offer. */
+  offerDictionary?(tag: string): boolean;
+  /** The loaded PanGloss binary takes dictionary packs. */
+  dictionaryFlag?(): boolean;
 }
 
 export interface SpellFeature {
@@ -104,10 +108,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     settings,
     ...(deps.dictionaries
       ? {
-          sourceOf: (_project: string, lang: string | undefined) =>
-            deps.dictionaries?.sourceOf(lang) ?? "grammar",
+          sourceOf: (_project: string, lang: string | undefined, hasGrammar: boolean) =>
+            deps.dictionaries?.sourceOf(lang, hasGrammar) ?? "grammar",
         }
       : {}),
+    ...(deps.offerDictionary ? { offerDictionary: deps.offerDictionary } : {}),
+    ...(deps.dictionaryFlag ? { dictionaryFlag: deps.dictionaryFlag } : {}),
     eligible: (doc) =>
       deps.hasProject() &&
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&

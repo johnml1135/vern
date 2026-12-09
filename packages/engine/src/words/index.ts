@@ -1,5 +1,6 @@
 export { type Extracted, extractFiles, type ReadError } from "./extract.ts";
 export {
+  type DictionaryRouting,
   type RoutedRead,
   type RoutedWord,
   routedWordAtOffset,

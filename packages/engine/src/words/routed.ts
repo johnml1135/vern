@@ -32,11 +32,24 @@ export interface WordRouting {
 /** A word and the project `chooseGrammar` picked for its span (#95). */
 export interface RoutedWord extends RawWord {
   project: string;
+  /**
+   * Set for a word whose span language no grammar project covers but a Hunspell dictionary may (owner 2026-12-09 Q4):
+   * `project` is only the project whose segmenter and engine carry it, and `lang` is the dictionary's tag.
+   */
+  dictionary?: true;
   /** The project's own vernacular tag that the word's span language stands for; absent when the span declares none (the session language then applies). */
   lang?: string;
 }
 
 type RoutedOptions = Pick<WordsOptions, "code" | "signal"> & { routing: WordRouting };
+
+/**
+ * Words in a language no project covers (`routedWordsOfText` only; hover, the panel and the Guide never ask).
+ * `tagOf` is the dictionary tag of a span's ordered languages, or undefined when none fits.
+ */
+export interface DictionaryRouting {
+  tagOf(languages: readonly string[]): string | undefined;
+}
 
 /** What reading a window of a file found: its words by project, and how many spans no project matches. */
 export interface RoutedRead {
@@ -53,11 +66,13 @@ function plan(
   file: SourceFile,
   routing: WordRouting,
   window: readonly [number, number] | undefined,
+  dictionaries?: DictionaryRouting,
 ) {
   const sources = routing.sources?.(file);
   const choose = (languages: readonly string[]) =>
     chooseGrammar(languages, routing.catalog, routing.defaultProject)?.project;
   const projects = new Set<string>();
+  const dictionaryTags = new Set<string>();
   let unrouted = 0;
   for (const span of extraction.spans) {
     if (window && !overlaps(span, window)) continue;
@@ -65,10 +80,13 @@ function plan(
     const p = blind
       ? undefined
       : choose(sources ? resolveSpanLanguages(span, sources).languages : []);
+    const languages = !blind && sources ? resolveSpanLanguages(span, sources).languages : [];
+    const tag = p || languages.length === 0 ? undefined : dictionaries?.tagOf(languages);
     if (p) projects.add(p);
+    else if (tag) dictionaryTags.add(tag);
     else unrouted++;
   }
-  return { choose, projects: [...projects], unrouted };
+  return { choose, projects: [...projects], dictionaryTags: [...dictionaryTags], unrouted };
 }
 
 const filterFor = (
@@ -110,12 +128,18 @@ async function extract(file: SourceFile, opts: RoutedOptions): Promise<Result<Ex
  */
 export async function routedWordsOfText(
   file: SourceFile,
-  opts: RoutedOptions & { range?: readonly [number, number] },
+  opts: RoutedOptions & { range?: readonly [number, number]; dictionaries?: DictionaryRouting },
 ): Promise<Result<RoutedRead>> {
   const got = await extract(file, opts);
   if (!got.ok) return got;
   if (!got.value) return { ok: true, value: { words: [], unrouted: 0 } };
-  const { choose, projects, unrouted } = plan(got.value, file, opts.routing, opts.range);
+  const { choose, projects, dictionaryTags, unrouted } = plan(
+    got.value,
+    file,
+    opts.routing,
+    opts.range,
+    opts.dictionaries,
+  );
   const words: RoutedWord[] = [];
   for (const project of projects) {
     const seg = await opts.routing.segmenterOf(project);
@@ -134,6 +158,39 @@ export async function routedWordsOfText(
         .map((l) => vernacularTagFor(l, vernacular))
         .find((t) => t !== undefined);
       words.push({ text: w.text, start: w.start, end: w.end, project, ...(lang ? { lang } : {}) });
+    }
+  }
+  // Spans in a dictionary-only language: found with the default (else first) project's segmenter, one pass per tag.
+  const carrier = opts.routing.defaultProject ?? opts.routing.catalog[0]?.project;
+  const sources = opts.routing.sources;
+  const dictionaries = opts.dictionaries;
+  if (carrier && sources && dictionaries && dictionaryTags.length > 0) {
+    const seg = await opts.routing.segmenterOf(carrier);
+    if (!seg.ok) return seg;
+    for (const tag of dictionaryTags) {
+      const { words: found, failed } = await wordsOfExtraction(file, got.value, {
+        segmenter: seg.value,
+        vernacular: {
+          tags: [tag],
+          sources,
+          accepts: (languages) =>
+            choose(languages) === undefined && dictionaries.tagOf(languages) === tag,
+        },
+        ...(opts.range ? { window: opts.range } : {}),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      });
+      if (failed) return { ok: false, error: { code: "segment_failed", message: failed } };
+      for (const w of found) {
+        if (opts.range && !(w.start >= opts.range[0] && w.end <= opts.range[1])) continue;
+        words.push({
+          text: w.text,
+          start: w.start,
+          end: w.end,
+          project: carrier,
+          dictionary: true,
+          lang: tag,
+        });
+      }
     }
   }
   words.sort((a, b) => a.start - b.start);

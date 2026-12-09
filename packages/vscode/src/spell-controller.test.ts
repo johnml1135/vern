@@ -8,12 +8,13 @@ interface Doc extends SpellDoc {
   version: number;
 }
 
-const word = (text: string, start: number, lang?: string): RoutedWord => ({
+const word = (text: string, start: number, lang?: string, dictionary?: true): RoutedWord => ({
   text,
   start,
   end: start + text.length,
   project: "/p",
   ...(lang ? { lang } : {}),
+  ...(dictionary ? { dictionary } : {}),
 });
 
 function setup(
@@ -26,7 +27,11 @@ function setup(
     /** Ignore list per language ("" = the session language). */
     ignore?: Record<string, string[]>;
     verdict?: (w: string) => CheckVerdict;
-    sourceOf?: (lang: string | undefined) => SpellSource;
+    sourceOf?: (lang: string | undefined, hasGrammar: boolean) => SpellSource;
+    /** Offers made for a dictionary-only language; returns whether there was anything to offer. */
+    offer?: (lang: string) => boolean;
+    /** The binary takes `serve --dictionary` (known before any pack is loaded). */
+    flag?: boolean;
     /** The `ready` capabilities of the engine's state (default: not ready). */
     ready?: string[];
   } = {},
@@ -88,8 +93,13 @@ function setup(
       return opts.words ?? [word("bad", 0), word("ok", 4)];
     },
     ...(opts.sourceOf
-      ? { sourceOf: (_p: string, l: string | undefined) => opts.sourceOf?.(l) ?? "grammar" }
+      ? {
+          sourceOf: (_p: string, l: string | undefined, g: boolean) =>
+            opts.sourceOf?.(l, g) ?? "grammar",
+        }
       : {}),
+    ...(opts.offer ? { offerDictionary: opts.offer } : {}),
+    dictionaryFlag: () => opts.flag === true,
     spellOf: async () => spell,
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f) => published.push([d.key, [...f]]),
@@ -330,5 +340,89 @@ describe("SpellController sources", () => {
     expect(t.calls.check).toBe(0);
     expect(t.logs).toHaveLength(1);
     expect(t.logs[0]).toContain("no spelling source");
+  });
+});
+
+describe("SpellController words in a language with no grammar (owner 2026-12-09 Q4)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const run = async (t: ReturnType<typeof setup>) => {
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+  };
+  const noGrammar = (hasGrammar: boolean) => (hasGrammar ? "grammar" : "unchecked");
+  const mixedDoc = [word("bad", 0, "sw"), word("wrong", 4, "en", true), word("ok", 10, "en", true)];
+
+  it("checks it with an installed dictionary and the project's grammar words alongside", async () => {
+    const t = setup({
+      words: mixedDoc,
+      ready: ["check", "dictionaries"],
+      sourceOf: (_l, g) => (g ? "grammar" : "dictionary"),
+    });
+    await run(t);
+    expect(t.published[0]?.[1].map((f) => f.word)).toEqual(["bad", "wrong"]);
+    expect(t.logs).toEqual([]);
+  });
+
+  it("offers the pinned dictionary once per run, quietly leaving the words unchecked", async () => {
+    const offered: string[] = [];
+    const t = setup({
+      words: mixedDoc,
+      ready: ["check"],
+      flag: true,
+      sourceOf: (_l, g) => noGrammar(g),
+      offer: (l) => {
+        offered.push(l);
+        return true;
+      },
+    });
+    await run(t);
+    expect(t.published[0]?.[1].map((f) => f.word)).toEqual(["bad"]);
+    expect(offered).toEqual(["en", "en"]);
+    expect(t.logs).toEqual([]);
+  });
+
+  it("says once, and offers nothing, for a language with no dictionary to offer", async () => {
+    const t = setup({
+      words: mixedDoc,
+      ready: ["check"],
+      flag: true,
+      sourceOf: (_l, g) => noGrammar(g),
+      offer: () => false,
+    });
+    await run(t);
+    await run(t);
+    expect(t.logs.filter((l) => l.includes("no spelling source"))).toHaveLength(1);
+  });
+
+  it("is dormant without dictionary support: nothing checked, nothing offered, one line per language", async () => {
+    const offered: string[] = [];
+    const t = setup({
+      words: mixedDoc,
+      ready: ["check"],
+      flag: false,
+      sourceOf: (_l, g) => noGrammar(g),
+      offer: (l) => {
+        offered.push(l);
+        return true;
+      },
+    });
+    await run(t);
+    await run(t);
+    expect(offered).toEqual([]);
+    expect(t.published.at(-1)?.[1].map((f) => f.word)).toEqual(["bad"]);
+    expect(t.logs.filter((l) => l.includes("#914"))).toHaveLength(1);
+  });
+
+  it("a language set to off stays silent", async () => {
+    const t = setup({
+      words: mixedDoc,
+      ready: ["check", "dictionaries"],
+      flag: true,
+      sourceOf: (_l, g) => (g ? "grammar" : "off"),
+    });
+    await run(t);
+    expect(t.published[0]?.[1].map((f) => f.word)).toEqual(["bad"]);
+    expect(t.logs).toEqual([]);
   });
 });

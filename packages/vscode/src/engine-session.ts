@@ -109,6 +109,7 @@ export class EngineSession {
   #waiters: Array<(reset: boolean) => void> = [];
   #running = false;
   #again = false;
+  #dictionaryFlag = false;
 
   constructor(deps: EngineSessionDeps) {
     this.#deps = deps;
@@ -124,6 +125,7 @@ export class EngineSession {
     const dictionaryFlag = d.dictionaries
       ? await (d.hasDictionaryFlag ?? describedDictionaryFlag)(binary)
       : false;
+    this.#dictionaryFlag = dictionaryFlag;
     const createEngine = d.createEngine ?? ((o) => new ServeEngine(o));
     const pool = new EnginePool({
       ...poolOptions(settings.maxResident, settings.idleMinutes),
@@ -187,6 +189,11 @@ export class EngineSession {
     }
     const chosen = owner ?? folders[0];
     return (chosen !== undefined ? limits.byFolder.get(chosen) : undefined) ?? limits.user;
+  }
+
+  /** The built pool's binary takes `serve --dictionary` (its `--describe` lists it). False before the first build. */
+  dictionaryFlag(): boolean {
+    return this.#dictionaryFlag;
   }
 
   /** The built pool, if any; undefined before first use and after a reset. */

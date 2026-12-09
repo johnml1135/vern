@@ -38,7 +38,15 @@ export interface SpellControllerDeps<D extends SpellDoc> {
    * The spelling source of a project's language (vern.spell.sources, else the grammar, else an installed
    * dictionary, else none). Absent: every language is the project's grammar.
    */
-  sourceOf?(project: string, lang: string | undefined): SpellSource;
+  sourceOf?(project: string, lang: string | undefined, hasGrammar: boolean): SpellSource;
+  /**
+   * A language with no grammar and no installed dictionary was met (first need): offer its pinned dictionary (licence
+   * first; one prompt per language, a decline remembered). False when there is nothing to offer, so the language
+   * stays unchecked with the quiet line.
+   */
+  offerDictionary?(lang: string): boolean;
+  /** The PanGloss serve takes dictionary packs (`--describe` lists the flag), known before any pack is loaded. */
+  dictionaryFlag?(): boolean;
   /** Show the findings of the latest finished run for the document. */
   publish(doc: D, findings: readonly SpellFinding[]): void;
   clear(doc: D): void;
@@ -177,17 +185,30 @@ export class SpellController<D extends SpellDoc> {
 
   /**
    * One source per language: grammar words go on; `off` and sourceless languages are dropped, and so are dictionary
-   * languages while the loaded PanGloss does not advertise `dictionaries` (#914). Each drop is one quiet line.
+   * languages while the loaded PanGloss cannot take dictionaries (#914). A word with `dictionary` set has no grammar
+   * (owner 2026-12-09 Q4): an installed dictionary checks it, a pinned one not yet installed is offered once. Each
+   * drop is one quiet line.
    */
   #bySource(words: readonly RoutedWord[], engines: ReadonlyMap<string, SpellEngine>): RoutedWord[] {
     const sourceOf = this.#deps.sourceOf;
     if (!sourceOf) return [...words];
     return words.filter((w) => {
-      const src = sourceOf(w.project, w.lang);
+      const src = sourceOf(w.project, w.lang, w.dictionary !== true);
       const lang = w.lang ?? "the session language";
       if (src === "grammar") return true;
       if (src === "off") return false;
+      const capable =
+        engines.get(w.project)?.dictionariesAvailable === true ||
+        this.#deps.dictionaryFlag?.() === true;
+      if (w.dictionary && !capable) {
+        // Dormant until PanGloss takes dictionaries: nothing is checked and nothing is offered for download.
+        this.#sourceNote(
+          `Vern spell: ${lang} uses a dictionary, but this PanGloss does not advertise dictionary support (needs PanGloss #914); not checked.`,
+        );
+        return false;
+      }
       if (src === "unchecked") {
+        if (w.dictionary && w.lang && this.#deps.offerDictionary?.(w.lang)) return false;
         this.#sourceNote(
           `Vern spell: ${lang} has no spelling source (no grammar, no dictionary installed); not checked.`,
         );

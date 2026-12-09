@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import list from "./data/dictionaries.json" with { type: "json" };
 
@@ -203,6 +211,22 @@ export class DictionaryStore {
     }
     if (!existsSync(join(dir, "index.pgdict.json"))) return undefined;
     return { language: tag, prefix: join(dir, "index"), origin: "pinned" };
+  }
+
+  /** Every installed pack: the pinned ones that pass their hashes and the user's own pairs. */
+  installed(l: DictionaryList = PINNED_DICTIONARIES): DictionaryPack[] {
+    const tags = new Set(l.dictionaries.map((d) => d.tag));
+    try {
+      for (const t of readdirSync(join(this.#dir, "user"))) tags.add(t);
+    } catch {
+      // No user packs yet.
+    }
+    const out: DictionaryPack[] = [];
+    for (const t of tags) {
+      const p = this.packFor(t, l);
+      if (p) out.push(p);
+    }
+    return out;
   }
 
   #complete(dir: string): boolean {

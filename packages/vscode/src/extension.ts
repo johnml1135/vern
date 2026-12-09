@@ -343,6 +343,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
     grammar: grammarOf,
     log: (line) => output.appendLine(line),
+    dictionaryTagOf: (languages) => spellDictionaries?.dictionaries.tagOf(languages),
     session,
     languages,
     rpcCalls,
@@ -376,9 +377,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
     onChange: dictionariesChanged,
   });
+  const dictionaryFeature = spellDictionaries;
   const spell = registerSpell(context, {
     keyboard: spellKeyboard,
     dictionaries: spellDictionaries.dictionaries,
+    offerDictionary: (tag) => dictionaryFeature.offer(tag),
+    dictionaryFlag: () => engineSession.dictionaryFlag(),
     analysis: () => analysis,
     quietEngine,
     hasProject: () => session.project !== undefined && session.index !== undefined,

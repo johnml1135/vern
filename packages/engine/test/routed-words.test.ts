@@ -144,3 +144,49 @@ describe("no language sources with several projects", () => {
     expect(asked).toEqual([]);
   });
 });
+
+describe("words in a language no grammar covers (dictionary routing, owner 2026-12-09 Q4)", () => {
+  const tagOf = (languages: readonly string[]) => {
+    for (const l of languages) {
+      if (l === "fr" || l.startsWith("en")) return l.split("-")[0];
+    }
+    return undefined;
+  };
+  const mixed =
+    '<r><p xml:lang="swh">kitabu</p><p xml:lang="fr">livre</p><p xml:lang="en-GB">book</p><p xml:lang="xx">zzz</p></r>';
+
+  it("routes project language to its project, dictionary languages to the carrier, and drops the rest", async () => {
+    const { r, asked } = await routing();
+    const got = await routedWordsOfText(
+      { path: "m.xml", text: mixed },
+      { routing: r, dictionaries: { tagOf } },
+    );
+    expect(got.ok && got.value.words.map((w) => [w.text, w.project, w.lang, w.dictionary])).toEqual(
+      [
+        ["kitabu", SWH, "swh", undefined],
+        ["livre", SWH, "fr", true],
+        ["book", SWH, "en", true],
+      ],
+    );
+    expect(got.ok && got.value.unrouted).toBe(1);
+    expect(asked.every((p) => p === SWH)).toBe(true);
+  });
+
+  it("a project language never goes to a dictionary, even when one exists for the tag", async () => {
+    const { r } = await routing({ catalog: [{ project: SWH, vernacular: ["fr"] }] });
+    const got = await routedWordsOfText(
+      { path: "m.xml", text: '<p xml:lang="fr">livre</p>' },
+      { routing: r, dictionaries: { tagOf } },
+    );
+    expect(got.ok && got.value.words.map((w) => [w.project, w.dictionary])).toEqual([
+      [SWH, undefined],
+    ]);
+  });
+
+  it("does not route dictionary words unless asked (hover, the panel and the Guide)", async () => {
+    const { r } = await routing();
+    const got = await routedWordsOfText({ path: "m.xml", text: mixed }, { routing: r });
+    expect(got.ok && got.value.words.map((w) => w.text)).toEqual(["kitabu"]);
+    expect(got.ok && got.value.unrouted).toBe(3);
+  });
+});

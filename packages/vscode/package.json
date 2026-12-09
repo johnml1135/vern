@@ -188,7 +188,7 @@
               "off"
             ]
           },
-          "markdownDescription": "Which source checks each language, `\"<BCP 47 tag>\": \"grammar\" | \"dictionary\" | \"off\"`. One source per language, never both. Unset: the project's grammar for its vernacular, else an installed Hunspell dictionary, else unchecked (quietly). Dictionaries come from *Vern: Download spelling dictionary…* (licence shown first) or *Vern: Add spelling dictionary files…*; dictionary checking waits for a PanGloss that advertises dictionary support."
+          "markdownDescription": "Which source checks each language, `\"<BCP 47 tag>\": \"grammar\" | \"dictionary\" | \"off\"`. One source per language, never both. Unset: the project's grammar for its vernacular, else the language's Hunspell dictionary, else unchecked (quietly). Text in a language no grammar covers is checked with its dictionary automatically: the pinned dictionary is offered on first need (licence shown first; a refusal is remembered), or comes from *Vern: Download spelling dictionary…* (licence shown first) or *Vern: Add spelling dictionary files…*; dictionary checking waits for a PanGloss that advertises dictionary support."
         },
         "vern.spell.debounceMs": {
           "type": "number",

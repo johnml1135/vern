@@ -5,10 +5,13 @@ import { SpellDictionaries } from "../spell-dictionaries.ts";
 
 export interface SpellDictionariesFeature {
   readonly dictionaries: SpellDictionaries;
+  /** First need of a pinned dictionary for a language with no grammar: the licence prompt, once per language. */
+  offer(tag: string): boolean;
 }
 
 const DOWNLOAD = "vern.spell.downloadDictionary";
 const ADD = "vern.spell.addDictionary";
+const DECLINED_KEY = "vern.spell.declinedDictionaries";
 const MAX_BYTES = 64 * 1024 * 1024;
 
 /** Downloads in the extension host (Node fetch); stops reading once the body passes `maxBytes` (the pinned size). */
@@ -40,7 +43,39 @@ export function register(
   const dictionaries = new SpellDictionaries({
     storageDir: context.globalStorageUri.fsPath,
     setting: () => vscode.workspace.getConfiguration("vern.spell").get("sources"),
+    declined: {
+      get: () => context.globalState.get<string[]>(DECLINED_KEY) ?? [],
+      set: (tags) => context.globalState.update(DECLINED_KEY, [...tags]),
+    },
   });
+
+  /** An automatic offer: the licence first, then download; no `vern.spell.sources` entry is written. */
+  function offer(tag: string): boolean {
+    return dictionaries.offer(tag, {
+      ask: async (notice) => {
+        const yes = "Download";
+        const no = "Don't download";
+        const answer = await vscode.window.showInformationMessage(
+          `Vern: no grammar covers this text's language. ${notice}`,
+          yes,
+          no,
+        );
+        return answer === yes ? "yes" : answer === no ? "no" : undefined;
+      },
+      install: async (entry) => {
+        try {
+          await dictionaries.download(entry, fetchBytes);
+          dictionaries.accepted(entry.tag);
+          deps.log(`Vern spell: installed the ${entry.tag} dictionary (${entry.licence}).`);
+          deps.onChange();
+        } catch (e) {
+          deps.log(`Vern spell: dictionary download failed: ${(e as Error).message}`);
+          throw e;
+        }
+      },
+      note: (line) => deps.log(line),
+    });
+  }
 
   async function setSource(tag: string): Promise<void> {
     const cfg = vscode.workspace.getConfiguration("vern.spell");
@@ -66,6 +101,7 @@ export function register(
     if (answer !== yes) return;
     try {
       await dictionaries.download(pick.entry, fetchBytes);
+      dictionaries.accepted(pick.entry.tag);
       await setSource(pick.entry.tag);
       deps.log(`Vern spell: installed the ${pick.entry.tag} dictionary (${pick.entry.licence}).`);
       deps.onChange();
@@ -114,5 +150,5 @@ export function register(
     vscode.commands.registerCommand(DOWNLOAD, download),
     vscode.commands.registerCommand(ADD, add),
   );
-  return { dictionaries };
+  return { dictionaries, offer };
 }

@@ -36,6 +36,8 @@ export interface AnalysisDeps {
   grammar(project?: string): { name: string; index: ProjectIndex } | undefined;
   /** A line for the Vern output channel. */
   log(line: string): void;
+  /** The dictionary tag a span's languages stand for when no grammar covers it (quiet word reading for spelling only). */
+  dictionaryTagOf?(languages: readonly string[]): string | undefined;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
 }
@@ -392,6 +394,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const r = await routedWordsOfText(sourceOf(doc), {
       routing,
       code,
+      ...(deps.dictionaryTagOf ? { dictionaries: { tagOf: deps.dictionaryTagOf } } : {}),
       ...(signal ? { signal } : {}),
     });
     if (!r.ok) {

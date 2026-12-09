@@ -19,7 +19,12 @@ export interface SpellDictionariesDeps {
   setting(): unknown;
   /** Testing seam: the pinned list. */
   list?: DictionaryList;
+  /** Languages whose offer was declined, kept across sessions (the extension's global state). Default: this session only. */
+  declined?: { get(): readonly string[]; set(tags: readonly string[]): unknown };
 }
+
+/** What a person answered to the licence prompt: yes, no (remembered), or dismissed it (asked again next session). */
+export type OfferAnswer = "yes" | "no" | undefined;
 
 /**
  * Which source each language gets and which dictionary packs are on disk, with no `vscode` in it. One source per
@@ -47,15 +52,87 @@ export class SpellDictionaries {
     });
   }
 
-  /** The packs PanGloss is handed: those of every language whose source is `dictionary`. */
+  /** The packs PanGloss is handed: every installed one except a language `vern.spell.sources` sends elsewhere. */
   packs(): DictionaryPack[] {
-    const out: DictionaryPack[] = [];
-    for (const tag of parseSourceOverrides(this.#deps.setting()).keys()) {
-      if (this.sourceOf(tag) !== "dictionary") continue;
-      const p = this.store.packFor(tag, this.#list);
-      if (p) out.push(p);
+    const overrides = parseSourceOverrides(this.#deps.setting());
+    return this.store.installed(this.#list).filter((p) => {
+      const c = overrides.get(p.language.toLowerCase());
+      return c !== "grammar" && c !== "off";
+    });
+  }
+
+  /**
+   * The dictionary a span's ordered languages stand for, when a language has one pinned or installed (the first that
+   * does): its tag. Undefined for a language with no dictionary at all, which stays unchecked and quiet.
+   */
+  tagOf(languages: readonly string[]): string | undefined {
+    for (const l of languages) {
+      const entry = dictionaryFor(l, this.#list);
+      if (entry) return entry.tag;
+      if (this.store.packFor(l, this.#list)) return l;
     }
-    return out;
+    return undefined;
+  }
+
+  // Languages asked this session (a prompt is shown, or was dismissed), so many open files raise one prompt.
+  readonly #asked = new Map<string, Promise<void>>();
+  readonly #declinedNow = new Set<string>();
+
+  /**
+   * First need of a pinned dictionary for a language with no grammar: shows the licence once per language per session
+   * through `ask`, installs on yes through `install`, and remembers a no for good (re-offered through "Download spelling
+   * dictionary..."). Returns false when there is nothing to offer (no pinned entry, already installed, or the setting
+   * says otherwise), true when an offer was made now or earlier. `note` gets the one quiet line for a declined language.
+   */
+  offer(
+    tag: string,
+    h: {
+      ask(notice: string, entry: DictionaryEntry): Promise<OfferAnswer>;
+      install(entry: DictionaryEntry): Promise<void>;
+      note(line: string): void;
+    },
+  ): boolean {
+    const entry = dictionaryFor(tag, this.#list);
+    if (!entry || this.store.packFor(tag, this.#list)) return false;
+    if (parseSourceOverrides(this.#deps.setting()).has(tag.toLowerCase())) return false;
+    const declined = new Set(this.#deps.declined?.get() ?? []);
+    if (declined.has(entry.tag) || this.#declinedNow.has(entry.tag)) {
+      if (!this.#asked.has(entry.tag)) {
+        this.#asked.set(entry.tag, Promise.resolve());
+        h.note(
+          `Vern spell: ${entry.tag} has no grammar and you declined its dictionary; not checked. Use "Download spelling dictionary…" to install it.`,
+        );
+      }
+      return true;
+    }
+    if (this.#asked.has(entry.tag)) return true;
+    this.#asked.set(
+      entry.tag,
+      (async () => {
+        const answer = await h.ask(this.licenceNotice(entry), entry);
+        if (answer === "yes") {
+          try {
+            await h.install(entry);
+          } catch {
+            // The installer says why; the language is not asked again this session.
+          }
+        } else if (answer === "no") {
+          this.#declinedNow.add(entry.tag);
+          h.note(
+            `Vern spell: ${entry.tag} has no grammar and its dictionary was declined; not checked. Use "Download spelling dictionary…" to install it.`,
+          );
+          await this.#deps.declined?.set([...declined, entry.tag]);
+        }
+      })(),
+    );
+    return true;
+  }
+
+  /** A download or "add files" succeeded for `tag`: it is no longer declined. */
+  accepted(tag: string): void {
+    this.#declinedNow.delete(tag);
+    const d = this.#deps.declined;
+    if (d?.get().includes(tag)) void d.set(d.get().filter((t) => t !== tag));
   }
 
   entryFor(tag: string): DictionaryEntry | undefined {
