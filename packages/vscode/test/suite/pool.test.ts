@@ -33,13 +33,15 @@ async function until(cond: () => boolean, what: string): Promise<void> {
  */
 async function setSetting(key: string, value: unknown): Promise<void> {
   const cfg = vscode.workspace.getConfiguration("vern");
-  const changed = cfg.get(key) !== value;
+  const before = cfg.get(key);
   let seen = false;
   const sub = vscode.workspace.onDidChangeConfiguration((e) => {
     if (e.affectsConfiguration(`vern.${key}`)) seen = true;
   });
   try {
     await cfg.update(key, value, vscode.ConfigurationTarget.Global);
+    // An event fires only when the effective value changes (clearing a key that is not stored changes nothing).
+    const changed = vscode.workspace.getConfiguration("vern").get(key) !== before;
     if (changed) await until(() => seen, `the extension to see vern.${key} change`);
   } finally {
     sub.dispose();
@@ -99,8 +101,9 @@ suite("vern engine pool", () => {
       await analyze(beta);
       assert.deepStrictEqual(names(api), ["Beta"], "the least recently used project was stopped");
     } finally {
-      await setSetting("pangloss.path", undefined);
-      await setSetting("engine.maxResident", undefined);
+      // Cleanup must not throw over the original failure.
+      for (const key of ["pangloss.path", "engine.maxResident"])
+        await setSetting(key, undefined).catch(() => undefined);
     }
   });
 });
