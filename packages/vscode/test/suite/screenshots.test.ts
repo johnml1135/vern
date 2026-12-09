@@ -83,10 +83,8 @@ suite("vern screenshots", () => {
     await vscode.commands.executeCommand("vern.pickProject", { path });
 
     // 1. Hover on a word: morphs, glosses, the entry.
-    // Only real witness words: taga and ga parse, tada and da are rejected by the grammar. The file is removed at the end.
-    const folder = vscode.workspace.workspaceFolders?.[0];
-    assert.ok(folder);
-    const notesPath = join(folder.uri.fsPath, "notes", "screenshot-words.txt");
+    // Only real witness words: taga and ga parse, tada and da are rejected by the grammar. The file is outside the workspace so the search and git views stay as they are.
+    const notesPath = join(mkdtempSync(join(tmpdir(), "vern-shot-words-")), "words.txt");
     writeFileSync(notesPath, "taga ga\ntada da\n");
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(notesPath));
     const editor = await vscode.window.showTextDocument(doc);
@@ -123,6 +121,8 @@ suite("vern screenshots", () => {
 
     rmSync(notesPath);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Closing the document does not clear its spell notes at once; turning the checker off does.
+    await cfg.update("vern.spell.enabled", false, g);
     // Which Information diagnostics are still held (they feed the status bar count); logged so the shot's crop is understood.
     const held = () =>
       vscode.languages
