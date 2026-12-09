@@ -173,6 +173,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     });
     const p = new EnginePool({
       ...poolOptions(cfg.get<number>("engine.maxResident"), cfg.get<number>("engine.idleMinutes")),
+      onLog: (line) => output.appendLine(line),
       create: () => {
         const e = new ServeEngine({
           command: resolved.path,

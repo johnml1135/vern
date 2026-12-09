@@ -1,3 +1,4 @@
+import { isObj } from "./internal/util.ts";
 import type {
   Analysis,
   AnalysisDetail,
@@ -14,7 +15,6 @@ import type {
 
 type Json = Record<string, unknown>;
 
-const isObj = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
 const text = (v: unknown): { text: string; ws: string } =>
   isObj(v) ? { text: str(v.text), ws: str(v.writingSystem) } : { text: "", ws: "" };

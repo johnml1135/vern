@@ -1,4 +1,11 @@
-import { mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -35,6 +42,16 @@ const morphQuery = (...morphs: string[]): Query => ({
     morphs.length === 1
       ? { morph: morphs[0] as string }
       : { or: morphs.map((morph) => ({ morph })) },
+});
+
+const madeDirs: string[] = [];
+const mkTmp = (prefix: string): string => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  madeDirs.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of madeDirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
 describe("compileQuery", () => {
@@ -94,7 +111,7 @@ describe("CliQueryScreen", () => {
   const objs = [{ kind: "root", id: ROOT_BACA }];
   // A one-off fixture file for a failure mode.
   const fx = (doc: unknown): string => {
-    const path = join(mkdtempSync(join(tmpdir(), "vern-fx-")), "fx.json");
+    const path = join(mkTmp("vern-fx-"), "fx.json");
     writeFileSync(path, JSON.stringify(doc));
     return path;
   };
@@ -107,7 +124,7 @@ describe("CliQueryScreen", () => {
     });
 
   it("runs the recorded screen --query and maps rows, status and build id", async () => {
-    const keep = mkdtempSync(join(tmpdir(), "vern-screen-"));
+    const keep = mkTmp("vern-screen-");
     const r = await screen("screen-indonesian", { workDir: keep }).screen(objs, words);
     expect(r).toEqual({
       ok: true,
@@ -470,7 +487,7 @@ describe("normalizePath", () => {
   });
 
   it("follows a symlink to the same file", () => {
-    const dir = mkdtempSync(join(tmpdir(), "vern-path-"));
+    const dir = mkTmp("vern-path-");
     writeFileSync(join(dir, "real.fwdata"), "x");
     symlinkSync(join(dir, "real.fwdata"), join(dir, "link.fwdata"));
     expect(samePath(join(dir, "real.fwdata"), join(dir, "link.fwdata"))).toBe(true);

@@ -1,3 +1,4 @@
+import { isObj } from "./internal/util.ts";
 import type { ServeResult } from "./serve-client.ts";
 import type {
   EngineError,
@@ -14,9 +15,6 @@ const bad = (message: string): { ok: false; error: EngineError } => ({
   ok: false,
   error: { code: "bad_reply", message: `segment: ${message}` },
 });
-
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 function mapWord(w: unknown): SegmentWord | undefined {
   if (!isObj(w) || typeof w.text !== "string") return undefined;

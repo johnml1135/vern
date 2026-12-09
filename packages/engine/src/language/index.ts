@@ -14,12 +14,6 @@ export {
   projectDefaultLanguage,
 } from "./host.ts";
 export {
-  type DocumentLanguage,
-  documentLanguage,
-  type LanguageShare,
-  PRIMARY_SHARE,
-} from "./primary.ts";
-export {
   type LanguageSource,
   type LanguageSources,
   lookupFolderLanguages,

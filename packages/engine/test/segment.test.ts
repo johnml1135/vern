@@ -114,7 +114,7 @@ describe("segment over the recorded transcript", () => {
 
 describe("FakeEngine segment follows the recorded answers it can", () => {
   it("agrees with the binary on characters and words without lang, spans' lang or offsetMap", async () => {
-    const f = new FakeEngine({ analyses: {}, entries: {}, known: [] });
+    const f = new FakeEngine({ analyses: {}, known: [] });
     await f.loadProject("p");
     for (const [i, entry] of recorded.entries()) {
       const req = asked(i);

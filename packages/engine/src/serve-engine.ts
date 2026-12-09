@@ -1,5 +1,6 @@
 import type { ConfigLimits } from "./config/types.ts";
 import type { PanGlossEngine } from "./engine.ts";
+import { fail } from "./internal/util.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
@@ -7,7 +8,6 @@ import type {
   AnalyzeOptions,
   EngineError,
   EngineState,
-  EntryCard,
   RequestOptions,
   Result,
   ScreenRow,
@@ -29,11 +29,6 @@ export interface ServeEngineOptions {
   requestTimeoutMs?: number;
   onLog?: (line: string) => void;
 }
-
-const fail = <T>(code: string, message: string): Result<T> => ({
-  ok: false,
-  error: { code, message },
-});
 
 const asError = (e: unknown): EngineError =>
   e instanceof ServeError
@@ -207,10 +202,6 @@ export class ServeEngine implements PanGlossEngine {
 
   async screen(_words: string[]): Promise<Result<ScreenRow[]>> {
     return fail("not_implemented", "screen is not built yet");
-  }
-
-  async entry(_id: string): Promise<Result<EntryCard>> {
-    return fail("not_implemented", "entry cards are not built yet");
   }
 
   async dispose(): Promise<void> {

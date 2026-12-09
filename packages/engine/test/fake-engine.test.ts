@@ -15,7 +15,6 @@ const engine = () =>
         elapsedMs: 0,
       },
     },
-    entries: { e1: { id: "e1", headword: "khan", senses: [{ gloss: "house" }] } },
     known: ["bakhanhun"],
   });
 
@@ -25,7 +24,7 @@ describe("FakeEngine", () => {
     expect(r).toMatchObject({ ok: false, error: { code: "not_loaded" } });
   });
 
-  it("analyzes, screens and looks up entries", async () => {
+  it("analyzes and screens", async () => {
     const e = engine();
     await e.loadProject("/tmp/x.fwdata");
     const a = await e.analyze("bakhanhun");
@@ -34,7 +33,5 @@ describe("FakeEngine", () => {
     expect(z.ok && z.value.status).toBe("no-parse");
     const s = await e.screen(["bakhanhun", "zzz"]);
     expect(s.ok && s.value.map((r) => r.outcome)).toEqual(["yes", "no"]);
-    expect(await e.entry("e1")).toMatchObject({ ok: true });
-    expect(await e.entry("zz")).toMatchObject({ ok: false, error: { code: "not_found" } });
   });
 });

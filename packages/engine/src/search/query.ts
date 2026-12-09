@@ -1,4 +1,5 @@
-import type { Analysis, EngineError, Morph, Result } from "../types.ts";
+import { isObj } from "../internal/util.ts";
+import type { Analysis, Morph, Result } from "../types.ts";
 
 /** One object of a `pangloss screen --query` query (screen.md, "Kinds and ids"). */
 export interface ScreenObject {
@@ -14,9 +15,6 @@ const bad = <T>(message: string): Result<T> => ({
   ok: false,
   error: { code: "bad_request", message },
 });
-
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 const MORPH = /^(entry|msa):(.+)$/;
 
@@ -78,5 +76,3 @@ export const matchingAnalyses = (
   restrict?: ReadonlyMap<string, ReadonlySet<string>>,
 ): Analysis[] =>
   analyses.filter((a) => a.morphs.some((m) => objects.some((o) => morphMatches(m, o, restrict))));
-
-export type { EngineError };

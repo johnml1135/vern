@@ -16,6 +16,7 @@ import {
   xmlExtractor,
 } from "@vern/extract";
 import type { PanGlossEngine } from "../engine.ts";
+import { primary } from "../internal/util.ts";
 import { type LanguageSources, resolveSpanLanguages } from "../language/index.ts";
 import type { Result } from "../types.ts";
 import { yieldToLoop } from "./files.ts";
@@ -227,8 +228,6 @@ async function segmentPieces(
   }
   return { ok: true, value: out };
 }
-
-const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
 
 function spanCounts(
   span: Pick<Span, "languages">,

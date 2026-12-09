@@ -1,4 +1,5 @@
-import type { Query, Result } from "../types.ts";
+import { fail, isObj } from "../internal/util.ts";
+import type { Query, QueryExpr, Result } from "../types.ts";
 
 /** An entry and the MSAs (analyses) of it that a lookup matched. */
 export interface MsaMatch {
@@ -27,14 +28,6 @@ export interface ResolvedToken {
 
 /** Entries (lowercase ids) whose matches are limited to these MSAs (lowercase ids): the analyses the gloss or category named. */
 export type MsaRestriction = ReadonlyMap<string, ReadonlySet<string>>;
-
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-const fail = <T>(code: string, message: string): Result<T> => ({
-  ok: false,
-  error: { code, message },
-});
 
 const CATEGORY = /^root\.class:(.*)$/;
 // Anything else with a colon is a Motif spelling the screen cannot take (form:, text:, ...); the
@@ -127,12 +120,13 @@ export function resolveQuery(
   }
   // An entry named outright is searched whole, whatever a gloss or category also said about it.
   for (const id of unrestricted) restrict.delete(id);
-  const query: Query = {
-    ...(q as unknown as Query),
-    where: out.length === 1 ? (out[0] as Query["where"]) : ({ or: out } as Query["where"]),
-  };
+  const query = { ...q, where: out.length === 1 ? out[0] : { or: out } };
   return { ok: true, value: { query, resolved, restrict } };
 }
+
+const isQueryExpr = (v: unknown): v is QueryExpr =>
+  isObj(v) &&
+  (typeof v.morph === "string" || (Array.isArray(v.or) && v.or.every((x) => isQueryExpr(x))));
 
 /**
  * The text a person types: a JSON query (starts with `{`), or `|`-separated morph items such as
@@ -145,7 +139,16 @@ export function parseQueryText(text: string): Result<Query> {
     try {
       const v: unknown = JSON.parse(t);
       if (!isObj(v)) return fail("bad_request", "the query JSON must be an object");
-      return { ok: true, value: v as unknown as Query };
+      if (v.version !== "motif.query.v2")
+        return fail("bad_request", "query.version must be motif.query.v2");
+      if (v.from !== "wordforms") return fail("bad_request", 'query.from must be "wordforms"');
+      if (v.where !== undefined && !isQueryExpr(v.where)) {
+        return fail("bad_request", "query.where must be a morph or an or of them");
+      }
+      return {
+        ok: true,
+        value: { version: v.version, from: v.from, ...(v.where && { where: v.where }) },
+      };
     } catch (e) {
       return fail("bad_request", `the query is not valid JSON: ${(e as Error).message}`);
     }

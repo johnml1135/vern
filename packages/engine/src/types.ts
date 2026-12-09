@@ -10,6 +10,9 @@ export type WsId = string;
  */
 export type ParseStatus = "ok" | "no-parse" | "invalid-shape" | "cap" | "timeout" | "memcap";
 
+/** Statuses where the parse finished, so no analysis means the word does not parse. */
+export const SETTLED_STATUSES: readonly ParseStatus[] = ["ok", "no-parse", "invalid-shape"];
+
 export type MorphKind = "stem" | "inflectional" | "derivational" | "other";
 
 /** One morpheme of one analysis, from a trace-details `morphs[]` item. */
@@ -72,18 +75,6 @@ export interface WordAnalysis {
   /** Echoed from the serve `result`; absent when the binary does not send it. */
   grammarId?: string;
   configHash?: string;
-}
-
-export interface EntrySense {
-  gloss: string;
-  definition?: string;
-}
-
-export interface EntryCard {
-  id: string;
-  headword: string;
-  category?: string;
-  senses: EntrySense[];
 }
 
 export type ScreenOutcome = "yes" | "no" | "undecided";

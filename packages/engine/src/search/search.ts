@@ -1,5 +1,6 @@
 import type { PanGlossEngine } from "../engine.ts";
-import type { Result, SearchAnswer, SearchHit } from "../types.ts";
+import { fail } from "../internal/util.ts";
+import { type Result, SETTLED_STATUSES, type SearchAnswer, type SearchHit } from "../types.ts";
 import { samePath } from "./path.ts";
 import { compileQuery, matchingAnalyses } from "./query.ts";
 import type { QueryScreen } from "./screen.ts";
@@ -28,11 +29,6 @@ export interface SearchOutcome {
 }
 
 export const DEFAULT_MAX_CONFIRM = 500;
-
-const fail = <T>(code: string, message: string): Result<T> => ({
-  ok: false,
-  error: { code, message },
-});
 
 /**
  * Pass the same path to the engine's `loadProject` and to the screen. When the extension opens a
@@ -115,10 +111,7 @@ export async function searchMorphemes(
     if (used.length > 0) {
       counts.confirmed++;
       hits.push({ wordform: row.wordform, answer: "confirmed", analyses: used });
-    } else if (
-      parsed.value.capped ||
-      !["ok", "no-parse", "invalid-shape"].includes(parsed.value.status)
-    ) {
+    } else if (parsed.value.capped || !SETTLED_STATUSES.includes(parsed.value.status)) {
       keep(row.wordform, answer, "confirm.incomplete");
     } else {
       counts.no++;

@@ -1,3 +1,4 @@
+import { primary } from "../internal/util.ts";
 /** One project the router can send spans to: the pool key (the cached copy's path) and its vernacular writing systems. */
 export interface CatalogProject {
   project: string;
@@ -11,7 +12,6 @@ export interface GrammarChoice {
   language?: string;
 }
 
-const primary = (tag: string): string => tag.toLowerCase().split("-")[0] as string;
 /** The script subtag (four letters after the language), lowercased; undefined when the tag has none. */
 const script = (tag: string): string | undefined =>
   tag

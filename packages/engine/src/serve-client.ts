@@ -1,6 +1,7 @@
 import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
+import { isObj } from "./internal/util.ts";
 import type { ReadyInfo } from "./types.ts";
 
 // JSONL over stdio, per docs/formats/serve-protocol.md in PanGloss (pangloss.serve, schemaVersion 4).
@@ -22,9 +23,6 @@ export interface ServeReady {
   engine?: unknown;
   limits?: unknown;
 }
-
-const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Reads the identity fields of `ready`. Absent or mistyped fields are left out, never defaulted. */
 export function readyInfo(ready: ServeReady): ReadyInfo {
@@ -95,6 +93,8 @@ export interface ServeClientOptions {
   readyTimeoutMs?: number;
   /** Milliseconds to wait for each request. */
   requestTimeoutMs?: number;
+  /** Milliseconds `dispose` waits for a cancelled request in flight before killing the server. Default 5000. */
+  disposeGraceMs?: number;
   /** Receives each stderr line (logs). */
   onLog?: (line: string) => void;
 }
@@ -360,8 +360,8 @@ export class ServeClient {
   }
 
   /**
-   * Drop queued requests, let the one in flight finish, then shut the server down. Stdin stays open
-   * until that reply is in. Safe to call twice or before `start()`.
+   * Drop queued requests, cancel the one in flight and wait up to `disposeGraceMs` for its reply, then
+   * shut the server down (killed if it will not answer). Safe to call twice or before `start()`.
    */
   async dispose(): Promise<void> {
     const child = this.#child;
@@ -372,7 +372,25 @@ export class ServeClient {
     const gone = new Promise<void>((resolve) => child.once("close", () => resolve()));
     const err = new ServeError("disposed", "engine disposed");
     for (const j of this.#queue.splice(0)) j.reject(err);
-    if (this.#inflight) await new Promise<void>((resolve) => this.#idleWaiters.push(resolve));
+    const inflight = this.#inflight;
+    if (inflight) {
+      this.#abort(inflight);
+      const { disposeGraceMs = 5000, onLog } = this.#opts;
+      let grace: NodeJS.Timeout | undefined;
+      const answered = new Promise<boolean>((resolve) => {
+        this.#idleWaiters.push(() => resolve(true));
+        grace = setTimeout(() => resolve(false), disposeGraceMs);
+      });
+      const done = await answered;
+      clearTimeout(grace);
+      if (!done) {
+        onLog?.(
+          `dispose: request ${inflight.id} did not answer a cancel in ${disposeGraceMs} ms; killing the server`,
+        );
+        child.kill();
+        await gone;
+      }
+    }
     if (!this.#exited) {
       child.stdin.write(`${JSON.stringify({ id: "bye", op: "shutdown" })}\n`);
       child.stdin.end();

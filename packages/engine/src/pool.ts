@@ -1,9 +1,9 @@
 import type { PanGlossEngine } from "./engine.ts";
+import { fail } from "./internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "./language/grammar.ts";
 import type {
   AnalyzeOptions,
   EngineState,
-  EntryCard,
   RequestOptions,
   Result,
   ScreenRow,
@@ -37,6 +37,8 @@ export interface EnginePoolOptions {
   /** An engine unused for this long is stopped. Default 10 minutes (L22). */
   idleMs?: number;
   clock?: PoolClock;
+  /** Receives a line when stopping an engine fails (the stop itself still completes). */
+  onLog?: (line: string) => void;
 }
 
 export const DEFAULT_MAX_LOADED = 2;
@@ -62,11 +64,6 @@ interface Entry {
   unsubscribe: () => void;
 }
 
-const fail = <T>(code: string, message: string): Result<T> => ({
-  ok: false,
-  error: { code, message },
-});
-
 /**
  * One engine per project (so per grammar), started on first use. At most `maxLoaded` are resident:
  * starting another stops the least recently used one that no request holds. If every resident engine is
@@ -75,7 +72,10 @@ const fail = <T>(code: string, message: string): Result<T> => ({
  * gets a fresh one instead of failing. A crashed engine restarts on its next request (ServeEngine does it).
  */
 export class EnginePool {
-  readonly #opts: Required<Omit<EnginePoolOptions, "clock">> & { clock: PoolClock };
+  readonly #opts: Required<Omit<EnginePoolOptions, "clock" | "onLog">> & {
+    clock: PoolClock;
+    onLog?: (line: string) => void;
+  };
   // Insertion order is recency: touching an entry moves it to the end.
   readonly #entries = new Map<string, Entry>();
   readonly #handles = new Map<string, PanGlossEngine>();
@@ -90,6 +90,7 @@ export class EnginePool {
       maxLoaded: opts.maxLoaded ?? DEFAULT_MAX_LOADED,
       idleMs: opts.idleMs ?? DEFAULT_IDLE_MS,
       clock: opts.clock ?? systemClock,
+      onLog: opts.onLog,
     };
     if (this.#opts.maxLoaded < 1) throw new Error("maxLoaded must be at least 1");
   }
@@ -239,8 +240,9 @@ export class EnginePool {
       entry.unsubscribe();
       try {
         await entry.engine.dispose();
-      } catch {
+      } catch (e) {
         // A failed dispose must not fail the request that caused the stop; the entry is dropped anyway.
+        this.#opts.onLog?.(`stopping ${entry.project}: dispose failed: ${String(e)}`);
       } finally {
         if (this.#entries.get(entry.project) === entry) this.#entries.delete(entry.project);
         this.#emit(entry.project, { kind: "idle" });
@@ -329,10 +331,6 @@ class PooledEngine implements PanGlossEngine {
 
   screen(words: string[]): Promise<Result<ScreenRow[]>> {
     return this.#pool.use(this.#project, (e) => e.screen(words));
-  }
-
-  entry(id: string): Promise<Result<EntryCard>> {
-    return this.#pool.use(this.#project, (e) => e.entry(id));
   }
 
   segment<R extends SegmentRequest>(

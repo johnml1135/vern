@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   applyDetection,
-  documentLanguage,
   lookupFolderLanguages,
   noDetector,
   resolveSentenceLanguages,
@@ -106,52 +105,5 @@ describe("detection seam", () => {
       "en",
       "swh",
     ]);
-  });
-});
-
-describe("documentLanguage", () => {
-  it("is primary at exactly 90%", () => {
-    const r = documentLanguage({ swh: 90, en: 10 }, "swh");
-    expect(r).toMatchObject({ kind: "primary", language: "swh", assumed: false });
-  });
-  it("is multilingual just under 90%", () => {
-    const r = documentLanguage({ swh: 89, en: 11 }, "swh");
-    expect(r.kind).toBe("multilingual");
-    expect(r.shares.map((s) => s.language)).toEqual(["swh", "en"]);
-  });
-  it("is multilingual for 899 of 1000", () => {
-    expect(documentLanguage({ swh: 899, en: 101 }, "swh").kind).toBe("multilingual");
-    expect(documentLanguage({ swh: 900, en: 100 }, "swh").kind).toBe("primary");
-  });
-  it("is primary at 100% with one language", () => {
-    expect(documentLanguage(new Map([["en", 4]]), "swh")).toMatchObject({
-      kind: "primary",
-      language: "en",
-      assumed: false,
-    });
-  });
-  it("is multilingual on a tie, keeping input order", () => {
-    const r = documentLanguage({ en: 5, swh: 5 }, "en");
-    expect(r.kind).toBe("multilingual");
-    expect(r.shares.map((s) => s.language)).toEqual(["en", "swh"]);
-  });
-  it("gives shares that sum to 1", () => {
-    const r = documentLanguage({ a: 1, b: 2, c: 3 }, "a");
-    expect(r.shares.reduce((s, x) => s + x.share, 0)).toBeCloseTo(1);
-  });
-  it("assumes the primary when nothing parses", () => {
-    expect(documentLanguage({}, "swh")).toEqual({
-      kind: "primary",
-      language: "swh",
-      assumed: true,
-      shares: [],
-    });
-    expect(documentLanguage({ swh: 0, en: 0 }, "swh")).toMatchObject({ assumed: true });
-  });
-  it("ignores negative and non-finite counts", () => {
-    expect(documentLanguage({ en: -3, swh: Number.NaN }, "x")).toMatchObject({
-      assumed: true,
-      language: "x",
-    });
   });
 });

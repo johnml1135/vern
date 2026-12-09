@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,12 +66,25 @@ const sent = (log: string): Record<string, unknown>[] =>
     .map((l) => JSON.parse(l) as Record<string, unknown>);
 
 const cleanup: (() => Promise<void>)[] = [];
+const dirs: string[] = [];
 afterEach(async () => {
   await Promise.all(cleanup.splice(0).map((f) => f()));
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+/** Waits until the server has logged `n` lines, so a test acts on what reached the wire, not on a guess. */
+async function sentCount(log: string, n: number): Promise<void> {
+  const deadline = Date.now() + 5_000;
+  while (!existsSync(log) || sent(log).length < n) {
+    if (Date.now() > deadline) throw new Error(`the server logged fewer than ${n} lines`);
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+
 function held() {
-  const log = join(mkdtempSync(join(tmpdir(), "vern-cancel-")), "wire.log");
+  const dir = mkdtempSync(join(tmpdir(), "vern-cancel-"));
+  dirs.push(dir);
+  const log = join(dir, "wire.log");
   const args = ["-e", holder(log)];
   return { log, args };
 }
@@ -137,7 +150,7 @@ describe("ServeClient cancel", () => {
     const { c, log } = await heldClient();
     const ctl = new AbortController();
     const p = c.request("segment", { mode: "words", text: "kata" }, { signal: ctl.signal });
-    await new Promise((r) => setTimeout(r, 100));
+    await sentCount(log, 1);
     ctl.abort();
     await expect(p).resolves.toMatchObject({ id: "1", stopReason: "cancelled", words: [] });
     expect(sent(log)).toEqual([
@@ -147,7 +160,7 @@ describe("ServeClient cancel", () => {
     // The cancel's own reply is not mistaken for a job's: the next request is answered.
     const ctl2 = new AbortController();
     const p2 = c.request("parse", { word: "x" }, { signal: ctl2.signal });
-    await new Promise((r) => setTimeout(r, 100));
+    await sentCount(log, 3);
     ctl2.abort();
     await expect(p2).resolves.toMatchObject({ id: "2", status: "CANCELLED" });
   });
@@ -159,7 +172,7 @@ describe("ServeClient cancel", () => {
     const queued = c.request("segment", { mode: "words", text: "b" }, { signal: ctl.signal });
     ctl.abort();
     await expect(queued).rejects.toMatchObject({ code: "cancelled" });
-    await new Promise((r) => setTimeout(r, 100));
+    await sentCount(log, 1);
     expect(sent(log).map((m) => m.op)).toEqual(["segment"]);
     first.catch(() => {});
   });
@@ -174,6 +187,44 @@ describe("ServeClient cancel", () => {
   });
 });
 
+describe("ServeClient dispose", () => {
+  it("cancels the request in flight and returns once serve answers it", async () => {
+    const { c, log } = await heldClient();
+    const p = c.request("parse", { word: "x" });
+    await sentCount(log, 1);
+    await c.dispose();
+    await expect(p).resolves.toMatchObject({ id: "1", stopReason: "cancelled" });
+    expect(sent(log).map((m) => m.op)).toEqual(["parse", "cancel", "shutdown"]);
+  });
+
+  it("kills a server that will not answer, after the grace period, and says so", async () => {
+    const lines: string[] = [];
+    const log = join(mkdtempSync(join(tmpdir(), "vern-stuck-")), "wire.log");
+    dirs.push(join(log, ".."));
+    const c = new ServeClient({
+      command: process.execPath,
+      // Reads and logs every line but never answers one, and ignores shutdown.
+      args: [
+        "-e",
+        `${READY};const fs=require("node:fs");
+        require("node:readline").createInterface({input:process.stdin}).on("line",l=>fs.appendFileSync(${JSON.stringify(log)},l+"\\n"));
+        setInterval(()=>{},1000)`,
+      ],
+      readyTimeoutMs: 5_000,
+      requestTimeoutMs: 60_000,
+      disposeGraceMs: 200,
+      onLog: (l) => lines.push(l),
+    });
+    await c.start();
+    const p = c.request("parse", { word: "x" }).catch((e: unknown) => e);
+    await sentCount(log, 1);
+    await c.dispose();
+    expect(((await p) as ServeError).code).toBe("exited");
+    expect(c.alive).toBe(false);
+    expect(lines.some((l) => l.includes("did not answer a cancel"))).toBe(true);
+  });
+});
+
 describe("envelope bounds", () => {
   it("does not send a request line over serve's limit, and says why", async () => {
     const { c, log } = await heldClient();
@@ -183,8 +234,10 @@ describe("envelope bounds", () => {
     expect(err).toBeInstanceOf(ServeError);
     expect(err).toMatchObject({ code: "request_too_large" });
     expect(c.alive).toBe(true);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(() => readFileSync(log)).toThrow(); // nothing reached the server
+    // A later request is the first line the server logs: the refused one never reached it.
+    void c.request("parse", { word: "x" }).catch(() => {});
+    await sentCount(log, 1);
+    expect(sent(log)).toEqual([{ id: "2", op: "parse", word: "x" }]);
   });
 
   it("fails the request in flight on an error with a null id (serve discarded the line)", async () => {
@@ -250,7 +303,7 @@ describe("ServeEngine and search with an abort signal", () => {
     const { e, log } = await heldEngine();
     const ctl = new AbortController();
     const p = e.segment({ mode: "words", text: "kata" }, { signal: ctl.signal });
-    await new Promise((r) => setTimeout(r, 100));
+    await sentCount(log, 1);
     ctl.abort();
     await expect(p).resolves.toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(sent(log).map((m) => m.op)).toEqual(["segment", "cancel"]);
@@ -260,7 +313,7 @@ describe("ServeEngine and search with an abort signal", () => {
     const { e, log } = await heldEngine();
     const ctl = new AbortController();
     const p = e.analyze("membaca", { detail: "light", signal: ctl.signal });
-    await new Promise((r) => setTimeout(r, 100));
+    await sentCount(log, 1);
     ctl.abort();
     await expect(p).resolves.toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(sent(log).map((m) => m.op)).toEqual(["parse", "cancel"]);
@@ -290,7 +343,7 @@ describe("ServeEngine and search with an abort signal", () => {
       files,
       { signal: ctl.signal },
     );
-    await new Promise((r) => setTimeout(r, 200));
+    await sentCount(log, 1);
     ctl.abort();
     const r = await search;
     expect(r).toEqual({ ok: false, error: { code: "cancelled", message: "search cancelled" } });

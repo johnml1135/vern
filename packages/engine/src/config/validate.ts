@@ -1,3 +1,4 @@
+import { isObj } from "../internal/util.ts";
 import {
   CONFIG_VERSION,
   type ConfigDiagnostic,
@@ -8,7 +9,6 @@ import {
 } from "./types.ts";
 
 type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string" && x !== "");
 /** Zero is allowed where PanGloss allows it (a zero limit is a ceiling, not "unset"). */

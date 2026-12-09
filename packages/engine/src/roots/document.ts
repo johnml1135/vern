@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { isObj } from "../internal/util.ts";
 import {
   type AuthoredRef,
   type CanonicalFeature,
@@ -219,8 +220,6 @@ export function serializeLexiconDocument(doc: LexiconDocument): string {
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string";
 
 function isRef(v: unknown): v is AuthoredRef {

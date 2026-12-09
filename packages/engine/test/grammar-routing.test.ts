@@ -85,7 +85,7 @@ function setup(maxLoaded = 2) {
     maxLoaded,
     create: (project) => {
       created.push(project);
-      const e = new FakeEngine({ analyses: {}, entries: {}, known: [] });
+      const e = new FakeEngine({ analyses: {}, known: [] });
       const dispose = e.dispose.bind(e);
       e.dispose = async () => {
         disposed.push(project);

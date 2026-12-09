@@ -1,9 +1,9 @@
 import type { PanGlossEngine } from "./engine.ts";
 import { fakeSegment } from "./fake-segment.ts";
+import { fail } from "./internal/util.ts";
 import type {
   AnalyzeOptions,
   EngineState,
-  EntryCard,
   RequestOptions,
   Result,
   ScreenRow,
@@ -14,7 +14,6 @@ import type {
 
 export interface FakeEngineData {
   analyses: Record<string, WordAnalysis>;
-  entries: Record<string, EntryCard>;
   known: string[];
 }
 
@@ -80,11 +79,6 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
-  async entry(id: string): Promise<Result<EntryCard>> {
-    const card = this.#data.entries[id];
-    return card ? { ok: true, value: card } : fail("not_found", `no entry ${id}`);
-  }
-
   async segment<R extends SegmentRequest>(
     request: R,
     opts: RequestOptions = {},
@@ -100,8 +94,4 @@ export class FakeEngine implements PanGlossEngine {
     this.#loaded = false;
     this.#set({ kind: "idle" });
   }
-}
-
-function fail<T>(code: string, message: string): Result<T> {
-  return { ok: false, error: { code, message } };
 }

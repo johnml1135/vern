@@ -49,13 +49,16 @@ class FakeClock implements PoolClock {
 }
 
 const pools: EnginePool[] = [];
-function setup(opts: { maxLoaded?: number } = {}) {
+function setup(
+  opts: { maxLoaded?: number; failDispose?: boolean; onLog?: (l: string) => void } = {},
+) {
   const clock = new FakeClock();
   const created: string[] = [];
   const disposed: string[] = [];
   const pool = new EnginePool({
     clock,
-    ...opts,
+    ...(opts.maxLoaded ? { maxLoaded: opts.maxLoaded } : {}),
+    ...(opts.onLog ? { onLog: opts.onLog } : {}),
     create: (project) => {
       created.push(project);
       const e = new ServeEngine({
@@ -68,6 +71,7 @@ function setup(opts: { maxLoaded?: number } = {}) {
       e.dispose = async () => {
         disposed.push(project);
         await dispose();
+        if (opts.failDispose) throw new Error("dispose boom");
       };
       return e;
     },
@@ -216,6 +220,16 @@ describe("EnginePool", () => {
     });
   });
 
+  it("logs a dispose that fails and still drops the engine", async () => {
+    const lines: string[] = [];
+    const { pool } = setup({ failDispose: true, onLog: (l) => lines.push(l) });
+    await pool.engine(A).analyze("membaca", light);
+    await pool.release(A);
+    expect(pool.loaded()).toEqual([]);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("dispose boom");
+  });
+
   it("refuses to load a different project through a project's engine", async () => {
     const { pool } = setup();
     expect(await pool.engine(A).loadProject(B)).toMatchObject({
@@ -257,9 +271,6 @@ class StubEngine implements PanGlossEngine {
     throw new Error("not used");
   }
   screen(): never {
-    throw new Error("not used");
-  }
-  entry(): never {
     throw new Error("not used");
   }
   segment(): never {

@@ -64,6 +64,15 @@ describe("parseQueryText", () => {
     });
   });
 
+  it.each([
+    ['{"version":"v1","from":"wordforms"}'],
+    ['{"version":"motif.query.v2","from":"lexemes"}'],
+    ['{"version":"motif.query.v2","from":"wordforms","where":{"or":[{"morph":1}]}}'],
+    ['{"version":"motif.query.v2","from":"wordforms","where":"AV"}'],
+  ])("refuses a JSON query that is not a query: %j", (t) => {
+    expect(parseQueryText(t)).toMatchObject({ ok: false, error: { code: "bad_request" } });
+  });
+
   it.each([[""], ["a || b"], ["{nope"], ["[1]".replace("[", "{[")]])("refuses %j", (t) => {
     expect(parseQueryText(t)).toMatchObject({ ok: false, error: { code: "bad_request" } });
   });

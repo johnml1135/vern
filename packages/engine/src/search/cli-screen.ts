@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { EngineError, Result } from "../types.ts";
+import { fail } from "../internal/util.ts";
+import type { Result } from "../types.ts";
 import type { ScreenObject } from "./query.ts";
 import type {
   QueryAnswer,
@@ -29,11 +30,6 @@ export interface CliQueryScreenOptions {
 
 const QUERY_NAME = "q";
 const ANSWERS = new Set<string>(["maybe", "no", "undecided"]);
-
-const fail = <T>(code: string, message: string): Result<T> => ({
-  ok: false,
-  error: { code, message },
-});
 
 const readJson = (path: string): Record<string, unknown> | undefined => {
   try {
@@ -229,5 +225,3 @@ function readStatus(summary: Record<string, unknown> | undefined): QueryStatus {
     : [];
   return { state, ...(typeof q?.code === "string" ? { code: q.code } : {}), members };
 }
-
-export type { EngineError };

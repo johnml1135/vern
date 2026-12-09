@@ -49,7 +49,7 @@ const membaca = {
 } as never;
 
 const engine = async () => {
-  const e = new FakeEngine({ analyses: { membaca }, entries: {}, known: [] });
+  const e = new FakeEngine({ analyses: { membaca }, known: [] });
   await e.loadProject("/tmp/x");
   return e;
 };
@@ -151,7 +151,7 @@ describe("verdict cache keys and contents", () => {
 
   test("a capped or unfinished parse is not kept", async () => {
     const capped = { ...(membaca as object), capped: true, status: "cap", analyses: [] } as never;
-    const e = new FakeEngine({ analyses: { membaca: capped }, entries: {}, known: [] });
+    const e = new FakeEngine({ analyses: { membaca: capped }, known: [] });
     await e.loadProject("/tmp/x");
     const cache = new VerdictCache();
     await runGuideChecks(DOC, { engine: e, index: index(LEX), grammarKey: "/p", cache });
