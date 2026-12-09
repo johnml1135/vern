@@ -1,6 +1,6 @@
 # Vern sidebar and Root finder (vern lead, 2026-12-09)
 
-Status: the sidebar (section 1) is built (#135). The Root finder (section 2) is designed here and waits on PanGloss batch `stems` (the PanGloss side is not agreed yet); nothing of it ships.
+Status: the sidebar (section 1) is built (#135). The Root finder (section 2) is built (#136) against a stubbed PanGloss: the PanGloss side is agreed (section 3) and filed as sillsdev/PanGloss#1084 (batch `stems`) and #1085 (serve op `lexicon`), neither built yet, so it cannot run live. See "Root finder: built, and what is stub" below.
 
 Owner ask (2026-12-09): a Vern sidebar for searching and seeing items, plus a view for finding new stems in batch: "Unknown words that are not another language that match <regex> — let's find some roots!" A broad "find a root" sidebar with dozens of entries.
 
@@ -13,7 +13,7 @@ A `Vern` view container in the activity bar with these views:
 | Search (`vern.searchView`) | webview view | the Morpheme Search page, moved from the editor panel (`vern.search`, deleted with no alias); `Vern: Search Morphemes` reveals it and runs the query |
 | Words (`vern.words`) | tree view | workspace wordforms per language: Unknown / Accepted / Other language / Ignored, with word and token counts; a regex filter; click a word to see its occurrences |
 | Grammar Guide (`vern.guide`) | tree view | the Guide tree, moved from the Explorer |
-| Root finder | webview view | the batch flow in section 2; not built |
+| Root finder (`vern.rootFinder`) | webview view | the batch flow in section 2; built (#136), proposals wait on PanGloss#1084 |
 
 ### How the Words view reads a word
 
@@ -40,6 +40,18 @@ A `Vern` view container in the activity bar with these views:
 8. **Re-check**: after Accept the explained words are re-checked; rows whose words now all parse drop off and counts update. Spell diagnostics refresh through the existing debouncer.
 
 Steps 1 to 4 are the Words filter above, reused. Steps 5 to 8 need PanGloss.
+
+### Root finder: built, and what is stub (#136)
+
+Pieces, all tested with `FakeEngine` (which lists `stems` and `lexicon` when given `stems` data):
+
+- Engine: `PanGlossEngine.stems(words, {limit})` and `lexicon(doc)` (`serve-engine.ts`; `stems.ts` maps the reply). `stems` refuses over `STEMS_MAX_WORDS` (500) words or a limit outside 1 to 5 before sending, and takes the answer as a prefix in input order (`complete:false`, `stopReason`); a reply that is not that prefix is `bad_reply`. Both answer `unsupported_op` when `ready.capabilities` lacks them; callers gate on `supportsOp(engine, "stems")` and `"lexicon"`.
+- `roots/candidates.ts` `groupCandidates`: key (NFC stem, class `id`), row = stem, class, distinct words, tokens, per-word parse; ranked by words then tokens. `roots/propose.ts` `proposeStems`: chunks of 40 words, limit 5, resumes after a stopped prefix; a word that stops alone is `undecided` (noted, never a "no root"). `roots/accept.ts` `acceptRoots`: one write of Added stems to `.pangloss/roots.<lang>.json` with the revision it read (a stem and class already there is skipped).
+- Host: `root-finder-controller.ts` (vscode-free) and `features/root-finder.ts`; page `ui/src/RootFinderView.tsx` (windowed list, fixed row height) over the `roots.*` rpc. The filter is the Words view's own reading (`filterUnknownWords` over `factsOfClass`), in a second `WordsController` with its own regex and case flag.
+- Accept: write, then `lexicon` when PanGloss lists it, else the serve is restarted (`EngineSession.release`, load again); spell caches are cleared and the squiggles refreshed; the words of the accepted rows are re-checked with `check`, and a word that is accepted leaves every row. Edit is a stem, class and gloss form; the class choices are the classes seen in the proposals (the grammar's class catalog, PanGloss #915, is not served). There is no live preview: it needs a `stems` check mode that does not exist, so it is left out.
+- Without `stems` in the capabilities the view says "This PanGloss does not offer root proposals yet." in a note (no error, no request); the live count still works.
+
+Stub, to re-check when #1084 and #1085 land: the `parse` object of a choice (read leniently as `{surface, morphs:[{form, gloss, kind}]}` or a string), `class` being a full `ClassSignature` (the same shape as the LexiconDocument's `signatures`), the `lexicon` request field name (`document`, inline; PanGloss also allows a path), and the `stopReason` strings. Whether a restarted serve reads `.pangloss/roots.<lang>.json` by itself is not shown anywhere in vern; if it does not, an Accept only takes effect on a PanGloss with `lexicon`.
 
 ### What vern needs from PanGloss (to agree with the PanGloss lead and the spelling lead)
 
