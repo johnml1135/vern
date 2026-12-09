@@ -18,6 +18,7 @@ import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-c
 import { insertLink } from "./guide-link-command.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
 import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps, queryKey } from "./guide-queries.ts";
+import { debounced, queryRefresher } from "./guide-query-refresh.ts";
 import { guideReferences } from "./guide-references.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
 import { blockAtLine, blockStartLines, lineOfBlock } from "./guide-sync.ts";
@@ -62,16 +63,6 @@ const FALLBACK_PROJECT: Project = {
     qaa: { lang: "qaa", dir: "ltr", font: "Charis SIL" },
   },
 };
-
-const DEBOUNCE_MS = 150;
-
-function debounced(fn: () => void): () => void {
-  let t: NodeJS.Timeout | undefined;
-  return () => {
-    if (t) clearTimeout(t);
-    t = setTimeout(fn, DEBOUNCE_MS);
-  };
-}
 
 const severity = (f: Finding) =>
   f.severity === "error"
@@ -357,14 +348,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`,
   );
   // What the queries search changed: drop their results now, and show the new ones once the burst (a checkout) settles.
-  const refreshQueries = debounced(() => {
+  const queries = queryRefresher(queryRuns, () => {
     notify();
     refreshAllProblems();
   });
-  function workspaceChanged(): void {
-    queryRuns.workspaceChanged();
-    refreshQueries();
-  }
+  const workspaceChanged = queries.workspaceChanged;
   const onChange = new Map<string, () => void>();
   context.subscriptions.push(
     treeChanged,
@@ -406,10 +394,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     corpusWatcher.onDidCreate(workspaceChanged),
     corpusWatcher.onDidChange(workspaceChanged),
     corpusWatcher.onDidDelete(workspaceChanged),
-    vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("vern") || e.affectsConfiguration("files"))
-        queryRuns.workspaceChanged();
-    }),
+    vscode.workspace.onDidChangeConfiguration(queries.configurationChanged),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.languageId !== "fwmd" && e.contentChanges.length > 0) workspaceChanged();
       const key = e.document.uri.toString();

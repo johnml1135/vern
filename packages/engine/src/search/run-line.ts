@@ -54,6 +54,22 @@ function formName(text: string): string {
 const ITEM_HELP =
   'morph(...) takes one item: bare (no spaces, commas or parentheses) or between double quotes (\\" and \\\\ escape inside)';
 
+/** Motif's RefuseSingleQuotes: a value between apostrophes is refused; an apostrophe inside or at one end is a letter. */
+function refuseSingleQuotes(part: string, at: number): Result<string> | undefined {
+  if (part[at] !== "'") return undefined;
+  const close = part.indexOf("'", at + 1);
+  if (close <= at + 1) return undefined;
+  const after = part[close + 1];
+  if (after === undefined || /[\s),]/.test(after)) {
+    const inner = part.slice(at + 1, close);
+    return fail(
+      "bad_request",
+      `Quote values with double quotes: "${inner}"; for a form that starts and ends with an apostrophe, write "'${inner}'".`,
+    );
+  }
+  return undefined;
+}
+
 /** One `morph(<item>)` read as Motif's `ParseMorph` and `ReadOne` do; undefined when the text is another form. */
 function morphItem(part: string): Result<string> | undefined {
   if (!part.startsWith("morph(")) return undefined;
@@ -73,6 +89,8 @@ function morphItem(part: string): Result<string> | undefined {
       item += c;
     }
   } else {
+    const refused = refuseSingleQuotes(part, i);
+    if (refused) return refused;
     while (i < part.length && !/[\s()",]/.test(part[i] as string)) item += part[i++];
   }
   if (item === "") return fail("bad_request", "morph() needs an item");

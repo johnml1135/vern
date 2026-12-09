@@ -85,6 +85,7 @@ describe("queryOfRunLine (#14): Motif's --where predicate", () => {
     ["motif query words --where 'morph(a) OR morph(b)'", /takes one item|not supported/],
     ["motif query words --where 'morph (a)'", /not supported in Vern/],
     ["", /only `motif query/],
+    [`motif query words --where "morph('x')"`, /Quote values with double quotes: "x"/],
   ])("refuses %j by name, never ignoring part of it", (run, why) => {
     const r = queryOfRunLine(run);
     expect(r.ok).toBe(false);
