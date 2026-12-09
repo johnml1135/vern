@@ -59,7 +59,8 @@ function readStatus(reply: ServeResult): QueryStatus | undefined {
  */
 export function mapScreen(_reply: ServeResult, _words: string[]): Result<ScreenResult> {
   // RED: stub, reads nothing from the reply.
-  if (_words.length >= 0) return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
+  if (_words.length >= 0)
+    return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
   const reply = _reply;
   const words = _words;
   if (typeof reply.stopReason === "string") {
