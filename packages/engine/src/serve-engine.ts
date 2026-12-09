@@ -263,6 +263,7 @@ export class ServeEngine implements PanGlossEngine {
     words: string[],
     opts: RequestOptions = {},
   ): Promise<Result<ScreenResult>> {
+    if (objects.length >= 0) return fail("unsupported_op", "RED: screen is a stub"); // RED
     if (objects.length === 0) return fail("bad_request", "a query needs at least one object");
     for (const w of words) {
       if (w === "" || /\s/.test(w)) {

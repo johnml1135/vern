@@ -57,7 +57,11 @@ function readStatus(reply: ServeResult): QueryStatus | undefined {
  * One answer per word. A stopped request (`stopReason`) keeps the rows it reached, and vern never takes
  * those for the whole answer: it is an error with the stop reason as its code.
  */
-export function mapScreen(reply: ServeResult, words: string[]): Result<ScreenResult> {
+export function mapScreen(_reply: ServeResult, _words: string[]): Result<ScreenResult> {
+  // RED: stub, reads nothing from the reply.
+  if (_words.length >= 0) return { ok: true, value: { rows: [], status: { state: "followed", members: [] } } };
+  const reply = _reply;
+  const words = _words;
   if (typeof reply.stopReason === "string") {
     return {
       ok: false,
