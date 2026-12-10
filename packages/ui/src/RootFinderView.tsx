@@ -371,8 +371,10 @@ export function RootFinderView(props: RootFinderViewProps) {
       accept: (items) => {
         latest.current.onAccept(items);
         setSelected(new Set());
-        setEditing(undefined);
-        setDraft(undefined);
+        // Only accepting the edited row closes its editor; another row's accept keeps the typing.
+        const taken = (key: string | undefined) => items.some((i) => i.key === key);
+        setEditing((prev) => (taken(prev) ? undefined : prev));
+        setDraft((prev) => (taken(prev?.key) ? undefined : prev));
       },
       draft: (key, d) => setDraft({ key, ...d }),
       reject: (keys) => latest.current.onReject(keys),
@@ -401,8 +403,17 @@ export function RootFinderView(props: RootFinderViewProps) {
     const el = viewport.current;
     if (!el || layout.items.length === 0) return;
     const home = e.key === "Home";
-    pendingFocus.current = home ? 0 : layout.items.length - 1;
+    const target = home ? 0 : layout.items.length - 1;
     el.scrollTop = home ? 0 : Math.max(0, layout.height - VIEWPORT_HEIGHT);
+    if (el.scrollTop === scrollTop) {
+      // Already there: nothing will render, so focus the drawn item now.
+      pendingFocus.current = undefined;
+      el.querySelector<HTMLElement>(
+        `.vern-roots-slot[data-pos="${target}"] [role="treeitem"]`,
+      )?.focus();
+      return;
+    }
+    pendingFocus.current = target;
     setScrollTop(el.scrollTop);
   };
   // The kit's tree item has no position props: mark where each drawn item sits in the whole list, then
@@ -419,6 +430,8 @@ export function RootFinderView(props: RootFinderViewProps) {
         item?.focus();
       }
     }
+    // A request whose item was not drawn is dropped, never kept for a later render.
+    pendingFocus.current = undefined;
   });
   const busy = state.status === "running" || state.status === "scanning";
   const canRun = state.availability === "ready" && !busy && (state.matching ?? 0) > 0;
