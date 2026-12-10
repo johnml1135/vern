@@ -320,6 +320,20 @@ describe("RootFinderView windowing", () => {
     expect((document.activeElement as HTMLElement).getAttribute("aria-posinset")).toBe("1");
   });
 
+  it("rows say where they are without any DOM write from the view", () => {
+    const spy = vi.spyOn(Element.prototype, "setAttribute");
+    try {
+      render(<RootFinderView {...props(base({ rows: many(5000) }))} />);
+      const first = screen.getAllByRole("treeitem")[0] as HTMLElement;
+      expect(first.getAttribute("aria-posinset")).toBe("1");
+      expect(first.getAttribute("aria-setsize")).toBe("5000");
+      const written = spy.mock.calls.filter(([n]) => n === "aria-posinset" || n === "aria-setsize");
+      expect(written).toHaveLength(0);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps an open editor's draft when a different row is accepted", () => {
     const p = props(base());
     render(<RootFinderView {...p} />);

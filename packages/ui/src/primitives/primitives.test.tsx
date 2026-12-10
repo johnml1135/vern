@@ -102,6 +102,14 @@ describe("primitives", () => {
     expect(toggle).toHaveBeenCalledTimes(2);
   });
 
+  it("tree rows carry a title and their position in the set", () => {
+    render(<TreeRow label="w" title="the full text" posInSet={3} setSize={40} />);
+    const row = screen.getByRole("treeitem");
+    expect(row.getAttribute("title")).toBe("the full text");
+    expect(row.getAttribute("aria-posinset")).toBe("3");
+    expect(row.getAttribute("aria-setsize")).toBe("40");
+  });
+
   it("tabs select", () => {
     const sel = vi.fn();
     render(

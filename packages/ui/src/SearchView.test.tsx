@@ -299,6 +299,28 @@ describe("SearchView results", () => {
     expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
   });
 
+  it("a hit row carries its full analysis text as a tooltip", () => {
+    view({ status: "done", outcome });
+    const row = within(screen.getByRole("tree", { name: "Results" }))
+      .getAllByRole("treeitem")
+      .find((r) => r.textContent?.includes("membaca"));
+    const title = row?.getAttribute("title") ?? "";
+    expect(title).toContain("membaca");
+    expect(title).toContain(membaca.analyses[0]?.morphs[0]?.headword ?? "NONE");
+    expect(title.length).toBeGreaterThan("membaca".length);
+  });
+
+  it("moves focus to the first newly shown row when Show more shows the last batch", () => {
+    view({ status: "done", outcome: many(450) });
+    fireEvent.click(screen.getByRole("button", { name: "Show 200 more (250 not shown)" }));
+    const button = screen.getByRole("button", { name: "Show 50 more (50 not shown)" });
+    button.focus();
+    fireEvent.click(button);
+    expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
+    const items = within(screen.getByRole("tree", { name: "Results" })).getAllByRole("treeitem");
+    expect(document.activeElement).toBe(items[1 + 400]);
+  });
+
   it("counts the files that have hits, not the files scanned", () => {
     view({ status: "done", outcome: { ...many(3), files: 40 } });
     expect(screen.getByRole("status").textContent).toBe(
