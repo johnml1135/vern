@@ -14,6 +14,7 @@ import {
   dictionaryFor,
   dictionaryListProblems,
   dictionaryUrl,
+  emptyDocument,
   PINNED_DICTIONARIES,
   parseSourceOverrides,
   ServeEngine,
@@ -385,7 +386,7 @@ console.log(JSON.stringify({ type: "ready", schema: "pangloss.serve", schemaVers
 createInterface({ input: process.stdin }).on("line", (l) => {
   const r = JSON.parse(l);
   appendFileSync(${JSON.stringify(log)}, r.op + "\\n");
-  console.log(JSON.stringify({ id: r.id, type: "result", op: r.op }));
+  console.log(JSON.stringify({ id: r.id, type: "result", op: r.op, revision: "r", changed: true, exactMatch: true, compatibleMigration: false, inactiveEntries: [], supersededEntries: [], entryCount: 0, inactive: [] }));
 });
 `,
       );
@@ -395,7 +396,7 @@ createInterface({ input: process.stdin }).on("line", (l) => {
         readyTimeoutMs: 10_000,
         dictionaries: () => [pack],
         dictionaryFlag: true,
-        lexicon: () => ({ schemaVersion: 1, entries: [] }) as never,
+        lexicon: () => emptyDocument("G", "", null),
       });
       engines.push(e);
       expect(await e.loadProject("/p")).toEqual({ ok: true, value: undefined });
