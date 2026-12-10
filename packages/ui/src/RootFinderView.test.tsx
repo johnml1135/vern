@@ -320,6 +320,33 @@ describe("RootFinderView windowing", () => {
     expect((document.activeElement as HTMLElement).getAttribute("aria-posinset")).toBe("1");
   });
 
+  it("keeps an open editor's draft when a different row is accepted", () => {
+    const p = props(base());
+    render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    fireEvent.change(screen.getByLabelText("Stem"), { target: { value: "stemTyped" } });
+    fireEvent.click(screen.getByRole("button", { name: "Accept root stem1" }));
+    expect(p.onAccept).toHaveBeenCalledWith([{ key: "k1" }]);
+    expect((screen.getByLabelText("Stem") as HTMLInputElement).value).toBe("stemTyped");
+    // Accepting the edited row itself closes its editor.
+    fireEvent.click(screen.getByRole("button", { name: "Accept root stem0" }));
+    expect(screen.queryByLabelText("Stem")).toBeNull();
+  });
+
+  it("Home at the top focuses the first candidate at once, and leaves no focus request behind", () => {
+    render(<RootFinderView {...props(base({ rows: many(5000) }))} />);
+    const items = screen.getAllByRole("treeitem");
+    const third = items[2] as HTMLElement;
+    third.focus();
+    fireEvent.keyDown(third, { key: "Home" });
+    expect((document.activeElement as HTMLElement).getAttribute("aria-posinset")).toBe("1");
+    // A later render must not pull focus back to the first row.
+    const other = screen.getAllByRole("treeitem")[4] as HTMLElement;
+    other.focus();
+    fireEvent.click(screen.getByLabelText("Select stem5"));
+    expect(document.activeElement).toBe(other);
+  });
+
   it("windowOf covers the viewport with overscan and an empty list", () => {
     const items = Array.from({ length: 1000 }, (_, i) => ({
       top: i * ROW_HEIGHT,
