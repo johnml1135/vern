@@ -276,6 +276,50 @@ describe("RootFinderView windowing", () => {
     expect(VIEWPORT_HEIGHT).toBeGreaterThan(0);
   });
 
+  const scrollTo = (top: number) => {
+    const viewport = document.querySelector(".vern-roots-viewport") as HTMLElement;
+    viewport.scrollTop = top;
+    fireEvent.scroll(viewport);
+  };
+
+  it("keeps what was typed in a row's editor when the row scrolls out of the window and back", () => {
+    render(<RootFinderView {...props(base({ rows: many(5000) }))} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    fireEvent.change(screen.getByLabelText("Stem"), { target: { value: "stemTyped" } });
+    fireEvent.change(screen.getByLabelText("Gloss"), { target: { value: "a gloss" } });
+    scrollTo(2000 * ROW_HEIGHT);
+    expect(screen.queryByLabelText("Stem")).toBeNull();
+    scrollTo(0);
+    expect((screen.getByLabelText("Stem") as HTMLInputElement).value).toBe("stemTyped");
+    expect((screen.getByLabelText("Gloss") as HTMLInputElement).value).toBe("a gloss");
+  });
+
+  it("forgets the draft when the editor is closed", () => {
+    render(<RootFinderView {...props(base())} />);
+    const edit = () => screen.getByRole("button", { name: "Edit root stem0" });
+    fireEvent.click(edit());
+    fireEvent.change(screen.getByLabelText("Stem"), { target: { value: "stemTyped" } });
+    fireEvent.click(edit());
+    expect(screen.queryByLabelText("Stem")).toBeNull();
+    fireEvent.click(edit());
+    expect((screen.getByLabelText("Stem") as HTMLInputElement).value).toBe("stem0");
+  });
+
+  it("End and Home reach the last and first candidate of the whole list, which say where they are", () => {
+    render(<RootFinderView {...props(base({ rows: many(5000) }))} />);
+    const first = screen.getAllByRole("treeitem")[0] as HTMLElement;
+    expect(first.getAttribute("aria-posinset")).toBe("1");
+    expect(first.getAttribute("aria-setsize")).toBe("5000");
+    first.focus();
+    fireEvent.keyDown(first, { key: "End" });
+    const last = document.activeElement as HTMLElement;
+    expect(last.textContent).toContain("stem4999");
+    expect(last.getAttribute("aria-posinset")).toBe("5000");
+    fireEvent.keyDown(last, { key: "Home" });
+    expect((document.activeElement as HTMLElement).textContent).toContain("stem0");
+    expect((document.activeElement as HTMLElement).getAttribute("aria-posinset")).toBe("1");
+  });
+
   it("windowOf covers the viewport with overscan and an empty list", () => {
     const items = Array.from({ length: 1000 }, (_, i) => ({
       top: i * ROW_HEIGHT,
