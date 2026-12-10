@@ -5,7 +5,18 @@ import type {
   WorkspaceHit,
   WorkspaceOutcome,
 } from "@vern/engine";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Alert,
+  Badge,
+  Button,
+  Chip,
+  Combobox,
+  IconButton,
+  ToggleChip,
+  Tree,
+  TreeRow,
+} from "./primitives/index.tsx";
 import "./primitives/theme.css";
 import "./SearchView.css";
 import type { EntryChoice, SearchState } from "./protocol.ts";
@@ -15,7 +26,7 @@ export interface SearchViewProps {
   onRun: (query: string) => void;
   onCancel: () => void;
   onOpen: (occurrence: Occurrence) => void;
-  /** The morpheme picker's lexicon lookup (`search.entries`). */
+  /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
   onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[] | null>;
 }
 
@@ -86,14 +97,6 @@ function byFile(hits: WorkspaceHit[]): FileGroup[] {
   return none.length > 0 ? [...groups, { path: undefined, rows: none }] : groups;
 }
 
-function FileIcon() {
-  return (
-    <svg className="vern-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-      <path fill="currentColor" d="M4 1h5.6L13 4.4V15H4zm1 1v12h7V5H9V2zm5 .7V4h1.3z" />
-    </svg>
-  );
-}
-
 /** The wordform with the first picked morpheme form found in it marked, else the whole word. */
 function Marked({ word, needles }: { word: string; needles: string[] }) {
   const lower = word.toLowerCase();
@@ -112,101 +115,124 @@ function Marked({ word, needles }: { word: string; needles: string[] }) {
   return <mark className="vern-hit-word">{word}</mark>;
 }
 
-function RowBody({ row, needles }: { row: Row; needles: string[] }) {
-  const { hit, occurrence, more } = row;
-  return (
-    <>
-      <span className="vern-hit-head">
-        <Marked word={hit.wordform} needles={needles} />
-        {occurrence ? <span className="vern-muted"> :{occurrence.line + 1}</span> : null}
-        {hit.project ? <span className="vern-muted"> {projectName(hit.project)}</span> : null}
-        {hit.reason ? <span className="vern-hit-reason"> {hit.reason}</span> : null}
-        {hit.via === "lowercase" ? <span className="vern-muted"> found as lowercase</span> : null}
-        {more > 0 ? <span className="vern-muted"> +{more} more</span> : null}
-      </span>
-      {hit.analyses.map((a) => (
-        <span className="vern-hit-analysis" key={a.id}>
-          {morphLine(a)}
-        </span>
-      ))}
-    </>
-  );
-}
+const ANSWER_WORD: Record<SearchAnswer, string> = {
+  confirmed: "confirmed",
+  maybe: "maybe",
+  undecided: "undecided",
+  no: "no",
+};
 
-function FileTree({
-  hits,
+/** One hit's place as a tree leaf. Memoised: a filter chip or a collapse leaves the rows it did not change alone. */
+const HitRow = memo(function HitRow({
+  row,
   needles,
   onOpen,
 }: {
-  hits: WorkspaceHit[];
+  row: Row;
+  needles: string[];
+  onOpen: (o: Occurrence) => void;
+}) {
+  const { hit, occurrence, more } = row;
+  const place = occurrence;
+  return (
+    <TreeRow
+      depth={1}
+      icon={hit.answer === "confirmed" ? "check" : "question"}
+      label={
+        <>
+          <Marked word={hit.wordform} needles={needles} />
+          {place ? <span className="vern-muted"> :{place.line + 1}</span> : null}
+        </>
+      }
+      description={
+        <>
+          {hit.answer !== "confirmed" ? (
+            <span className="vern-hit-part">{ANSWER_WORD[hit.answer]}</span>
+          ) : null}
+          {hit.project ? <span className="vern-hit-part">{projectName(hit.project)}</span> : null}
+          {hit.reason ? <span className="vern-hit-part">{hit.reason}</span> : null}
+          {hit.via === "lowercase" ? (
+            <span className="vern-hit-part">found as lowercase</span>
+          ) : null}
+          {more > 0 ? <span className="vern-hit-part">+{more} more</span> : null}
+          {hit.analyses.map((a) => (
+            <span className="vern-hit-part" key={a.id}>
+              {morphLine(a)}
+            </span>
+          ))}
+        </>
+      }
+      {...(place ? { onClick: () => onOpen(place) } : {})}
+    />
+  );
+});
+
+/** How many hit rows show before "Show more". */
+export const ROW_CAP = 200;
+
+function FileTree({
+  groups,
+  needles,
+  onOpen,
+}: {
+  groups: FileGroup[];
   needles: string[];
   onOpen: (o: Occurrence) => void;
 }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const groups = byFile(hits);
+  const [limit, setLimit] = useState(ROW_CAP);
   const toggle = (key: string) =>
     setClosed((c) => {
       const next = new Set(c);
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  let budget = limit;
+  let hidden = 0;
+  const shownGroups = groups.map((g) => {
+    const key = g.path ?? "\u0000none";
+    const open = !closed.has(key);
+    const rows = open ? g.rows.slice(0, budget) : [];
+    budget -= rows.length;
+    if (open) hidden += g.rows.length - rows.length;
+    return { g, key, open, rows };
+  });
   return (
-    <div role="tree" aria-label="Results" className="vern-tree">
-      {groups.map((g) => {
-        const key = g.path ?? "\u0000none";
-        const open = !closed.has(key);
-        return (
-          <div role="none" key={key}>
-            <button
-              type="button"
-              className="vern-file"
-              aria-expanded={open}
-              onClick={() => toggle(key)}
-            >
-              <span className="vern-chevron" aria-hidden="true">
-                {open ? "\u25BE" : "\u25B8"}
-              </span>
-              <FileIcon />
-              <span className="vern-file-name">{g.path ?? "No location"}</span>
-              <span className="vern-badge">{g.rows.length}</span>
-            </button>
-            {open ? (
-              // biome-ignore lint/a11y/useSemanticElements: a tree group is not a fieldset
-              <div role="group" className="vern-rows">
-                {g.rows.map((r) => (
-                  <div
-                    role="treeitem"
-                    tabIndex={-1}
-                    aria-selected={false}
-                    className="vern-hit"
-                    data-answer={r.hit.answer}
-                    key={`${r.hit.project ?? ""}\u0000${r.hit.wordform}\u0000${r.occurrence?.start ?? ""}`}
-                  >
-                    {r.occurrence ? (
-                      <button
-                        type="button"
-                        className="vern-row"
-                        onClick={() => r.occurrence && onOpen(r.occurrence)}
-                      >
-                        <RowBody row={r} needles={needles} />
-                      </button>
-                    ) : (
-                      <div className="vern-row">
-                        <RowBody row={r} needles={needles} />
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
+    <>
+      <Tree label="Results">
+        {shownGroups.map(({ g, key, open, rows }) => (
+          <Fragment key={key}>
+            <TreeRow
+              icon="file"
+              expanded={open}
+              onToggle={() => toggle(key)}
+              label={
+                <>
+                  <span className="vern-file-name">{g.path ?? "No location"}</span>{" "}
+                  <Badge>{g.rows.length}</Badge>
+                </>
+              }
+            />
+            {rows.map((r) => (
+              <HitRow
+                key={`${r.hit.project ?? ""}\u0000${r.hit.wordform}\u0000${r.occurrence?.start ?? ""}`}
+                row={r}
+                needles={needles}
+                onOpen={onOpen}
+              />
+            ))}
+          </Fragment>
+        ))}
+      </Tree>
+      {hidden > 0 ? (
+        <Button variant="secondary" onClick={() => setLimit((l) => l + ROW_CAP)}>
+          {`Show ${Math.min(ROW_CAP, hidden)} more (${hidden} not shown)`}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
-/** The morpheme search page: a query box, the answer groups, and clear messages for what went wrong. */
 /** The same message across many files is one line with a count. */
 function errorGroups(errors: WorkspaceOutcome["readErrors"]): [string, string[]][] {
   const by = new Map<string, string[]>();
@@ -222,6 +248,20 @@ const UNKNOWN_ENTRY: Omit<EntryChoice, "id"> = {
   category: "",
   gloss: "",
 };
+const NO_LEXICON_ENTRY: Omit<EntryChoice, "id"> = {
+  form: "entry (no lexicon loaded)",
+  category: "",
+  gloss: "",
+};
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What the resolved-token line calls a token: a gloss or category as typed; an entry by its label, never its id. */
+function resolvedName(r: { kind: string; token: string }, picked: readonly EntryChoice[]): string {
+  const hit = picked.find((c) => c.id.toLowerCase() === r.token.toLowerCase());
+  if (hit) return `entry ${hit.form}`;
+  if (r.kind === "entry" || r.kind === "msa" || GUID.test(r.token)) return "an entry";
+  return `${r.kind} ${r.token}`;
+}
 
 /** The query's `entry:<id>` items are chips; the rest is free text. */
 function splitQuery(query: string): { ids: string[]; free: string } {
@@ -241,21 +281,29 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
   const [text, setText] = useState(initial.free);
   const [picked, setPicked] = useState<EntryChoice[]>([]);
   const [options, setOptions] = useState<EntryChoice[]>([]);
+  const [noLexicon, setNoLexicon] = useState(false);
   const [shown, setShown] = useState<Filter>({ confirmed: true, maybe: true, undecided: true });
   const asked = useRef(0);
   const running = state.status === "running";
 
   const lookup = useRef(onEntries);
   lookup.current = onEntries;
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
+  const open = useCallback((o: Occurrence) => openRef.current(o), []);
   // A query that names entries shows their labels; the ids never reach the screen.
   useEffect(() => {
     let live = true;
     void Promise.all(
-      splitQuery(state.query).ids.map(
-        async (id) => (await lookup.current({ id }))?.[0] ?? { id, ...UNKNOWN_ENTRY },
-      ),
+      splitQuery(state.query).ids.map(async (id) => {
+        const found = await lookup.current({ id });
+        if (found === null) return { id, ...NO_LEXICON_ENTRY, lexicon: false };
+        return { ...(found[0] ?? { id, ...UNKNOWN_ENTRY }), lexicon: true };
+      }),
     ).then((found) => {
-      if (live) setPicked(found);
+      if (!live) return;
+      setPicked(found.map(({ lexicon: _lexicon, ...c }) => c));
+      if (found.length > 0) setNoLexicon(found.some((f) => !f.lexicon));
     });
     return () => {
       live = false;
@@ -270,7 +318,9 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
       return;
     }
     void onEntries({ text: value }).then((found) => {
-      if (mine === asked.current) setOptions(found ?? []);
+      if (mine !== asked.current) return;
+      setNoLexicon(found === null);
+      setOptions(found ?? []);
     });
   };
   const choose = (c: EntryChoice) => {
@@ -283,77 +333,85 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
     ...picked.map((c) => `entry:${c.id}`),
     ...(text.trim() === "" ? [] : [text.trim()]),
   ].join(" | ");
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const submit = () => {
     if (!running && query !== "") onRun(query);
   };
   const o = state.outcome;
-  const needles = picked.map((c) => c.form.replace(/^[-=~*]+|[-=~*]+$/g, "").toLowerCase());
+  const needles = useMemo(
+    () => picked.map((c) => c.form.replace(/^[-=~*]+|[-=~*]+$/g, "").toLowerCase()),
+    [picked],
+  );
+  // Every listed hit's places, grouped once per outcome; a chip then filters the same row objects, so memoised rows stay put.
+  const allGroups = useMemo(() => byFile((o?.hits ?? []).filter((h) => h.answer !== "no")), [o]);
+  const groups = useMemo(
+    () =>
+      allGroups
+        .map((g) => ({
+          ...g,
+          rows: g.rows.filter((r) => r.hit.answer !== "no" && shown[r.hit.answer]),
+        }))
+        .filter((g) => g.rows.length > 0),
+    [allGroups, shown],
+  );
+  const filesWithHits = allGroups.filter((g) => g.path !== undefined).length;
+  const placesComplete = (o?.hits ?? []).every((h) => h.occurrenceCount <= h.occurrences.length);
   return (
     <div className="vern-search">
-      <form className="vern-search-form" onSubmit={submit}>
-        <div className="vern-input">
-          {picked.map((c) => (
-            <span className="vern-chip-entry" key={c.id}>
-              <b>{c.form}</b>
-              {c.category ? <span>{c.category}</span> : null}
-              {c.gloss ? <span>&lsquo;{c.gloss}&rsquo;</span> : null}
-              <button
-                type="button"
-                aria-label={`Remove ${labelOf(c)}`}
-                onClick={() => setPicked((p) => p.filter((x) => x.id !== c.id))}
-              >
-                {"\u00D7"}
-              </button>
-            </span>
-          ))}
-          <input
-            aria-label="Query"
+      <div className="vern-search-form">
+        <div className="vern-search-query">
+          {picked.length > 0 ? (
+            <div className="vern-entry-chips">
+              {picked.map((c) => (
+                <Chip key={c.id}>
+                  <span>{labelOf(c)}</span>
+                  <IconButton
+                    icon="close"
+                    label={`Remove ${labelOf(c)}`}
+                    onClick={() => setPicked((p) => p.filter((x) => x.id !== c.id))}
+                  />
+                </Chip>
+              ))}
+            </div>
+          ) : null}
+          <Combobox
+            label="Query"
             value={text}
-            placeholder={
-              picked.length > 0
-                ? ""
-                : "Morpheme or entry; or gloss, root.class:Verb  (separate with |)"
-            }
-            onChange={(e) => type(e.target.value)}
+            placeholder="Morpheme or entry; or gloss, root.class:Verb  (separate with |)"
+            onChange={type}
+            onEnter={submit}
+            options={options.map((c) => ({ id: c.id, label: labelOf(c) }))}
+            onChoose={(opt) => {
+              const c = options.find((x) => x.id === opt.id);
+              if (c) choose(c);
+            }}
           />
+          {noLexicon ? (
+            <Alert>
+              No lexicon is loaded, so entries cannot be listed. Pick a FieldWorks project, then
+              type again.
+            </Alert>
+          ) : null}
         </div>
         {running ? (
-          <button type="button" onClick={onCancel}>
+          <Button variant="secondary" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         ) : (
-          <button type="submit" disabled={query === ""}>
+          <Button disabled={query === ""} onClick={submit}>
             Search
-          </button>
+          </Button>
         )}
-      </form>
-      {options.length > 0 ? (
-        <div role="listbox" aria-label="Entries" className="vern-options">
-          {options.map((c) => (
-            <div
-              role="option"
-              aria-selected={false}
-              key={c.id}
-              tabIndex={-1}
-              onClick={() => choose(c)}
-              onKeyDown={(e) => e.key === "Enter" && choose(c)}
-            >
-              {labelOf(c)}
-            </div>
-          ))}
-        </div>
-      ) : null}
+      </div>
       {state.project ? <p className="vern-muted">Project {state.project}</p> : null}
-      {state.status === "idle" ? <p role="status">Type a query to search the workspace.</p> : null}
-      {running ? <p role="status">Searching...</p> : null}
-      {state.status === "cancelled" ? <p role="status">Search cancelled.</p> : null}
+      {state.status === "idle" ? <Alert>Type a query to search the workspace.</Alert> : null}
+      {running ? <Alert>Searching...</Alert> : null}
+      {state.status === "cancelled" ? <Alert>Search cancelled.</Alert> : null}
       {state.status === "error" && state.error ? (
-        <div role="alert" className="vern-search-error">
+        <Alert tone="error">
           <strong>{HEADLINES[state.error.code] ?? "The search failed"}</strong>
           <p>{state.error.message}</p>
           <p className="vern-muted">{state.error.code}</p>
-        </div>
+        </Alert>
       ) : null}
       {state.status === "done" && o ? (
         <div className="vern-search-results">
@@ -362,27 +420,27 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
               `${o.counts.confirmed} confirmed`,
               `${o.counts.maybe} maybe`,
               ...(o.counts.undecided > 0 ? [`${o.counts.undecided} undecided`] : []),
-            ].join(" \u00B7 ")}{" "}
-            in {o.files} {o.files === 1 ? "file" : "files"}
+            ].join(" · ")}
+            {filesWithHits > 0
+              ? ` in ${placesComplete ? "" : "at least "}${filesWithHits} ${filesWithHits === 1 ? "file" : "files"} with hits`
+              : ""}
           </p>
           <div className="vern-chips">
             {GROUPS.map((g) => (
-              <button
-                type="button"
+              <ToggleChip
                 key={g.answer}
-                className="vern-chip"
-                aria-pressed={shown[g.answer]}
+                pressed={shown[g.answer]}
                 title={g.hint}
-                onClick={() => setShown((f) => ({ ...f, [g.answer]: !f[g.answer] }))}
+                onToggle={(on) => setShown((f) => ({ ...f, [g.answer]: on }))}
               >
-                {g.title} <span className="vern-badge">{o.counts[g.answer]}</span>
-              </button>
+                {g.title} <Badge>{o.counts[g.answer]}</Badge>
+              </ToggleChip>
             ))}
           </div>
           {o.resolved.map((r) => (
             <p className="vern-muted" key={`${r.kind}:${r.token}`}>
-              {r.kind} {r.token}: {r.msas} {r.msas === 1 ? "analysis" : "analyses"} in {r.entries}{" "}
-              {r.entries === 1 ? "entry" : "entries"}
+              {resolvedName(r, picked)}: {r.msas} {r.msas === 1 ? "analysis" : "analyses"} in{" "}
+              {r.entries} {r.entries === 1 ? "entry" : "entries"}
             </p>
           ))}
           {o.deadlineSettled > 0 ? (
@@ -437,11 +495,7 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
             </details>
           ) : null}
           {o.wordforms === 0 ? <p>No words were found in the workspace files.</p> : null}
-          <FileTree
-            hits={o.hits.filter((h) => h.answer !== "no" && shown[h.answer])}
-            needles={needles}
-            onOpen={onOpen}
-          />
+          <FileTree groups={groups} needles={needles} onOpen={open} />
           <section aria-label="No">
             <h3>No ({o.counts.no})</h3>
             <p className="vern-muted">

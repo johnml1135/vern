@@ -104,13 +104,13 @@ function choiceOf(e: Entry, list: readonly WsInfo[]): EntryChoice {
 
 /**
  * The picker's entries: for typed text, those whose form starts with it, then whose first gloss starts with it,
- * then whose form contains it (ignoring case), at most `ENTRY_CHOICE_LIMIT`; for an id, that one entry.
+ * then whose form contains it (ignoring case), at most `ENTRY_CHOICE_LIMIT`; for an id, that one entry. `null` when there is no project index: the view says no lexicon is loaded.
  */
 export function entryChoices(
   index: EntryIndex | undefined,
   q: { text: string } | { id: string },
-): EntryChoice[] {
-  if (!index) return [];
+): EntryChoice[] | null {
+  if (!index) return null;
   const list = index.ws();
   if ("id" in q) {
     const e = index.entry(q.id);
