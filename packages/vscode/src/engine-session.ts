@@ -293,6 +293,29 @@ export class EngineSession {
   }
 
   /**
+   * A `vern.pangloss` or `vern.engine` setting event arrived. VS Code also fires one when a key is written with the value
+   * it already has (a settings.json gaining `maxResident: 2` beside the default 2), and the event can land after serves have
+   * started; resetting then would stop them for nothing. Resets only when the binary or a setting the pool was built from
+   * differs. A pool still being built has no snapshot yet, so it is dropped (it may have read the old values).
+   */
+  async settingsChanged(): Promise<void> {
+    const snap = this.#holder.currentRouter();
+    if (snap) {
+      const now = this.#deps.settings();
+      const was = snap.settings;
+      const same =
+        now.guess === was.guess &&
+        now.maxResident === was.maxResident &&
+        now.idleMinutes === was.idleMinutes;
+      if (same && (await this.#deps.resolveBinary()) === snap.binary) {
+        // Not a change, unless a reset or rebuild ran while the binary was asked.
+        if (this.#holder.currentRouter() === snap) return;
+      }
+    }
+    await this.reset();
+  }
+
+  /**
    * A `pangloss.config.json` or the workspace folders changed: after the events settle (a save is often
    * several), re-read the limits and rebuild only if they differ, so a language edit does not restart
    * serves. One check runs at a time; an event during it earns one more run. A config that does not

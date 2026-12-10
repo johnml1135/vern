@@ -102,6 +102,32 @@ describe("EngineSession", () => {
     expect(engines.at(-1)?.guess).toBe(true);
   });
 
+  it("keeps the serves when a setting event changes nothing the pool was built from, and resets when it does", async () => {
+    const { session, engines, state } = setup();
+    const first = await session.searchDepsFor("/p", lexicon);
+    const pool = session.pool();
+    await session.settingsChanged(); // VS Code fires for a key written with its current value
+    expect(session.pool()).toBe(pool);
+    expect(first.ok && (await session.searchDepsFor("/p", lexicon)).ok).toBe(true);
+    expect(engines).toHaveLength(1);
+    state.guess = true;
+    await session.settingsChanged();
+    expect(session.pool()).toBeUndefined();
+    await session.searchDepsFor("/p", lexicon);
+    expect(engines).toHaveLength(2);
+    expect(engines.at(-1)?.guess).toBe(true);
+  });
+
+  it("resets when the binary a setting points at changes", async () => {
+    let binary = "/bin/a";
+    const { session, engines } = setup({ resolveBinary: async () => binary });
+    await session.searchDepsFor("/p", lexicon);
+    binary = "/bin/b";
+    await session.settingsChanged();
+    await session.searchDepsFor("/p", lexicon);
+    expect(engines.map((e) => e.command)).toEqual(["/bin/a", "/bin/b"]);
+  });
+
   it("refuses a project that has no lexicon", async () => {
     const { session } = setup();
     expect(await session.searchDepsFor("/p", undefined)).toMatchObject({

@@ -336,7 +336,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (!e.affectsConfiguration("vern.pangloss") && !e.affectsConfiguration("vern.engine"))
         return;
       analysis?.invalidate();
-      void engineSession.reset();
+      void engineSession.settingsChanged();
     }),
   );
   // Serve limits come from `pangloss.config.json` (user scope and each workspace folder): re-read when one changes.
