@@ -15,6 +15,9 @@ import {
 } from "../src/index.ts";
 import type { ServeResult } from "../src/serve-client.ts";
 
+// biome-ignore lint/suspicious/noExplicitAny: tests poke a raw JSON document at any depth
+type Raw = any;
+
 // lexicon.transcript.jsonl is HAND-WRITTEN from PanGloss #1112's serve-protocol.md, not recorded: re-record it on
 // the real v0.39.27 binary in the pin PR.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
@@ -22,7 +25,7 @@ const fixturePath = fileURLToPath(new URL("./fixtures/lexicon.transcript.jsonl",
 const lines = readFileSync(fixturePath, "utf8")
   .trim()
   .split("\n")
-  .map((l) => JSON.parse(l) as Record<string, any>);
+  .map((l) => JSON.parse(l) as Raw);
 /** The fixture's three documents by grammarName: Active, Inactive, Invalid. */
 const docs = Object.fromEntries(
   lines
@@ -93,7 +96,7 @@ describe("ServeEngine lexicon: the typed answer", () => {
 
   it("sends exactly the v2 keys: a document with stray keys still matches the recorded request", async () => {
     const e = await loaded();
-    const dirty = structuredClone(docs.Active) as Record<string, any>;
+    const dirty = structuredClone(docs.Active) as Raw;
     dirty.ui = { open: true };
     dirty.signatures[0].properNoun = true;
     dirty.signatures[0].entry_count = 1;

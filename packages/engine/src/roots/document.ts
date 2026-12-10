@@ -190,6 +190,23 @@ const feature = (f: CanonicalFeature): CanonicalFeature => ({
       : { complex: f.value.complex.map(feature) },
 });
 
+const authorityOut = (a: EntryAuthority): EntryAuthority =>
+  a === "supplied"
+    ? a
+    : {
+        suppliedOverride: {
+          officialEntryId: a.suppliedOverride.officialEntryId,
+          note: a.suppliedOverride.note,
+        },
+      };
+
+const stateOut = (s: ValidationState): ValidationState =>
+  s === "active"
+    ? s
+    : "inactive" in s
+      ? { inactive: { diagnostics: [...s.inactive.diagnostics] } }
+      : { superseded: { officialEntryId: s.superseded.officialEntryId } };
+
 /** Fixed key order, so the file diffs cleanly in git. */
 export function serializeLexiconDocument(doc: LexiconDocument): string {
   const d = normalizeDocument(doc);
@@ -213,14 +230,134 @@ export function serializeLexiconDocument(doc: LexiconDocument): string {
       signatures: e.signatures,
       dateCreated: e.dateCreated,
       dateModified: e.dateModified,
-      authority: e.authority,
-      state: e.state,
+      authority: authorityOut(e.authority),
+      state: stateOut(e.state),
     })),
   };
   return `${JSON.stringify(out, null, 2)}\n`;
 }
 
+/**
+ * The document exactly as PanGloss reads it: schemaVersion 2 keys only, picked (never spread), so a stray key of the
+ * in-memory object (`properNoun`, a snake_case spelling, a UI field) cannot reach the wire. It is the file's text
+ * parsed again, so the wire and the file are one thing.
+ */
+export function toWire(doc: LexiconDocument): LexiconDocument {
+  return JSON.parse(serializeLexiconDocument(doc)) as LexiconDocument;
+}
+
+/**
+ * The fingerprint PanGloss compares a document's `sourceGrammarFingerprint` with (`grammar_source_fingerprint` of
+ * the grammar's semantic hash): `sha256_` and the hex sha256 of the `ready.grammarIdParts.semantic` string.
+ */
+export function grammarFingerprint(semantic: string): string {
+  return `sha256_${createHash("sha256").update(semantic.replace(/\r\n?/g, "\n")).digest("hex")}`;
+}
+
 const isStr = (v: unknown): v is string => typeof v === "string";
+
+const DOC_KEYS = [
+  "schemaVersion",
+  "grammarName",
+  "sourceGrammarFingerprint",
+  "glossLanguage",
+  "signatures",
+  "entries",
+];
+const SIG_KEYS = ["id", "pos", "features", "mpr", "canonicalEncoding", "entryCount"];
+const ENTRY_KEYS = [
+  "id",
+  "stem",
+  "gloss",
+  "signatures",
+  "dateCreated",
+  "dateModified",
+  "authority",
+  "state",
+];
+
+/**
+ * The first key of `v` the schema lacks, at any depth, as "key in path"; PanGloss refuses such a document, so
+ * vern refuses it first (the roots file is hand-editable and the in-memory objects are shared with the picker).
+ * Shapes are not checked here: a wrong shape is left to the checks after it.
+ */
+function strayKey(v: unknown, where: string, allowed: readonly string[]): string | undefined {
+  if (!isObj(v)) return undefined;
+  const k = Object.keys(v).find((key) => !allowed.includes(key));
+  return k === undefined ? undefined : `unknown key "${k}" in ${where}`;
+}
+const strayInRef = (v: unknown, where: string) =>
+  v === null ? undefined : strayKey(v, where, ["id", "label"]);
+function strayInFeature(f: unknown, where: string): string | undefined {
+  if (!isObj(f)) return undefined;
+  const bad = strayKey(f, where, ["feature", "value"]) ?? strayInRef(f.feature, `${where}.feature`);
+  if (bad || !isObj(f.value)) return bad;
+  const value = `${where}.value`;
+  const inValue = strayKey(f.value, value, ["symbolic", "complex"]);
+  if (inValue) return inValue;
+  if (Array.isArray(f.value.symbolic)) {
+    for (const [i, r] of f.value.symbolic.entries()) {
+      const b = strayInRef(r, `${value}.symbolic[${i}]`);
+      if (b) return b;
+    }
+  }
+  if (Array.isArray(f.value.complex)) {
+    for (const [i, c] of f.value.complex.entries()) {
+      const b = strayInFeature(c, `${value}.complex[${i}]`);
+      if (b) return b;
+    }
+  }
+  return undefined;
+}
+function strayInDocument(v: Record<string, unknown>): string | undefined {
+  const top = strayKey(v, "the document", DOC_KEYS);
+  if (top) return top;
+  if (Array.isArray(v.signatures)) {
+    for (const [i, s] of v.signatures.entries()) {
+      const where = `signatures[${i}]`;
+      const bad = strayKey(s, where, SIG_KEYS);
+      if (bad) return bad;
+      if (!isObj(s)) continue;
+      const inPos = strayInRef(s.pos, `${where}.pos`);
+      if (inPos) return inPos;
+      for (const [j, f] of (Array.isArray(s.features) ? s.features : []).entries()) {
+        const b = strayInFeature(f, `${where}.features[${j}]`);
+        if (b) return b;
+      }
+      for (const [j, m] of (Array.isArray(s.mpr) ? s.mpr : []).entries()) {
+        const b = strayInRef(m, `${where}.mpr[${j}]`);
+        if (b) return b;
+      }
+    }
+  }
+  if (Array.isArray(v.entries)) {
+    for (const [i, e] of v.entries.entries()) {
+      const where = `entries[${i}]`;
+      const bad = strayKey(e, where, ENTRY_KEYS);
+      if (bad) return bad;
+      if (!isObj(e)) continue;
+      const a = e.authority;
+      if (isObj(a)) {
+        const b =
+          strayKey(a, `${where}.authority`, ["suppliedOverride"]) ??
+          strayKey(a.suppliedOverride, `${where}.authority.suppliedOverride`, [
+            "officialEntryId",
+            "note",
+          ]);
+        if (b) return b;
+      }
+      const st = e.state;
+      if (isObj(st)) {
+        const b =
+          strayKey(st, `${where}.state`, ["inactive", "superseded"]) ??
+          strayKey(st.inactive, `${where}.state.inactive`, ["diagnostics"]) ??
+          strayKey(st.superseded, `${where}.state.superseded`, ["officialEntryId"]);
+        if (b) return b;
+      }
+    }
+  }
+  return undefined;
+}
 
 function isRef(v: unknown): v is AuthoredRef {
   return isObj(v) && isStr(v.id) && isStr(v.label);
@@ -281,6 +418,8 @@ export function validateLexiconDocument(v: unknown): RootsResult<LexiconDocument
       `unsupported lexicon schema version ${String(v.schemaVersion)} (this vern reads only version ${LEXICON_SCHEMA_VERSION}); recreate the roots file, it is not converted`,
     );
   }
+  const stray = strayInDocument(v);
+  if (stray) return fail("invalid_document", `${stray}; PanGloss refuses any key the schema lacks`);
   if (!isStr(v.grammarName) || !isStr(v.sourceGrammarFingerprint)) {
     return fail("invalid_document", "grammarName and sourceGrammarFingerprint must be strings");
   }

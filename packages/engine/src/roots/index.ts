@@ -11,6 +11,7 @@ export {
   addRoot,
   emptyDocument,
   encodeSignature,
+  grammarFingerprint,
   guidFromEntryId,
   isClassSignature,
   type NewRoot,
@@ -21,6 +22,7 @@ export {
   posFeature,
   posSignature,
   serializeLexiconDocument,
+  toWire,
   validateLexiconDocument,
 } from "./document.ts";
 export {
@@ -38,6 +40,7 @@ export {
   type ReconciliationReport,
   reconcile,
 } from "./reconcile.ts";
+export { inactiveNotice, mapLexicon, refusalNotice } from "./report.ts";
 export {
   fieldWorksLocationProblem,
   readRoots,

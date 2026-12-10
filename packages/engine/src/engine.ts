@@ -5,6 +5,7 @@ import type {
   CheckVerdict,
   EngineState,
   InventoryOutcome,
+  LexiconReport,
   RequestOptions,
   Result,
   ScreenObject,
@@ -84,11 +85,12 @@ export interface PanGlossEngine {
    */
   inventory(opts?: RequestOptions): Promise<Result<InventoryOutcome>>;
   /**
-   * PanGloss serve op `lexicon`: replaces the session's supplied LexiconDocument, so `check` accepts a just-added
-   * stem on the next call with no restart. A server that does not list `lexicon` answers `unsupported_op`; callers
-   * gate on `supportsOp(engine, "lexicon")` and restart the serve otherwise.
+   * PanGloss serve op `lexicon`: replaces the session's supplied LexiconDocument (sent as `toWire(doc)`, exactly the
+   * schemaVersion 2 keys), so `check` accepts a just-added stem on the next call with no restart. The answer says
+   * which stems PanGloss cannot use (`inactive`). A server that does not list `lexicon` answers `unsupported_op`;
+   * callers gate on `supportsOp(engine, "lexicon")` where they would rather not ask.
    */
-  lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<void>>;
+  lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>>;
   dispose(): Promise<void>;
 }
 

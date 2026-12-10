@@ -39,6 +39,9 @@ import {
   writeRoots,
 } from "../src/roots/index.ts";
 
+// biome-ignore lint/suspicious/noExplicitAny: tests poke a raw JSON document at any depth
+type Raw = any;
+
 const demoDir = join(import.meta.dirname, "../../fieldworks/test/fixtures/Demo");
 const NOUN = "10000000-0000-0000-0000-000000000001";
 const VERB = "10000000-0000-0000-0000-000000000002";
@@ -679,20 +682,12 @@ describe("toWire and the strict document", () => {
   });
 
   test.each([
-    ["the document", (d: Record<string, any>) => (d.extra = 1), "extra"],
-    ["a signature", (d: Record<string, any>) => (d.signatures[0].properNoun = true), "properNoun"],
-    [
-      "a signature, snake case",
-      (d: Record<string, any>) => (d.signatures[0].entry_count = 1),
-      "entry_count",
-    ],
-    ["a ref", (d: Record<string, any>) => (d.signatures[0].pos.note = "n"), "note"],
-    ["an entry", (d: Record<string, any>) => (d.entries[0].selected = true), "selected"],
-    [
-      "a state",
-      (d: Record<string, any>) => (d.entries[0].state = { inactive: { diagnostics: [], x: 1 } }),
-      "x",
-    ],
+    ["the document", (d: Raw) => (d.extra = 1), "extra"],
+    ["a signature", (d: Raw) => (d.signatures[0].properNoun = true), "properNoun"],
+    ["a signature, snake case", (d: Raw) => (d.signatures[0].entry_count = 1), "entry_count"],
+    ["a ref", (d: Raw) => (d.signatures[0].pos.note = "n"), "note"],
+    ["an entry", (d: Raw) => (d.entries[0].selected = true), "selected"],
+    ["a state", (d: Raw) => (d.entries[0].state = { inactive: { diagnostics: [], x: 1 } }), "x"],
   ])("refuses an unknown key in %s and names it", (_where, mutate, key) => {
     const raw = JSON.parse(serializeLexiconDocument(doc()));
     mutate(raw);

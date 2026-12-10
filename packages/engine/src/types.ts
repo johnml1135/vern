@@ -172,6 +172,39 @@ export interface EngineError {
   message: string;
   /** The language a refused dictionary pack was for (serve `fatal` bad_request), when it names one. */
   language?: string;
+  /** A refusal's `reason` (a `lexicon_invalid` names why: `duplicate_entry_id`, `invalid_json`, ...). */
+  reason?: string;
+  /** A refusal's `supported` (`lexicon_schema_unsupported`: the schema version the server reads). */
+  supported?: number;
+}
+
+/** One entry PanGloss holds but cannot use, from the `lexicon` answer's `inactive[]`. */
+export interface InactiveStem {
+  id: string;
+  stem: string;
+  /** As the loader reports it: `invalidShape` or `missingSignature:<sig id>`. */
+  diagnostics: string[];
+}
+
+/** The answer to serve op `lexicon` (PanGloss #1112, v0.39.27). */
+export interface LexiconReport {
+  revision: string;
+  /** False when the document equals the lexicon the session already held. */
+  changed: boolean;
+  /** `sourceGrammarFingerprint` equals the session's. */
+  exactMatch: boolean;
+  /** The fingerprint differs and every entry still works. */
+  compatibleMigration: boolean;
+  /** Every entry id the grammar cannot use. */
+  inactiveEntries: string[];
+  /** Entry ids now in the official grammar (not failures). */
+  supersededEntries: string[];
+  /** Entries in the document whatever their state (superseded ones count here). */
+  entryCount: number;
+  /** The inactive entries in detail, at most 100 in id order. */
+  inactive: InactiveStem[];
+  /** The `inactive` list was cut at 100. */
+  truncated: boolean;
 }
 
 /** Which grammar answers, from serve `ready`. Opaque ids: compare for equality only. */

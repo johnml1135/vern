@@ -7,6 +7,7 @@ import type {
   CheckVerdict,
   EngineState,
   InventoryOutcome,
+  LexiconReport,
   RequestOptions,
   Result,
   ScreenObject,
@@ -118,7 +119,7 @@ export class CachingEngine implements PanGlossEngine {
   }
 
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */
-  async lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<void>> {
+  async lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>> {
     const r = await this.#inner.lexicon(doc, opts);
     if (r.ok) {
       this.#cache.clear();

@@ -9,6 +9,7 @@ import type {
   CheckVerdict,
   EngineState,
   InventoryOutcome,
+  LexiconReport,
   RequestOptions,
   Result,
   ScreenObject,
@@ -56,6 +57,10 @@ export interface FakeEngineData {
   stemClasses?: StemClassEntry[] | "none";
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
   noLexicon?: boolean;
+  /** Stems whose entry `lexicon` reports inactive (the grammar no longer has the class), as PanGloss would. */
+  inactiveStems?: string[];
+  /** The grammar's `ready.grammarIdParts.semantic`; absent: `ready` sends no parts. */
+  grammarSemantic?: string;
 }
 
 /** In-memory backend so views can be built before a real backend exists. */
@@ -90,12 +95,15 @@ export class FakeEngine implements PanGlossEngine {
       kind: "ready",
       project: path,
       loadMs: 0,
+      ...(this.#data.grammarSemantic !== undefined
+        ? { grammarIdParts: { semantic: this.#data.grammarSemantic } }
+        : {}),
       capabilities: [
         "parse",
         "check",
         ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
         ...(this.#data.suggestions ? ["suggest"] : []),
-        ...(this.#data.stems ? ["stems", ...(this.#data.noLexicon ? [] : ["lexicon"])] : []),
+        ...(this.#data.stems ? ["stems", "lexicon"] : []),
       ],
     });
     return { ok: true, value: undefined };
@@ -168,8 +176,11 @@ export class FakeEngine implements PanGlossEngine {
   #known(word: string): boolean {
     if (this.#data.known.includes(word)) return true;
     const doc = this.#lexicon;
+    const gone = this.#data.inactiveStems ?? [];
     return (this.#data.stems?.[word] ?? []).some((c) =>
-      doc?.entries.some((e) => e.stem === c.stem && e.signatures.includes(c.class.id)),
+      doc?.entries.some(
+        (e) => e.stem === c.stem && e.signatures.includes(c.class.id) && !gone.includes(e.stem),
+      ),
     );
   }
 
@@ -239,14 +250,34 @@ export class FakeEngine implements PanGlossEngine {
     };
   }
 
-  async lexicon(doc: LexiconDocument, opts: RequestOptions = {}): Promise<Result<void>> {
+  async lexicon(doc: LexiconDocument, opts: RequestOptions = {}): Promise<Result<LexiconReport>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
-    if (!this.#data.stems || this.#data.noLexicon)
-      return fail("unsupported_op", "this fake has no lexicon");
+    if (!this.#data.stems) return fail("unsupported_op", "this fake has no lexicon");
     this.lexiconCalls++;
     this.#lexicon = doc;
-    return { ok: true, value: undefined };
+    const gone = new Set(this.#data.inactiveStems ?? []);
+    const inactive = doc.entries
+      .filter((e) => gone.has(e.stem))
+      .map((e) => ({
+        id: e.id,
+        stem: e.stem,
+        diagnostics: e.signatures.map((s) => `missingSignature:${s}`),
+      }));
+    return {
+      ok: true,
+      value: {
+        revision: `rev_${this.lexiconCalls}`,
+        changed: true,
+        exactMatch: true,
+        compatibleMigration: false,
+        inactiveEntries: inactive.map((i) => i.id),
+        supersededEntries: [],
+        entryCount: doc.entries.length,
+        inactive,
+        truncated: false,
+      },
+    };
   }
 
   /** The options of every `suggest` call, so a test can see what was sent. */

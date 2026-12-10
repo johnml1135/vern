@@ -5,9 +5,12 @@ import {
   acceptRoots,
   type ClassChoice,
   classPickerFromIndex,
+  grammarFingerprint,
+  inactiveNotice,
+  type LexiconReport,
   type PanGlossEngine,
   type Result,
-  supportsOp,
+  refusalNotice,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 
@@ -66,13 +69,18 @@ export function projectClasses(deps: StemStoreDeps, project: string): ClassChoic
 
 export interface Saved {
   written: Accepted;
-  /** The new roots reached the running PanGloss, or why they did not; undefined: it lacks `lexicon` (saved either way). */
-  applied: Result<void> | undefined;
+  /** What PanGloss made of the new roots (which stems it cannot use), or why it did not take them; saved either way. */
+  applied: Result<LexiconReport>;
+}
+
+/** What to tell the person about a save: the stems PanGloss cannot use, or the refusal with its reason. */
+export function saveNotice(applied: Result<LexiconReport>): string | undefined {
+  return applied.ok ? inactiveNotice(applied.value) : refusalNotice(applied.error);
 }
 
 /**
- * Writes the items as Added stems, then hands PanGloss the new lexicon (`lexicon`; without it the roots are only
- * saved). A write that fails is the error; a lexicon that did not apply is in `applied`, the roots being saved.
+ * Writes the items as Added stems (with the fingerprint of the loaded grammar), then hands PanGloss the new lexicon
+ * (`lexicon`). A write that fails is the error; a lexicon that did not apply is in `applied`, the roots being saved.
  */
 export async function saveStems(
   deps: Pick<StemStoreDeps, "engineFor"> & { store(project: string): Result<AcceptTarget> },
@@ -81,12 +89,17 @@ export async function saveStems(
 ): Promise<Result<Saved>> {
   const target = deps.store(project);
   if (!target.ok) return target;
-  const written = acceptRoots(target.value, items);
-  if (!written.ok) return written;
   const engine = await deps.engineFor(project);
+  const semantic =
+    engine.ok && engine.value.state.kind === "ready"
+      ? engine.value.state.grammarIdParts?.semantic
+      : undefined;
+  const written = acceptRoots(
+    { ...target.value, ...(semantic ? { fingerprint: grammarFingerprint(semantic) } : {}) },
+    items,
+  );
+  if (!written.ok) return written;
   if (!engine.ok) return engine;
-  const applied = supportsOp(engine.value, "lexicon")
-    ? await engine.value.lexicon(written.value.document)
-    : undefined;
+  const applied = await engine.value.lexicon(written.value.document);
   return { ok: true, value: { written: written.value, applied } };
 }

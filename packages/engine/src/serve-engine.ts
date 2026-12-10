@@ -3,6 +3,8 @@ import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { mapInventory } from "./inventory.ts";
+import { toWire } from "./roots/document.ts";
+import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
@@ -18,6 +20,7 @@ import type {
   EngineError,
   EngineState,
   InventoryOutcome,
+  LexiconReport,
   RequestOptions,
   Result,
   ScreenObject,
@@ -68,10 +71,11 @@ export interface ServeEngineOptions {
    */
   lexicon?: () => LexiconDocument | undefined;
   /**
-   * What became of that resend: the refusal's message (a grammar-fingerprint mismatch, say), or undefined when
-   * PanGloss took it. The host shows a refusal in its views; the log line stays.
+   * What became of that resend, in words for the person: the refusal with its reason, or the stems PanGloss cannot
+   * use (which, why, what to do), or undefined when PanGloss took every stem. The host shows it in its views; the
+   * log line stays.
    */
-  onLexiconResent?: (refusal: string | undefined) => void;
+  onLexiconResent?: (notice: string | undefined) => void;
   /**
    * A pack PanGloss refused at start (a `fatal` bad_request naming its `language`, or none when it names no one and
    * every pack is dropped). The engine drops that pack, restarts and remembers it for the project, so this fires once
@@ -102,6 +106,8 @@ const asError = (e: unknown): EngineError =>
         code: e.code,
         message: e.message,
         ...(e.language !== undefined ? { language: e.language } : {}),
+        ...(e.reason !== undefined ? { reason: e.reason } : {}),
+        ...(e.supported !== undefined ? { supported: e.supported } : {}),
       }
     : { code: "internal", message: e instanceof Error ? e.message : String(e) };
 
@@ -239,13 +245,21 @@ export class ServeEngine implements PanGlossEngine {
       if (!doc) this.#opts.onLexiconResent?.(undefined);
       if (doc) {
         try {
-          await client.request("lexicon", { document: doc });
-          this.#opts.onLexiconResent?.(undefined);
+          const answer = mapLexicon(await client.request("lexicon", { document: toWire(doc) }));
+          if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
+          const report = answer.value;
+          const notice = inactiveNotice(report);
+          if (notice) this.#opts.onLog?.(`lexicon resent after start: ${notice}`);
+          else if (report.compatibleMigration)
+            this.#opts.onLog?.(
+              "lexicon resent after start: compatible migration (the grammar changed, every stem still works)",
+            );
+          this.#opts.onLexiconResent?.(notice);
         } catch (e) {
           // Not fatal: the roots stay in their file and the next Accept sends them again.
-          const message = asError(e).message;
-          this.#opts.onLog?.(`lexicon not resent after start: ${message}`);
-          this.#opts.onLexiconResent?.(message);
+          const error = asError(e);
+          this.#opts.onLog?.(`lexicon not resent after start: ${error.message}`);
+          this.#opts.onLexiconResent?.(refusalNotice(error));
         }
         if (this.#client !== client)
           return fail("disposed", "the engine was disposed during the load");
@@ -537,7 +551,7 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
-  async lexicon(doc: LexiconDocument, opts: RequestOptions = {}): Promise<Result<void>> {
+  async lexicon(doc: LexiconDocument, opts: RequestOptions = {}): Promise<Result<LexiconReport>> {
     const ready = await this.#ready();
     if (!ready.ok) return ready;
     if (!supportsOp(this, "lexicon"))
@@ -547,12 +561,12 @@ export class ServeEngine implements PanGlossEngine {
       );
     const client = ready.value;
     try {
-      await client.request(
+      const reply = await client.request(
         "lexicon",
-        { document: doc },
+        { document: toWire(doc) },
         opts.signal ? { signal: opts.signal } : {},
       );
-      return { ok: true, value: undefined };
+      return mapLexicon(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

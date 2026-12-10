@@ -9,6 +9,7 @@ import type {
   CheckVerdict,
   EngineState,
   InventoryOutcome,
+  LexiconReport,
   RequestOptions,
   Result,
   ScreenObject,
@@ -385,7 +386,7 @@ class PooledEngine implements PanGlossEngine {
     return this.#pool.use(this.#project, (e) => e.inventory(opts));
   }
 
-  lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<void>> {
+  lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>> {
     return this.#pool.use(this.#project, (e) => e.lexicon(doc, opts));
   }
 

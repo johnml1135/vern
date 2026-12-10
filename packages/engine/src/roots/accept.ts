@@ -20,6 +20,11 @@ export interface AcceptTarget {
   grammarName: string;
   /** The document's `glossLanguage` when no file exists yet. */
   glossLanguage: string | null;
+  /**
+   * The `sourceGrammarFingerprint` PanGloss compares (`grammarFingerprint` of the loaded grammar's
+   * `ready.grammarIdParts.semantic`), written into a new file and into one that has none yet.
+   */
+  fingerprint?: string;
 }
 
 export interface Accepted {
@@ -44,7 +49,11 @@ export function acceptRoots(
   const read = readRoots(target.workspaceDir, target.lang);
   if (!read.ok) return read;
   let doc: LexiconDocument =
-    read.value ?? emptyDocument(target.grammarName, "", target.glossLanguage);
+    read.value ?? emptyDocument(target.grammarName, target.fingerprint ?? "", target.glossLanguage);
+  // A file made before the fingerprint was known has none: it takes the grammar's now. One already there stays,
+  // it names the grammar the stems were checked against and PanGloss tells a changed one by itself.
+  if (doc.sourceGrammarFingerprint === "" && target.fingerprint)
+    doc = { ...doc, sourceGrammarFingerprint: target.fingerprint };
   const added: SuppliedEntry[] = [];
   const skipped: AcceptItem[] = [];
   for (const item of items) {

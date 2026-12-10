@@ -127,15 +127,33 @@ function unknownFields(op: string, params: Record<string, unknown>): string | un
   return undefined;
 }
 
+/** A serve `error` line as a ServeError, keeping `reason` and `supported`. */
+function errorOf(msg: Record<string, unknown>): ServeError {
+  return new ServeError(String(msg.code), String(msg.message), {
+    ...(typeof msg.reason === "string" ? { reason: msg.reason } : {}),
+    ...(typeof msg.supported === "number" ? { supported: msg.supported } : {}),
+  });
+}
+
 export class ServeError extends Error {
   readonly code: string;
   /** The language a `fatal` bad_request is about (a refused dictionary pack), when serve names one. */
   readonly language?: string;
-  constructor(code: string, message: string, language?: string) {
+  /** The refusal's `reason` field, when it sent one. */
+  readonly reason: string | undefined;
+  /** The refusal's `supported` field (the schema version a `lexicon_schema_unsupported` reads). */
+  readonly supported: number | undefined;
+  constructor(
+    code: string,
+    message: string,
+    details: { language?: string; reason?: string; supported?: number } = {},
+  ) {
     super(message);
     this.name = "ServeError";
     this.code = code;
-    if (language !== undefined) this.language = language;
+    if (details.language !== undefined) this.language = details.language;
+    this.reason = details.reason;
+    this.supported = details.supported;
   }
 }
 
@@ -288,7 +306,7 @@ export class ServeClient {
           new ServeError(
             String(msg.code),
             String(msg.message),
-            typeof msg.language === "string" ? msg.language : undefined,
+            typeof msg.language === "string" ? { language: msg.language } : {},
           ),
         );
         return;
@@ -312,7 +330,7 @@ export class ServeClient {
           return;
         }
         this.#finish(job);
-        if (msg.type === "error") job.reject(new ServeError(String(msg.code), String(msg.message)));
+        if (msg.type === "error") job.reject(errorOf(msg));
         else job.resolve(msg as unknown as ServeResult);
         return;
       }

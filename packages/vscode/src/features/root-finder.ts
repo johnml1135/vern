@@ -38,7 +38,7 @@ export interface RootFinderFeature {
 /**
  * The Root finder (#136): a webview view that proposes roots for the unknown words with PanGloss's batch `stems`
  * and writes the accepted ones to `.pangloss/roots.<lang>.json`. Where PanGloss lacks `stems` it says so quietly;
- * where it lacks `lexicon` an Accept only saves the roots.
+ * an Accept names the stems PanGloss cannot use, and a refusal with its reason.
  */
 export function register(
   context: vscode.ExtensionContext,

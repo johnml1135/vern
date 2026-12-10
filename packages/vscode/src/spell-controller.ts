@@ -38,9 +38,10 @@ export interface AddedStemsPort {
   classes(project: string): ClassChoice[];
   /**
    * Writes one Added stem to the grammar's roots file, hands PanGloss the new lexicon and rechecks the open
-   * documents. An error is shown to the person by the caller.
+   * documents. An error is shown to the person by the caller, and so is the `notice`: the stem is saved but PanGloss
+   * cannot use it, or did not take the roots, and why.
    */
-  add(project: string, item: AcceptItem): Promise<Result<{ added: boolean }>>;
+  add(project: string, item: AcceptItem): Promise<Result<{ added: boolean; notice?: string }>>;
   /** Opens the roots file; false when there is none yet. */
   edit(project: string): Promise<boolean>;
 }
@@ -501,7 +502,7 @@ export class SpellController<D extends SpellDoc> {
   }
 
   /** Saves a proposed Added stem for a finding. The host rechecks the documents once it is written. */
-  addStem(project: string, o: StemOption): Promise<Result<{ added: boolean }>> {
+  addStem(project: string, o: StemOption): Promise<Result<{ added: boolean; notice?: string }>> {
     const port = this.#deps.addedStems;
     if (!port)
       return Promise.resolve({
@@ -567,7 +568,7 @@ export class SpellController<D extends SpellDoc> {
     project: string,
     word: string,
     ui: StemFormUi,
-  ): Promise<Result<{ added: boolean }> | undefined> {
+  ): Promise<Result<{ added: boolean; notice?: string }> | undefined> {
     const port = this.#deps.addedStems;
     if (!port) return undefined;
     const spell = await this.#deps.spellOf(project);

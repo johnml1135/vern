@@ -10,7 +10,13 @@ import {
   UNCHECKED_NOTE,
 } from "@vern/engine";
 import * as vscode from "vscode";
-import { projectClasses, type StemStoreDeps, saveStems, storeTarget } from "../added-stems.ts";
+import {
+  projectClasses,
+  type StemStoreDeps,
+  saveNotice,
+  saveStems,
+  storeTarget,
+} from "../added-stems.ts";
 import {
   DEFAULT_SEVERITY,
   messageOf,
@@ -202,12 +208,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       // The grammar accepts different words now: what was remembered about it is stale.
       caches.clear();
       void refreshAll();
-      const { applied } = saved.value;
-      if (applied && !applied.ok)
-        deps.log(
-          `Vern spell: PanGloss did not take the new stem (${applied.error.message}); it is saved in the roots file.`,
-        );
-      return { ok: true, value: { added: saved.value.written.added.length > 0 } };
+      const notice = saveNotice(saved.value.applied);
+      if (notice) deps.log(`Vern spell: ${notice}`);
+      return {
+        ok: true,
+        value: { added: saved.value.written.added.length > 0, ...(notice ? { notice } : {}) },
+      };
     },
     async edit(project) {
       const target = storeTarget(stores, project);
@@ -496,14 +502,20 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     if (!r.ok) void vscode.window.showErrorMessage(`Vern: ${r.error.message}`);
     return r.ok;
   };
+  /** The save's notice (stems PanGloss cannot use, a refusal and its reason) is a warning, never only a log line. */
+  const warnOf = (r: Result<{ notice?: string }>) => {
+    if (r.ok && r.value.notice) void vscode.window.showWarningMessage(`Vern: ${r.value.notice}`);
+  };
   const addStem = async (project: string, o: StemOption) => {
     const r = await controller.addStem(project, o);
-    if (fail(r) && r.ok)
+    if (fail(r) && r.ok) {
       void vscode.window.showInformationMessage(
         r.value.added
           ? `Vern: added the stem "${o.stem}".`
           : `Vern: "${o.stem}" was already added.`,
       );
+      warnOf(r);
+    }
   };
   const noteOf = (n: StemNote | undefined): vscode.InputBoxValidationMessage | null =>
     n
@@ -546,7 +558,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   };
   const addStemOther = async (project: string, word: string, ui: StemFormUi = formUi) => {
     const r = await controller.addOther(project, word, ui);
-    if (r) fail(r);
+    if (r && fail(r)) warnOf(r);
   };
   const editAdded = async (project: string) => {
     if (!(await controller.editAdded(project)))

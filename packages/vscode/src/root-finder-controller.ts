@@ -22,7 +22,7 @@ import type {
   RootFinderState,
   RootRowState,
 } from "@vern/ui/host";
-import { saveStems } from "./added-stems.ts";
+import { saveNotice, saveStems } from "./added-stems.ts";
 
 /** What the host gives the controller; no `vscode` in it. */
 export interface RootFinderDeps {
@@ -309,7 +309,7 @@ export class RootFinderController {
   }
 
   /**
-   * Writes the rows as Added stems in one write, hands PanGloss the new lexicon (`lexicon`; without it the roots are only saved), then re-checks the words those rows explained: a word that now parses leaves every row.
+   * Writes the rows as Added stems in one write, hands PanGloss the new lexicon (`lexicon`; the stems it cannot use are said in the notes), then re-checks the words those rows explained: a word that now parses leaves every row.
    */
   async accept(items: readonly RootAcceptItem[]): Promise<Result<number>> {
     const project = this.#project;
@@ -354,17 +354,14 @@ export class RootFinderController {
     if (!saved.ok) return this.#acceptFailed(saved.error);
     const { written, applied } = saved.value;
     this.#deps.accepted(project);
-    if (applied?.ok) this.#deps.lexiconTaken(project);
+    if (applied.ok) this.#deps.lexiconTaken(project);
     const n = written.added.length;
     this.#notes.push(
       `Added ${n} root${n === 1 ? "" : "s"}${written.skipped.length ? `, ${written.skipped.length} already there` : ""}.`,
     );
-    if (!applied?.ok) {
-      this.#notes.push(
-        applied
-          ? `PanGloss did not take the new roots (${applied.error.message}); they are saved in the roots file.`
-          : "The roots are saved. PanGloss will use the added stems once it offers lexicon.",
-      );
+    const notice = saveNotice(applied);
+    if (notice) this.#notes.push(notice);
+    if (!applied.ok) {
       this.#deps.changed();
       return { ok: true, value: n };
     }
