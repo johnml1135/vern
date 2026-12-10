@@ -12,6 +12,7 @@ import {
   readRoots,
   SpellEngine,
   type StemChoice,
+  type StemClassEntry,
 } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { saveStems } from "./added-stems.ts";
@@ -50,6 +51,21 @@ const over = (e: PanGlossEngine, repl: Record<string, unknown>): PanGlossEngine 
     },
   });
 
+const entry = (
+  id: string,
+  label: string,
+  entryCount: number,
+  properNoun = false,
+): StemClassEntry => ({
+  id: `sig_${id.repeat(64)}`,
+  pos: { id: label, label },
+  features: [],
+  mpr: [],
+  canonicalEncoding: label,
+  entryCount,
+  ...(properNoun ? { properNoun: true as const } : {}),
+});
+
 const doc: SpellDoc = { key: "file:///a.txt", version: 1 };
 
 interface Setup {
@@ -60,6 +76,8 @@ interface Setup {
   /** Make `check` say the word is a dictionary's "misspelled". */
   dictionary?: boolean;
   noPort?: boolean;
+  /** The fake's `inventory`: absent = `--describe` lacks stemClasses; "none" = answer omits them. */
+  stemClasses?: StemClassEntry[] | "none";
   timeoutMs?: number;
   wrap?: (e: PanGlossEngine) => PanGlossEngine;
 }
@@ -70,6 +88,7 @@ async function setup(o: Setup = {}) {
     known: [],
     suggestions: { bad: o.suggestions ?? [] },
     ...(o.stems || o.previewParses ? { stems: o.stems ?? {} } : {}),
+    ...(o.stemClasses !== undefined ? { stemClasses: o.stemClasses } : {}),
     ...(o.stemsPerCall !== undefined ? { stemsPerCall: o.stemsPerCall } : {}),
     ...(o.previewParses ? { previewParses: o.previewParses } : {}),
   });
@@ -383,5 +402,118 @@ describe("saving an Added stem", () => {
     const check = await fake.check(["bad"]);
     expect(check.ok && check.value[0]?.status).toBe("accepted");
     expect(readFileSync(join(dir, ".pangloss", "roots.sw.json"), "utf8")).toContain('"ba"');
+  });
+});
+
+describe("Other... form with the grammar's stem classes (#149)", () => {
+  const offeredBy = async (t: Awaited<ReturnType<typeof setup>>) => {
+    let offered: ClassChoice[] | undefined;
+    const r = await t.c.addOther("/p", "bad", {
+      ...ui({}).form,
+      pickClass: async (c) => {
+        offered = [...c];
+        return undefined;
+      },
+    });
+    return { offered, r };
+  };
+
+  it("offers the grammar's stem classes ranked by entryCount, without the project's parts of speech", async () => {
+    const t = await setup({
+      stemClasses: [entry("a", "noun", 3), entry("b", "verb", 9), entry("c", "adjective", 1)],
+    });
+    const { offered } = await offeredBy(t);
+    expect(offered?.map((c) => [c.label, c.entryCount, c.checkedAgainstGrammar])).toEqual([
+      ["verb", 9, true],
+      ["noun", 3, true],
+      ["adjective", 1, true],
+    ]);
+    // The port's project parts of speech (noun, proper noun, verb) are not mixed in.
+    expect(offered).toHaveLength(3);
+  });
+
+  it("never shows a sig_ id as a label", async () => {
+    const t = await setup({ stemClasses: [{ ...entry("a", "noun", 3), pos: null }] });
+    const { offered } = await offeredBy(t);
+    expect(offered?.map((c) => c.label)).toEqual(["(no part of speech)"]);
+  });
+
+  it("saves into the picked class and glosses a properNoun class with the name", async () => {
+    const PN = entry("c", "proper noun", 1, true);
+    const t = await setup({
+      stemClasses: [entry("a", "noun", 3), PN],
+      previewParses: () => true,
+    });
+    const seen: string[] = [];
+    const r = await t.c.addOther("/p", "Juma", {
+      ...ui({}).form,
+      pickClass: async (c) => c.find((x) => x.signature.id === PN.id),
+      askStem: async () => "Juma",
+      askGloss: async ({ value }) => {
+        seen.push(value);
+        return value;
+      },
+    });
+    expect(r).toEqual({ ok: true, value: { added: true } });
+    expect(seen).toEqual(["Juma"]);
+    expect(t.adds[0]?.[1].class.id).toBe(PN.id);
+  });
+
+  it("does not gloss a class without properNoun with the name", async () => {
+    const t = await setup({ stemClasses: [entry("a", "noun", 3)], previewParses: () => true });
+    const seen: string[] = [];
+    await t.c.addOther("/p", "Juma", {
+      ...ui({}).form,
+      pickClass: async (c) => c[0],
+      askStem: async () => "Juma",
+      askGloss: async ({ value }) => {
+        seen.push(value);
+        return value;
+      },
+    });
+    expect(seen).toEqual([""]);
+  });
+
+  it("uses the old picker (stems seen, then the project's parts of speech) where the capability is absent", async () => {
+    const t = await setup({ stems: { bad: [choice("ba", NOUN)] }, previewParses: () => true });
+    await t.c.fixesFor(doc, 0, "bad");
+    const { offered } = await offeredBy(t);
+    expect(offered?.map((c) => [c.signature.pos?.id, c.checkedAgainstGrammar])).toEqual([
+      ["n", true],
+      ["pn", false],
+      ["v", false],
+    ]);
+    expect(t.fake.inventoryCalls).toBe(0);
+  });
+
+  it("says the grammar cannot add stems where the capability is present and stemClasses is absent", async () => {
+    const t = await setup({ stemClasses: "none" });
+    const { offered, r } = await offeredBy(t);
+    expect(offered).toBeUndefined();
+    expect(r).toMatchObject({ ok: false, error: { code: "cannot_add_stems" } });
+    expect(JSON.stringify(r)).toContain("cannot hold added stems");
+    expect(t.adds).toEqual([]);
+  });
+
+  it("marks the menu's Other... disabled, with the reason, for such a grammar only", async () => {
+    const none = await setup({ stemClasses: "none" });
+    expect(await none.c.fixesFor(doc, 0, "bad")).toMatchObject({
+      other: true,
+      otherDisabled: expect.stringContaining("cannot hold added stems"),
+    });
+    for (const o of [{ stemClasses: [entry("a", "noun", 3)] }, {}]) {
+      const t = await setup(o);
+      const r = await t.c.fixesFor(doc, 0, "bad");
+      expect(r?.other).toBe(true);
+      expect(r?.otherDisabled).toBeUndefined();
+    }
+  });
+
+  it("treats present and empty as its own state: no classes, not 'cannot add'", async () => {
+    const t = await setup({ stemClasses: [] });
+    const { offered, r } = await offeredBy(t);
+    expect(offered).toBeUndefined();
+    expect(r).toMatchObject({ ok: false, error: { code: "no_classes" } });
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.otherDisabled).toBeUndefined();
   });
 });

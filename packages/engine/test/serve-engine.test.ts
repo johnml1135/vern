@@ -310,3 +310,43 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
     expect(!r.ok && r.error.code).toBe("unsupported_op");
   });
 });
+
+describe("ServeEngine.inventory (the grammar's stem classes)", () => {
+  const withFlag = async (name: string, stemClasses: boolean): Promise<ServeEngine> => {
+    const e = new ServeEngine({
+      command: process.execPath,
+      prefixArgs: [fake],
+      readyTimeoutMs: 10_000,
+      requestTimeoutMs: 5_000,
+      ...(stemClasses ? { stemClasses } : {}),
+    });
+    engines.push(e);
+    expect(await e.loadProject(fixture(name))).toEqual({ ok: true, value: undefined });
+    return e;
+  };
+
+  it("sends {op:inventory} and maps stemClasses, keeping properNoun only when true", async () => {
+    const e = await withFlag("inventory-stem-classes", true);
+    const r = await e.inventory();
+    expect(r.ok && r.value.complete).toBe(true);
+    const list = r.ok ? (r.value.stemClasses ?? []) : [];
+    expect(list.map((c) => [c.pos?.label, c.entryCount, c.properNoun])).toEqual([
+      ["noun", 3, undefined],
+      ["verb", 9, undefined],
+      ["noun", 1, true],
+    ]);
+  });
+
+  it("reads a reply without stemClasses as undefined, not an empty list", async () => {
+    const e = await withFlag("inventory-cannot-add", true);
+    const r = await e.inventory();
+    expect(r.ok && r.value.stemClasses).toBeUndefined();
+    expect(r.ok && "stemClasses" in r.value).toBe(false);
+  });
+
+  it("answers unsupported_op, sending nothing, where --describe does not say stemClasses", async () => {
+    const e = await withFlag("inventory-stem-classes", false);
+    const r = await e.inventory();
+    expect(!r.ok && r.error.code).toBe("unsupported_op");
+  });
+});

@@ -389,6 +389,7 @@ describe("FakeEngine and CachingEngine screen", () => {
       suggest: (w, o) => inner.suggest(w, o),
       stems: (w, o) => inner.stems(w, o),
       stemPreview: (w, s, c, o) => inner.stemPreview(w, s, c, o),
+      inventory: (o) => inner.inventory(o),
       lexicon: (d, o) => inner.lexicon(d, o),
       screen: (o, w, opts) => {
         calls++;
@@ -434,6 +435,7 @@ describe("FakeEngine and CachingEngine screen", () => {
       suggest: (w, o) => c.engine.suggest(w, o),
       stems: (w, o) => c.engine.stems(w, o),
       stemPreview: (w, s, k, o) => c.engine.stemPreview(w, s, k, o),
+      inventory: (o) => c.engine.inventory(o),
       lexicon: (d, o) => c.engine.lexicon(d, o),
       screen: async () => {
         calls++;

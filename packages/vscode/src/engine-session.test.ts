@@ -84,6 +84,15 @@ describe("EngineSession", () => {
     );
   });
 
+  it("passes stemClasses to a serve only when --describe says inventory answers it", async () => {
+    const yes = setup({ hasStemClasses: async () => true });
+    await yes.session.engineOf("/p");
+    expect(yes.engines[0]?.stemClasses).toBe(true);
+    const no = setup({ hasStemClasses: async () => false });
+    await no.session.engineOf("/p");
+    expect(no.engines[0]?.stemClasses).toBeUndefined();
+  });
+
   it("hands search the project's own engine, which screens and confirms", async () => {
     const { session } = setup();
     const first = await session.searchDepsFor("/p", lexicon);
@@ -291,6 +300,7 @@ describe("EngineSession", () => {
         suggest: (w, o) => inner.suggest(w, o),
         stems: (w, o) => inner.stems(w, o),
         stemPreview: (w, s, c, o) => inner.stemPreview(w, s, c, o),
+        inventory: (o) => inner.inventory(o),
         lexicon: (d, o) => inner.lexicon(d, o),
         analyze: () =>
           new Promise((resolve) => {
