@@ -516,29 +516,57 @@ describe("SearchView hits from several projects", () => {
   });
 });
 
-describe("SearchView focus on reveal", () => {
-  const idle: SearchState = { status: "idle", query: "" } as SearchState;
-  const view = (focusTick?: number) => (
+describe("SearchView takes the cursor when its webview gains focus", () => {
+  const idle: SearchState = { status: "idle", query: "" };
+  const view = (state: SearchState = idle) => (
     <SearchView
-      state={idle}
-      focusTick={focusTick}
+      state={state}
       onRun={() => {}}
       onCancel={() => {}}
       onOpen={() => {}}
       onEntries={async () => null}
     />
   );
+  const gainFocus = () => fireEvent.focus(window);
 
-  it("does not take focus on mount, and focuses the query box when the tick changes", () => {
-    const { rerender } = render(view(0));
+  it("focuses the query box when the window gains focus and nothing in the view has it", () => {
+    render(view());
     const box = screen.getByRole("combobox", { name: "Query" });
     expect(document.activeElement).not.toBe(box);
-    rerender(view(1));
+    gainFocus();
     expect(document.activeElement).toBe(box);
-    (box as HTMLElement).blur();
-    rerender(view(1));
-    expect(document.activeElement).not.toBe(box);
-    rerender(view(2));
-    expect(document.activeElement).toBe(box);
+  });
+
+  it("leaves focus alone when the person already focused another control", () => {
+    render(
+      <>
+        {view()}
+        <button type="button">elsewhere</button>
+      </>,
+    );
+    const other = screen.getByRole("button", { name: "elsewhere" });
+    other.focus();
+    gainFocus();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("does not take the cursor when a query arrived with the reveal (the search is running)", () => {
+    render(view({ status: "running", query: "AV" }));
+    gainFocus();
+    expect(document.activeElement).not.toBe(screen.getByRole("combobox", { name: "Query" }));
+  });
+
+  it("focuses on mount when the webview already has focus (it loaded after the focus was given)", () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    render(view());
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Query" }));
+    vi.restoreAllMocks();
+  });
+
+  it("does not take focus on mount when the webview does not have it (startup restore)", () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    render(view());
+    expect(document.activeElement).not.toBe(screen.getByRole("combobox", { name: "Query" }));
+    vi.restoreAllMocks();
   });
 });
