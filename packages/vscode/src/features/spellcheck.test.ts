@@ -180,6 +180,10 @@ function setup(
             },
           }
         : { ok: false as const, error: { code: "unsupported_op", message: "" } },
+    inventory: async () => ({
+      ok: false as const,
+      error: { code: "unsupported_op", message: "" },
+    }),
   } as unknown as PanGlossEngine;
   const memento = new Map<string, unknown>();
   const ctx = {
