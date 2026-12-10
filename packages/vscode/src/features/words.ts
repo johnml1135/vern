@@ -22,14 +22,23 @@ import * as vscode from "vscode";
 import type { LanguageHost } from "../language-host.ts";
 import { inScope, type ReportScope, type ScanStamp, scopedScan } from "../word-report.ts";
 import {
+  ALL_LANGUAGES,
+  filterLabel,
+  filterPattern,
+  GROUP_ICON,
   type GroupView,
+  groupDescription,
   type LanguageView,
+  languageChoices,
+  NO_FILTER,
   ScanInvalidator,
   SharedScan,
+  visibleLanguages,
   type WordGroupKey,
   type WordRow,
   WordsController,
   type WordsDeps as WordsControllerDeps,
+  type WordsFilter,
 } from "../words-controller.ts";
 import type { SearchFeature } from "./search.ts";
 
@@ -107,7 +116,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   /** Where each file of the last scan was read from, so a click can open it. */
   let uris: ReadonlyMap<string, vscode.Uri> = new Map();
   const treeChanged = new vscode.EventEmitter<Node | undefined>();
-  let ignoreCase = false;
+  /** The filter as typed, with its toggles; the controller holds the compiled pattern. */
+  let filter: WordsFilter = NO_FILTER;
+  /** The language the view is narrowed to (`languageKey`), or all. */
+  let language = ALL_LANGUAGES;
 
   /** One scan for the tree and the Root finder: neither reads the workspace twice. */
   const shared = new SharedScan();
@@ -312,7 +324,19 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     onDidChangeTreeData: treeChanged.event,
     getChildren(n) {
       const v = controller.view();
-      if (!n) return v.languages.map((view): Node => ({ kind: "language", view }));
+      if (!n) {
+        const shown = visibleLanguages(v.languages, language);
+        // One language chosen (or only one there): its groups are the top level.
+        if (shown.length === 1 && (language !== ALL_LANGUAGES || v.languages.length === 1))
+          return (shown[0] as LanguageView).groups.map(
+            (group): Node => ({
+              kind: "group",
+              project: (shown[0] as LanguageView).project,
+              group,
+            }),
+          );
+        return shown.map((view): Node => ({ kind: "language", view }));
+      }
       if (n.kind === "language")
         return n.view.groups.map(
           (group): Node => ({ kind: "group", project: n.view.project, group }),
@@ -327,6 +351,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       if (n.kind === "language") {
         const item = new vscode.TreeItem(n.view.label, vscode.TreeItemCollapsibleState.Expanded);
         item.id = `lang:${n.view.project ?? ""}`;
+        item.iconPath = new vscode.ThemeIcon("globe");
         item.description = plural(
           n.view.groups.reduce((a, g) => a + g.words.length, 0),
           "word",
@@ -343,7 +368,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
               : vscode.TreeItemCollapsibleState.Collapsed,
         );
         item.id = `group:${n.project ?? ""}:${n.group.key}`;
-        item.description = `${plural(n.group.words.length, "word")}, ${plural(n.group.tokens, "token")}`;
+        item.iconPath = new vscode.ThemeIcon(GROUP_ICON[n.group.key]);
+        item.description = groupDescription(n.group);
         return item;
       }
       const item = new vscode.TreeItem(n.row.word, vscode.TreeItemCollapsibleState.None);
@@ -367,11 +393,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   /** The view's message line: progress, the filter, and any error; an invalid regex is shown here, never thrown. */
   function render(): void {
     const v = controller.view();
-    const f =
-      v.filter.pattern === ""
-        ? undefined
-        : `/${v.filter.pattern}/u${ignoreCase ? " (ignore case)" : ""}`;
-    treeView.description = f;
+    const shown = visibleLanguages(v.languages, language);
+    const name = language !== ALL_LANGUAGES && shown.length === 1 ? shown[0]?.label : undefined;
+    treeView.description =
+      [name, filterLabel(filter)].filter(Boolean).join(" \u00b7 ") || undefined;
     treeView.message = v.error
       ? `Error: ${v.error}`
       : v.status === "scanning"
@@ -385,16 +410,59 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
               : v.languages.length === 0
                 ? "No words found."
                 : undefined;
-    void vscode.commands.executeCommand("setContext", "vern.words.ignoreCase", ignoreCase);
-    void vscode.commands.executeCommand(
-      "setContext",
-      "vern.words.filtered",
-      v.filter.pattern !== "",
-    );
+    void vscode.commands.executeCommand("setContext", "vern.words.filtered", filter.text !== "");
   }
 
-  const apply = () =>
-    controller.setFilter({ pattern: controller.filter.pattern, caseInsensitive: ignoreCase });
+  const apply = () => controller.setFilter(filterPattern(filter));
+
+  /** The filter box: an input box with the Match Case and Regular Expression toggles of VS Code's search. */
+  function askFilter(): Promise<WordsFilter | undefined> {
+    return new Promise((resolve) => {
+      const box = vscode.window.createInputBox();
+      let now = filter;
+      const caseButton = (): vscode.QuickInputButton => ({
+        iconPath: new vscode.ThemeIcon("case-sensitive"),
+        tooltip: "Match Case",
+        toggle: { checked: now.matchCase },
+      });
+      const regexButton = (): vscode.QuickInputButton => ({
+        iconPath: new vscode.ThemeIcon("regex"),
+        tooltip: "Use Regular Expression",
+        toggle: { checked: now.regex },
+      });
+      const buttons = () => [caseButton(), regexButton()];
+      const check = () => {
+        const t = compileWordPattern(filterPattern(now));
+        box.validationMessage = t.ok ? undefined : t.error.message;
+      };
+      box.title = "Vern: Filter Words";
+      box.prompt =
+        "Match case and regular expression are the buttons at the right. Empty shows every word.";
+      box.value = now.text;
+      box.buttons = buttons();
+      check();
+      let done = false;
+      const finish = (v: WordsFilter | undefined) => {
+        if (done) return;
+        done = true;
+        box.dispose();
+        resolve(v);
+      };
+      box.onDidChangeValue((v) => {
+        now = { ...now, text: v };
+        check();
+      });
+      box.onDidTriggerButton((b) => {
+        const t = b.tooltip === "Match Case" ? "matchCase" : "regex";
+        now = { ...now, [t]: !now[t] };
+        box.buttons = buttons();
+        check();
+      });
+      box.onDidAccept(() => finish(box.validationMessage ? undefined : now));
+      box.onDidHide(() => finish(undefined));
+      box.show();
+    });
+  }
 
   async function showOccurrences(arg: { project?: string; word: string }): Promise<void> {
     const found = controller.wordform(arg.project, arg.word);
@@ -495,36 +563,32 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       started = true;
       return controller.refresh();
     }),
-    vscode.commands.registerCommand("vern.words.filter", async (arg?: { pattern?: string }) => {
-      const pattern =
-        arg?.pattern ??
-        (await vscode.window.showInputBox({
-          title: "Vern: Filter Words",
-          prompt:
-            "A JavaScript regular expression (Unicode mode) over each word, NFC normalised. Empty shows every word.",
-          value: controller.filter.pattern,
-          validateInput: (v) => {
-            const t = compileWordPattern({ pattern: v });
-            return t.ok ? undefined : t.error.message;
-          },
-        }));
-      if (pattern === undefined) return;
+    vscode.commands.registerCommand("vern.words.filter", async (arg?: Partial<WordsFilter>) => {
+      const next = arg ? { ...filter, ...arg } : await askFilter();
+      if (!next) return;
+      filter = next;
       started = true;
-      await controller.setFilter({ pattern, caseInsensitive: ignoreCase });
+      await apply();
     }),
     vscode.commands.registerCommand("vern.words.clearFilter", () => {
-      started = true;
-      return controller.setFilter({ pattern: "", caseInsensitive: ignoreCase });
-    }),
-    vscode.commands.registerCommand("vern.words.ignoreCase", () => {
-      ignoreCase = true;
+      filter = { ...filter, text: "" };
       started = true;
       return apply();
     }),
-    vscode.commands.registerCommand("vern.words.matchCase", () => {
-      ignoreCase = false;
-      started = true;
-      return apply();
+    vscode.commands.registerCommand("vern.words.language", async (arg?: { key?: string }) => {
+      const choices = languageChoices(controller.view().languages, language);
+      const key =
+        arg?.key ??
+        (
+          await vscode.window.showQuickPick(
+            choices.map((c) => ({ ...c, label: `${c.picked ? "$(check) " : ""}${c.label}` })),
+            { title: "Vern: Words Language", placeHolder: "Show the words of one language" },
+          )
+        )?.key;
+      if (key === undefined) return;
+      language = key;
+      render();
+      treeChanged.fire(undefined);
     }),
     vscode.commands.registerCommand("vern.words.open", showOccurrences),
   );

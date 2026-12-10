@@ -13,8 +13,8 @@ import {
   type LensDoc,
   type LensState,
   lensPickItems,
-  lensStatus,
 } from "../language-lens.ts";
+import { languageStatus } from "../status.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 
 export interface LanguageLensDeps {
@@ -132,7 +132,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
 
   function refreshStatus(): void {
     const s = activeState();
-    const v = s && lensStatus(s.state.breakdown);
+    const v = s && languageStatus(s.state.breakdown);
     if (!v) {
       item.hide();
       return;

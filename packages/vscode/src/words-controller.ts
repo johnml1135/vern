@@ -68,6 +68,96 @@ export interface LanguageView {
   groups: GroupView[];
 }
 
+/** The codicon (`$(name)`) of each group row. */
+export const GROUP_ICON: Record<WordGroupKey, string> = {
+  unknown: "warning",
+  accepted: "check",
+  "other-language": "globe",
+  ignored: "circle-slash",
+  undecided: "circle-outline",
+};
+
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+
+/** A group row's count: its words and their tokens. */
+export function groupDescription(g: { words: { length: number }; tokens: number }): string {
+  return `${plural(g.words.length, "word")}, ${plural(g.tokens, "token")}`;
+}
+
+/** The filter as the user set it in the filter box: the text and its two toggles. */
+export interface WordsFilter {
+  text: string;
+  /** On: `text` is a regular expression. Off: it is matched literally. */
+  regex: boolean;
+  matchCase: boolean;
+}
+
+export const NO_FILTER: WordsFilter = { text: "", regex: true, matchCase: false };
+
+/** The engine's pattern for a filter; a literal text is escaped. */
+export function filterPattern(f: WordsFilter): WordPattern {
+  return {
+    pattern: f.regex ? f.text : f.text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"),
+    caseInsensitive: !f.matchCase,
+  };
+}
+
+/** What the view's description shows of the active filter; undefined when there is none. */
+export function filterLabel(f: WordsFilter): string | undefined {
+  if (f.text === "") return undefined;
+  const text = f.regex ? `/${f.text}/` : `"${f.text}"`;
+  return f.matchCase ? text : `${text} (ignore case)`;
+}
+
+/** The picker's value for "every language". */
+export const ALL_LANGUAGES = "*all*";
+/** A language's picker value; the spans no grammar covers have none and use "". */
+export const languageKey = (project: string | undefined): string => project ?? "";
+
+export interface LanguageChoice {
+  label: string;
+  description: string;
+  key: string;
+  picked: boolean;
+}
+
+/** The language picker's rows: all languages, then each language of the view; the current one is picked. */
+export function languageChoices(
+  languages: readonly LanguageView[],
+  current: string,
+): LanguageChoice[] {
+  const words = (l: LanguageView) => l.groups.reduce((a, g) => a + g.words.length, 0);
+  const valid =
+    current === ALL_LANGUAGES || languages.some((l) => languageKey(l.project) === current);
+  const now = valid ? current : ALL_LANGUAGES;
+  return [
+    {
+      label: "All languages",
+      description: plural(
+        languages.reduce((a, l) => a + words(l), 0),
+        "word",
+      ),
+      key: ALL_LANGUAGES,
+      picked: now === ALL_LANGUAGES,
+    },
+    ...languages.map((l) => ({
+      label: l.label,
+      description: plural(words(l), "word"),
+      key: languageKey(l.project),
+      picked: now === languageKey(l.project),
+    })),
+  ];
+}
+
+/** The languages to show: the chosen one alone, or all when none is chosen or the chosen one is gone. */
+export function visibleLanguages(
+  languages: readonly LanguageView[],
+  current: string,
+): LanguageView[] {
+  const one = languages.filter((l) => languageKey(l.project) === current);
+  return current === ALL_LANGUAGES || one.length === 0 ? [...languages] : one;
+}
+
 export interface WordsView {
   status: WordsStatus;
   /** Why the filter or the run failed, shown in the view; never thrown. */

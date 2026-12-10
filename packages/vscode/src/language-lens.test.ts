@@ -6,7 +6,6 @@ import {
   type LensDoc,
   type LensState,
   lensPickItems,
-  lensStatus,
 } from "./language-lens.ts";
 
 const sp = (language: string, chars: number): LensSpan => ({
@@ -115,16 +114,7 @@ describe("LanguageLensController", () => {
   });
 });
 
-describe("status bar text", () => {
-  it("shows the primary language, or multilingual when none reaches 90%", () => {
-    expect(lensStatus(languageBreakdown([sp("swh", 95), sp("id", 5)]))?.text).toBe("$(globe) swh");
-    expect(lensStatus(languageBreakdown([sp("swh", 90), sp("id", 10)]))?.text).toBe("$(globe) swh");
-    const m = lensStatus(languageBreakdown([sp("swh", 80), sp("id", 20)]));
-    expect(m?.text).toBe("$(globe) multilingual");
-    expect(m?.tooltip).toContain("swh 80%, id 20%");
-    expect(lensStatus(languageBreakdown([]))).toBeUndefined();
-  });
-
+describe("quick pick", () => {
   it("lists every language in the quick pick, primary first", () => {
     const items = lensPickItems(languageBreakdown([sp("id", 20), sp("swh", 80)]));
     expect(items.map((i) => [i.label, i.description])).toEqual([

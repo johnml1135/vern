@@ -1,5 +1,6 @@
+import { languageBreakdown } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { statusView } from "./status.ts";
+import { languageStatus, statusView } from "./status.ts";
 
 describe("statusView lexicon notices", () => {
   it("marks the status bar and names the refusal in the tooltip", () => {
@@ -60,5 +61,30 @@ describe("statusView", () => {
     expect(v.text).toBe("$(check) Vern: A ready (90 ms), $(sync~spin) B loading");
     expect(v.tooltip).toContain("A: loaded in 90 ms");
     expect(v.tooltip).toContain("B: loading");
+  });
+});
+
+describe("languageStatus", () => {
+  const sp = (language: string, chars: number) => ({
+    start: 0,
+    end: chars,
+    chars,
+    language,
+    source: "markup" as const,
+  });
+  it("lists every language with its share, largest first", () => {
+    const v = languageStatus(languageBreakdown([sp("swh", 92), sp("en", 8)]));
+    expect(v?.text).toBe("$(globe) swh 92% · en 8%");
+    expect(v?.tooltip).toContain("swh 92% (92 characters, 1 span)");
+    expect(v?.tooltip).toContain("en 8% (8 characters, 1 span)");
+  });
+  it("shows one language alone and caps a long list", () => {
+    expect(languageStatus(languageBreakdown([sp("swh", 5)]))?.text).toBe("$(globe) swh 100%");
+    const many = languageBreakdown([sp("a", 40), sp("b", 30), sp("c", 20), sp("d", 10)]);
+    expect(languageStatus(many)?.text).toBe("$(globe) a 40% · b 30% · c 20% · +1");
+    expect(languageStatus(many)?.tooltip).toContain("d 10%");
+  });
+  it("is hidden when there is no text", () => {
+    expect(languageStatus(languageBreakdown([]))).toBeUndefined();
   });
 });

@@ -58,8 +58,7 @@ describe("the Vern sidebar contribution (#135)", () => {
     for (const id of [
       "vern.words.filter",
       "vern.words.clearFilter",
-      "vern.words.ignoreCase",
-      "vern.words.matchCase",
+      "vern.words.language",
       "vern.words.refresh",
       "vern.words.open",
     ])

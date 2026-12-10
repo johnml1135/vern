@@ -1,9 +1,16 @@
 import type { Result, WordClass, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it, vi } from "vitest";
 import {
+  ALL_LANGUAGES,
   CLASSIFY_CHUNK,
+  filterLabel,
+  filterPattern,
+  GROUP_ICON,
+  groupDescription,
+  languageChoices,
   ScanInvalidator,
   SharedScan,
+  visibleLanguages,
   WordsController,
   type WordsDeps,
 } from "./words-controller.ts";
@@ -439,5 +446,69 @@ describe("ScanInvalidator", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("Words tree items", () => {
+  it("gives each group its codicon and a words-and-tokens count", () => {
+    expect(GROUP_ICON).toEqual({
+      unknown: "warning",
+      accepted: "check",
+      "other-language": "globe",
+      ignored: "circle-slash",
+      undecided: "circle-outline",
+    });
+    expect(groupDescription({ words: [{ word: "a", count: 1 }], tokens: 1 })).toBe(
+      "1 word, 1 token",
+    );
+    expect(groupDescription({ words: [], tokens: 0 })).toBe("0 words, 0 tokens");
+    expect(
+      groupDescription({
+        words: [
+          { word: "a", count: 3 },
+          { word: "b", count: 1 },
+        ],
+        tokens: 4,
+      }),
+    ).toBe("2 words, 4 tokens");
+  });
+});
+
+describe("Words filter", () => {
+  it("passes a regular expression through and escapes a plain text", () => {
+    expect(filterPattern({ text: "^ta", regex: true, matchCase: false })).toEqual({
+      pattern: "^ta",
+      caseInsensitive: true,
+    });
+    expect(filterPattern({ text: "a.b(", regex: false, matchCase: true })).toEqual({
+      pattern: "a\\.b\\(",
+      caseInsensitive: false,
+    });
+    expect(filterPattern({ text: "", regex: false, matchCase: true }).pattern).toBe("");
+  });
+
+  it("names the active filter for the view's description, nothing when there is none", () => {
+    expect(filterLabel({ text: "", regex: true, matchCase: false })).toBeUndefined();
+    expect(filterLabel({ text: "^ta", regex: true, matchCase: false })).toBe("/^ta/ (ignore case)");
+    expect(filterLabel({ text: "ta", regex: false, matchCase: true })).toBe('"ta"');
+  });
+});
+
+describe("Words language picker", () => {
+  const langs = [
+    { project: "swh", label: "Swahili", groups: [] },
+    { project: undefined, label: "No grammar", groups: [] },
+  ];
+  it("lists all languages first and marks the current one", () => {
+    const items = languageChoices(langs, "swh");
+    expect(items.map((i) => i.label)).toEqual(["All languages", "Swahili", "No grammar"]);
+    expect(items.filter((i) => i.picked).map((i) => i.label)).toEqual(["Swahili"]);
+    expect(languageChoices(langs, ALL_LANGUAGES)[0]?.picked).toBe(true);
+  });
+  it("narrows the view to the chosen language and says so", () => {
+    expect(visibleLanguages(langs, ALL_LANGUAGES)).toHaveLength(2);
+    expect(visibleLanguages(langs, "swh").map((l) => l.label)).toEqual(["Swahili"]);
+    // A language that is gone shows everything rather than nothing.
+    expect(visibleLanguages(langs, "xx")).toHaveLength(2);
   });
 });

@@ -122,7 +122,7 @@
       },
       {
         "command": "vern.words.filter",
-        "title": "Vern: Filter Words by Regular Expression",
+        "title": "Vern: Filter Words",
         "icon": "$(filter)"
       },
       {
@@ -131,14 +131,9 @@
         "icon": "$(clear-all)"
       },
       {
-        "command": "vern.words.ignoreCase",
-        "title": "Vern: Words Filter, Ignore Case",
-        "icon": "$(case-sensitive)"
-      },
-      {
-        "command": "vern.words.matchCase",
-        "title": "Vern: Words Filter, Match Case",
-        "icon": "$(case-sensitive)"
+        "command": "vern.words.language",
+        "title": "Vern: Choose Words Language",
+        "icon": "$(globe)"
       },
       {
         "command": "vern.words.open",
@@ -468,13 +463,8 @@
           "group": "navigation@2"
         },
         {
-          "command": "vern.words.ignoreCase",
-          "when": "view == vern.words && !vern.words.ignoreCase",
-          "group": "navigation@3"
-        },
-        {
-          "command": "vern.words.matchCase",
-          "when": "view == vern.words && vern.words.ignoreCase",
+          "command": "vern.words.language",
+          "when": "view == vern.words",
           "group": "navigation@3"
         },
         {

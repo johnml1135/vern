@@ -86,16 +86,6 @@ export class LanguageLensController<D extends LensDoc> {
 
 const percent = (s: LanguageShare) => `${s.share >= 0.995 ? 100 : Math.round(s.share * 100)}%`;
 
-/** The status bar item: the primary language, or "multilingual"; undefined when there is no text. */
-export function lensStatus(b: LanguageBreakdown): { text: string; tooltip: string } | undefined {
-  if (!b.primary) return undefined;
-  const lines = b.shares.map((s) => `${s.language} ${percent(s)}`);
-  return {
-    text: `$(globe) ${b.multilingual ? "multilingual" : b.primary}`,
-    tooltip: `Language: ${lines.join(", ")}. Click for the breakdown.`,
-  };
-}
-
 /** One quick pick row per language, primary first. */
 export function lensPickItems(
   b: LanguageBreakdown,

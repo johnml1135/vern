@@ -1,4 +1,4 @@
-import type { EngineState } from "@vern/engine";
+import type { EngineState, LanguageBreakdown, LanguageShare } from "@vern/engine";
 
 export interface StatusView {
   text: string;
@@ -77,4 +77,30 @@ function statusBase(loaded: readonly LoadedState[], project: string | undefined)
     "Click to pick another project.",
   ].join("\n");
   return { text, tooltip };
+}
+
+const percent = (s: LanguageShare) => `${s.share >= 0.995 ? 100 : Math.round(s.share * 100)}%`;
+const SHOWN_LANGUAGES = 3;
+
+/**
+ * The language item of the status bar for the active document: "swh 92% \u00b7 en 8%", the full breakdown in
+ * the tooltip. Undefined (hidden) when there is no text.
+ */
+export function languageStatus(b: LanguageBreakdown): StatusView | undefined {
+  if (!b.primary) return undefined;
+  const shown = b.shares.slice(0, SHOWN_LANGUAGES).map((s) => `${s.language} ${percent(s)}`);
+  const more = b.shares.length - SHOWN_LANGUAGES;
+  if (more > 0) shown.push(`+${more}`);
+  const unit = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+  return {
+    text: `$(globe) ${shown.join(" \u00b7 ")}`,
+    tooltip: [
+      "Languages in this document:",
+      ...b.shares.map(
+        (s) =>
+          `${s.language} ${percent(s)} (${unit(s.chars, "character")}, ${unit(s.spans, "span")})`,
+      ),
+      "Click for the breakdown.",
+    ].join("\n"),
+  };
 }
