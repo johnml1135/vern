@@ -1,0 +1,250 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  FakeEngine,
+  inactiveNotice,
+  type LexiconDocument,
+  type LexiconReport,
+  mapLexicon,
+  refusalNotice,
+  ServeEngine,
+  ServeError,
+  toWire,
+  validateLexiconDocument,
+} from "../src/index.ts";
+import type { ServeResult } from "../src/serve-client.ts";
+
+// lexicon.transcript.jsonl is HAND-WRITTEN from PanGloss #1112's serve-protocol.md, not recorded: re-record it on
+// the real v0.39.27 binary in the pin PR.
+const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
+const fixturePath = fileURLToPath(new URL("./fixtures/lexicon.transcript.jsonl", import.meta.url));
+const lines = readFileSync(fixturePath, "utf8")
+  .trim()
+  .split("\n")
+  .map((l) => JSON.parse(l) as Record<string, any>);
+/** The fixture's three documents by grammarName: Active, Inactive, Invalid. */
+const docs = Object.fromEntries(
+  lines
+    .filter((l) => l.request?.op === "lexicon")
+    .map((l) => [l.request.document.grammarName as string, l.request.document as LexiconDocument]),
+) as Record<"Active" | "Inactive" | "Invalid", LexiconDocument>;
+
+const engines: ServeEngine[] = [];
+afterEach(() => Promise.all(engines.splice(0).map((e) => e.dispose())));
+function engine(over: Partial<ConstructorParameters<typeof ServeEngine>[0]> = {}): ServeEngine {
+  const e = new ServeEngine({
+    command: process.execPath,
+    prefixArgs: [fake],
+    readyTimeoutMs: 10_000,
+    requestTimeoutMs: 5_000,
+    ...over,
+  });
+  engines.push(e);
+  return e;
+}
+async function loaded(over: Partial<ConstructorParameters<typeof ServeEngine>[0]> = {}) {
+  const e = engine(over);
+  expect(await e.loadProject(fixturePath)).toEqual({ ok: true, value: undefined });
+  return e;
+}
+
+const report = (over: Partial<LexiconReport> = {}): LexiconReport => ({
+  revision: "rev_1",
+  changed: true,
+  exactMatch: true,
+  compatibleMigration: false,
+  inactiveEntries: [],
+  supersededEntries: [],
+  entryCount: 1,
+  inactive: [],
+  truncated: false,
+  ...over,
+});
+
+describe("the hand-written fixture documents are valid schemaVersion 2", () => {
+  it("round trip through the strict validator and toWire unchanged", () => {
+    for (const d of Object.values(docs)) {
+      const v = validateLexiconDocument(d);
+      expect(v.ok).toBe(true);
+      expect(toWire(d)).toEqual(d);
+    }
+  });
+});
+
+describe("ServeEngine lexicon: the typed answer", () => {
+  it("returns the report with inactive stems, counts and the migration flags", async () => {
+    const e = await loaded();
+    const ok = await e.lexicon(docs.Active);
+    expect(ok).toEqual({
+      ok: true,
+      value: report({ exactMatch: false, compatibleMigration: true }),
+    });
+    const bad = await e.lexicon(docs.Inactive);
+    expect(bad.ok && bad.value).toMatchObject({
+      compatibleMigration: false,
+      entryCount: 1,
+      inactiveEntries: ["pgl_AAAAAAAAAAAAAAAAAAAAAA"],
+      inactive: [{ id: "pgl_AAAAAAAAAAAAAAAAAAAAAA", stem: "kitab" }],
+      truncated: false,
+    });
+    expect(bad.ok && bad.value.inactive[0]?.diagnostics[0]).toMatch(/^missingSignature:sig_/);
+  });
+
+  it("sends exactly the v2 keys: a document with stray keys still matches the recorded request", async () => {
+    const e = await loaded();
+    const dirty = structuredClone(docs.Active) as Record<string, any>;
+    dirty.ui = { open: true };
+    dirty.signatures[0].properNoun = true;
+    dirty.signatures[0].entry_count = 1;
+    dirty.entries[0].selected = true;
+    const r = await e.lexicon(dirty as LexiconDocument);
+    expect(r.ok).toBe(true);
+  });
+
+  it("keeps a refusal's reason and supported on the error", async () => {
+    const e = await loaded();
+    const r = await e.lexicon(docs.Invalid);
+    expect(r).toMatchObject({
+      ok: false,
+      error: { code: "lexicon_invalid", reason: "duplicate_entry_id" },
+    });
+  });
+
+  it("refuses a reply that is not a report (bad_reply), never half-reads it", () => {
+    const reply = (extra: Record<string, unknown>): ServeResult => ({
+      id: "1",
+      type: "result",
+      ...extra,
+    });
+    const good = { ...report() } as Record<string, unknown>;
+    expect(mapLexicon(reply(good))).toMatchObject({ ok: true });
+    const { entryCount: _e, ...noCount } = good;
+    expect(mapLexicon(reply(noCount))).toMatchObject({ ok: false, error: { code: "bad_reply" } });
+    expect(mapLexicon(reply({ ...good, inactive: [{ id: "x" }] }))).toMatchObject({
+      ok: false,
+      error: { code: "bad_reply" },
+    });
+    expect(mapLexicon(reply({ ...good, exactMatch: "yes" }))).toMatchObject({ ok: false });
+  });
+
+  it("an engine with no project loaded answers not_loaded", async () => {
+    const e = engine();
+    expect(await e.lexicon(docs.Active)).toMatchObject({
+      ok: false,
+      error: { code: "not_loaded" },
+    });
+  });
+});
+
+describe("what the user is told", () => {
+  it("names each inactive stem, why, and what to do", () => {
+    const n = inactiveNotice(
+      report({
+        inactiveEntries: ["a", "b"],
+        inactive: [
+          { id: "a", stem: "kitab", diagnostics: ["invalidShape"] },
+          { id: "b", stem: "mtu", diagnostics: ["missingSignature:sig_x"] },
+        ],
+      }),
+    );
+    expect(n).toBe(
+      "PanGloss cannot use 2 of your added stems: kitab (the stem does not fit the class's shape), mtu (the grammar no longer has this class). They add no root until the grammar has the class or you fix or remove them (Edit added words).",
+    );
+  });
+
+  it("says how many more when the list is cut, and nothing when all are active", () => {
+    const ids = Array.from({ length: 103 }, (_, i) => `id${i}`);
+    const n = inactiveNotice(
+      report({
+        inactiveEntries: ids,
+        inactive: ids.slice(0, 100).map((id) => ({ id, stem: id, diagnostics: ["invalidShape"] })),
+        truncated: true,
+      }),
+    );
+    expect(n).toContain("PanGloss cannot use 103 of your added stems");
+    expect(n).toContain("and 3 more");
+    expect(inactiveNotice(report())).toBeUndefined();
+    // A superseded entry is now in the official lexicon, not a failure.
+    expect(inactiveNotice(report({ supersededEntries: ["x"] }))).toBeUndefined();
+  });
+
+  it("shows the reason of each refusal code", () => {
+    expect(
+      refusalNotice({
+        code: "lexicon_invalid",
+        message: "entry pgl_x repeats an id.",
+        reason: "duplicate_entry_id",
+      }),
+    ).toBe(
+      "PanGloss refused the roots file as not valid (duplicate_entry_id): entry pgl_x repeats an id. Open it with Edit added words and fix or remove the entry.",
+    );
+    expect(
+      refusalNotice({ code: "lexicon_schema_unsupported", message: "schema 1", supported: 2 }),
+    ).toBe(
+      "PanGloss reads roots files of schema version 2 only: schema 1. Recreate the roots file.",
+    );
+    expect(
+      refusalNotice({
+        code: "lexicon_grammar_mismatch",
+        message: "Tam is not Swh",
+        reason: "grammar_name",
+      }),
+    ).toBe(
+      "The roots file is for another grammar (grammar_name): Tam is not Swh. Recreate it for this project.",
+    );
+    expect(refusalNotice({ code: "lexicon_unavailable", message: "two parts of speech" })).toBe(
+      "This grammar cannot hold added stems: two parts of speech.",
+    );
+    expect(refusalNotice({ code: "unsupported_op", message: "no lexicon" })).toBe(
+      "PanGloss did not take the roots (no lexicon); they are saved in the roots file.",
+    );
+  });
+
+  it("ServeError carries reason and supported", () => {
+    const e = new ServeError("lexicon_invalid", "m", { reason: "r", supported: 2 });
+    expect([e.reason, e.supported]).toEqual(["r", 2]);
+  });
+
+  it("tells the host about inactive stems when the roots are resent at a start", async () => {
+    const seen: (string | undefined)[] = [];
+    const logs: string[] = [];
+    await loaded({
+      lexicon: () => docs.Inactive,
+      onLexiconResent: (n) => seen.push(n),
+      onLog: (l) => logs.push(l),
+    });
+    expect(seen.at(-1)).toContain("PanGloss cannot use 1 of your added stems: kitab");
+  });
+
+  it("tells the host the refusal's reason when the resent roots are refused", async () => {
+    const seen: (string | undefined)[] = [];
+    await loaded({ lexicon: () => docs.Invalid, onLexiconResent: (n) => seen.push(n) });
+    expect(seen.at(-1)).toContain("(duplicate_entry_id)");
+  });
+
+  it("a clean resend, even a compatible migration, shows nothing", async () => {
+    const seen: (string | undefined)[] = [];
+    const logs: string[] = [];
+    await loaded({
+      lexicon: () => docs.Active,
+      onLexiconResent: (n) => seen.push(n),
+      onLog: (l) => logs.push(l),
+    });
+    expect(seen.at(-1)).toBeUndefined();
+    expect(logs.join("\n")).toContain("compatible migration");
+  });
+});
+
+describe("FakeEngine lexicon", () => {
+  it("answers a report, and lists the stems named in inactiveStems as inactive", async () => {
+    const f = new FakeEngine({ analyses: {}, known: [], stems: {}, inactiveStems: ["kitab"] });
+    await f.loadProject("p");
+    const r = await f.lexicon(docs.Active);
+    expect(r.ok && r.value).toMatchObject({
+      entryCount: 1,
+      inactiveEntries: ["pgl_AAAAAAAAAAAAAAAAAAAAAA"],
+      inactive: [{ stem: "kitab" }],
+    });
+  });
+});

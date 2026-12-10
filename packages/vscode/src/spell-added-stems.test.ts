@@ -6,6 +6,8 @@ import {
   type CheckVerdict,
   type ClassChoice,
   FakeEngine,
+  grammarFingerprint,
+  type LexiconReport,
   type PanGlossEngine,
   posSignature,
   type Result,
@@ -15,7 +17,7 @@ import {
   type StemClassEntry,
 } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
-import { saveStems } from "./added-stems.ts";
+import { saveNotice, saveStems } from "./added-stems.ts";
 import { DEFAULT_SEVERITY } from "./spell-checker.ts";
 import {
   type AddedStemsPort,
@@ -373,6 +375,43 @@ describe("Edit added words...", () => {
   });
 });
 
+describe("saveNotice", () => {
+  const ok = (over: object): Result<LexiconReport> => ({
+    ok: true,
+    value: {
+      revision: "r",
+      changed: true,
+      exactMatch: true,
+      compatibleMigration: false,
+      inactiveEntries: [],
+      supersededEntries: [],
+      entryCount: 1,
+      inactive: [],
+      truncated: false,
+      ...over,
+    },
+  });
+  it("is nothing when PanGloss took every stem", () => {
+    expect(saveNotice(ok({}))).toBeUndefined();
+  });
+  it("names the inactive stems, and a refusal with its reason", () => {
+    expect(
+      saveNotice(
+        ok({
+          inactiveEntries: ["a"],
+          inactive: [{ id: "a", stem: "ba", diagnostics: ["invalidShape"] }],
+        }),
+      ),
+    ).toContain("ba (the stem does not fit the class's shape)");
+    expect(
+      saveNotice({
+        ok: false,
+        error: { code: "lexicon_invalid", message: "bad", reason: "malformed_document" },
+      }),
+    ).toContain("(malformed_document)");
+  });
+});
+
 describe("saving an Added stem", () => {
   const dirs: string[] = [];
   afterEach(() => {
@@ -382,7 +421,12 @@ describe("saving an Added stem", () => {
   it("writes the roots file, hands PanGloss the lexicon, and the word is then accepted", async () => {
     const dir = mkdtempSync(join(tmpdir(), "vern-addstem-"));
     dirs.push(dir);
-    const fake = new FakeEngine({ analyses: {}, known: [], stems: { bad: [choice("ba")] } });
+    const fake = new FakeEngine({
+      analyses: {},
+      known: [],
+      stems: { bad: [choice("ba")] },
+      grammarSemantic: "sem-1",
+    });
     await fake.loadProject("/p");
     const saved = await saveStems(
       {
@@ -399,6 +443,8 @@ describe("saving an Added stem", () => {
     const doc = readRoots(dir, "sw");
     expect(doc.ok && doc.value?.entries.map((e) => [e.stem, e.gloss])).toEqual([["ba", ""]]);
     expect(fake.lexiconCalls).toBe(1);
+    // The fingerprint PanGloss compares: the grammar's semantic id, hashed.
+    expect(doc.ok && doc.value?.sourceGrammarFingerprint).toBe(grammarFingerprint("sem-1"));
     const check = await fake.check(["bad"]);
     expect(check.ok && check.value[0]?.status).toBe("accepted");
     expect(readFileSync(join(dir, ".pangloss", "roots.sw.json"), "utf8")).toContain('"ba"');

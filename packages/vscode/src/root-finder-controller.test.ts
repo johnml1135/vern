@@ -223,17 +223,33 @@ describe("RootFinderController", () => {
     expect(row?.words[0]?.morphs).toEqual([{ form: row?.stem, kind: "stem" }]);
   });
 
-  it("only saves the roots when PanGloss lacks lexicon, and says so plainly", async () => {
-    const { c, engine, target } = await setup({ noLexicon: true });
+  it("says which stems PanGloss cannot use, why, and what to do, while the roots stay saved", async () => {
+    const { c, target } = await setup({ inactiveStems: ["kitab"] });
     await c.run();
     await c.accept([{ key: c.state().rows[0]?.key as string }]);
-    expect(engine.lexiconCalls).toBe(0);
     const doc = readRoots(target.workspaceDir, "swh");
     expect(doc.ok && doc.value?.entries).toHaveLength(1);
     expect(c.state().notes).toContain(
-      "The roots are saved. PanGloss will use the added stems once it offers lexicon.",
+      "PanGloss cannot use 1 of your added stems: kitab (the grammar no longer has this class). They add no root until the grammar has the class or you fix or remove them (Edit added words).",
     );
     expect(c.state().error).toBeUndefined();
+  });
+
+  it("shows a refusal's reason, not only its message", async () => {
+    const { c, engine } = await setup();
+    engine.lexicon = async () => ({
+      ok: false,
+      error: {
+        code: "lexicon_invalid",
+        message: "entry x repeats an id",
+        reason: "duplicate_entry_id",
+      },
+    });
+    await c.run();
+    await c.accept([{ key: c.state().rows[0]?.key as string }]);
+    expect(c.state().notes).toContain(
+      "PanGloss refused the roots file as not valid (duplicate_entry_id): entry x repeats an id. Open it with Edit added words and fix or remove the entry.",
+    );
     // Nothing flipped: the rows stay.
     expect(c.state().rows).toHaveLength(3);
   });

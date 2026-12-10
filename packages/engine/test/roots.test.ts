@@ -23,6 +23,7 @@ import {
   emptyDocument,
   encodeSignature,
   fieldWorksLocationProblem,
+  grammarFingerprint,
   guidFromEntryId,
   newEntryId,
   parseLexiconDocument,
@@ -33,6 +34,8 @@ import {
   rootsPath,
   rootsRevision,
   serializeLexiconDocument,
+  toWire,
+  validateLexiconDocument,
   writeRoots,
 } from "../src/roots/index.ts";
 
@@ -608,5 +611,109 @@ describe("checkAgainstProject", () => {
       notInProject: [],
       unchecked: 1,
     });
+  });
+});
+
+describe("toWire and the strict document", () => {
+  const SIG_KEYS = ["canonicalEncoding", "entryCount", "features", "id", "mpr", "pos"];
+  const ENTRY_KEYS = [
+    "authority",
+    "dateCreated",
+    "dateModified",
+    "gloss",
+    "id",
+    "signatures",
+    "state",
+    "stem",
+  ];
+  const DOC_KEYS = [
+    "entries",
+    "glossLanguage",
+    "grammarName",
+    "schemaVersion",
+    "signatures",
+    "sourceGrammarFingerprint",
+  ];
+  const keys = (o: object) => Object.keys(o).sort();
+
+  /** A document as the host can hold it in memory: stray keys at every depth, as a spread or a UI wrapper leaves them. */
+  function dirty(): LexiconDocument {
+    const d = doc();
+    const s = d.signatures[0] as ClassSignature;
+    const e = d.entries[0] as SuppliedEntry;
+    Object.assign(s, { properNoun: true, canonical_encoding: "x", entry_count: 1, label: "Noun" });
+    Object.assign(s.pos as object, { extra: 1 });
+    Object.assign(e, { selected: true, date_created: "x" });
+    Object.assign(d, { ui: { open: true } });
+    return d;
+  }
+
+  test("emits exactly the schemaVersion 2 keys, whatever the in-memory object carries", () => {
+    const w = toWire(dirty());
+    expect(keys(w)).toEqual(DOC_KEYS);
+    expect(keys(w.signatures[0] as object)).toEqual(SIG_KEYS);
+    expect(keys((w.signatures[0] as ClassSignature).pos as object)).toEqual(["id", "label"]);
+    expect(keys(w.entries[0] as object)).toEqual(ENTRY_KEYS);
+    const text = JSON.stringify(w);
+    for (const stray of ["properNoun", "canonical_encoding", "entry_count", "selected", "ui"])
+      expect(text).not.toContain(stray);
+  });
+
+  test("is the file: the wire object equals the parsed serialized text", () => {
+    const d = doc();
+    expect(toWire(d)).toEqual(JSON.parse(serializeLexiconDocument(d)));
+  });
+
+  test("a stray key inside authority or state never reaches the wire", () => {
+    const d = doc();
+    const e = d.entries[0] as SuppliedEntry;
+    e.state = { inactive: { diagnostics: ["invalidShape"], note: "x" } } as never;
+    e.authority = "supplied";
+    expect(JSON.stringify(toWire(d).entries[0]?.state)).toBe(
+      '{"inactive":{"diagnostics":["invalidShape"]}}',
+    );
+    e.authority = {
+      suppliedOverride: { officialEntryId: guidFromEntryId(e.id), note: null, extra: 1 },
+    } as never;
+    expect(JSON.stringify(toWire(d).entries[0]?.authority)).not.toContain("extra");
+  });
+
+  test.each([
+    ["the document", (d: Record<string, any>) => (d.extra = 1), "extra"],
+    ["a signature", (d: Record<string, any>) => (d.signatures[0].properNoun = true), "properNoun"],
+    [
+      "a signature, snake case",
+      (d: Record<string, any>) => (d.signatures[0].entry_count = 1),
+      "entry_count",
+    ],
+    ["a ref", (d: Record<string, any>) => (d.signatures[0].pos.note = "n"), "note"],
+    ["an entry", (d: Record<string, any>) => (d.entries[0].selected = true), "selected"],
+    [
+      "a state",
+      (d: Record<string, any>) => (d.entries[0].state = { inactive: { diagnostics: [], x: 1 } }),
+      "x",
+    ],
+  ])("refuses an unknown key in %s and names it", (_where, mutate, key) => {
+    const raw = JSON.parse(serializeLexiconDocument(doc()));
+    mutate(raw);
+    const r = validateLexiconDocument(raw);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("invalid_document");
+      expect(r.error.message).toContain(key);
+    }
+  });
+
+  test("a hand-edited roots file with an extra key is a roots-file error, not a PanGloss refusal", () => {
+    const raw = JSON.parse(serializeLexiconDocument(doc()));
+    raw.entries[0].selected = true;
+    const r = parseLexiconDocument(JSON.stringify(raw));
+    expect(r).toMatchObject({ ok: false, error: { code: "invalid_document" } });
+  });
+
+  test("the fingerprint PanGloss compares is sha256_ + sha256 of the grammar's semantic id", () => {
+    expect(grammarFingerprint("8f3a0c5e1b7d4a96c2e0f1d3b5a79e48")).toBe(
+      `sha256_${createHash("sha256").update("8f3a0c5e1b7d4a96c2e0f1d3b5a79e48").digest("hex")}`,
+    );
   });
 });

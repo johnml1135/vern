@@ -6,9 +6,11 @@ import {
   acceptRoots,
   type ClassSignature,
   candidateKey,
+  emptyDocument,
   FakeEngine,
   factsOfClass,
   filterUnknownWords,
+  grammarFingerprint,
   groupCandidates,
   type LexiconDocument,
   posSignature,
@@ -165,19 +167,19 @@ describe("proposeStems", () => {
 });
 
 describe("capability gating", () => {
-  it("lists stems and lexicon only for a fake that has them, and lexicon separately", async () => {
+  it("lists stems and lexicon only for a fake that has them", async () => {
     const none = new FakeEngine({ analyses: {}, known: [] });
     await none.loadProject("p");
     expect(supportsOp(none, "stems")).toBe(false);
     expect(supportsOp(none, "lexicon")).toBe(false);
-    const stems = new FakeEngine({ analyses: {}, known: [], stems: {}, noLexicon: true });
-    await stems.loadProject("p");
-    expect(supportsOp(stems, "stems")).toBe(true);
-    expect(supportsOp(stems, "lexicon")).toBe(false);
-    expect(await stems.lexicon({} as LexiconDocument)).toMatchObject({
+    expect(await none.lexicon(emptyDocument("G", "", null))).toMatchObject({
       ok: false,
       error: { code: "unsupported_op" },
     });
+    const stems = new FakeEngine({ analyses: {}, known: [], stems: {} });
+    await stems.loadProject("p");
+    expect(supportsOp(stems, "stems")).toBe(true);
+    expect(supportsOp(stems, "lexicon")).toBe(true);
   });
 });
 
@@ -238,6 +240,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
   if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",word:r.word,form:"written",complete:true,
     status:"choices",choices:[{stem:r.word.slice(0,2),class:${JSON.stringify(NOUN)},parse:{morphemes:[r.word.slice(0,2)],rootIndex:0}}]}));
+  else if(r.op==="lexicon")console.log(JSON.stringify({id:r.id,type:"result",op:"lexicon",revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],entryCount:0,inactive:[]}));
   else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
 
   async function serve(caps: string[]) {
@@ -288,7 +291,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     dirs.push(dir);
     const log = join(dir, "log");
     writeFileSync(log, "");
-    const doc = { schemaVersion: 2 } as unknown as LexiconDocument;
+    const doc = emptyDocument("G", "sha256_x", null);
     let held: LexiconDocument | undefined = doc;
     const e = new ServeEngine({
       command: process.execPath,
@@ -329,7 +332,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     dirs.push(dir);
     const refusing = `console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:["lexicon"]}));
 require("readline").createInterface({input:process.stdin}).on("line",l=>{const r=JSON.parse(l);
-console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_request",message:"grammar fingerprint mismatch"}:{id:r.id,type:"result",op:r.op}))})`;
+console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"lexicon_grammar_mismatch",reason:"grammar_name",message:"grammar name mismatch"}:{id:r.id,type:"result",op:r.op,revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],entryCount:0,inactive:[]}))})`;
     const seen: (string | undefined)[] = [];
     const logs: string[] = [];
     const e = new ServeEngine({
@@ -337,7 +340,7 @@ console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_re
       prefixArgs: ["-e", refusing, "--"],
       readyTimeoutMs: 10_000,
       requestTimeoutMs: 5_000,
-      lexicon: () => ({ schemaVersion: 2 }) as unknown as LexiconDocument,
+      lexicon: () => emptyDocument("G", "sha256_x", null),
       onLexiconResent: (r) => seen.push(r),
       onLog: (l) => logs.push(l),
     });
@@ -348,10 +351,11 @@ console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_re
     } finally {
       delete process.env.REFUSE;
     }
-    expect(seen).toEqual([undefined, "grammar fingerprint mismatch"]);
-    expect(logs.join("\n")).toContain(
-      "lexicon not resent after start: grammar fingerprint mismatch",
-    );
+    expect(seen).toEqual([
+      undefined,
+      "The roots file is for another grammar (grammar_name): grammar name mismatch. Recreate it for this project.",
+    ]);
+    expect(logs.join("\n")).toContain("lexicon not resent after start: grammar name mismatch");
     await e.dispose();
   });
 
@@ -378,8 +382,8 @@ console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_re
 
   it("sends the lexicon document inline, and answers unsupported_op without the capability", async () => {
     const s = await serve(["stems", "lexicon"]);
-    const doc = { schemaVersion: 2 } as unknown as LexiconDocument;
-    expect(await s.e.lexicon(doc)).toEqual({ ok: true, value: undefined });
+    const doc = emptyDocument("G", "sha256_x", null);
+    expect(await s.e.lexicon(doc)).toMatchObject({ ok: true, value: { entryCount: 0 } });
     expect(JSON.parse(readFileSync(s.log, "utf8").trim())).toMatchObject({
       op: "lexicon",
       document: doc,
@@ -433,6 +437,27 @@ describe("acceptRoots", () => {
       "kitab",
       "kitab",
     ]);
+  });
+
+  it("writes the fingerprint PanGloss compares into a new file, and fills an empty one", () => {
+    const t = { ...target(), fingerprint: grammarFingerprint("abc") };
+    const first = acceptRoots(t, [{ stem: "kitab", gloss: "", class: NOUN }]);
+    expect(first.ok && first.value.document.sourceGrammarFingerprint).toBe(t.fingerprint);
+    const noFp = target();
+    acceptRoots(noFp, [{ stem: "kitab", gloss: "", class: NOUN }]);
+    const filled = acceptRoots({ ...noFp, fingerprint: grammarFingerprint("abc") }, [
+      { stem: "kit", gloss: "", class: VERB },
+    ]);
+    expect(filled.ok && filled.value.document.sourceGrammarFingerprint).toBe(
+      grammarFingerprint("abc"),
+    );
+    // A fingerprint already there is the grammar the stems were checked against: left alone.
+    const again = acceptRoots({ ...noFp, fingerprint: grammarFingerprint("zzz") }, [
+      { stem: "tab", gloss: "", class: NOUN },
+    ]);
+    expect(again.ok && again.value.document.sourceGrammarFingerprint).toBe(
+      grammarFingerprint("abc"),
+    );
   });
 
   it("refuses an empty stem and writes nothing", () => {
