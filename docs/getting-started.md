@@ -22,7 +22,7 @@ The status bar shows each loaded project and its state; click it to pick another
 
 ## Try a sample grammar
 
-`Vern: Download sample grammar…` (also a step in the Get started walkthrough) downloads a published sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars), the one place reusable grammar material lives; the vsix carries none. The release is pinned in `vern-sample.pin.json` (repo, tag `<lang>-v<semver>`, asset `<tag>.zip`, the published sha256 and size). Vern checks the sha256 and refuses a mismatch, refuses a zip whose top level is not exactly `<lang>/` or that has an entry outside it, and unpacks into extension storage or a folder you choose, never a FieldWorks projects folder. When it finishes it opens the sample's `LICENSE` and `SOURCES.yaml` so you see the licence and where the material came from. A build with no sample pinned yet says "no sample pinned in this build".
+`Vern: Download sample grammar…` (also a step in the Get started walkthrough) downloads a published sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars), the one place reusable grammar material lives; the vsix carries none. The release is pinned in `vern-sample.pin.json` (repo, tag `<lang>-v<semver>`, asset `<tag>.zip`, the published sha256, and optionally size). Vern checks the sha256 and refuses a mismatch, refuses a zip whose top level is not exactly `<lang>/` or that has an entry outside it, and unpacks into extension storage or a folder you choose, never a FieldWorks projects folder. When it finishes it opens the sample's `LICENSE` and `SOURCES.yaml` so you see the licence and where the material came from. A build with no sample pinned yet says "no sample pinned in this build".
 
 ## What you see
 
