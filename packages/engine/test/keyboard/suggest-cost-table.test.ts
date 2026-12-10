@@ -22,6 +22,8 @@ afterEach(async () => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+// Hand-written: PanGloss v0.39.25 does not list `suggest.costTable` (PanGloss #1058) and would refuse the field as
+// an unknown one, so a real binary cannot answer these requests yet; re-record when a release lists it.
 const table = buildCostTable(bundledLayout("fr-windows") ?? (undefined as never));
 const response = {
   type: "result",

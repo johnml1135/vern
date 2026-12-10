@@ -15,7 +15,8 @@ import {
 } from "../src/index.ts";
 
 // A fake `pangloss serve` that replays transcripts. `check` verdicts come from witness.transcript.jsonl, recorded
-// from the pinned PanGloss (scripts/record-transcript.mjs), and so is one `suggest`. The rest stays hand-written: the pinned
+// from the pinned PanGloss (scripts/record-transcript.mjs), and so are the `suggest` answers (edits, diacritic,
+// unknown language, stops, edit caps). The rest stays hand-written: the pinned
 // v0.39.25 never says `wrong-script` (#1051; probed, it answers
 // `incomplete`/`invalid_shape`), and capability, batching and cache cases need replies a real binary will not give.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
@@ -70,6 +71,8 @@ async function serve(capabilities: string[], entries: object[]): Promise<ServeEn
   return e;
 }
 
+// Hand-written because a real binary never repeats a word in one answer, and `serve` has no way to make it: the
+// "drops repeats" test needs a reply with a duplicate (two language groups that find the same word).
 const suggestEntry = {
   request: { op: "suggest", word: "kitbu", maxSuggestions: 10, timeoutMs: 1000 },
   response: {
@@ -141,6 +144,40 @@ describe("ServeEngine check and suggest", () => {
     expect(await e.suggest("ga", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({
       ok: true,
       value: { status: "accepted", suggestions: [] },
+    });
+  });
+
+  it("maps suggest: diacritic, unknown language, a stop and the edit caps, as recorded", async () => {
+    const e = await serveFile(
+      fileURLToPath(new URL("./fixtures/witness.transcript.jsonl", import.meta.url)),
+    );
+    const o = { maxSuggestions: 10, timeoutMs: 1000 };
+    expect(await e.suggest("gá", o)).toMatchObject({
+      ok: true,
+      value: { status: "suggestions", suggestions: [{ word: "ga", kind: "diacritic", edits: 0 }] },
+    });
+    expect(await e.suggest("gaa", { ...o, languages: ["zz"] })).toMatchObject({
+      ok: true,
+      value: { status: "unknown-language", suggestions: [], complete: true },
+    });
+    expect(await e.suggest("gaa", { ...o, maxSuggestions: 1 })).toEqual({
+      ok: true,
+      value: {
+        status: "suggestions",
+        suggestions: [{ word: "ga", kind: "edit", edits: 1 }],
+        complete: false,
+        stopReason: "max_suggestions",
+        screen: "used",
+        maxEditsApplied: 2,
+      },
+    });
+    expect(await e.suggest("gaa", { ...o, maxEdits: 0 })).toMatchObject({
+      ok: true,
+      value: { status: "none", suggestions: [], maxEditsApplied: 0 },
+    });
+    expect(await e.suggest("gaa", { ...o, maxEdits: 1 })).toMatchObject({
+      ok: true,
+      value: { suggestions: [{ word: "ga", kind: "edit", edits: 1 }], maxEditsApplied: 1 },
     });
   });
 
@@ -242,32 +279,6 @@ describe("wrong-script (feature-detected, PanGloss #1051)", () => {
     });
   });
 
-  it("maps a script suggestion", async () => {
-    const e = await serve(
-      ["suggest", "screen"],
-      [
-        {
-          request: { op: "suggest", word: "kit\u0430bu", maxSuggestions: 10, timeoutMs: 1000 },
-          response: {
-            type: "result",
-            op: "suggest",
-            word: "kit\u0430bu",
-            results: [
-              {
-                language: "swh",
-                status: "suggestions",
-                suggestions: [{ word: "kitabu", kind: "script", edits: 0 }],
-                complete: true,
-              },
-            ],
-          },
-        },
-      ],
-    );
-    const r = await new SpellEngine(e).suggestions("kit\u0430bu");
-    expect(r.kind === "ok" && r.outcome.suggestions[0]?.kind).toBe("script");
-  });
-
   it("is inert on a PanGloss that never says it: no wrong-script verdict appears", async () => {
     const e = new FakeEngine({ analyses: {}, known: ["kitabu"] });
     await e.loadProject("/p");
@@ -334,7 +345,9 @@ describe("suggest settings and slow mode", () => {
     expect((await slow({ maxEditsApplied: 1 })).slow).toBe(true);
   });
 
-  it("reads screen and maxEditsApplied from the suggest reply or its groups", async () => {
+  it("reads screen and maxEditsApplied from the suggest reply", async () => {
+    // Hand-written: the witness always builds the screen (`used`), so `refused` (and `unavailable`) cannot be
+    // recorded from it; the wire puts both fields on the reply, not on a group (serve-protocol.md).
     const e = await serve(
       ["suggest", "screen"],
       [
@@ -344,15 +357,9 @@ describe("suggest settings and slow mode", () => {
             type: "result",
             op: "suggest",
             word: "q",
-            results: [
-              {
-                language: "swh",
-                status: "none",
-                complete: true,
-                screen: "refused",
-                maxEditsApplied: 1,
-              },
-            ],
+            screen: "refused",
+            maxEditsApplied: 1,
+            results: [{ language: "swh", status: "none", complete: true, suggestions: [] }],
           },
         },
       ],

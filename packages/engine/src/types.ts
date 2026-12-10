@@ -298,10 +298,10 @@ export interface CheckOptions extends RequestOptions {
   casePolicy?: CasePolicy;
 }
 
-/** `kind` and `edits` as PanGloss `suggest` reports them (suggest-contract v1). */
+/** `kind` and `edits` as PanGloss `suggest` reports them (serve-protocol.md, Op `suggest`, v0.39.25). */
 export interface Suggestion {
   word: string;
-  kind: "case" | "diacritic" | "edit" | "script";
+  kind: "case" | "diacritic" | "edit";
   edits: number;
 }
 
@@ -312,10 +312,10 @@ export interface Suggestion {
 export interface SuggestOutcome {
   status: "suggestions" | "none" | "accepted" | "unknown-language";
   suggestions: Suggestion[];
-  /** False when the search stopped early (deadline, cancel, ...); the list is then what was found so far. */
+  /** False when the search stopped early (`deadline`, `cancelled`, `max_suggestions`); the list is then what was found so far. */
   complete: boolean;
   stopReason?: string;
-  /** Whether the screen prefiltered this search; absent on a PanGloss that does not say (#912). */
+  /** Whether the screen prefiltered this search; a top-level field of the reply. */
   screen?: "used" | "unavailable" | "refused";
   /** The edit distance the search was capped at; 1 when the screen was not used. Absent when not said. */
   maxEditsApplied?: number;

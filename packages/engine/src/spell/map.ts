@@ -74,7 +74,7 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
   return { ok: true, value: out };
 }
 
-const KINDS = ["case", "diacritic", "edit", "script"] as const;
+const KINDS = ["case", "diacritic", "edit"] as const;
 
 function mapSuggestion(raw: unknown): Suggestion | undefined {
   if (!isObj(raw) || typeof raw.word !== "string" || raw.word === "") return undefined;
@@ -95,22 +95,16 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
   const statuses: string[] = [];
   let complete = true;
   let stopReason: string | undefined;
-  // `screen` and `maxEditsApplied` ride on the reply or on each group; the least favourable one wins.
-  let screen: SuggestOutcome["screen"];
-  let maxEditsApplied: number | undefined;
-  const note = (o: Record<string, unknown>) => {
-    const s = o.screen;
-    if (s === "used" || s === "unavailable" || s === "refused") {
-      if (screen === undefined || screen === "used") screen = s;
-    }
-    if (typeof o.maxEditsApplied === "number")
-      maxEditsApplied = Math.min(maxEditsApplied ?? o.maxEditsApplied, o.maxEditsApplied);
-  };
-  note(reply);
+  // `screen` and `maxEditsApplied` are top-level fields of the reply, not of a group (serve-protocol.md).
+  const screen =
+    reply.screen === "used" || reply.screen === "unavailable" || reply.screen === "refused"
+      ? reply.screen
+      : undefined;
+  const maxEditsApplied =
+    typeof reply.maxEditsApplied === "number" ? reply.maxEditsApplied : undefined;
   for (const g of results) {
     if (!isObj(g) || typeof g.status !== "string") return bad("suggest", "a group lacks a status");
     statuses.push(g.status);
-    note(g);
     if (g.complete === false) {
       complete = false;
       if (typeof g.stopReason === "string") stopReason ??= g.stopReason;

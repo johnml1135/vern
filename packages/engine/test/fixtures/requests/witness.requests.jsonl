@@ -13,3 +13,8 @@
 {"op": "screen", "words": ["ga", "taga", "da"], "maxWork": 1}
 {"op": "suggest", "word": "gaa", "maxSuggestions": 10, "timeoutMs": 1000}
 {"op": "suggest", "word": "ga", "maxSuggestions": 10, "timeoutMs": 1000}
+{"op": "suggest", "word": "gá", "maxSuggestions": 10, "timeoutMs": 1000}
+{"op": "suggest", "word": "gaa", "languages": ["zz"], "maxSuggestions": 10, "timeoutMs": 1000}
+{"op": "suggest", "word": "gaa", "maxSuggestions": 1, "timeoutMs": 1000}
+{"op": "suggest", "word": "gaa", "maxEdits": 0, "maxSuggestions": 10, "timeoutMs": 1000}
+{"op": "suggest", "word": "gaa", "maxEdits": 1, "maxSuggestions": 10, "timeoutMs": 1000}
