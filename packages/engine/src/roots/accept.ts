@@ -48,7 +48,8 @@ export function acceptRoots(
   // The fingerprint is empty on purpose. PanGloss compares the sha256 of the grammar's FULL 64-hex semantic hash
   // (pg-lexicon runtime.rs `grammar_source_fingerprint`), but `ready.grammarIdParts.semantic` is only its first 32
   // hex, so vern cannot compute it. An empty one makes PanGloss re-check every stem against the grammar (correct,
-  // only slower); `exactMatch` is then always false and is not a problem. TODO: ask PanGloss to report the full hash.
+  // only slower); `exactMatch` is then always false and is not a problem. Interim: sillsdev/PanGloss#1127 adds `grammarFingerprint` to the
+  // `lexicon` answer, the exact value to store here; use it then and keep "" until it ships.
   const added: SuppliedEntry[] = [];
   const skipped: AcceptItem[] = [];
   for (const item of items) {
