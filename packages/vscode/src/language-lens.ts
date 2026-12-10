@@ -1,4 +1,5 @@
-import type { LanguageBreakdown, LanguageShare, LensSpan } from "@vern/engine";
+import type { LanguageBreakdown, LensSpan } from "@vern/engine";
+import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
 
 /** A document's spans with their languages as of one version, and the breakdown they add up to. */
@@ -83,8 +84,6 @@ export class LanguageLensController<D extends LensDoc> {
     this.#deps.publish(doc, state);
   }
 }
-
-const percent = (s: LanguageShare) => `${s.share >= 0.995 ? 100 : Math.round(s.share * 100)}%`;
 
 /** One quick pick row per language, primary first. */
 export function lensPickItems(

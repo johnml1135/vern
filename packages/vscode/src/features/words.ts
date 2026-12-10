@@ -19,6 +19,7 @@ import {
   workspaceWordforms,
 } from "@vern/engine";
 import * as vscode from "vscode";
+import { plural } from "../format.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { inScope, type ReportScope, type ScanStamp, scopedScan } from "../word-report.ts";
 import {
@@ -109,7 +110,57 @@ const GROUP_LABEL: Record<WordGroupKey, string> = {
   undecided: "Not decided",
 };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+/** The filter box: an input box with the Match Case and Regular Expression toggles of VS Code's search. */
+export function askFilter(current: WordsFilter): Promise<WordsFilter | undefined> {
+  return new Promise((resolve) => {
+    const box = vscode.window.createInputBox();
+    let now = current;
+    const caseButton = (): vscode.QuickInputButton => ({
+      iconPath: new vscode.ThemeIcon("case-sensitive"),
+      tooltip: "Match Case",
+      toggle: { checked: now.matchCase },
+    });
+    const regexButton = (): vscode.QuickInputButton => ({
+      iconPath: new vscode.ThemeIcon("regex"),
+      tooltip: "Use Regular Expression",
+      toggle: { checked: now.regex },
+    });
+    const buttons = () => [caseButton(), regexButton()];
+    const check = () => {
+      const t = compileWordPattern(filterPattern(now));
+      box.validationMessage = t.ok ? undefined : t.error.message;
+    };
+    box.title = "Vern: Filter Words";
+    box.prompt =
+      "Match case and regular expression are the buttons at the right. Empty shows every word.";
+    box.value = now.text;
+    box.buttons = buttons();
+    check();
+    let done = false;
+    const finish = (v: WordsFilter | undefined) => {
+      if (done) return;
+      done = true;
+      box.dispose();
+      resolve(v);
+    };
+    box.onDidChangeValue((v) => {
+      now = { ...now, text: v };
+      check();
+    });
+    box.onDidTriggerButton((b) => {
+      const t = b.tooltip === "Match Case" ? "matchCase" : "regex";
+      now = { ...now, [t]: !now[t] };
+      box.buttons = buttons();
+      check();
+    });
+    // An invalid pattern keeps the box open with its message: Enter must not drop the filter.
+    box.onDidAccept(() => {
+      if (!box.validationMessage) finish(now);
+    });
+    box.onDidHide(() => finish(undefined));
+    box.show();
+  });
+}
 
 /** The Words view (#135): workspace wordforms per language, grouped by where they stand, with a regex filter. */
 export function register(context: vscode.ExtensionContext, deps: WordsDeps): WordsFeature {
@@ -415,55 +466,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
 
   const apply = () => controller.setFilter(filterPattern(filter));
 
-  /** The filter box: an input box with the Match Case and Regular Expression toggles of VS Code's search. */
-  function askFilter(): Promise<WordsFilter | undefined> {
-    return new Promise((resolve) => {
-      const box = vscode.window.createInputBox();
-      let now = filter;
-      const caseButton = (): vscode.QuickInputButton => ({
-        iconPath: new vscode.ThemeIcon("case-sensitive"),
-        tooltip: "Match Case",
-        toggle: { checked: now.matchCase },
-      });
-      const regexButton = (): vscode.QuickInputButton => ({
-        iconPath: new vscode.ThemeIcon("regex"),
-        tooltip: "Use Regular Expression",
-        toggle: { checked: now.regex },
-      });
-      const buttons = () => [caseButton(), regexButton()];
-      const check = () => {
-        const t = compileWordPattern(filterPattern(now));
-        box.validationMessage = t.ok ? undefined : t.error.message;
-      };
-      box.title = "Vern: Filter Words";
-      box.prompt =
-        "Match case and regular expression are the buttons at the right. Empty shows every word.";
-      box.value = now.text;
-      box.buttons = buttons();
-      check();
-      let done = false;
-      const finish = (v: WordsFilter | undefined) => {
-        if (done) return;
-        done = true;
-        box.dispose();
-        resolve(v);
-      };
-      box.onDidChangeValue((v) => {
-        now = { ...now, text: v };
-        check();
-      });
-      box.onDidTriggerButton((b) => {
-        const t = b.tooltip === "Match Case" ? "matchCase" : "regex";
-        now = { ...now, [t]: !now[t] };
-        box.buttons = buttons();
-        check();
-      });
-      box.onDidAccept(() => finish(box.validationMessage ? undefined : now));
-      box.onDidHide(() => finish(undefined));
-      box.show();
-    });
-  }
-
   async function showOccurrences(arg: { project?: string; word: string }): Promise<void> {
     const found = controller.wordform(arg.project, arg.word);
     if (!found || found.occurrences.length === 0) return;
@@ -564,7 +566,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       return controller.refresh();
     }),
     vscode.commands.registerCommand("vern.words.filter", async (arg?: Partial<WordsFilter>) => {
-      const next = arg ? { ...filter, ...arg } : await askFilter();
+      const next = arg ? { ...filter, ...arg } : await askFilter(filter);
       if (!next) return;
       filter = next;
       started = true;

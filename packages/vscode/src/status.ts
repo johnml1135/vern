@@ -1,4 +1,5 @@
-import type { EngineState, LanguageBreakdown, LanguageShare } from "@vern/engine";
+import type { EngineState, LanguageBreakdown } from "@vern/engine";
+import { percent, plural } from "./format.ts";
 
 export interface StatusView {
   text: string;
@@ -79,7 +80,6 @@ function statusBase(loaded: readonly LoadedState[], project: string | undefined)
   return { text, tooltip };
 }
 
-const percent = (s: LanguageShare) => `${s.share >= 0.995 ? 100 : Math.round(s.share * 100)}%`;
 const SHOWN_LANGUAGES = 3;
 
 /**
@@ -91,14 +91,13 @@ export function languageStatus(b: LanguageBreakdown): StatusView | undefined {
   const shown = b.shares.slice(0, SHOWN_LANGUAGES).map((s) => `${s.language} ${percent(s)}`);
   const more = b.shares.length - SHOWN_LANGUAGES;
   if (more > 0) shown.push(`+${more}`);
-  const unit = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
   return {
     text: `$(globe) ${shown.join(" \u00b7 ")}`,
     tooltip: [
       "Languages in this document:",
       ...b.shares.map(
         (s) =>
-          `${s.language} ${percent(s)} (${unit(s.chars, "character")}, ${unit(s.spans, "span")})`,
+          `${s.language} ${percent(s)} (${plural(s.chars, "character")}, ${plural(s.spans, "span")})`,
       ),
       "Click for the breakdown.",
     ].join("\n"),

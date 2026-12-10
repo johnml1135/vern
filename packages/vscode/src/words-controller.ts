@@ -7,6 +7,7 @@ import {
   type WordPattern,
   type WorkspaceWords,
 } from "@vern/engine";
+import { plural } from "./format.ts";
 
 /** The groups the Words view shows, in order; `undecided` only appears when a word is in it. */
 export const WORD_GROUPS = [
@@ -76,8 +77,6 @@ export const GROUP_ICON: Record<WordGroupKey, string> = {
   ignored: "circle-slash",
   undecided: "circle-outline",
 };
-
-const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
 /** A group row's count: its words and their tokens. */
 export function groupDescription(g: { words: { length: number }; tokens: number }): string {
