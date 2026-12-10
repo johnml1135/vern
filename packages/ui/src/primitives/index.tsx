@@ -220,7 +220,6 @@ export function TreeRow({
 }: TreeRowProps) {
   const open = onToggle ?? onClick;
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a tree row holds nested buttons, so it cannot be a button
     <div
       role="treeitem"
       tabIndex={0}

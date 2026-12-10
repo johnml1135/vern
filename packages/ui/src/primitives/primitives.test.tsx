@@ -18,6 +18,19 @@ import {
 
 afterEach(cleanup);
 
+function Host() {
+  const [v, setV] = useState("");
+  const [aa, setAa] = useState(false);
+  return (
+    <TextField
+      label="Find"
+      value={v}
+      onChange={setV}
+      toggles={[{ text: "Aa", label: "Match case", pressed: aa, onToggle: setAa }]}
+    />
+  );
+}
+
 describe("primitives", () => {
   it("buttons have roles and variants; icon buttons are named", () => {
     const onClick = vi.fn();
@@ -39,18 +52,6 @@ describe("primitives", () => {
   });
 
   it("text field toggles report aria-pressed and flip on click", () => {
-    function Host() {
-      const [v, setV] = useState("");
-      const [aa, setAa] = useState(false);
-      return (
-        <TextField
-          label="Find"
-          value={v}
-          onChange={setV}
-          toggles={[{ text: "Aa", label: "Match case", pressed: aa, onToggle: setAa }]}
-        />
-      );
-    }
     render(<Host />);
     fireEvent.change(screen.getByRole("textbox", { name: "Find" }), { target: { value: "ga" } });
     expect((screen.getByRole("textbox", { name: "Find" }) as HTMLInputElement).value).toBe("ga");
