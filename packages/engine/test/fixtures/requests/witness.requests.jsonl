@@ -11,3 +11,5 @@
 {"op": "screen", "words": ["ga", "taga"], "queries": [{"name": "q", "objects": [{"kind": "root", "id": "00000000-0000-0000-0000-000000000001"}]}]}
 {"op": "screen", "words": ["ga", "taga", "tada"], "queries": [{"name": "q", "objects": [{"kind": "affix", "id": "00bf0487-2e7c-4b3d-9bec-ba254b70d24b"}]}]}
 {"op": "screen", "words": ["ga", "taga", "da"], "maxWork": 1}
+{"op": "suggest", "word": "gaa", "maxSuggestions": 10, "timeoutMs": 1000}
+{"op": "suggest", "word": "ga", "maxSuggestions": 10, "timeoutMs": 1000}

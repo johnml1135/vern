@@ -15,8 +15,8 @@ import {
 } from "../src/index.ts";
 
 // A fake `pangloss serve` that replays transcripts. `check` verdicts come from witness.transcript.jsonl, recorded
-// from the pinned PanGloss (scripts/record-transcript.mjs). The rest stays hand-written: `suggest` is not released
-// (vern #104, PanGloss #1065), the pinned v0.39.24 never says `wrong-script` (#1051; probed, it answers
+// from the pinned PanGloss (scripts/record-transcript.mjs), and so is one `suggest`. The rest stays hand-written: the pinned
+// v0.39.25 never says `wrong-script` (#1051; probed, it answers
 // `incomplete`/`invalid_shape`), and capability, batching and cache cases need replies a real binary will not give.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const dirs: string[] = [];
@@ -94,7 +94,7 @@ const suggestEntry = {
 };
 
 describe("ServeEngine check and suggest", () => {
-  it("maps the verdicts PanGloss v0.39.24 recorded, in order", async () => {
+  it("maps the verdicts PanGloss v0.39.25 recorded, in order", async () => {
     // Recorded from the real binary on the MIT conformance witness (see scripts/record-transcript.mjs).
     const e = await serveFile(
       fileURLToPath(new URL("./fixtures/witness.transcript.jsonl", import.meta.url)),
@@ -102,11 +102,11 @@ describe("ServeEngine check and suggest", () => {
     expect(await e.check(["ga", "Ga", "tada", "zzz", "taga"])).toEqual({
       ok: true,
       value: [
-        { status: "accepted", language: "en", form: "written" },
-        { status: "accepted", language: "en", form: "lowercase" },
-        { status: "misspelled", language: "en" },
-        { status: "incomplete", language: "en", limits: ["invalid_shape"] },
-        { status: "accepted", language: "en", form: "written" },
+        { status: "accepted", language: "en", source: "grammar", form: "written" },
+        { status: "accepted", language: "en", source: "grammar", form: "lowercase" },
+        { status: "misspelled", language: "en", source: "grammar" },
+        { status: "incomplete", language: "en", source: "grammar", limits: ["invalid_shape"] },
+        { status: "accepted", language: "en", source: "grammar", form: "written" },
       ],
     });
     expect(await e.check(["Ga"], { casePolicy: "exact" })).toMatchObject({
@@ -116,6 +116,31 @@ describe("ServeEngine check and suggest", () => {
     expect(await e.check(["ga"], { languages: ["zz"] })).toMatchObject({
       ok: true,
       value: [{ status: "unknown-language" }],
+    });
+  });
+
+  it("maps the suggest PanGloss v0.39.25 recorded: edits, the screen and the edit cap", async () => {
+    const e = await serveFile(
+      fileURLToPath(new URL("./fixtures/witness.transcript.jsonl", import.meta.url)),
+    );
+    expect(await e.suggest("gaa", { maxSuggestions: 10, timeoutMs: 1000 })).toEqual({
+      ok: true,
+      value: {
+        status: "suggestions",
+        suggestions: [
+          { word: "ga", kind: "edit", edits: 1 },
+          { word: "taga", kind: "edit", edits: 2 },
+          { word: "ba", kind: "edit", edits: 2 },
+          { word: "da", kind: "edit", edits: 2 },
+        ],
+        complete: true,
+        screen: "used",
+        maxEditsApplied: 2,
+      },
+    });
+    expect(await e.suggest("ga", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({
+      ok: true,
+      value: { status: "accepted", suggestions: [] },
     });
   });
 
@@ -158,7 +183,7 @@ describe("ServeEngine check and suggest", () => {
     );
     expect(await e.check(["ga"], { languages: ["en"], casePolicy: "written-then-lower" })).toEqual({
       ok: true,
-      value: [{ status: "accepted", language: "en", form: "written" }],
+      value: [{ status: "accepted", language: "en", source: "grammar", form: "written" }],
     });
   });
 });
