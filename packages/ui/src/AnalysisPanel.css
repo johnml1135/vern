@@ -16,10 +16,14 @@
 }
 .vern-il-card {
   margin-top: 8px;
-  padding: 8px 10px;
+  padding: 14px 18px;
   border: 1px solid var(--vern-border);
   border-radius: 4px;
-  background: var(--vscode-editorWidget-background, transparent);
+  background: var(--vscode-sideBar-background, var(--vscode-editorWidget-background, transparent));
+}
+.vern-il-block {
+  display: flex;
+  gap: 12px;
 }
 .vern-il {
   display: flex;
@@ -60,6 +64,7 @@
 .vern-il-cat {
   color: var(--vern-link);
   font-size: 0.85em;
+  font-style: italic;
 }
 .vern-il-null {
   color: var(--vern-muted);
@@ -144,14 +149,7 @@
   letter-spacing: 0.5px;
   color: var(--vern-fg);
 }
-.vern-il-cat {
-  font-style: italic;
-}
-.vern-il-card {
-  background: var(--vscode-sideBar-background, var(--vscode-editorWidget-background, transparent));
-  padding: 14px 18px;
-}
-.vern-il > li + li:not(.vern-il-labels) {
+.vern-il > li + li {
   border-inline-start: 1px solid var(--vern-border);
   padding-inline-start: 12px;
 }

@@ -307,3 +307,62 @@ button.vern-pill[aria-pressed="true"] {
   color: var(--vern-link-hover);
   text-decoration: underline;
 }
+
+/* Tree parent and row actions */
+.vern-tree {
+  display: block;
+}
+.vern-tree-actions {
+  display: contents;
+}
+
+/* Combobox and listbox */
+.vern-combobox {
+  position: relative;
+}
+.vern-listbox {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 10;
+  margin: 2px 0 0;
+  padding: 2px 0;
+  list-style: none;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--vern-border);
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background, Canvas));
+}
+.vern-option {
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.vern-option:hover {
+  background: var(--vern-hover);
+}
+.vern-option[aria-selected="true"] {
+  background: var(--vern-select-bg);
+  color: var(--vern-select-fg);
+}
+
+/* Alert, Meter, ActionBar */
+.vern-alert {
+  margin: 4px 0;
+  color: var(--vern-fg);
+}
+.vern-alert[data-tone="error"] {
+  color: var(--vscode-errorForeground, var(--vern-fg));
+}
+.vern-meter {
+  width: 100%;
+  height: 6px;
+}
+.vern-actionbar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--vern-border);
+  background: var(--vscode-sideBar-background, var(--vscode-editor-background, Canvas));
+}

@@ -107,6 +107,7 @@ describe("primitives", () => {
     render(
       <Tabs
         label="Parses"
+        idPrefix="p"
         selected="a"
         onSelect={sel}
         tabs={[

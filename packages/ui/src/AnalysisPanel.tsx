@@ -1,10 +1,10 @@
 import type { Analysis, Morph, WordAnalysis } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import "./primitives/theme.css";
 import "./AnalysisPanel.css";
 import { EntryCard, silfwLink } from "./EntryCard.tsx";
-import { Chip, Tabs } from "./primitives/index.tsx";
+import { Chip, TabPanel, Tabs } from "./primitives/index.tsx";
 import type { PanelState, SelectionState } from "./protocol.ts";
 import { type StatusView, statusView } from "./status.ts";
 import { defaultVern, WsText, wsOf } from "./ws-text.tsx";
@@ -47,54 +47,56 @@ function Block({
   // The block flows in the direction of its first morph's writing system.
   const first = wsOf(ws, analysis.morphs[0]?.formWs ?? "");
   return (
-    <ol
-      className="vern-il"
-      aria-label={`Analysis ${analysis.index + 1}`}
-      dir={first?.rtl ? "rtl" : "ltr"}
-    >
+    <div className="vern-il-block" dir={first?.rtl ? "rtl" : "ltr"}>
       {hasGloss || hasCat ? (
-        <li className="vern-il-labels" aria-hidden="true">
+        <div className="vern-il-labels" aria-hidden="true">
           <span className="vern-il-form">&nbsp;</span>
           {hasGloss ? <span>Gloss</span> : null}
           {hasCat ? <span>Category</span> : null}
-        </li>
+        </div>
       ) : null}
-      {analysis.morphs.map((m, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a form can repeat within a word
-        <li key={i}>
-          <button
-            type="button"
-            className="vern-il-col"
-            title={slotTitle(m)}
-            data-guessed={m.guessed}
-            aria-pressed={picked === i}
-            onClick={() => onPick(m, i)}
-          >
-            <span className="vern-il-form">
-              {m.form === "" ? (
-                <span className="vern-il-null">{NULL_MARK}</span>
-              ) : (
-                <WsText ws={wsOf(ws, m.formWs)} id={m.formWs}>
-                  {m.form}
-                </WsText>
-              )}
-            </span>
-            {hasGloss ? (
-              <span className="vern-il-gloss">
-                {m.gloss === "" ? (
+      <ol
+        className="vern-il"
+        aria-label={`Analysis ${analysis.index + 1}`}
+        dir={first?.rtl ? "rtl" : "ltr"}
+      >
+        {analysis.morphs.map((m, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: a form can repeat within a word
+          <li key={i}>
+            <button
+              type="button"
+              className="vern-il-col"
+              title={slotTitle(m)}
+              data-guessed={m.guessed}
+              aria-pressed={picked === i}
+              onClick={() => onPick(m, i)}
+            >
+              <span className="vern-il-form">
+                {m.form === "" ? (
                   <span className="vern-il-null">{NULL_MARK}</span>
                 ) : (
-                  <WsText ws={wsOf(ws, m.glossWs)} id={m.glossWs}>
-                    {m.gloss}
+                  <WsText ws={wsOf(ws, m.formWs)} id={m.formWs}>
+                    {m.form}
                   </WsText>
                 )}
               </span>
-            ) : null}
-            {hasCat ? <span className="vern-il-cat">{m.category?.abbr ?? ""}</span> : null}
-          </button>
-        </li>
-      ))}
-    </ol>
+              {hasGloss ? (
+                <span className="vern-il-gloss">
+                  {m.gloss === "" ? (
+                    <span className="vern-il-null">{NULL_MARK}</span>
+                  ) : (
+                    <WsText ws={wsOf(ws, m.glossWs)} id={m.glossWs}>
+                      {m.gloss}
+                    </WsText>
+                  )}
+                </span>
+              ) : null}
+              {hasCat ? <span className="vern-il-cat">{m.category?.abbr ?? ""}</span> : null}
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }
 
@@ -188,6 +190,7 @@ function Detail({
   loadEntry: AnalysisPanelProps["loadEntry"];
   onCopyLink?: ((link: string) => void | Promise<void>) | undefined;
 }) {
+  const tabs = useId();
   const [tab, setTab] = useState(0);
   const [pickedAt, setPickedAt] = useState<number | undefined>();
   const [entry, setEntry] = useState<
@@ -243,6 +246,7 @@ function Detail({
           {analysis.analyses.length > 1 ? (
             <Tabs
               label="Analyses"
+              idPrefix={tabs}
               selected={String(tab)}
               onSelect={(id) => {
                 setTab(Number(id));
@@ -254,11 +258,12 @@ function Detail({
               }))}
             />
           ) : null}
-          {shown ? (
-            <div
-              className="vern-il-card"
-              role={analysis.analyses.length > 1 ? "tabpanel" : undefined}
-            >
+          {shown && analysis.analyses.length > 1 ? (
+            <TabPanel idPrefix={tabs} id={String(tab)} className="vern-il-card">
+              <Block analysis={shown} ws={state.ws} picked={pickedAt} onPick={pick} />
+            </TabPanel>
+          ) : shown ? (
+            <div className="vern-il-card">
               <Block analysis={shown} ws={state.ws} picked={pickedAt} onPick={pick} />
             </div>
           ) : null}
