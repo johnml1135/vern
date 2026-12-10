@@ -2,7 +2,8 @@ import type { CheckVerdict, PanGlossEngine, RoutedWord } from "@vern/engine";
 import { SpellEngine } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";
-import { SpellController, type SpellDoc } from "./spell-controller.ts";
+import { type AcceptedShare, SpellController, type SpellDoc } from "./spell-controller.ts";
+import type { TextEdit } from "./spell-ranges.ts";
 
 interface Doc extends SpellDoc {
   version: number;
@@ -11,12 +12,18 @@ interface Doc extends SpellDoc {
 }
 
 /** Words are runs of letters; "bad..." words are misspelled. */
-function setup(text: string, visible: [number, number][], maxWords = 1000) {
+function setup(
+  text: string,
+  visible: [number, number][],
+  maxWords = 1000,
+  more: { wholeFirst?: boolean; markup?: (d: Doc, e: TextEdit) => boolean } = {},
+) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text, visible };
   const ranges: (readonly [number, number] | undefined)[] = [];
   const checked: string[][] = [];
   const published: SpellFinding[][] = [];
   const logs: string[] = [];
+  const shares: (AcceptedShare | undefined)[] = [];
   const engine = {
     state: { kind: "idle" },
     check: async (words: string[]) => {
@@ -43,10 +50,15 @@ function setup(text: string, visible: [number, number][], maxWords = 1000) {
           start: a + m.index,
           end: a + m.index + m[0].length,
           project: "/p",
+          lang: "x",
         });
       return out;
     },
     visible: (d) => d.visible,
+    length: (d) => d.text.length,
+    ...(more.wholeFirst ? { checkWholeFirst: true } : {}),
+    ...(more.markup ? { markup: more.markup } : {}),
+    accepted: (_d, share) => shares.push(share),
     // Whole lines, as the host widens a range.
     align: (d, [a, b]) => {
       const s = d.text.lastIndexOf("\n", a - 1) + 1;
@@ -59,7 +71,7 @@ function setup(text: string, visible: [number, number][], maxWords = 1000) {
     clear: () => published.push([]),
     log: (l) => logs.push(l),
   });
-  return { c, doc, ranges, checked, published, logs };
+  return { c, doc, ranges, checked, published, logs, shares };
 }
 
 const TEXT = "bad1 ok1\nbad2 ok2\nbad3 ok3\n";
@@ -175,6 +187,48 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
       [0, 8],
       [0, 8],
     ]);
+  });
+
+  it("a partial run leaves the share alone, a run that covers the document gives it", async () => {
+    const t = setup(TEXT, [L1]);
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(last(t.shares)?.complete).toBe(false);
+    t.doc.visible = [L1, L2, L3];
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    const share = last(t.shares);
+    expect(share?.complete).toBe(true);
+    // ok1 ok2 ok3 and bad1 bad2 bad3: every line, not only the last run's.
+    expect(share?.counts).toEqual([{ language: "x", chars: 18, words: 6 }]);
+  });
+
+  it("the first check reads the whole document, so the share is complete at once", async () => {
+    const t = setup(TEXT, [L1], 1000, { wholeFirst: true });
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(t.ranges).toEqual([[0, 26]]);
+    expect(last(t.shares)?.complete).toBe(true);
+    expect(words(last(t.published))).toEqual(["bad1", "bad2", "bad3"]);
+  });
+
+  it("an edit to language markup rereads the whole document, a plain edit only its line", async () => {
+    const t = setup(TEXT, [[0, 26]], 1000, {
+      wholeFirst: true,
+      markup: (d, e) => d.text.slice(e.start, e.start + e.newLength).includes("{"),
+    });
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    t.doc.text = "bad1 ok1\nbad2 ok2\nbad3 ok3 x\n";
+    t.doc.version = 2;
+    t.c.schedule(t.doc, undefined, [{ start: 26, oldLength: 0, newLength: 2 }]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(last(t.ranges)).toEqual([18, 28]);
+    t.doc.text = "bad1 [ok1]{ws=ar}\nbad2 ok2\nbad3 ok3 x\n";
+    t.doc.version = 3;
+    t.c.schedule(t.doc, undefined, [{ start: 5, oldLength: 0, newLength: 9 }]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(last(t.ranges)).toEqual([0, t.doc.text.length]);
   });
 });
 
