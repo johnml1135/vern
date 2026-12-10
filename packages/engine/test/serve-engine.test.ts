@@ -249,35 +249,42 @@ describe("ServeEngine lifecycle", () => {
 });
 
 describe("ServeEngine.stemPreview (the Other... form)", () => {
+  // Recorded on PanGloss v0.39.27 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
+  // only a request that matches the recorded body key for key, so a parse here proves what went on the wire.
   const cls = {
-    id: `sig_${"a".repeat(64)}`,
-    pos: { id: "n", label: "noun" },
+    id: "sig_d076fd483498f32f374dfdf06ca6f4c854acc1c4d45e32ca9bff09db2ffb63b0",
+    pos: { id: "posN", label: "N" },
     features: [],
     mpr: [],
-    canonicalEncoding: "n",
-    entryCount: 3,
+    canonicalEncoding: "",
+    entryCount: 1,
   };
 
-  // The transcript holds the exact request body {op, word, stem, class}; FakePangloss answers only a request
-  // that matches it key for key, so a parse here proves what went on the wire.
   it("sends {word, stem, class: id} on the stems op and reads status and the choice's parse", async () => {
-    const e = await loaded("stems-preview");
-    const yes = await e.stemPreview("kitabu", "kitab", cls);
-    expect(yes).toEqual({
+    const e = await loaded("stems");
+    expect(await e.stemPreview("dad", "da", cls)).toEqual({
       ok: true,
-      value: {
-        parses: true,
-        parse: { morphemes: ["kitab", "u"], rootIndex: 0 },
-      },
+      value: { parses: true, parse: { morphemes: ["da", "PAST"], rootIndex: 0 } },
     });
-    expect(await e.stemPreview("kitabu", "kit", cls)).toEqual({
+    expect(await e.stemPreview("dad", "d", cls)).toEqual({
       ok: true,
       value: { parses: false },
     });
   });
 
+  it("reads a recorded proposal (two choices, each with its parse) and a none", async () => {
+    const e = await loaded("stems");
+    const r = await e.stems(["dad"]);
+    expect(r.ok && r.value.results[0]?.choices.map((c) => [c.stem, c.parse.morphemes])).toEqual([
+      ["dad", ["dad"]],
+      ["da", ["da", "PAST"]],
+    ]);
+    const none = await e.stems(["zzzq"]);
+    expect(none.ok && none.value.results[0]?.choices).toEqual([]);
+  });
+
   it("answers a preview stopped at its deadline as the error `stopped`, never as a no", async () => {
-    const e = await loaded("stems-preview");
+    const e = await loaded("stems-stopped");
     const r = await e.stemPreview("slow", "s", cls);
     expect(!r.ok && r.error.code).toBe("stopped");
   });

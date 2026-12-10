@@ -1,6 +1,7 @@
 // Records a FakePangloss transcript from the real binary: one request per line in <requests.jsonl>,
 // answered by `pangloss serve --project <project> --guess=false`, one at a time.
 // Usage: node scripts/record-transcript.mjs <binary> <witness-dir> <requests.jsonl> <out.jsonl> "<note>"
+// <witness-dir> may instead be a HermitCrab XML grammar file (.xml), served as it is (a grammar from PanGloss's own tests).
 // <witness-dir> is the fieldworks directory of an MIT conformance witness (never lane data); it is copied
 // by scripts/witness-copy.mjs, the same rule the CI live job uses, so recordings and CI cannot drift.
 // A request is recorded without its id; the reply is recorded without its id.
@@ -18,7 +19,9 @@ if (!note) {
   );
   process.exit(2);
 }
-const project = prepareWitnessCopy(witnessDir, mkdtempSync(join(tmpdir(), "vern-witness-")));
+const project = witnessDir.endsWith(".xml")
+  ? witnessDir
+  : prepareWitnessCopy(witnessDir, mkdtempSync(join(tmpdir(), "vern-witness-")));
 const pin = JSON.parse(readFileSync(new URL("../pangloss.pin.json", import.meta.url), "utf8"));
 const requests = readFileSync(requestsPath, "utf8")
   .split("\n")

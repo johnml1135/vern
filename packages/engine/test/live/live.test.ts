@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
 import { ServeClient, ServeEngine, type ServeError, searchMorphemes } from "../../src/index.ts";
@@ -132,6 +133,36 @@ describe.skipIf(!bin || !fwdata)("live transcripts", () => {
       }
     }, 120_000);
   }
+});
+
+// stems.transcript.jsonl was recorded on PanGloss's own HermitCrab XML grammar (a lexical pattern entry), which sits in the
+// repo, so this replay needs only the binary.
+describe.skipIf(!bin)("live stems", () => {
+  it("replays stems.transcript.jsonl as recorded", async () => {
+    const { entries } = parseTranscript(
+      readFileSync(new URL("../fixtures/stems.transcript.jsonl", import.meta.url), "utf8"),
+    );
+    const client = new ServeClient({
+      command: bin as string,
+      args: [
+        "serve",
+        "--project",
+        fileURLToPath(new URL("../fixtures/grammars/stems-guess.xml", import.meta.url)),
+        "--guess=false",
+      ],
+      readyTimeoutMs: 60_000,
+    });
+    try {
+      await client.start();
+      for (const { request, response } of entries) {
+        const { op, ...params } = request as { op: string } & Record<string, unknown>;
+        const { id: _id, ...got } = await client.request(op, params);
+        expect(stable(got), JSON.stringify(request)).toEqual(stable(response));
+      }
+    } finally {
+      await client.dispose();
+    }
+  }, 120_000);
 });
 
 // The cancel exchanges (O41) were recorded from this binary; replaying them must give the same
