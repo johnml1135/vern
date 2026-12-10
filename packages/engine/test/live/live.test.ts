@@ -4,12 +4,27 @@ import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
-import { ServeClient, ServeEngine, type ServeError, searchMorphemes } from "../../src/index.ts";
+import {
+  describeHasStemClasses,
+  ServeClient,
+  ServeEngine,
+  type ServeError,
+  searchMorphemes,
+} from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
 const bin = process.env.PANGLOSS_BIN;
 
 describe.skipIf(!bin)("live pangloss", () => {
+  it("says in --describe that inventory answers stemClasses and stems takes the v0.39.27 request", () => {
+    const describe = JSON.parse(execFileSync(bin as string, ["--describe"], { encoding: "utf8" }));
+    expect(describeHasStemClasses(describe)).toBe(true);
+    const stems = describe.interfaces.serveOps.stems;
+    expect(stems.request).toEqual(["word", "stem", "class", "timeoutMs"]);
+    expect(stems.choice.parse).toEqual(["morphemes", "rootIndex"]);
+    expect(describe.interfaces.serveOps.lexicon.documentSchemaVersion).toBe(2);
+  });
+
   it("advertises the serve interface at the pinned schema", () => {
     const out = execFileSync(bin as string, ["--describe"], { encoding: "utf8" });
     const describe = JSON.parse(out) as {
@@ -135,34 +150,39 @@ describe.skipIf(!bin || !fwdata)("live transcripts", () => {
   }
 });
 
-// stems.transcript.jsonl was recorded on PanGloss's own HermitCrab XML grammar (a lexical pattern entry), which sits in the
-// repo, so this replay needs only the binary.
-describe.skipIf(!bin)("live stems", () => {
-  it("replays stems.transcript.jsonl as recorded", async () => {
-    const { entries } = parseTranscript(
-      readFileSync(new URL("../fixtures/stems.transcript.jsonl", import.meta.url), "utf8"),
-    );
-    const client = new ServeClient({
-      command: bin as string,
-      args: [
-        "serve",
-        "--project",
-        fileURLToPath(new URL("../fixtures/grammars/stems-guess.xml", import.meta.url)),
-        "--guess=false",
-      ],
-      readyTimeoutMs: 60_000,
-    });
-    try {
-      await client.start();
-      for (const { request, response } of entries) {
-        const { op, ...params } = request as { op: string } & Record<string, unknown>;
-        const { id: _id, ...got } = await client.request(op, params);
-        expect(stable(got), JSON.stringify(request)).toEqual(stable(response));
+// stems and inventory transcripts were recorded on PanGloss's own HermitCrab XML grammar (stems-guess.xml, which sits in the
+// repo, and a copy with one two-POS entry), so this replay needs only the binary.
+describe.skipIf(!bin)("live stems and inventory", () => {
+  for (const [name, grammar] of [
+    ["stems", "stems-guess"],
+    ["inventory-stem-classes", "stems-guess"],
+    ["inventory-cannot-add", "stems-guess-two-pos"],
+  ] as const)
+    it(`replays ${name}.transcript.jsonl as recorded`, async () => {
+      const { entries } = parseTranscript(
+        readFileSync(new URL(`../fixtures/${name}.transcript.jsonl`, import.meta.url), "utf8"),
+      );
+      const client = new ServeClient({
+        command: bin as string,
+        args: [
+          "serve",
+          "--project",
+          fileURLToPath(new URL(`../fixtures/grammars/${grammar}.xml`, import.meta.url)),
+          "--guess=false",
+        ],
+        readyTimeoutMs: 60_000,
+      });
+      try {
+        await client.start();
+        for (const { request, response } of entries) {
+          const { op, ...params } = request as { op: string } & Record<string, unknown>;
+          const { id: _id, ...got } = await client.request(op, params);
+          expect(stable(got), JSON.stringify(request)).toEqual(stable(response));
+        }
+      } finally {
+        await client.dispose();
       }
-    } finally {
-      await client.dispose();
-    }
-  }, 120_000);
+    }, 120_000);
 });
 
 // The cancel exchanges (O41) were recorded from this binary; replaying them must give the same

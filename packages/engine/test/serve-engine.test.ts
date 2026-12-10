@@ -325,10 +325,23 @@ describe("ServeEngine.inventory (the grammar's stem classes)", () => {
     return e;
   };
 
-  it("sends {op:inventory} and maps stemClasses, keeping properNoun only when true", async () => {
+  it("sends {op:inventory} and maps the recorded stemClasses of a real grammar", async () => {
     const e = await withFlag("inventory-stem-classes", true);
     const r = await e.inventory();
     expect(r.ok && r.value.complete).toBe(true);
+    const list = r.ok ? (r.value.stemClasses ?? []) : [];
+    expect(list.map((c) => [c.pos?.label, c.entryCount, c.properNoun])).toEqual([
+      ["V", 1, undefined],
+      ["N", 1, undefined],
+    ]);
+    expect(list[1]?.id).toBe(
+      "sig_d076fd483498f32f374dfdf06ca6f4c854acc1c4d45e32ca9bff09db2ffb63b0",
+    );
+  });
+
+  it("keeps properNoun only when true (hand-written: no XML grammar carries it)", async () => {
+    const e = await withFlag("inventory-proper-noun", true);
+    const r = await e.inventory();
     const list = r.ok ? (r.value.stemClasses ?? []) : [];
     expect(list.map((c) => [c.pos?.label, c.entryCount, c.properNoun])).toEqual([
       ["noun", 3, undefined],
