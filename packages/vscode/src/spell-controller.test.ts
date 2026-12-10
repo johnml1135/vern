@@ -505,6 +505,32 @@ describe("SpellController suggestions in language order (O24)", () => {
     expect(t.suggestLanguages).toEqual([["swh", "en"]]);
   });
 
+  it("sends check and suggest the same filtered set: a language turned off is left out of both (#180)", async () => {
+    const t = setup({
+      words: [word("bad", 0, "swh", undefined, ["swh", "en"])],
+      ready: ["check", "suggest", "dictionaries"],
+      sourceOf: (l, g) => (g ? "grammar" : l === "en" ? "off" : "dictionary"),
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    await t.c.fixesFor(doc, 0, "bad");
+    expect(t.checkLanguages).toEqual([["swh"]]);
+    expect(t.suggestLanguages).toEqual([["swh"]]);
+  });
+
+  it("sends check the same ordered set as suggest when every language has a source (#180)", async () => {
+    const t = setup({
+      words: [word("bad", 0, "swh", undefined, ["en", "swh"])],
+      ready: ["check", "suggest", "dictionaries"],
+      sourceOf: grammarOrDict,
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    await t.c.fixesFor(doc, 0, "bad");
+    expect(t.checkLanguages).toEqual([["en", "swh"]]);
+    expect(t.suggestLanguages).toEqual(t.checkLanguages);
+  });
+
   it("keeps the vernacular language first when the span lists a national language before it", async () => {
     const t = setup({
       words: [word("bad", 0, "swh", undefined, ["en", "swh"])],
