@@ -81,13 +81,19 @@ export async function findMisspellings(
     onAccepted?: (word: RoutedWord, verdict: CheckVerdict) => void;
   } = {},
 ): Promise<SpellFinding[] | undefined> {
-  // One check per (project, language): a project with several vernacular tags checks each span in its own.
-  const groups = new Map<string, { project: string; lang?: string; list: RoutedWord[] }>();
+  // One check per (project, ordered language set): the span's languages in priority order (O24) go to PanGloss, so a
+  // second language can decide a word; a span declaring one language sends just that one.
+  const groups = new Map<
+    string,
+    { project: string; lang?: string; languages?: string[]; list: RoutedWord[] }
+  >();
   for (const w of words) {
-    const key = `${w.project}\0${w.lang ?? ""}`;
+    const set = w.languages ?? (w.lang ? [w.lang] : undefined);
+    const key = `${w.project}\0${w.lang ?? ""}\0${(set ?? []).join("\u0001")}`;
     const g = groups.get(key) ?? {
       project: w.project,
       ...(w.lang ? { lang: w.lang } : {}),
+      ...(set ? { languages: set } : {}),
       list: [],
     };
     g.list.push(w);
@@ -95,13 +101,13 @@ export async function findMisspellings(
   }
   const severity = opts.severity ?? DEFAULT_SEVERITY;
   const found: SpellFinding[] = [];
-  for (const { project, lang, list } of groups.values()) {
+  for (const { project, lang, languages, list } of groups.values()) {
     const spell = spellOf(project);
     if (!spell) continue;
     const r = await spell.verdicts(
       list.map((w) => w.text),
       opts.signal,
-      lang ? [lang] : undefined,
+      languages,
     );
     if (!r.ok) {
       // Decided only by a loaded server's answer: the engine loads on this first request.

@@ -427,7 +427,7 @@ export class SpellController<D extends SpellDoc> {
     if (counted.size > maxWords) {
       // The cap: documents over it are skipped, not partly checked.
       this.#logOnce(
-        `Vern spell: ${doc.key} has more than ${maxWords} distinct words; not checked (vern.spell.maxWords).`,
+        `Vern spell: ${doc.key} has more than ${maxWords} distinct words; not checked until the document is reopened or refreshed (vern.spell.maxWords).`,
       );
       if (c) {
         c.capped = true;
