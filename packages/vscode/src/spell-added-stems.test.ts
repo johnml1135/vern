@@ -425,7 +425,6 @@ describe("saving an Added stem", () => {
       analyses: {},
       known: [],
       stems: { bad: [choice("ba")] },
-      grammarSemantic: "sem-1",
     });
     await fake.loadProject("/p");
     const saved = await saveStems(

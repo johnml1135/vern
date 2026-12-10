@@ -246,14 +246,6 @@ export function toWire(doc: LexiconDocument): LexiconDocument {
   return JSON.parse(serializeLexiconDocument(doc)) as LexiconDocument;
 }
 
-/**
- * The fingerprint PanGloss compares a document's `sourceGrammarFingerprint` with (`grammar_source_fingerprint` of
- * the grammar's semantic hash): `sha256_` and the hex sha256 of the `ready.grammarIdParts.semantic` string.
- */
-export function grammarFingerprint(semantic: string): string {
-  return `sha256_${createHash("sha256").update(semantic.replace(/\r\n?/g, "\n")).digest("hex")}`;
-}
-
 const isStr = (v: unknown): v is string => typeof v === "string";
 
 const DOC_KEYS = [

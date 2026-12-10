@@ -11,7 +11,6 @@ export {
   addRoot,
   emptyDocument,
   encodeSignature,
-  grammarFingerprint,
   guidFromEntryId,
   isClassSignature,
   type NewRoot,

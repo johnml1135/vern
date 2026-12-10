@@ -5,7 +5,6 @@ import {
   acceptRoots,
   type ClassChoice,
   classPickerFromIndex,
-  grammarFingerprint,
   inactiveNotice,
   type LexiconReport,
   type PanGlossEngine,
@@ -79,7 +78,7 @@ export function saveNotice(applied: Result<LexiconReport>): string | undefined {
 }
 
 /**
- * Writes the items as Added stems (with the fingerprint of the loaded grammar), then hands PanGloss the new lexicon
+ * Writes the items as Added stems (with an empty fingerprint, see `acceptRoots`), then hands PanGloss the new lexicon
  * (`lexicon`). A write that fails is the error; a lexicon that did not apply is in `applied`, the roots being saved.
  */
 export async function saveStems(
@@ -90,14 +89,7 @@ export async function saveStems(
   const target = deps.store(project);
   if (!target.ok) return target;
   const engine = await deps.engineFor(project);
-  const semantic =
-    engine.ok && engine.value.state.kind === "ready"
-      ? engine.value.state.grammarIdParts?.semantic
-      : undefined;
-  const written = acceptRoots(
-    { ...target.value, ...(semantic ? { fingerprint: grammarFingerprint(semantic) } : {}) },
-    items,
-  );
+  const written = acceptRoots(target.value, items);
   if (!written.ok) return written;
   if (!engine.ok) return engine;
   const applied = await engine.value.lexicon(written.value.document);

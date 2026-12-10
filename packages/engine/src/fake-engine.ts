@@ -59,8 +59,6 @@ export interface FakeEngineData {
   noLexicon?: boolean;
   /** Stems whose entry `lexicon` reports inactive (the grammar no longer has the class), as PanGloss would. */
   inactiveStems?: string[];
-  /** The grammar's `ready.grammarIdParts.semantic`; absent: `ready` sends no parts. */
-  grammarSemantic?: string;
 }
 
 /** In-memory backend so views can be built before a real backend exists. */
@@ -95,9 +93,6 @@ export class FakeEngine implements PanGlossEngine {
       kind: "ready",
       project: path,
       loadMs: 0,
-      ...(this.#data.grammarSemantic !== undefined
-        ? { grammarIdParts: { semantic: this.#data.grammarSemantic } }
-        : {}),
       capabilities: [
         "parse",
         "check",
