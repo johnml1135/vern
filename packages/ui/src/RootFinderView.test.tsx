@@ -321,17 +321,21 @@ describe("RootFinderView windowing", () => {
   });
 
   it("rows say where they are without any DOM write from the view", () => {
-    const spy = vi.spyOn(Element.prototype, "setAttribute");
-    try {
-      render(<RootFinderView {...props(base({ rows: many(5000) }))} />);
-      const first = screen.getAllByRole("treeitem")[0] as HTMLElement;
-      expect(first.getAttribute("aria-posinset")).toBe("1");
-      expect(first.getAttribute("aria-setsize")).toBe("5000");
-      const written = spy.mock.calls.filter(([n]) => n === "aria-posinset" || n === "aria-setsize");
-      expect(written).toHaveLength(0);
-    } finally {
-      spy.mockRestore();
-    }
+    const state = base({ rows: many(5000) });
+    const { container, rerender } = render(<RootFinderView {...props(state)} />);
+    const first = screen.getAllByRole("treeitem")[0] as HTMLElement;
+    expect(first.getAttribute("aria-posinset")).toBe("1");
+    expect(first.getAttribute("aria-setsize")).toBe("5000");
+    // A layout effect that re-sets the attributes on a commit shows up as a mutation record, even for the same value.
+    const watch = new MutationObserver(() => {});
+    watch.observe(container, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["aria-posinset", "aria-setsize"],
+    });
+    rerender(<RootFinderView {...props(state)} />);
+    expect(watch.takeRecords()).toHaveLength(0);
+    watch.disconnect();
   });
 
   it("keeps an open editor's draft when a different row is accepted", () => {
