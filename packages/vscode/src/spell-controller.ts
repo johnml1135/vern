@@ -75,6 +75,12 @@ export const glossOf = (stem: string, properNoun: boolean, typed = ""): string =
 
 const classLabel = (c: ClassSignature): string => classPickerFromCatalog([c])[0]?.label ?? c.id;
 
+/** The accepted words of one finished run, and whether the run covered the whole document. */
+export interface AcceptedShare {
+  readonly counts: readonly AcceptedCount[];
+  readonly complete: boolean;
+}
+
 /** A document as the controller sees it: a stable key and a version that changes with every edit. */
 export interface SpellDoc {
   readonly key: string;
@@ -129,7 +135,12 @@ export interface SpellControllerDeps<D extends SpellDoc> {
    * language share, O30), or `undefined` when the run gave none (spell checking off, document skipped). A
    * subscriber to check results: it never changes what is checked or when.
    */
-  accepted?(doc: D, counts: readonly AcceptedCount[] | undefined): void;
+  accepted?(doc: D, share: AcceptedShare | undefined): void;
+  /**
+   * Whether a run checks the whole document. Absent: it does. A run that checks only ranges (#103) reports
+   * `complete: false`, so its counts never replace the document's share.
+   */
+  covers?(doc: D): boolean;
   /** A line for the output channel (never a popup). */
   log(line: string): void;
 }
@@ -297,10 +308,16 @@ export class SpellController<D extends SpellDoc> {
     this.#found.set(doc.key, result);
     this.#deps.publish(doc, result);
     // A PanGloss without `check` accepted nothing because it answered nothing: no share, not an empty one.
-    const answered = [...seen.values()].includes(false);
+    // A document with no words has no share either, so nothing is assumed for it.
+    const answered = checkable.length > 0 && [...seen.values()].includes(false);
     this.#deps.accepted?.(
       doc,
-      answered ? [...accepted].map(([language, e]) => ({ language, ...e })) : undefined,
+      answered
+        ? {
+            counts: [...accepted].map(([language, e]) => ({ language, ...e })),
+            complete: this.#deps.covers?.(doc) ?? true,
+          }
+        : undefined,
     );
   }
 

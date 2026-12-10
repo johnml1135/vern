@@ -1,5 +1,4 @@
 import {
-  type AcceptedCount,
   extractFiles,
   type LensSpan,
   languageBreakdown,
@@ -15,6 +14,7 @@ import {
   type LensState,
   lensPickItems,
 } from "../language-lens.ts";
+import type { AcceptedShare } from "../spell-controller.ts";
 import { languageStatus } from "../status.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 
@@ -27,7 +27,7 @@ export interface LanguageLensDeps {
   /** The accepted words of each finished spell check (features/spellcheck.ts), the data of the share (O30). */
   onAccepted: vscode.Event<{
     document: vscode.TextDocument;
-    counts: readonly AcceptedCount[] | undefined;
+    share: AcceptedShare | undefined;
   }>;
 }
 
@@ -229,7 +229,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     vscode.commands.registerCommand(TOGGLE, toggle),
     vscode.commands.registerCommand(BREAKDOWN, breakdown),
     deps.onChange(refreshAll),
-    deps.onAccepted((e) => controller.setAccepted(asDoc(e.document), e.counts)),
+    deps.onAccepted((e) => controller.setAccepted(asDoc(e.document), e.share)),
     vscode.workspace.onDidOpenTextDocument((d) => schedule(d)),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.contentChanges.length > 0) schedule(e.document);

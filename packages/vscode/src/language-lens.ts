@@ -6,6 +6,7 @@ import {
 } from "@vern/engine";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
+import type { AcceptedShare } from "./spell-controller.ts";
 
 /**
  * What the breakdown of a document is made of (O30): `declared` is each span's declared language by word
@@ -51,6 +52,7 @@ export class LanguageLensController<D extends LensDoc> {
   readonly #states = new Map<string, LensState>();
   /** The declared state of each document, before the accepted share replaces its breakdown. */
   readonly #declared = new Map<string, LensState>();
+  /** The last complete accepted share of each document: a partial run never replaces it. */
   readonly #accepted = new Map<string, readonly AcceptedCount[]>();
 
   constructor(deps: LensDeps<D>) {
@@ -85,9 +87,10 @@ export class LanguageLensController<D extends LensDoc> {
    * subscription to results that the spell controller already debounces, so nothing here schedules a check.
    * Held until the spans are read; the lens then shows the share of accepted words.
    */
-  setAccepted(doc: D, counts: readonly AcceptedCount[] | undefined): void {
-    if (counts) this.#accepted.set(doc.key, counts);
-    else this.#accepted.delete(doc.key);
+  setAccepted(doc: D, share: AcceptedShare | undefined): void {
+    if (!share) this.#accepted.delete(doc.key);
+    else if (share.complete) this.#accepted.set(doc.key, share.counts);
+    // A partial run (checked ranges only) keeps the last complete share, or the declared one if none.
     const declared = this.#declared.get(doc.key);
     if (declared) this.#show(doc, declared);
   }
