@@ -1,4 +1,4 @@
-import { type SearchState, SearchView } from "@vern/ui";
+import { type HostPush, type SearchState, SearchView } from "@vern/ui";
 import { useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { onHostMessage, rpc } from "./host-rpc.ts";
@@ -20,7 +20,7 @@ function App() {
     refresh();
     // The host posts this when the search started, finished or was cancelled.
     return onHostMessage((m) => {
-      const type = (m as { type?: string } | null)?.type;
+      const type = (m as HostPush | null)?.type;
       if (type === "vern.changed") refresh();
       // The host posts this when the view is revealed: the cursor goes to the query box.
       if (type === "vern.focus") setFocusTick((n) => n + 1);

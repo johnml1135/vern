@@ -8,6 +8,7 @@ export type {
   GuideQueryOutcome,
   GuideQueryResult,
   GuideReference,
+  HostPush,
   Method,
   PanelState,
   RootAcceptFailure,

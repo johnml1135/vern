@@ -18,7 +18,7 @@ import {
   type WorkspaceOutcome,
 } from "@vern/engine";
 import type { CodeExtractors, Diagnostic } from "@vern/extract";
-import type { Api, Handlers, SearchState } from "@vern/ui/host";
+import type { Api, Handlers, HostPush, SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
@@ -28,6 +28,7 @@ import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
 import { entryChoices, SearchController } from "../search-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { QueryCorpus } from "./guide-queries.ts";
+import { RevealFocus } from "./reveal-focus.ts";
 
 export interface SearchDeps {
   /** The engine (screens and confirms) and lexicon for the open project, or why there are none. */
@@ -95,6 +96,9 @@ const LAST_QUERY = "vern.search.lastQuery";
 /** Morpheme search (#11): a command with a query input, and a results page with cancel in the Vern sidebar. */
 export function register(context: vscode.ExtensionContext, deps: SearchDeps): SearchFeature {
   let view: vscode.WebviewView | undefined;
+  const revealFocus = new RevealFocus(
+    () => void view?.webview.postMessage({ type: "vern.focus" } satisfies HostPush),
+  );
   /** The files of the last run, by the name the engine reported, so a click can open one. */
   let uris = new Map<string, vscode.Uri>();
   /** Files of the current run that are open in an editor (the only ones shown in Problems). */
@@ -300,7 +304,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         value: { ...r.value, problemFiles: r.value.problemFiles.filter((p) => !shown.has(p)) },
       };
     },
-    () => void view?.webview.postMessage({ type: "vern.changed" }),
+    () => void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush),
   );
   const syncProject = () => {
     const p = deps.session.project;
@@ -354,10 +358,12 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       v.webview.options = { enableScripts: true, localResourceRoots: [pageRoot(context, page)] };
       wirePage(context, v.webview, page);
       // Revealing the view (the Vern icon, the Search tab) puts the cursor in the query box. Only a
-      // change to visible does: VS Code restoring the sidebar at startup resolves the view without one.
+      // change to visible does: VS Code restoring the sidebar at startup resolves the view without one,
+      // so the first reveal after startup does not focus (a focus call inside a webview VS Code has not
+      // focused is deferred, not dropped, so posting one at resolve could steal focus on restore).
       v.onDidChangeVisibility(
         () => {
-          if (v.visible) void v.webview.postMessage({ type: "vern.focus" });
+          if (v.visible) revealFocus.revealed();
         },
         undefined,
         context.subscriptions,
@@ -420,7 +426,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         }));
       if (query === undefined || query.trim() === "") return undefined;
       // Reveal the sidebar view first so its page is there to show the run.
-      await vscode.commands.executeCommand(`${SEARCH_VIEW}.focus`);
+      await revealFocus.quietly(() => vscode.commands.executeCommand(`${SEARCH_VIEW}.focus`));
       await runWithProgress(query);
       return controller.state;
     }),

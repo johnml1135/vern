@@ -119,6 +119,13 @@ export interface EntryChoice {
 }
 
 /** The search view's whole state as plain JSON; `outcome` is the last finished search's. */
+/** What the extension host pushes to a webview besides rpc replies. */
+export type HostPush =
+  /** The state moved: ask for it again. */
+  | { type: "vern.changed" }
+  /** The Search view was revealed to the person: put the cursor in the query box. */
+  | { type: "vern.focus" };
+
 export interface SearchState {
   /** The query text as typed. */
   query: string;
