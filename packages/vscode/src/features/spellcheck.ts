@@ -340,7 +340,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
               vscode.CodeActionKind.QuickFix,
             );
             a.diagnostics = [d];
-            if (r.otherDisabled) a.disabled = { reason: r.otherDisabled };
             a.command = {
               command: ADD_STEM_OTHER_COMMAND,
               title: "Add stem: other",

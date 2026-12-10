@@ -387,8 +387,6 @@ export class SpellController<D extends SpellDoc> {
         fixes: QuickFix[];
         stems: StemOption[];
         other: boolean;
-        /** Set when the Other... entry is shown but disabled, with why. */
-        otherDisabled?: string;
         edit: boolean;
       }
     | undefined
@@ -403,10 +401,9 @@ export class SpellController<D extends SpellDoc> {
     const spell = await this.#deps.spellOf(f.project);
     if (!spell) return { finding: f, fixes: [], ...none };
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
-    const [lookup, stems, classes] = await Promise.all([
+    const [lookup, stems] = await Promise.all([
       spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
       port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
-      port ? spell.stemClasses(signal) : Promise.resolve(undefined),
     ]);
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
     if (!port) return { finding: f, fixes, ...none };
@@ -422,7 +419,6 @@ export class SpellController<D extends SpellDoc> {
       fixes,
       stems: options,
       other: true,
-      ...(classes?.kind === "cannotAdd" ? { otherDisabled: CANNOT_ADD_STEMS } : {}),
       edit: true,
     };
   }
