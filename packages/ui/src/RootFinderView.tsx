@@ -1,4 +1,13 @@
-import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActionBar,
   Alert,
@@ -28,7 +37,7 @@ export interface RootFinderViewProps {
 
 /** Fixed item heights, so the list can draw only the items in view: a candidate row, one of its words, its editor. */
 export const ROW_HEIGHT = 22;
-export const EDITOR_HEIGHT = 72;
+export const EDITOR_HEIGHT = 132;
 export const VIEWPORT_HEIGHT = 330;
 const OVERSCAN_PX = 6 * ROW_HEIGHT;
 
@@ -90,32 +99,41 @@ const flip = (key: string) => (set: ReadonlySet<string>) => {
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const FILTER_DEBOUNCE_MS = 250;
 
+interface Draft {
+  stem: string;
+  classId: string;
+  gloss: string;
+}
+
+/** The edit form for one root. The draft lives in the view, so scrolling the row out of the window keeps it. */
 function RowEditor({
   row,
+  draft,
   classes,
+  onDraft,
   onAccept,
 }: {
   row: RootRowState;
+  draft: Draft;
   classes: RootFinderState["classes"];
+  onDraft: (key: string, draft: Draft) => void;
   onAccept: (item: RootAcceptItem) => void;
 }) {
-  const [stem, setStem] = useState(row.stem);
-  const [classId, setClassId] = useState(row.classId);
-  const [gloss, setGloss] = useState("");
+  const set = (patch: Partial<Draft>) => onDraft(row.key, { ...draft, ...patch });
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (stem.trim() === "") return;
-    onAccept({ key: row.key, stem, classId, gloss });
+    if (draft.stem.trim() === "") return;
+    onAccept({ key: row.key, ...draft });
   };
   return (
     <form className="vern-roots-edit" onSubmit={submit} aria-label="Edit root">
       <label>
         Stem
-        <input value={stem} onChange={(e) => setStem(e.target.value)} />
+        <input value={draft.stem} onChange={(e) => set({ stem: e.target.value })} />
       </label>
       <label>
         Class
-        <select value={classId} onChange={(e) => setClassId(e.target.value)}>
+        <select value={draft.classId} onChange={(e) => set({ classId: e.target.value })}>
           {classes.map((c) => (
             <option key={c.id} value={c.id}>
               {c.label}
@@ -125,9 +143,9 @@ function RowEditor({
       </label>
       <label>
         Gloss
-        <input value={gloss} onChange={(e) => setGloss(e.target.value)} />
+        <input value={draft.gloss} onChange={(e) => set({ gloss: e.target.value })} />
       </label>
-      <button type="submit" disabled={stem.trim() === ""}>
+      <button type="submit" disabled={draft.stem.trim() === ""}>
         Accept edited root
       </button>
     </form>
@@ -156,16 +174,19 @@ function Parse({ word, stem }: { word: RootWordState; stem: string }) {
   );
 }
 
+/** An absolutely placed list item; `pos` is its place in the whole flat list, which the view marks on the tree item. */
 const Slot = ({
   top,
   height,
+  pos,
   children,
 }: {
   top: number;
   height: number;
+  pos: number;
   children: React.ReactNode;
 }) => (
-  <div className="vern-roots-slot" style={{ top, height }}>
+  <div className="vern-roots-slot" data-pos={pos} style={{ top, height }}>
     {children}
   </div>
 );
@@ -175,6 +196,7 @@ interface RowActions {
   toggleOpen: (key: string) => void;
   toggleEdit: (key: string) => void;
   accept: (items: RootAcceptItem[]) => void;
+  draft: (key: string, draft: Draft) => void;
   reject: (keys: string[]) => void;
 }
 
@@ -182,6 +204,7 @@ interface RowActions {
 const RootRowItem = memo(function RootRowItem({
   row,
   top,
+  pos,
   selected,
   expanded,
   maxTokens,
@@ -189,13 +212,14 @@ const RootRowItem = memo(function RootRowItem({
 }: {
   row: RootRowState;
   top: number;
+  pos: number;
   selected: boolean;
   expanded: boolean;
   maxTokens: number;
   actions: RowActions;
 }) {
   return (
-    <Slot top={top} height={ROW_HEIGHT}>
+    <Slot top={top} pos={pos} height={ROW_HEIGHT}>
       <TreeRow
         depth={0}
         expanded={expanded}
@@ -252,13 +276,15 @@ const WordItem = memo(function WordItem({
   word,
   stem,
   top,
+  pos,
 }: {
   word: RootWordState;
   stem: string;
   top: number;
+  pos: number;
 }) {
   return (
-    <Slot top={top} height={ROW_HEIGHT}>
+    <Slot top={top} pos={pos} height={ROW_HEIGHT}>
       <TreeRow
         depth={1}
         label={<span className="vern-roots-word vern-vernacular">{word.word}</span>}
@@ -275,18 +301,28 @@ const WordItem = memo(function WordItem({
 
 const EditorItem = memo(function EditorItem({
   row,
+  draft,
   top,
+  pos,
   classes,
   actions,
 }: {
   row: RootRowState;
+  draft: Draft | undefined;
   top: number;
+  pos: number;
   classes: RootFinderState["classes"];
   actions: RowActions;
 }) {
   return (
-    <Slot top={top} height={EDITOR_HEIGHT}>
-      <RowEditor row={row} classes={classes} onAccept={(item) => actions.accept([item])} />
+    <Slot top={top} pos={pos} height={EDITOR_HEIGHT}>
+      <RowEditor
+        row={row}
+        draft={draft ?? { stem: row.stem, classId: row.classId, gloss: "" }}
+        classes={classes}
+        onDraft={actions.draft}
+        onAccept={(item) => actions.accept([item])}
+      />
     </Slot>
   );
 });
@@ -303,7 +339,10 @@ export function RootFinderView(props: RootFinderViewProps) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<string | undefined>();
+  const [draft, setDraft] = useState<(Draft & { key: string }) | undefined>();
   const [scrollTop, setScrollTop] = useState(0);
+  const viewport = useRef<HTMLDivElement>(null);
+  const pendingFocus = useRef<number | undefined>(undefined);
   const ci = !matchCase;
   const sent = useRef({ pattern: state.filter.pattern, ci: state.filter.caseInsensitive });
   const latest = useRef({ onAccept, onReject });
@@ -326,13 +365,16 @@ export function RootFinderView(props: RootFinderViewProps) {
       toggleOpen: (key) => setOpen(flip(key)),
       toggleEdit: (key) => {
         setEditing((prev) => (prev === key ? undefined : key));
+        setDraft(undefined);
         setOpen((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
       },
       accept: (items) => {
         latest.current.onAccept(items);
         setSelected(new Set());
         setEditing(undefined);
+        setDraft(undefined);
       },
+      draft: (key, d) => setDraft({ key, ...d }),
       reject: (keys) => latest.current.onReject(keys),
     }),
     [],
@@ -350,6 +392,34 @@ export function RootFinderView(props: RootFinderViewProps) {
     (e: React.UIEvent<HTMLDivElement>) => setScrollTop(e.currentTarget.scrollTop),
     [],
   );
+  // Home and End go to the ends of the whole list, not the edge of the drawn window: scroll there, then focus.
+  const onKeyDownCapture = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Home" && e.key !== "End") return;
+    if ((e.target as HTMLElement).getAttribute("role") !== "treeitem") return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = viewport.current;
+    if (!el || layout.items.length === 0) return;
+    const home = e.key === "Home";
+    pendingFocus.current = home ? 0 : layout.items.length - 1;
+    el.scrollTop = home ? 0 : Math.max(0, layout.height - VIEWPORT_HEIGHT);
+    setScrollTop(el.scrollTop);
+  };
+  // The kit's tree item has no position props: mark where each drawn item sits in the whole list, then
+  // move focus to the item a Home or End asked for once it is drawn.
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    for (const slot of el.querySelectorAll<HTMLElement>(".vern-roots-slot")) {
+      const item = slot.querySelector<HTMLElement>('[role="treeitem"]');
+      item?.setAttribute("aria-posinset", String(Number(slot.dataset.pos) + 1));
+      item?.setAttribute("aria-setsize", String(layout.items.length));
+      if (pendingFocus.current !== undefined && Number(slot.dataset.pos) === pendingFocus.current) {
+        pendingFocus.current = undefined;
+        item?.focus();
+      }
+    }
+  });
   const busy = state.status === "running" || state.status === "scanning";
   const canRun = state.availability === "ready" && !busy && (state.matching ?? 0) > 0;
   const noStems = state.availability === "no-stems";
@@ -454,7 +524,8 @@ export function RootFinderView(props: RootFinderViewProps) {
         >
           <Tree label="Root candidates">
             <div className="vern-roots-canvas" style={{ height: layout.height }}>
-              {layout.items.slice(win.start, win.end).map((it) => {
+              {layout.items.slice(win.start, win.end).map((it, i) => {
+                const pos = win.start + i;
                 const row = state.rows[it.row] as RootRowState;
                 if (it.kind === "row")
                   return (
@@ -462,6 +533,7 @@ export function RootFinderView(props: RootFinderViewProps) {
                       key={row.key}
                       row={row}
                       top={it.top}
+                      pos={pos}
                       selected={selected.has(row.key)}
                       expanded={open.has(row.key)}
                       maxTokens={maxTokens}
@@ -476,6 +548,7 @@ export function RootFinderView(props: RootFinderViewProps) {
                       word={word}
                       stem={row.stem}
                       top={it.top}
+                      pos={pos}
                     />
                   );
                 }
@@ -483,7 +556,9 @@ export function RootFinderView(props: RootFinderViewProps) {
                   <EditorItem
                     key={`${row.key}/edit`}
                     row={row}
+                    draft={draft?.key === row.key ? draft : undefined}
                     top={it.top}
+                    pos={pos}
                     classes={state.classes}
                     actions={actions}
                   />

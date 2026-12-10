@@ -54,18 +54,22 @@
   text-decoration: underline;
 }
 .vern-roots-edit {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: end;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 4px;
   height: 100%;
   overflow: auto;
   padding: 4px 8px;
   box-sizing: border-box;
 }
 .vern-roots-edit label {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.vern-roots-edit button {
+  justify-self: start;
 }
 .vern-muted {
   color: var(--vern-muted);
