@@ -118,7 +118,7 @@ const stable = (v: unknown): unknown => {
 // Every recorded transcript was recorded from this binary on the witness; replaying each request
 // live must give the recorded reply, so the recordings cannot drift from what the pin does.
 describe.skipIf(!bin || !fwdata)("live transcripts", () => {
-  for (const name of ["witness", "segment"]) {
+  for (const name of ["witness", "segment", "lexicon"]) {
     it(`replays ${name}.transcript.jsonl as recorded`, async () => {
       const { entries } = parseTranscript(
         readFileSync(new URL(`../fixtures/${name}.transcript.jsonl`, import.meta.url), "utf8"),

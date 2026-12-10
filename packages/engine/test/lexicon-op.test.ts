@@ -18,19 +18,24 @@ import type { ServeResult } from "../src/serve-client.ts";
 // biome-ignore lint/suspicious/noExplicitAny: tests poke a raw JSON document at any depth
 type Raw = any;
 
-// lexicon.transcript.jsonl is HAND-WRITTEN from PanGloss #1112's serve-protocol.md, not recorded: re-record it on
-// the real v0.39.27 binary in the pin PR.
+// lexicon.transcript.jsonl was recorded on the real v0.39.27 binary (scripts/record-transcript.mjs, requests in
+// fixtures/requests/lexicon.requests.jsonl) on a copy of the MIT conformance witness; the live test replays it.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const fixturePath = fileURLToPath(new URL("./fixtures/lexicon.transcript.jsonl", import.meta.url));
 const lines = readFileSync(fixturePath, "utf8")
   .trim()
   .split("\n")
   .map((l) => JSON.parse(l) as Raw);
-/** The fixture's three documents by grammarName: Active, Inactive, Invalid. */
+/** The fixture's documents by the stem of their first entry: Active (ga), Inactive (kitab), Invalid (dup). */
 const docs = Object.fromEntries(
   lines
-    .filter((l) => l.request?.op === "lexicon")
-    .map((l) => [l.request.document.grammarName as string, l.request.document as LexiconDocument]),
+    .filter((l) => l.request?.op === "lexicon" && l.request.document.grammarName === "w")
+    .map((l) => [
+      { ga: "Active", kitab: "Inactive", dup: "Invalid" }[
+        l.request.document.entries[0].stem as string
+      ],
+      l.request.document as LexiconDocument,
+    ]),
 ) as Record<"Active" | "Inactive" | "Invalid", LexiconDocument>;
 
 const engines: ServeEngine[] = [];
@@ -65,13 +70,14 @@ const report = (over: Partial<LexiconReport> = {}): LexiconReport => ({
   ...over,
 });
 
-describe("the hand-written fixture documents are valid schemaVersion 2", () => {
-  it("round trip through the strict validator and toWire unchanged", () => {
-    for (const d of Object.values(docs)) {
+describe("the recorded fixture documents are schemaVersion 2", () => {
+  it("round trip through the strict validator and toWire unchanged, but the duplicate id is refused by vern too", () => {
+    for (const d of [docs.Active, docs.Inactive]) {
       const v = validateLexiconDocument(d);
       expect(v.ok).toBe(true);
       expect(toWire(d)).toEqual(d);
     }
+    expect(validateLexiconDocument(docs.Invalid).ok).toBe(false);
   });
 });
 
@@ -91,7 +97,11 @@ describe("ServeEngine lexicon: the typed answer", () => {
       inactive: [{ id: "pgl_AAAAAAAAAAAAAAAAAAAAAA", stem: "kitab" }],
       truncated: false,
     });
-    expect(bad.ok && bad.value.inactive[0]?.diagnostics[0]).toMatch(/^missingSignature:sig_/);
+    // Recorded: the stem is not a shape the witness takes, and its class is not the grammar's.
+    expect(bad.ok && bad.value.inactive[0]?.diagnostics).toEqual([
+      "invalidShape",
+      expect.stringMatching(/^missingSignature:sig_/),
+    ]);
   });
 
   it("sends exactly the v2 keys: a document with stray keys still matches the recorded request", async () => {
@@ -241,13 +251,13 @@ describe("what the user is told", () => {
 
 describe("FakeEngine lexicon", () => {
   it("answers a report, and lists the stems named in inactiveStems as inactive", async () => {
-    const f = new FakeEngine({ analyses: {}, known: [], stems: {}, inactiveStems: ["kitab"] });
+    const f = new FakeEngine({ analyses: {}, known: [], stems: {}, inactiveStems: ["ga"] });
     await f.loadProject("p");
     const r = await f.lexicon(docs.Active);
     expect(r.ok && r.value).toMatchObject({
       entryCount: 1,
       inactiveEntries: ["pgl_AAAAAAAAAAAAAAAAAAAAAA"],
-      inactive: [{ stem: "kitab" }],
+      inactive: [{ stem: "ga" }],
     });
   });
 });
