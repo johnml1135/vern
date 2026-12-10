@@ -39,6 +39,7 @@ import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, ignoreFilePath, wordsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
+import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
@@ -138,6 +139,29 @@ const settings = () => {
     maxWords: Math.max(1, c.get<number>("maxWords") ?? 5000),
   };
 };
+
+/** Lines read beyond the screen each way, so a short scroll finds its lines checked. */
+const VISIBLE_MARGIN_LINES = 40;
+
+/** What the editors showing `doc` can see, with a margin; the whole document when no editor shows it (#103). */
+function visibleOffsets(doc: vscode.TextDocument): Span[] {
+  const shown = vscode.window.visibleTextEditors.filter(
+    (e) => e.document.uri.toString() === doc.uri.toString(),
+  );
+  if (shown.length === 0) return [[0, doc.getText().length]];
+  return mergeSpans(
+    shown.flatMap((e) =>
+      e.visibleRanges.map((r): Span => {
+        const first = Math.max(0, r.start.line - VISIBLE_MARGIN_LINES);
+        const last = Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES);
+        return [
+          doc.offsetAt(new vscode.Position(first, 0)),
+          doc.offsetAt(doc.lineAt(last).range.end),
+        ];
+      }),
+    ),
+  );
+}
 
 const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
   Object.create(d, { key: { get: () => d.uri.toString() } });
@@ -259,7 +283,13 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       deps.hasProject() &&
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
       deps.analysis()?.isVernDocument(doc) === true,
-    words: async (doc, signal) => (await deps.analysis()?.quietWords(doc, signal)) ?? [],
+    words: async (doc, signal, range) =>
+      (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
+    visible: (doc) => visibleOffsets(doc),
+    align: (doc, [a, b]) => [
+      doc.offsetAt(doc.lineAt(doc.positionAt(a)).range.start),
+      doc.offsetAt(doc.lineAt(doc.positionAt(b)).range.end),
+    ],
     spellOf: spellEngine,
     ignored: async (doc, lang) => {
       const root = rootOf(doc.uri);
@@ -294,8 +324,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     docs.set(d.uri.toString(), d);
     return asDoc(d);
   };
-  const scheduleDoc = (d: vscode.TextDocument, delay?: number) =>
-    controller.schedule(track(d), delay);
+  const scheduleDoc = (d: vscode.TextDocument, delay?: number, edits?: readonly TextEdit[]) =>
+    controller.schedule(track(d), delay, edits);
 
   async function refreshAll(): Promise<void> {
     // A document VS Code still lists after a delete or a lost close event must not get its diagnostics back.
@@ -624,8 +654,19 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       scheduleDoc(d);
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.contentChanges.length > 0) scheduleDoc(e.document);
+      if (e.contentChanges.length > 0)
+        scheduleDoc(
+          e.document,
+          undefined,
+          e.contentChanges.map((c) => ({
+            start: c.rangeOffset,
+            oldLength: c.rangeLength,
+            newLength: c.text.length,
+          })),
+        );
     }),
+    // Scrolling reads only the lines that came into view.
+    vscode.window.onDidChangeTextEditorVisibleRanges((e) => scheduleDoc(e.textEditor.document)),
     vscode.workspace.onDidCloseTextDocument((d) => {
       controller.close(track(d));
       docs.delete(d.uri.toString());

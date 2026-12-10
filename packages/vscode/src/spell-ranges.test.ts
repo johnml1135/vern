@@ -46,9 +46,7 @@ describe("spell ranges", () => {
     expect(applyEditToSpans([[20, 30]], { start: 10, oldLength: 5, newLength: 2 })).toEqual([
       [17, 27],
     ]);
-    expect(applyEditToSpans([[0, 8]], { start: 10, oldLength: 5, newLength: 2 })).toEqual([
-      [0, 8],
-    ]);
+    expect(applyEditToSpans([[0, 8]], { start: 10, oldLength: 5, newLength: 2 })).toEqual([[0, 8]]);
   });
 
   it("drops items the edit touches and shifts those after it", () => {

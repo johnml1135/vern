@@ -54,7 +54,12 @@ export interface AnalysisFeature {
   /** Whether `vern.analysis.documentSelector` matches the document: the documents Vern reads as vernacular. */
   isVernDocument(doc: vscode.TextDocument): boolean;
   /** Every vernacular word of the document with its project, quietly (a failure is logged, never shown). Empty when cancelled. */
-  quietWords(doc: vscode.TextDocument, signal?: AbortSignal): Promise<RoutedWord[]>;
+  quietWords(
+    doc: vscode.TextDocument,
+    signal?: AbortSignal,
+    /** Offsets to read (whole lines); absent: the whole document (#103). */
+    range?: readonly [number, number],
+  ): Promise<RoutedWord[]>;
 }
 
 const SELECTOR_KEY = "analysis.documentSelector";
@@ -390,7 +395,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }),
   );
 
-  async function quietWords(doc: vscode.TextDocument, signal?: AbortSignal): Promise<RoutedWord[]> {
+  async function quietWords(
+    doc: vscode.TextDocument,
+    signal?: AbortSignal,
+    range?: readonly [number, number],
+  ): Promise<RoutedWord[]> {
     const routing = await wordRouting(true);
     if (!routing) return [];
     const ready = deps.dictionaryReady ? await deps.dictionaryReady() : false;
@@ -406,6 +415,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
           }
         : {}),
       ...(signal ? { signal } : {}),
+      ...(range ? { range } : {}),
     });
     if (!r.ok) {
       if (!signal?.aborted) deps.log(`Vern: ${r.error.message}`);

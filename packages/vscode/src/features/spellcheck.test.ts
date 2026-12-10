@@ -88,6 +88,10 @@ vi.mock("vscode", () => ({
       return { dispose: () => {} };
     },
   },
+  window: {
+    visibleTextEditors: [],
+    onDidChangeTextEditorVisibleRanges: h.on("visible"),
+  },
   workspace: {
     getConfiguration: () => ({ get: (k: string) => h.state.config[k] }),
     getWorkspaceFolder: () => (h.state.root ? { uri: { fsPath: h.state.root } } : undefined),
@@ -136,7 +140,9 @@ vi.mock("../spell-ignore.ts", () => ({
 
 import { register } from "./spellcheck.ts";
 
-const mkDoc = (name: string, version = 1, text = "") => ({
+const mkDoc = (name: string, version = 1, text = "bad ok") => ({
+  lineAt: () => ({ range: { start: 0, end: text.length } }),
+  lineCount: 1,
   uri: { scheme: "file", toString: () => `file:///${name}` },
   version,
   positionAt: (n: number) => n,
@@ -254,7 +260,10 @@ describe("features/spellcheck lifecycle", () => {
     fire("watchDelete", { toString: () => "file:///dir" });
     expect(h.state.diagnostics.size).toBe(0);
     // A run still waiting out its debounce when the file is deleted never publishes.
-    fire("change", { document: a, contentChanges: [{}] });
+    fire("change", {
+      document: a,
+      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
+    });
     fire("watchDelete", a.uri);
     await vi.advanceTimersByTimeAsync(1000);
     expect(h.state.diagnostics.size).toBe(0);

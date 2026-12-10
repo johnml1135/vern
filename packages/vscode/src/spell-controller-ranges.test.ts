@@ -37,7 +37,7 @@ function setup(text: string, visible: [number, number][], maxWords = 1000) {
       ranges.push(range);
       const [a, b] = range ?? [0, d.text.length];
       const out: RoutedWord[] = [];
-      for (const m of d.text.slice(a, b).matchAll(/\p{L}+/gu))
+      for (const m of d.text.slice(a, b).matchAll(/[\p{L}\p{N}]+/gu))
         out.push({
           text: m[0],
           start: a + m.index,
@@ -113,7 +113,11 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     // Type "xx" before "ok2": line 2 grows by 3 ("xx " inserted at 14).
     t.doc.text = "bad1 ok1\nbad2 xx ok2\nbad3 ok3\n";
     t.doc.version = 2;
-    t.doc.visible = [[0, 8], [9, 20], [21, 29]];
+    t.doc.visible = [
+      [0, 8],
+      [9, 20],
+      [21, 29],
+    ];
     t.c.schedule(t.doc, undefined, [{ start: 14, oldLength: 0, newLength: 3 }]);
     await vi.advanceTimersByTimeAsync(20);
     expect(last(t.ranges)).toEqual([9, 20]);
@@ -167,7 +171,10 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     await vi.advanceTimersByTimeAsync(20);
     t.c.refresh([t.doc]);
     await vi.advanceTimersByTimeAsync(20);
-    expect(t.ranges).toEqual([[0, 8], [0, 8]]);
+    expect(t.ranges).toEqual([
+      [0, 8],
+      [0, 8],
+    ]);
   });
 });
 

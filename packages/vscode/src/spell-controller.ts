@@ -22,6 +22,15 @@ import {
   type SpellFinding,
   scriptQuickFix,
 } from "./spell-checker.ts";
+import {
+  applyEditToItems,
+  applyEditToSpans,
+  mergeSpans,
+  type Span,
+  sequential,
+  subtractSpans,
+  type TextEdit,
+} from "./spell-ranges.ts";
 
 /** The most Fix to... entries the menu shows (owner order, 2026-12-09 R4 Q4). */
 export const MAX_FIXES = 5;
@@ -106,8 +115,18 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   settings(): SpellSettings;
   /** The document is one Vern reads as vernacular, there is a project, and the scheme is checkable. */
   eligible(doc: D): boolean;
-  /** Every vernacular word of the document with its project (quiet). */
-  words(doc: D, signal: AbortSignal): Promise<RoutedWord[]>;
+  /**
+   * The vernacular words of the document with their project (quiet): of `range` only when given (whole lines, so no
+   * word is cut), else of the whole document.
+   */
+  words(doc: D, signal: AbortSignal, range?: Span): Promise<RoutedWord[]>;
+  /**
+   * The offset ranges worth checking now: what the person can see, with some margin. Absent: the whole document is
+   * checked every time (nothing is kept between runs). A document no editor shows reports its whole length.
+   */
+  visible?(doc: D): readonly Span[];
+  /** `range` widened to whole lines, so a word at its edge is read whole. Absent: as given. */
+  align?(doc: D, range: Span): Span;
   /** A project's spell engine; may load the project. Undefined when its engine is not available. */
   spellOf(project: string): Promise<SpellEngine | undefined>;
   /** The ignore list of a document's workspace folder for a language (absent: the session language). Empty when none. */
@@ -151,6 +170,19 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   log(line: string): void;
 }
 
+const overlaps = (spans: readonly Span[], x: { start: number; end: number }): boolean =>
+  spans.some(([a, b]) => x.start < b && x.end > a);
+
+/** What an earlier run settled for a document: which offsets it covers and what it found there. */
+interface Checked {
+  /** Offsets whose words were all checked. */
+  covered: Span[];
+  /** Offsets edited since, to be checked whatever is on screen. */
+  dirty: Span[];
+  words: RoutedWord[];
+  findings: SpellFinding[];
+}
+
 /**
  * Everything about spell checking that does not need `vscode`: one `LatestOnly` per document (debounce, a new
  * edit aborts the run in flight), the off switch, the "PanGloss lacks check" state kept per project, and the
@@ -160,6 +192,10 @@ export class SpellController<D extends SpellDoc> {
   readonly #deps: SpellControllerDeps<D>;
   readonly #runners = new Map<string, LatestOnly>();
   readonly #found = new Map<string, SpellFinding[]>();
+  // Per document with a `visible` dep: what is already checked (#103), moved along with each edit.
+  readonly #checked = new Map<string, Checked>();
+  // Documents over the word cap: nothing is shown for them until a run finds them under it.
+  readonly #capped = new Set<string>();
   // Per project: true when its loaded PanGloss lacks `check`. Decided only by an engine's answer.
   readonly #lacksCheck = new Map<string, boolean>();
   // Lines already written, so a persistent condition is logged once, not per keystroke. Cleared by a clean run.
@@ -204,14 +240,19 @@ export class SpellController<D extends SpellDoc> {
     return this.#found.get(key) ?? [];
   }
 
-  /** Check `doc` after the debounce (or `delayMs`). A document that is not eligible is cleared and gets no runner. */
-  schedule(doc: D, delayMs?: number): void {
+  /**
+   * Check `doc` after the debounce (or `delayMs`). A document that is not eligible is cleared and gets no runner.
+   * `edits` are the changes since the last call: the verdicts and checked ranges move with them, and only the
+   * changed text and what is newly visible is read again.
+   */
+  schedule(doc: D, delayMs?: number, edits?: readonly TextEdit[]): void {
     if (!this.#deps.settings().enabled || !this.#deps.eligible(doc)) {
       this.close(doc);
       this.#deps.clear(doc);
       this.#deps.accepted?.(doc, undefined);
       return;
     }
+    if (edits?.length) this.#applyEdits(doc.key, edits);
     const r = this.#runners.get(doc.key) ?? new LatestOnly(this.#deps.settings().debounceMs);
     this.#runners.set(doc.key, r);
     r.run((signal) => this.#check(doc, signal), delayMs);
@@ -219,7 +260,11 @@ export class SpellController<D extends SpellDoc> {
 
   /** Recheck every document now, through the runners (an edit during it replaces it). */
   refresh(docs: readonly D[]): void {
-    for (const d of docs) this.schedule(d, 0);
+    for (const d of docs) {
+      // Whatever changed (engine, grammar, lists, settings) can change any earlier verdict.
+      this.#checked.delete(d.key);
+      this.schedule(d, 0);
+    }
   }
 
   /** Forget a closed document. */
@@ -232,6 +277,21 @@ export class SpellController<D extends SpellDoc> {
     this.#runners.get(key)?.cancel();
     this.#runners.delete(key);
     this.#found.delete(key);
+    this.#checked.delete(key);
+    this.#capped.delete(key);
+  }
+
+  #applyEdits(key: string, edits: readonly TextEdit[]): void {
+    const c = this.#checked.get(key);
+    if (!c) return;
+    for (const e of sequential(edits)) {
+      c.covered = applyEditToSpans(c.covered, e);
+      c.dirty = applyEditToSpans(c.dirty, e);
+      c.words = applyEditToItems(c.words, e);
+      c.findings = applyEditToItems(c.findings, e);
+      // A deletion leaves no new text, but the words around it are joined or cut: one character stands for it.
+      c.dirty = mergeSpans([...c.dirty, [e.start, e.start + Math.max(1, e.newLength)]]);
+    }
   }
 
   /** The debounce setting changed: runners keep their delay, so drop them (in-flight runs are aborted). */
@@ -244,22 +304,55 @@ export class SpellController<D extends SpellDoc> {
     this.resetRunners();
   }
 
+  /** The ranges to read this run (aligned, merged), or undefined for the whole document. Settles `c` for them. */
+  #needed(doc: D, c: Checked | undefined): Span[] | undefined {
+    const visible = this.#deps.visible?.(doc);
+    if (!visible || !c) return undefined;
+    const align = (r: Span): Span => this.#deps.align?.(doc, r) ?? r;
+    const dirty = mergeSpans(c.dirty.map(align));
+    // The edited lines are read again whole: what was found there is stale, and so is the coverage.
+    c.covered = subtractSpans(c.covered, dirty);
+    c.words = c.words.filter((w) => !overlaps(dirty, w));
+    c.findings = c.findings.filter((f) => !overlaps(dirty, f));
+    c.dirty = dirty;
+    return mergeSpans([...dirty, ...subtractSpans(visible.map(align), c.covered)]);
+  }
+
   async #check(doc: D, signal: AbortSignal): Promise<void> {
     const version = doc.version;
     this.#guessBanner();
-    const words = await this.#deps.words(doc, signal);
+    const ranged = this.#deps.visible !== undefined;
+    let c = this.#checked.get(doc.key);
+    if (ranged && !c) {
+      c = { covered: [], dirty: [], words: [], findings: [] };
+      this.#checked.set(doc.key, c);
+    }
+    const need = this.#needed(doc, c);
+    // Everything on screen was settled by an earlier run: what is shown stands.
+    if (need && need.length === 0) return;
+    const words: RoutedWord[] = [];
+    if (need) {
+      for (const r of need) {
+        words.push(...(await this.#deps.words(doc, signal, r)));
+        if (signal.aborted) return;
+      }
+    } else words.push(...(await this.#deps.words(doc, signal)));
     if (signal.aborted || !this.#runners.has(doc.key)) return;
     const { maxWords } = this.#deps.settings();
-    if (new Set(words.map((w) => w.text)).size > maxWords) {
-      // The cap: whole files over it are skipped, not partly checked.
+    // The cap is on the words read so far, so a large file is skipped once enough of it has been read.
+    const counted = new Set([...(c?.words ?? []), ...words].map((w) => w.text));
+    if (counted.size > maxWords) {
+      // The cap: documents over it are skipped, not partly checked.
       this.#logOnce(
         `Vern spell: ${doc.key} has more than ${maxWords} distinct words; not checked (vern.spell.maxWords).`,
       );
+      this.#capped.add(doc.key);
       this.#found.delete(doc.key);
       this.#deps.clear(doc);
       this.#deps.accepted?.(doc, undefined);
       return;
     }
+    this.#capped.delete(doc.key);
     const engines = new Map<string, SpellEngine>();
     for (const p of new Set(words.map((w) => w.project))) {
       const s = await this.#deps.spellOf(p);
@@ -311,8 +404,13 @@ export class SpellController<D extends SpellDoc> {
       this.#lacksCheck.set(p, lacks);
     }
     if (seen.size > 0 && ![...seen.values()].includes(true)) this.#logged.clear();
-    this.#found.set(doc.key, result);
-    this.#deps.publish(doc, result);
+    if (c && need) {
+      c.covered = mergeSpans([...c.covered, ...need]);
+      c.dirty = [];
+      c.words = [...c.words, ...words];
+      c.findings = [...c.findings, ...result].sort((p, q) => p.start - q.start);
+      this.#publish(doc, c.findings);
+    } else this.#publish(doc, result);
     // A PanGloss without `check` accepted nothing because it answered nothing: no share, not an empty one.
     // A document with no words has no share either, so nothing is assumed for it.
     const answered = checkable.length > 0 && [...seen.values()].includes(false);
@@ -325,6 +423,11 @@ export class SpellController<D extends SpellDoc> {
           }
         : undefined,
     );
+  }
+
+  #publish(doc: D, findings: readonly SpellFinding[]): void {
+    this.#found.set(doc.key, [...findings]);
+    this.#deps.publish(doc, findings);
   }
 
   /**
