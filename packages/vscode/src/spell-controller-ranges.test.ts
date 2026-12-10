@@ -59,11 +59,11 @@ function setup(
     ...(more.wholeFirst ? { checkWholeFirst: true } : {}),
     ...(more.markup ? { markup: more.markup } : {}),
     accepted: (_d, share) => shares.push(share),
-    // Whole lines, as the host widens a range.
+    // Whole lines with their line break, as the host widens a range, so neighbouring lines join.
     align: (d, [a, b]) => {
       const s = d.text.lastIndexOf("\n", a - 1) + 1;
       const e = d.text.indexOf("\n", b);
-      return [s, e < 0 ? d.text.length : e];
+      return [s, e < 0 ? d.text.length : e + 1];
     },
     spellOf: async () => spell,
     ignored: async () => new Set(),
@@ -90,7 +90,7 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     const t = setup(TEXT, [L1]);
     t.c.schedule(t.doc);
     await vi.advanceTimersByTimeAsync(20);
-    expect(t.ranges).toEqual([[0, 8]]);
+    expect(t.ranges).toEqual([[0, 9]]);
     expect(words(last(t.published))).toEqual(["bad1"]);
   });
 
@@ -101,7 +101,7 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     t.doc.visible = [L1, L3];
     t.c.schedule(t.doc);
     await vi.advanceTimersByTimeAsync(20);
-    expect(last(t.ranges)).toEqual([18, 26]);
+    expect(last(t.ranges)).toEqual([18, 27]);
     expect(words(last(t.published))).toEqual(["bad1", "bad3"]);
   });
 
@@ -132,7 +132,7 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     ];
     t.c.schedule(t.doc, undefined, [{ start: 14, oldLength: 0, newLength: 3 }]);
     await vi.advanceTimersByTimeAsync(20);
-    expect(last(t.ranges)).toEqual([9, 20]);
+    expect(last(t.ranges)).toEqual([9, 21]);
     const f = last(t.published);
     expect(words(f)).toEqual(["bad1", "bad2", "bad3"]);
     expect(f.map((x) => text(t.doc, x))).toEqual(["bad1", "bad2", "bad3"]);
@@ -146,7 +146,7 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     t.doc.version = 2;
     t.c.schedule(t.doc, undefined, [{ start: 26, oldLength: 0, newLength: 5 }]);
     await vi.advanceTimersByTimeAsync(20);
-    expect(last(t.ranges)).toEqual([18, 31]);
+    expect(last(t.ranges)).toEqual([18, 32]);
     expect(words(last(t.published))).toEqual(["bad1", "bad3", "bad4"]);
   });
 
@@ -184,8 +184,8 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     t.c.refresh([t.doc]);
     await vi.advanceTimersByTimeAsync(20);
     expect(t.ranges).toEqual([
-      [0, 8],
-      [0, 8],
+      [0, 9],
+      [0, 9],
     ]);
   });
 
@@ -199,15 +199,15 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     await vi.advanceTimersByTimeAsync(20);
     const share = last(t.shares);
     expect(share?.complete).toBe(true);
-    // ok1 ok2 ok3 and bad1 bad2 bad3: every line, not only the last run's.
-    expect(share?.counts).toEqual([{ language: "x", chars: 18, words: 6 }]);
+    // ok1 ok2 ok3: every line, not only the last run's.
+    expect(share?.counts).toEqual([{ language: "x", chars: 9, words: 3 }]);
   });
 
   it("the first check reads the whole document, so the share is complete at once", async () => {
     const t = setup(TEXT, [L1], 1000, { wholeFirst: true });
     t.c.schedule(t.doc);
     await vi.advanceTimersByTimeAsync(20);
-    expect(t.ranges).toEqual([[0, 26]]);
+    expect(t.ranges).toEqual([[0, 27]]);
     expect(last(t.shares)?.complete).toBe(true);
     expect(words(last(t.published))).toEqual(["bad1", "bad2", "bad3"]);
   });
@@ -223,7 +223,7 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     t.doc.version = 2;
     t.c.schedule(t.doc, undefined, [{ start: 26, oldLength: 0, newLength: 2 }]);
     await vi.advanceTimersByTimeAsync(20);
-    expect(last(t.ranges)).toEqual([18, 28]);
+    expect(last(t.ranges)).toEqual([18, 29]);
     t.doc.text = "bad1 [ok1]{ws=ar}\nbad2 ok2\nbad3 ok3 x\n";
     t.doc.version = 3;
     t.c.schedule(t.doc, undefined, [{ start: 5, oldLength: 0, newLength: 9 }]);

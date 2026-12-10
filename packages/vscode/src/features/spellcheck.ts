@@ -140,6 +140,22 @@ const settings = () => {
   };
 };
 
+const MARKUP = /[{}[\]]|ws=|\.v\b|^---/;
+
+/**
+ * Whether an edit may change a language span's effect on other lines: its lines hold markup (`[x]{ws=..}`, `.v`),
+ * or it is in the front matter (file level languages). Cheap and wide on purpose: a miss leaves a stale verdict.
+ */
+function touchesMarkup(doc: vscode.TextDocument, e: TextEdit): boolean {
+  const first = doc.positionAt(e.start).line;
+  const last = doc.positionAt(e.start + e.newLength).line;
+  for (let l = first; l <= last; l++) if (MARKUP.test(doc.lineAt(l).text)) return true;
+  if (doc.lineCount > 0 && doc.lineAt(0).text.startsWith("---"))
+    for (let l = 1; l < doc.lineCount; l++)
+      if (doc.lineAt(l).text.startsWith("---")) return first <= l;
+  return false;
+}
+
 /** Lines read beyond the screen each way, so a short scroll finds its lines checked. */
 const VISIBLE_MARGIN_LINES = 40;
 
@@ -286,10 +302,22 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     words: async (doc, signal, range) =>
       (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
     visible: (doc) => visibleOffsets(doc),
-    align: (doc, [a, b]) => [
-      doc.offsetAt(doc.lineAt(doc.positionAt(a)).range.start),
-      doc.offsetAt(doc.lineAt(doc.positionAt(b)).range.end),
-    ],
+    length: (doc) => doc.getText().length,
+    checkWholeFirst: true,
+    markup: (doc, e) => touchesMarkup(doc, e),
+    // Whole lines with their line break, so checked neighbours join into one span.
+    align: (doc, [a, b]) => {
+      const first = doc.lineAt(doc.positionAt(a));
+      const lastPos = doc.positionAt(b);
+      const last = doc.lineAt(lastPos);
+      const next = (lastPos.line ?? 0) + 1;
+      return [
+        doc.offsetAt(first.range.start),
+        next < doc.lineCount
+          ? doc.offsetAt(doc.lineAt(next).range.start)
+          : doc.offsetAt(last.range.end),
+      ];
+    },
     spellOf: spellEngine,
     ignored: async (doc, lang) => {
       const root = rootOf(doc.uri);
