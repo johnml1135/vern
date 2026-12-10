@@ -160,9 +160,16 @@ export interface ComboboxProps extends Omit<TextFieldProps, "onKeyDown" | "role"
 
 /**
  * A text field with a popup list (ARIA combobox, list autocomplete). Typing or Down opens the list; Up and Down move the
- * active option, Enter chooses it, Escape closes. With no active option Enter calls `onEnter`.
+ * active option, Enter chooses it, Escape and leaving the field close it. With no active option Enter calls `onEnter`.
  */
-export function Combobox({ options, onChoose, onChange, onEnter, ...field }: ComboboxProps) {
+export function Combobox({
+  options,
+  onChoose,
+  onChange,
+  onEnter,
+  onBlur,
+  ...field
+}: ComboboxProps) {
   const base = useId();
   const listId = `${base}-list`;
   const optId = (i: number) => `${base}-opt-${i}`;
@@ -217,6 +224,12 @@ export function Combobox({ options, onChoose, onChange, onEnter, ...field }: Com
         }}
         onEnter={onEnter}
         onKeyDown={onKeyDown}
+        onBlur={(e) => {
+          onBlur?.(e);
+          // Options keep focus in the input (their mousedown is prevented), so a blur is always leaving.
+          setOpen(false);
+          setActive(-1);
+        }}
       />
       {shown ? (
         <div id={listId} role="listbox" aria-label={field.label} className="vern-listbox">
