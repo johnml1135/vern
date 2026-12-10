@@ -10,45 +10,96 @@
   gap: 8px;
   align-items: center;
 }
-.vern-roots-filter input[type="text"],
-.vern-roots-filter input:not([type]) {
+.vern-roots-field {
+  display: flex;
   flex: 1;
   min-width: 10em;
+  gap: 2px;
+}
+.vern-roots-field input {
+  flex: 1;
+  min-width: 0;
   font-family: var(--vern-mono);
 }
-.vern-roots-actions {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 8px 0 4px;
+.vern-roots-toggle {
+  min-width: 2em;
+  font-family: var(--vern-mono);
 }
-.vern-roots-list {
-  overflow-y: auto;
-  border: 1px solid var(--vern-muted);
-}
-.vern-roots-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  box-sizing: border-box;
-  width: 100%;
-  padding: 0 6px;
-  cursor: pointer;
-}
-.vern-roots-row[data-focused="true"] {
+.vern-roots-toggle[aria-pressed="true"] {
   outline: 1px solid var(--vern-focus);
 }
-.vern-roots-stem {
+.vern-roots-primary {
+  font-weight: 600;
+}
+.vern-roots-empty {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 8px 0;
+}
+.vern-roots-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 1px solid var(--vern-border);
+}
+.vern-roots-row {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--vern-border);
+}
+.vern-roots-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.vern-roots-expand {
   background: none;
   border: none;
   color: inherit;
-  font-family: var(--vern-mono);
-  font-weight: 600;
   cursor: pointer;
 }
-.vern-roots-count {
+.vern-roots-stem {
+  font-family: var(--vern-mono);
+}
+.vern-roots-pill {
+  padding: 0 6px;
+  border: 1px solid var(--vern-muted);
+  border-radius: 999px;
+  font-size: 0.85em;
+}
+.vern-roots-explains {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   margin-left: auto;
   white-space: nowrap;
+}
+.vern-roots-explains meter {
+  width: 4em;
+}
+.vern-roots-row-actions {
+  display: flex;
+  gap: 2px;
+  visibility: hidden;
+}
+.vern-roots-row:hover .vern-roots-row-actions,
+.vern-roots-row:focus-within .vern-roots-row-actions {
+  visibility: visible;
+}
+.vern-roots-stem-mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+.vern-roots-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  padding: 6px 0;
+  background: var(--vern-bg);
+  border-top: 1px solid var(--vern-border);
 }
 .vern-roots-detail ul {
   padding-left: 16px;
@@ -69,4 +120,14 @@
 }
 .vern-muted {
   color: var(--vern-muted);
+}
+.vern-vernacular {
+  font-family: "Charis SIL", "Gentium Plus", Georgia, serif;
+}
+.vern-roots-count {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px 0 0;
+  font-size: 11px;
+  text-transform: uppercase;
 }

@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import "./primitives/theme.css";
 import "./RootFinderView.css";
-import type { RootAcceptItem, RootFinderState, RootRowState } from "./protocol.ts";
+import type { RootAcceptItem, RootFinderState, RootRowState, RootWordState } from "./protocol.ts";
 
 export interface RootFinderViewProps {
   state: RootFinderState;
@@ -13,26 +13,9 @@ export interface RootFinderViewProps {
   onIgnore: (keys: string[]) => void;
 }
 
-/** Fixed row and viewport heights: the list draws only the rows in view, so hundreds of rows stay cheap. */
-export const ROW_HEIGHT = 36;
-export const VIEWPORT_HEIGHT = 324;
-const OVERSCAN = 4;
-
-/** The rows to draw for a scroll position: `[start, end)` over `total` rows. Pure. */
-export function windowOf(
-  total: number,
-  scrollTop: number,
-  rowHeight = ROW_HEIGHT,
-  viewport = VIEWPORT_HEIGHT,
-  overscan = OVERSCAN,
-): { start: number; end: number } {
-  const first = Math.min(Math.floor(Math.max(0, scrollTop) / rowHeight), Math.max(0, total - 1));
-  const visible = Math.ceil(viewport / rowHeight);
-  return {
-    start: Math.max(0, first - overscan),
-    end: Math.min(total, first + visible + overscan),
-  };
-}
+/** Where "Learn more" goes: the design note that says what the Root finder needs from PanGloss. */
+export const ROOT_FINDER_DOCS =
+  "https://github.com/johnml1135/vern/blob/main/docs/design/sidebar.md#2-root-finder-flow-waits-on-pangloss";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const FILTER_DEBOUNCE_MS = 250;
@@ -81,6 +64,28 @@ function RowEditor({
   );
 }
 
+/** A word's parse by morpheme, hyphen-joined, the stem marked; without morphs the parse text as PanGloss gave it. */
+function Parse({ word, stem }: { word: RootWordState; stem: string }) {
+  if (!word.morphs || word.morphs.length === 0) {
+    return <span className="vern-roots-parse vern-vernacular">{word.parse}</span>;
+  }
+  return (
+    <span className="vern-roots-parse vern-vernacular">
+      {word.morphs.map((m, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: morphs repeat forms; position is their identity
+        <span key={i}>
+          {i > 0 ? "-" : ""}
+          {m.kind === "stem" || (m.kind === undefined && m.form === stem) ? (
+            <mark className="vern-roots-stem-mark">{m.form}</mark>
+          ) : (
+            m.form
+          )}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /**
  * The Root finder: filter the unknown words, run PanGloss's root proposals over them, and review root candidates
  * (a stem in a class, with the words it explains). Host-agnostic: it only calls the callbacks it is given.
@@ -88,10 +93,11 @@ function RowEditor({
 export function RootFinderView(props: RootFinderViewProps) {
   const { state, onFilter, onRun, onCancel, onAccept, onReject, onIgnore } = props;
   const [pattern, setPattern] = useState(state.filter.pattern);
-  const [ci, setCi] = useState(state.filter.caseInsensitive);
+  const [matchCase, setMatchCase] = useState(!state.filter.caseInsensitive);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [focus, setFocus] = useState<string | undefined>();
-  const [scrollTop, setScrollTop] = useState(0);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const [editing, setEditing] = useState<string | undefined>();
+  const ci = !matchCase;
   const sent = useRef({ pattern: state.filter.pattern, ci: state.filter.caseInsensitive });
 
   // The filter goes to the host a moment after typing stops; the host recounts and clears the rows.
@@ -106,20 +112,20 @@ export function RootFinderView(props: RootFinderViewProps) {
 
   const keys = useMemo(() => new Set(state.rows.map((r) => r.key)), [state.rows]);
   const chosen = useMemo(() => [...selected].filter((k) => keys.has(k)), [selected, keys]);
-  const focused = state.rows.find((r) => r.key === focus);
+  const maxTokens = useMemo(() => Math.max(1, ...state.rows.map((r) => r.tokens)), [state.rows]);
   const busy = state.status === "running" || state.status === "scanning";
-  const win = windowOf(state.rows.length, scrollTop);
-  const toggle = (key: string) =>
-    setSelected((s) => {
-      const next = new Set(s);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const flip = (set: ReadonlySet<string>, key: string) => {
+    const next = new Set(set);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  };
   const accept = (items: RootAcceptItem[]) => {
     onAccept(items);
     setSelected(new Set());
+    setEditing(undefined);
   };
   const canRun = state.availability === "ready" && !busy && (state.matching ?? 0) > 0;
+  const noStems = state.availability === "no-stems";
 
   return (
     <div className="vern-roots">
@@ -143,23 +149,41 @@ export function RootFinderView(props: RootFinderViewProps) {
             ))}
           </select>
         ) : null}
-        <input
-          aria-label="Word filter (regular expression)"
-          value={pattern}
-          placeholder="regular expression over the unknown words"
-          onChange={(e) => setPattern(e.target.value)}
-        />
-        <label>
-          <input type="checkbox" checked={ci} onChange={(e) => setCi(e.target.checked)} /> Ignore
-          case
-        </label>
+        <div className="vern-roots-field">
+          <input
+            aria-label="Word filter (regular expression)"
+            value={pattern}
+            placeholder="regular expression over the unknown words"
+            onChange={(e) => setPattern(e.target.value)}
+          />
+          <button
+            type="button"
+            className="vern-roots-toggle"
+            aria-label="Match case"
+            title="Match case"
+            aria-pressed={matchCase}
+            onClick={() => setMatchCase(!matchCase)}
+          >
+            Aa
+          </button>
+          <button
+            type="button"
+            className="vern-roots-toggle"
+            aria-label="Regular expression"
+            title="The filter is always a regular expression"
+            aria-pressed="true"
+            disabled
+          >
+            .*
+          </button>
+        </div>
         {busy ? (
-          <button type="button" onClick={onCancel}>
+          <button type="button" className="vern-roots-primary" onClick={onCancel}>
             Cancel
           </button>
         ) : (
-          <button type="submit" disabled={!canRun}>
-            Run
+          <button type="submit" className="vern-roots-primary" disabled={!canRun}>
+            Find roots
           </button>
         )}
       </form>
@@ -168,18 +192,53 @@ export function RootFinderView(props: RootFinderViewProps) {
           ? state.status === "scanning"
             ? "Reading the workspace..."
             : "Not counted yet."
-          : `${plural(state.matching, "unknown word")} match, ${plural(state.tokens ?? 0, "token")}.`}
+          : `${plural(state.matching, "unknown word")} match · ${plural(state.tokens ?? 0, "token")}`}
         {state.status === "running"
-          ? ` Asking PanGloss: ${state.progress.done} of ${state.progress.total} words.`
+          ? ` · asking PanGloss: ${state.progress.done} of ${state.progress.total} words`
           : ""}
-        {state.status === "cancelled" ? " Cancelled." : ""}
+        {state.status === "cancelled" ? " · cancelled" : ""}
       </p>
-      {state.availability !== "ready" && state.message ? <p role="note">{state.message}</p> : null}
+      {noStems ? (
+        <div className="vern-roots-empty">
+          <svg
+            role="img"
+            aria-label="Information"
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="currentColor"
+          >
+            <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.2" />
+            <rect x="7.3" y="7" width="1.4" height="4.5" />
+            <circle cx="8" cy="4.8" r="0.9" />
+          </svg>
+          <div>
+            {state.message ? <p role="note">{state.message}</p> : null}
+            <a href={ROOT_FINDER_DOCS} aria-label="Learn more about root proposals">
+              Learn more
+            </a>
+          </div>
+        </div>
+      ) : state.availability !== "ready" && state.message ? (
+        <p role="note">{state.message}</p>
+      ) : null}
       {state.lexiconRefused ? (
         <p role="alert">
           PanGloss refused the saved roots, so the added stems are not in use:{" "}
           {state.lexiconRefused}
         </p>
+      ) : null}
+      {state.failures && state.failures.length > 0 ? (
+        <div role="alert">
+          <p>{plural(state.failures.length, "root")} could not be accepted; the others were.</p>
+          <ul>
+            {state.failures.map((f) => (
+              <li key={f.key}>
+                {f.stem}: {f.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       {state.error ? <p role="alert">{state.error}</p> : null}
       {state.notes.map((n) => (
@@ -188,94 +247,122 @@ export function RootFinderView(props: RootFinderViewProps) {
         </p>
       ))}
       {state.rows.length > 0 ? (
-        <>
-          <div className="vern-roots-actions">
-            <span>{plural(state.rows.length, "root candidate")}</span>
-            <button
-              type="button"
-              disabled={chosen.length === 0}
-              onClick={() => accept(chosen.map((key) => ({ key })))}
-            >
-              Accept {chosen.length > 0 ? `(${chosen.length})` : ""}
-            </button>
-            <button type="button" disabled={chosen.length === 0} onClick={() => onReject(chosen)}>
-              Reject
-            </button>
-            <button type="button" disabled={chosen.length === 0} onClick={() => onIgnore(chosen)}>
-              Ignore words
-            </button>
-          </div>
-          <div
-            className="vern-roots-list"
-            role="listbox"
-            aria-label="Root candidates"
-            aria-multiselectable="true"
-            style={{ height: VIEWPORT_HEIGHT }}
-            onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
-          >
-            <div style={{ height: state.rows.length * ROW_HEIGHT, position: "relative" }}>
-              {state.rows.slice(win.start, win.end).map((row, i) => (
-                // biome-ignore lint/a11y/useKeyWithClickEvents: the checkbox and the focus button inside are the keyboard path
-                <div
-                  key={row.key}
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={selected.has(row.key)}
-                  className="vern-roots-row"
-                  data-focused={row.key === focus}
-                  style={{
-                    position: "absolute",
-                    top: (win.start + i) * ROW_HEIGHT,
-                    height: ROW_HEIGHT,
-                  }}
-                  onClick={() => setFocus(row.key)}
-                >
+        <p className="vern-roots-count vern-muted">
+          {plural(state.rows.length, "candidate root")}
+          <span>Most tokens first</span>
+        </p>
+      ) : null}
+      {state.rows.length > 0 ? (
+        <ul className="vern-roots-list" aria-label="Root candidates">
+          {state.rows.map((row) => {
+            const expanded = open.has(row.key);
+            return (
+              <li key={row.key} className="vern-roots-row" data-selected={selected.has(row.key)}>
+                <div className="vern-roots-head">
                   <input
                     type="checkbox"
                     aria-label={`Select ${row.stem}`}
                     checked={selected.has(row.key)}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={() => toggle(row.key)}
+                    onChange={() => setSelected(flip(selected, row.key))}
                   />
                   <button
                     type="button"
-                    className="vern-roots-stem"
-                    onClick={() => setFocus(row.key)}
+                    className="vern-roots-expand"
+                    aria-expanded={expanded}
+                    aria-label={`${expanded ? "Hide" : "Show"} words of ${row.stem}`}
+                    onClick={() => setOpen(flip(open, row.key))}
                   >
-                    {row.stem}
+                    <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
                   </button>
-                  <span className="vern-muted">{row.classLabel}</span>
-                  <span className="vern-roots-count">
-                    {plural(row.wordCount, "word")}, {row.tokens}
+                  <strong className="vern-roots-stem vern-vernacular">{row.stem}</strong>
+                  <span className="vern-roots-pill">{row.classLabel}</span>
+                  <span className="vern-roots-explains">
+                    <meter
+                      min={0}
+                      max={maxTokens}
+                      value={row.tokens}
+                      aria-label={`${row.stem} covers ${plural(row.tokens, "token")}`}
+                    />
+                    <span>{`explains ${plural(row.wordCount, "word")} · ${plural(row.tokens, "token")}`}</span>
+                  </span>
+                  <span className="vern-roots-row-actions">
+                    <button
+                      type="button"
+                      aria-label={`Accept root ${row.stem}`}
+                      title="Accept"
+                      onClick={() => accept([{ key: row.key }])}
+                    >
+                      <span aria-hidden="true">✓</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Edit root ${row.stem}`}
+                      title="Edit"
+                      onClick={() => {
+                        setEditing(editing === row.key ? undefined : row.key);
+                        setOpen(new Set(open).add(row.key));
+                      }}
+                    >
+                      <span aria-hidden="true">✎</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Reject root ${row.stem}`}
+                      title="Reject"
+                      onClick={() => onReject([row.key])}
+                    >
+                      <span aria-hidden="true">✕</span>
+                    </button>
                   </span>
                 </div>
-              ))}
-            </div>
-          </div>
-        </>
-      ) : null}
-      {focused ? (
-        <section className="vern-roots-detail" aria-label={`Root ${focused.stem}`}>
-          <h3>
-            {focused.stem} <span className="vern-muted">{focused.classLabel}</span>
-          </h3>
-          <ul>
-            {focused.words.map((w) => (
-              <li key={w.word}>
-                <span className="vern-roots-word">{w.word}</span>{" "}
-                <span className="vern-muted">{w.count}</span>
-                {w.parse !== "" ? <span className="vern-roots-parse"> {w.parse}</span> : null}
+                {expanded ? (
+                  <div className="vern-roots-detail">
+                    <ul>
+                      {row.words.map((w) => (
+                        <li key={w.word}>
+                          <span className="vern-roots-word vern-vernacular">{w.word}</span>{" "}
+                          <span className="vern-muted">{w.count}</span>{" "}
+                          {w.parse !== "" || w.morphs ? <Parse word={w} stem={row.stem} /> : null}
+                        </li>
+                      ))}
+                    </ul>
+                    {editing === row.key ? (
+                      <RowEditor
+                        row={row}
+                        classes={state.classes}
+                        onAccept={(item) => accept([item])}
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
-            ))}
-          </ul>
-          <RowEditor
-            // A new row starts a new draft.
-            key={focused.key}
-            row={focused}
-            classes={state.classes}
-            onAccept={(item) => accept([item])}
-          />
-        </section>
+            );
+          })}
+        </ul>
+      ) : null}
+      {chosen.length > 0 ? (
+        <div className="vern-roots-bar">
+          <button
+            type="button"
+            className="vern-roots-primary"
+            onClick={() => accept(chosen.map((key) => ({ key })))}
+          >
+            {`Accept ${plural(chosen.length, "root")}`}
+          </button>
+          <button type="button" onClick={() => setSelected(new Set())}>
+            Clear
+          </button>
+          <button type="button" aria-label="Reject selected" onClick={() => onReject(chosen)}>
+            Reject
+          </button>
+          <button
+            type="button"
+            aria-label="Ignore words of selected"
+            onClick={() => onIgnore(chosen)}
+          >
+            Ignore words
+          </button>
+        </div>
       ) : null}
       {state.status === "done" && state.rows.length === 0 && state.progress.total > 0 ? (
         <p role="status">No root candidates left.</p>

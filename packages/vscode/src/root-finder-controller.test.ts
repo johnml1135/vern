@@ -193,6 +193,31 @@ describe("RootFinderController", () => {
     expect(summary(c)).toEqual([["kit", "verb", 1, 10]]);
   });
 
+  it("reports a root that cannot be accepted and still accepts the others", async () => {
+    const { c, target } = await setup();
+    await c.run();
+    const rows = c.state().rows;
+    const kitab = rows.find((r) => r.stem === "kitab")?.key as string;
+    const r = await c.accept([{ key: "gone" }, { key: kitab }, { key: kitab, classId: "nope" }]);
+    expect(r).toEqual({ ok: true, value: 1 });
+    const doc = readRoots(target.workspaceDir, "swh");
+    expect(doc.ok && doc.value?.entries.map((e) => e.stem)).toEqual(["kitab"]);
+    expect(c.state().failures).toEqual([
+      { key: "gone", stem: "gone", reason: "no longer a candidate" },
+      { key: kitab, stem: "kitab", reason: "unknown class nope" },
+    ]);
+    // The next accept starts a clean report.
+    await c.accept([]);
+    expect(c.state().failures).toBeUndefined();
+  });
+
+  it("gives each word's morphs so the view can set the stem apart", async () => {
+    const { c } = await setup();
+    await c.run();
+    const row = c.state().rows[0];
+    expect(row?.words[0]?.morphs).toEqual([{ form: row?.stem, kind: "stem" }]);
+  });
+
   it("only saves the roots when PanGloss lacks lexicon, and says so plainly", async () => {
     const { c, engine, target } = await setup({ noLexicon: true });
     await c.run();

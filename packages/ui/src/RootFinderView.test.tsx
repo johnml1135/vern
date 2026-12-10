@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RootFinderState, RootRowState } from "./protocol.ts";
-import { ROW_HEIGHT, RootFinderView, VIEWPORT_HEIGHT, windowOf } from "./RootFinderView.tsx";
+import { RootFinderView } from "./RootFinderView.tsx";
 
 afterEach(() => {
   cleanup();
@@ -17,8 +17,17 @@ const row = (i: number): RootRowState => ({
   wordCount: 3,
   tokens: 9,
   words: [
-    { word: `word${i}a`, count: 5, parse: `stem${i}+a` },
-    { word: `word${i}b`, count: 4, parse: "" },
+    {
+      word: `word${i}a`,
+      count: 5,
+      parse: `wa-stem${i}-ni`,
+      morphs: [
+        { form: "wa", kind: "prefix" },
+        { form: `stem${i}`, kind: "stem" },
+        { form: "ni", kind: "suffix" },
+      ],
+    },
+    { word: `word${i}b`, count: 4, parse: `stem${i}+b` },
   ],
 });
 const base = (over: Partial<RootFinderState> = {}): RootFinderState => ({
@@ -48,15 +57,6 @@ const props = (state: RootFinderState) => ({
   onIgnore: vi.fn(),
 });
 
-describe("windowOf", () => {
-  it("draws only the rows in view plus an overscan, clamped to the list", () => {
-    expect(windowOf(500, 0)).toEqual({ start: 0, end: 9 + 4 });
-    expect(windowOf(500, 100 * ROW_HEIGHT)).toEqual({ start: 96, end: 100 + 9 + 4 });
-    expect(windowOf(5, 10_000)).toEqual({ start: 0, end: 5 });
-    expect(windowOf(0, 0)).toEqual({ start: 0, end: 0 });
-  });
-});
-
 describe("RootFinderView lexicon refusal", () => {
   it("shows that PanGloss refused the saved roots and says why", () => {
     render(<RootFinderView {...props(base({ lexiconRefused: "grammar fingerprint mismatch" }))} />);
@@ -68,8 +68,8 @@ describe("RootFinderView", () => {
   it("shows the live count and runs", () => {
     const p = props(base({ status: "idle", rows: [] }));
     render(<RootFinderView {...p} />);
-    expect(screen.getByRole("status").textContent).toContain("12 unknown words match, 40 tokens.");
-    fireEvent.click(screen.getByRole("button", { name: "Run" }));
+    expect(screen.getByRole("status").textContent).toContain("12 unknown words match · 40 tokens");
+    fireEvent.click(screen.getByRole("button", { name: "Find roots" }));
     expect(p.onRun).toHaveBeenCalledOnce();
   });
 
@@ -101,43 +101,79 @@ describe("RootFinderView", () => {
     expect(screen.getByRole("note").textContent).toBe(
       "This PanGloss does not offer root proposals yet.",
     );
-    expect((screen.getByRole("button", { name: "Run" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Find roots" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("draws only the rows in view for a long list", () => {
-    const rows = Array.from({ length: 300 }, (_, i) => row(i));
-    render(<RootFinderView {...props(base({ rows }))} />);
-    const drawn = within(screen.getByRole("listbox")).getAllByRole("option");
-    expect(drawn.length).toBe(windowOf(300, 0).end);
-    expect(drawn.length).toBeLessThan(20);
-    expect(VIEWPORT_HEIGHT / ROW_HEIGHT).toBe(9);
-    fireEvent.scroll(screen.getByRole("listbox"), { target: { scrollTop: 200 * ROW_HEIGHT } });
-    expect(screen.getByText("stem200")).toBeTruthy();
-    expect(screen.queryByText("stem0")).toBeNull();
+  it("has Aa and regex toggles that say whether they are pressed", () => {
+    vi.useFakeTimers();
+    const p = props(base({ status: "idle", rows: [] }));
+    render(<RootFinderView {...p} />);
+    const aa = screen.getByRole("button", { name: "Match case" });
+    expect(aa.getAttribute("aria-pressed")).toBe("true");
+    // The host's filter is always a regular expression: the toggle says so and cannot be turned off.
+    const re = screen.getByRole("button", { name: "Regular expression" }) as HTMLButtonElement;
+    expect(re.getAttribute("aria-pressed")).toBe("true");
+    expect(re.disabled).toBe(true);
+    fireEvent.click(aa);
+    expect(aa.getAttribute("aria-pressed")).toBe("false");
+    act(() => void vi.advanceTimersByTime(300));
+    expect(p.onFilter).toHaveBeenCalledWith({ pattern: "", caseInsensitive: true });
   });
 
-  it("accepts, rejects and ignores the selected rows", () => {
+  it("shows a candidate row with its class pill and what it explains", () => {
+    render(<RootFinderView {...props(base())} />);
+    const item = screen.getAllByRole("listitem")[0] as HTMLElement;
+    expect(within(item).getByText("stem0").tagName).toBe("STRONG");
+    expect(within(item).getByText("noun")).toBeTruthy();
+    expect(within(item).getByText("explains 3 words · 9 tokens")).toBeTruthy();
+    expect(within(item).getByRole("meter")).toBeTruthy();
+  });
+
+  it("expands a row to its words with the stem set apart in each parse", () => {
+    render(<RootFinderView {...props(base())} />);
+    const item = screen.getAllByRole("listitem")[1] as HTMLElement;
+    const toggle = within(item).getByRole("button", { name: /Show words of stem1/ });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(within(item).getByText("word1a")).toBeTruthy();
+    const stem = within(item).getByText("stem1", { selector: "mark" });
+    expect(stem.parentElement?.parentElement?.textContent).toBe("wa-stem1-ni");
+    // A word with no morphs falls back to the parse text.
+    expect(within(item).getByText("stem1+b")).toBeTruthy();
+  });
+
+  it("accepts and rejects one row from its own buttons", () => {
     const p = props(base());
     render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Accept root stem2" }));
+    expect(p.onAccept).toHaveBeenCalledWith([{ key: "k2" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Reject root stem0" }));
+    expect(p.onReject).toHaveBeenCalledWith(["k0"]);
+  });
+
+  it("accepts the selected rows from a bar that appears with a selection", () => {
+    const p = props(base());
+    render(<RootFinderView {...p} />);
+    expect(screen.queryByRole("button", { name: /^Accept \d+ roots?$/ })).toBeNull();
     fireEvent.click(screen.getByLabelText("Select stem0"));
     fireEvent.click(screen.getByLabelText("Select stem2"));
-    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject selected" }));
     expect(p.onReject).toHaveBeenCalledWith(["k0", "k2"]);
-    fireEvent.click(screen.getByRole("button", { name: "Ignore words" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ignore words of selected" }));
     expect(p.onIgnore).toHaveBeenCalledWith(["k0", "k2"]);
-    fireEvent.click(screen.getByRole("button", { name: /^Accept \(2\)/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Accept 2 roots" }));
     expect(p.onAccept).toHaveBeenCalledWith([{ key: "k0" }, { key: "k2" }]);
   });
 
-  it("shows a row's words with their parses and accepts an edited stem, class and gloss", () => {
+  it("edits a root and accepts the edited stem, class and gloss", () => {
     const p = props(base());
     render(<RootFinderView {...p} />);
-    fireEvent.click(screen.getByRole("button", { name: "stem1" }));
-    const detail = screen.getByRole("region", { name: "Root stem1" });
-    expect(within(detail).getByText("word1a")).toBeTruthy();
-    expect(within(detail).getByText("stem1+a")).toBeTruthy();
-    const form = within(detail).getByRole("form", { name: "Edit root" });
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem1" }));
+    const form = screen.getByRole("form", { name: "Edit root" });
     fireEvent.change(within(form).getByLabelText("Stem"), { target: { value: "stemX" } });
     fireEvent.change(within(form).getByLabelText("Class"), { target: { value: "sig_v" } });
     fireEvent.change(within(form).getByLabelText("Gloss"), { target: { value: "thing" } });
@@ -145,5 +181,49 @@ describe("RootFinderView", () => {
     expect(p.onAccept).toHaveBeenCalledWith([
       { key: "k1", stem: "stemX", classId: "sig_v", gloss: "thing" },
     ]);
+  });
+
+  it("names every root a batch accept could not take, never silently", () => {
+    const failures = [
+      { key: "k0", stem: "stem0", reason: "unknown class nope" },
+      { key: "gone", stem: "gone", reason: "no longer a candidate" },
+    ];
+    render(<RootFinderView {...props(base({ failures }))} />);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("2 roots could not be accepted");
+    expect(alert.textContent).toContain("stem0: unknown class nope");
+    expect(alert.textContent).toContain("gone: no longer a candidate");
+  });
+
+  it("shows the empty state with a Learn more link when PanGloss lacks proposals", () => {
+    render(
+      <RootFinderView
+        {...props(
+          base({
+            availability: "no-stems",
+            message: "This PanGloss does not offer root proposals yet.",
+            status: "idle",
+            rows: [],
+          }),
+        )}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "Information" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Learn more/ }).getAttribute("href")).toContain(
+      "sidebar.md",
+    );
+  });
+
+  it("clears the selection and counts the candidates", () => {
+    render(<RootFinderView {...props(base())} />);
+    expect(screen.getByText("3 candidate roots")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Select stem0"));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.queryByRole("button", { name: /^Accept \d+ roots?$/ })).toBeNull();
+  });
+
+  it("does not show the unsupported empty state when PanGloss does offer proposals", () => {
+    render(<RootFinderView {...props(base({ rows: [] }))} />);
+    expect(screen.queryByRole("link", { name: /^Learn more/ })).toBeNull();
   });
 });

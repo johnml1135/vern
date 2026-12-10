@@ -10,6 +10,7 @@ export type {
   GuideReference,
   Method,
   PanelState,
+  RootAcceptFailure,
   RootAcceptItem,
   RootFinderState,
   RootRowState,

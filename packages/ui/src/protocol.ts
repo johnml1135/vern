@@ -142,6 +142,15 @@ export interface RootWordState {
   word: string;
   count: number;
   parse: string;
+  /** The parse by morpheme, in word order, so the view can set the stem apart; `kind` is PanGloss's, as given. */
+  morphs?: { form: string; gloss?: string; kind?: string }[];
+}
+
+/** A root the last accept could not take, and why. */
+export interface RootAcceptFailure {
+  key: string;
+  stem: string;
+  reason: string;
 }
 
 /** One root candidate: a stem in a class and the unknown words it explains. */
@@ -180,6 +189,8 @@ export interface RootFinderState {
   notes: string[];
   /** PanGloss refused the roots file it was handed at start (a grammar-fingerprint mismatch): the added stems are not in use. */
   lexiconRefused?: string;
+  /** Roots the last accept did not take (the rest were taken); absent when it took all. */
+  failures?: RootAcceptFailure[];
   error?: string;
 }
 

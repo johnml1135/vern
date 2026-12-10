@@ -16,7 +16,12 @@ import {
   type WordPattern,
   type WordProposal,
 } from "@vern/engine";
-import type { RootAcceptItem, RootFinderState, RootRowState } from "@vern/ui/host";
+import type {
+  RootAcceptFailure,
+  RootAcceptItem,
+  RootFinderState,
+  RootRowState,
+} from "@vern/ui/host";
 import { saveStems } from "./added-stems.ts";
 
 /** What the host gives the controller; no `vscode` in it. */
@@ -76,6 +81,7 @@ export class RootFinderController {
   readonly #rejected = new Set<string>();
   #notes: string[] = [];
   #error: string | undefined;
+  #failures: RootAcceptFailure[] = [];
   #run: AbortController | undefined;
   /** Bumped by every filter, project change and run, so a late answer to an older one is dropped. */
   #epoch = 0;
@@ -139,6 +145,7 @@ export class RootFinderController {
     this.#settled.clear();
     this.#rejected.clear();
     this.#notes = [];
+    this.#failures = [];
     this.#progress = { done: 0, total: 0 };
     if (this.#status === "running" || this.#status === "cancelled" || this.#status === "done")
       this.#status = "idle";
@@ -214,6 +221,7 @@ export class RootFinderController {
     this.#settled.clear();
     this.#rejected.clear();
     this.#notes = [];
+    this.#failures = [];
     this.#error = undefined;
     this.#status = "scanning";
     this.#progress = { done: 0, total: 0 };
@@ -311,15 +319,27 @@ export class RootFinderController {
       item: { stem: string; gloss: string; class: ClassSignature };
       row: RootCandidate;
     }[] = [];
+    // A root that cannot be taken is reported by name; the others still go.
+    const failures: RootAcceptFailure[] = [];
+    this.#failures = [];
     for (const it of items) {
       const row = rows.get(it.key);
-      if (!row) continue;
+      if (!row) {
+        failures.push({ key: it.key, stem: it.key, reason: "no longer a candidate" });
+        continue;
+      }
       const cls = classes.get(it.classId ?? row.class.id);
-      if (!cls)
-        return this.#acceptFailed({ code: "bad_class", message: `unknown class ${it.classId}` });
+      if (!cls) {
+        failures.push({ key: it.key, stem: row.stem, reason: `unknown class ${it.classId}` });
+        continue;
+      }
       chosen.push({ item: { stem: it.stem ?? row.stem, gloss: it.gloss ?? "", class: cls }, row });
     }
-    if (chosen.length === 0) return { ok: true, value: 0 };
+    this.#failures = failures;
+    if (chosen.length === 0) {
+      if (failures.length > 0) this.#deps.changed();
+      return { ok: true, value: 0 };
+    }
     const saved = await saveStems(
       {
         engineFor: (p) => this.#deps.engine(p),
@@ -426,12 +446,26 @@ export class RootFinderController {
           classLabel: labels.get(r.class.id) ?? r.class.id,
           wordCount: r.wordCount,
           tokens: r.tokens,
-          words: r.words.map((w) => ({ word: w.word, count: w.count, parse: parseText(w.parse) })),
+          words: r.words.map((w) => ({
+            word: w.word,
+            count: w.count,
+            parse: parseText(w.parse),
+            ...(w.parse.morphs.length > 0
+              ? {
+                  morphs: w.parse.morphs.map((m) => ({
+                    form: m.form,
+                    ...(m.gloss ? { gloss: m.gloss } : {}),
+                    ...(m.kind ? { kind: m.kind } : {}),
+                  })),
+                }
+              : {}),
+          })),
         }),
       ),
       classes: [...labels].map(([id, label]) => ({ id, label })),
       notes: [...this.#notes],
       ...(refusal ? { lexiconRefused: refusal } : {}),
+      ...(this.#failures.length > 0 ? { failures: [...this.#failures] } : {}),
       ...(this.#error ? { error: this.#error } : {}),
     };
   }

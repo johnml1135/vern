@@ -14,6 +14,7 @@ export type {
   GuideReference,
   Method,
   PanelState,
+  RootAcceptFailure,
   RootAcceptItem,
   RootFinderState,
   RootRowState,
@@ -26,13 +27,7 @@ export type {
   SelectionState,
 } from "./protocol.ts";
 export { ENTRY_CHOICE_LIMIT } from "./protocol.ts";
-export {
-  ROW_HEIGHT,
-  RootFinderView,
-  type RootFinderViewProps,
-  VIEWPORT_HEIGHT,
-  windowOf,
-} from "./RootFinderView.tsx";
+export { RootFinderView, type RootFinderViewProps } from "./RootFinderView.tsx";
 export {
   createRpcClient,
   createRpcServer,
