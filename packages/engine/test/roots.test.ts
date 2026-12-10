@@ -96,7 +96,8 @@ describe("document validation", () => {
 
   test.each([
     ["bad json", "{", "invalid_json"],
-    ["wrong schema", JSON.stringify({ ...doc(), schemaVersion: 2 }), "unsupported_schema"],
+    ["wrong schema", JSON.stringify({ ...doc(), schemaVersion: 3 }), "unsupported_schema"],
+    ["a v1 file", JSON.stringify({ ...doc(), schemaVersion: 1 }), "unsupported_schema"],
     [
       "empty stem",
       JSON.stringify({ ...D, entries: [{ ...D.entries[0], stem: "" }] }),
@@ -137,6 +138,20 @@ describe("document validation", () => {
     const r = parseLexiconDocument(text);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.code).toBe(code);
+  });
+
+  test("a v1 file is refused with a message to recreate it, and is never rewritten", () => {
+    const r = parseLexiconDocument(JSON.stringify({ ...doc(), schemaVersion: 1 }));
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.message).toMatch(/schema version 1.*recreate/i);
+  });
+
+  test("schemaVersion 2 writes camelCase signature keys and no snake_case keys", () => {
+    const text = serializeLexiconDocument(doc());
+    expect(JSON.parse(text).schemaVersion).toBe(2);
+    expect(text).toContain('"canonicalEncoding"');
+    expect(text).toContain('"entryCount"');
+    expect(text).not.toMatch(/"[a-z]+_[a-z_]+"\s*:/);
   });
 
   test("addRoot refuses empty stem, no class, gloss without language", () => {
@@ -298,7 +313,7 @@ describe("class picker", () => {
   test("posSignature carries the __pos__ feature as PanGloss encodes a POS-only class", () => {
     // supplied-lexicon-binding.json (PanGloss tools/fixtures): fragments.signature
     const p = posSignature({ id: "posN", label: "Noun" }, 1);
-    expect(p.canonical_encoding).toBe(
+    expect(p.canonicalEncoding).toBe(
       '{"pos":"posN","features":[{"id":"__pos__","symbolic":["posN"]}],"mpr":[]}',
     );
     expect(p.features).toEqual([
@@ -319,7 +334,7 @@ function validateRoundTrip(s: ClassSignature): boolean {
 }
 
 describe("PanGloss vector", () => {
-  // From pg-lexicon tests/class_catalog.rs at v0.39.21 (`canonical_encoding_and_signature_id_are_golden`).
+  // From pg-lexicon tests/class_catalog.rs at v0.39.21 (`canonicalEncoding_and_signature_id_are_golden`).
   const encoding =
     '{"pos":"posN","features":[{"id":"__pos__","symbolic":["posN"]}],"mpr":["mprA"]}';
   const id = "sig_2db1c5e06e900a88b0f2440b82a04be8172f36de6b32f25ad4fe64471c2c1f4c";
@@ -333,13 +348,13 @@ describe("PanGloss vector", () => {
       },
     ],
     mpr: [{ id: "mprA", label: "same" }],
-    canonical_encoding: encoding,
-    entry_count: 1,
+    canonicalEncoding: encoding,
+    entryCount: 1,
   };
 
   test("encodeSignature reproduces the PanGloss encoding and id from the authored parts", () => {
     const made = posSignature({ id: "posN", label: "noun" }, 1, [{ id: "mprA", label: "same" }]);
-    expect(made.canonical_encoding).toBe(encoding);
+    expect(made.canonicalEncoding).toBe(encoding);
     expect(made.id).toBe(id);
     expect(made).toEqual({
       ...pgSig,
@@ -361,11 +376,11 @@ describe("PanGloss vector", () => {
       mpr: [r("m2"), r("m1")],
       entryCount: 2,
     });
-    expect(a.canonical_encoding).toBe(
+    expect(a.canonicalEncoding).toBe(
       '{"pos":null,"features":[{"id":"a","complex":[{"id":"d","symbolic":["v"]}]},{"id":"b","symbolic":["x","y"]}],"mpr":["m1","m2"]}',
     );
     expect(a.mpr.map((m) => m.id)).toEqual(["m1", "m2"]);
-    expect(a.id).toBe(`sig_${createHash("sha256").update(a.canonical_encoding).digest("hex")}`);
+    expect(a.id).toBe(`sig_${createHash("sha256").update(a.canonicalEncoding).digest("hex")}`);
     expect(validateRoundTrip(a)).toBe(true);
   });
 
