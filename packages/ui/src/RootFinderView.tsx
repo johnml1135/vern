@@ -518,9 +518,11 @@ export function RootFinderView(props: RootFinderViewProps) {
       ) : null}
       {state.rows.length > 0 ? (
         <div
+          ref={viewport}
           className="vern-roots-viewport"
           style={{ height: VIEWPORT_HEIGHT }}
           onScroll={onScroll}
+          onKeyDownCapture={onKeyDownCapture}
         >
           <Tree label="Root candidates">
             <div className="vern-roots-canvas" style={{ height: layout.height }}>
