@@ -5,7 +5,16 @@ import type {
   WorkspaceHit,
   WorkspaceOutcome,
 } from "@vern/engine";
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Alert,
   Badge,
@@ -134,8 +143,20 @@ const HitRow = memo(function HitRow({
 }) {
   const { hit, occurrence, more } = row;
   const place = occurrence;
+  const full = [
+    hit.wordform + (place ? ` :${place.line + 1}` : ""),
+    hit.answer !== "confirmed" ? ANSWER_WORD[hit.answer] : "",
+    hit.project ? projectName(hit.project) : "",
+    hit.reason ?? "",
+    hit.via === "lowercase" ? "found as lowercase" : "",
+    more > 0 ? `+${more} more` : "",
+    ...hit.analyses.map(morphLine),
+  ]
+    .filter((x) => x !== "")
+    .join(" \u00B7 ");
   return (
     <TreeRow
+      title={full}
       depth={1}
       icon={hit.answer === "confirmed" ? "check" : "question"}
       label={
@@ -181,6 +202,9 @@ function FileTree({
 }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = useState(ROW_CAP);
+  const wrap = useRef<HTMLDivElement>(null);
+  // Set when "Show more" is about to unmount with the last batch: the tree item to focus once it is drawn.
+  const focusAt = useRef<number | undefined>(undefined);
   const toggle = (key: string) =>
     setClosed((c) => {
       const next = new Set(c);
@@ -197,8 +221,28 @@ function FileTree({
     if (open) hidden += g.rows.length - rows.length;
     return { g, key, open, rows };
   });
+  useLayoutEffect(() => {
+    const at = focusAt.current;
+    focusAt.current = undefined;
+    if (at === undefined) return;
+    wrap.current?.querySelectorAll<HTMLElement>('[role="treeitem"]')[at]?.focus();
+  });
+  // The tree item index of the first row the next batch shows, in document order.
+  const firstNewItem = (): number => {
+    let index = 0;
+    let before = limit;
+    for (const g of groups) {
+      index += 1;
+      if (closed.has(g.path ?? "\u0000none")) continue;
+      const shown = Math.min(g.rows.length, before);
+      if (shown < g.rows.length && before - shown === 0) return index + shown;
+      index += shown;
+      before -= shown;
+    }
+    return index;
+  };
   return (
-    <>
+    <div ref={wrap} style={{ display: "contents" }}>
       <Tree label="Results">
         {shownGroups.map(({ g, key, open, rows }) => (
           <Fragment key={key}>
@@ -225,11 +269,17 @@ function FileTree({
         ))}
       </Tree>
       {hidden > 0 ? (
-        <Button variant="secondary" onClick={() => setLimit((l) => l + ROW_CAP)}>
+        <Button
+          variant="secondary"
+          onClick={() => {
+            if (hidden <= ROW_CAP) focusAt.current = firstNewItem();
+            setLimit((l) => l + ROW_CAP);
+          }}
+        >
           {`Show ${Math.min(ROW_CAP, hidden)} more (${hidden} not shown)`}
         </Button>
       ) : null}
-    </>
+    </div>
   );
 }
 

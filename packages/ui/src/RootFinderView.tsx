@@ -205,6 +205,7 @@ const RootRowItem = memo(function RootRowItem({
   row,
   top,
   pos,
+  setSize,
   selected,
   expanded,
   maxTokens,
@@ -213,6 +214,7 @@ const RootRowItem = memo(function RootRowItem({
   row: RootRowState;
   top: number;
   pos: number;
+  setSize: number;
   selected: boolean;
   expanded: boolean;
   maxTokens: number;
@@ -222,6 +224,8 @@ const RootRowItem = memo(function RootRowItem({
     <Slot top={top} pos={pos} height={ROW_HEIGHT}>
       <TreeRow
         depth={0}
+        posInSet={pos + 1}
+        setSize={setSize}
         expanded={expanded}
         selected={selected}
         onToggle={() => actions.toggleOpen(row.key)}
@@ -277,16 +281,20 @@ const WordItem = memo(function WordItem({
   stem,
   top,
   pos,
+  setSize,
 }: {
   word: RootWordState;
   stem: string;
   top: number;
   pos: number;
+  setSize: number;
 }) {
   return (
     <Slot top={top} pos={pos} height={ROW_HEIGHT}>
       <TreeRow
         depth={1}
+        posInSet={pos + 1}
+        setSize={setSize}
         label={<span className="vern-roots-word vern-vernacular">{word.word}</span>}
         description={
           <>
@@ -416,18 +424,14 @@ export function RootFinderView(props: RootFinderViewProps) {
     pendingFocus.current = target;
     setScrollTop(el.scrollTop);
   };
-  // The kit's tree item has no position props: mark where each drawn item sits in the whole list, then
-  // move focus to the item a Home or End asked for once it is drawn.
+  // Move focus to the item a Home or End asked for once it is drawn.
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
     for (const slot of el.querySelectorAll<HTMLElement>(".vern-roots-slot")) {
-      const item = slot.querySelector<HTMLElement>('[role="treeitem"]');
-      item?.setAttribute("aria-posinset", String(Number(slot.dataset.pos) + 1));
-      item?.setAttribute("aria-setsize", String(layout.items.length));
       if (pendingFocus.current !== undefined && Number(slot.dataset.pos) === pendingFocus.current) {
         pendingFocus.current = undefined;
-        item?.focus();
+        slot.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
       }
     }
     // A request whose item was not drawn is dropped, never kept for a later render.
@@ -549,6 +553,7 @@ export function RootFinderView(props: RootFinderViewProps) {
                       row={row}
                       top={it.top}
                       pos={pos}
+                      setSize={layout.items.length}
                       selected={selected.has(row.key)}
                       expanded={open.has(row.key)}
                       maxTokens={maxTokens}
@@ -564,6 +569,7 @@ export function RootFinderView(props: RootFinderViewProps) {
                       stem={row.stem}
                       top={it.top}
                       pos={pos}
+                      setSize={layout.items.length}
                     />
                   );
                 }

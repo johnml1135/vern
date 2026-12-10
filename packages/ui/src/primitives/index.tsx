@@ -325,6 +325,12 @@ export interface TreeRowProps {
   /** Set for a row that can expand; omit for a leaf. */
   expanded?: boolean;
   selected?: boolean;
+  /** Tooltip for the whole row: the full text when the label or description is cut off. */
+  title?: string;
+  /** 1-based position among all the rows of the set; for a windowed list that draws only some of them. */
+  posInSet?: number;
+  /** How many rows the whole set has; give it with `posInSet`. */
+  setSize?: number;
   /** A codicon name shown before the label. */
   icon?: string;
   onClick?: () => void;
@@ -391,6 +397,9 @@ export function TreeRow({
   depth = 0,
   expanded,
   selected,
+  title,
+  posInSet,
+  setSize,
   icon,
   onClick,
   onToggle,
@@ -404,6 +413,9 @@ export function TreeRow({
       aria-selected={selected ?? false}
       aria-expanded={expanded}
       aria-level={depth + 1}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
+      title={title}
       className="vern-tree-row"
       style={{ "--vern-depth": depth } as React.CSSProperties}
       onClick={() => {
