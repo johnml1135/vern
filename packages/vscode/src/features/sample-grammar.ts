@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { defaultProjectsFolder } from "../projects.ts";
-import { installSample, parseSamplePin } from "../sample-grammar.ts";
+import { installSample, readSamplePin } from "../sample-grammar.ts";
 
 const DOWNLOAD = "vern.sample.download";
 
@@ -17,9 +16,13 @@ export function register(
   deps: { log(line: string): void },
 ): void {
   async function download(): Promise<void> {
-    const pin = parseSamplePin(
-      readFileSync(join(context.extensionPath, "dist", "vern-sample.pin.json"), "utf8"),
-    );
+    const read = readSamplePin(join(context.extensionPath, "dist"));
+    if (read.kind === "error") {
+      deps.log(`Vern sample: ${read.message}`);
+      void vscode.window.showErrorMessage(`Vern: sample grammar unavailable: ${read.message}`);
+      return;
+    }
+    const pin = read.pin;
     if (pin.status !== "pinned") {
       void vscode.window.showInformationMessage(`Vern: ${pin.reason}.`);
       return;
@@ -93,5 +96,12 @@ export function register(
     }
   }
 
+  // The walkthrough shows the download step only when this build pins a sample.
+  const pinned = readSamplePin(join(context.extensionPath, "dist"));
+  void vscode.commands.executeCommand(
+    "setContext",
+    "vern.samplePinned",
+    pinned.kind === "ok" && pinned.pin.status === "pinned",
+  );
   context.subscriptions.push(vscode.commands.registerCommand(DOWNLOAD, download));
 }

@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
-import JSZip from "jszip";
+import { readFileSync } from "node:fs";
+import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join, posix, resolve, sep } from "node:path";
+import { KeyboardImportError, openZip, type ZipEntry, type ZipLimits } from "@vern/engine";
 
 // The sample grammar: one pinned release asset of johnml1135/motif-sample-grammars. Release scheme (fixed by
 // the grammars rig): tag `<lang>-v<semver>`, assets `<tag>.zip` and `<tag>.zip.sha256`, and the zip has one
@@ -19,7 +20,8 @@ export type SamplePin =
       tag: string;
       asset: string;
       sha256: string;
-      size: number;
+      /** Bytes of the published zip. Not in the rig's release scheme, so optional; checked when present. */
+      size?: number;
     };
 export type PinnedSample = Extract<SamplePin, { status: "pinned" }>;
 
@@ -51,15 +53,18 @@ export function parseSamplePin(json: string): SamplePin {
   if (p.asset !== `${tag}.zip`) bad("asset must be <tag>.zip");
   if (typeof p.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.sha256))
     bad("sha256 must be 64 lowercase hex digits");
-  if (typeof p.size !== "number" || !Number.isInteger(p.size) || p.size <= 0)
-    bad("size must be a positive integer");
+  if (
+    p.size !== undefined &&
+    (typeof p.size !== "number" || !Number.isInteger(p.size) || p.size <= 0)
+  )
+    bad("size must be a positive integer when present");
   return {
     ...base,
     status: "pinned",
     tag: tag as string,
     asset: p.asset as string,
     sha256: p.sha256 as string,
-    size: p.size as number,
+    ...(p.size === undefined ? {} : { size: p.size as number }),
   };
 }
 
@@ -67,19 +72,60 @@ export function sampleUrl(pin: PinnedSample): string {
   return `https://github.com/${pin.repo}/releases/download/${pin.tag}/${pin.asset}`;
 }
 
-const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+/** Reads and checks the pin file shipped next to the extension; a missing or malformed file is a value, not a throw. */
+export function readSamplePin(
+  dir: string,
+): { kind: "ok"; pin: SamplePin } | { kind: "error"; message: string } {
+  const file = join(dir, "vern-sample.pin.json");
+  try {
+    return { kind: "ok", pin: parseSamplePin(readFileSync(file, "utf8")) };
+  } catch (e) {
+    return { kind: "error", message: `cannot use ${file}: ${msg(e)}` };
+  }
+}
 
-/** True for FieldWorks' own projects folder (either platform's spelling) or any folder in `extra`, and below them. */
-export function isFieldWorksFolder(path: string, extra: readonly string[]): boolean {
-  const n = norm(path);
-  if (/(^|\/)programdata\/sil\/fieldworks\/projects(\/|$)/.test(n)) return true;
-  return extra
-    .filter((f) => f.trim() !== "")
-    .some((f) => {
-      const e = norm(resolve(f));
-      const here = norm(resolve(path));
-      return here === e || here.startsWith(`${e}/`);
-    });
+const norm = (p: string, fold: boolean) => {
+  const n = posix.normalize(p.replace(/\\/g, "/")).replace(/\/+$/, "");
+  return fold ? n.toLowerCase() : n;
+};
+
+/** `path` with symlinks resolved on its nearest existing ancestor; the not-yet-existing tail is kept as is. */
+async function realish(path: string): Promise<string> {
+  let cur = resolve(path);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      return join(await realpath(cur), ...tail);
+    } catch {
+      const up = dirname(cur);
+      if (up === cur) return resolve(path);
+      tail.unshift(cur.slice(up.length).replace(/^[\\/]+/, ""));
+      cur = up;
+    }
+  }
+}
+
+/**
+ * True for FieldWorks' own projects folder (either platform's spelling) or any folder in `extra`, or below them.
+ * The path is resolved (`..`, symlinks and junctions on its nearest existing ancestor) and both forms are checked.
+ * Case-insensitive on Windows (`caseInsensitive`, default `process.platform === "win32"`); the default FieldWorks
+ * folder is always matched case-insensitively since WSL reaches it through a Windows drive.
+ */
+export async function isFieldWorksFolder(
+  path: string,
+  extra: readonly string[],
+  caseInsensitive = process.platform === "win32",
+): Promise<boolean> {
+  const forms = [path, await realish(path)].map((p) => norm(p, false));
+  if (forms.some((n) => /(^|\/)programdata\/sil\/fieldworks\/projects(\/|$)/i.test(n))) return true;
+  for (const f of extra.filter((x) => x.trim() !== "")) {
+    const roots = [resolve(f), await realish(f)].map((r) => norm(r, caseInsensitive));
+    for (const form of forms) {
+      const here = caseInsensitive ? form.toLowerCase() : form;
+      if (roots.some((e) => here === e || here.startsWith(`${e}/`))) return true;
+    }
+  }
+  return false;
 }
 
 export type SampleResult =
@@ -107,6 +153,17 @@ export type SampleResult =
       message: string;
     };
 
+/**
+ * What a sample may hold: a real FLEx project (.fwdata up to ~128 MiB, plus LDML and Guide files) and its Guide.
+ * Checked on declared sizes before anything is inflated.
+ */
+export const SAMPLE_ZIP_LIMITS: ZipLimits = {
+  maxEntries: 5000,
+  maxEntryBytes: 128 * 1024 * 1024,
+  maxTotalBytes: 512 * 1024 * 1024,
+  maxArchiveBytes: 256 * 1024 * 1024,
+};
+
 export interface InstallInput {
   pin: SamplePin;
   /** Extension global storage or a folder the person chose. The sample lands in `<destDir>/<tag>/<lang>/`. */
@@ -115,35 +172,32 @@ export interface InstallInput {
   fetch?: typeof fetch;
   /** `vern.projectsFolder` and any other FieldWorks folder to keep out of. */
   fieldWorksFolders?: readonly string[];
+  /** Testing seam; defaults to `SAMPLE_ZIP_LIMITS`. */
+  limits?: ZipLimits;
   signal?: AbortSignal;
   onProgress?: (receivedBytes: number, totalBytes: number) => void;
 }
 
-const MAX_UNCOMPRESSED = 256 * 1024 * 1024;
-const MAX_ENTRIES = 20_000;
 const TIMEOUT_MS = 120_000;
 
 const refuse = (
   reason: Extract<SampleResult, { kind: "refused" }>["reason"],
   message: string,
-): SampleResult => ({
-  kind: "refused",
-  reason,
-  message,
-});
+): Extract<SampleResult, { kind: "refused" }> => ({ kind: "refused", reason, message });
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export async function installSample(input: InstallInput): Promise<SampleResult> {
   const { pin } = input;
+  const limits = input.limits ?? SAMPLE_ZIP_LIMITS;
   if (pin.status !== "pinned") return { kind: "unpinned", message: pin.reason };
-  if (isFieldWorksFolder(input.destDir, input.fieldWorksFolders ?? [])) {
+  if (await isFieldWorksFolder(input.destDir, input.fieldWorksFolders ?? [])) {
     return refuse(
       "inside-fieldworks",
       `${input.destDir} is a FieldWorks projects folder. Vern never writes there; choose another folder.`,
     );
   }
   const url = sampleUrl(pin);
-  const got = await download(input, pin, url);
+  const got = await download(input, pin, url, limits);
   if (!(got instanceof Uint8Array)) return got;
   const actual = createHash("sha256").update(got).digest("hex");
   if (actual !== pin.sha256) {
@@ -152,23 +206,21 @@ export async function installSample(input: InstallInput): Promise<SampleResult> 
       `${pin.asset} from ${url} has sha256 ${actual}, but the pin expects ${pin.sha256}; not installed.`,
     );
   }
-  let zip: JSZip;
+  let entries: ZipEntry[];
   try {
-    zip = await JSZip.loadAsync(got);
+    // Entry count and declared sizes, duplicate and case-colliding names are refused here, before inflating.
+    entries = openZip(Buffer.from(got), limits);
   } catch (e) {
-    return refuse("bad-zip", `${pin.asset} is not a readable zip: ${msg(e)}`);
+    const unsafe = /unsafe entry name/.test(msg(e));
+    return refuse(unsafe ? "unsafe-entry" : "bad-zip", `${pin.asset} was refused: ${msg(e)}`);
   }
-  const checked = checkEntries(zip, pin.lang);
+  const checked = checkEntries(entries, pin.lang);
   if (checked.kind === "refused") return checked;
   const final = join(input.destDir, pin.tag);
   const partial = `${final}.${process.pid}-${Date.now()}.partial`;
   try {
-    let total = 0;
     for (const entry of checked.files) {
-      const data = await entry.async("nodebuffer");
-      total += data.length;
-      if (total > MAX_UNCOMPRESSED)
-        return refuse("bad-zip", `${pin.asset} unpacks to more than ${MAX_UNCOMPRESSED} bytes`);
+      const data = entry.read();
       const target = resolve(partial, entry.name);
       // Defence in depth after checkEntries: the write must stay inside the `<lang>/` folder.
       if (!target.startsWith(resolve(partial, pin.lang) + sep)) {
@@ -194,6 +246,9 @@ export async function installSample(input: InstallInput): Promise<SampleResult> 
       sources: await readFile(sourcesPath, "utf8"),
     };
   } catch (e) {
+    // An entry that inflates to more than it declares (a bomb) is the archive's fault, not the disk's.
+    if (e instanceof KeyboardImportError)
+      return refuse("bad-zip", `${pin.asset} was refused: ${msg(e)}`);
     return refuse("write", `could not install ${final}: ${msg(e)}`);
   } finally {
     await rm(partial, { recursive: true, force: true }).catch(() => {});
@@ -204,22 +259,25 @@ async function download(
   input: InstallInput,
   pin: PinnedSample,
   url: string,
+  limits: ZipLimits,
 ): Promise<Uint8Array | SampleResult> {
   const doFetch = input.fetch ?? fetch;
   const signal = input.signal
     ? AbortSignal.any([input.signal, AbortSignal.timeout(TIMEOUT_MS)])
     : AbortSignal.timeout(TIMEOUT_MS);
+  // The pinned size when there is one, else the archive limit: either way the body is bounded.
+  const cap = Math.min(pin.size ?? limits.maxArchiveBytes, limits.maxArchiveBytes);
   try {
     const res = await doFetch(url, { signal });
     if (!res.ok || !res.body) return refuse("download", `${url} answered HTTP ${res.status}`);
-    const total = Number(res.headers.get("content-length")) || pin.size;
+    const total = Number(res.headers.get("content-length")) || cap;
     const chunks: Uint8Array[] = [];
     let received = 0;
     for await (const c of res.body as unknown as AsyncIterable<Uint8Array>) {
       received += c.length;
-      // The pin knows the size; a longer body is wrong, so stop before holding more.
-      if (received > pin.size)
-        return refuse("download", `more than the pinned ${pin.size} bytes arrived from ${url}`);
+      if (received > cap) {
+        return refuse("download", `more than the allowed ${cap} bytes arrived from ${url}`);
+      }
       input.onProgress?.(received, total);
       chunks.push(c);
     }
@@ -229,50 +287,36 @@ async function download(
   }
 }
 
-type Checked =
-  | { kind: "ok"; files: JSZip.JSZipObject[] }
-  | Extract<SampleResult, { kind: "refused" }>;
+type Checked = { kind: "ok"; files: ZipEntry[] } | Extract<SampleResult, { kind: "refused" }>;
 
 /** Every entry must stay inside `<lang>/`, the only top level; LICENSE and SOURCES.yaml must be there. */
-function checkEntries(zip: JSZip, lang: string): Checked {
-  const entries = Object.values(zip.files);
-  if (entries.length > MAX_ENTRIES)
-    return refuse("bad-zip", `the zip has more than ${MAX_ENTRIES} entries`) as Checked & {
-      kind: "refused";
-    };
+function checkEntries(entries: ZipEntry[], lang: string): Checked {
   const tops = new Set<string>();
   for (const e of entries) {
-    const name = e.name;
-    const parts = name.split("/");
+    const parts = e.name.split("/");
+    // openZip already refused `..`, backslash, absolute, drive and NUL names.
     const unsafe =
-      name.includes("\\") ||
-      name.includes("\0") ||
-      name.startsWith("/") ||
-      /^[A-Za-z]:/.test(name) ||
-      parts.some((p, i) => p === ".." || p === "." || (p === "" && i < parts.length - 1)) ||
-      (((e.unixPermissions as number | null) ?? 0) & 0o170000) === 0o120000;
-    if (unsafe)
-      return refuse(
-        "unsafe-entry",
-        `the zip has an unsafe entry name: ${JSON.stringify(name)}`,
-      ) as Checked & { kind: "refused" };
+      e.symlink || parts.includes(".") || parts.some((p, i) => p === "" && i < parts.length - 1);
+    if (unsafe) {
+      return refuse("unsafe-entry", `the zip has an unsafe entry: ${JSON.stringify(e.name)}`);
+    }
     tops.add(parts[0] ?? "");
   }
   const topsList = [...tops];
-  const isFolderOnly = (t: string) => entries.some((e) => e.name.startsWith(`${t}/`));
-  if (topsList.length !== 1 || topsList[0] !== lang || !isFolderOnly(lang)) {
+  if (
+    topsList.length !== 1 ||
+    topsList[0] !== lang ||
+    !entries.some((e) => e.name.startsWith(`${lang}/`))
+  ) {
     return refuse(
       "wrong-top-level",
       `the zip's top level is ${topsList.map((t) => `${t}/`).join(", ") || "empty"}, not exactly ${lang}/; not installed.`,
-    ) as Checked & { kind: "refused" };
+    );
   }
-  const files = entries.filter((e) => !e.dir);
+  const files = entries.filter((e) => !e.name.endsWith("/"));
   for (const need of ["LICENSE", "SOURCES.yaml"]) {
     if (!files.some((f) => f.name === `${lang}/${need}`)) {
-      return refuse(
-        "missing-provenance",
-        `the zip has no ${lang}/${need}; not installed.`,
-      ) as Checked & { kind: "refused" };
+      return refuse("missing-provenance", `the zip has no ${lang}/${need}; not installed.`);
     }
   }
   return { kind: "ok", files };

@@ -41,6 +41,7 @@
             "media": {
               "markdown": "media/getting-started/sample-grammar.md"
             },
+            "when": "vern.samplePinned",
             "completionEvents": [
               "onCommand:vern.sample.download"
             ]
@@ -528,8 +529,7 @@
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
     "@vern/fwmd": "*",
-    "@vern/ui": "*",
-    "jszip": "^3.10.2"
+    "@vern/ui": "*"
   },
   "devDependencies": {
     "@types/mocha": "^10",

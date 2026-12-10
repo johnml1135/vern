@@ -36,3 +36,10 @@ export { describeHasStemsBatch } from "./stems.ts";
 export { mapFull, mapLight } from "./trace-details.ts";
 export * from "./types.ts";
 export * from "./words/index.ts";
+export {
+  KEYBOARD_ZIP_LIMITS,
+  KeyboardImportError,
+  openZip,
+  type ZipEntry,
+  type ZipLimits,
+} from "./zip.ts";

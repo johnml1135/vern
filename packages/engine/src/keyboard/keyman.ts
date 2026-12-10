@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { KmxFileReader } from "@keymanapp/common-types";
+import { KeyboardImportError, openZip } from "../zip.ts";
 import { keyGrapheme } from "./cost-table.ts";
 import type { KeyboardLayout, LayerKeys, LayerName } from "./types.ts";
-import { KeyboardImportError, openZip } from "./zip.ts";
 
 // Compiled .kmx reading follows keymanapp/keyman common/web/types kmx.ts and kmx-file-reader.ts (MIT);
 // the reader itself is @keymanapp/common-types.

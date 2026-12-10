@@ -11,4 +11,3 @@ export {
 export { type ResolveDeps, type ResolvedKeyboard, resolveKeyboard } from "./resolve.ts";
 export { KeyboardStore } from "./store.ts";
 export type { CostTable, KeyboardLayout, LayerKeys, LayerName } from "./types.ts";
-export { KeyboardImportError } from "./zip.ts";
