@@ -9,6 +9,7 @@ import {
   type LexiconReport,
   type PanGlossEngine,
   type Result,
+  recordFingerprint,
   refusalNotice,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
@@ -66,20 +67,51 @@ export function projectClasses(deps: StemStoreDeps, project: string): ClassChoic
   return classPickerFromIndex(ix, analysis);
 }
 
+/**
+ * What came of recording the grammar's fingerprint in the roots file after PanGloss took the lexicon:
+ * `stored` the first time (an empty fingerprint) or `grammar-changed` when the file carried another grammar's, so
+ * the roots had been checked against a grammar that is not this one; `current` when it already matched; `failed`
+ * when it could not be written (the roots themselves are saved).
+ */
+export type FingerprintOutcome =
+  | { kind: "current" }
+  | { kind: "stored" }
+  | { kind: "grammar-changed" }
+  | { kind: "failed"; message: string };
+
 export interface Saved {
   written: Accepted;
   /** What PanGloss made of the new roots (which stems it cannot use), or why it did not take them; saved either way. */
   applied: Result<LexiconReport>;
-}
-
-/** What to tell the person about a save: the stems PanGloss cannot use, or the refusal with its reason. */
-export function saveNotice(applied: Result<LexiconReport>): string | undefined {
-  return applied.ok ? inactiveNotice(applied.value) : refusalNotice(applied.error);
+  /** Absent when PanGloss did not take the lexicon (no fingerprint to record). */
+  fingerprint?: FingerprintOutcome;
 }
 
 /**
- * Writes the items as Added stems (with an empty fingerprint, see `acceptRoots`), then hands PanGloss the new lexicon
- * (`lexicon`). A write that fails is the error; a lexicon that did not apply is in `applied`, the roots being saved.
+ * What to tell the person about a save: the stems PanGloss cannot use or the refusal with its reason, and a
+ * fingerprint that could not be recorded or that showed the grammar changed since the roots were last saved. A first
+ * recording is nothing to say.
+ */
+export function saveNotice(
+  applied: Result<LexiconReport>,
+  fingerprint?: FingerprintOutcome,
+): string | undefined {
+  const lines = [applied.ok ? inactiveNotice(applied.value) : refusalNotice(applied.error)];
+  if (fingerprint?.kind === "grammar-changed")
+    lines.push(
+      "The grammar changed since these roots were last saved; PanGloss checked every root against it again.",
+    );
+  if (fingerprint?.kind === "failed")
+    lines.push(
+      `Could not record the grammar's fingerprint in the roots file: ${fingerprint.message}`,
+    );
+  const text = lines.filter((l): l is string => l !== undefined).join(" ");
+  return text === "" ? undefined : text;
+}
+
+/**
+ * Writes the items as Added stems, hands PanGloss the new lexicon (`lexicon`), then stores the grammar's fingerprint
+ * from its answer in the roots file (`recordFingerprint`). A write that fails is the error; a lexicon that did not apply is in `applied`, the roots being saved.
  */
 export async function saveStems(
   deps: Pick<StemStoreDeps, "engineFor"> & { store(project: string): Result<AcceptTarget> },
@@ -93,5 +125,21 @@ export async function saveStems(
   if (!written.ok) return written;
   if (!engine.ok) return engine;
   const applied = await engine.value.lexicon(written.value.document);
-  return { ok: true, value: { written: written.value, applied } };
+  if (!applied.ok) return { ok: true, value: { written: written.value, applied } };
+  // The roots file carries the grammar's own fingerprint from now on (PanGloss #1129), so a reload is exact. A
+  // PanGloss that sends none leaves the file as it is.
+  if (!applied.value.grammarFingerprint)
+    return {
+      ok: true,
+      value: { written: written.value, applied, fingerprint: { kind: "current" } },
+    };
+  const recorded = recordFingerprint(target.value, applied.value.grammarFingerprint);
+  const fingerprint: FingerprintOutcome = !recorded.ok
+    ? { kind: "failed", message: recorded.error.message }
+    : !recorded.value.stored
+      ? { kind: "current" }
+      : recorded.value.from === ""
+        ? { kind: "stored" }
+        : { kind: "grammar-changed" };
+  return { ok: true, value: { written: written.value, applied, fingerprint } };
 }

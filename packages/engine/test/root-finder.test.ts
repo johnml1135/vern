@@ -335,7 +335,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
   if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,
     results:r.words.map(w=>({word:w,form:"written",status:"choices",complete:true,choices:[{stem:w.slice(0,2),class:${JSON.stringify(NOUN)},parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}))}));
-  else if(r.op==="lexicon")console.log(JSON.stringify({id:r.id,type:"result",op:"lexicon",revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],entryCount:0,inactive:[]}));
+  else if(r.op==="lexicon")console.log(JSON.stringify({id:r.id,type:"result",op:"lexicon",revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],grammarFingerprint:"sha256_x",entryCount:0,inactive:[]}));
   else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
 
   async function serve(caps: string[], stemsBatch = true) {
@@ -480,7 +480,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     dirs.push(dir);
     const refusing = `console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:["lexicon"]}));
 require("readline").createInterface({input:process.stdin}).on("line",l=>{const r=JSON.parse(l);
-console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"lexicon_grammar_mismatch",reason:"grammar_name",message:"grammar name mismatch"}:{id:r.id,type:"result",op:r.op,revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],entryCount:0,inactive:[]}))})`;
+console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"lexicon_grammar_mismatch",reason:"grammar_name",message:"grammar name mismatch"}:{id:r.id,type:"result",op:r.op,revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],grammarFingerprint:"sha256_x",entryCount:0,inactive:[]}))})`;
     const seen: (string | undefined)[] = [];
     const logs: string[] = [];
     const e = new ServeEngine({

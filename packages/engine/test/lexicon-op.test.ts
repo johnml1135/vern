@@ -31,12 +31,16 @@ const docs = Object.fromEntries(
   lines
     .filter((l) => l.request?.op === "lexicon" && l.request.document.grammarName === "w")
     .map((l) => [
-      { ga: "Active", kitab: "Inactive", dup: "Invalid" }[
-        l.request.document.entries[0].stem as string
-      ],
+      l.request.document.sourceGrammarFingerprint !== ""
+        ? "Exact"
+        : { ga: "Active", kitab: "Inactive", dup: "Invalid" }[
+            l.request.document.entries[0].stem as string
+          ],
       l.request.document as LexiconDocument,
     ]),
-) as Record<"Active" | "Inactive" | "Invalid", LexiconDocument>;
+) as Record<"Active" | "Inactive" | "Invalid" | "Exact", LexiconDocument>;
+/** The `grammarFingerprint` PanGloss answered, recorded; the Exact document carries it. */
+const FINGERPRINT = docs.Exact.sourceGrammarFingerprint;
 
 const engines: ServeEngine[] = [];
 afterEach(() => Promise.all(engines.splice(0).map((e) => e.dispose())));
@@ -64,6 +68,7 @@ const report = (over: Partial<LexiconReport> = {}): LexiconReport => ({
   compatibleMigration: false,
   inactiveEntries: [],
   supersededEntries: [],
+  grammarFingerprint: FINGERPRINT,
   entryCount: 1,
   inactive: [],
   truncated: false,
@@ -72,7 +77,7 @@ const report = (over: Partial<LexiconReport> = {}): LexiconReport => ({
 
 describe("the recorded fixture documents are schemaVersion 2", () => {
   it("round trip through the strict validator and toWire unchanged, but the duplicate id is refused by vern too", () => {
-    for (const d of [docs.Active, docs.Inactive]) {
+    for (const d of [docs.Active, docs.Inactive, docs.Exact]) {
       const v = validateLexiconDocument(d);
       expect(v.ok).toBe(true);
       expect(toWire(d)).toEqual(d);
@@ -88,6 +93,12 @@ describe("ServeEngine lexicon: the typed answer", () => {
     expect(ok).toEqual({
       ok: true,
       value: report({ exactMatch: false, compatibleMigration: true }),
+    });
+    // The fingerprint PanGloss answers is the one a document for this grammar carries: sent back, it is exact.
+    const exact = await e.lexicon(docs.Exact);
+    expect(exact).toEqual({
+      ok: true,
+      value: report({ revision: "rev_3", exactMatch: true, compatibleMigration: false }),
     });
     const bad = await e.lexicon(docs.Inactive);
     expect(bad.ok && bad.value).toMatchObject({
@@ -139,6 +150,14 @@ describe("ServeEngine lexicon: the typed answer", () => {
       error: { code: "bad_reply" },
     });
     expect(mapLexicon(reply({ ...good, exactMatch: "yes" }))).toMatchObject({ ok: false });
+    // The grammar's fingerprint (PanGloss #1129) may be absent or empty from another PanGloss: the report is kept.
+    const { grammarFingerprint: _f, ...noFingerprint } = good;
+    const kept = mapLexicon(reply(noFingerprint));
+    expect(kept.ok && kept.value.entryCount).toBe(1);
+    expect(kept.ok && kept.value.grammarFingerprint).toBeUndefined();
+    const empty = mapLexicon(reply({ ...good, grammarFingerprint: "" }));
+    expect(empty.ok && empty.value.grammarFingerprint).toBeUndefined();
+    expect(mapLexicon(reply({ ...good, grammarFingerprint: 7 }))).toMatchObject({ ok: false });
   });
 
   it("an engine with no project loaded answers not_loaded", async () => {

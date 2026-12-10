@@ -45,11 +45,9 @@ export function acceptRoots(
   if (!read.ok) return read;
   let doc: LexiconDocument =
     read.value ?? emptyDocument(target.grammarName, "", target.glossLanguage);
-  // The fingerprint is empty on purpose. PanGloss compares the sha256 of the grammar's FULL 64-hex semantic hash
-  // (pg-lexicon runtime.rs `grammar_source_fingerprint`), but `ready.grammarIdParts.semantic` is only its first 32
-  // hex, so vern cannot compute it. An empty one makes PanGloss re-check every stem against the grammar (correct,
-  // only slower); `exactMatch` is then always false and is not a problem. Interim: sillsdev/PanGloss#1127 adds `grammarFingerprint` to the
-  // `lexicon` answer, the exact value to store here; use it then and keep "" until it ships.
+  // A new file starts with an empty fingerprint: vern cannot compute PanGloss's (the sha256 of the grammar's full
+  // semantic hash). The `lexicon` answer carries the exact value (`grammarFingerprint`, PanGloss #1129) and
+  // `recordFingerprint` stores it right after, so the saved file ends up with the grammar's own fingerprint.
   const added: SuppliedEntry[] = [];
   const skipped: AcceptItem[] = [];
   for (const item of items) {
@@ -78,4 +76,34 @@ export function acceptRoots(
   });
   if (!written.ok) return written;
   return { ok: true, value: { document: doc, added, skipped, path: written.value } };
+}
+
+/**
+ * Stores the grammar's own fingerprint (the `lexicon` answer's `grammarFingerprint`) in the roots file, as
+ * `sourceGrammarFingerprint`, so the next load is an exact match. `from` is what the file carried: empty for a new
+ * file, otherwise the grammar the roots were last checked against. Nothing is written when they are equal; a file
+ * changed meanwhile is refused, not overwritten.
+ */
+export function recordFingerprint(
+  target: AcceptTarget,
+  fingerprint: string,
+): RootsResult<{ from: string; stored: boolean }> {
+  const revision = rootsRevision(target.workspaceDir, target.lang);
+  if (!revision.ok) return revision;
+  const read = readRoots(target.workspaceDir, target.lang);
+  if (!read.ok) return read;
+  if (read.value === undefined) return { ok: true, value: { from: "", stored: false } };
+  const from = read.value.sourceGrammarFingerprint;
+  if (from === fingerprint) return { ok: true, value: { from, stored: false } };
+  const written = writeRoots(
+    target.workspaceDir,
+    target.lang,
+    { ...read.value, sourceGrammarFingerprint: fingerprint },
+    {
+      expectedRevision: revision.value,
+      ...(target.projectPath ? { projectPath: target.projectPath } : {}),
+    },
+  );
+  if (!written.ok) return written;
+  return { ok: true, value: { from, stored: true } };
 }

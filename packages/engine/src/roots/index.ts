@@ -1,4 +1,10 @@
-export { type Accepted, type AcceptItem, type AcceptTarget, acceptRoots } from "./accept.ts";
+export {
+  type Accepted,
+  type AcceptItem,
+  type AcceptTarget,
+  acceptRoots,
+  recordFingerprint,
+} from "./accept.ts";
 export {
   candidateKey,
   compareCandidates,

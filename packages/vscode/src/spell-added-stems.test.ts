@@ -384,6 +384,7 @@ describe("saveNotice", () => {
       compatibleMigration: false,
       inactiveEntries: [],
       supersededEntries: [],
+      grammarFingerprint: "sha256_g",
       entryCount: 1,
       inactive: [],
       truncated: false,
@@ -442,11 +443,116 @@ describe("saving an Added stem", () => {
     const doc = readRoots(dir, "sw");
     expect(doc.ok && doc.value?.entries.map((e) => [e.stem, e.gloss])).toEqual([["ba", ""]]);
     expect(fake.lexiconCalls).toBe(1);
-    // Empty on purpose: vern cannot compute PanGloss's fingerprint (the full semantic hash), so PanGloss re-checks.
-    expect(doc.ok && doc.value?.sourceGrammarFingerprint).toBe("");
+    // The file carries the grammar's own fingerprint, exactly as the `lexicon` answer gave it.
+    expect(doc.ok && doc.value?.sourceGrammarFingerprint).toBe("sha256_fake");
+    expect(saved.ok && saved.value.fingerprint).toEqual({ kind: "stored" });
     const check = await fake.check(["bad"]);
     expect(check.ok && check.value[0]?.status).toBe("accepted");
     expect(readFileSync(join(dir, ".pangloss", "roots.sw.json"), "utf8")).toContain('"ba"');
+  });
+});
+
+describe("the grammar's fingerprint in the roots file", () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+  const save = async (dir: string, grammarFingerprint: string) => {
+    const fake = new FakeEngine({
+      analyses: {},
+      known: [],
+      stems: {},
+      grammarFingerprint,
+    });
+    await fake.loadProject("/p");
+    return saveStems(
+      {
+        engineFor: async () => ({ ok: true, value: fake }),
+        store: () => ({
+          ok: true,
+          value: { workspaceDir: dir, lang: "sw", grammarName: "g", glossLanguage: "en" },
+        }),
+      },
+      "/p",
+      [{ stem: "ba", gloss: "", class: NOUN }],
+    );
+  };
+
+  it("stores the answer's grammarFingerprint exactly, says nothing the first time and again nothing when it still matches", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-fp-"));
+    dirs.push(dir);
+    const first = await save(dir, "sha256_aaa");
+    expect(first.ok && first.value.fingerprint).toEqual({ kind: "stored" });
+    const read = readRoots(dir, "sw");
+    expect(read.ok && read.value?.sourceGrammarFingerprint).toBe("sha256_aaa");
+    expect(first.ok && saveNotice(first.value.applied, first.value.fingerprint)).toBeUndefined();
+    const again = await save(dir, "sha256_aaa");
+    expect(again.ok && again.value.fingerprint).toEqual({ kind: "current" });
+  });
+
+  it("surfaces a fingerprint that is not the grammar's: the roots were checked against another grammar", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-fp-"));
+    dirs.push(dir);
+    await save(dir, "sha256_old");
+    const changed = await save(dir, "sha256_new");
+    expect(changed.ok && changed.value.fingerprint).toEqual({ kind: "grammar-changed" });
+    const read = readRoots(dir, "sw");
+    expect(read.ok && read.value?.sourceGrammarFingerprint).toBe("sha256_new");
+    expect(changed.ok && saveNotice(changed.value.applied, changed.value.fingerprint)).toContain(
+      "The grammar changed since these roots were last saved",
+    );
+  });
+
+  it("leaves the file as it is when PanGloss sends no fingerprint, and still takes the report", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-fp-"));
+    dirs.push(dir);
+    const fake = new FakeEngine({ analyses: {}, known: [], stems: {} });
+    await fake.loadProject("/p");
+    const real = fake.lexicon.bind(fake);
+    fake.lexicon = async (doc, opts) => {
+      const r = await real(doc, opts);
+      if (r.ok) delete r.value.grammarFingerprint;
+      return r;
+    };
+    const saved = await saveStems(
+      {
+        engineFor: async () => ({ ok: true, value: fake }),
+        store: () => ({
+          ok: true,
+          value: { workspaceDir: dir, lang: "sw", grammarName: "g", glossLanguage: "en" },
+        }),
+      },
+      "/p",
+      [{ stem: "ba", gloss: "", class: NOUN }],
+    );
+    expect(saved.ok && saved.value.applied.ok).toBe(true);
+    expect(saved.ok && saved.value.fingerprint).toEqual({ kind: "current" });
+    const read = readRoots(dir, "sw");
+    expect(read.ok && read.value?.sourceGrammarFingerprint).toBe("");
+  });
+
+  it("says so when the fingerprint cannot be written, and keeps the roots", () => {
+    const failed = { kind: "failed", message: "roots.sw.json changed since it was read" } as const;
+    expect(
+      saveNotice(
+        {
+          ok: true,
+          value: {
+            revision: "r",
+            changed: true,
+            exactMatch: false,
+            compatibleMigration: true,
+            inactiveEntries: [],
+            supersededEntries: [],
+            grammarFingerprint: "sha256_g",
+            entryCount: 1,
+            inactive: [],
+            truncated: false,
+          },
+        },
+        failed,
+      ),
+    ).toContain("Could not record the grammar's fingerprint");
   });
 });
 

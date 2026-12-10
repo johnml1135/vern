@@ -57,6 +57,8 @@ export interface FakeEngineData {
   stemClasses?: StemClassEntry[] | "none";
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
   noLexicon?: boolean;
+  /** The `grammarFingerprint` `lexicon` answers (default `sha256_fake`). */
+  grammarFingerprint?: string;
   /** Stems whose entry `lexicon` reports inactive (the grammar no longer has the class), as PanGloss would. */
   inactiveStems?: string[];
   /** Leave the batch shape out of the capabilities, as a PanGloss that lists `stems` but answers one word only. */
@@ -292,6 +294,7 @@ export class FakeEngine implements PanGlossEngine {
         compatibleMigration: false,
         inactiveEntries: inactive.map((i) => i.id),
         supersededEntries: [],
+        grammarFingerprint: this.#data.grammarFingerprint ?? "sha256_fake",
         entryCount: doc.entries.length,
         inactive,
         truncated: false,

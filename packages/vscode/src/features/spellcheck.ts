@@ -240,7 +240,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       // The grammar accepts different words now: what was remembered about it is stale.
       caches.clear();
       void refreshAll();
-      const notice = saveNotice(saved.value.applied);
+      const notice = saveNotice(saved.value.applied, saved.value.fingerprint);
       if (notice) deps.log(`Vern spell: ${notice}`);
       return {
         ok: true,

@@ -112,7 +112,8 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         return undefined;
       }
       // PanGloss names a FieldWorks grammar by the .fwdata base name (checked on v0.39.28: another name is
-      // lexicon_grammar_mismatch); the fingerprint is empty until PanGloss#1127 puts it in the lexicon answer.
+      // lexicon_grammar_mismatch). This command never asks PanGloss, so a new file keeps the empty fingerprint; the
+      // Root finder and the spell menu record the grammar's own (`lexicon` answer) when they save.
       const base =
         read.value ?? emptyDocument(basename(project).replace(/\.fwdata$/i, ""), "", analysis);
       const added = addRoot(base, { stem, gloss, signatures: [choice.signature] });

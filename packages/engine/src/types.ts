@@ -199,6 +199,12 @@ export interface LexiconReport {
   inactiveEntries: string[];
   /** Entry ids now in the official grammar (not failures). */
   supersededEntries: string[];
+  /**
+   * The `sourceGrammarFingerprint` a LexiconDocument for the session's current grammar carries (PanGloss #1129):
+   * the value to store when writing the roots file, after which the next load answers `exactMatch`. Absent (or
+   * empty) from a PanGloss that does not send it: the report is kept and nothing is recorded.
+   */
+  grammarFingerprint?: string;
   /** Entries in the document whatever their state (superseded ones count here). */
   entryCount: number;
   /** The inactive entries in detail, at most 100 in id order. */

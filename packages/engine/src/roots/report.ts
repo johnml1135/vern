@@ -22,6 +22,7 @@ export function mapLexicon(reply: ServeResult): Result<LexiconReport> {
     compatibleMigration,
     inactiveEntries,
     supersededEntries,
+    grammarFingerprint,
     entryCount,
     inactive,
     truncated,
@@ -32,6 +33,9 @@ export function mapLexicon(reply: ServeResult): Result<LexiconReport> {
   if (typeof compatibleMigration !== "boolean") return bad("compatibleMigration must be a boolean");
   if (!isStrings(inactiveEntries)) return bad("inactiveEntries must be a list of ids");
   if (!isStrings(supersededEntries)) return bad("supersededEntries must be a list of ids");
+  // Absent or empty: a PanGloss that does not send it. The report is still good; there is just nothing to record.
+  if (grammarFingerprint !== undefined && typeof grammarFingerprint !== "string")
+    return bad("grammarFingerprint must be a string");
   if (typeof entryCount !== "number") return bad("entryCount must be a number");
   if (!Array.isArray(inactive)) return bad("inactive must be a list");
   const listed: InactiveStem[] = [];
@@ -57,6 +61,7 @@ export function mapLexicon(reply: ServeResult): Result<LexiconReport> {
       compatibleMigration,
       inactiveEntries,
       supersededEntries,
+      ...(grammarFingerprint ? { grammarFingerprint } : {}),
       entryCount,
       inactive: listed,
       truncated: truncated === true,

@@ -386,7 +386,7 @@ console.log(JSON.stringify({ type: "ready", schema: "pangloss.serve", schemaVers
 createInterface({ input: process.stdin }).on("line", (l) => {
   const r = JSON.parse(l);
   appendFileSync(${JSON.stringify(log)}, r.op + "\\n");
-  console.log(JSON.stringify({ id: r.id, type: "result", op: r.op, revision: "r", changed: true, exactMatch: true, compatibleMigration: false, inactiveEntries: [], supersededEntries: [], entryCount: 0, inactive: [] }));
+  console.log(JSON.stringify({ id: r.id, type: "result", op: r.op, revision: "r", changed: true, exactMatch: true, compatibleMigration: false, inactiveEntries: [], supersededEntries: [], grammarFingerprint: "sha256_x", entryCount: 0, inactive: [] }));
 });
 `,
       );

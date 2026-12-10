@@ -362,7 +362,7 @@ export class RootFinderController {
     this.#notes.push(
       `Added ${n} root${n === 1 ? "" : "s"}${written.skipped.length ? `, ${written.skipped.length} already there` : ""}.`,
     );
-    const notice = saveNotice(applied);
+    const notice = saveNotice(applied, saved.value.fingerprint);
     if (notice) this.#notes.push(notice);
     if (!applied.ok) {
       this.#deps.changed();
