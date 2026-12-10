@@ -353,6 +353,15 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       view = v;
       v.webview.options = { enableScripts: true, localResourceRoots: [pageRoot(context, page)] };
       wirePage(context, v.webview, page);
+      // Revealing the view (the Vern icon, the Search tab) puts the cursor in the query box. Only a
+      // change to visible does: VS Code restoring the sidebar at startup resolves the view without one.
+      v.onDidChangeVisibility(
+        () => {
+          if (v.visible) void v.webview.postMessage({ type: "vern.focus" });
+        },
+        undefined,
+        context.subscriptions,
+      );
       v.onDidDispose(
         () => {
           if (view === v) view = undefined;

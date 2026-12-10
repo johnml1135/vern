@@ -515,3 +515,30 @@ describe("SearchView hits from several projects", () => {
     expect(errors).toEqual([]);
   });
 });
+
+describe("SearchView focus on reveal", () => {
+  const idle: SearchState = { status: "idle", query: "" } as SearchState;
+  const view = (focusTick?: number) => (
+    <SearchView
+      state={idle}
+      focusTick={focusTick}
+      onRun={() => {}}
+      onCancel={() => {}}
+      onOpen={() => {}}
+      onEntries={async () => null}
+    />
+  );
+
+  it("does not take focus on mount, and focuses the query box when the tick changes", () => {
+    const { rerender } = render(view(0));
+    const box = screen.getByRole("combobox", { name: "Query" });
+    expect(document.activeElement).not.toBe(box);
+    rerender(view(1));
+    expect(document.activeElement).toBe(box);
+    (box as HTMLElement).blur();
+    rerender(view(1));
+    expect(document.activeElement).not.toBe(box);
+    rerender(view(2));
+    expect(document.activeElement).toBe(box);
+  });
+});

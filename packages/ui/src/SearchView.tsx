@@ -37,6 +37,8 @@ export interface SearchViewProps {
   onOpen: (occurrence: Occurrence) => void;
   /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
   onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[] | null>;
+  /** The host raises this each time the view is revealed to the person; every change puts the cursor in the query box. The first value is the mount and does nothing. */
+  focusTick?: number;
 }
 
 /** What each failure means to the person who typed the query. */
@@ -326,7 +328,21 @@ function splitQuery(query: string): { ids: string[]; free: string } {
   return { ids, free: free.join(" | ") };
 }
 
-export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: SearchViewProps) {
+export function SearchView({
+  state,
+  onRun,
+  onCancel,
+  onOpen,
+  onEntries,
+  focusTick,
+}: SearchViewProps) {
+  const root = useRef<HTMLDivElement>(null);
+  const seenTick = useRef(focusTick);
+  useEffect(() => {
+    if (focusTick === seenTick.current) return;
+    seenTick.current = focusTick;
+    root.current?.querySelector<HTMLInputElement>(".vern-search-query input")?.focus();
+  }, [focusTick]);
   const initial = splitQuery(state.query);
   const [text, setText] = useState(initial.free);
   const [picked, setPicked] = useState<EntryChoice[]>([]);
@@ -406,7 +422,7 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
   const filesWithHits = allGroups.filter((g) => g.path !== undefined).length;
   const placesComplete = (o?.hits ?? []).every((h) => h.occurrenceCount <= h.occurrences.length);
   return (
-    <div className="vern-search">
+    <div className="vern-search" ref={root}>
       <div className="vern-search-form">
         <div className="vern-search-query">
           {picked.length > 0 ? (
