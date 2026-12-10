@@ -8,6 +8,7 @@ import {
   createRouter,
   type DictionaryPack,
   describeHasDictionaryFlag,
+  describeHasStemClasses,
   EnginePool,
   type EngineRouter,
   type EngineState,
@@ -31,16 +32,16 @@ export interface SessionSettings {
   idleMinutes: number | undefined;
 }
 
-/** The signal for passing `--dictionary`: `pangloss --describe` lists it for `serve`. A failure to run it means no. */
-async function describedDictionaryFlag(binary: string): Promise<boolean> {
+/** `pangloss --describe` parsed; undefined when it cannot be run or read, which every flag reads as no. */
+async function describe(binary: string): Promise<unknown> {
   try {
     const { stdout } = await promisify(execFile)(binary, ["--describe"], {
       timeout: 15_000,
       maxBuffer: 32 * 1024 * 1024,
     });
-    return describeHasDictionaryFlag(JSON.parse(stdout));
+    return JSON.parse(stdout);
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -76,6 +77,8 @@ export interface EngineSessionDeps {
   onPackRefused?(project: string, language: string | undefined, message: string): void;
   /** Seam for tests: does this binary take `serve --dictionary`? Default: read `pangloss --describe`. */
   hasDictionaryFlag?(binary: string): Promise<boolean>;
+  /** Seam for tests: does this binary's `--describe` say `inventory` answers `stemClasses`? Default: read it. */
+  hasStemClasses?(binary: string): Promise<boolean>;
   /** Quiet period before config events are acted on; default 300 ms. */
   configDebounceMs?: number;
 }
@@ -118,6 +121,8 @@ export class EngineSession {
   #again = false;
   // `pangloss --describe` answers per binary, asked once and never by starting a pool.
   readonly #flags = new Map<string, Promise<boolean>>();
+  readonly #described = new Map<string, Promise<unknown>>();
+  readonly #stemClassFlags = new Map<string, Promise<boolean>>();
 
   constructor(deps: EngineSessionDeps) {
     this.#deps = deps;
@@ -132,6 +137,7 @@ export class EngineSession {
     const settings = d.settings();
     const limits = await this.#readLimits();
     const dictionaryFlag = d.dictionaries ? await this.#flagOf(binary) : false;
+    const stemClasses = await this.#stemClassesOf(binary);
     const createEngine = d.createEngine ?? ((o) => new ServeEngine(o));
     const pool = new EnginePool({
       ...poolOptions(settings.maxResident, settings.idleMinutes),
@@ -142,6 +148,7 @@ export class EngineSession {
           guess: settings.guess,
           limits: this.#limitsFor(snapshot.limits, project),
           onLog: d.onLog,
+          ...(stemClasses ? { stemClasses } : {}),
           ...(d.lexiconOf ? { lexicon: () => d.lexiconOf?.(project) } : {}),
           ...(d.onLexiconResent
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
@@ -206,11 +213,34 @@ export class EngineSession {
     return (chosen !== undefined ? limits.byFolder.get(chosen) : undefined) ?? limits.user;
   }
 
+  /** `--describe` of a binary, run once. */
+  #describe(binary: string): Promise<unknown> {
+    let p = this.#described.get(binary);
+    if (!p) {
+      p = describe(binary);
+      this.#described.set(binary, p);
+    }
+    return p;
+  }
+
   #flagOf(binary: string): Promise<boolean> {
     let p = this.#flags.get(binary);
     if (!p) {
-      p = (this.#deps.hasDictionaryFlag ?? describedDictionaryFlag)(binary);
+      p = this.#deps.hasDictionaryFlag
+        ? this.#deps.hasDictionaryFlag(binary)
+        : this.#describe(binary).then(describeHasDictionaryFlag);
       this.#flags.set(binary, p);
+    }
+    return p;
+  }
+
+  #stemClassesOf(binary: string): Promise<boolean> {
+    let p = this.#stemClassFlags.get(binary);
+    if (!p) {
+      p = this.#deps.hasStemClasses
+        ? this.#deps.hasStemClasses(binary)
+        : this.#describe(binary).then(describeHasStemClasses);
+      this.#stemClassFlags.set(binary, p);
     }
     return p;
   }

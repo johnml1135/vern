@@ -2,6 +2,7 @@ import { statSync } from "node:fs";
 import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
+import { mapInventory } from "./inventory.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
@@ -16,6 +17,7 @@ import type {
   CheckVerdict,
   EngineError,
   EngineState,
+  InventoryOutcome,
   RequestOptions,
   Result,
   ScreenObject,
@@ -57,6 +59,8 @@ export interface ServeEngineOptions {
   dictionaries?: () => readonly DictionaryPack[];
   /** `pangloss --describe` lists `--dictionary` for `serve` (`describeHasDictionaryFlag`). Default false. */
   dictionaryFlag?: boolean;
+  /** `pangloss --describe` says `inventory` answers `stemClasses` (`describeHasStemClasses`). Default false. */
+  stemClasses?: boolean;
   /**
    * The LexiconDocument PanGloss should hold for this project (the workspace's roots file), read at every start.
    * A serve whose `ready` lists `lexicon` is sent it before the load finishes, so a respawn (crash, pool eviction,
@@ -506,6 +510,28 @@ export class ServeEngine implements PanGlossEngine {
         opts.signal ? { signal: opts.signal } : {},
       );
       return mapStemPreview(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async inventory(opts: RequestOptions = {}): Promise<Result<InventoryOutcome>> {
+    if (!this.#opts.stemClasses)
+      return fail(
+        "unsupported_op",
+        "this PanGloss's --describe does not say inventory answers stemClasses",
+      );
+    if (opts.signal?.aborted) return fail("cancelled", "inventory cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "inventory",
+        {},
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      return mapInventory(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

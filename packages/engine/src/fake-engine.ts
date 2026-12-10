@@ -8,6 +8,7 @@ import type {
   CheckOptions,
   CheckVerdict,
   EngineState,
+  InventoryOutcome,
   RequestOptions,
   Result,
   ScreenObject,
@@ -16,6 +17,7 @@ import type {
   SegmentRequest,
   SegmentResult,
   StemChoice,
+  StemClassEntry,
   StemPreview,
   StemsOptions,
   StemsOutcome,
@@ -46,6 +48,12 @@ export interface FakeEngineData {
    * `stems[word]` holds that (stem, class).
    */
   previewParses?: (word: string, stem: string, classId: string) => boolean;
+  /**
+   * What `inventory` lists as `stemClasses`. Absent: the fake's `--describe` does not say `inventory` answers
+   * `stemClasses` (it answers `unsupported_op`). `"none"`: it does, and the answer omits the field (the grammar cannot
+   * hold added stems). A list, possibly empty: it does, and the answer holds it.
+   */
+  stemClasses?: StemClassEntry[] | "none";
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
   noLexicon?: boolean;
 }
@@ -213,6 +221,21 @@ export class FakeEngine implements PanGlossEngine {
     return {
       ok: true,
       value: parses ? { parses, parse: { morphemes: [stem], rootIndex: 0 } } : { parses },
+    };
+  }
+
+  /** How many `inventory` requests were answered. */
+  inventoryCalls = 0;
+
+  async inventory(opts: RequestOptions = {}): Promise<Result<InventoryOutcome>> {
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    const table = this.#data.stemClasses;
+    if (table === undefined) return fail("unsupported_op", "this fake has no stemClasses");
+    this.inventoryCalls++;
+    return {
+      ok: true,
+      value: { complete: true, ...(table === "none" ? {} : { stemClasses: table }) },
     };
   }
 

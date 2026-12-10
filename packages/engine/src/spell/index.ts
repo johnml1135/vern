@@ -5,6 +5,7 @@ export {
   SpellEngine,
   type SpellEngineOptions,
   STEM_CHOICES,
+  type StemClassLookup,
   type StemLookup,
   type SuggestLookup,
 } from "./spell-engine.ts";

@@ -4,6 +4,7 @@ import type {
   CheckOptions,
   CheckVerdict,
   EngineState,
+  InventoryOutcome,
   RequestOptions,
   Result,
   ScreenObject,
@@ -77,6 +78,11 @@ export interface PanGlossEngine {
     cls: ClassSignature,
     opts?: RequestOptions,
   ): Promise<Result<StemPreview>>;
+  /**
+   * PanGloss serve op `inventory`, reduced to its `stemClasses` (v0.39.26). Answers `unsupported_op` where the
+   * binary's `--describe` does not say `inventory` answers `stemClasses`; callers read that, not a missing field.
+   */
+  inventory(opts?: RequestOptions): Promise<Result<InventoryOutcome>>;
   /**
    * PanGloss serve op `lexicon`: replaces the session's supplied LexiconDocument, so `check` accepts a just-added
    * stem on the next call with no restart. A server that does not list `lexicon` answers `unsupported_op`; callers

@@ -1,6 +1,6 @@
 import type { CasePolicy } from "./config/types.ts";
 import type { CostTable } from "./keyboard/types.ts";
-import type { ClassSignature } from "./roots/types.ts";
+import type { AuthoredRef, CanonicalFeature, ClassSignature } from "./roots/types.ts";
 // Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
 // ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, the query's answer, reason).
 
@@ -382,6 +382,31 @@ export interface StemsOutcome {
 export interface StemPreview {
   parses: boolean;
   parse?: StemParse;
+}
+
+/**
+ * One class an added stem can be stored in, as `inventory` lists it (PanGloss #1111): the same class as a `stems`
+ * choice, by the same `sig_` id.
+ */
+export interface StemClassEntry {
+  id: string;
+  pos: AuthoredRef | null;
+  features: CanonicalFeature[];
+  mpr: AuthoredRef[];
+  canonicalEncoding: string;
+  entryCount: number;
+  /** From the project's POS catalog; absent means unknown or not a proper noun. */
+  properNoun?: true;
+}
+
+/**
+ * The answer of `inventory`, reduced to what vern reads. `stemClasses` absent: the grammar cannot hold added stems
+ * (never an empty list). A stopped answer (`complete: false`) lists the classes reached so far.
+ */
+export interface InventoryOutcome {
+  complete: boolean;
+  stopReason?: string;
+  stemClasses?: StemClassEntry[];
 }
 
 export interface StemsOptions extends RequestOptions {

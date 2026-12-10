@@ -9,6 +9,8 @@ import {
   type SpellEngine,
   type SpellSource,
   type StemChoice,
+  type StemClassEntry,
+  stemClassSignature,
   UNCHECKED_NOTE,
   wordCharacters,
 } from "@vern/engine";
@@ -24,6 +26,10 @@ import {
 
 /** The most Fix to... entries the menu shows (owner order, 2026-12-09 R4 Q4). */
 export const MAX_FIXES = 5;
+/** Why the Other... form cannot add a stem: the grammar's `inventory` answers no `stemClasses`. */
+export const CANNOT_ADD_STEMS =
+  "This grammar cannot hold added stems (PanGloss lists no stem classes for it).";
+
 /** The most Add stem... entries (PanGloss is asked for 3 too). */
 export const MAX_STEMS = 3;
 
@@ -381,6 +387,8 @@ export class SpellController<D extends SpellDoc> {
         fixes: QuickFix[];
         stems: StemOption[];
         other: boolean;
+        /** Set when the Other... entry is shown but disabled, with why. */
+        otherDisabled?: string;
         edit: boolean;
       }
     | undefined
@@ -395,9 +403,10 @@ export class SpellController<D extends SpellDoc> {
     const spell = await this.#deps.spellOf(f.project);
     if (!spell) return { finding: f, fixes: [], ...none };
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
-    const [lookup, stems] = await Promise.all([
+    const [lookup, stems, classes] = await Promise.all([
       spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
       port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
+      port ? spell.stemClasses(signal) : Promise.resolve(undefined),
     ]);
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
     if (!port) return { finding: f, fixes, ...none };
@@ -413,6 +422,7 @@ export class SpellController<D extends SpellDoc> {
       fixes,
       stems: options,
       other: true,
+      ...(classes?.kind === "cannotAdd" ? { otherDisabled: CANNOT_ADD_STEMS } : {}),
       edit: true,
     };
   }
@@ -453,6 +463,25 @@ export class SpellController<D extends SpellDoc> {
     const grammar = classPickerFromCatalog([...(this.#seen.get(project)?.classes.values() ?? [])]);
     const have = new Set(grammar.map((g) => g.signature.pos?.id));
     return [...grammar, ...port.classes(project).filter((c) => !have.has(c.signature.pos?.id))];
+  }
+
+  /**
+   * The picker from the grammar's `inventory` `stemClasses`: ranked by `entryCount` (most entries first, then by
+   * label), labelled from pos and features, never an id. The project's parts of speech are left out. The names among
+   * them are remembered for the gloss.
+   */
+  #rankedClasses(project: string, classes: readonly StemClassEntry[]): ClassChoice[] {
+    const seen = this.#seen.get(project) ?? { classes: new Map(), proper: new Set() };
+    this.#seen.set(project, seen);
+    for (const c of classes) {
+      if (c.properNoun) seen.proper.add(c.id);
+    }
+    return classPickerFromCatalog(classes.map(stemClassSignature)).sort(
+      (a, b) =>
+        b.entryCount - a.entryCount ||
+        a.label.localeCompare(b.label) ||
+        (a.signature.id < b.signature.id ? -1 : 1),
+    );
   }
 
   #stemOption(c: StemChoice, word: string): StemOption {
@@ -535,7 +564,28 @@ export class SpellController<D extends SpellDoc> {
   ): Promise<Result<{ added: boolean }> | undefined> {
     const port = this.#deps.addedStems;
     if (!port) return undefined;
-    const choices = this.#classChoices(project, port);
+    const spell = await this.#deps.spellOf(project);
+    const lookup = await spell?.stemClasses();
+    let choices: ClassChoice[];
+    if (lookup === undefined || lookup.kind === "unavailable")
+      choices = this.#classChoices(project, port);
+    else if (lookup.kind === "cannotAdd")
+      return { ok: false, error: { code: "cannot_add_stems", message: CANNOT_ADD_STEMS } };
+    else if (lookup.kind === "stopped")
+      return {
+        ok: false,
+        error: {
+          code: "stopped",
+          message: "Could not list the grammar's stem classes in time; try again.",
+        },
+      };
+    else if (lookup.kind === "error") return { ok: false, error: lookup.error };
+    else if (lookup.classes.length === 0)
+      return {
+        ok: false,
+        error: { code: "no_classes", message: "PanGloss lists no stem classes for this grammar." },
+      };
+    else choices = this.#rankedClasses(project, lookup.classes);
     const picked = await ui.pickClass(choices);
     if (!picked) return undefined;
     const cls = picked.signature;

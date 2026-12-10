@@ -6,6 +6,7 @@ import type {
   CheckOptions,
   CheckVerdict,
   EngineState,
+  InventoryOutcome,
   RequestOptions,
   Result,
   ScreenObject,
@@ -110,6 +111,10 @@ export class CachingEngine implements PanGlossEngine {
     opts?: RequestOptions,
   ): Promise<Result<StemPreview>> {
     return this.#inner.stemPreview(word, stem, cls, opts);
+  }
+
+  inventory(opts?: RequestOptions): Promise<Result<InventoryOutcome>> {
+    return this.#inner.inventory(opts);
   }
 
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */

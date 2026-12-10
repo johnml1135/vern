@@ -7,10 +7,24 @@ import type {
   EngineError,
   Result,
   StemChoice,
+  StemClassEntry,
   StemPreview,
   SuggestOutcome,
 } from "../types.ts";
 import { DICTIONARIES_CAPABILITY } from "./dictionaries.ts";
+
+/**
+ * What asking for the grammar's stem classes came to. `unavailable`: the loaded PanGloss's `--describe` does not say
+ * `inventory` answers `stemClasses` (the old picker applies). `cannotAdd`: it does, and the answer has no
+ * `stemClasses`: the grammar cannot hold added stems, which is not an empty list. `stopped`: a deadline, a cancel or
+ * a work limit ended it before every class was listed.
+ */
+export type StemClassLookup =
+  | { kind: "unavailable" }
+  | { kind: "cannotAdd" }
+  | { kind: "stopped" }
+  | { kind: "ok"; classes: StemClassEntry[] }
+  | { kind: "error"; error: EngineError };
 
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
 export type SuggestLookup =
@@ -247,6 +261,22 @@ export class SpellEngine {
     }
     if (!r.value.complete) return { kind: "stopped" };
     return { kind: "ok", choices: r.value.results[0]?.choices ?? [] };
+  }
+
+  /** The grammar's stem classes (PanGloss `inventory`), asked under the same deadline as `stems`. Never cached. */
+  async stemClasses(signal?: AbortSignal): Promise<StemClassLookup> {
+    const deadline = AbortSignal.timeout(this.#timeoutMs);
+    const r = await this.#engine.inventory({
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+    });
+    if (!r.ok) {
+      if (r.error.code === "unsupported_op") return { kind: "unavailable" };
+      return r.error.code === "cancelled" ? { kind: "stopped" } : { kind: "error", error: r.error };
+    }
+    if (!r.value.complete) return { kind: "stopped" };
+    return r.value.stemClasses === undefined
+      ? { kind: "cannotAdd" }
+      : { kind: "ok", classes: r.value.stemClasses };
   }
 
   /** The "Other..." preview: does `word` parse with `stem` added in `cls`? `unsupported_op` where `stems` is absent. */
