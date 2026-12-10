@@ -100,6 +100,11 @@ suite("vern engine pool", () => {
       await analyze(alpha);
       await analyze(beta);
       assert.deepStrictEqual(names(api), ["Beta"], "the least recently used project was stopped");
+    } catch (e) {
+      console.log(
+        `--- Vern output ---\n${api.outputTrace().join("\n")}\n--- args.log ---\n${existsSync(argsLog) ? readFileSync(argsLog, "utf8") : ""}`,
+      );
+      throw e;
     } finally {
       // Cleanup must not throw over the original failure.
       for (const key of ["pangloss.path", "engine.maxResident"])

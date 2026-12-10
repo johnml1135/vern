@@ -126,6 +126,7 @@ export class EngineSession {
 
   async #build(): Promise<{ pool: EnginePool; router: Snapshot } | undefined> {
     const d = this.#deps;
+    d.onLog("pool: build begins");
     const binary = await d.resolveBinary();
     if (binary === undefined) return undefined;
     const settings = d.settings();
@@ -240,6 +241,7 @@ export class EngineSession {
 
   /** Stops one project's serve; the next request starts it again. */
   async release(project: string | undefined): Promise<void> {
+    this.#deps.onLog(`pool: release ${project ?? "(none)"} ${stackOf()}`);
     if (project) {
       await this.pool()?.release(project);
     }
@@ -288,6 +290,7 @@ export class EngineSession {
 
   /** A setting changed: drop the pool and snapshot; the next request builds afresh. */
   async reset(): Promise<void> {
+    this.#deps.onLog(`pool: reset ${stackOf()}`);
     await this.#holder.reset();
     this.#deps.onChange();
   }
@@ -365,6 +368,13 @@ export class EngineSession {
     await this.#holder.dispose();
   }
 }
+
+const stackOf = (): string =>
+  (new Error().stack ?? "")
+    .split("\n")
+    .slice(2, 6)
+    .map((l) => l.trim())
+    .join(" < ");
 
 const noProject = (message: string): Result<never> => ({
   ok: false,

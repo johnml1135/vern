@@ -53,6 +53,8 @@ export interface VernApi {
   /** Methods the webview has called, in order. */
   readonly rpcCalls: readonly (keyof Api)[];
   engineState(): EngineState;
+  /** The lines written to the Vern output channel, with times. */
+  outputTrace(): readonly string[];
   /** Every project whose serve is resident, least recently used first, with its state. */
   loadedProjects(): readonly LoadedState[];
   /** The status bar's current text. */
@@ -80,7 +82,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** The projects of `vern.grammarProjects` besides the open one, as of the last search. */
   let extraProjects: GrammarProject[] = [];
   const state = context.workspaceState;
-  const output = vscode.window.createOutputChannel("Vern");
+  const channel = vscode.window.createOutputChannel("Vern");
+  /** Every line written to the output channel, kept so a test can show them when it fails. */
+  const trace: string[] = [];
+  const output = {
+    appendLine: (line: string) => {
+      trace.push(`${new Date().toISOString()} ${line}`);
+      channel.appendLine(line);
+    },
+    show: (preserve?: boolean) => channel.show(preserve),
+    dispose: () => channel.dispose(),
+  };
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   statusItem.command = "vern.pickProject";
   let analysis: AnalysisFeature | undefined;
@@ -335,6 +347,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("vern.pangloss") && !e.affectsConfiguration("vern.engine"))
         return;
+      output.appendLine(
+        `settings event: ${["vern.pangloss", "vern.engine"].filter((k) => e.affectsConfiguration(k)).join(", ")}`,
+      );
       analysis?.invalidate();
       void engineSession.settingsChanged();
     }),
@@ -580,6 +595,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     checkForChanges: () => session.checkForChanges(),
     rpcCalls,
     engineState,
+    outputTrace: () => trace,
     loadedProjects: loadedStates,
     statusText: () => String(statusItem.text),
     lastAnalysis: () => analysis?.lastAnalysis(),
