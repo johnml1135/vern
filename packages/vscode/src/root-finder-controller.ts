@@ -10,6 +10,7 @@ import {
   proposeStems,
   type Result,
   type RootCandidate,
+  STEMS_BATCH_CAPABILITY,
   type StemParse,
   supportsOp,
   type WordFacts,
@@ -57,7 +58,7 @@ const ROOT_FINDER_DOCS =
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cancelled = (e: EngineError) => e.code === "cancelled";
 
-/** A parse as text: the morphemes joined with `+`. */
+/** A parse as text: its morphemes joined with `+`. */
 export function parseText(p: StemParse): string {
   return p.morphemes.join("+");
 }
@@ -206,7 +207,7 @@ export class RootFinderController {
       this.#availabilityMessage = engine.error.message;
       return;
     }
-    if (!supportsOp(engine.value, "stems")) {
+    if (!supportsOp(engine.value, STEMS_BATCH_CAPABILITY)) {
       this.#availability = "no-stems";
       this.#availabilityMessage = "This PanGloss does not offer root proposals yet.";
     }
@@ -236,7 +237,7 @@ export class RootFinderController {
     const engine = await this.#deps.engine(project);
     if (epoch !== this.#epoch) return;
     if (!engine.ok) return this.#end(mine, engine.error);
-    if (!supportsOp(engine.value, "stems")) {
+    if (!supportsOp(engine.value, STEMS_BATCH_CAPABILITY)) {
       this.#availability = "no-stems";
       this.#availabilityMessage = "This PanGloss does not offer root proposals yet.";
       this.#status = "idle";
@@ -256,7 +257,7 @@ export class RootFinderController {
     this.#deps.changed();
     const outcome = await proposeStems(engine.value, words, {
       signal: mine.signal,
-      onChunk: (chunk) => {
+      onChunk: (chunk, handled) => {
         if (epoch !== this.#epoch) return;
         for (const r of chunk)
           this.#proposals.set(r.word, {
@@ -264,13 +265,15 @@ export class RootFinderController {
             count: counts.get(r.word) ?? 0,
             choices: r.choices,
           });
-        this.#progress = { done: this.#progress.done + chunk.length, total: words.length };
+        this.#progress = { done: handled, total: words.length };
         this.#deps.changed();
       },
     });
     if (epoch !== this.#epoch) return;
     if (!outcome.ok) return this.#end(mine, outcome.error);
-    const { undecided, cancelled: stopped, stopReason } = outcome.value;
+    const { undecided, unavailable, cancelled: stopped, stopReason } = outcome.value;
+    if (unavailable > 0 && unavailable === outcome.value.results.length + undecided.length)
+      this.#notes.push("This grammar can't propose roots (no lexical pattern entry).");
     if (undecided.length > 0)
       this.#notes.push(
         `PanGloss could not decide ${undecided.length} word${undecided.length === 1 ? "" : "s"} (${stopReason ?? "stopped"}); they have no proposal.`,

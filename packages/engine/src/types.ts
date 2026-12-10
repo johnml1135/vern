@@ -376,9 +376,13 @@ export const STEMS_DEFAULT_LIMIT = 3;
 export const STEMS_MAX_LIMIT = 5;
 
 /**
- * How a word parses with the proposed stem, as PanGloss `stems` v0.39.26 reports it (#1090): the morphemes' surface
- * forms in order and the index of the root among them. A morpheme can be empty (a null affix).
+ * The pseudo capability that says `stems` takes `words[]` (PanGloss #1084, v0.39.27). It is not in `ready`: the
+ * serve engine adds it when `pangloss --describe` carries `interfaces.serveOps.stems.batch: "results"`
+ * (`describeHasStemsBatch`), and a binary without that key never gets it.
  */
+export const STEMS_BATCH_CAPABILITY = "stems.batch";
+
+/** How a proposed parse reads: the word's morphemes in surface order (the stem as written, each affix by its id) and the stem's place. */
 export interface StemParse {
   morphemes: string[];
   rootIndex: number;
@@ -393,9 +397,16 @@ export interface StemChoice {
   parse: StemParse;
 }
 
+/** What a word's proposal came to: `unavailable` is a grammar with no lexical pattern to guess from, `accepted` a word it already parses. */
+export type StemsStatus = "choices" | "none" | "accepted" | "unavailable";
+
 export interface WordStems {
   word: string;
+  status: StemsStatus;
   choices: StemChoice[];
+  /** False when this word's own search ran out (deadline, work or memory); `choices` are the ones found. Never a "no root". */
+  complete: boolean;
+  stopReason?: string;
 }
 
 /**
@@ -443,6 +454,8 @@ export interface InventoryOutcome {
 }
 
 export interface StemsOptions extends RequestOptions {
+  /** Wall clock of the whole batch in ms, 1 to 10000; PanGloss defaults to 1000. */
+  timeoutMs?: number;
   /** Choices per word, 1 to 5; PanGloss defaults to 3. */
   limit?: number;
 }

@@ -26,7 +26,7 @@ import type {
   SuggestOutcome,
   WordAnalysis,
 } from "./types.ts";
-import { STEMS_DEFAULT_LIMIT, STEMS_MAX_WORDS } from "./types.ts";
+import { STEMS_BATCH_CAPABILITY, STEMS_DEFAULT_LIMIT, STEMS_MAX_WORDS } from "./types.ts";
 
 export interface FakeEngineData {
   analyses: Record<string, WordAnalysis>;
@@ -59,6 +59,10 @@ export interface FakeEngineData {
   noLexicon?: boolean;
   /** Stems whose entry `lexicon` reports inactive (the grammar no longer has the class), as PanGloss would. */
   inactiveStems?: string[];
+  /** Leave the batch shape out of the capabilities, as a PanGloss that lists `stems` but answers one word only. */
+  noStemsBatch?: boolean;
+  /** Every proposed word answers `unavailable`, as a grammar with no lexical pattern entry does (tam, swh, sme). */
+  stemsUnavailable?: boolean;
 }
 
 /** In-memory backend so views can be built before a real backend exists. */
@@ -98,7 +102,13 @@ export class FakeEngine implements PanGlossEngine {
         "check",
         ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
         ...(this.#data.suggestions ? ["suggest"] : []),
-        ...(this.#data.stems ? ["stems", "lexicon"] : []),
+        ...(this.#data.stems
+          ? [
+              "stems",
+              ...(this.#data.noStemsBatch ? [] : [STEMS_BATCH_CAPABILITY]),
+              ...(this.#data.noLexicon ? [] : ["lexicon"]),
+            ]
+          : []),
       ],
     });
     return { ok: true, value: undefined };
@@ -190,19 +200,33 @@ export class FakeEngine implements PanGlossEngine {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const table = this.#data.stems;
-    if (!table) return fail("unsupported_op", "this fake has no stems");
+    if (!table || this.#data.noStemsBatch)
+      return fail("unsupported_op", "this fake has no stems batch");
     if (words.length > STEMS_MAX_WORDS) return fail("bad_request", "too many words");
+    // A deadline always reports the first word: with a cap of 0 it comes back stopped and empty.
     const cap = this.#data.stemsPerCall ?? words.length;
-    const done = words.slice(0, cap);
+    const stopped = cap < words.length;
+    const done = words.slice(0, Math.max(1, cap));
     return {
       ok: true,
       value: {
-        results: done.map((word) => ({
-          word,
-          choices: (table[word] ?? []).slice(0, opts.limit ?? STEMS_DEFAULT_LIMIT),
-        })),
-        complete: done.length === words.length,
-        ...(done.length === words.length ? {} : { stopReason: "deadline" }),
+        results: done.map((word, i) => {
+          const found = (table[word] ?? []).slice(0, opts.limit ?? STEMS_DEFAULT_LIMIT);
+          const cut = cap === 0 && i === 0;
+          return {
+            word,
+            status: this.#data.stemsUnavailable
+              ? ("unavailable" as const)
+              : found.length > 0
+                ? ("choices" as const)
+                : ("none" as const),
+            choices: cut || this.#data.stemsUnavailable ? [] : found,
+            complete: !cut,
+            ...(cut ? { stopReason: "deadline" } : {}),
+          };
+        }),
+        complete: !stopped,
+        ...(stopped ? { stopReason: "deadline" } : {}),
       },
     };
   }

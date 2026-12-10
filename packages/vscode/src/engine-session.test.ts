@@ -93,6 +93,15 @@ describe("EngineSession", () => {
     expect(no.engines[0]?.stemClasses).toBeUndefined();
   });
 
+  it("passes stemsBatch to a serve only when --describe says stems takes words[]", async () => {
+    const yes = setup({ hasStemsBatch: async () => true });
+    await yes.session.engineOf("/p");
+    expect(yes.engines[0]?.stemsBatch).toBe(true);
+    const no = setup({ hasStemsBatch: async () => false });
+    await no.session.engineOf("/p");
+    expect(no.engines[0]?.stemsBatch ?? false).toBe(false);
+  });
+
   it("hands search the project's own engine, which screens and confirms", async () => {
     const { session } = setup();
     const first = await session.searchDepsFor("/p", lexicon);

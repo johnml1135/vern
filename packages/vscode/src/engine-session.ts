@@ -9,6 +9,7 @@ import {
   type DictionaryPack,
   describeHasDictionaryFlag,
   describeHasStemClasses,
+  describeHasStemsBatch,
   EnginePool,
   type EngineRouter,
   type EngineState,
@@ -79,6 +80,8 @@ export interface EngineSessionDeps {
   hasDictionaryFlag?(binary: string): Promise<boolean>;
   /** Seam for tests: does this binary's `--describe` say `inventory` answers `stemClasses`? Default: read it. */
   hasStemClasses?(binary: string): Promise<boolean>;
+  /** Seam for tests: does this binary's `--describe` say `stems` takes `words[]` (`serveOps.stems.batch`)? Default: read it. */
+  hasStemsBatch?(binary: string): Promise<boolean>;
   /** Quiet period before config events are acted on; default 300 ms. */
   configDebounceMs?: number;
 }
@@ -123,6 +126,7 @@ export class EngineSession {
   readonly #flags = new Map<string, Promise<boolean>>();
   readonly #described = new Map<string, Promise<unknown>>();
   readonly #stemClassFlags = new Map<string, Promise<boolean>>();
+  readonly #stemsBatchFlags = new Map<string, Promise<boolean>>();
 
   constructor(deps: EngineSessionDeps) {
     this.#deps = deps;
@@ -138,6 +142,7 @@ export class EngineSession {
     const limits = await this.#readLimits();
     const dictionaryFlag = d.dictionaries ? await this.#flagOf(binary) : false;
     const stemClasses = await this.#stemClassesOf(binary);
+    const stemsBatch = await this.#stemsBatchOf(binary);
     const createEngine = d.createEngine ?? ((o) => new ServeEngine(o));
     const pool = new EnginePool({
       ...poolOptions(settings.maxResident, settings.idleMinutes),
@@ -149,6 +154,7 @@ export class EngineSession {
           limits: this.#limitsFor(snapshot.limits, project),
           onLog: d.onLog,
           ...(stemClasses ? { stemClasses } : {}),
+          ...(stemsBatch ? { stemsBatch } : {}),
           ...(d.lexiconOf ? { lexicon: () => d.lexiconOf?.(project) } : {}),
           ...(d.onLexiconResent
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
@@ -234,6 +240,17 @@ export class EngineSession {
     return p;
   }
 
+  #stemsBatchOf(binary: string): Promise<boolean> {
+    let p = this.#stemsBatchFlags.get(binary);
+    if (!p) {
+      p = this.#deps.hasStemsBatch
+        ? this.#deps.hasStemsBatch(binary)
+        : this.#describe(binary).then(describeHasStemsBatch);
+      this.#stemsBatchFlags.set(binary, p);
+    }
+    return p;
+  }
+
   #stemClassesOf(binary: string): Promise<boolean> {
     let p = this.#stemClassFlags.get(binary);
     if (!p) {
@@ -253,7 +270,7 @@ export class EngineSession {
   async dictionaryFlag(): Promise<boolean> {
     if (!this.#deps.dictionaries) return false;
     const binary = await this.#deps.resolveBinary();
-    return binary === undefined ? false : this.#flagOf(binary);
+    return binary === undefined ? false : describeHasDictionaryFlag(await this.#describe(binary));
   }
 
   /** The built pool, if any; undefined before first use and after a reset. */

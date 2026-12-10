@@ -161,6 +161,29 @@ describe("RootFinderController", () => {
     expect(engine.stemsCalls).toEqual([]);
   });
 
+  it("is quiet when PanGloss lists stems but not the batch shape: no request, never inferred from a missing field", async () => {
+    const { c, engine } = await setup({ noStemsBatch: true });
+    await c.run();
+    expect(c.state()).toMatchObject({ availability: "no-stems", status: "idle", matching: 4 });
+    expect(c.state().rows).toEqual([]);
+    expect(engine.stemsCalls).toEqual([]);
+  });
+
+  it("says plainly when the grammar answers unavailable for every word, instead of showing nothing", async () => {
+    const { c } = await setup({ stemsUnavailable: true });
+    await c.run();
+    const s = c.state();
+    expect(s.status).toBe("done");
+    expect(s.rows).toEqual([]);
+    expect(s.notes).toContain("This grammar can't propose roots (no lexical pattern entry).");
+  });
+
+  it("does not say it when only some words are unavailable", async () => {
+    const { c } = await setup();
+    await c.run();
+    expect(c.state().notes.join(" ")).not.toContain("can't propose roots");
+  });
+
   it("accepts rows into the roots file, sends the lexicon, and drops rows whose words now parse", async () => {
     const { c, engine, target, log } = await setup();
     await c.run();

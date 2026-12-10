@@ -37,6 +37,7 @@ import type {
 } from "./types.ts";
 import {
   COST_TABLE_CAPABILITY,
+  STEMS_BATCH_CAPABILITY,
   STEMS_DEFAULT_LIMIT,
   STEMS_MAX_LIMIT,
   STEMS_MAX_WORDS,
@@ -64,6 +65,11 @@ export interface ServeEngineOptions {
   dictionaryFlag?: boolean;
   /** `pangloss --describe` says `inventory` answers `stemClasses` (`describeHasStemClasses`). Default false. */
   stemClasses?: boolean;
+  /**
+   * `pangloss --describe` says `stems` takes `words[]` (`describeHasStemsBatch`). Only then is `STEMS_BATCH_CAPABILITY`
+   * added to the capabilities, and only then does `stems` send a request: a PanGloss without it has no proposals.
+   */
+  stemsBatch?: boolean;
   /**
    * The LexiconDocument PanGloss should hold for this project (the workspace's roots file), read at every start.
    * A serve whose `ready` lists `lexicon` is sent it before the load finishes, so a respawn (crash, pool eviction,
@@ -264,7 +270,17 @@ export class ServeEngine implements PanGlossEngine {
         if (this.#client !== client)
           return fail("disposed", "the engine was disposed during the load");
       }
-      this.#set({ kind: "ready", project: path, loadMs: ready.loadMs, ...info });
+      const capabilities =
+        this.#opts.stemsBatch && info.capabilities?.includes("stems")
+          ? [...info.capabilities, STEMS_BATCH_CAPABILITY]
+          : info.capabilities;
+      this.#set({
+        kind: "ready",
+        project: path,
+        loadMs: ready.loadMs,
+        ...info,
+        ...(capabilities ? { capabilities } : {}),
+      });
       return { ok: true, value: undefined };
     } catch (e) {
       const error = asError(e);
@@ -473,31 +489,19 @@ export class ServeEngine implements PanGlossEngine {
     if (opts.signal?.aborted) return fail("cancelled", "stems cancelled");
     const ready = await this.#ready();
     if (!ready.ok) return ready;
-    if (!supportsOp(this, "stems"))
-      return fail("unsupported_op", "this PanGloss does not list stems in its ready capabilities");
+    if (!supportsOp(this, STEMS_BATCH_CAPABILITY))
+      return fail("unsupported_op", "this PanGloss does not take words[] on stems");
     const client = ready.value;
     // v0.39.27 takes one `word` a request and answers at most 3 choices (batch `words` is PanGloss #1084), so
     // ask serially and cut to `limit`. A stopped word ends the answer with the finished prefix, as a batch would.
     const results: WordStems[] = [];
     try {
-      for (const word of words) {
-        if (opts.signal?.aborted)
-          return { ok: true, value: { results, complete: false, stopReason: "cancelled" } };
-        const reply = await client.request(
-          "stems",
-          { word },
-          opts.signal ? { signal: opts.signal } : {},
-        );
-        const mapped = mapWordStems(reply, word);
-        if (!mapped.ok) return mapped;
-        if (mapped.value.kind === "stopped")
-          return {
-            ok: true,
-            value: { results, complete: false, stopReason: mapped.value.stopReason },
-          };
-        results.push({ word, choices: mapped.value.choices.slice(0, limit) });
-      }
-      return { ok: true, value: { results, complete: true } };
+      const reply = await client.request(
+        "stems",
+        { words, limit, ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}) },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      return mapStems(reply, words);
     } catch (e) {
       return this.#failed(client, e);
     }

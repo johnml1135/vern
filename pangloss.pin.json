@@ -1,32 +1,32 @@
 {
   "schema": 1,
   "repo": "sillsdev/PanGloss",
-  "tag": "v0.39.27",
+  "tag": "v0.39.28",
   "assets": {
     "darwin-arm64": {
       "name": "pangloss-osx-arm64",
-      "sha256": "ffada612d1444aa748cf2e20ca15b2286b7ea8882e9151668900eaaa83c496b6",
-      "size": 16535120
+      "sha256": "eb6e42b65a736e734112007377f9acb64cf04a71af777297959606cb7f36cc6c",
+      "size": 16556576
     },
     "darwin-x64": {
       "name": "pangloss-osx-x64",
-      "sha256": "1c7421846718f92effb7db27a6211f10960bd1af3518d2f129a49c2514007134",
-      "size": 18329240
+      "sha256": "1c7ddbd02c9c6faed5c213445e3021c5293181d22f6af74d1dccbf78ee2f0a6f",
+      "size": 18348000
     },
     "linux-arm64": {
       "name": "pangloss-linux-arm64",
-      "sha256": "b9d92951a7bff0b648627be20c8a37496f004c88106cf3b504c79e940b892eba",
-      "size": 17517544
+      "sha256": "b5e34cbec3fe4f215e84957a9094915899daed521f630be5c15659897fd25c8c",
+      "size": 17539664
     },
     "linux-x64": {
       "name": "pangloss-linux-x64",
-      "sha256": "7d40c01dc947f0ed817bb8fde3d3033ca18985b94a132073b19e5ee68c0fdc65",
-      "size": 19654776
+      "sha256": "29839ef5cb20f62d75d086ad4e3492f7bf0ed59935f7dba097b1c4e053e29ec7",
+      "size": 19671720
     },
     "win32-x64": {
       "name": "pangloss-win-x64.exe",
-      "sha256": "003409592396d3bcf211aa162627ef43da8755b7e5d84443859c4489f3992bfb",
-      "size": 19029504
+      "sha256": "c8c3f644941cc6ca1b731040bd023e67e88ecef68d0a25ca4f59a43aca6be9b0",
+      "size": 19047424
     }
   },
   "serveSchema": "pangloss.serve/4"

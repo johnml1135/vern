@@ -68,7 +68,7 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   suggest: ["word", "languages", "maxSuggestions", "maxEdits", "timeoutMs", "costTable"],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
   screen: ["words", "queries"],
-  stems: ["word", "stem", "class", "timeoutMs"],
+  stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
   lexicon: ["document"],
 };
 

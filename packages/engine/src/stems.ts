@@ -2,44 +2,117 @@ import { isObj } from "./internal/util.ts";
 import { isClassSignature } from "./roots/document.ts";
 import type { ClassSignature } from "./roots/types.ts";
 import type { ServeResult } from "./serve-client.ts";
-import type { EngineError, Result, StemChoice, StemParse, StemPreview } from "./types.ts";
+import type {
+  EngineError,
+  Result,
+  StemChoice,
+  StemParse,
+  StemPreview,
+  StemsOutcome,
+  StemsStatus,
+  WordStems,
+} from "./types.ts";
 
-// Maps the answer shapes of PanGloss `stems` (#1090, v0.39.26): per word
-//   {word, form, status: "choices"|"none"|"unavailable", choices: [{stem, class, parse: {morphemes, rootIndex}}],
-//    complete, stopReason?}
-// `unavailable` is a grammar with a lexicon but no pattern to guess from; `none` is a word nothing explains.
+// Maps a serve `stems` reply (PanGloss #1122, v0.39.27): proposals answer
+// {results:[{word, form, status, choices:[{stem, class, parse:{morphemes, rootIndex}}], complete, stopReason?}],
+// complete, stopReason?}, one result per word in input order; the preview answers one result alone.
 
 const bad = (message: string): { ok: false; error: EngineError } => ({
   ok: false,
   error: { code: "bad_reply", message: `stems: ${message}` },
 });
 
+const STATUSES: readonly string[] = ["choices", "none", "accepted", "unavailable"];
+
 function mapParse(raw: unknown): StemParse | undefined {
   if (!isObj(raw) || !Array.isArray(raw.morphemes)) return undefined;
-  if (!raw.morphemes.every((m) => typeof m === "string")) return undefined;
-  const morphemes = raw.morphemes as string[];
-  const i = raw.rootIndex;
-  if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= morphemes.length)
+  if (raw.morphemes.length === 0 || !raw.morphemes.every((m) => typeof m === "string" && m !== ""))
     return undefined;
-  return { morphemes, rootIndex: i };
+  const root = raw.rootIndex;
+  if (
+    typeof root !== "number" ||
+    !Number.isInteger(root) ||
+    root < 0 ||
+    root >= raw.morphemes.length
+  )
+    return undefined;
+  return { morphemes: raw.morphemes as string[], rootIndex: root };
 }
 
-function mapChoice(c: unknown, word: string): Result<StemChoice> {
-  const parse = isObj(c) ? mapParse(c.parse) : undefined;
+function mapChoices(raw: unknown[], who: string): Result<StemChoice[]> {
+  const choices: StemChoice[] = [];
+  for (const c of raw) {
+    const parse = isObj(c) ? mapParse(c.parse) : undefined;
+    if (
+      !isObj(c) ||
+      typeof c.stem !== "string" ||
+      c.stem === "" ||
+      !isClassSignature(c.class) ||
+      !/^sig_[0-9a-f]{64}$/.test(c.class.id) ||
+      !parse
+    )
+      return bad(`a choice for ${who} lacks a stem, a class signature or a parse`);
+    // `properNoun` rides on the wire class (derived by PanGloss from the GOLD ProperNoun POS) but is not part of the
+    // signature that is saved, so it is lifted onto the choice.
+    const { properNoun: flag, ...signature } = c.class as ClassSignature & { properNoun?: boolean };
+    choices.push({
+      stem: c.stem,
+      class: signature,
+      parse,
+      ...(flag === true ? { properNoun: true as const } : {}),
+    });
+  }
+  return { ok: true, value: choices };
+}
+
+/** One per-word answer, as a batch result and as the preview both give it. */
+function mapWord(raw: unknown, asked: string | undefined): Result<WordStems> {
+  const who = JSON.stringify(asked);
   if (
-    !isObj(c) ||
-    typeof c.stem !== "string" ||
-    c.stem === "" ||
-    !isClassSignature(c.class) ||
-    !/^sig_[0-9a-f]{64}$/.test(c.class.id) ||
-    !parse
+    !isObj(raw) ||
+    raw.word !== asked ||
+    !Array.isArray(raw.choices) ||
+    typeof raw.status !== "string" ||
+    !STATUSES.includes(raw.status) ||
+    typeof raw.complete !== "boolean"
   )
+    return bad(`a result is not the answer for ${who}`);
+  const choices = mapChoices(raw.choices, who);
+  if (!choices.ok) return choices;
+  return {
+    ok: true,
+    value: {
+      word: raw.word as string,
+      status: raw.status as StemsStatus,
+      choices: choices.value,
+      complete: raw.complete,
+      ...(typeof raw.stopReason === "string" ? { stopReason: raw.stopReason } : {}),
+    },
+  };
+}
+
+/**
+ * The outcome of a `stems` reply for `asked` words. The results must be a prefix of the request in order; a
+ * complete answer has one per word, and a deadline reports at least the first word (so `results.length` always makes
+ * progress). A cancel may report none. A malformed result fails the whole reply (never a half-read answer).
+ */
+export function mapStems(reply: ServeResult, asked: readonly string[]): Result<StemsOutcome> {
+  const { results, complete, stopReason } = reply;
+  if (!Array.isArray(results)) return bad("results must be a list");
+  if (typeof complete !== "boolean") return bad("complete must be a boolean");
+  if (results.length > asked.length) return bad("more results than words asked");
+  if (complete && results.length !== asked.length)
+    return bad(`a complete answer has ${asked.length} results, got ${results.length}`);
+  if (!complete && results.length === 0 && stopReason !== "cancelled")
     return bad(
-      `a choice for ${JSON.stringify(word)} lacks a stem, a class signature or a {morphemes, rootIndex} parse`,
+      "a stopped answer with no result must be a cancel: a deadline reports the first word",
     );
-  // `properNoun` rides on the wire class (derived by PanGloss from the GOLD ProperNoun POS) but is not part of the
-  // signature that is saved, so it is lifted onto the choice.
-  const { properNoun: flag, ...signature } = c.class as ClassSignature & { properNoun?: boolean };
+  const out: WordStems[] = [];
+  for (const [i, raw] of results.entries()) {
+    const w = mapWord(raw, asked[i]);
+    if (!w.ok) return w;
+    out.push(w.value);
+  }
   return {
     ok: true,
     value: {
@@ -51,56 +124,33 @@ function mapChoice(c: unknown, word: string): Result<StemChoice> {
   };
 }
 
-/** What one word's `stems` request answered: its choices, or that it stopped before finishing. */
-export type WordAnswer =
-  | { kind: "done"; choices: StemChoice[] }
-  | { kind: "stopped"; stopReason: string };
-
-/** The answer to `stems {word}` (PanGloss #1090). A malformed choice fails the whole reply. */
-export function mapWordStems(reply: ServeResult, word: string): Result<WordAnswer> {
-  if (reply.word !== word) return bad(`the reply is not for ${JSON.stringify(word)}`);
-  if (typeof reply.complete !== "boolean") return bad("complete must be a boolean");
-  if (!reply.complete)
-    return {
-      ok: true,
-      value: {
-        kind: "stopped",
-        stopReason: typeof reply.stopReason === "string" ? reply.stopReason : "deadline",
-      },
-    };
-  // `none`, `accepted` and `unavailable` carry no choices.
-  if (STATUSES.has(String(reply.status))) return { ok: true, value: { kind: "done", choices: [] } };
-  if (reply.status !== "choices" || !Array.isArray(reply.choices))
-    return bad(
-      `status ${JSON.stringify(reply.status)} is not choices, none, accepted or unavailable`,
-    );
-  const choices: StemChoice[] = [];
-  for (const raw of reply.choices) {
-    const c = mapChoice(raw, word);
-    if (!c.ok) return c;
-    choices.push(c.value);
-  }
-  return { ok: true, value: { kind: "done", choices } };
+/**
+ * Whether `pangloss --describe` (its JSON) says `stems` takes `words[]`: `interfaces.serveOps.stems.batch` is
+ * `"results"` (PanGloss #1122). Anything else, a missing key included, is no.
+ */
+export function describeHasStemsBatch(describe: unknown): boolean {
+  const interfaces = isObj(describe) ? describe.interfaces : undefined;
+  const ops = isObj(interfaces) ? interfaces.serveOps : undefined;
+  const stems = isObj(ops) ? ops.stems : undefined;
+  return isObj(stems) && stems.batch === "results";
 }
 
-const STATUSES = new Set(["none", "accepted", "unavailable"]);
-
-/** The answer of a preview request (`stems {word, stem, class}`): `choices` holds the one stem when the word parses. A stopped answer is an error, never a "no". */
+/**
+ * The answer of the "Other..." preview (`stems {word, stem, class}`): the per-word shape alone. One choice is a
+ * parse, none is a no; a stopped answer (`complete: false`) is an error, never a "no".
+ */
 export function mapStemPreview(reply: ServeResult): Result<StemPreview> {
-  if (reply.complete === false)
+  const word = mapWord(reply, typeof reply.word === "string" ? reply.word : undefined);
+  if (!word.ok) return word;
+  if (!word.value.complete)
     return {
       ok: false,
       error: {
         code: "stopped",
-        message: `stems preview stopped (${typeof reply.stopReason === "string" ? reply.stopReason : "no reason"})`,
+        message: `stems preview stopped (${word.value.stopReason ?? "no reason"})`,
       },
     };
-  if (typeof reply.word !== "string") return bad("the reply names no word");
-  if (reply.status === "none" || reply.status === "unavailable" || reply.status === "accepted")
-    return { ok: true, value: { parses: false } };
-  if (reply.status !== "choices" || !Array.isArray(reply.choices) || reply.choices.length === 0)
-    return bad(`status ${JSON.stringify(reply.status)} has no choice`);
-  const parse = isObj(reply.choices[0]) ? mapParse(reply.choices[0].parse) : undefined;
-  if (!parse) return bad("the choice has no {morphemes, rootIndex} parse");
-  return { ok: true, value: { parses: true, parse } };
+  const [one] = word.value.choices;
+  if (one === undefined) return { ok: true, value: { parses: false } };
+  return { ok: true, value: { parses: true, parse: one.parse } };
 }
