@@ -13,7 +13,7 @@ import type {
   WordStems,
 } from "./types.ts";
 
-// Maps a serve `stems` reply (PanGloss #1122, v0.39.27): proposals answer
+// Maps a serve `stems` reply (PanGloss #1122, v0.39.28): proposals answer
 // {results:[{word, form, status, choices:[{stem, class, parse:{morphemes, rootIndex}}], complete, stopReason?}],
 // complete, stopReason?}, one result per word in input order; the preview answers one result alone.
 
@@ -113,14 +113,11 @@ export function mapStems(reply: ServeResult, asked: readonly string[]): Result<S
     if (!w.ok) return w;
     out.push(w.value);
   }
+  // A stop reason PanGloss adds later (v0.39.29 brings `max_choices` per result and `classes_capped`) is kept as the
+  // string it is: nothing here switches on it, so an unknown one never fails the reply.
   return {
     ok: true,
-    value: {
-      stem: c.stem,
-      class: signature,
-      parse,
-      ...(flag === true ? { properNoun: true as const } : {}),
-    },
+    value: { results: out, complete, ...(typeof stopReason === "string" ? { stopReason } : {}) },
   };
 }
 

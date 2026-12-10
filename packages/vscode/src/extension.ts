@@ -167,15 +167,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     catalog: () => catalogOf(openGrammar(), extraProjects),
     defaultProject: cachedPath,
     // The workspace's roots file for the project's default language: a respawned serve is handed it again.
-    lexiconOf: (cached) => {
-      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-      const lang = grammarOf(cached)
-        ?.index.ws()
-        .find((w) => w.kind === "vern" && w.isDefault)?.id;
-      if (!folder || !lang) return undefined;
-      const read = readRoots(folder, lang);
-      return read.ok ? read.value : undefined;
-    },
+    lexiconOf: rootsOf,
     onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
     onLog: (line) => output.appendLine(line),
     onChange: render,
@@ -292,6 +284,17 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   let lastQuiet: string | undefined;
   /** `engineFor` for work the user did not ask for (hover, cursor follow): a failure goes to the output channel, once. */
+  /** The workspace's roots file for the project's default language, or undefined. */
+  function rootsOf(cached: string) {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const lang = grammarOf(cached)
+      ?.index.ws()
+      .find((w) => w.kind === "vern" && w.isDefault)?.id;
+    if (!folder || !lang) return undefined;
+    const read = readRoots(folder, lang);
+    return read.ok ? read.value : undefined;
+  }
+
   async function quietEngine(project?: string): Promise<PanGlossEngine | undefined> {
     const r = await engineFor(project);
     if (r.ok) {
@@ -444,6 +447,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     dictionaryFlag: () => engineSession.dictionaryFlag(),
     analysis: () => analysis,
     quietEngine,
+    suppliedRoots: (project) => (rootsOf(project)?.entries.length ?? 0) > 0,
     hasProject: () => session.project !== undefined && session.index !== undefined,
     defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
     vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),

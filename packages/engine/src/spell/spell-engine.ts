@@ -30,7 +30,7 @@ export type StemClassLookup =
 export type SuggestLookup =
   | { kind: "unavailable" }
   /** `slow`: asked for edit-1 only (see `SpellEngine.slow`). */
-  | { kind: "ok"; outcome: SuggestOutcome; slow: boolean }
+  | { kind: "ok"; outcome: SuggestOutcome; slow: boolean; preparing?: true }
   | { kind: "error"; error: EngineError };
 
 /**
@@ -51,6 +51,23 @@ const slowOf = (o: SuggestOutcome, asked: boolean): boolean =>
   asked || (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1;
 
 /**
+ * PanGloss builds the screen once per session in the background (#1138), so the first `suggest` can answer
+ * `screen: "unavailable"` with the edit-1 set while it builds. The answer carries no reason, and `unavailable` is
+ * also permanent for a build without the screen and for a session holding supplied roots (serve-protocol.md, op
+ * `suggest`), so vern decides from what it knows: with no `screen` capability or with roots it supplied, it is slow
+ * mode (labelled and cached); otherwise it is "preparing" for at most `PREPARING_MAX_ASKS` uncached asks or
+ * `PREPARING_MAX_MS` since the first, then slow mode (labelled and cached). A `used` answer resets the count.
+ */
+export const PREPARING_MAX_ASKS = 3;
+export const PREPARING_MAX_MS = 20_000;
+
+/** The preparing state of one grammar's cache: its asks so far and when the first was answered. */
+interface PreparingState {
+  asks: number;
+  since: number;
+}
+
+/**
  * Verdicts and suggestions of one project. The grammar's identity (project, grammarId, configHash) empties the
  * cache when it changes; every entry's own key adds the case policy and the language set, so none is shared
  * across them: the key is (grammarId, configHash, casePolicy, languages, word).
@@ -60,6 +77,8 @@ export class SpellCache {
   #identity: string | undefined;
   readonly verdicts = new Map<string, CheckVerdict>();
   readonly suggestions = new Map<string, SuggestOutcome>();
+  /** Answers of `screen: "unavailable"` seen for this grammar, without a built screen in between. */
+  preparing: PreparingState | undefined;
 
   constructor(limit = 20_000) {
     this.#limit = limit;
@@ -70,6 +89,7 @@ export class SpellCache {
     if (identity !== this.#identity) {
       this.verdicts.clear();
       this.suggestions.clear();
+      this.preparing = undefined;
       this.#identity = identity;
     }
     return identity !== undefined;
@@ -108,6 +128,13 @@ export interface SpellEngineOptions {
    * `suggest` only when the server advertises `suggest.costTable`; part of the suggestion cache key.
    */
   costTable?: (language: string | undefined) => CostTable | undefined;
+  /**
+   * True when vern supplied roots to this session (the roots file holds entries): PanGloss then never uses its
+   * screen, so `screen: "unavailable"` is permanent, not a build in progress.
+   */
+  suppliedRoots?: () => boolean;
+  /** Test seam: milliseconds now. */
+  now?: () => number;
 }
 
 /**
@@ -125,6 +152,8 @@ export class SpellEngine {
   readonly #timeoutMs: number;
   readonly #casePolicy: CasePolicy;
   readonly #costTable: ((language: string | undefined) => CostTable | undefined) | undefined;
+  readonly #suppliedRoots: () => boolean;
+  readonly #now: () => number;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
@@ -134,6 +163,8 @@ export class SpellEngine {
     this.#timeoutMs = opts.timeoutMs ?? 1000;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
     this.#costTable = opts.costTable;
+    this.#suppliedRoots = opts.suppliedRoots ?? (() => false);
+    this.#now = opts.now ?? Date.now;
   }
 
   #identity(): string | undefined {
@@ -240,8 +271,28 @@ export class SpellEngine {
       return r.error.code === "unsupported_op"
         ? { kind: "unavailable" }
         : { kind: "error", error: r.error };
-    if (keep && r.value.complete) this.#cache.suggestions.set(key, r.value);
-    return { kind: "ok", outcome: r.value, slow: slowOf(r.value, slow) };
+    const preparing = this.#preparing(r.value, slow);
+    if (keep && r.value.complete && !preparing) this.#cache.suggestions.set(key, r.value);
+    return {
+      kind: "ok",
+      outcome: r.value,
+      slow: preparing ? false : slowOf(r.value, slow),
+      ...(preparing ? { preparing: true as const } : {}),
+    };
+  }
+
+  /** Whether this answer is the screen still building: bounded, and never when `unavailable` is permanent. */
+  #preparing(o: SuggestOutcome, askedSlow: boolean): boolean {
+    if (o.screen !== "unavailable") {
+      if (o.screen === "used") this.#cache.preparing = undefined;
+      return false;
+    }
+    if (askedSlow || this.#suppliedRoots()) return false;
+    const now = this.#now();
+    const st = this.#cache.preparing ?? { asks: 0, since: now };
+    this.#cache.preparing = st;
+    st.asks++;
+    return st.asks <= PREPARING_MAX_ASKS && now - st.since <= PREPARING_MAX_MS;
   }
 
   /**

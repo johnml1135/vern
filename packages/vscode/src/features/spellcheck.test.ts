@@ -209,6 +209,7 @@ function setup(
     analysis: () => ({ isVernDocument: () => true, quietWords: async () => words }) as never,
     quietEngine: async () => engine,
     hasProject: () => true,
+    suppliedRoots: () => false,
     onEngineChange: (fn: () => void) => {
       engineChanged.push(fn);
       return { dispose: () => {} };

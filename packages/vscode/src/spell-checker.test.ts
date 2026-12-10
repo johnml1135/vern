@@ -4,6 +4,7 @@ import {
   DEFAULT_SEVERITY,
   findMisspellings,
   messageOf,
+  PREPARING_LABEL,
   quickFixes,
   type SpellFinding,
 } from "./spell-checker.ts";
@@ -234,6 +235,26 @@ describe("wording per category", () => {
       "kitbu",
     );
     expect(out[0]?.title).toBe('Change to "kitabu" (slow mode: edit-1 only)');
+  });
+});
+
+describe("a screen still building", () => {
+  it("labels a quick fix as preparing, not as slow mode", () => {
+    const out = quickFixes(
+      {
+        kind: "ok",
+        slow: false,
+        preparing: true,
+        outcome: {
+          status: "suggestions",
+          complete: true,
+          screen: "unavailable",
+          suggestions: [{ word: "kitabu", kind: "edit", edits: 1 }],
+        },
+      },
+      "kitbu",
+    );
+    expect(out[0]?.title).toBe(`Change to "kitabu" (${PREPARING_LABEL})`);
   });
 });
 

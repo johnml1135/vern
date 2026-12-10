@@ -7,6 +7,8 @@ import {
   type CheckVerdict,
   FakeEngine,
   type PanGlossEngine,
+  PREPARING_MAX_ASKS,
+  PREPARING_MAX_MS,
   type Result,
   ServeEngine,
   SpellCache,
@@ -341,8 +343,113 @@ describe("suggest settings and slow mode", () => {
     expect((await slow({})).slow).toBe(false);
     expect((await slow({ screen: "used", maxEditsApplied: 2 })).slow).toBe(false);
     expect((await slow({ screen: "refused" })).slow).toBe(true);
-    expect((await slow({ screen: "unavailable" })).slow).toBe(true);
+    // `unavailable` is the screen still building (PanGloss #1138): preparing, not slow.
+    expect(await slow({ screen: "unavailable" })).toMatchObject({ slow: false, preparing: true });
+    // The same answer from a build with no screen capability is permanent, so it is slow mode.
     expect((await slow({ maxEditsApplied: 1 })).slow).toBe(true);
+  });
+
+  it("does not cache an answer given while the screen is still building, so the next ask finds it built", async () => {
+    let calls = 0;
+    const e = {
+      state: {
+        kind: "ready",
+        project: "/p",
+        loadMs: 0,
+        capabilities: ["suggest", "screen"],
+        grammar: { grammarId: "g", configHash: "c", cacheable: true },
+      },
+      suggest: async () => {
+        calls++;
+        return {
+          ok: true,
+          value: {
+            status: "suggestions",
+            suggestions: [{ word: "kitabu", kind: "edit", edits: 1 }],
+            complete: true,
+            ...(calls === 1 ? { screen: "unavailable" } : { screen: "used" }),
+          },
+        };
+      },
+    } as unknown as PanGlossEngine;
+    const spell = new SpellEngine(e);
+    expect(await spell.suggestions("kitbu")).toMatchObject({ preparing: true });
+    const second = await spell.suggestions("kitbu");
+    expect(second).toMatchObject({ kind: "ok", slow: false });
+    expect(second).not.toHaveProperty("preparing");
+    expect(calls).toBe(2);
+    await spell.suggestions("kitbu");
+    expect(calls).toBe(2);
+  });
+
+  describe("screen unavailable: building, or permanent", () => {
+    const stub = (screen: string, caps = ["suggest", "screen"]) => {
+      const e = {
+        asks: 0,
+        state: {
+          kind: "ready",
+          project: "/p",
+          loadMs: 0,
+          capabilities: caps,
+          grammar: { grammarId: "g", configHash: "c", cacheable: true },
+        },
+        suggest: async () => {
+          e.asks++;
+          return {
+            ok: true,
+            value: {
+              status: "suggestions",
+              suggestions: [{ word: "kitabu", kind: "edit", edits: 1 }],
+              complete: true,
+              screen,
+            },
+          };
+        },
+      };
+      return e;
+    };
+    const ask = async (s: SpellEngine, w: string) =>
+      (await s.suggestions(w)) as { slow: boolean; preparing?: true };
+
+    it("is slow mode, cached, when the session holds roots vern supplied", async () => {
+      const e = stub("unavailable");
+      const s = new SpellEngine(e as unknown as PanGlossEngine, { suppliedRoots: () => true });
+      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
+      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
+      expect((await ask(s, "kitbu")).preparing).toBeUndefined();
+      expect(e.asks).toBe(1);
+    });
+
+    it("is slow mode, cached, when the build has no screen capability", async () => {
+      const e = stub("unavailable", ["suggest"]);
+      const s = new SpellEngine(e as unknown as PanGlossEngine);
+      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
+      expect((await ask(s, "kitbu")).preparing).toBeUndefined();
+      expect(e.asks).toBe(1);
+    });
+
+    it("is preparing for at most PREPARING_MAX_ASKS asks to PanGloss, then slow mode and cached", async () => {
+      const e = stub("unavailable");
+      const s = new SpellEngine(e as unknown as PanGlossEngine);
+      for (let i = 0; i < PREPARING_MAX_ASKS; i++)
+        expect(await ask(s, "kitbu")).toMatchObject({ slow: false, preparing: true });
+      expect(e.asks).toBe(PREPARING_MAX_ASKS);
+      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
+      expect((await ask(s, "kitbu")).preparing).toBeUndefined();
+      for (let i = 0; i < 5; i++) await ask(s, "kitbu");
+      expect(e.asks).toBe(PREPARING_MAX_ASKS + 1);
+    });
+
+    it("stops being preparing after PREPARING_MAX_MS even with asks left", async () => {
+      const e = stub("unavailable");
+      let t = 0;
+      const s = new SpellEngine(e as unknown as PanGlossEngine, { now: () => t });
+      expect(await ask(s, "kitbu")).toMatchObject({ preparing: true });
+      t = PREPARING_MAX_MS + 1;
+      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
+      expect((await ask(s, "kitbu")).preparing).toBeUndefined();
+      expect(e.asks).toBe(2);
+    });
   });
 
   it("reads screen and maxEditsApplied from the suggest reply", async () => {

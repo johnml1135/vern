@@ -111,7 +111,7 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         void vscode.window.showErrorMessage(`Vern: ${read.error.message}`);
         return undefined;
       }
-      // PanGloss names a FieldWorks grammar by the .fwdata base name (checked on v0.39.27: another name is
+      // PanGloss names a FieldWorks grammar by the .fwdata base name (checked on v0.39.28: another name is
       // lexicon_grammar_mismatch); the fingerprint is empty until PanGloss#1127 puts it in the lexicon answer.
       const base =
         read.value ?? emptyDocument(basename(project).replace(/\.fwdata$/i, ""), "", analysis);

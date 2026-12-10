@@ -157,6 +157,9 @@ export interface QuickFix {
 /** The label of slow mode on a quick fix (the screen cannot prefilter this grammar, so only edit-1 was tried). */
 export const SLOW_LABEL = "slow mode: edit-1 only";
 
+/** The label while PanGloss builds its screen in the background (#1138): edit-1 only for now, and the next ask retries. */
+export const PREPARING_LABEL = "preparing suggestions: edit-1 only for now, ask again shortly";
+
 /**
  * The quick fixes for one word: one per suggestion. None when PanGloss lacks `suggest`, found nothing or failed:
  * the lightbulb then offers nothing rather than a placeholder (spellcheck.md D4); a failure goes to `log`.
@@ -169,7 +172,7 @@ export function quickFixes(
 ): QuickFix[] {
   if (lookup.kind === "error") log?.(`Vern spell: suggestions failed: ${lookup.error.message}`);
   if (lookup.kind !== "ok") return [];
-  const tail = lookup.slow ? ` (${SLOW_LABEL})` : "";
+  const tail = lookup.preparing ? ` (${PREPARING_LABEL})` : lookup.slow ? ` (${SLOW_LABEL})` : "";
   return lookup.outcome.suggestions
     .filter((s) => s.word !== word)
     .map((s): QuickFix => ({ title: `Change to "${s.word}"${tail}`, replacement: s.word }));

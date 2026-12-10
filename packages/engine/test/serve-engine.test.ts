@@ -15,6 +15,7 @@ function engine(): ServeEngine {
     prefixArgs: [fake],
     readyTimeoutMs: 10_000,
     requestTimeoutMs: 5_000,
+    stemsBatch: true,
   });
   engines.push(e);
   return e;
@@ -249,7 +250,7 @@ describe("ServeEngine lifecycle", () => {
 });
 
 describe("ServeEngine.stemPreview (the Other... form)", () => {
-  // Recorded on PanGloss v0.39.27 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
+  // Recorded on PanGloss v0.39.28 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
   // only a request that matches the recorded body key for key, so a parse here proves what went on the wire.
   const cls = {
     id: "sig_d076fd483498f32f374dfdf06ca6f4c854acc1c4d45e32ca9bff09db2ffb63b0",
@@ -274,13 +275,17 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
 
   it("reads a recorded proposal (two choices, each with its parse) and a none", async () => {
     const e = await loaded("stems");
-    const r = await e.stems(["dad"]);
+    const r = await e.stems(["dad", "zzzq", "ga"]);
     expect(r.ok && r.value.results[0]?.choices.map((c) => [c.stem, c.parse.morphemes])).toEqual([
       ["dad", ["dad"]],
       ["da", ["da", "PAST"]],
     ]);
-    const none = await e.stems(["zzzq"]);
-    expect(none.ok && none.value.results[0]?.choices).toEqual([]);
+    expect(r.ok && r.value.results.map((x) => [x.word, x.status, x.choices.length])).toEqual([
+      ["dad", "choices", 2],
+      ["zzzq", "none", 0],
+      ["ga", "accepted", 0],
+    ]);
+    expect(r.ok && r.value.complete).toBe(true);
   });
 
   it("answers a preview stopped at its deadline as the error `stopped`, never as a no", async () => {

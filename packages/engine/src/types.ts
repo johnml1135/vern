@@ -376,7 +376,7 @@ export const STEMS_DEFAULT_LIMIT = 3;
 export const STEMS_MAX_LIMIT = 5;
 
 /**
- * The pseudo capability that says `stems` takes `words[]` (PanGloss #1084, v0.39.27). It is not in `ready`: the
+ * The pseudo capability that says `stems` takes `words[]` (PanGloss #1122, v0.39.28). It is not in `ready`: the
  * serve engine adds it when `pangloss --describe` carries `interfaces.serveOps.stems.batch: "results"`
  * (`describeHasStemsBatch`), and a binary without that key never gets it.
  */

@@ -1,6 +1,8 @@
 export * from "./dictionaries.ts";
 export { mapCheck, mapSuggest } from "./map.ts";
 export {
+  PREPARING_MAX_ASKS,
+  PREPARING_MAX_MS,
   SpellCache,
   SpellEngine,
   type SpellEngineOptions,

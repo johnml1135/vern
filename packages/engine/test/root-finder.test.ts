@@ -23,7 +23,7 @@ import {
   type WordProposal,
 } from "../src/index.ts";
 import type { ServeResult } from "../src/serve-client.ts";
-import { mapStemPreview, mapWordStems } from "../src/stems.ts";
+import { mapStemPreview, mapStems } from "../src/stems.ts";
 
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
@@ -103,6 +103,14 @@ describe("proposeStems", () => {
     expect(e.stemsCalls.map((c) => c.words.length)).toEqual([3, 3, 1]);
     expect(e.stemsCalls.every((c) => c.limit === 5)).toBe(true);
     expect(seen).toEqual([["w0", "w1", "w2"], ["w3", "w4", "w5"], ["w6"]]);
+  });
+
+  it("never sends more than 500 words a request, whatever chunk is asked", async () => {
+    const e = new FakeEngine({ analyses: {}, known: [], stems: table(1100) });
+    await e.loadProject("p");
+    const r = await proposeStems(e, words(1100), { chunk: 5000 });
+    expect(r.ok && r.value.results).toHaveLength(1100);
+    expect(e.stemsCalls.map((c) => c.words.length)).toEqual([500, 500, 100]);
   });
 
   it("resumes after a stopped prefix with the words not yet answered", async () => {
@@ -271,6 +279,19 @@ describe("mapStems", () => {
     expect(r.ok && r.value.stopReason).toBe("deadline");
   });
 
+  it("keeps a stop reason it does not know (v0.39.29 adds more) and does not fail the reply", () => {
+    const r = mapStems(
+      reply({
+        results: [raw("a", { complete: false, stopReason: "classes_capped" })],
+        complete: false,
+        stopReason: "some_future_reason",
+      }),
+      ["a", "b"],
+    );
+    expect(r.ok && r.value.stopReason).toBe("some_future_reason");
+    expect(r.ok && r.value.results[0]?.stopReason).toBe("classes_capped");
+  });
+
   it("refuses a stopped batch with no result: a deadline always reports the first word", () => {
     expect(
       mapStems(reply({ results: [], complete: false, stopReason: "deadline" }), ["a"]).ok,
@@ -300,10 +321,6 @@ describe("mapStems", () => {
       ok: false,
       error: { code: "bad_reply" },
     });
-    const old = { ...choiceRaw, parse: { surface: "s", morphs: [{ form: "s" }] } };
-    expect(mapWordStems(reply({ status: "choices", choices: [old] }), "a").ok).toBe(false);
-    const badIndex = { ...choiceRaw, parse: { morphemes: ["s"], rootIndex: 1 } };
-    expect(mapWordStems(reply({ status: "choices", choices: [badIndex] }), "a").ok).toBe(false);
   });
 });
 
@@ -337,7 +354,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     return { e, log, done: () => e.dispose() };
   }
 
-  it("sends one {word} a request (no words, no limit), and refuses over 500 words or a bad limit before sending", async () => {
+  it("sends one {words, limit} request, and refuses over 500 words or a bad limit before sending", async () => {
     const s = await serve(["stems", "lexicon"]);
     const r = await s.e.stems(["abc", "xyz"], { limit: 2 });
     expect(r.ok && r.value.results.map((x) => x.choices[0]?.stem)).toEqual(["ab", "xy"]);
@@ -349,10 +366,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
           const { id: _id, ...rest } = JSON.parse(l);
           return rest;
         }),
-    ).toEqual([
-      { op: "stems", word: "abc" },
-      { op: "stems", word: "xyz" },
-    ]);
+    ).toEqual([{ op: "stems", words: ["abc", "xyz"], limit: 2 }]);
     expect(await s.e.stems(Array.from({ length: 501 }, (_, i) => `w${i}`))).toMatchObject({
       ok: false,
       error: { code: "bad_request" },
@@ -361,7 +375,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
       ok: false,
       error: { code: "bad_request" },
     });
-    expect(readFileSync(s.log, "utf8").trim().split("\n")).toHaveLength(2);
+    expect(readFileSync(s.log, "utf8").trim().split("\n")).toHaveLength(1);
     await s.done();
   });
 
@@ -657,14 +671,13 @@ describe("stems preview (the Other... form)", () => {
   });
 });
 
-describe("mapWordStems properNoun", () => {
+describe("mapStems properNoun", () => {
   it("lifts class.properNoun onto the choice and keeps it out of the saved signature", () => {
     const wire = { ...NOUN, properNoun: true };
-    const r = mapWordStems(
+    const r = mapStems(
       {
         id: "1",
         type: "result",
-        word: "w",
         complete: true,
         results: [
           {
@@ -676,9 +689,9 @@ describe("mapWordStems properNoun", () => {
           },
         ],
       },
-      "w",
+      ["w"],
     );
-    const c = r.ok && r.value.kind === "done" ? r.value.choices[0] : undefined;
+    const c = r.ok ? r.value.results[0]?.choices[0] : undefined;
     expect(c?.properNoun).toBe(true);
     expect(c?.class).toEqual(NOUN);
   });

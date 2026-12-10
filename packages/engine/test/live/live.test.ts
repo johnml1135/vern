@@ -16,11 +16,12 @@ import {
 const bin = process.env.PANGLOSS_BIN;
 
 describe.skipIf(!bin)("live pangloss", () => {
-  it("says in --describe that inventory answers stemClasses and stems takes the v0.39.27 request", () => {
+  it("says in --describe that inventory answers stemClasses and stems takes words[] and limit", () => {
     const describe = JSON.parse(execFileSync(bin as string, ["--describe"], { encoding: "utf8" }));
     expect(describeHasStemClasses(describe)).toBe(true);
     const stems = describe.interfaces.serveOps.stems;
-    expect(stems.request).toEqual(["word", "stem", "class", "timeoutMs"]);
+    expect(stems.batch).toBe("results");
+    expect(stems.request).toEqual(["words", "limit", "word", "stem", "class", "timeoutMs"]);
     expect(stems.choice.parse).toEqual(["morphemes", "rootIndex"]);
     expect(describe.interfaces.serveOps.lexicon.documentSchemaVersion).toBe(2);
   });

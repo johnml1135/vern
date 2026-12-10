@@ -270,7 +270,7 @@ export class EngineSession {
   async dictionaryFlag(): Promise<boolean> {
     if (!this.#deps.dictionaries) return false;
     const binary = await this.#deps.resolveBinary();
-    return binary === undefined ? false : describeHasDictionaryFlag(await this.#describe(binary));
+    return binary === undefined ? false : this.#flagOf(binary);
   }
 
   /** The built pool, if any; undefined before first use and after a reset. */

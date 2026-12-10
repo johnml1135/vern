@@ -11,7 +11,7 @@ import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
-import { mapStemPreview, mapWordStems } from "./stems.ts";
+import { mapStemPreview, mapStems } from "./stems.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
@@ -33,7 +33,6 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
-  WordStems,
 } from "./types.ts";
 import {
   COST_TABLE_CAPABILITY,
@@ -492,9 +491,8 @@ export class ServeEngine implements PanGlossEngine {
     if (!supportsOp(this, STEMS_BATCH_CAPABILITY))
       return fail("unsupported_op", "this PanGloss does not take words[] on stems");
     const client = ready.value;
-    // v0.39.27 takes one `word` a request and answers at most 3 choices (batch `words` is PanGloss #1084), so
-    // ask serially and cut to `limit`. A stopped word ends the answer with the finished prefix, as a batch would.
-    const results: WordStems[] = [];
+    // v0.39.28 takes `words` (1 to 500) and `limit` (1 to 5) in one request and answers in input order; a stop
+    // returns the finished prefix, which `mapStems` reads and the caller resumes after.
     try {
       const reply = await client.request(
         "stems",
