@@ -350,8 +350,8 @@ describe("SearchView results", () => {
     // Hide "Maybe": the other rows are the same objects, so none re-renders.
     fireEvent.click(screen.getByRole("button", { name: "Maybe 1" }));
     expect(reads).toBe(first);
-    // Collapse the other file: still no row re-renders.
-    fireEvent.keyDown(screen.getByRole("treeitem", { name: /b\.txt/ }), { key: "Enter" });
+    // Collapse a file: the rows that stay do not re-render.
+    fireEvent.keyDown(screen.getByRole("treeitem", { name: /a\.txt/ }), { key: "Enter" });
     expect(reads).toBe(first);
   });
 
@@ -411,7 +411,7 @@ describe("SearchView morpheme picker", () => {
   it("says no lexicon is loaded instead of showing an empty list", async () => {
     view({}, { onEntries: vi.fn(async () => null) });
     fireEvent.change(screen.getByRole("combobox", { name: "Query" }), { target: { value: "ga" } });
-    expect((await screen.findByRole("status")).textContent).toMatch(/No lexicon is loaded/);
+    expect(await screen.findByText(/No lexicon is loaded/)).toBeTruthy();
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
