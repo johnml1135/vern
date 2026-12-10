@@ -16,7 +16,13 @@ function setup(
   text: string,
   visible: [number, number][],
   maxWords = 1000,
-  more: { wholeFirst?: boolean; markup?: (d: Doc, e: TextEdit) => boolean } = {},
+  more: {
+    wholeFirst?: boolean;
+    markup?: (d: Doc, e: TextEdit) => boolean;
+    hasMarkup?: (d: Doc) => boolean;
+    /** Held by every `words` call: a test releases it to let the run go on. */
+    gate?: { p?: Promise<void> };
+  } = {},
 ) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text, visible };
   const ranges: (readonly [number, number] | undefined)[] = [];
@@ -42,6 +48,7 @@ function setup(
     eligible: () => true,
     words: async (d, _s, range) => {
       ranges.push(range);
+      await more.gate?.p;
       const [a, b] = range ?? [0, d.text.length];
       const out: RoutedWord[] = [];
       for (const m of d.text.slice(a, b).matchAll(/[\p{L}\p{N}]+/gu))
@@ -58,6 +65,7 @@ function setup(
     length: (d) => d.text.length,
     ...(more.wholeFirst ? { checkWholeFirst: true } : {}),
     ...(more.markup ? { markup: more.markup } : {}),
+    ...(more.hasMarkup ? { hasMarkup: more.hasMarkup } : {}),
     accepted: (_d, share) => shares.push(share),
     // Whole lines with their line break, as the host widens a range, so neighbouring lines join.
     align: (d, [a, b]) => {
@@ -229,6 +237,104 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     t.c.schedule(t.doc, undefined, [{ start: 5, oldLength: 0, newLength: 9 }]);
     await vi.advanceTimersByTimeAsync(20);
     expect(last(t.ranges)).toEqual([0, t.doc.text.length]);
+  });
+
+  it("a document over the cap reads nothing more on later edits and scrolls (one notice)", async () => {
+    const t = setup(TEXT, [L1], 2, { wholeFirst: true });
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(t.ranges.length).toBe(1);
+    t.doc.text = "bad1 ok1\nbad2 ok2\nbad3 ok3 x\n";
+    t.doc.version = 2;
+    t.c.schedule(t.doc, undefined, [{ start: 26, oldLength: 0, newLength: 2 }]);
+    await vi.advanceTimersByTimeAsync(20);
+    t.doc.visible = [L3];
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(t.ranges.length).toBe(1);
+    expect(t.logs.filter((l) => l.includes("vern.spell.maxWords")).length).toBe(1);
+    expect(last(t.published)).toEqual([]);
+  });
+
+  describe("deleted markup", () => {
+    const has = (d: Doc) => /[[\]{}]|^---/m.test(d.text);
+    const deleted = async (before: string, from: number, count: number) => {
+      const t = setup(before, [[0, before.length]], 1000, { wholeFirst: true, hasMarkup: has });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      t.doc.text = before.slice(0, from) + before.slice(from + count);
+      t.doc.version = 2;
+      t.c.schedule(t.doc, undefined, [{ start: from, oldLength: count, newLength: 0 }]);
+      await vi.advanceTimersByTimeAsync(20);
+      return { ranges: last(t.ranges), length: t.doc.text.length };
+    };
+
+    it("rereads the whole document after `]{ws=..}` is deleted", async () => {
+      const text = "bad1 [ok1]{ws=ar}\nbad2 ok2\nbad3 ok3\n";
+      const r = await deleted(text, text.indexOf("]{ws=ar}"), 8);
+      expect(r.ranges).toEqual([0, r.length]);
+    });
+
+    it("rereads the whole document after `[` is deleted", async () => {
+      const text = "bad1 [ok1]{ws=ar}\nbad2 ok2\nbad3 ok3\n";
+      const r = await deleted(text, 5, 1);
+      expect(r.ranges).toEqual([0, r.length]);
+    });
+
+    it("rereads the whole document after the front matter `---` is deleted", async () => {
+      const text = "---\nlanguages: [sw]\n---\nbad1 ok1\nbad2 ok2\n";
+      const r = await deleted(text, 0, 4);
+      expect(r.ranges).toEqual([0, r.length]);
+    });
+
+    it("rereads only the line when the document holds no markup", async () => {
+      const text = "bad1 ok1\nbad2 ok2\nbad3 ok3\n";
+      const r = await deleted(text, 10, 1);
+      expect(r.ranges).toEqual([9, 17]);
+    });
+  });
+
+  it("deleting the last text clears the diagnostics and the share", async () => {
+    const t = setup("bad ok", [[0, 6]], 1000, { wholeFirst: true });
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(words(last(t.published))).toEqual(["bad"]);
+    expect(last(t.shares)).toBeDefined();
+    t.doc.text = "";
+    t.doc.version = 2;
+    t.c.schedule(t.doc, undefined, [{ start: 0, oldLength: 6, newLength: 0 }]);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(last(t.published)).toEqual([]);
+    expect(last(t.shares)).toBeUndefined();
+  });
+
+  it("an aborted whole rebuild leaves it to the next run: coverage ends whole", async () => {
+    const gate: { p?: Promise<void> } = {};
+    const t = setup(TEXT, [L1], 1000, {
+      wholeFirst: true,
+      markup: (d, e) => d.text.slice(e.start, e.start + e.newLength).includes("{"),
+      gate,
+    });
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    let release = () => {};
+    gate.p = new Promise<void>((r) => {
+      release = r;
+    });
+    t.doc.text = "bad1 {ok1}\nbad2 ok2\nbad3 ok3\n";
+    t.doc.version = 2;
+    t.c.schedule(t.doc, undefined, [{ start: 5, oldLength: 0, newLength: 6 }]);
+    await vi.advanceTimersByTimeAsync(20);
+    // The person types on while the rebuild waits: it is aborted.
+    t.doc.text = "bad1 {ok1}\nbad2 ok2\nbad3 ok3 x\n";
+    t.doc.version = 3;
+    t.c.schedule(t.doc, undefined, [{ start: t.doc.text.length - 1, oldLength: 0, newLength: 2 }]);
+    gate.p = undefined;
+    release();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(last(t.ranges)).toEqual([0, t.doc.text.length]);
+    expect(last(t.shares)?.complete).toBe(true);
+    expect(words(last(t.published))).toEqual(["bad1", "bad2", "bad3"]);
   });
 });
 
