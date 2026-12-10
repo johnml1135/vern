@@ -347,7 +347,7 @@ describe("suggest settings and slow mode", () => {
 
   it("reads screen and maxEditsApplied from the suggest reply", async () => {
     // Hand-written: the witness always builds the screen (`used`), so `refused` (and `unavailable`) cannot be
-    // recorded from it; the wire puts both fields on the reply, not on a group (serve-protocol.md).
+    // recorded from it, nor `unavailable` (the only way is the `lexicon` op, which v0.39.25 answers `unknown_op`); the wire puts both fields on the reply, not on a group (serve-protocol.md).
     const e = await serve(
       ["suggest", "screen"],
       [
@@ -366,6 +366,65 @@ describe("suggest settings and slow mode", () => {
     );
     const r = await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 });
     expect(r).toMatchObject({ ok: true, value: { screen: "refused", maxEditsApplied: 1 } });
+  });
+
+  it("ignores a group-level screen and maxEditsApplied: only the reply's own are read", async () => {
+    // Hand-written: a real binary never puts these on a group; the wire has them top-level only.
+    const e = await serve(
+      ["suggest", "screen"],
+      [
+        {
+          request: { op: "suggest", word: "q", maxSuggestions: 10, timeoutMs: 1000 },
+          response: {
+            type: "result",
+            op: "suggest",
+            word: "q",
+            screen: "used",
+            maxEditsApplied: 2,
+            results: [
+              {
+                language: "swh",
+                status: "none",
+                complete: true,
+                suggestions: [],
+                screen: "refused",
+                maxEditsApplied: 1,
+              },
+            ],
+          },
+        },
+      ],
+    );
+    const r = await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 });
+    expect(r).toMatchObject({ ok: true, value: { screen: "used", maxEditsApplied: 2 } });
+  });
+
+  it("refuses a script suggestion kind: the wire has case, diacritic and edit only", async () => {
+    // Hand-written: a real binary never says `script`.
+    const e = await serve(
+      ["suggest", "screen"],
+      [
+        {
+          request: { op: "suggest", word: "q", maxSuggestions: 10, timeoutMs: 1000 },
+          response: {
+            type: "result",
+            op: "suggest",
+            word: "q",
+            results: [
+              {
+                language: "swh",
+                status: "suggestions",
+                complete: true,
+                suggestions: [{ word: "kitabu", kind: "script", edits: 0 }],
+              },
+            ],
+          },
+        },
+      ],
+    );
+    expect(await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({
+      ok: false,
+    });
   });
 
   it("is not slow with a working screen", async () => {
