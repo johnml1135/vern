@@ -84,6 +84,8 @@ export interface ZipFile {
   flags?: number;
   /** Declared uncompressed size when it should differ from the data (a lying archive). */
   declaredSize?: number;
+  /** Mark the entry as a Unix symbolic link in its directory entry. */
+  symlink?: boolean;
 }
 
 export function makeZip(files: ZipFile[]): Buffer {
@@ -106,7 +108,7 @@ export function makeZip(files: ZipFile[]): Buffer {
     parts.push(lh, name, body);
     const ch = Buffer.alloc(46);
     ch.writeUInt32LE(0x02014b50, 0);
-    ch.writeUInt16LE(20, 4);
+    ch.writeUInt16LE(f.symlink ? (3 << 8) | 20 : 20, 4);
     ch.writeUInt16LE(20, 6);
     ch.writeUInt16LE(f.flags ?? 0, 8);
     ch.writeUInt16LE(method, 10);
@@ -114,6 +116,7 @@ export function makeZip(files: ZipFile[]): Buffer {
     ch.writeUInt32LE(body.length, 20);
     ch.writeUInt32LE(f.declaredSize ?? f.data.length, 24);
     ch.writeUInt16LE(name.length, 28);
+    if (f.symlink) ch.writeUInt32LE((0o120777 << 16) >>> 0, 38);
     ch.writeUInt32LE(off, 42);
     central.push(ch, name);
     off += 30 + name.length + body.length;

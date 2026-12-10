@@ -3,15 +3,16 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "n
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import JSZip from "jszip";
 import { describe, expect, it } from "vitest";
 import {
   installSample,
   isFieldWorksFolder,
   parseSamplePin,
+  readSamplePin,
   type SamplePin,
   sampleUrl,
 } from "./sample-grammar.ts";
+import { type ZipFile, makeZip as zipOf } from "./zip.fixture.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const tmp = () => mkdtempSync(join(tmpdir(), "vern-sample-"));
@@ -20,10 +21,11 @@ const LICENCE = "Sample licence text\n";
 const SOURCES = "sources:\n  - name: tam corpus\n    licence: CC-BY-4.0\n";
 
 /** A fake release zip: the fixed scheme's `<lang>/` folder, unless `files` says otherwise. */
-async function makeZip(files: Record<string, string>): Promise<Buffer> {
-  const zip = new JSZip();
-  for (const [name, body] of Object.entries(files)) zip.file(name, body);
-  return zip.generateAsync({ type: "nodebuffer" });
+function makeZip(files: Record<string, string>, extra: ZipFile[] = []): Buffer {
+  return zipOf([
+    ...Object.entries(files).map(([name, data]) => ({ name, data: Buffer.from(data) })),
+    ...extra,
+  ]);
 }
 const goodFiles = {
   "tam/project/tam.pangloss.json": "{}",
@@ -85,6 +87,10 @@ describe("vern-sample.pin.json", () => {
       size: 5,
     };
     expect(parseSamplePin(JSON.stringify(ok)).status).toBe("pinned");
+    // size is not part of the rig's release scheme: optional, checked when present.
+    const { size: _size, ...noSize } = ok;
+    const parsed = parseSamplePin(JSON.stringify(noSize));
+    expect(parsed.status === "pinned" && parsed.size).toBeUndefined();
     for (const bad of [
       { ...ok, schema: 2 },
       { ...ok, tag: "v1.0.0" },
@@ -92,6 +98,7 @@ describe("vern-sample.pin.json", () => {
       { ...ok, asset: "other.zip" },
       { ...ok, sha256: "abc" },
       { ...ok, size: 0 },
+      { ...ok, size: "5" },
       { ...ok, lang: "../x", tag: "../x-v1.0.0", asset: "../x-v1.0.0.zip" },
       { schema: 1, repo: "a/b", lang: "tam", status: "pinned" },
     ]) {
@@ -107,7 +114,7 @@ describe("vern-sample.pin.json", () => {
 
 describe("installSample", () => {
   it("downloads, verifies and unzips into the chosen folder; returns licence and provenance", async () => {
-    const zip = await makeZip(goodFiles);
+    const zip = makeZip(goodFiles);
     const dest = tmp();
     const net = stub(zip);
     const r = await installSample({ pin: pinFor(zip), destDir: dest, fetch: net.fetch });
@@ -123,8 +130,8 @@ describe("installSample", () => {
   });
 
   it("refuses a sha256 mismatch with a message that names both hashes, and installs nothing", async () => {
-    const zip = await makeZip(goodFiles);
-    const other = await makeZip({ ...goodFiles, "tam/README.md": "README" });
+    const zip = makeZip(goodFiles);
+    const other = makeZip({ ...goodFiles, "tam/README.md": "README" });
     const dest = tmp();
     const r = await installSample({
       pin: pinFor(zip),
@@ -141,7 +148,7 @@ describe("installSample", () => {
 
   it("refuses a zip entry that escapes <lang>/ (zip-slip)", async () => {
     for (const evil of ["tam/../../evil.txt", "../evil.txt", "/abs/evil.txt", "tam/..\\evil.txt"]) {
-      const zip = await makeZip({ ...goodFiles, [evil]: "x" });
+      const zip = makeZip({ ...goodFiles, [evil]: "x" });
       const dest = tmp();
       const r = await installSample({ pin: pinFor(zip), destDir: dest, fetch: stub(zip).fetch });
       if (r.kind !== "refused") throw new Error(`${evil}: ${JSON.stringify(r)}`);
@@ -160,7 +167,7 @@ describe("installSample", () => {
       "prefix only": { "tamil/LICENSE": LICENCE, "tamil/SOURCES.yaml": SOURCES },
     };
     for (const [label, files] of Object.entries(cases)) {
-      const zip = await makeZip(files);
+      const zip = makeZip(files);
       const dest = tmp();
       const r = await installSample({ pin: pinFor(zip), destDir: dest, fetch: stub(zip).fetch });
       if (r.kind !== "refused") throw new Error(`${label}: ${JSON.stringify(r)}`);
@@ -171,7 +178,7 @@ describe("installSample", () => {
 
   it("refuses a release without LICENSE or SOURCES.yaml, since both are shown to the person", async () => {
     const { "tam/LICENSE": _l, ...noLicence } = goodFiles;
-    const zip = await makeZip(noLicence);
+    const zip = makeZip(noLicence);
     const dest = tmp();
     const r = await installSample({ pin: pinFor(zip), destDir: dest, fetch: stub(zip).fetch });
     if (r.kind !== "refused") throw new Error(JSON.stringify(r));
@@ -180,7 +187,7 @@ describe("installSample", () => {
   });
 
   it("never installs into a FieldWorks projects folder", async () => {
-    const zip = await makeZip(goodFiles);
+    const zip = makeZip(goodFiles);
     const fw = tmp();
     const inside = join(fw, "sub");
     mkdirSync(inside);
@@ -200,37 +207,54 @@ describe("installSample", () => {
     expect(readdirSync(inside)).toEqual([]);
   });
 
-  it("recognises the FieldWorks default folders on every platform's spelling", () => {
-    expect(isFieldWorksFolder("C:\\ProgramData\\SIL\\FieldWorks\\Projects\\x", [])).toBe(true);
-    expect(isFieldWorksFolder("c:/programdata/sil/fieldworks/projects", [])).toBe(true);
-    expect(isFieldWorksFolder("/mnt/c/ProgramData/SIL/FieldWorks/Projects/a", [])).toBe(true);
-    expect(isFieldWorksFolder("/home/u/store/vern", [])).toBe(false);
-    expect(isFieldWorksFolder("/home/u/projs/sub", ["/home/u/projs"])).toBe(true);
-    expect(isFieldWorksFolder("/home/u/projs2", ["/home/u/projs"])).toBe(false);
-    expect(isFieldWorksFolder("/anything", [""])).toBe(false);
+  it("recognises the FieldWorks default folders on every platform's spelling", async () => {
+    expect(await isFieldWorksFolder("C:\\ProgramData\\SIL\\FieldWorks\\Projects\\x", [])).toBe(
+      true,
+    );
+    expect(await isFieldWorksFolder("c:/programdata/sil/fieldworks/projects", [])).toBe(true);
+    expect(await isFieldWorksFolder("/mnt/c/ProgramData/SIL/FieldWorks/Projects/a", [])).toBe(true);
+    expect(await isFieldWorksFolder("/home/u/store/vern", [])).toBe(false);
+    expect(await isFieldWorksFolder("/home/u/projs/sub", ["/home/u/projs"])).toBe(true);
+    expect(await isFieldWorksFolder("/home/u/projs2", ["/home/u/projs"])).toBe(false);
+    expect(await isFieldWorksFolder("/anything", [""])).toBe(false);
+    // `..` segments are resolved before the check.
+    expect(await isFieldWorksFolder("C:\\x\\..\\ProgramData\\SIL\\FieldWorks\\Projects", [])).toBe(
+      true,
+    );
+    // Windows paths are case-insensitive; elsewhere an extra folder is case-sensitive.
+    expect(await isFieldWorksFolder("D:\\FW\\Sub", ["d:\\fw"], true)).toBe(true);
+    expect(await isFieldWorksFolder("/home/u/Projs", ["/home/u/projs"], false)).toBe(false);
   });
 
   it("says plainly when no sample is pinned, and does not touch the network or disk", async () => {
     const dest = tmp();
     let called = false;
+    const unpinned = parseSamplePin(
+      JSON.stringify({
+        schema: 1,
+        repo: "johnml1135/motif-sample-grammars",
+        lang: "tam",
+        status: "unpinned",
+        reason: "no sample pinned in this build: no tagged release yet",
+      }),
+    );
     const r = await installSample({
-      pin: parseSamplePin(readFileSync(join(here, "../../../vern-sample.pin.json"), "utf8")),
+      pin: unpinned,
       destDir: dest,
       fetch: (async () => {
         called = true;
         return new Response(null, { status: 500 });
       }) as typeof fetch,
     });
-    // The committed pin is unpinned until the first tag exists.
-    if (r.kind === "installed") return;
     expect(r.kind).toBe("unpinned");
+    if (r.kind !== "unpinned") return;
     expect(r.message).toMatch(/no sample pinned in this build/);
     expect(called).toBe(false);
     expect(readdirSync(dest)).toEqual([]);
   });
 
   it("reports an HTTP failure as a download refusal", async () => {
-    const zip = await makeZip(goodFiles);
+    const zip = makeZip(goodFiles);
     const dest = tmp();
     const r = await installSample({ pin: pinFor(zip), destDir: dest, fetch: stub(zip, 404).fetch });
     if (r.kind !== "refused") throw new Error(JSON.stringify(r));
@@ -239,7 +263,7 @@ describe("installSample", () => {
   });
 
   it("refuses a body longer than the pinned size", async () => {
-    const zip = await makeZip(goodFiles);
+    const zip = makeZip(goodFiles);
     const dest = tmp();
     const r = await installSample({
       pin: pinFor(zip, { size: 10 }),
@@ -251,12 +275,155 @@ describe("installSample", () => {
   });
 
   it("replaces an earlier install of the same tag", async () => {
-    const zip = await makeZip(goodFiles);
+    const zip = makeZip(goodFiles);
     const dest = tmp();
     for (let i = 0; i < 2; i++) {
       const r = await installSample({ pin: pinFor(zip), destDir: dest, fetch: stub(zip).fetch });
       expect(r.kind).toBe("installed");
     }
     expect(readdirSync(dest)).toEqual(["tam-v0.1.0"]);
+  });
+});
+
+describe("installSample archive hygiene", () => {
+  const run = async (zip: Buffer, limits?: Parameters<typeof installSample>[0]["limits"]) => {
+    const dest = tmp();
+    const r = await installSample({
+      pin: pinFor(zip),
+      destDir: dest,
+      fetch: stub(zip).fetch,
+      limits,
+    });
+    expect(readdirSync(dest)).toEqual([]);
+    return r;
+  };
+  const refused = (r: Awaited<ReturnType<typeof run>>) => {
+    if (r.kind !== "refused") throw new Error(JSON.stringify(r));
+    return r;
+  };
+
+  it("refuses a duplicate entry name", async () => {
+    const r = refused(
+      await run(makeZip(goodFiles, [{ name: "tam/LICENSE", data: Buffer.from("again") }])),
+    );
+    expect(r.reason).toBe("bad-zip");
+    expect(r.message).toMatch(/duplicate/);
+  });
+  it("refuses names that differ only in case", async () => {
+    const r = refused(await run(makeZip({ ...goodFiles, "tam/license": "x" })));
+    expect(r.reason).toBe("bad-zip");
+    expect(r.message).toMatch(/only in case/);
+  });
+  it("refuses a symlink entry", async () => {
+    const r = refused(
+      await run(
+        makeZip(goodFiles, [{ name: "tam/link", data: Buffer.from("/etc"), symlink: true }]),
+      ),
+    );
+    expect(r.reason).toBe("unsafe-entry");
+  });
+  it("refuses an entry declared over the entry limit before inflating it", async () => {
+    const r = refused(
+      await run(
+        makeZip(goodFiles, [
+          { name: "tam/big.bin", data: Buffer.from("x"), declaredSize: 2 ** 31 },
+        ]),
+      ),
+    );
+    expect(r.reason).toBe("bad-zip");
+    expect(r.message).toMatch(/larger than/);
+  });
+  it("refuses a deflate bomb that lies about its size", async () => {
+    const bomb = makeZip(goodFiles, [
+      { name: "tam/bomb.bin", data: Buffer.alloc(8 * 1024 * 1024), declaredSize: 1024 },
+    ]);
+    expect(refused(await run(bomb)).reason).toBe("bad-zip");
+  });
+  it("refuses too many entries before reading any", async () => {
+    const many = makeZip(
+      goodFiles,
+      Array.from({ length: 20 }, (_, i) => ({ name: `tam/f${i}`, data: Buffer.from("x") })),
+    );
+    const r = refused(
+      await run(many, {
+        maxEntries: 10,
+        maxEntryBytes: 1e6,
+        maxTotalBytes: 1e6,
+        maxArchiveBytes: 1e6,
+      }),
+    );
+    expect(r.reason).toBe("bad-zip");
+    expect(r.message).toMatch(/entries/);
+  });
+  it("bounds the download by the archive limit when the pin has no size", async () => {
+    const zip = makeZip(goodFiles);
+    const { size: _s, ...rest } = pinFor(zip) as Extract<SamplePin, { status: "pinned" }>;
+    const dest = tmp();
+    const r = await installSample({
+      pin: rest as SamplePin,
+      destDir: dest,
+      fetch: stub(zip).fetch,
+      limits: { maxEntries: 100, maxEntryBytes: 1e6, maxTotalBytes: 1e6, maxArchiveBytes: 10 },
+    });
+    if (r.kind !== "refused") throw new Error(JSON.stringify(r));
+    expect(r.reason).toBe("download");
+    const ok = await installSample({
+      pin: rest as SamplePin,
+      destDir: tmp(),
+      fetch: stub(zip).fetch,
+    });
+    expect(ok.kind).toBe("installed");
+  });
+});
+
+describe("FieldWorks guard resolves symlinks", () => {
+  it("refuses a destination that is, or sits under, a symlink into the projects folder", async () => {
+    const zip = makeZip(goodFiles);
+    const fw = tmp();
+    const holder = tmp();
+    const link = join(holder, "link");
+    symlinkSync(fw, link, "dir");
+    const net = stub(zip);
+    for (const dest of [link, join(link, "not", "yet")]) {
+      const r = await installSample({
+        pin: pinFor(zip),
+        destDir: dest,
+        fetch: net.fetch,
+        fieldWorksFolders: [fw],
+      });
+      if (r.kind !== "refused") throw new Error(JSON.stringify(r));
+      expect(r.reason).toBe("inside-fieldworks");
+    }
+    expect(net.urls).toEqual([]);
+    expect(readdirSync(fw)).toEqual([]);
+  });
+});
+
+describe("readSamplePin", () => {
+  it("reads the shipped pin file", () => {
+    const dir = tmp();
+    writeFileSync(
+      join(dir, "vern-sample.pin.json"),
+      readFileSync(join(here, "../../../vern-sample.pin.json")),
+    );
+    expect(readSamplePin(dir).kind).toBe("ok");
+  });
+  it("returns an error, not a throw, for a missing or malformed pin file", () => {
+    const missing = readSamplePin(tmp());
+    expect(missing.kind).toBe("error");
+    const dir = tmp();
+    writeFileSync(join(dir, "vern-sample.pin.json"), "{not json");
+    const bad = readSamplePin(dir);
+    expect(bad.kind === "error" && bad.message).toMatch(/vern-sample\.pin\.json/);
+    writeFileSync(join(dir, "vern-sample.pin.json"), JSON.stringify({ schema: 1 }));
+    expect(readSamplePin(dir).kind).toBe("error");
+  });
+});
+
+describe("walkthrough", () => {
+  it("shows the download step only when a sample is pinned", () => {
+    const pkg = JSON.parse(readFileSync(join(here, "../package.json"), "utf8"));
+    const steps = pkg.contributes.walkthroughs[0].steps as { id: string; when?: string }[];
+    expect(steps.find((s) => s.id === "vern.sampleGrammar")?.when).toBe("vern.samplePinned");
   });
 });
