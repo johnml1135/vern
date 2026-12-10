@@ -8,7 +8,7 @@ import type { SegmentRequest } from "./types.ts";
 // transcript. Run it as `node fake-pangloss.ts <transcript.jsonl>`.
 //
 // Transcript format, one JSON object per line:
-//   {"type":"transcript","pin":"v0.39.24","schema":"pangloss.serve","schemaVersion":4}
+//   {"type":"transcript","pin":"v0.39.25","schema":"pangloss.serve","schemaVersion":4}
 //   {"type":"ready", ...}                      emitted at startup (or a {"type":"fatal"} line, then exit 1)
 //   {"request":{"op":"parse","word":"x"},"response":{"type":"result", ...}}   id is added on replay
 //   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying
@@ -79,13 +79,12 @@ export function runFakePangloss(
         ...(req.mode === "words" ? { words: [] } : { lang: req.lang ?? "en", results: [] }),
       };
     }
-    // A cancelled screen keeps the rows it reached (none here) and says nothing about the rest.
+    // A screen cancelled before its first build ends is `stopped` (PanGloss #1079): no rows, nothing kept.
     if (req.op === "screen") {
       return {
-        build: { status: "built" },
+        build: { status: "stopped", reason: "cancelled" },
         counts: { yes: 0, no: 0, undecided: 0 },
         rows: [],
-        screen: { cycleSkips: 0, peakStates: 0, preimages: 0, steps: 0, tableBytes: 0 },
       };
     }
     return { status: "CANCELLED", exitCode: 0, result: "", workSteps: 0, guessed: false };
