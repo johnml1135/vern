@@ -209,6 +209,25 @@ interface Checked {
 }
 
 /**
+ * The languages a span's checks and suggestions are asked for: its declared languages in priority order (O24),
+ * leaving out one nothing can answer for. The word's own language (its grammar) always stays; any other needs an
+ * installed dictionary and a PanGloss that takes dictionaries. When fewer than two remain, the word's own language
+ * alone. `check` and `suggest` both go through this, so they cannot disagree about the set.
+ */
+export function orderedLanguages(
+  project: string,
+  lang: string,
+  languages: readonly string[],
+  sourceOf: (project: string, lang: string | undefined, hasGrammar: boolean) => SpellSource,
+  capable: boolean,
+): string[] {
+  const kept = languages.filter(
+    (l) => l === lang || (capable && sourceOf(project, l, false) === "dictionary"),
+  );
+  return kept.length > 1 ? kept : [lang];
+}
+
+/**
  * Everything about spell checking that does not need `vscode`: one `LatestOnly` per document (debounce, a new
  * edit aborts the run in flight), the off switch, the "PanGloss lacks check" state kept per project, and the
  * lazy `suggest` for a quick fix. Refreshes go through the same runners, so they cannot race an edit.
@@ -445,7 +464,15 @@ export class SpellController<D extends SpellDoc> {
     }
     const flag = words.some((w) => w.dictionary) ? await this.#deps.dictionaryFlag?.() : false;
     if (signal.aborted) return;
-    const checkable = this.#bySource(words, engines, flag === true);
+    const sourceOf = this.#deps.sourceOf;
+    // The same filtered ordered set `suggest` is asked for (#180): a language with no usable source is not sent.
+    const checkable = this.#bySource(words, engines, flag === true).map((w) => {
+      if (!sourceOf || !w.lang || !w.languages || w.languages.length < 2) return w;
+      const capable = engines.get(w.project)?.dictionariesAvailable === true || flag === true;
+      const { languages: _all, ...rest } = w;
+      const kept = orderedLanguages(w.project, w.lang, w.languages, sourceOf, capable);
+      return kept && kept.length > 1 ? { ...rest, languages: kept } : rest;
+    });
     const seen = new Map<string, boolean>();
     const accepted = new Map<string, { chars: number; words: number }>();
     const acceptedWords: Checked["accepted"] = [];
@@ -637,14 +664,11 @@ export class SpellController<D extends SpellDoc> {
    * word's own language, any other needs an installed dictionary and a PanGloss that takes dictionaries.
    */
   async #suggestLanguages(f: SpellFinding, spell: SpellEngine): Promise<string[] | undefined> {
-    const own = f.lang ? [f.lang] : undefined;
     const sourceOf = this.#deps.sourceOf;
-    if (!f.lang || !f.languages || f.languages.length < 2 || !sourceOf) return own;
+    if (!f.lang || !f.languages || f.languages.length < 2 || !sourceOf)
+      return f.lang ? [f.lang] : undefined;
     const capable = spell.dictionariesAvailable || (await this.#deps.dictionaryFlag?.()) === true;
-    const kept = f.languages.filter(
-      (l) => l === f.lang || (capable && sourceOf(f.project, l, false) === "dictionary"),
-    );
-    return kept.length > 1 ? kept : own;
+    return orderedLanguages(f.project, f.lang, f.languages, sourceOf, capable);
   }
 
   // Per project, the classes (and which are names') PanGloss has proposed: the grammar's own, for the Other... picker.
