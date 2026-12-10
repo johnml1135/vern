@@ -10,7 +10,6 @@ import {
   type SpellSource,
   type StemChoice,
   type StemClassEntry,
-  stemClassSignature,
   UNCHECKED_NOTE,
   wordCharacters,
 } from "@vern/engine";
@@ -472,7 +471,18 @@ export class SpellController<D extends SpellDoc> {
     for (const c of classes) {
       if (c.properNoun) seen.proper.add(c.id);
     }
-    return classPickerFromCatalog(classes.map(stemClassSignature)).sort(
+    // An explicit pick: `properNoun` is not part of the signature and must not reach the saved roots file.
+    const signatures = classes.map(
+      ({ id, pos, features, mpr, canonicalEncoding, entryCount }): ClassSignature => ({
+        id,
+        pos,
+        features,
+        mpr,
+        canonicalEncoding,
+        entryCount,
+      }),
+    );
+    return classPickerFromCatalog(signatures).sort(
       (a, b) =>
         b.entryCount - a.entryCount ||
         a.label.localeCompare(b.label) ||

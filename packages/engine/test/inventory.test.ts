@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  describeHasStemClasses,
-  mapInventory as map,
-  stemClassSignature,
-} from "../src/inventory.ts";
+import { describeHasStemClasses, mapInventory as map } from "../src/inventory.ts";
 import type { ServeResult } from "../src/serve-client.ts";
 
 const mapInventory = (reply: Record<string, unknown>) =>
@@ -112,19 +108,5 @@ describe("describeHasStemClasses", () => {
     expect(describeHasStemClasses(described({ answer: ["stemClasses"] }))).toBe(false);
     expect(describeHasStemClasses({})).toBe(false);
     expect(describeHasStemClasses(undefined)).toBe(false);
-  });
-});
-
-describe("stemClassSignature", () => {
-  it("is the class a stems choice and the roots file carry", () => {
-    const [entry] = (() => {
-      const r = mapInventory({ complete: true, stemClasses: [cls()] });
-      return r.ok ? (r.value.stemClasses ?? []) : [];
-    })();
-    expect(entry && stemClassSignature(entry)).toMatchObject({
-      id: sig("a"),
-      canonical_encoding: "enc",
-      entry_count: 4,
-    });
   });
 });

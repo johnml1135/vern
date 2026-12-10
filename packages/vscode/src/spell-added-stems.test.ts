@@ -457,6 +457,15 @@ describe("Other... form with the grammar's stem classes (#149)", () => {
     expect(r).toEqual({ ok: true, value: { added: true } });
     expect(seen).toEqual(["Juma"]);
     expect(t.adds[0]?.[1].class.id).toBe(PN.id);
+    // properNoun is the grammar's flag, not part of the signature saved in the roots file.
+    expect(Object.keys(t.adds[0]?.[1].class ?? {}).sort()).toEqual([
+      "canonicalEncoding",
+      "entryCount",
+      "features",
+      "id",
+      "mpr",
+      "pos",
+    ]);
   });
 
   it("does not gloss a class without properNoun with the name", async () => {

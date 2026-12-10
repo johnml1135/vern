@@ -1,5 +1,5 @@
 import { isObj } from "./internal/util.ts";
-import type { AuthoredRef, CanonicalFeature, ClassSignature } from "./roots/types.ts";
+import type { AuthoredRef, CanonicalFeature } from "./roots/types.ts";
 import type { ServeResult } from "./serve-client.ts";
 import type { EngineError, InventoryOutcome, Result, StemClassEntry } from "./types.ts";
 
@@ -87,16 +87,4 @@ export function describeHasStemClasses(describe: unknown): boolean {
     inventory.answer.includes("stemClasses") &&
     Array.isArray(inventory.stemClassFields)
   );
-}
-
-/** The signature the roots file and `stems` choices use for a class listed by `inventory`. */
-export function stemClassSignature(c: StemClassEntry): ClassSignature {
-  return {
-    id: c.id,
-    pos: c.pos,
-    features: c.features,
-    mpr: c.mpr,
-    canonical_encoding: c.canonicalEncoding,
-    entry_count: c.entryCount,
-  };
 }
