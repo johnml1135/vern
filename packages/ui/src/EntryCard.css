@@ -5,6 +5,8 @@
   margin-top: 12px;
   color: var(--vern-fg);
   font-family: var(--vern-font);
+  font-size: var(--vern-font-size);
+  background: var(--vscode-editorWidget-background, transparent);
 }
 .vern-entry-head {
   display: flex;
@@ -50,4 +52,12 @@
 .vern-entry-allo[data-matched="true"] {
   color: var(--vern-fg);
   font-weight: bold;
+}
+.vern-entry-ws {
+  min-height: 22px;
+  padding: 0 4px;
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  border: 1px solid var(--vscode-dropdown-border, var(--vern-border));
+  border-radius: 2px;
 }

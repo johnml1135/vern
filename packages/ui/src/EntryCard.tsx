@@ -3,7 +3,7 @@ import { useState } from "react";
 import "./primitives/theme.css";
 import "./EntryCard.css";
 import { piecesOf } from "./multistr.ts";
-import { Badge } from "./primitives/index.tsx";
+import { Badge, Button } from "./primitives/index.tsx";
 import { WsText, wsOf } from "./ws-text.tsx";
 
 /** What the parse chose, so the card can mark it. */
@@ -100,9 +100,11 @@ export function EntryCard({ entry, ws, match, link, onCopyLink }: EntryCardProps
           </select>
         ) : null}
         {link ? (
-          <button type="button" className="vern-entry-copy" onClick={copy}>
-            Copy silfw link
-          </button>
+          <span className="vern-entry-copy">
+            <Button variant="secondary" icon="copy" onClick={copy}>
+              Copy silfw link
+            </Button>
+          </span>
         ) : null}
       </header>
       {copyFailed ? <p role="alert">Could not copy the link.</p> : null}

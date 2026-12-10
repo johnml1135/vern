@@ -1,10 +1,309 @@
-/* The only place that maps host theme tokens. Other hosts replace this file. */
+@import "@vscode/codicons/dist/codicon.css";
+
+/* The only place that maps host theme tokens. Other hosts replace this file.
+   Everything maps to --vscode-* variables, so Light, Dark and High Contrast follow the host. */
 :root {
   --vern-fg: var(--vscode-foreground);
   --vern-bg: var(--vscode-editor-background);
   --vern-muted: var(--vscode-descriptionForeground);
-  --vern-border: var(--vscode-panel-border);
+  --vern-border: var(--vscode-panel-border, var(--vscode-contrastBorder, currentColor));
   --vern-focus: var(--vscode-focusBorder);
   --vern-font: var(--vscode-font-family);
+  --vern-font-size: var(--vscode-font-size, 13px);
   --vern-mono: var(--vscode-editor-font-family);
+  --vern-link: var(--vscode-textLink-foreground);
+  --vern-link-hover: var(--vscode-textLink-activeForeground);
+  --vern-input-bg: var(--vscode-input-background);
+  --vern-input-fg: var(--vscode-input-foreground);
+  --vern-input-border: var(--vscode-input-border, transparent);
+  --vern-input-placeholder: var(--vscode-input-placeholderForeground);
+  --vern-btn-bg: var(--vscode-button-background);
+  --vern-btn-fg: var(--vscode-button-foreground);
+  --vern-btn-hover: var(--vscode-button-hoverBackground);
+  --vern-btn2-bg: var(--vscode-button-secondaryBackground);
+  --vern-btn2-fg: var(--vscode-button-secondaryForeground);
+  --vern-btn2-hover: var(--vscode-button-secondaryHoverBackground);
+  --vern-hover: var(--vscode-list-hoverBackground);
+  --vern-select-bg: var(--vscode-list-activeSelectionBackground);
+  --vern-select-fg: var(--vscode-list-activeSelectionForeground);
+  --vern-badge-bg: var(--vscode-badge-background);
+  --vern-badge-fg: var(--vscode-badge-foreground);
+  --vern-toggle-bg: var(--vscode-inputOption-activeBackground);
+  --vern-toggle-fg: var(--vscode-inputOption-activeForeground);
+  --vern-toggle-border: var(--vscode-inputOption-activeBorder, transparent);
+  --vern-ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green));
+  --vern-warn: var(--vscode-editorWarning-foreground);
+  --vern-error: var(--vscode-editorError-foreground);
+  --vern-contrast: var(--vscode-contrastBorder, transparent);
+  --vern-active-contrast: var(--vscode-contrastActiveBorder, transparent);
+}
+
+/* Webview roots: the VS Code font at the editor's UI size. */
+body {
+  margin: 0;
+  color: var(--vern-fg);
+  background: var(--vern-bg);
+  font-family: var(--vern-font);
+  font-size: var(--vern-font-size);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+:where(button, input, select, [tabindex]):focus-visible {
+  outline: 1px solid var(--vern-focus);
+  outline-offset: -1px;
+}
+
+.codicon {
+  vertical-align: middle;
+}
+
+/* Button */
+.vern-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--vern-contrast);
+  border-radius: 2px;
+  cursor: pointer;
+  background: var(--vern-btn-bg);
+  color: var(--vern-btn-fg);
+}
+.vern-btn:hover:not(:disabled) {
+  background: var(--vern-btn-hover);
+}
+.vern-btn[data-variant="secondary"] {
+  background: var(--vern-btn2-bg);
+  color: var(--vern-btn2-fg);
+}
+.vern-btn[data-variant="secondary"]:hover:not(:disabled) {
+  background: var(--vern-btn2-hover);
+}
+.vern-btn[data-variant="icon"] {
+  min-height: 22px;
+  min-width: 22px;
+  padding: 2px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--vern-fg);
+}
+.vern-btn[data-variant="icon"]:hover:not(:disabled) {
+  background: var(--vern-hover);
+}
+.vern-btn[data-variant="icon"][aria-pressed="true"] {
+  background: var(--vern-toggle-bg);
+  color: var(--vern-toggle-fg);
+}
+.vern-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* TextField */
+.vern-field {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 26px;
+  padding: 0 2px 0 6px;
+  background: var(--vern-input-bg);
+  color: var(--vern-input-fg);
+  border: 1px solid var(--vern-input-border);
+  border-radius: 2px;
+}
+.vern-field:focus-within {
+  outline: 1px solid var(--vern-focus);
+  outline-offset: -1px;
+}
+.vern-field-input {
+  flex: 1;
+  min-width: 0;
+  padding: 3px 0;
+  background: transparent;
+  color: inherit;
+  border: none;
+  outline: none;
+}
+.vern-field-input::placeholder {
+  color: var(--vern-input-placeholder);
+}
+.vern-field-toggle {
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--vern-fg);
+  cursor: pointer;
+}
+.vern-field-toggle:hover {
+  background: var(--vern-hover);
+}
+.vern-field-toggle[aria-pressed="true"] {
+  background: var(--vern-toggle-bg);
+  color: var(--vern-toggle-fg);
+  border-color: var(--vern-toggle-border);
+}
+
+/* Chip and ToggleChip */
+.vern-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--vern-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--vern-muted);
+  line-height: 1.4;
+}
+.vern-pill[data-tone="ok"] {
+  color: var(--vern-fg);
+  border-color: var(--vern-ok);
+}
+.vern-pill[data-tone="guessed"] {
+  color: var(--vern-fg);
+  border-style: dashed;
+  border-color: var(--vern-warn);
+}
+.vern-pill[data-tone="warn"] {
+  color: var(--vern-fg);
+  border-color: var(--vern-error);
+}
+button.vern-pill {
+  cursor: pointer;
+}
+button.vern-pill:hover {
+  background: var(--vern-hover);
+}
+button.vern-pill[aria-pressed="true"] {
+  background: var(--vern-toggle-bg);
+  color: var(--vern-toggle-fg);
+  border-color: var(--vern-toggle-border);
+}
+
+/* Badge */
+.vern-badge {
+  display: inline-block;
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 11px;
+  background: var(--vern-badge-bg);
+  color: var(--vern-badge-fg);
+  font-size: 0.85em;
+  line-height: 1.4;
+  text-align: center;
+  border: 1px solid var(--vern-contrast);
+}
+
+/* SectionHeader */
+.vern-section-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 22px;
+  margin: 0;
+  font-size: 0.85em;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--vern-muted);
+}
+.vern-section-header-actions {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 2px;
+}
+
+/* TreeRow */
+.vern-tree-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding-inline-end: 8px;
+  padding-inline-start: calc(8px + var(--vern-depth, 0) * 8px);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.vern-tree-row:hover {
+  background: var(--vern-hover);
+}
+.vern-tree-row[aria-selected="true"] {
+  background: var(--vern-select-bg);
+  color: var(--vern-select-fg);
+}
+.vern-tree-twistie {
+  width: 16px;
+  flex: none;
+  text-align: center;
+}
+.vern-tree-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vern-tree-description {
+  margin-inline-start: 4px;
+  color: var(--vern-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.9em;
+}
+
+/* Tabs */
+.vern-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--vern-border);
+}
+.vern-tab {
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--vern-muted);
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+.vern-tab:hover {
+  color: var(--vern-fg);
+}
+.vern-tab[aria-selected="true"] {
+  color: var(--vern-fg);
+  border-bottom-color: var(--vern-focus);
+}
+
+/* EmptyState */
+.vern-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--vern-muted);
+}
+.vern-empty .codicon {
+  font-size: 32px;
+  opacity: 0.7;
+}
+.vern-link {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--vern-link);
+  cursor: pointer;
+  text-decoration: none;
+}
+.vern-link:hover {
+  color: var(--vern-link-hover);
+  text-decoration: underline;
 }

@@ -35,7 +35,7 @@ describe("AnalysisPanel header and status", () => {
     expect(span.getAttribute("lang")).toBe("id");
     expect(span.style.fontFamily).toContain("Charis");
     expect(screen.getByText("parsed (2)")).toBeTruthy();
-    expect(container.querySelector(".vern-chip")?.getAttribute("data-tone")).toBe("ok");
+    expect(container.querySelector(".vern-pill")?.getAttribute("data-tone")).toBe("ok");
   });
 
   it.each([

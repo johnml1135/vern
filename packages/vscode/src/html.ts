@@ -10,7 +10,7 @@ export function webviewHtml({ nonce, cspSource, scriptUri, styleUri }: HtmlInput
     "default-src 'none'",
     `script-src 'nonce-${nonce}'`,
     `style-src ${cspSource} 'unsafe-inline'`,
-    `font-src ${cspSource}`,
+    `font-src ${cspSource} data:`,
     `img-src ${cspSource} data:`,
   ].join("; ");
   return `<!doctype html>

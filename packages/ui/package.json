@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@vern/engine": "*",
-    "@vscode-elements/react-elements": "^2.4.0",
+    "@vscode/codicons": "^0.0.45",
     "@vern/fwmd": "*",
     "@vern/fieldworks": "*"
   },

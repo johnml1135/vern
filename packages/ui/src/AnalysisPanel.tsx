@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import "./primitives/theme.css";
 import "./AnalysisPanel.css";
 import { EntryCard, silfwLink } from "./EntryCard.tsx";
+import { Chip, Tabs } from "./primitives/index.tsx";
 import type { PanelState, SelectionState } from "./protocol.ts";
 import { type StatusView, statusView } from "./status.ts";
 import { defaultVern, WsText, wsOf } from "./ws-text.tsx";
@@ -19,12 +20,8 @@ export interface AnalysisPanelProps {
 
 const NULL_MARK = "∅";
 
-function Chip({ view }: { view: StatusView }) {
-  return (
-    <span className="vern-chip" data-tone={view.tone}>
-      {view.label}
-    </span>
-  );
+function StatusChip({ view }: { view: StatusView }) {
+  return <Chip tone={view.tone}>{view.label}</Chip>;
 }
 
 function slotTitle(m: Morph): string {
@@ -55,6 +52,13 @@ function Block({
       aria-label={`Analysis ${analysis.index + 1}`}
       dir={first?.rtl ? "rtl" : "ltr"}
     >
+      {hasGloss || hasCat ? (
+        <li className="vern-il-labels" aria-hidden="true">
+          <span className="vern-il-form">&nbsp;</span>
+          {hasGloss ? <span>Gloss</span> : null}
+          {hasCat ? <span>Category</span> : null}
+        </li>
+      ) : null}
       {analysis.morphs.map((m, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a form can repeat within a word
         <li key={i}>
@@ -228,7 +232,7 @@ function Detail({
             {word}
           </WsText>
         </h2>
-        <Chip view={view} />
+        <StatusChip view={view} />
       </header>
       {analysis.analyses.length === 0 ? (
         <p className="vern-panel-note">
@@ -237,27 +241,24 @@ function Detail({
       ) : (
         <>
           {analysis.analyses.length > 1 ? (
-            <div className="vern-tabs" role="tablist" aria-label="Analyses">
-              {analysis.analyses.map((a, i) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  role="tab"
-                  className="vern-tab"
-                  aria-selected={i === tab}
-                  onClick={() => {
-                    setTab(i);
-                    setPickedAt(undefined);
-                  }}
-                >
-                  {a.index + 1}
-                  {a.guessed ? " (guessed)" : ""}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              label="Analyses"
+              selected={String(tab)}
+              onSelect={(id) => {
+                setTab(Number(id));
+                setPickedAt(undefined);
+              }}
+              tabs={analysis.analyses.map((a, i) => ({
+                id: String(i),
+                label: `${a.index + 1}${a.guessed ? " (guessed)" : ""}`,
+              }))}
+            />
           ) : null}
           {shown ? (
-            <div role={analysis.analyses.length > 1 ? "tabpanel" : undefined}>
+            <div
+              className="vern-il-card"
+              role={analysis.analyses.length > 1 ? "tabpanel" : undefined}
+            >
               <Block analysis={shown} ws={state.ws} picked={pickedAt} onPick={pick} />
             </div>
           ) : null}
@@ -279,9 +280,9 @@ function Detail({
       {failed ? <p role="alert">Could not load this entry.</p> : null}
       {missing ? <p className="vern-panel-note">This entry is not in the project.</p> : null}
       {analysis.grammarId ? (
-        <small className="vern-panel-grammar" title={analysis.grammarId}>
+        <footer className="vern-panel-grammar" title={analysis.grammarId}>
           {shortGrammarId(analysis.grammarId)}
-        </small>
+        </footer>
       ) : null}
     </article>
   );

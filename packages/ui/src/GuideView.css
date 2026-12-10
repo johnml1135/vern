@@ -2,6 +2,7 @@
   color: var(--vern-fg);
   background: var(--vern-bg);
   font-family: var(--vern-font);
+  font-size: var(--vern-font-size);
   line-height: 1.5;
   max-width: 48rem;
 }
@@ -17,7 +18,7 @@
   min-height: 1em;
 }
 .vern-guide-link {
-  color: var(--vern-focus);
+  color: var(--vern-link);
 }
 .vern-guide-div {
   border-inline-start: 3px solid var(--vern-border);
@@ -138,12 +139,12 @@
   background: var(--vern-muted);
 }
 .vern-guide-il-check[data-status="agrees"] {
-  background: var(--vscode-testing-iconPassed, var(--vern-muted));
+  background: var(--vern-ok);
 }
 .vern-guide-il-check[data-status="morphemes-differ"],
 .vern-guide-il-check[data-status="glosses-differ"],
 .vern-guide-il-check[data-status="not-parsing"] {
-  background: var(--vscode-editorWarning-foreground, var(--vern-muted));
+  background: var(--vern-warn);
 }
 .vern-guide-il-check[data-status="unchecked"] {
   background: none;
@@ -170,13 +171,13 @@
 }
 .vern-guide-query[data-state="refused"],
 .vern-guide-query[data-state="error"] {
-  border-left-color: var(--vscode-editorWarning-foreground, var(--vern-muted));
+  border-left-color: var(--vern-warn);
 }
 .vern-guide-fw {
   margin: 0.5em 0 1em;
   padding: 0.4em 0.8em;
   border: 1px dashed var(--vern-border);
-  border-left: 3px solid var(--vscode-textLink-foreground, var(--vern-muted));
+  border-left: 3px solid var(--vern-link);
   background: var(--vscode-textBlockQuote-background, transparent);
   user-select: text;
 }
