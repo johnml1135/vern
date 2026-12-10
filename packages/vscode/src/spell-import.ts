@@ -16,11 +16,16 @@ export interface ImportedWords {
  * Copies FieldWorks' added words (`<dir>/<id>.dic`, one file per writing system) into `words.<lang>.txt` of the
  * workspace folder, for each of `languages`. The FieldWorks folder is only read. A language with no file is left
  * out; a folder that cannot be read is an error for the caller to show.
+ *
+ * Rule for a span with no declared language: its words are read from `words.default.txt`, and such a span is in the
+ * project's default vernacular language, so that language's FieldWorks words are also written there (`defaultLanguage`).
  */
 export async function importFieldWorksWords(opts: {
   dir: string;
   root: string;
   languages: readonly string[];
+  /** The project's default vernacular language: the one an undeclared span is in. */
+  defaultLanguage?: string;
   words: IgnoreLists;
 }): Promise<ImportedWords[]> {
   const files = await readdir(opts.dir);
@@ -30,6 +35,7 @@ export async function importFieldWorksWords(opts: {
     if (!file) continue;
     const words = parseHunspellDic(await readFile(join(opts.dir, file), "utf8"));
     const [, added] = await opts.words.addAll(opts.root, lang, words);
+    if (lang === opts.defaultLanguage) await opts.words.addAll(opts.root, undefined, words);
     out.push({ lang, file, total: words.length, added });
   }
   return out;

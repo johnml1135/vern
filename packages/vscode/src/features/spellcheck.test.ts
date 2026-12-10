@@ -181,7 +181,14 @@ function setup(
           }
         : { ok: false as const, error: { code: "unsupported_op", message: "" } },
   } as unknown as PanGlossEngine;
-  const ctx = { subscriptions: [] as { dispose(): void }[] };
+  const memento = new Map<string, unknown>();
+  const ctx = {
+    subscriptions: [] as { dispose(): void }[],
+    workspaceState: {
+      get: (k: string) => memento.get(k),
+      update: (k: string, v: unknown) => void memento.set(k, v),
+    },
+  };
   const deps = {
     analysis: () => ({ isVernDocument: () => true, quietWords: async () => words }) as never,
     quietEngine: async () => engine,
@@ -407,7 +414,9 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
                 ? "addword"
                 : a.title.startsWith("Edit added words")
                   ? "edit"
-                  : a.title,
+                  : a.title.startsWith("Show the analysis")
+                    ? "analysis"
+                    : a.title,
     );
     // The choices were asked for 3 and the fake answered 4: still at most 3 shown.
     expect(kinds).toEqual([
@@ -417,8 +426,13 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       "ignore",
       "addword",
       "edit",
+      "analysis",
     ]);
-    expect(acts.at(-1)?.command?.command).toBe("vern.spell.editAdded");
+    expect(acts.at(-1)?.command).toEqual({
+      command: "vern.showAnalysis",
+      title: "Show analysis",
+      arguments: [{ word: "bad", project: "/p" }],
+    });
   });
 
   it("offers no Ignore word without a workspace folder", async () => {
@@ -431,7 +445,9 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       { diagnostics: diags, only: undefined },
       { onCancellationRequested: () => {} },
     )) as { command?: unknown }[];
-    expect(acts.some((a) => a.command)).toBe(false);
+    expect(acts.filter((a) => a.command).map((a) => a.command)).toEqual([
+      expect.objectContaining({ command: "vern.showAnalysis" }),
+    ]);
   });
 
   it("the Ignore word command removes the word's squiggles without a new check, and tells the Words view", async () => {

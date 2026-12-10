@@ -60,4 +60,20 @@ describe("importing FieldWorks added words", () => {
       }),
     ).rejects.toThrow(/ENOENT/);
   });
+
+  it("also writes the default vernacular language's words where a span with no declared language reads them", async () => {
+    const fw = tmp();
+    const root = tmp();
+    writeFileSync(join(fw, "ngq.dic"), "2\nXXPatternWordDoNotDeleteXX/C\nchenchihi\n");
+    writeFileSync(join(fw, "swh.dic"), "2\nXXPatternWordDoNotDeleteXX/C\nkitabu\n");
+    await importFieldWorksWords({
+      dir: fw,
+      root,
+      languages: ["ngq", "swh"],
+      defaultLanguage: "ngq",
+      words: new IgnoreLists("words"),
+    });
+    expect(readFileSync(wordsFilePath(root, undefined), "utf8")).toBe("chenchihi\n");
+    expect(readFileSync(wordsFilePath(root, "swh"), "utf8")).toBe("kitabu\n");
+  });
 });

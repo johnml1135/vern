@@ -31,6 +31,7 @@ import {
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, ignoreFilePath, wordsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
+import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
@@ -53,6 +54,8 @@ export interface SpellDeps {
   dictionaryFlag?(): boolean | Promise<boolean>;
   /** The vernacular writing-system tags of the open projects: the languages FieldWorks' added words are imported for. */
   vernacularLanguages?(): string[];
+  /** The open project's default vernacular language: the one a span with no declared language is in. */
+  defaultVernacular?(): string | undefined;
   /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
   addedStems?: StemStoreDeps;
 }
@@ -76,6 +79,7 @@ export interface SpellFeature {
 
 const SOURCE = "Vern spell";
 export const IGNORE_COMMAND = "vern.spell.ignoreWord";
+export const SHOW_ANALYSIS_COMMAND = "vern.showAnalysis";
 export const ADD_WORD_COMMAND = "vern.spell.addWord";
 export const IMPORT_WORDS_COMMAND = "vern.spell.importFieldWorksWords";
 export const ADD_STEM_COMMAND = "vern.spell.addStem";
@@ -219,16 +223,21 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
     banner: (message) => {
       deps.log(message);
-      void vscode.window
-        .showWarningMessage(
-          "Vern: this project guesses roots, so spell checking accepts words PanGloss can guess a root for.",
-          "Open setting",
-        )
-        .then((pick) =>
-          pick
-            ? vscode.commands.executeCommand("workbench.action.openSettings", "vern.pangloss.guess")
-            : undefined,
-        );
+      void noticeGuessOnce(context.workspaceState, () => {
+        void vscode.window
+          .showInformationMessage(
+            "Vern: this project guesses roots, so spell checking accepts words PanGloss can guess a root for.",
+            "Open setting",
+          )
+          .then((pick) =>
+            pick
+              ? vscode.commands.executeCommand(
+                  "workbench.action.openSettings",
+                  "vern.pangloss.guess",
+                )
+              : undefined,
+          );
+      });
     },
     eligible: (doc) =>
       deps.hasProject() &&
@@ -363,6 +372,17 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             };
             actions.push(a);
           }
+          const show = new vscode.CodeAction(
+            `Show the analysis of "${r.finding.word}"`,
+            vscode.CodeActionKind.QuickFix,
+          );
+          show.diagnostics = [d];
+          show.command = {
+            command: SHOW_ANALYSIS_COMMAND,
+            title: "Show analysis",
+            arguments: [{ word: r.finding.word, project: r.finding.project }],
+          };
+          actions.push(show);
         }
       }
       const all = controller.scriptFixes(asDoc(doc));
@@ -416,11 +436,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   /** Copies FieldWorks' added words for the open projects' vernacular languages into the workspace word lists. */
   const importWords = async () => {
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-    if (!root) {
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    if (folders.length === 0) {
       void vscode.window.showInformationMessage("Vern: open a folder to import word lists into.");
       return;
     }
+    // The lists are per workspace folder: with several, ask which one gets the words.
+    const folder =
+      folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick();
+    if (!folder) return;
+    const root = folder.uri.fsPath;
     const dir = fieldWorksWordListDir(
       process.platform,
       process.env,
@@ -434,7 +459,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
     const languages = deps.vernacularLanguages?.() ?? [];
     try {
-      const done = await importFieldWorksWords({ dir, root, languages, words: wordLists });
+      const defaultLanguage = deps.defaultVernacular?.();
+      const done = await importFieldWorksWords({
+        dir,
+        root,
+        languages,
+        ...(defaultLanguage ? { defaultLanguage } : {}),
+        words: wordLists,
+      });
       const added = done.reduce((n, d) => n + d.added, 0);
       void vscode.window.showInformationMessage(
         done.length === 0
@@ -601,6 +633,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }),
   );
   void refreshAll();
+  void noticeLegacyLists({
+    roots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+    memento: context.workspaceState,
+    exists: existsSync,
+    show: (m) => void vscode.window.showInformationMessage(m),
+  });
 
   return {
     findings: (uri) => controller.findings(uri.toString()),
