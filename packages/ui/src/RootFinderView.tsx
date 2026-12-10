@@ -1,4 +1,17 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ActionBar,
+  Alert,
+  Badge,
+  Button,
+  Chip,
+  EmptyState,
+  IconButton,
+  Meter,
+  TextField,
+  Tree,
+  TreeRow,
+} from "./primitives/index.tsx";
 import "./primitives/theme.css";
 import "./RootFinderView.css";
 import type { RootAcceptItem, RootFinderState, RootRowState, RootWordState } from "./protocol.ts";
@@ -13,9 +26,66 @@ export interface RootFinderViewProps {
   onIgnore: (keys: string[]) => void;
 }
 
-/** Where "Learn more" goes: the design note that says what the Root finder needs from PanGloss. */
-export const ROOT_FINDER_DOCS =
-  "https://github.com/johnml1135/vern/blob/main/docs/design/sidebar.md#2-root-finder-flow-waits-on-pangloss";
+/** Fixed item heights, so the list can draw only the items in view: a candidate row, one of its words, its editor. */
+export const ROW_HEIGHT = 22;
+export const EDITOR_HEIGHT = 72;
+export const VIEWPORT_HEIGHT = 330;
+const OVERSCAN_PX = 6 * ROW_HEIGHT;
+
+type DistributiveOmit<T, K extends string> = T extends unknown ? Omit<T, K> : never;
+
+type Item =
+  | { kind: "row"; row: number; top: number; height: number }
+  | { kind: "word"; row: number; word: number; top: number; height: number }
+  | { kind: "editor"; row: number; top: number; height: number };
+
+/** The flat items of the list in order, each with its top offset; an open row is followed by its words. */
+function layoutOf(
+  rows: readonly RootRowState[],
+  open: ReadonlySet<string>,
+  editing: string | undefined,
+): { items: Item[]; height: number } {
+  const items: Item[] = [];
+  let top = 0;
+  const push = (item: DistributiveOmit<Item, "top" | "height">, height: number) => {
+    items.push({ ...item, top, height } as Item);
+    top += height;
+  };
+  rows.forEach((r, row) => {
+    push({ kind: "row", row }, ROW_HEIGHT);
+    if (!open.has(r.key)) return;
+    for (let word = 0; word < r.words.length; word++) push({ kind: "word", row, word }, ROW_HEIGHT);
+    if (editing === r.key) push({ kind: "editor", row }, EDITOR_HEIGHT);
+  });
+  return { items, height: top };
+}
+
+/** The `[start, end)` slice of `items` that overlaps the viewport at `scrollTop`, with some overscan. Pure. */
+export function windowOf(
+  items: readonly { top: number; height: number }[],
+  scrollTop: number,
+  viewport = VIEWPORT_HEIGHT,
+): { start: number; end: number } {
+  const from = Math.max(0, scrollTop - OVERSCAN_PX);
+  const to = scrollTop + viewport + OVERSCAN_PX;
+  let lo = 0;
+  let hi = items.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const it = items[mid] as { top: number; height: number };
+    if (it.top + it.height <= from) lo = mid + 1;
+    else hi = mid;
+  }
+  let end = lo;
+  while (end < items.length && (items[end] as { top: number }).top < to) end++;
+  return { start: lo, end };
+}
+
+const flip = (key: string) => (set: ReadonlySet<string>) => {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+};
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const FILTER_DEBOUNCE_MS = 250;
@@ -86,9 +156,145 @@ function Parse({ word, stem }: { word: RootWordState; stem: string }) {
   );
 }
 
+const Slot = ({
+  top,
+  height,
+  children,
+}: {
+  top: number;
+  height: number;
+  children: React.ReactNode;
+}) => (
+  <div className="vern-roots-slot" style={{ top, height }}>
+    {children}
+  </div>
+);
+
+interface RowActions {
+  toggleSelect: (key: string) => void;
+  toggleOpen: (key: string) => void;
+  toggleEdit: (key: string) => void;
+  accept: (items: RootAcceptItem[]) => void;
+  reject: (keys: string[]) => void;
+}
+
+/** One candidate root. Memoised on primitives and the stable `row` object, so a select or expand elsewhere skips it. */
+const RootRowItem = memo(function RootRowItem({
+  row,
+  top,
+  selected,
+  expanded,
+  maxTokens,
+  actions,
+}: {
+  row: RootRowState;
+  top: number;
+  selected: boolean;
+  expanded: boolean;
+  maxTokens: number;
+  actions: RowActions;
+}) {
+  return (
+    <Slot top={top} height={ROW_HEIGHT}>
+      <TreeRow
+        depth={0}
+        expanded={expanded}
+        selected={selected}
+        onToggle={() => actions.toggleOpen(row.key)}
+        label={
+          <>
+            <input
+              type="checkbox"
+              aria-label={`Select ${row.stem}`}
+              checked={selected}
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onChange={() => actions.toggleSelect(row.key)}
+            />{" "}
+            <strong className="vern-roots-stem vern-vernacular">{row.stem}</strong>
+          </>
+        }
+        description={
+          <span className="vern-roots-explains">
+            <Chip>{row.classLabel}</Chip>
+            <span className="vern-roots-meter">
+              <Meter
+                label={`${row.stem} covers ${plural(row.tokens, "token")}`}
+                value={row.tokens}
+                max={maxTokens}
+              />
+            </span>
+            <span>{`explains ${plural(row.wordCount, "word")} · ${plural(row.tokens, "token")}`}</span>
+          </span>
+        }
+      >
+        <IconButton
+          icon="check"
+          label={`Accept root ${row.stem}`}
+          onClick={() => actions.accept([{ key: row.key }])}
+        />
+        <IconButton
+          icon="edit"
+          label={`Edit root ${row.stem}`}
+          onClick={() => actions.toggleEdit(row.key)}
+        />
+        <IconButton
+          icon="close"
+          label={`Reject root ${row.stem}`}
+          onClick={() => actions.reject([row.key])}
+        />
+      </TreeRow>
+    </Slot>
+  );
+});
+
+const WordItem = memo(function WordItem({
+  word,
+  stem,
+  top,
+}: {
+  word: RootWordState;
+  stem: string;
+  top: number;
+}) {
+  return (
+    <Slot top={top} height={ROW_HEIGHT}>
+      <TreeRow
+        depth={1}
+        label={<span className="vern-roots-word vern-vernacular">{word.word}</span>}
+        description={
+          <>
+            <span>{word.count}</span>{" "}
+            {word.parse !== "" || word.morphs ? <Parse word={word} stem={stem} /> : null}
+          </>
+        }
+      />
+    </Slot>
+  );
+});
+
+const EditorItem = memo(function EditorItem({
+  row,
+  top,
+  classes,
+  actions,
+}: {
+  row: RootRowState;
+  top: number;
+  classes: RootFinderState["classes"];
+  actions: RowActions;
+}) {
+  return (
+    <Slot top={top} height={EDITOR_HEIGHT}>
+      <RowEditor row={row} classes={classes} onAccept={(item) => actions.accept([item])} />
+    </Slot>
+  );
+});
+
 /**
  * The Root finder: filter the unknown words, run PanGloss's root proposals over them, and review root candidates
  * (a stem in a class, with the words it explains). Host-agnostic: it only calls the callbacks it is given.
+ * The list draws only the items in view, so thousands of candidates stay cheap.
  */
 export function RootFinderView(props: RootFinderViewProps) {
   const { state, onFilter, onRun, onCancel, onAccept, onReject, onIgnore } = props;
@@ -97,8 +303,11 @@ export function RootFinderView(props: RootFinderViewProps) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [editing, setEditing] = useState<string | undefined>();
+  const [scrollTop, setScrollTop] = useState(0);
   const ci = !matchCase;
   const sent = useRef({ pattern: state.filter.pattern, ci: state.filter.caseInsensitive });
+  const latest = useRef({ onAccept, onReject });
+  latest.current = { onAccept, onReject };
 
   // The filter goes to the host a moment after typing stops; the host recounts and clears the rows.
   useEffect(() => {
@@ -110,32 +319,44 @@ export function RootFinderView(props: RootFinderViewProps) {
     return () => clearTimeout(t);
   }, [pattern, ci, onFilter]);
 
+  // Stable for the life of the view, so the memoised rows are not re-rendered by it.
+  const actions = useMemo<RowActions>(
+    () => ({
+      toggleSelect: (key) => setSelected(flip(key)),
+      toggleOpen: (key) => setOpen(flip(key)),
+      toggleEdit: (key) => {
+        setEditing((prev) => (prev === key ? undefined : key));
+        setOpen((prev) => (prev.has(key) ? prev : new Set(prev).add(key)));
+      },
+      accept: (items) => {
+        latest.current.onAccept(items);
+        setSelected(new Set());
+        setEditing(undefined);
+      },
+      reject: (keys) => latest.current.onReject(keys),
+    }),
+    [],
+  );
+
   const keys = useMemo(() => new Set(state.rows.map((r) => r.key)), [state.rows]);
   const chosen = useMemo(() => [...selected].filter((k) => keys.has(k)), [selected, keys]);
-  const maxTokens = useMemo(() => Math.max(1, ...state.rows.map((r) => r.tokens)), [state.rows]);
+  const maxTokens = useMemo(
+    () => state.rows.reduce((m, r) => Math.max(m, r.tokens), 1),
+    [state.rows],
+  );
+  const layout = useMemo(() => layoutOf(state.rows, open, editing), [state.rows, open, editing]);
+  const win = windowOf(layout.items, scrollTop);
+  const onScroll = useCallback(
+    (e: React.UIEvent<HTMLDivElement>) => setScrollTop(e.currentTarget.scrollTop),
+    [],
+  );
   const busy = state.status === "running" || state.status === "scanning";
-  const flip = (set: ReadonlySet<string>, key: string) => {
-    const next = new Set(set);
-    if (!next.delete(key)) next.add(key);
-    return next;
-  };
-  const accept = (items: RootAcceptItem[]) => {
-    onAccept(items);
-    setSelected(new Set());
-    setEditing(undefined);
-  };
   const canRun = state.availability === "ready" && !busy && (state.matching ?? 0) > 0;
   const noStems = state.availability === "no-stems";
 
   return (
     <div className="vern-roots">
-      <form
-        className="vern-roots-filter"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (canRun) onRun();
-        }}
-      >
+      <div className="vern-roots-filter">
         {state.projects.length > 1 ? (
           <select
             aria-label="Language"
@@ -150,43 +371,25 @@ export function RootFinderView(props: RootFinderViewProps) {
           </select>
         ) : null}
         <div className="vern-roots-field">
-          <input
-            aria-label="Word filter (regular expression)"
+          <TextField
+            label="Word filter (regular expression)"
             value={pattern}
             placeholder="regular expression over the unknown words"
-            onChange={(e) => setPattern(e.target.value)}
+            onChange={setPattern}
+            onEnter={() => canRun && onRun()}
+            toggles={[
+              { text: "Aa", label: "Match case", pressed: matchCase, onToggle: setMatchCase },
+            ]}
           />
-          <button
-            type="button"
-            className="vern-roots-toggle"
-            aria-label="Match case"
-            title="Match case"
-            aria-pressed={matchCase}
-            onClick={() => setMatchCase(!matchCase)}
-          >
-            Aa
-          </button>
-          <button
-            type="button"
-            className="vern-roots-toggle"
-            aria-label="Regular expression"
-            title="The filter is always a regular expression"
-            aria-pressed="true"
-            disabled
-          >
-            .*
-          </button>
+          <Badge title="The filter is always a regular expression">.*</Badge>
         </div>
-        {busy ? (
-          <button type="button" className="vern-roots-primary" onClick={onCancel}>
-            Cancel
-          </button>
-        ) : (
-          <button type="submit" className="vern-roots-primary" disabled={!canRun}>
+        {busy ? <Button onClick={onCancel}>Cancel</Button> : null}
+        {!busy ? (
+          <Button disabled={!canRun} onClick={onRun}>
             Find roots
-          </button>
-        )}
-      </form>
+          </Button>
+        ) : null}
+      </div>
       <p role="status" className="vern-muted">
         {state.matching === undefined
           ? state.status === "scanning"
@@ -199,37 +402,28 @@ export function RootFinderView(props: RootFinderViewProps) {
         {state.status === "cancelled" ? " · cancelled" : ""}
       </p>
       {noStems ? (
-        <div className="vern-roots-empty">
-          <svg
-            role="img"
-            aria-label="Information"
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="currentColor"
-          >
-            <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" strokeWidth="1.2" />
-            <rect x="7.3" y="7" width="1.4" height="4.5" />
-            <circle cx="8" cy="4.8" r="0.9" />
-          </svg>
-          <div>
-            {state.message ? <p role="note">{state.message}</p> : null}
-            <a href={ROOT_FINDER_DOCS} aria-label="Learn more about root proposals">
-              Learn more
-            </a>
-          </div>
-        </div>
+        <EmptyState icon="info">
+          {state.message ?? "Root proposals are not available."}
+          {state.docsUrl ? (
+            <>
+              {" "}
+              <a href={state.docsUrl} aria-label="Learn more about root proposals">
+                Learn more
+              </a>
+            </>
+          ) : null}
+        </EmptyState>
       ) : state.availability !== "ready" && state.message ? (
         <p role="note">{state.message}</p>
       ) : null}
       {state.lexiconRefused ? (
-        <p role="alert">
+        <Alert tone="error">
           PanGloss refused the saved roots, so the added stems are not in use:{" "}
           {state.lexiconRefused}
-        </p>
+        </Alert>
       ) : null}
       {state.failures && state.failures.length > 0 ? (
-        <div role="alert">
+        <Alert tone="error">
           <p>{plural(state.failures.length, "root")} could not be accepted; the others were.</p>
           <ul>
             {state.failures.map((f) => (
@@ -238,9 +432,9 @@ export function RootFinderView(props: RootFinderViewProps) {
               </li>
             ))}
           </ul>
-        </div>
+        </Alert>
       ) : null}
-      {state.error ? <p role="alert">{state.error}</p> : null}
+      {state.error ? <Alert tone="error">{state.error}</Alert> : null}
       {state.notes.map((n) => (
         <p key={n} role="note" className="vern-muted">
           {n}
@@ -253,116 +447,67 @@ export function RootFinderView(props: RootFinderViewProps) {
         </p>
       ) : null}
       {state.rows.length > 0 ? (
-        <ul className="vern-roots-list" aria-label="Root candidates">
-          {state.rows.map((row) => {
-            const expanded = open.has(row.key);
-            return (
-              <li key={row.key} className="vern-roots-row" data-selected={selected.has(row.key)}>
-                <div className="vern-roots-head">
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${row.stem}`}
-                    checked={selected.has(row.key)}
-                    onChange={() => setSelected(flip(selected, row.key))}
-                  />
-                  <button
-                    type="button"
-                    className="vern-roots-expand"
-                    aria-expanded={expanded}
-                    aria-label={`${expanded ? "Hide" : "Show"} words of ${row.stem}`}
-                    onClick={() => setOpen(flip(open, row.key))}
-                  >
-                    <span aria-hidden="true">{expanded ? "▾" : "▸"}</span>
-                  </button>
-                  <strong className="vern-roots-stem vern-vernacular">{row.stem}</strong>
-                  <span className="vern-roots-pill">{row.classLabel}</span>
-                  <span className="vern-roots-explains">
-                    <meter
-                      min={0}
-                      max={maxTokens}
-                      value={row.tokens}
-                      aria-label={`${row.stem} covers ${plural(row.tokens, "token")}`}
+        <div
+          className="vern-roots-viewport"
+          style={{ height: VIEWPORT_HEIGHT }}
+          onScroll={onScroll}
+        >
+          <Tree label="Root candidates">
+            <div className="vern-roots-canvas" style={{ height: layout.height }}>
+              {layout.items.slice(win.start, win.end).map((it) => {
+                const row = state.rows[it.row] as RootRowState;
+                if (it.kind === "row")
+                  return (
+                    <RootRowItem
+                      key={row.key}
+                      row={row}
+                      top={it.top}
+                      selected={selected.has(row.key)}
+                      expanded={open.has(row.key)}
+                      maxTokens={maxTokens}
+                      actions={actions}
                     />
-                    <span>{`explains ${plural(row.wordCount, "word")} · ${plural(row.tokens, "token")}`}</span>
-                  </span>
-                  <span className="vern-roots-row-actions">
-                    <button
-                      type="button"
-                      aria-label={`Accept root ${row.stem}`}
-                      title="Accept"
-                      onClick={() => accept([{ key: row.key }])}
-                    >
-                      <span aria-hidden="true">✓</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Edit root ${row.stem}`}
-                      title="Edit"
-                      onClick={() => {
-                        setEditing(editing === row.key ? undefined : row.key);
-                        setOpen(new Set(open).add(row.key));
-                      }}
-                    >
-                      <span aria-hidden="true">✎</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Reject root ${row.stem}`}
-                      title="Reject"
-                      onClick={() => onReject([row.key])}
-                    >
-                      <span aria-hidden="true">✕</span>
-                    </button>
-                  </span>
-                </div>
-                {expanded ? (
-                  <div className="vern-roots-detail">
-                    <ul>
-                      {row.words.map((w) => (
-                        <li key={w.word}>
-                          <span className="vern-roots-word vern-vernacular">{w.word}</span>{" "}
-                          <span className="vern-muted">{w.count}</span>{" "}
-                          {w.parse !== "" || w.morphs ? <Parse word={w} stem={row.stem} /> : null}
-                        </li>
-                      ))}
-                    </ul>
-                    {editing === row.key ? (
-                      <RowEditor
-                        row={row}
-                        classes={state.classes}
-                        onAccept={(item) => accept([item])}
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+                  );
+                if (it.kind === "word") {
+                  const word = row.words[it.word] as RootWordState;
+                  return (
+                    <WordItem
+                      key={`${row.key}/${word.word}`}
+                      word={word}
+                      stem={row.stem}
+                      top={it.top}
+                    />
+                  );
+                }
+                return (
+                  <EditorItem
+                    key={`${row.key}/edit`}
+                    row={row}
+                    top={it.top}
+                    classes={state.classes}
+                    actions={actions}
+                  />
+                );
+              })}
+            </div>
+          </Tree>
+        </div>
       ) : null}
       {chosen.length > 0 ? (
-        <div className="vern-roots-bar">
-          <button
-            type="button"
-            className="vern-roots-primary"
-            onClick={() => accept(chosen.map((key) => ({ key })))}
-          >
+        <ActionBar label="Selected roots">
+          <Button onClick={() => actions.accept(chosen.map((key) => ({ key })))}>
             {`Accept ${plural(chosen.length, "root")}`}
-          </button>
-          <button type="button" onClick={() => setSelected(new Set())}>
+          </Button>
+          <Button variant="secondary" onClick={() => setSelected(new Set())}>
             Clear
-          </button>
-          <button type="button" aria-label="Reject selected" onClick={() => onReject(chosen)}>
-            Reject
-          </button>
-          <button
-            type="button"
-            aria-label="Ignore words of selected"
-            onClick={() => onIgnore(chosen)}
-          >
-            Ignore words
-          </button>
-        </div>
+          </Button>
+          <Button variant="secondary" onClick={() => onReject(chosen)}>
+            Reject selected
+          </Button>
+          <Button variant="secondary" onClick={() => onIgnore(chosen)}>
+            Ignore words of selected
+          </Button>
+        </ActionBar>
       ) : null}
       {state.status === "done" && state.rows.length === 0 && state.progress.total > 0 ? (
         <p role="status">No root candidates left.</p>

@@ -50,6 +50,10 @@ export interface RootFinderDeps {
   log(line: string): void;
 }
 
+/** Where "Learn more" goes: the design note that says what the Root finder needs from PanGloss. */
+const ROOT_FINDER_DOCS =
+  "https://github.com/johnml1135/vern/blob/main/docs/design/sidebar.md#2-root-finder-flow-waits-on-pangloss";
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cancelled = (e: EngineError) => e.code === "cancelled";
 
@@ -465,6 +469,7 @@ export class RootFinderController {
       classes: [...labels].map(([id, label]) => ({ id, label })),
       notes: [...this.#notes],
       ...(refusal ? { lexiconRefused: refusal } : {}),
+      docsUrl: ROOT_FINDER_DOCS,
       ...(this.#failures.length > 0 ? { failures: [...this.#failures] } : {}),
       ...(this.#error ? { error: this.#error } : {}),
     };

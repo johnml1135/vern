@@ -189,6 +189,8 @@ export interface RootFinderState {
   notes: string[];
   /** PanGloss refused the roots file it was handed at start (a grammar-fingerprint mismatch): the added stems are not in use. */
   lexiconRefused?: string;
+  /** Where "Learn more" goes when PanGloss lacks root proposals; the host decides, the view only links it. */
+  docsUrl?: string;
   /** Roots the last accept did not take (the rest were taken); absent when it took all. */
   failures?: RootAcceptFailure[];
   error?: string;
