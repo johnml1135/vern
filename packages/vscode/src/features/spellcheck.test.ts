@@ -141,13 +141,19 @@ vi.mock("../spell-ignore.ts", () => ({
 import { register } from "./spellcheck.ts";
 
 const mkDoc = (name: string, version = 1, text = "bad ok") => ({
-  lineAt: () => ({ range: { start: 0, end: text.length } }),
+  lineAt: () => ({
+    text,
+    range: { start: { line: 0, character: 0 }, end: { line: 0, character: text.length } },
+  }),
   lineCount: 1,
   uri: { scheme: "file", toString: () => `file:///${name}` },
   version,
-  positionAt: (n: number) => n,
-  offsetAt: (p: number) => p,
-  getText: (r?: { start: number; end: number }) => (r ? text.slice(r.start, r.end) : text),
+  positionAt: (n: number) => ({ line: 0, character: n }),
+  offsetAt: (p: number | { character: number }) => (typeof p === "number" ? p : p.character),
+  getText: (r?: { start: number | { character: number }; end: number | { character: number } }) => {
+    const at = (p: number | { character: number }) => (typeof p === "number" ? p : p.character);
+    return r ? text.slice(at(r.start), at(r.end)) : text;
+  },
 });
 const fire = (name: string, e?: unknown) => {
   for (const l of h.listeners[name] ?? []) l(e);

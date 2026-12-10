@@ -134,6 +134,8 @@ export interface SpellControllerDeps<D extends SpellDoc> {
    * `ws=`/`.v` mark or front matter. The whole document is then read again; no earlier verdict stays.
    */
   markup?(doc: D, edit: TextEdit): boolean;
+  /** The text holds language markup (asked after each read): any later deletion then rereads the whole document. */
+  hasMarkup?(doc: D): boolean;
   /** `range` widened to whole lines, so a word at its edge is read whole. Absent: as given. */
   align?(doc: D, range: Span): Span;
   /** A project's spell engine; may load the project. Undefined when its engine is not available. */
@@ -194,10 +196,16 @@ interface Checked {
   accepted: { start: number; end: number; language: string; chars: number }[];
   /** Some run answered (a PanGloss with `check` decided words), so an empty share is a real one. */
   answered: boolean;
-  /** Everything must be read again (markup changed); until then no earlier verdict is trusted. */
+  /** Everything must be read again (markup changed); kept until a whole read finishes. */
   all: boolean;
-  /** A run has settled ranges of this document. */
-  started: boolean;
+  /** The whole first read happened (it may have tripped the cap). */
+  wholeDone: boolean;
+  /** The document is over the word cap: nothing is read for it until a refresh or a reopen. */
+  capped: boolean;
+  /** The text held language markup when it was last read: a deletion may then have removed some. */
+  hasMarkup: boolean;
+  /** An edit moved or dropped verdicts since they were last shown. */
+  changed: boolean;
 }
 
 /**
@@ -211,8 +219,6 @@ export class SpellController<D extends SpellDoc> {
   readonly #found = new Map<string, SpellFinding[]>();
   // Per document with a `visible` dep: what is already checked (#103), moved along with each edit.
   readonly #checked = new Map<string, Checked>();
-  // Documents over the word cap: nothing is shown for them until a run finds them under it.
-  readonly #capped = new Set<string>();
   // Per project: true when its loaded PanGloss lacks `check`. Decided only by an engine's answer.
   readonly #lacksCheck = new Map<string, boolean>();
   // Lines already written, so a persistent condition is logged once, not per keystroke. Cleared by a clean run.
@@ -295,14 +301,15 @@ export class SpellController<D extends SpellDoc> {
     this.#runners.delete(key);
     this.#found.delete(key);
     this.#checked.delete(key);
-    this.#capped.delete(key);
   }
 
   #applyEdits(doc: D, edits: readonly TextEdit[]): void {
     const c = this.#checked.get(doc.key);
     if (!c) return;
     for (const e of sequential(edits)) {
-      if (this.#deps.markup?.(doc, e)) c.all = true;
+      // A deletion may have removed markup the new text no longer shows: with markup in the text, reread all.
+      if (this.#deps.markup?.(doc, e) || (c.hasMarkup && e.oldLength > 0)) c.all = true;
+      c.changed = true;
       c.accepted = applyEditToItems(c.accepted, e);
       c.covered = applyEditToSpans(c.covered, e);
       c.dirty = applyEditToSpans(c.dirty, e);
@@ -323,20 +330,17 @@ export class SpellController<D extends SpellDoc> {
     this.resetRunners();
   }
 
-  /** The ranges to read this run (aligned, merged), or undefined for the whole document. Settles `c` for them. */
-  #needed(doc: D, c: Checked | undefined): Span[] | undefined {
+  /**
+   * The ranges to read this run (aligned, merged), or undefined for the whole document without ranges. `whole`:
+   * everything is read and the result replaces what was kept, so nothing is dropped before the run completes.
+   */
+  #needed(doc: D, c: Checked | undefined): { need: Span[]; whole: boolean } | undefined {
     const visible = this.#deps.visible?.(doc);
     if (!visible || !c) return undefined;
-    const length = this.#deps.length?.(doc);
-    if (c.all || (this.#deps.checkWholeFirst && !c.started)) {
+    if (c.all || (this.#deps.checkWholeFirst && !c.wholeDone)) {
+      const length = this.#deps.length?.(doc);
       if (length === undefined) return undefined;
-      c.covered = [];
-      c.words = [];
-      c.findings = [];
-      c.accepted = [];
-      c.dirty = [];
-      c.all = false;
-      return length > 0 ? [[0, length]] : [];
+      return { need: length > 0 ? [[0, length]] : [], whole: true };
     }
     const align = (r: Span): Span => this.#deps.align?.(doc, r) ?? r;
     const dirty = mergeSpans(c.dirty.map(align));
@@ -346,7 +350,31 @@ export class SpellController<D extends SpellDoc> {
     c.findings = c.findings.filter((f) => !overlaps(dirty, f));
     c.accepted = c.accepted.filter((a) => !overlaps(dirty, a));
     c.dirty = dirty;
-    return mergeSpans([...dirty, ...subtractSpans(visible.map(align), c.covered)]);
+    return {
+      need: mergeSpans([...dirty, ...subtractSpans(visible.map(align), c.covered)]),
+      whole: false,
+    };
+  }
+
+  /** The accepted share of what `c` holds, or undefined while nothing was decided. */
+  #shareOf(doc: D, c: Checked): AcceptedShare | undefined {
+    if (!c.answered || c.words.length === 0) return undefined;
+    const length = this.#deps.length?.(doc);
+    const whole =
+      length !== undefined &&
+      (length === 0 ||
+        (c.covered.length === 1 && c.covered[0]?.[0] === 0 && c.covered[0]?.[1] === length));
+    const per = new Map<string, { chars: number; words: number }>();
+    for (const a of c.accepted) {
+      const e = per.get(a.language) ?? { chars: 0, words: 0 };
+      e.chars += a.chars;
+      e.words += 1;
+      per.set(a.language, e);
+    }
+    return {
+      counts: [...per].map(([language, e]) => ({ language, ...e })),
+      complete: whole && (this.#deps.covers?.(doc) ?? true),
+    };
   }
 
   async #check(doc: D, signal: AbortSignal): Promise<void> {
@@ -363,13 +391,26 @@ export class SpellController<D extends SpellDoc> {
         accepted: [],
         answered: false,
         all: false,
-        started: false,
+        wholeDone: false,
+        capped: false,
+        hasMarkup: false,
+        changed: false,
       };
       this.#checked.set(doc.key, c);
     }
-    const need = this.#needed(doc, c);
-    // Everything on screen was settled by an earlier run: what is shown stands.
-    if (need && need.length === 0) return;
+    // Over the cap: the first whole read said so; nothing is read again until a refresh or a reopen.
+    if (c?.capped) return;
+    const plan = this.#needed(doc, c);
+    const need = plan?.need;
+    if (c && plan && !plan.whole && need?.length === 0) {
+      // Everything on screen was settled by an earlier run; what an edit dropped is shown again.
+      if (c.changed) {
+        c.changed = false;
+        this.#publish(doc, c.findings);
+        this.#deps.accepted?.(doc, this.#shareOf(doc, c));
+      }
+      return;
+    }
     const words: RoutedWord[] = [];
     if (need) {
       for (const r of need) {
@@ -380,19 +421,23 @@ export class SpellController<D extends SpellDoc> {
     if (signal.aborted || !this.#runners.has(doc.key)) return;
     const { maxWords } = this.#deps.settings();
     // The cap is on the words read so far, so a large file is skipped once enough of it has been read.
-    const counted = new Set([...(c?.words ?? []), ...words].map((w) => w.text));
+    const counted = new Set(
+      [...(plan?.whole ? [] : (c?.words ?? [])), ...words].map((w) => w.text),
+    );
     if (counted.size > maxWords) {
       // The cap: documents over it are skipped, not partly checked.
       this.#logOnce(
         `Vern spell: ${doc.key} has more than ${maxWords} distinct words; not checked (vern.spell.maxWords).`,
       );
-      this.#capped.add(doc.key);
+      if (c) {
+        c.capped = true;
+        c.wholeDone = true;
+      }
       this.#found.delete(doc.key);
       this.#deps.clear(doc);
       this.#deps.accepted?.(doc, undefined);
       return;
     }
-    this.#capped.delete(doc.key);
     const engines = new Map<string, SpellEngine>();
     for (const p of new Set(words.map((w) => w.project))) {
       const s = await this.#deps.spellOf(p);
@@ -448,44 +493,41 @@ export class SpellController<D extends SpellDoc> {
     if (seen.size > 0 && ![...seen.values()].includes(true)) this.#logged.clear();
     // A PanGloss without `check` accepted nothing because it answered nothing: no share, not an empty one.
     // A document with no words has no share either, so nothing is assumed for it.
-    let share: AcceptedShare | undefined;
+    const decided = checkable.length > 0 && [...seen.values()].includes(false);
     if (c && need) {
-      c.covered = mergeSpans([...c.covered, ...need]);
-      c.dirty = [];
-      c.started = true;
-      c.words = [...c.words, ...words];
-      c.findings = [...c.findings, ...result].sort((p, q) => p.start - q.start);
-      c.accepted = [...c.accepted, ...acceptedWords];
-      if (checkable.length > 0 && [...seen.values()].includes(false)) c.answered = true;
-      this.#publish(doc, c.findings);
-      const length = this.#deps.length?.(doc);
-      const whole =
-        length !== undefined &&
-        (length === 0 ||
-          (c.covered.length === 1 && c.covered[0]?.[0] === 0 && c.covered[0]?.[1] === length));
-      if (c.answered && c.words.length > 0) {
-        const per = new Map<string, { chars: number; words: number }>();
-        for (const a of c.accepted) {
-          const e = per.get(a.language) ?? { chars: 0, words: 0 };
-          e.chars += a.chars;
-          e.words += 1;
-          per.set(a.language, e);
-        }
-        share = {
-          counts: [...per].map(([language, e]) => ({ language, ...e })),
-          complete: whole && (this.#deps.covers?.(doc) ?? true),
-        };
+      if (plan?.whole) {
+        // A whole read replaces what was kept, and only now that it finished.
+        c.covered = mergeSpans(need);
+        c.words = words;
+        c.findings = [...result];
+        c.accepted = acceptedWords;
+        c.answered = decided;
+        c.all = false;
+        c.wholeDone = true;
+      } else {
+        c.covered = mergeSpans([...c.covered, ...need]);
+        c.words = [...c.words, ...words];
+        c.findings = [...c.findings, ...result].sort((p, q) => p.start - q.start);
+        c.accepted = [...c.accepted, ...acceptedWords];
+        if (decided) c.answered = true;
       }
-    } else {
-      this.#publish(doc, result);
-      const answered = checkable.length > 0 && [...seen.values()].includes(false);
-      if (answered)
-        share = {
-          counts: [...accepted].map(([language, e]) => ({ language, ...e })),
-          complete: this.#deps.covers?.(doc) ?? true,
-        };
+      c.dirty = [];
+      c.changed = false;
+      c.hasMarkup = this.#deps.hasMarkup?.(doc) ?? false;
+      this.#publish(doc, c.findings);
+      this.#deps.accepted?.(doc, this.#shareOf(doc, c));
+      return;
     }
-    this.#deps.accepted?.(doc, share);
+    this.#publish(doc, result);
+    this.#deps.accepted?.(
+      doc,
+      decided
+        ? {
+            counts: [...accepted].map(([language, e]) => ({ language, ...e })),
+            complete: this.#deps.covers?.(doc) ?? true,
+          }
+        : undefined,
+    );
   }
 
   #publish(doc: D, findings: readonly SpellFinding[]): void {

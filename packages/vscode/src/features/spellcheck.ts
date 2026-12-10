@@ -38,6 +38,7 @@ import {
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, ignoreFilePath, wordsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
+import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
 import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
 import type { AnalysisFeature } from "./analysis.ts";
@@ -140,21 +141,9 @@ const settings = () => {
   };
 };
 
-const MARKUP = /[{}[\]]|ws=|\.v\b|^---/;
-
-/**
- * Whether an edit may change a language span's effect on other lines: its lines hold markup (`[x]{ws=..}`, `.v`),
- * or it is in the front matter (file level languages). Cheap and wide on purpose: a miss leaves a stale verdict.
- */
-function touchesMarkup(doc: vscode.TextDocument, e: TextEdit): boolean {
-  const first = doc.positionAt(e.start).line;
-  const last = doc.positionAt(e.start + e.newLength).line;
-  for (let l = first; l <= last; l++) if (MARKUP.test(doc.lineAt(l).text)) return true;
-  if (doc.lineCount > 0 && doc.lineAt(0).text.startsWith("---"))
-    for (let l = 1; l < doc.lineCount; l++)
-      if (doc.lineAt(l).text.startsWith("---")) return first <= l;
-  return false;
-}
+/** The document's length without reading its text. */
+const docLength = (doc: vscode.TextDocument): number =>
+  doc.lineCount === 0 ? 0 : doc.offsetAt(doc.lineAt(doc.lineCount - 1).range.end);
 
 /** Lines read beyond the screen each way, so a short scroll finds its lines checked. */
 const VISIBLE_MARGIN_LINES = 40;
@@ -164,7 +153,7 @@ function visibleOffsets(doc: vscode.TextDocument): Span[] {
   const shown = vscode.window.visibleTextEditors.filter(
     (e) => e.document.uri.toString() === doc.uri.toString(),
   );
-  if (shown.length === 0) return [[0, doc.getText().length]];
+  if (shown.length === 0) return [[0, docLength(doc)]];
   return mergeSpans(
     shown.flatMap((e) =>
       e.visibleRanges.map((r): Span => {
@@ -302,22 +291,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     words: async (doc, signal, range) =>
       (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
     visible: (doc) => visibleOffsets(doc),
-    length: (doc) => doc.getText().length,
+    length: (doc) => docLength(doc),
     checkWholeFirst: true,
     markup: (doc, e) => touchesMarkup(doc, e),
-    // Whole lines with their line break, so checked neighbours join into one span.
-    align: (doc, [a, b]) => {
-      const first = doc.lineAt(doc.positionAt(a));
-      const lastPos = doc.positionAt(b);
-      const last = doc.lineAt(lastPos);
-      const next = (lastPos.line ?? 0) + 1;
-      return [
-        doc.offsetAt(first.range.start),
-        next < doc.lineCount
-          ? doc.offsetAt(doc.lineAt(next).range.start)
-          : doc.offsetAt(last.range.end),
-      ];
-    },
+    hasMarkup: (doc) => hasMarkup(doc.getText()),
+    align: (doc, r) => alignToLines(doc, r),
     spellOf: spellEngine,
     ignored: async (doc, lang) => {
       const root = rootOf(doc.uri);

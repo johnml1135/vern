@@ -1,10 +1,10 @@
 import type { CheckVerdict, PanGlossEngine, RoutedWord } from "@vern/engine";
 import { SpellEngine } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { lineDoc } from "./spell-line-doc.fixture.ts";
-import { alignToLines } from "./spell-lines.ts";
 import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";
 import { SpellController, type SpellDoc } from "./spell-controller.ts";
+import { lineDoc } from "./spell-line-doc.fixture.ts";
+import { alignToLines } from "./spell-lines.ts";
 import type { TextEdit } from "./spell-ranges.ts";
 
 interface Doc extends SpellDoc {
@@ -133,7 +133,8 @@ describe("range-limited checking ends with what a whole check finds (#103)", () 
       const rand = rng(seed);
       let text = Array.from(
         { length: 30 },
-        () => `${WORDS[Math.floor(rand() * WORDS.length)]} ${WORDS[Math.floor(rand() * WORDS.length)]}`,
+        () =>
+          `${WORDS[Math.floor(rand() * WORDS.length)]} ${WORDS[Math.floor(rand() * WORDS.length)]}`,
       ).join(eol);
       const h = harness(text, wholeFirst);
       h.doc.visible = [[0, 40]];
