@@ -23,7 +23,6 @@ import {
   emptyDocument,
   encodeSignature,
   fieldWorksLocationProblem,
-  grammarFingerprint,
   guidFromEntryId,
   newEntryId,
   parseLexiconDocument,
@@ -704,11 +703,5 @@ describe("toWire and the strict document", () => {
     raw.entries[0].selected = true;
     const r = parseLexiconDocument(JSON.stringify(raw));
     expect(r).toMatchObject({ ok: false, error: { code: "invalid_document" } });
-  });
-
-  test("the fingerprint PanGloss compares is sha256_ + sha256 of the grammar's semantic id", () => {
-    expect(grammarFingerprint("8f3a0c5e1b7d4a96c2e0f1d3b5a79e48")).toBe(
-      `sha256_${createHash("sha256").update("8f3a0c5e1b7d4a96c2e0f1d3b5a79e48").digest("hex")}`,
-    );
   });
 });

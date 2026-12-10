@@ -10,7 +10,6 @@ import {
   FakeEngine,
   factsOfClass,
   filterUnknownWords,
-  grammarFingerprint,
   groupCandidates,
   type LexiconDocument,
   posSignature,
@@ -439,25 +438,13 @@ describe("acceptRoots", () => {
     ]);
   });
 
-  it("writes the fingerprint PanGloss compares into a new file, and fills an empty one", () => {
-    const t = { ...target(), fingerprint: grammarFingerprint("abc") };
+  it("writes an empty fingerprint, so PanGloss re-checks every stem against the grammar", () => {
+    // PanGloss hashes the full 64-hex semantic hash, ready sends only 32 hex: vern cannot compute it.
+    const t = target();
     const first = acceptRoots(t, [{ stem: "kitab", gloss: "", class: NOUN }]);
-    expect(first.ok && first.value.document.sourceGrammarFingerprint).toBe(t.fingerprint);
-    const noFp = target();
-    acceptRoots(noFp, [{ stem: "kitab", gloss: "", class: NOUN }]);
-    const filled = acceptRoots({ ...noFp, fingerprint: grammarFingerprint("abc") }, [
-      { stem: "kit", gloss: "", class: VERB },
-    ]);
-    expect(filled.ok && filled.value.document.sourceGrammarFingerprint).toBe(
-      grammarFingerprint("abc"),
-    );
-    // A fingerprint already there is the grammar the stems were checked against: left alone.
-    const again = acceptRoots({ ...noFp, fingerprint: grammarFingerprint("zzz") }, [
-      { stem: "tab", gloss: "", class: NOUN },
-    ]);
-    expect(again.ok && again.value.document.sourceGrammarFingerprint).toBe(
-      grammarFingerprint("abc"),
-    );
+    expect(first.ok && first.value.document.sourceGrammarFingerprint).toBe("");
+    const again = acceptRoots(t, [{ stem: "kit", gloss: "", class: VERB }]);
+    expect(again.ok && again.value.document.sourceGrammarFingerprint).toBe("");
   });
 
   it("refuses an empty stem and writes nothing", () => {

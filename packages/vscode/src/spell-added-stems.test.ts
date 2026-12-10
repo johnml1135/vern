@@ -6,7 +6,6 @@ import {
   type CheckVerdict,
   type ClassChoice,
   FakeEngine,
-  grammarFingerprint,
   type LexiconReport,
   type PanGlossEngine,
   posSignature,
@@ -391,8 +390,9 @@ describe("saveNotice", () => {
       ...over,
     },
   });
-  it("is nothing when PanGloss took every stem", () => {
+  it("is nothing when PanGloss took every stem, and a fingerprint that is not exact is not a problem", () => {
     expect(saveNotice(ok({}))).toBeUndefined();
+    expect(saveNotice(ok({ exactMatch: false, compatibleMigration: true }))).toBeUndefined();
   });
   it("names the inactive stems, and a refusal with its reason", () => {
     expect(
@@ -443,8 +443,8 @@ describe("saving an Added stem", () => {
     const doc = readRoots(dir, "sw");
     expect(doc.ok && doc.value?.entries.map((e) => [e.stem, e.gloss])).toEqual([["ba", ""]]);
     expect(fake.lexiconCalls).toBe(1);
-    // The fingerprint PanGloss compares: the grammar's semantic id, hashed.
-    expect(doc.ok && doc.value?.sourceGrammarFingerprint).toBe(grammarFingerprint("sem-1"));
+    // Empty on purpose: vern cannot compute PanGloss's fingerprint (the full semantic hash), so PanGloss re-checks.
+    expect(doc.ok && doc.value?.sourceGrammarFingerprint).toBe("");
     const check = await fake.check(["bad"]);
     expect(check.ok && check.value[0]?.status).toBe("accepted");
     expect(readFileSync(join(dir, ".pangloss", "roots.sw.json"), "utf8")).toContain('"ba"');
