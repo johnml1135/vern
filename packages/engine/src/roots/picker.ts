@@ -66,7 +66,7 @@ export function classPickerFromCatalog(signatures: readonly ClassSignature[]): C
         ...s.mpr.map((m) => m.label),
       ];
       const label = `${s.pos?.label ?? "(no part of speech)"}${extra.length ? ` [${extra.join(", ")}]` : ""}`;
-      return { label, signature: s, entryCount: s.entry_count, checkedAgainstGrammar: true };
+      return { label, signature: s, entryCount: s.entryCount, checkedAgainstGrammar: true };
     })
     .sort((a, b) => a.label.localeCompare(b.label) || (a.signature.id < b.signature.id ? -1 : 1));
 }

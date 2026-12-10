@@ -276,7 +276,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     dirs.push(dir);
     const log = join(dir, "log");
     writeFileSync(log, "");
-    const doc = { schemaVersion: 1 } as unknown as LexiconDocument;
+    const doc = { schemaVersion: 2 } as unknown as LexiconDocument;
     let held: LexiconDocument | undefined = doc;
     const e = new ServeEngine({
       command: process.execPath,
@@ -325,7 +325,7 @@ console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_re
       prefixArgs: ["-e", refusing, "--"],
       readyTimeoutMs: 10_000,
       requestTimeoutMs: 5_000,
-      lexicon: () => ({ schemaVersion: 1 }) as unknown as LexiconDocument,
+      lexicon: () => ({ schemaVersion: 2 }) as unknown as LexiconDocument,
       onLexiconResent: (r) => seen.push(r),
       onLog: (l) => logs.push(l),
     });
@@ -366,7 +366,7 @@ console.log(JSON.stringify(process.env.REFUSE?{id:r.id,type:"error",code:"bad_re
 
   it("sends the lexicon document inline, and answers unsupported_op without the capability", async () => {
     const s = await serve(["stems", "lexicon"]);
-    const doc = { schemaVersion: 1 } as unknown as LexiconDocument;
+    const doc = { schemaVersion: 2 } as unknown as LexiconDocument;
     expect(await s.e.lexicon(doc)).toEqual({ ok: true, value: undefined });
     expect(JSON.parse(readFileSync(s.log, "utf8").trim())).toMatchObject({
       op: "lexicon",

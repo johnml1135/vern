@@ -1,9 +1,8 @@
 /**
- * PanGloss `LexiconDocument` (schema 1), as defined in pg-lexicon at the pinned tag
- * (`runtime.rs`, `store.rs`, `signature.rs`). Field names are the on-disk names: the document is
- * camelCase except `ClassSignature`, which PanGloss serialises with snake_case keys.
+ * PanGloss `LexiconDocument` (schema 2), as defined in pg-lexicon (PanGloss #1090). Field names are the on-disk
+ * names, camelCase throughout. There is no v1 reader.
  */
-export const LEXICON_SCHEMA_VERSION = 1;
+export const LEXICON_SCHEMA_VERSION = 2;
 
 export interface RootsError {
   code: string;
@@ -22,14 +21,14 @@ export interface CanonicalFeature {
   value: { symbolic: AuthoredRef[] } | { complex: CanonicalFeature[] };
 }
 
-/** A class of stems in the grammar; `id` is `sig_` + sha256 of `canonical_encoding`. */
+/** A class of stems in the grammar; `id` is `sig_` + sha256 of `canonicalEncoding`. */
 export interface ClassSignature {
   id: string;
   pos: AuthoredRef | null;
   features: CanonicalFeature[];
   mpr: AuthoredRef[];
-  canonical_encoding: string;
-  entry_count: number;
+  canonicalEncoding: string;
+  entryCount: number;
 }
 
 export type EntryAuthority =

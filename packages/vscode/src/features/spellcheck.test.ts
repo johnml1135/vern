@@ -383,8 +383,8 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       pos: { id: "n", label: "noun" },
       features: [],
       mpr: [],
-      canonical_encoding: "n",
-      entry_count: 1,
+      canonicalEncoding: "n",
+      entryCount: 1,
     };
     const choices = ["s1", "s2", "s3", "s4"].map((stem) => ({
       stem,

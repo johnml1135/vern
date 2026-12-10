@@ -131,8 +131,8 @@ export function encodeSignature(parts: {
     pos,
     features,
     mpr,
-    canonical_encoding: encoding,
-    entry_count: parts.entryCount,
+    canonicalEncoding: encoding,
+    entryCount: parts.entryCount,
   };
 }
 
@@ -203,8 +203,8 @@ export function serializeLexiconDocument(doc: LexiconDocument): string {
       pos: s.pos ? ref(s.pos) : null,
       features: s.features.map(feature),
       mpr: s.mpr.map(ref),
-      canonical_encoding: s.canonical_encoding,
-      entry_count: s.entry_count,
+      canonicalEncoding: s.canonicalEncoding,
+      entryCount: s.entryCount,
     })),
     entries: d.entries.map((e) => ({
       id: e.id,
@@ -241,8 +241,8 @@ export function isClassSignature(v: unknown): v is ClassSignature {
     v.features.every(isFeature) &&
     Array.isArray(v.mpr) &&
     v.mpr.every(isRef) &&
-    isStr(v.canonical_encoding) &&
-    typeof v.entry_count === "number"
+    isStr(v.canonicalEncoding) &&
+    typeof v.entryCount === "number"
   );
 }
 
@@ -278,7 +278,7 @@ export function validateLexiconDocument(v: unknown): RootsResult<LexiconDocument
   if (v.schemaVersion !== LEXICON_SCHEMA_VERSION) {
     return fail(
       "unsupported_schema",
-      `unsupported lexicon schema version ${String(v.schemaVersion)}`,
+      `unsupported lexicon schema version ${String(v.schemaVersion)} (this vern reads only version ${LEXICON_SCHEMA_VERSION}); recreate the roots file, it is not converted`,
     );
   }
   if (!isStr(v.grammarName) || !isStr(v.sourceGrammarFingerprint)) {

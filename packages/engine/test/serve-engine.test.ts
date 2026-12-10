@@ -254,8 +254,8 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
     pos: { id: "n", label: "noun" },
     features: [],
     mpr: [],
-    canonical_encoding: "n",
-    entry_count: 3,
+    canonicalEncoding: "n",
+    entryCount: 3,
   };
 
   // The transcript holds the exact request body {op, word, stem, class}; FakePangloss answers only a request
