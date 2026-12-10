@@ -495,18 +495,13 @@ describe("Other... form with the grammar's stem classes (#149)", () => {
     expect(t.adds).toEqual([]);
   });
 
-  it("marks the menu's Other... disabled, with the reason, for such a grammar only", async () => {
-    const none = await setup({ stemClasses: "none" });
-    expect(await none.c.fixesFor(doc, 0, "bad")).toMatchObject({
-      other: true,
-      otherDisabled: expect.stringContaining("cannot hold added stems"),
-    });
-    for (const o of [{ stemClasses: [entry("a", "noun", 3)] }, {}]) {
-      const t = await setup(o);
-      const r = await t.c.fixesFor(doc, 0, "bad");
-      expect(r?.other).toBe(true);
-      expect(r?.otherDisabled).toBeUndefined();
-    }
+  it("computing code actions makes no inventory call; opening Other... makes exactly one", async () => {
+    const t = await setup({ stemClasses: [entry("a", "noun", 3)] });
+    const r = await t.c.fixesFor(doc, 0, "bad");
+    expect(r?.other).toBe(true);
+    expect(t.fake.inventoryCalls).toBe(0);
+    await offeredBy(t);
+    expect(t.fake.inventoryCalls).toBe(1);
   });
 
   it("treats present and empty as its own state: no classes, not 'cannot add'", async () => {
@@ -514,6 +509,5 @@ describe("Other... form with the grammar's stem classes (#149)", () => {
     const { offered, r } = await offeredBy(t);
     expect(offered).toBeUndefined();
     expect(r).toMatchObject({ ok: false, error: { code: "no_classes" } });
-    expect((await t.c.fixesFor(doc, 0, "bad"))?.otherDisabled).toBeUndefined();
   });
 });
