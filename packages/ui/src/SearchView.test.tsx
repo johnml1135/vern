@@ -58,7 +58,7 @@ const view = (state: Partial<SearchState>, extra = {}) => {
     onRun: vi.fn(),
     onCancel: vi.fn(),
     onOpen: vi.fn(),
-    onEntries: vi.fn(async () => [] as EntryChoice[]),
+    onEntries: vi.fn(async (): Promise<EntryChoice[] | null> => []),
     ...extra,
   };
   render(<SearchView state={{ query: "", status: "idle", ...state }} {...props} />);
@@ -91,11 +91,13 @@ describe("SearchView", () => {
   it("says the counts in one line", () => {
     view({ status: "done", outcome });
     expect(screen.getByRole("status").textContent).toBe(
-      "1 confirmed · 1 maybe · 1 undecided in 3 files",
+      "1 confirmed · 1 maybe · 1 undecided in at least 1 file with hits",
     );
     cleanup();
     view({ status: "done", outcome: { ...outcome, counts: { ...outcome.counts, undecided: 0 } } });
-    expect(screen.getByRole("status").textContent).toBe("1 confirmed · 1 maybe in 3 files");
+    expect(screen.getByRole("status").textContent).toBe(
+      "1 confirmed · 1 maybe in at least 1 file with hits",
+    );
   });
 
   it("filters hits with Confirmed, Maybe and Undecided chips that carry counts", () => {
@@ -113,34 +115,51 @@ describe("SearchView", () => {
     expect(screen.queryByText("membaca")).toBeNull();
   });
 
-  it("groups hits by file with a count badge, collapsible, and opens a hit's place on click", () => {
+  it("groups hits by file as expandable treeitems with child hits; Enter on a hit opens its place", () => {
     const p = view({ status: "done", outcome });
     const tree = within(screen.getByRole("tree", { name: "Results" }));
-    const file = tree.getByRole("button", { name: /notes\/a\.txt/ });
+    const file = tree.getByRole("treeitem", { name: /notes\/a\.txt/ });
     expect(file.getAttribute("aria-expanded")).toBe("true");
+    expect(file.getAttribute("aria-level")).toBe("1");
     expect(within(file).getByText("3")).toBeTruthy();
     const rows = tree.getAllByRole("treeitem");
-    expect(rows.map((r) => r.textContent)).toEqual([
+    expect(rows.map((r) => r.getAttribute("aria-level"))).toEqual(["1", "2", "2", "2", "1", "2"]);
+    expect(rows.slice(1, 4).map((r) => r.textContent)).toEqual([
       expect.stringContaining("membaca"),
       expect.stringContaining("bacaan"),
       expect.stringContaining("membaca"),
-      expect.stringContaining("baca"),
     ]);
-    expect(rows[0]?.querySelector("mark")?.textContent).toBe("membaca");
-    expect(within(rows[3] as HTMLElement).queryByRole("button")).toBeNull();
-    fireEvent.click(within(rows[2] as HTMLElement).getByRole("button"));
+    expect(rows[1]?.querySelector("mark")?.textContent).toBe("membaca");
+    expect(rows.filter((r) => r.querySelector("button"))).toEqual([]);
+    fireEvent.keyDown(rows[3] as HTMLElement, { key: "Enter" });
     expect(p.onOpen).toHaveBeenCalledWith(occ(4));
-    expect(within(rows[0] as HTMLElement).getByText(/meN \(AV\) \+ baca \(read\)/)).toBeTruthy();
+    fireEvent.click(rows[2] as HTMLElement);
+    expect(p.onOpen).toHaveBeenCalledWith(occ(2));
+    expect(within(rows[1] as HTMLElement).getByText(/meN \(AV\) \+ baca \(read\)/)).toBeTruthy();
     expect(screen.getByText(/\+7 more/)).toBeTruthy();
-    fireEvent.click(file);
+    // The hit without a place is a leaf that opens nothing.
+    fireEvent.click(rows[5] as HTMLElement);
+    expect(p.onOpen).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(file, { key: "ArrowLeft" });
     expect(file.getAttribute("aria-expanded")).toBe("false");
-    expect(tree.getAllByRole("treeitem")).toHaveLength(1);
+    expect(tree.getAllByRole("treeitem")).toHaveLength(3);
+    fireEvent.keyDown(file, { key: "ArrowRight" });
+    expect(tree.getAllByRole("treeitem")).toHaveLength(6);
+  });
+
+  it("walks the tree with arrow keys and has a single tab stop", () => {
+    view({ status: "done", outcome });
+    const items = screen.getAllByRole("treeitem");
+    expect(items.filter((i) => i.getAttribute("tabindex") === "0")).toHaveLength(1);
+    (items[0] as HTMLElement).focus();
+    fireEvent.keyDown(items[0] as HTMLElement, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(items[1]);
   });
 
   it("lists a hit with no place under its own heading and shows its reason", () => {
     view({ status: "done", outcome });
     expect(screen.getByText("confirm.limit")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /No location/ })).toBeTruthy();
+    expect(screen.getByRole("treeitem", { name: /No location/ })).toBeTruthy();
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain("No (4)");
     expect(screen.getByText("gloss read: 2 analyses in 1 entry")).toBeTruthy();
   });
@@ -255,6 +274,105 @@ describe("SearchView", () => {
   });
 });
 
+describe("SearchView results", () => {
+  const many = (n: number): WorkspaceOutcome => ({
+    ...outcome,
+    hits: Array.from({ length: n }, (_, i) => ({
+      wordform: `w${i}`,
+      answer: "confirmed" as const,
+      analyses: [],
+      occurrences: [occ(i)],
+      occurrenceCount: 1,
+    })),
+    counts: { confirmed: n, maybe: 0, undecided: 0, no: 0 },
+    resolved: [],
+  });
+
+  it("shows a capped number of rows with a Show more button", () => {
+    view({ status: "done", outcome: many(450) });
+    const tree = within(screen.getByRole("tree", { name: "Results" }));
+    expect(tree.getAllByRole("treeitem")).toHaveLength(1 + 200);
+    fireEvent.click(screen.getByRole("button", { name: `Show ${200} more (250 not shown)` }));
+    expect(tree.getAllByRole("treeitem")).toHaveLength(1 + 2 * 200);
+    fireEvent.click(screen.getByRole("button", { name: "Show 50 more (50 not shown)" }));
+    expect(tree.getAllByRole("treeitem")).toHaveLength(1 + 450);
+    expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
+  });
+
+  it("counts the files that have hits, not the files scanned", () => {
+    view({ status: "done", outcome: { ...many(3), files: 40 } });
+    expect(screen.getByRole("status").textContent).toBe(
+      "3 confirmed · 0 maybe in 1 file with hits",
+    );
+    cleanup();
+    const two = many(2);
+    const [h0, h1] = two.hits as [
+      WorkspaceOutcome["hits"][number],
+      WorkspaceOutcome["hits"][number],
+    ];
+    view({
+      status: "done",
+      outcome: {
+        ...two,
+        files: 40,
+        hits: [h0, { ...h1, occurrences: [{ ...occ(1), path: "notes/b.txt" }] }],
+      },
+    });
+    expect(screen.getByRole("status").textContent).toContain("in 2 files with hits");
+    expect(screen.getByRole("status").textContent).not.toContain("40");
+  });
+
+  it("does not re-render rows when a chip or a collapse changes something else", () => {
+    let reads = 0;
+    const counted = (name: string, answer: "confirmed" | "maybe", path: string) => {
+      const hit = {
+        wordform: name,
+        answer,
+        occurrences: [{ ...occ(1), path }],
+        occurrenceCount: 1,
+      } as unknown as WorkspaceOutcome["hits"][number];
+      Object.defineProperty(hit, "analyses", {
+        get() {
+          reads++;
+          return [];
+        },
+      });
+      return hit;
+    };
+    const hits = [
+      counted("aaa", "confirmed", "a.txt"),
+      counted("bbb", "maybe", "b.txt"),
+      counted("ccc", "confirmed", "a.txt"),
+    ];
+    view({ status: "done", outcome: { ...outcome, hits } });
+    const first = reads;
+    expect(first).toBeGreaterThan(0);
+    // Hide "Maybe": the other rows are the same objects, so none re-renders.
+    fireEvent.click(screen.getByRole("button", { name: "Maybe 1" }));
+    expect(reads).toBe(first);
+    // Collapse the other file: still no row re-renders.
+    fireEvent.keyDown(screen.getByRole("treeitem", { name: /b\.txt/ }), { key: "Enter" });
+    expect(reads).toBe(first);
+  });
+
+  it("never prints an entry id in the resolved line: it shows the entry's label", async () => {
+    const resolved = [
+      { token: "GUID-1", kind: "entry", entries: 1, msas: 2 },
+      { token: "0f8fad5b-d9cb-469f-a165-70867728950e", kind: "entry", entries: 1, msas: 1 },
+    ] as unknown as WorkspaceOutcome["resolved"];
+    const onEntries = vi.fn(async () => [{ id: "GUID-1", form: "ga", category: "v", gloss: "go" }]);
+    view(
+      { status: "done", query: "entry:GUID-1", outcome: { ...outcome, resolved } },
+      { onEntries },
+    );
+    await screen.findByRole("button", { name: "Remove ga · v · 'go'" });
+    expect(screen.getByText(/entry ga: 2 analyses in 1 entry/)).toBeTruthy();
+    expect(screen.getByText(/an entry: 1 analysis in 1 entry/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("GUID-1");
+    expect(document.body.textContent).not.toContain("0f8fad5b");
+  });
+});
+
 describe("SearchView morpheme picker", () => {
   const choices: EntryChoice[] = [
     { id: "GUID-1", form: "ga", category: "v", gloss: "go" },
@@ -271,6 +389,39 @@ describe("SearchView morpheme picker", () => {
         .getAllByRole("option")
         .map((o) => o.textContent),
     ).toEqual(["ga · v · 'go'", "gambar · n · 'picture'"]);
+  });
+
+  it("is keyboard-usable: Down moves the active option, Enter chooses it", async () => {
+    const p = view({}, { onEntries: vi.fn(async () => choices) });
+    const input = screen.getByRole("combobox", { name: "Query" });
+    fireEvent.change(input, { target: { value: "ga" } });
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-selected"))).toEqual([
+      "false",
+      "true",
+    ]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onRun).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-2");
+  });
+
+  it("says no lexicon is loaded instead of showing an empty list", async () => {
+    view({}, { onEntries: vi.fn(async () => null) });
+    fireEvent.change(screen.getByRole("combobox", { name: "Query" }), { target: { value: "ga" } });
+    expect((await screen.findByRole("status")).textContent).toMatch(/No lexicon is loaded/);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("a query's entry chip says no lexicon is loaded, not that the entry is missing", async () => {
+    view({ query: "entry:GUID-1" }, { onEntries: vi.fn(async () => null) });
+    expect(
+      await screen.findByRole("button", { name: /Remove entry \(no lexicon loaded\)/ }),
+    ).toBeTruthy();
+    expect(screen.getByText(/No lexicon is loaded/)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("not in this project");
   });
 
   it("choosing an entry sets the query to entry:<id> without ever showing the id", async () => {

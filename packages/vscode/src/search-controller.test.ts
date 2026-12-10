@@ -138,12 +138,12 @@ describe("entryChoices", () => {
       { id: "g1", form: "ga", category: "v", gloss: "go" },
       { id: "g2", form: "gambar", category: "n", gloss: "picture" },
     ]);
-    expect(entryChoices(index, { text: "go" }).map((c) => c.id)).toEqual(["g1", "g4"]);
-    expect(entryChoices(index, { text: "agi" }).map((c) => c.id)).toEqual(["g3"]);
+    expect(entryChoices(index, { text: "go" })?.map((c) => c.id)).toEqual(["g1", "g4"]);
+    expect(entryChoices(index, { text: "agi" })?.map((c) => c.id)).toEqual(["g3"]);
   });
 
   it("matches a gloss that starts with the text, ignoring case, and nothing for empty text", () => {
-    expect(entryChoices(index, { text: "PICT" }).map((c) => c.id)).toEqual(["g2"]);
+    expect(entryChoices(index, { text: "PICT" })?.map((c) => c.id)).toEqual(["g2"]);
     expect(entryChoices(index, { text: "  " })).toEqual([]);
   });
 
@@ -154,7 +154,8 @@ describe("entryChoices", () => {
     expect(entryChoices(index, { id: "zz" })).toEqual([]);
   });
 
-  it("is empty without an index", () => {
-    expect(entryChoices(undefined, { text: "ga" })).toEqual([]);
+  it("is null, not empty, without an index, so the view can say no lexicon is loaded", () => {
+    expect(entryChoices(undefined, { text: "ga" })).toBeNull();
+    expect(entryChoices(undefined, { id: "g1" })).toBeNull();
   });
 });

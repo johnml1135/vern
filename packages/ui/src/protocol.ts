@@ -79,10 +79,10 @@ export interface Api {
   "search.run": { params: { query: string }; result: null };
   /** Stop the running search; the state becomes `cancelled`. */
   "search.cancel": { params: undefined; result: null };
-  /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it). Empty when the project has no lexicon yet. */
+  /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it). `null` when no project lexicon is loaded (the view says so); `[]` when nothing matches. */
   "search.entries": {
     params: { text: string } | { id: string };
-    result: EntryChoice[];
+    result: EntryChoice[] | null;
   };
   /** What the Root finder shows now. */
   "roots.current": { params: undefined; result: RootFinderState };

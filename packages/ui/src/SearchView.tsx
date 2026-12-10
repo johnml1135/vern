@@ -16,7 +16,7 @@ export interface SearchViewProps {
   onCancel: () => void;
   onOpen: (occurrence: Occurrence) => void;
   /** The morpheme picker's lexicon lookup (`search.entries`). */
-  onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[]>;
+  onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[] | null>;
 }
 
 /** What each failure means to the person who typed the query. */
@@ -252,7 +252,7 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
     let live = true;
     void Promise.all(
       splitQuery(state.query).ids.map(
-        async (id) => (await lookup.current({ id }))[0] ?? { id, ...UNKNOWN_ENTRY },
+        async (id) => (await lookup.current({ id }))?.[0] ?? { id, ...UNKNOWN_ENTRY },
       ),
     ).then((found) => {
       if (live) setPicked(found);
@@ -270,7 +270,7 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
       return;
     }
     void onEntries({ text: value }).then((found) => {
-      if (mine === asked.current) setOptions(found);
+      if (mine === asked.current) setOptions(found ?? []);
     });
   };
   const choose = (c: EntryChoice) => {

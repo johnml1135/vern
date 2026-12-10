@@ -230,6 +230,39 @@ describe("Combobox", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("Tab away closes the list; clicking an option still chooses", () => {
+    const choose = vi.fn();
+    render(<Pick onChoose={choose} />);
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "ga" } });
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    fireEvent.blur(input);
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(input.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.change(input, { target: { value: "gat" } });
+    const opt = screen.getByRole("option", { name: "gata" });
+    // The option's mousedown is default-prevented, so the input keeps focus and never blurs.
+    expect(fireEvent.mouseDown(opt)).toBe(false);
+    fireEvent.click(opt);
+    expect(choose).toHaveBeenCalledWith("e2");
+  });
+
+  it("takes toggles like a TextField", () => {
+    const on = vi.fn();
+    render(
+      <Combobox
+        label="Find"
+        value=""
+        onChange={() => {}}
+        options={[]}
+        onChoose={() => {}}
+        toggles={[{ text: "Aa", label: "Match case", pressed: false, onToggle: on }]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Match case" }));
+    expect(on).toHaveBeenCalledWith(true);
+  });
+
   it("choosing by click works", () => {
     const choose = vi.fn();
     render(<Pick onChoose={choose} />);

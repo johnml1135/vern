@@ -153,8 +153,7 @@ export interface ComboOption {
   label: ReactNode;
 }
 
-export interface ComboboxProps
-  extends Omit<TextFieldProps, "onKeyDown" | "role" | "ref" | "toggles"> {
+export interface ComboboxProps extends Omit<TextFieldProps, "onKeyDown" | "role" | "ref"> {
   options: readonly ComboOption[];
   onChoose: (option: ComboOption) => void;
 }
