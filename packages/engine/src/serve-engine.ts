@@ -214,6 +214,7 @@ export class ServeEngine implements PanGlossEngine {
     this.#project = path;
     this.#set({ kind: "loading", project: path });
     const { command, readyTimeoutMs, requestTimeoutMs, onLog } = this.#opts;
+    onLog?.(`serve: start ${path} withPacks=${withPacks} previousClient=${old !== undefined}`);
     const client = new ServeClient({
       command,
       args: [...(this.#opts.prefixArgs ?? []), ...this.commandLine(path, withPacks)],

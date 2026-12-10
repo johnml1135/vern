@@ -72,8 +72,14 @@ suite("vern engine pool", () => {
     };
     const alpha = projectPath("Alpha");
     const beta = projectPath("Beta");
+    // Only these two projects are counted: a project an earlier suite left open (Demo, Indo) may start its own serve
+    // on this binary after the pool is reset, which is the product doing what it should (CI trace, #158).
     const starts = () =>
-      existsSync(argsLog) ? readFileSync(argsLog, "utf8").split("\n").filter(Boolean).length : 0;
+      existsSync(argsLog)
+        ? readFileSync(argsLog, "utf8")
+            .split("\n")
+            .filter((l) => /\/(Alpha|Beta)\.fwdata\b/.test(l)).length
+        : 0;
     await setSetting("pangloss.path", bin);
     await setSetting("engine.maxResident", 2);
 
@@ -100,6 +106,11 @@ suite("vern engine pool", () => {
       await analyze(alpha);
       await analyze(beta);
       assert.deepStrictEqual(names(api), ["Beta"], "the least recently used project was stopped");
+    } catch (e) {
+      console.log(
+        `--- Vern output ---\n${api.outputTrace().join("\n")}\n--- args.log ---\n${existsSync(argsLog) ? readFileSync(argsLog, "utf8") : ""}`,
+      );
+      throw e;
     } finally {
       // Cleanup must not throw over the original failure.
       for (const key of ["pangloss.path", "engine.maxResident"])
