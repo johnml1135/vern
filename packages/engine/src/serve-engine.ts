@@ -8,7 +8,7 @@ import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
-import { mapStemPreview, mapStems } from "./stems.ts";
+import { mapStemPreview, mapWordStems } from "./stems.ts";
 import { mapFull, mapLight } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
@@ -28,6 +28,7 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordStems,
 } from "./types.ts";
 import {
   COST_TABLE_CAPABILITY,
@@ -457,13 +458,28 @@ export class ServeEngine implements PanGlossEngine {
     if (!supportsOp(this, "stems"))
       return fail("unsupported_op", "this PanGloss does not list stems in its ready capabilities");
     const client = ready.value;
+    // v0.39.27 takes one `word` a request and answers at most 3 choices (batch `words` is PanGloss #1084), so
+    // ask serially and cut to `limit`. A stopped word ends the answer with the finished prefix, as a batch would.
+    const results: WordStems[] = [];
     try {
-      const reply = await client.request(
-        "stems",
-        { words, limit },
-        opts.signal ? { signal: opts.signal } : {},
-      );
-      return mapStems(reply, words);
+      for (const word of words) {
+        if (opts.signal?.aborted)
+          return { ok: true, value: { results, complete: false, stopReason: "cancelled" } };
+        const reply = await client.request(
+          "stems",
+          { word },
+          opts.signal ? { signal: opts.signal } : {},
+        );
+        const mapped = mapWordStems(reply, word);
+        if (!mapped.ok) return mapped;
+        if (mapped.value.kind === "stopped")
+          return {
+            ok: true,
+            value: { results, complete: false, stopReason: mapped.value.stopReason },
+          };
+        results.push({ word, choices: mapped.value.choices.slice(0, limit) });
+      }
+      return { ok: true, value: { results, complete: true } };
     } catch (e) {
       return this.#failed(client, e);
     }

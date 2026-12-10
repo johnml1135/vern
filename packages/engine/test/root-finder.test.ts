@@ -20,7 +20,7 @@ import {
   type WordProposal,
 } from "../src/index.ts";
 import type { ServeResult } from "../src/serve-client.ts";
-import { mapStemPreview, mapStems } from "../src/stems.ts";
+import { mapStemPreview, mapWordStems } from "../src/stems.ts";
 
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
@@ -181,59 +181,49 @@ describe("capability gating", () => {
   });
 });
 
-describe("mapStems (per-word status shape of #1090)", () => {
+describe("mapWordStems (the #1090 wire, one word a request)", () => {
   const reply = (extra: Record<string, unknown>): ServeResult => ({
     id: "1",
     type: "result",
+    op: "stems",
+    word: "a",
+    form: "written",
+    complete: true,
     ...extra,
   });
-  const raw = (word: string) => ({
-    word,
-    status: "choices",
-    choices: [{ stem: "s", class: NOUN, parse: { morphemes: ["s", "x"], rootIndex: 0 } }],
-  });
+  const choiceRaw = { stem: "s", class: NOUN, parse: { morphemes: ["s", "x"], rootIndex: 0 } };
 
-  it("maps a complete answer, the no-choice statuses and a stopped prefix", () => {
-    const none = { word: "b", status: "none", choices: [] };
-    const full = mapStems(reply({ results: [raw("a"), none], complete: true }), ["a", "b"]);
-    expect(full.ok && full.value.results[0]?.choices[0]?.parse).toEqual({
-      morphemes: ["s", "x"],
-      rootIndex: 0,
+  it("maps choices, the no-choice statuses and a stopped word", () => {
+    expect(mapWordStems(reply({ status: "choices", choices: [choiceRaw] }), "a")).toMatchObject({
+      ok: true,
+      value: {
+        kind: "done",
+        choices: [{ stem: "s", parse: { morphemes: ["s", "x"], rootIndex: 0 } }],
+      },
     });
-    expect(full.ok && full.value.results[1]?.choices).toEqual([]);
-    for (const status of ["accepted", "unavailable"])
-      expect(mapStems(reply({ results: [{ word: "a", status }], complete: true }), ["a"]).ok).toBe(
-        true,
-      );
-    const part = mapStems(reply({ results: [raw("a")], complete: false, stopReason: "deadline" }), [
-      "a",
-      "b",
-    ]);
-    expect(part).toMatchObject({ ok: true, value: { complete: false, stopReason: "deadline" } });
+    for (const status of ["none", "accepted", "unavailable"])
+      expect(mapWordStems(reply({ status, choices: [] }), "a")).toEqual({
+        ok: true,
+        value: { kind: "done", choices: [] },
+      });
+    expect(mapWordStems(reply({ complete: false, stopReason: "deadline" }), "a")).toEqual({
+      ok: true,
+      value: { kind: "stopped", stopReason: "deadline" },
+    });
   });
 
-  it("refuses a reply that is not a prefix in order, a short complete one, an unknown status, a choice without a class, and the old {surface, morphs} parse", () => {
-    expect(mapStems(reply({ results: [raw("b")], complete: false }), ["a", "b"]).ok).toBe(false);
-    expect(mapStems(reply({ results: [raw("a")], complete: true }), ["a", "b"]).ok).toBe(false);
-    expect(
-      mapStems(reply({ results: [{ word: "a", status: "maybe" }], complete: true }), ["a"]).ok,
-    ).toBe(false);
-    const noClass = { word: "a", status: "choices", choices: [{ stem: "s", parse: {} }] };
-    expect(mapStems(reply({ results: [noClass], complete: true }), ["a"])).toMatchObject({
+  it("refuses a reply for another word, an unknown status, a choice without a class, the old {surface, morphs} parse and a bad rootIndex", () => {
+    expect(mapWordStems(reply({ status: "none", choices: [], word: "b" }), "a").ok).toBe(false);
+    expect(mapWordStems(reply({ status: "maybe" }), "a").ok).toBe(false);
+    const noClass = { stem: "s", parse: choiceRaw.parse };
+    expect(mapWordStems(reply({ status: "choices", choices: [noClass] }), "a")).toMatchObject({
       ok: false,
       error: { code: "bad_reply" },
     });
-    const old = {
-      word: "a",
-      status: "choices",
-      choices: [{ stem: "s", class: NOUN, parse: { surface: "s", morphs: [{ form: "s" }] } }],
-    };
-    expect(mapStems(reply({ results: [old], complete: true }), ["a"]).ok).toBe(false);
-    const badIndex = {
-      ...raw("a"),
-      choices: [{ ...raw("a").choices[0], parse: { morphemes: ["s"], rootIndex: 1 } }],
-    };
-    expect(mapStems(reply({ results: [badIndex], complete: true }), ["a"]).ok).toBe(false);
+    const old = { ...choiceRaw, parse: { surface: "s", morphs: [{ form: "s" }] } };
+    expect(mapWordStems(reply({ status: "choices", choices: [old] }), "a").ok).toBe(false);
+    const badIndex = { ...choiceRaw, parse: { morphemes: ["s"], rootIndex: 1 } };
+    expect(mapWordStems(reply({ status: "choices", choices: [badIndex] }), "a").ok).toBe(false);
   });
 });
 
@@ -246,8 +236,8 @@ describe("ServeEngine stems and lexicon", () => {
 console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:${JSON.stringify(caps)}}));
 require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
-  if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,
-    results:r.words.map(w=>({word:w,status:"choices",choices:[{stem:w.slice(0,2),class:${JSON.stringify(NOUN)},parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}))}));
+  if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",word:r.word,form:"written",complete:true,
+    status:"choices",choices:[{stem:r.word.slice(0,2),class:${JSON.stringify(NOUN)},parse:{morphemes:[r.word.slice(0,2)],rootIndex:0}}]}));
   else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
 
   async function serve(caps: string[]) {
@@ -265,15 +255,22 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
     return { e, log, done: () => e.dispose() };
   }
 
-  it("sends words and limit, and refuses over 500 words or a bad limit before sending", async () => {
+  it("sends one {word} a request (no words, no limit), and refuses over 500 words or a bad limit before sending", async () => {
     const s = await serve(["stems", "lexicon"]);
     const r = await s.e.stems(["abc", "xyz"], { limit: 2 });
     expect(r.ok && r.value.results.map((x) => x.choices[0]?.stem)).toEqual(["ab", "xy"]);
-    expect(JSON.parse(readFileSync(s.log, "utf8").trim())).toMatchObject({
-      op: "stems",
-      words: ["abc", "xyz"],
-      limit: 2,
-    });
+    expect(
+      readFileSync(s.log, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => {
+          const { id: _id, ...rest } = JSON.parse(l);
+          return rest;
+        }),
+    ).toEqual([
+      { op: "stems", word: "abc" },
+      { op: "stems", word: "xyz" },
+    ]);
     expect(await s.e.stems(Array.from({ length: 501 }, (_, i) => `w${i}`))).toMatchObject({
       ok: false,
       error: { code: "bad_request" },
@@ -282,7 +279,7 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
       ok: false,
       error: { code: "bad_request" },
     });
-    expect(readFileSync(s.log, "utf8").trim().split("\n")).toHaveLength(1);
+    expect(readFileSync(s.log, "utf8").trim().split("\n")).toHaveLength(2);
     await s.done();
   });
 
@@ -504,25 +501,21 @@ describe("stems preview (the Other... form)", () => {
   });
 });
 
-describe("mapStems properNoun", () => {
+describe("mapWordStems properNoun", () => {
   it("lifts class.properNoun onto the choice and keeps it out of the saved signature", () => {
     const wire = { ...NOUN, properNoun: true };
-    const r = mapStems(
+    const r = mapWordStems(
       {
         id: "1",
         type: "result",
+        word: "w",
         complete: true,
-        results: [
-          {
-            word: "w",
-            status: "choices",
-            choices: [{ stem: "w", class: wire, parse: { morphemes: ["w"], rootIndex: 0 } }],
-          },
-        ],
+        status: "choices",
+        choices: [{ stem: "w", class: wire, parse: { morphemes: ["w"], rootIndex: 0 } }],
       },
-      ["w"],
+      "w",
     );
-    const c = r.ok ? r.value.results[0]?.choices[0] : undefined;
+    const c = r.ok && r.value.kind === "done" ? r.value.choices[0] : undefined;
     expect(c?.properNoun).toBe(true);
     expect(c?.class).toEqual(NOUN);
   });
