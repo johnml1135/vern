@@ -113,7 +113,10 @@ vi.mock("vscode", () => ({
 
 // The list files have their own tests; here they are in memory, so no real I/O runs under fake timers.
 vi.mock("../spell-ignore.ts", () => ({
-  ignoreFilePath: (root: string, lang?: string) => `${root}/.vern/spell/${lang ?? "default"}.txt`,
+  ignoreFilePath: (root: string, lang?: string) =>
+    `${root}/.pangloss/ignore.${lang ?? "default"}.txt`,
+  wordsFilePath: (root: string, lang?: string) =>
+    `${root}/.pangloss/words.${lang ?? "default"}.txt`,
   IgnoreLists: class {
     sets = new Map<string, Set<string>>();
     async load(_root: string, lang?: string) {
@@ -122,6 +125,10 @@ vi.mock("../spell-ignore.ts", () => ({
     async add(_root: string, lang: string | undefined, word: string) {
       this.sets.set(lang ?? "", (this.sets.get(lang ?? "") ?? new Set()).add(word));
       return "";
+    }
+    async addAll(_root: string, lang: string | undefined, words: string[]) {
+      for (const w of words) await this.add(_root, lang, w);
+      return ["", words.length];
     }
     invalidate() {}
   },
@@ -363,7 +370,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(all?.edit?.edits.map((e) => e[1])).toEqual(["kitabu", "kitabu"]);
   });
 
-  it("orders the menu: Fix to (5), Add stem (3), Other, Ignore word, Edit added words", async () => {
+  it("orders the menu: Fix to (5), Add stem (3), Other, Ignore word, Add to word list, Edit added words", async () => {
     const noun = {
       id: `sig_${"a".repeat(64)}`,
       pos: { id: "n", label: "noun" },
@@ -396,9 +403,11 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
             ? "other"
             : a.title.startsWith("Ignore word")
               ? "ignore"
-              : a.title.startsWith("Edit added words")
-                ? "edit"
-                : a.title,
+              : a.title.startsWith('Add "')
+                ? "addword"
+                : a.title.startsWith("Edit added words")
+                  ? "edit"
+                  : a.title,
     );
     // The choices were asked for 3 and the fake answered 4: still at most 3 shown.
     expect(kinds).toEqual([
@@ -406,6 +415,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       ...Array(3).fill("stem"),
       "other",
       "ignore",
+      "addword",
       "edit",
     ]);
     expect(acts.at(-1)?.command?.command).toBe("vern.spell.editAdded");
@@ -440,5 +450,28 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
     expect(toldWords).toEqual(["bad"]);
+  });
+
+  it("offers Add to the word list next to Ignore, and its command accepts the word", async () => {
+    setup();
+    h.state.root = "/ws";
+    const d = mkDoc("a.txt", 1, "bad");
+    h.state.docs = [d];
+    const diags = (await shown(d)) as never[];
+    const acts = (await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: diags, only: undefined },
+      { onCancellationRequested: () => {} },
+    )) as { title: string; command?: { command: string; arguments: unknown[] } }[];
+    const add = acts.find((a) => a.command?.command === "vern.spell.addWord");
+    expect(add?.title).toBe('Add "bad" to the word list (/ws/.pangloss/words.default.txt)');
+    await (h.state.commands.get("vern.spell.addWord") as (...a: unknown[]) => Promise<void>)(
+      d.uri,
+      undefined,
+      "bad",
+    );
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
   });
 });

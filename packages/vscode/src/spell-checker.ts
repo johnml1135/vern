@@ -33,6 +33,8 @@ export interface SpellFinding {
   project: string;
   /** The language the word was checked in (absent: the session language). */
   lang?: string;
+  /** The span's declared languages in priority order, when it declares several: the order of suggestion groups. */
+  languages?: string[];
   /** `incomplete`: a bound stopped the search, so the word may still be right. */
   status: "misspelled" | "incomplete" | "wrong-script";
   /** `misspelled` says who is asking: the grammar does not recognize a word, a dictionary calls it misspelled. */
@@ -126,6 +128,7 @@ export async function findMisspellings(
         word: w.text,
         project,
         ...(lang ? { lang } : {}),
+        ...(w.languages ? { languages: w.languages } : {}),
         status: v.status as SpellFinding["status"],
         category,
         ...(v.fix ? { fix: v.fix } : {}),

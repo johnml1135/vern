@@ -8,13 +8,20 @@ interface Doc extends SpellDoc {
   version: number;
 }
 
-const word = (text: string, start: number, lang?: string, dictionary?: true): RoutedWord => ({
+const word = (
+  text: string,
+  start: number,
+  lang?: string,
+  dictionary?: true,
+  languages?: string[],
+): RoutedWord => ({
   text,
   start,
   end: start + text.length,
   project: "/p",
   ...(lang ? { lang } : {}),
   ...(dictionary ? { dictionary } : {}),
+  ...(languages ? { languages } : {}),
 });
 
 function setup(
@@ -34,10 +41,14 @@ function setup(
     flag?: boolean;
     /** The `ready` capabilities of the engine's state (default: not ready). */
     ready?: string[];
+    /** The project guesses roots (the `vern.pangloss.guess` setting is on). */
+    guessing?: boolean;
   } = {},
 ) {
   const caps = opts.caps ?? ["check", "suggest"];
   const calls = { words: 0, check: 0, suggest: 0 };
+  const suggestLanguages: (string[] | undefined)[] = [];
+  const banners: string[] = [];
   const signals: AbortSignal[] = [];
   const published: [string, SpellFinding[]][] = [];
   const cleared: string[] = [];
@@ -64,8 +75,9 @@ function setup(
         ),
       };
     },
-    suggest: async () => {
+    suggest: async (_w: string, o?: { languages?: string[] }) => {
       calls.suggest++;
+      suggestLanguages.push(o?.languages);
       if (!caps.includes("suggest"))
         return { ok: false, error: { code: "unsupported_op", message: "no" } };
       const v: SuggestOutcome = {
@@ -99,6 +111,9 @@ function setup(
         }
       : {}),
     ...(opts.offer ? { offerDictionary: opts.offer } : {}),
+    ...(opts.guessing !== undefined
+      ? { guessing: () => opts.guessing === true, banner: (m: string) => banners.push(m) }
+      : {}),
     dictionaryFlag: async () => opts.flag === true,
     spellOf: async () => spell,
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
@@ -106,7 +121,7 @@ function setup(
     clear: (d) => cleared.push(d.key),
     log: (l) => logs.push(l),
   });
-  return { c, calls, signals, published, cleared, logs, state };
+  return { c, calls, signals, published, cleared, logs, state, suggestLanguages, banners };
 }
 
 const doc: Doc = { key: "file:///a.txt", version: 1 };
@@ -436,5 +451,71 @@ describe("SpellController words in a language with no grammar (owner 2026-12-09 
     await run(t);
     expect(t.published[0]?.[1].map((f) => f.word)).toEqual(["bad"]);
     expect(t.logs).toEqual([]);
+  });
+});
+
+describe("SpellController suggestions in language order (O24)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const order = ["swh", "en", "fr"];
+  const grammarOrDict = (l: string | undefined, g: boolean): SpellSource =>
+    g ? "grammar" : l === "fr" ? "unchecked" : "dictionary";
+
+  it("asks suggest for the span's languages in their order, leaving out one with no source", async () => {
+    const t = setup({
+      words: [word("bad", 0, "swh", undefined, order)],
+      ready: ["check", "suggest", "dictionaries"],
+      sourceOf: grammarOrDict,
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    await t.c.fixesFor(doc, 0, "bad");
+    expect(t.suggestLanguages).toEqual([["swh", "en"]]);
+  });
+
+  it("keeps the vernacular language first when the span lists a national language before it", async () => {
+    const t = setup({
+      words: [word("bad", 0, "swh", undefined, ["en", "swh"])],
+      ready: ["check", "suggest", "dictionaries"],
+      sourceOf: grammarOrDict,
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    await t.c.fixesFor(doc, 0, "bad");
+    expect(t.suggestLanguages).toEqual([["en", "swh"]]);
+  });
+
+  it("asks only the word's language when PanGloss takes no dictionaries", async () => {
+    const t = setup({
+      words: [word("bad", 0, "swh", undefined, order)],
+      ready: ["check", "suggest"],
+      sourceOf: grammarOrDict,
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    await t.c.fixesFor(doc, 0, "bad");
+    expect(t.suggestLanguages).toEqual([["swh"]]);
+  });
+});
+
+describe("SpellController guess banner (L7)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("says once that findings are relative to guessing when the project guesses", async () => {
+    const t = setup({ guessing: true });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.banners).toHaveLength(1);
+    expect(t.banners[0]).toMatch(/guess/i);
+  });
+
+  it("says nothing when guessing is off", async () => {
+    const t = setup({ guessing: false });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.banners).toEqual([]);
   });
 });

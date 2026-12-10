@@ -425,6 +425,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     analysis: () => analysis,
     quietEngine,
     hasProject: () => session.project !== undefined && session.index !== undefined,
+    vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),
     addedStems: {
       workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
       nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),

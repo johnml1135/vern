@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { IgnoreLists, ignoreFilePath, parseIgnoreList } from "./spell-ignore.ts";
+import { IgnoreLists, ignoreFilePath, parseIgnoreList, wordsFilePath } from "./spell-ignore.ts";
 
 const dirs: string[] = [];
 const tmp = () => {
@@ -23,10 +23,29 @@ describe("ignore lists", () => {
     ]);
   });
 
-  it("puts a language's list at .vern/spell/<lang>.txt and the session language's at default.txt", () => {
-    expect(ignoreFilePath("/w", "sw")).toBe(join("/w", ".vern", "spell", "sw.txt"));
-    expect(ignoreFilePath("/w", undefined)).toBe(join("/w", ".vern", "spell", "default.txt"));
-    expect(ignoreFilePath("/w", "../x")).toBe(join("/w", ".vern", "spell", "~2e~~2e~~2f~x.txt"));
+  it("puts a language's lists at .pangloss/ignore.<lang>.txt and words.<lang>.txt, the session language's at default", () => {
+    expect(ignoreFilePath("/w", "sw")).toBe(join("/w", ".pangloss", "ignore.sw.txt"));
+    expect(wordsFilePath("/w", "sw")).toBe(join("/w", ".pangloss", "words.sw.txt"));
+    expect(ignoreFilePath("/w", undefined)).toBe(join("/w", ".pangloss", "ignore.default.txt"));
+    expect(ignoreFilePath("/w", "../x")).toBe(join("/w", ".pangloss", "ignore.~2e~~2e~~2f~x.txt"));
+  });
+
+  it("keeps the words list and the ignore list apart", async () => {
+    const root = tmp();
+    await new IgnoreLists("words").add(root, "sw", "kitabu");
+    expect(readFileSync(wordsFilePath(root, "sw"), "utf8")).toBe("kitabu\n");
+    expect((await new IgnoreLists("ignore").load(root, "sw")).size).toBe(0);
+  });
+
+  it("adds several words in one write, skipping the ones already there", async () => {
+    const root = tmp();
+    const l = new IgnoreLists("words");
+    await l.add(root, "sw", "a");
+    expect(await l.addAll(root, "sw", ["a", "b", "b", "c"])).toEqual([
+      wordsFilePath(root, "sw"),
+      2,
+    ]);
+    expect(readFileSync(wordsFilePath(root, "sw"), "utf8")).toBe("a\nb\nc\n");
   });
 
   it("adds a word to a new file, once, and reads it back", async () => {
@@ -44,7 +63,7 @@ describe("ignore lists", () => {
     const root = tmp();
     const l = new IgnoreLists();
     await l.add(root, "sw", "a");
-    mkdirSync(join(root, ".vern", "spell"), { recursive: true });
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
     writeFileSync(ignoreFilePath(root, "sw"), "a\nb\n");
     expect((await l.load(root, "sw")).has("b")).toBe(false);
     l.invalidate();
@@ -53,7 +72,7 @@ describe("ignore lists", () => {
 
   it("keeps a last line that lacks its newline apart from the new word", async () => {
     const root = tmp();
-    mkdirSync(join(root, ".vern", "spell"), { recursive: true });
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
     writeFileSync(ignoreFilePath(root, "sw"), "old");
     await new IgnoreLists().add(root, "sw", "new");
     expect(readFileSync(ignoreFilePath(root, "sw"), "utf8")).toBe("old\nnew\n");

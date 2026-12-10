@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import {
   type ClassChoice,
+  fieldWorksWordListDir,
   type PanGlossEngine,
   type Result,
   rootsPath,
@@ -28,7 +29,8 @@ import {
   type StemOption,
 } from "../spell-controller.ts";
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
-import { IgnoreLists, ignoreFilePath } from "../spell-ignore.ts";
+import { IgnoreLists, ignoreFilePath, wordsFilePath } from "../spell-ignore.ts";
+import { importFieldWorksWords } from "../spell-import.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
@@ -49,6 +51,8 @@ export interface SpellDeps {
   offerDictionary?(tag: string): boolean;
   /** The loaded PanGloss binary takes dictionary packs. */
   dictionaryFlag?(): boolean | Promise<boolean>;
+  /** The vernacular writing-system tags of the open projects: the languages FieldWorks' added words are imported for. */
+  vernacularLanguages?(): string[];
   /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
   addedStems?: StemStoreDeps;
 }
@@ -72,6 +76,8 @@ export interface SpellFeature {
 
 const SOURCE = "Vern spell";
 export const IGNORE_COMMAND = "vern.spell.ignoreWord";
+export const ADD_WORD_COMMAND = "vern.spell.addWord";
+export const IMPORT_WORDS_COMMAND = "vern.spell.importFieldWorksWords";
 export const ADD_STEM_COMMAND = "vern.spell.addStem";
 export const ADD_STEM_OTHER_COMMAND = "vern.spell.addStemOther";
 export const EDIT_ADDED_COMMAND = "vern.spell.editAdded";
@@ -120,8 +126,9 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
 
 /**
  * Squiggles on vernacular words PanGloss does not accept (`check`), a quick fix per suggestion (`suggest`, asked
- * only when the lightbulb is), "Ignore word" (a per-language list under `.vern/spell/`, applied after the
- * verdict) and, for wrong-script words, the fix that came with the verdict plus `source.fixAll`. Severity is per
+ * only when the lightbulb is), "Ignore word" and "Add to word list" (per-language lists
+ * `.pangloss/ignore.<lang>.txt` and `.pangloss/words.<lang>.txt`, applied after the verdict; FieldWorks' added words
+ * are imported into the second) and, for wrong-script words, the fix that came with the verdict plus `source.fixAll`. Severity is per
  * category (`vern.spell.severity.*`), all in the Problems panel. The logic is in
  * `SpellController`; this file is the vscode wiring.
  */
@@ -133,7 +140,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const deleted = new Set<string>();
   // Uris with diagnostics in the collection, so a delete of anything else is a no-op.
   const shown = new Set<string>();
-  const lists = new IgnoreLists();
+  const lists = new IgnoreLists("ignore");
+  const wordLists = new IgnoreLists("words");
   const rootOf = (uri: vscode.Uri): string | undefined =>
     (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
       .fsPath;
@@ -153,11 +161,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   }
   async function ignoredWords(root: string, lang: string | undefined) {
     try {
-      return await lists.load(root, lang);
+      // Accepted words and ignored words both leave a word unflagged: one set, applied after the verdict.
+      return new Set([...(await lists.load(root, lang)), ...(await wordLists.load(root, lang))]);
     } catch (e) {
       // An unreadable list must not stop the check: say so and carry on without it.
       deps.log(
-        `Vern spell: could not read the ignore list of ${lang ?? "the session language"}: ${(e as Error).message}`,
+        `Vern spell: could not read the word lists of ${lang ?? "the session language"}: ${(e as Error).message}`,
       );
       return new Set<string>();
     }
@@ -206,6 +215,21 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       : {}),
     ...(deps.offerDictionary ? { offerDictionary: deps.offerDictionary } : {}),
     ...(deps.dictionaryFlag ? { dictionaryFlag: deps.dictionaryFlag } : {}),
+    guessing: () =>
+      vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
+    banner: (message) => {
+      deps.log(message);
+      void vscode.window
+        .showWarningMessage(
+          "Vern: this project guesses roots, so spell checking accepts words PanGloss can guess a root for.",
+          "Open setting",
+        )
+        .then((pick) =>
+          pick
+            ? vscode.commands.executeCommand("workbench.action.openSettings", "vern.pangloss.guess")
+            : undefined,
+        );
+    },
     eligible: (doc) =>
       deps.hasProject() &&
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
@@ -316,6 +340,19 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             };
             actions.push(a);
           }
+          if (root) {
+            const a = new vscode.CodeAction(
+              `Add "${r.finding.word}" to the word list (${vscode.workspace.asRelativePath(wordsFilePath(root, r.finding.lang))})`,
+              vscode.CodeActionKind.QuickFix,
+            );
+            a.diagnostics = [d];
+            a.command = {
+              command: ADD_WORD_COMMAND,
+              title: "Add to word list",
+              arguments: [doc.uri, r.finding.lang, r.finding.word],
+            };
+            actions.push(a);
+          }
           if (r.edit) {
             const a = new vscode.CodeAction("Edit added words...", vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
@@ -362,6 +399,54 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const ignoreWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
     const root = rootOf(uri);
     if (root) await ignoreWords(root, lang, [word]);
+  };
+
+  const addWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
+    const root = rootOf(uri);
+    if (!root) return;
+    try {
+      await wordLists.add(root, lang, word);
+    } catch (e) {
+      deps.log(`Vern spell: could not write the word list: ${(e as Error).message}`);
+      return;
+    }
+    void refreshAll();
+    ignoreChanged.fire(word);
+  };
+
+  /** Copies FieldWorks' added words for the open projects' vernacular languages into the workspace word lists. */
+  const importWords = async () => {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!root) {
+      void vscode.window.showInformationMessage("Vern: open a folder to import word lists into.");
+      return;
+    }
+    const dir = fieldWorksWordListDir(
+      process.platform,
+      process.env,
+      vscode.workspace.getConfiguration("vern.spell").get<string>("fieldWorksWordLists"),
+    );
+    if (!dir) {
+      void vscode.window.showWarningMessage(
+        "Vern: set vern.spell.fieldWorksWordLists to the folder with FieldWorks' added-word .dic files (on Windows it is %APPDATA%\\hunspell).",
+      );
+      return;
+    }
+    const languages = deps.vernacularLanguages?.() ?? [];
+    try {
+      const done = await importFieldWorksWords({ dir, root, languages, words: wordLists });
+      const added = done.reduce((n, d) => n + d.added, 0);
+      void vscode.window.showInformationMessage(
+        done.length === 0
+          ? `Vern: no FieldWorks word list in ${dir} matches ${languages.join(", ") || "a project language"}.`
+          : `Vern: imported ${added} new word${added === 1 ? "" : "s"} from ${done.map((d) => d.file).join(", ")} into .pangloss/words.<language>.txt.`,
+      );
+      if (added > 0) void refreshAll();
+    } catch (e) {
+      void vscode.window.showErrorMessage(
+        `Vern: could not read FieldWorks word lists in ${dir}: ${(e as Error).message}`,
+      );
+    }
   };
 
   const fail = (r: Result<unknown>) => {
@@ -441,9 +526,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   registerActions();
 
   // The lists are plain files people may edit or commit: reload them when one changes.
-  const watcher = vscode.workspace.createFileSystemWatcher("**/.vern/spell/*.txt");
+  const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/{ignore,words}.*.txt");
   const listChanged = () => {
     lists.invalidate();
+    wordLists.invalidate();
     void refreshAll();
   };
 
@@ -471,6 +557,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     watcher.onDidCreate(listChanged),
     watcher.onDidDelete(listChanged),
     vscode.commands.registerCommand(IGNORE_COMMAND, ignoreWord),
+    vscode.commands.registerCommand(ADD_WORD_COMMAND, addWord),
+    vscode.commands.registerCommand(IMPORT_WORDS_COMMAND, importWords),
     vscode.commands.registerCommand(ADD_STEM_COMMAND, addStem),
     vscode.commands.registerCommand(ADD_STEM_OTHER_COMMAND, addStemOther),
     vscode.commands.registerCommand(EDIT_ADDED_COMMAND, editAdded),

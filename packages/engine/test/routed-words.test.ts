@@ -222,3 +222,17 @@ describe("words in a language no grammar covers (dictionary routing, owner 2026-
     expect(got.ok && got.value.dictionaryTags).toEqual([]);
   });
 });
+
+describe("the span's declared languages in order (O24)", () => {
+  it("carries them with the project's tag standing for its language, only when there are several", async () => {
+    const { r } = await routing({ sources: () => ({ file: ["swh", "en", "fr"], default: "swh" }) });
+    const got = await routedWordsOfText({ path: "a.txt", text: "kitabu" }, { routing: r });
+    expect(got.ok && got.value.words.map((w) => w.languages)).toEqual([["swh", "en", "fr"]]);
+  });
+
+  it("leaves them out for a span with one language", async () => {
+    const { r } = await routing();
+    const got = await routedWordsOfText({ path: "a.txt", text: "kitabu" }, { routing: r });
+    expect(got.ok && got.value.words[0]).not.toHaveProperty("languages");
+  });
+});

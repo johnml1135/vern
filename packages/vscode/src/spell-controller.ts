@@ -111,6 +111,10 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   offerDictionary?(lang: string): boolean;
   /** The PanGloss serve takes dictionary packs (`--describe` lists the flag), known before any pack is loaded. */
   dictionaryFlag?(): boolean | Promise<boolean>;
+  /** The project guesses roots (`vern.pangloss.guess`), so a "not recognized" verdict is relative to guessing (L7). */
+  guessing?(): boolean;
+  /** Shown to the person once per guessing state (the host makes it a visible banner). */
+  banner?(message: string): void;
   /** The Added stem entries; absent: none are offered. */
   addedStems?: AddedStemsPort;
   /** Milliseconds a typed stem waits before its preview is asked (default 200). */
@@ -147,6 +151,22 @@ export class SpellController<D extends SpellDoc> {
     if (this.#sourceNotes.has(line)) return;
     this.#sourceNotes.add(line);
     this.#deps.log(line);
+  }
+
+  // Whether the guess banner was shown for the current guessing state.
+  #bannerShown = false;
+
+  #guessBanner(): void {
+    const guessing = this.#deps.guessing?.() === true;
+    if (!guessing) {
+      this.#bannerShown = false;
+      return;
+    }
+    if (this.#bannerShown) return;
+    this.#bannerShown = true;
+    this.#deps.banner?.(
+      "Vern spell: this project guesses roots (vern.pangloss.guess is on), so a word PanGloss can guess a root for is accepted and spelling findings are fewer than with guessing off.",
+    );
   }
 
   #logOnce(line: string): void {
@@ -200,6 +220,7 @@ export class SpellController<D extends SpellDoc> {
 
   async #check(doc: D, signal: AbortSignal): Promise<void> {
     const version = doc.version;
+    this.#guessBanner();
     const words = await this.#deps.words(doc, signal);
     if (signal.aborted || !this.#runners.has(doc.key)) return;
     const { maxWords } = this.#deps.settings();
@@ -333,7 +354,7 @@ export class SpellController<D extends SpellDoc> {
     if (!spell) return { finding: f, fixes: [], ...none };
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
     const [lookup, stems] = await Promise.all([
-      spell.suggestions(word, signal, f.lang ? [f.lang] : undefined),
+      spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
       port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
     ]);
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
@@ -352,6 +373,22 @@ export class SpellController<D extends SpellDoc> {
       other: true,
       edit: true,
     };
+  }
+
+  /**
+   * The languages `suggest` is asked for: the span's declared languages in priority order (O24), so the groups of
+   * suggestions come in that order. A language is left out when nothing can answer for it: its grammar is the
+   * word's own language, any other needs an installed dictionary and a PanGloss that takes dictionaries.
+   */
+  async #suggestLanguages(f: SpellFinding, spell: SpellEngine): Promise<string[] | undefined> {
+    const own = f.lang ? [f.lang] : undefined;
+    const sourceOf = this.#deps.sourceOf;
+    if (!f.lang || !f.languages || f.languages.length < 2 || !sourceOf) return own;
+    const capable = spell.dictionariesAvailable || (await this.#deps.dictionaryFlag?.()) === true;
+    const kept = f.languages.filter(
+      (l) => l === f.lang || (capable && sourceOf(f.project, l, false) === "dictionary"),
+    );
+    return kept.length > 1 ? kept : own;
   }
 
   // Per project, the classes (and which are names') PanGloss has proposed: the grammar's own, for the Other... picker.

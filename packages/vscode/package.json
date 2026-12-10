@@ -76,6 +76,14 @@
         "title": "Vern: Ignore Word in Spell Check"
       },
       {
+        "command": "vern.spell.addWord",
+        "title": "Vern: Add Word to the Spell-Check Word List"
+      },
+      {
+        "command": "vern.spell.importFieldWorksWords",
+        "title": "Vern: Import FieldWorks Added Words"
+      },
+      {
         "command": "vern.spell.addStem",
         "title": "Vern: Add Stem for an Unrecognized Word"
       },
@@ -216,6 +224,11 @@
           "minimum": 1,
           "maximum": 50,
           "description": "Most corrections offered for one word."
+        },
+        "vern.spell.fieldWorksWordLists": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Folder with FieldWorks' added-word dictionaries (`<writing system id>.dic`) for *Vern: Import FieldWorks Added Words*. On Windows it defaults to `%APPDATA%\\hunspell`; elsewhere set it (from WSL, for example `/mnt/c/Users/<you>/AppData/Roaming/hunspell`). The folder is only read."
         },
         "vern.spell.maxWords": {
           "type": "number",
@@ -408,6 +421,10 @@
         },
         {
           "command": "vern.spell.ignoreWord",
+          "when": "false"
+        },
+        {
+          "command": "vern.spell.addWord",
           "when": "false"
         },
         {

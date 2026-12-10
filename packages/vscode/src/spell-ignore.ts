@@ -1,41 +1,38 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname } from "node:path";
+import { PANGLOSS_DIR, parseWordList, type WordListKind, wordListPath } from "@vern/engine";
 
-/** The ignore list of a language lives at `<workspace folder>/.vern/spell/<language>.txt`. */
-export const IGNORE_DIR = join(".vern", "spell");
+export { PANGLOSS_DIR };
 
-/** A tag keeps its letters, digits and `-`; any other character becomes `~hex~`, so two tags never share a file. */
-const safe = (lang: string | undefined) =>
-  (lang ?? "").replace(/[^A-Za-z0-9-]/g, (c) => `~${(c.codePointAt(0) ?? 0).toString(16)}~`) ||
-  "default";
-
+/** `<workspace folder>/.pangloss/ignore.<language>.txt` (decisions O17). */
 export const ignoreFilePath = (root: string, lang: string | undefined): string =>
-  join(root, IGNORE_DIR, `${safe(lang)}.txt`);
+  wordListPath(root, "ignore", lang);
 
-/** One word per line, NFC; blank lines and lines starting with `#` are comments. */
-export function parseIgnoreList(text: string): Set<string> {
-  const out = new Set<string>();
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (line !== "" && !line.startsWith("#")) out.add(line.normalize("NFC"));
-  }
-  return out;
-}
+/** `<workspace folder>/.pangloss/words.<language>.txt`: words accepted as correct. */
+export const wordsFilePath = (root: string, lang: string | undefined): string =>
+  wordListPath(root, "words", lang);
+
+export const parseIgnoreList = parseWordList;
 
 /**
- * Plain word lists per workspace folder and language. Read once and kept until `invalidate` (the host calls it
- * when a list file changes on disk); `add` appends a line and updates what is kept.
+ * Plain word lists of one kind (`ignore` or `words`) per workspace folder and language. Read once and kept until
+ * `invalidate` (the host calls it when a list file changes on disk); `add` appends a line and updates what is kept.
  */
 export class IgnoreLists {
   readonly #sets = new Map<string, Set<string>>();
+  readonly #kind: WordListKind;
+
+  constructor(kind: WordListKind = "ignore") {
+    this.#kind = kind;
+  }
 
   async load(root: string, lang: string | undefined): Promise<ReadonlySet<string>> {
-    const path = ignoreFilePath(root, lang);
+    const path = wordListPath(root, this.#kind, lang);
     const kept = this.#sets.get(path);
     if (kept) return kept;
     let set: Set<string>;
     try {
-      set = parseIgnoreList(await readFile(path, "utf8"));
+      set = parseWordList(await readFile(path, "utf8"));
     } catch (e) {
       // A missing list is an empty one; any other failure is real and surfaces.
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
@@ -47,21 +44,30 @@ export class IgnoreLists {
 
   /** Add `word` (NFC) to the list of `lang`, creating the file and folder when needed. Returns the file's path. */
   async add(root: string, lang: string | undefined, word: string): Promise<string> {
-    const path = ignoreFilePath(root, lang);
+    return (await this.addAll(root, lang, [word]))[0] as string;
+  }
+
+  /** Add several words in one write. Returns `[path, number of words that were new]`. */
+  async addAll(
+    root: string,
+    lang: string | undefined,
+    words: readonly string[],
+  ): Promise<[path: string, added: number]> {
+    const path = wordListPath(root, this.#kind, lang);
     const set = new Set(await this.load(root, lang));
-    const w = word.normalize("NFC");
-    if (!set.has(w)) {
-      await mkdir(join(root, IGNORE_DIR), { recursive: true });
+    const fresh = [...new Set(words.map((w) => w.normalize("NFC")))].filter((w) => !set.has(w));
+    if (fresh.length > 0) {
+      await mkdir(dirname(path), { recursive: true });
       // A hand-edited file may lack its last newline: the new word must not glue onto the old one.
       const lead = await readFile(path, "utf8").then(
         (t) => (t !== "" && !t.endsWith("\n") ? "\n" : ""),
         () => "",
       );
-      await appendFile(path, `${lead}${w}\n`, "utf8");
-      set.add(w);
+      await appendFile(path, `${lead}${fresh.join("\n")}\n`, "utf8");
+      for (const w of fresh) set.add(w);
       this.#sets.set(path, set);
     }
-    return path;
+    return [path, fresh.length];
   }
 
   /** A list file changed on disk: read every list again on next use. */

@@ -39,6 +39,11 @@ export interface RoutedWord extends RawWord {
   dictionary?: true;
   /** The project's own vernacular tag that the word's span language stands for; absent when the span declares none (the session language then applies). */
   lang?: string;
+  /**
+   * The span's declared languages in priority order (O24), the project's vernacular tags standing for the ones they
+   * cover; present only when the span declares more than one. It orders the groups of suggestions.
+   */
+  languages?: string[];
 }
 
 type RoutedOptions = Pick<WordsOptions, "code" | "signal"> & { routing: WordRouting };
@@ -164,7 +169,17 @@ export async function routedWordsOfText(
       const lang = (w.languages ?? [])
         .map((l) => vernacularTagFor(l, vernacular))
         .find((t) => t !== undefined);
-      words.push({ text: w.text, start: w.start, end: w.end, project, ...(lang ? { lang } : {}) });
+      const ordered = [
+        ...new Set((w.languages ?? []).map((l) => vernacularTagFor(l, vernacular) ?? l)),
+      ];
+      words.push({
+        text: w.text,
+        start: w.start,
+        end: w.end,
+        project,
+        ...(lang ? { lang } : {}),
+        ...(ordered.length > 1 ? { languages: ordered } : {}),
+      });
     }
   }
   // Spans in a dictionary-only language: found with the default (else first) project's segmenter, one pass per tag.

@@ -8,3 +8,4 @@ export {
   type StemLookup,
   type SuggestLookup,
 } from "./spell-engine.ts";
+export * from "./wordlists.ts";
