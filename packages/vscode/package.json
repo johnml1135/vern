@@ -17,6 +17,37 @@
   },
   "activationEvents": [],
   "contributes": {
+    "walkthroughs": [
+      {
+        "id": "vern.gettingStarted",
+        "title": "Get started with Vern",
+        "description": "Open a FieldWorks project, or try a sample grammar.",
+        "steps": [
+          {
+            "id": "vern.openProject",
+            "title": "Open a FieldWorks project",
+            "description": "Vern reads your project and never writes to it.\n[Pick FieldWorks Project](command:vern.pickProject)",
+            "media": {
+              "markdown": "media/getting-started/open-project.md"
+            },
+            "completionEvents": [
+              "onCommand:vern.pickProject"
+            ]
+          },
+          {
+            "id": "vern.sampleGrammar",
+            "title": "Or download a sample grammar",
+            "description": "A published sample from motif-sample-grammars, with its licence and sources shown.\n[Download sample grammar](command:vern.sample.download)",
+            "media": {
+              "markdown": "media/getting-started/sample-grammar.md"
+            },
+            "completionEvents": [
+              "onCommand:vern.sample.download"
+            ]
+          }
+        ]
+      }
+    ],
     "commands": [
       {
         "command": "vern.pickProject",
@@ -102,6 +133,10 @@
       {
         "command": "vern.spell.downloadDictionary",
         "title": "Vern: Download spelling dictionary…"
+      },
+      {
+        "command": "vern.sample.download",
+        "title": "Vern: Download sample grammar…"
       },
       {
         "command": "vern.spell.addDictionary",

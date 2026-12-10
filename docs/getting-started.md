@@ -20,6 +20,10 @@ Vern reads a FieldWorks project's `.fwdata` file. It never writes to it. It sees
 
 The status bar shows each loaded project and its state; click it to pick another. Up to `vern.engine.maxResident` (2) projects stay loaded; one idle for `vern.engine.idleMinutes` (10) is stopped.
 
+## Try a sample grammar
+
+`Vern: Download sample grammar…` (also a step in the Get started walkthrough) downloads a published sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars), the one place reusable grammar material lives; the vsix carries none. The release is pinned in `vern-sample.pin.json` (repo, tag `<lang>-v<semver>`, asset `<tag>.zip`, the published sha256 and size). Vern checks the sha256 and refuses a mismatch, refuses a zip whose top level is not exactly `<lang>/` or that has an entry outside it, and unpacks into extension storage or a folder you choose, never a FieldWorks projects folder. When it finishes it opens the sample's `LICENSE` and `SOURCES.yaml` so you see the licence and where the material came from. A build with no sample pinned yet says "no sample pinned in this build".
+
 ## What you see
 
 - `Vern: Show Analysis` opens the analysis panel for the word at the cursor in a plain-text file or a `*.fw.md` file. `Vern: Show Analysis for Whole Document` analyses every word. In `*.fw.md` files only `[text]{.v}` spans count as vernacular. In any file, text that declares another language (for example `xml:lang`, or a language set in a `pangloss.config.json` map) is skipped, exactly as search skips it.

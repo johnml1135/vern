@@ -10,6 +10,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
   Never commit a `.fwdata` or a pangloss binary.
 - PanGloss is pinned in `pangloss.pin.json` (tag, per-platform sha256). Change the pin only in its own commit,
   re-record transcripts in that commit, and say why. Never download an unpinned binary.
+- The sample grammar is pinned in `vern-sample.pin.json` (tag `<lang>-v<semver>`, the PUBLISHED sha256 of `<tag>.zip` from johnml1135/motif-sample-grammars; `status` is `unpinned` until the first tag). Vern ships and keeps no grammar material; the download never goes into a FieldWorks projects folder (`packages/vscode/src/sample-grammar.ts`).
 - All engine access goes through `PanGlossEngine` in `packages/engine`. No other package spawns PanGloss.
 - `packages/ui` stays host-agnostic: no `vscode`, no `node:*`, no `acquireVsCodeApi`, no direct engine calls.
   The host reaches it through the typed RPC in `ui/src/protocol.ts` and `rpc.ts`.

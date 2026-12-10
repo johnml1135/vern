@@ -7,6 +7,7 @@
 !syntaxes/**
 !dist/extension.cjs
 !dist/pangloss.pin.json
+!dist/vern-sample.pin.json
 !dist/webview/**
 !dist/guide/**
 !dist/bin/**

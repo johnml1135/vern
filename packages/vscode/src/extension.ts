@@ -22,6 +22,7 @@ import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
+import { register as registerSampleGrammar } from "./features/sample-grammar.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
 import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
@@ -462,6 +463,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (e.affectsConfiguration("vern.spell.sources")) dictionariesChanged();
     }),
   );
+  registerSampleGrammar(context, { log: (line) => output.appendLine(line) });
   spellDictionaries = registerSpellDictionaries(context, {
     log: (line) => output.appendLine(line),
     onChange: dictionariesChanged,

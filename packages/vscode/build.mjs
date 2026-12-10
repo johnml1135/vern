@@ -23,6 +23,7 @@ if (tests) {
   // The extension reads the pin at runtime to know which binary to download.
   mkdirSync("dist", { recursive: true });
   copyFileSync("../../pangloss.pin.json", "dist/pangloss.pin.json");
+  copyFileSync("../../vern-sample.pin.json", "dist/vern-sample.pin.json");
   // Tree-sitter WASM for the code extractors; esbuild cannot bundle .wasm usefully, so ship the files.
   copyGrammars("dist");
   copyFileSync("../../THIRD-PARTY-NOTICES.md", "dist/THIRD-PARTY-NOTICES.md");

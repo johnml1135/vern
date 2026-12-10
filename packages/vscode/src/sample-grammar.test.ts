@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +34,10 @@ const goodFiles = {
 };
 const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
 
-function pinFor(zip: Buffer, over: Partial<Extract<SamplePin, { status: "pinned" }>> = {}): SamplePin {
+function pinFor(
+  zip: Buffer,
+  over: Partial<Extract<SamplePin, { status: "pinned" }>> = {},
+): SamplePin {
   return {
     schema: 1,
     repo: "johnml1135/motif-sample-grammars",
@@ -121,7 +124,7 @@ describe("installSample", () => {
 
   it("refuses a sha256 mismatch with a message that names both hashes, and installs nothing", async () => {
     const zip = await makeZip(goodFiles);
-    const other = await makeZip({ ...goodFiles, "tam/README.md": "tampered" });
+    const other = await makeZip({ ...goodFiles, "tam/README.md": "README" });
     const dest = tmp();
     const r = await installSample({
       pin: pinFor(zip),
