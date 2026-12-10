@@ -25,7 +25,7 @@ import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
-import { SearchController } from "../search-controller.ts";
+import { entryChoices, SearchController } from "../search-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { QueryCorpus } from "./guide-queries.ts";
 
@@ -336,6 +336,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       controller.cancel();
       return null;
     },
+    "search.entries": (q) => entryChoices(deps.session.index, q),
     "occurrence.open": async ({ occurrence }) => {
       await open(occurrence);
       return null;

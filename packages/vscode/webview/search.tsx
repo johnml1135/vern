@@ -31,6 +31,7 @@ function App() {
       state={state}
       onRun={(query) => void rpc.call("search.run", { query })}
       onCancel={() => void rpc.call("search.cancel", undefined)}
+      onEntries={(q) => rpc.call("search.entries", q)}
       onOpen={(occurrence) => void rpc.call("occurrence.open", { occurrence })}
     />
   );

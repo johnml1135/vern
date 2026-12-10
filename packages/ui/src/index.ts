@@ -4,6 +4,7 @@ export { GuideView } from "./GuideView.tsx";
 export { checksForRevision, queriesForRevision } from "./guide-checks.ts";
 export type {
   Api,
+  EntryChoice,
   GuideChecksReply,
   GuidePreview,
   GuideQueriesReply,
@@ -24,6 +25,7 @@ export type {
   SelectionProject,
   SelectionState,
 } from "./protocol.ts";
+export { ENTRY_CHOICE_LIMIT } from "./protocol.ts";
 export {
   ROW_HEIGHT,
   RootFinderView,

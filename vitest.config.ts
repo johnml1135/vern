@@ -34,7 +34,13 @@ export default defineConfig({
         },
       },
       {
-        test: { name: "ui", environment: "happy-dom", include: ["packages/ui/**/*.test.{ts,tsx}"] },
+        test: {
+          name: "ui",
+          environment: "happy-dom",
+          include: ["packages/ui/**/*.test.{ts,tsx}"],
+          // SearchView's test reads its stylesheet's text (no horizontal scrolling).
+          css: { include: [/SearchView\.css/] },
+        },
       },
       {
         test: { name: "repo", environment: "node", include: ["scripts/**/*.test.ts"] },

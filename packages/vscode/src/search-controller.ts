@@ -1,5 +1,6 @@
 import type { Result, WorkspaceOutcome } from "@vern/engine";
-import type { SearchState } from "@vern/ui/host";
+import type { Entry, MultiStr, WsInfo } from "@vern/fieldworks/types";
+import { ENTRY_CHOICE_LIMIT, type EntryChoice, type SearchState } from "@vern/ui/host";
 
 export type SearchRun = (query: string, signal: AbortSignal) => Promise<Result<WorkspaceOutcome>>;
 
@@ -71,4 +72,63 @@ export class SearchController {
     this.state = { query: this.state.query, status: "cancelled", ...(project ? { project } : {}) };
     this.#onChange();
   }
+}
+
+/** The part of the project index the morpheme picker reads. */
+export interface EntryIndex {
+  entryIds(): string[];
+  entry(id: string): Entry | undefined;
+  ws(): WsInfo[];
+}
+
+const firstOf = (ms: MultiStr | undefined, list: readonly WsInfo[], kind: "vern" | "analysis") => {
+  if (!ms) return "";
+  const ofKind = list.filter((w) => w.kind === kind);
+  const w =
+    kind === "vern"
+      ? ofKind.find((x) => ms[x.id])
+      : (ofKind.find((x) => x.isDefault && ms[x.id]) ?? ofKind.find((x) => ms[x.id]));
+  if (w) return ms[w.id] ?? "";
+  return Object.values(ms).find((t) => t !== "") ?? "";
+};
+
+function choiceOf(e: Entry, list: readonly WsInfo[]): EntryChoice {
+  const sense = e.senses[0];
+  return {
+    id: e.id,
+    form: firstOf(e.headword, list, "vern") || firstOf(e.lexemeForm, list, "vern"),
+    category: firstOf(sense?.posAbbr, list, "analysis"),
+    gloss: firstOf(sense?.gloss, list, "analysis"),
+  };
+}
+
+/**
+ * The picker's entries: for typed text, those whose form starts with it, then whose first gloss starts with it,
+ * then whose form contains it (ignoring case), at most `ENTRY_CHOICE_LIMIT`; for an id, that one entry.
+ */
+export function entryChoices(
+  index: EntryIndex | undefined,
+  q: { text: string } | { id: string },
+): EntryChoice[] {
+  if (!index) return [];
+  const list = index.ws();
+  if ("id" in q) {
+    const e = index.entry(q.id);
+    return e ? [choiceOf(e, list)] : [];
+  }
+  const t = q.text.trim().toLowerCase();
+  if (t === "") return [];
+  const starts: EntryChoice[] = [];
+  const glossed: EntryChoice[] = [];
+  const within: EntryChoice[] = [];
+  for (const id of index.entryIds()) {
+    const e = index.entry(id);
+    if (!e) continue;
+    const c = choiceOf(e, list);
+    const bare = c.form.toLowerCase().replace(/^[-=~*]+|[-=~*]+$/g, "");
+    if (bare.startsWith(t) || c.form.toLowerCase().startsWith(t)) starts.push(c);
+    else if (c.gloss.toLowerCase().startsWith(t)) glossed.push(c);
+    else if (c.form.toLowerCase().includes(t)) within.push(c);
+  }
+  return [...starts, ...glossed, ...within].slice(0, ENTRY_CHOICE_LIMIT);
 }

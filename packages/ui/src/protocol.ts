@@ -79,6 +79,11 @@ export interface Api {
   "search.run": { params: { query: string }; result: null };
   /** Stop the running search; the state becomes `cancelled`. */
   "search.cancel": { params: undefined; result: null };
+  /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it). Empty when the project has no lexicon yet. */
+  "search.entries": {
+    params: { text: string } | { id: string };
+    result: EntryChoice[];
+  };
   /** What the Root finder shows now. */
   "roots.current": { params: undefined; result: RootFinderState };
   /** A new filter (and optionally another language): cancels a run in flight, clears the rows and recounts the matching words. */
@@ -97,6 +102,20 @@ export interface Api {
   "roots.ignore": { params: { keys: string[] }; result: null };
   /** Reveal an occurrence in an editor. */
   "occurrence.open": { params: { occurrence: Occurrence }; result: null };
+}
+
+/** How many entries the picker lists at most. */
+export const ENTRY_CHOICE_LIMIT = 12;
+
+/** One lexicon entry as the picker shows it: `ga · v · 'go'`. The id is the host's to put in the query; the view never shows it. */
+export interface EntryChoice {
+  id: string;
+  /** The headword in the project's vernacular writing system, markers included (`-ga`). */
+  form: string;
+  /** The first sense's category abbreviation; empty when it has none. */
+  category: string;
+  /** The first sense's gloss; empty when it has none. */
+  gloss: string;
 }
 
 /** The search view's whole state as plain JSON; `outcome` is the last finished search's. */

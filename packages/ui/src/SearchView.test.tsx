@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { WorkspaceOutcome } from "@vern/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { SearchState } from "./protocol.ts";
+import type { EntryChoice, SearchState } from "./protocol.ts";
+import css from "./SearchView.css?inline";
 import { SearchView } from "./SearchView.tsx";
 import { membaca } from "./sample.ts";
 
@@ -53,7 +54,13 @@ const outcome: WorkspaceOutcome = {
   omitted: { files: 0, oversize: 0, overTotal: 0, listingCapped: false },
 };
 const view = (state: Partial<SearchState>, extra = {}) => {
-  const props = { onRun: vi.fn(), onCancel: vi.fn(), onOpen: vi.fn(), ...extra };
+  const props = {
+    onRun: vi.fn(),
+    onCancel: vi.fn(),
+    onOpen: vi.fn(),
+    onEntries: vi.fn(async () => [] as EntryChoice[]),
+    ...extra,
+  };
   render(<SearchView state={{ query: "", status: "idle", ...state }} {...props} />);
   return props;
 };
@@ -81,22 +88,68 @@ describe("SearchView", () => {
     expect(screen.getByRole("status").textContent).toBe("Search cancelled.");
   });
 
-  it("shows confirmed, maybe, undecided and no with counts, and the hits' places", () => {
-    const p = view({ status: "done", outcome });
+  it("says the counts in one line", () => {
+    view({ status: "done", outcome });
     expect(screen.getByRole("status").textContent).toBe(
-      "1 confirmed, 1 maybe, 1 undecided, 4 no, of 7 wordforms in 3 files.",
+      "1 confirmed · 1 maybe · 1 undecided in 3 files",
     );
-    const confirmed = within(screen.getByRole("region", { name: "Confirmed" }));
-    expect(confirmed.getByText("membaca")).toBeTruthy();
-    expect(confirmed.getByText(/meN \(AV\) \+ baca \(read\)/)).toBeTruthy();
-    expect(confirmed.getByText("+7 more")).toBeTruthy();
-    expect(within(screen.getByRole("region", { name: "Maybe" })).getByText("bacaan")).toBeTruthy();
-    const undecided = within(screen.getByRole("region", { name: "Undecided" }));
-    expect(undecided.getByText("confirm.limit")).toBeTruthy();
+    cleanup();
+    view({ status: "done", outcome: { ...outcome, counts: { ...outcome.counts, undecided: 0 } } });
+    expect(screen.getByRole("status").textContent).toBe("1 confirmed · 1 maybe in 3 files");
+  });
+
+  it("filters hits with Confirmed, Maybe and Undecided chips that carry counts", () => {
+    view({ status: "done", outcome });
+    const confirmed = screen.getByRole("button", { name: "Confirmed 1" });
+    const maybe = screen.getByRole("button", { name: "Maybe 1" });
+    expect(screen.getByRole("button", { name: "Undecided 1" })).toBeTruthy();
+    expect(confirmed.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("bacaan")).toBeTruthy();
+    fireEvent.click(maybe);
+    expect(maybe.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByText("bacaan")).toBeNull();
+    expect(screen.getAllByText("membaca").length).toBeGreaterThan(0);
+    fireEvent.click(confirmed);
+    expect(screen.queryByText("membaca")).toBeNull();
+  });
+
+  it("groups hits by file with a count badge, collapsible, and opens a hit's place on click", () => {
+    const p = view({ status: "done", outcome });
+    const tree = within(screen.getByRole("tree", { name: "Results" }));
+    const file = tree.getByRole("button", { name: /notes\/a\.txt/ });
+    expect(file.getAttribute("aria-expanded")).toBe("true");
+    expect(within(file).getByText("3")).toBeTruthy();
+    const rows = tree.getAllByRole("treeitem");
+    expect(rows.map((r) => r.textContent)).toEqual([
+      expect.stringContaining("membaca"),
+      expect.stringContaining("bacaan"),
+      expect.stringContaining("membaca"),
+      expect.stringContaining("baca"),
+    ]);
+    expect(rows[0]?.querySelector("mark")?.textContent).toBe("membaca");
+    expect(within(rows[3] as HTMLElement).queryByRole("button")).toBeNull();
+    fireEvent.click(within(rows[2] as HTMLElement).getByRole("button"));
+    expect(p.onOpen).toHaveBeenCalledWith(occ(4));
+    expect(within(rows[0] as HTMLElement).getByText(/meN \(AV\) \+ baca \(read\)/)).toBeTruthy();
+    expect(screen.getByText(/\+7 more/)).toBeTruthy();
+    fireEvent.click(file);
+    expect(file.getAttribute("aria-expanded")).toBe("false");
+    expect(tree.getAllByRole("treeitem")).toHaveLength(1);
+  });
+
+  it("lists a hit with no place under its own heading and shows its reason", () => {
+    view({ status: "done", outcome });
+    expect(screen.getByText("confirm.limit")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /No location/ })).toBeTruthy();
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain("No (4)");
     expect(screen.getByText("gloss read: 2 analyses in 1 entry")).toBeTruthy();
-    fireEvent.click(confirmed.getByRole("button", { name: "notes/a.txt:5" }));
-    expect(p.onOpen).toHaveBeenCalledWith(occ(4));
+  });
+
+  it("has no horizontal overflow rules missing: long paths and words wrap", () => {
+    expect(css).toMatch(/overflow-x:\s*hidden/);
+    expect(css).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(css).toMatch(/min-width:\s*0/);
+    expect(css).not.toMatch(/white-space:\s*nowrap(?![^}]*text-overflow)/);
   });
 
   it("says how many words were not screened in time", () => {
@@ -199,6 +252,66 @@ describe("SearchView", () => {
     expect(alert.textContent).toContain(headline);
     expect(alert.textContent).toContain("mark.unknown-id");
     expect(alert.textContent).toContain(code);
+  });
+});
+
+describe("SearchView morpheme picker", () => {
+  const choices: EntryChoice[] = [
+    { id: "GUID-1", form: "ga", category: "v", gloss: "go" },
+    { id: "GUID-2", form: "gambar", category: "n", gloss: "picture" },
+  ];
+  it("lists entries as form · category · 'gloss' while typing", async () => {
+    const onEntries = vi.fn(async () => choices);
+    view({}, { onEntries });
+    fireEvent.change(screen.getByLabelText("Query"), { target: { value: "ga" } });
+    const list = await screen.findByRole("listbox");
+    expect(onEntries).toHaveBeenCalledWith({ text: "ga" });
+    expect(
+      within(list)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["ga · v · 'go'", "gambar · n · 'picture'"]);
+  });
+
+  it("choosing an entry sets the query to entry:<id> without ever showing the id", async () => {
+    const p = view({}, { onEntries: vi.fn(async () => choices) });
+    fireEvent.change(screen.getByLabelText("Query"), { target: { value: "ga" } });
+    fireEvent.click(await screen.findByRole("option", { name: "ga · v · 'go'" }));
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.body.textContent).not.toContain("GUID-1");
+    expect((screen.getByLabelText("Query") as HTMLInputElement).value).toBe("");
+    expect(screen.getByRole("button", { name: "Remove ga · v · 'go'" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1");
+  });
+
+  it("joins picked entries and free text with |, and a picked entry can be removed", async () => {
+    const p = view({}, { onEntries: vi.fn(async () => choices) });
+    const input = screen.getByLabelText("Query");
+    fireEvent.change(input, { target: { value: "ga" } });
+    fireEvent.click(await screen.findByRole("option", { name: "ga · v · 'go'" }));
+    fireEvent.change(input, { target: { value: "root.class:Verb" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1 | root.class:Verb");
+    fireEvent.click(screen.getByRole("button", { name: "Remove ga · v · 'go'" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(p.onRun).toHaveBeenLastCalledWith("root.class:Verb");
+  });
+
+  it("shows a query that names an entry by the entry's label, not its id", async () => {
+    const onEntries = vi.fn(async () => [choices[0] as EntryChoice]);
+    view({ query: "entry:GUID-1 | AV" }, { onEntries });
+    expect(await screen.findByRole("button", { name: "Remove ga · v · 'go'" })).toBeTruthy();
+    expect(onEntries).toHaveBeenCalledWith({ id: "GUID-1" });
+    expect((screen.getByLabelText("Query") as HTMLInputElement).value).toBe("AV");
+    expect(document.body.textContent).not.toContain("GUID-1");
+  });
+
+  it("still runs plain free text unchanged", () => {
+    const p = view({});
+    fireEvent.change(screen.getByLabelText("Query"), { target: { value: "read" } });
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(p.onRun).toHaveBeenCalledWith("read");
   });
 });
 

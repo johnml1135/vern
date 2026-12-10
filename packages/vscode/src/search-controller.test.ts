@@ -1,6 +1,7 @@
 import type { Result, WorkspaceOutcome } from "@vern/engine";
+import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it, vi } from "vitest";
-import { SearchController, type SearchRun } from "./search-controller.ts";
+import { entryChoices, SearchController, type SearchRun } from "./search-controller.ts";
 
 const outcome = (n: number): WorkspaceOutcome => ({
   hits: [],
@@ -102,5 +103,58 @@ describe("SearchController", () => {
     const onChange = vi.fn();
     new SearchController(async () => ({ ok: true, value: outcome(0) }), onChange).cancel();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("entryChoices", () => {
+  const ws = [
+    { id: "id", kind: "vern", isDefault: true },
+    { id: "en", kind: "analysis", isDefault: true },
+  ] as unknown as WsInfo[];
+  const entry = (id: string, form: string, gloss: string, cat: string): Entry =>
+    ({
+      id,
+      headword: { id: form },
+      lexemeForm: { id: form },
+      morphType: {},
+      allomorphs: [],
+      entryRefs: [],
+      senses: [{ id: `${id}-s`, gloss: { en: gloss }, ...(cat ? { posAbbr: { en: cat } } : {}) }],
+    }) as Entry;
+  const entries = [
+    entry("g1", "ga", "go", "v"),
+    entry("g2", "gambar", "picture", "n"),
+    entry("g3", "bagi", "for", ""),
+    entry("g4", "kaki", "go-ahead", "n"),
+  ];
+  const index = {
+    entryIds: () => entries.map((e) => e.id),
+    entry: (id: string) => entries.find((e) => e.id === id),
+    ws: () => ws,
+  };
+
+  it("lists entries as form, category and gloss; form prefix first, then gloss prefix, then form contains", () => {
+    expect(entryChoices(index, { text: "ga" })).toEqual([
+      { id: "g1", form: "ga", category: "v", gloss: "go" },
+      { id: "g2", form: "gambar", category: "n", gloss: "picture" },
+    ]);
+    expect(entryChoices(index, { text: "go" }).map((c) => c.id)).toEqual(["g1", "g4"]);
+    expect(entryChoices(index, { text: "agi" }).map((c) => c.id)).toEqual(["g3"]);
+  });
+
+  it("matches a gloss that starts with the text, ignoring case, and nothing for empty text", () => {
+    expect(entryChoices(index, { text: "PICT" }).map((c) => c.id)).toEqual(["g2"]);
+    expect(entryChoices(index, { text: "  " })).toEqual([]);
+  });
+
+  it("finds one entry by id, and none for an unknown id", () => {
+    expect(entryChoices(index, { id: "g2" })).toEqual([
+      { id: "g2", form: "gambar", category: "n", gloss: "picture" },
+    ]);
+    expect(entryChoices(index, { id: "zz" })).toEqual([]);
+  });
+
+  it("is empty without an index", () => {
+    expect(entryChoices(undefined, { text: "ga" })).toEqual([]);
   });
 });
