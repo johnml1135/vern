@@ -493,7 +493,8 @@
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
     "@vern/fwmd": "*",
-    "@vern/ui": "*"
+    "@vern/ui": "*",
+    "jszip": "^3.10.2"
   },
   "devDependencies": {
     "@types/mocha": "^10",
