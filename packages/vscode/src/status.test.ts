@@ -88,3 +88,31 @@ describe("languageStatus", () => {
     expect(languageStatus(languageBreakdown([]))).toBeUndefined();
   });
 });
+
+describe("languageStatus basis (O30)", () => {
+  const sp = (language: string, chars: number) => ({
+    start: 0,
+    end: chars,
+    chars,
+    language,
+    source: "markup" as const,
+  });
+  const b = languageBreakdown([sp("swh", 92), sp("en", 8)]);
+
+  it("says the share is of accepted words once the check has answered", () => {
+    const v = languageStatus(b, { basis: "accepted" });
+    expect(v?.text).toBe("$(globe) swh 92% \u00b7 en 8%");
+    expect(v?.tooltip).toContain("accepted word characters");
+  });
+
+  it("marks the declared primary language as assumed when no word was accepted", () => {
+    const v = languageStatus(languageBreakdown([sp("swh", 5)]), { basis: "assumed", assumed: "swh" });
+    expect(v?.text).toBe("$(globe) (assumed) swh");
+    expect(v?.tooltip).toContain("No word was accepted");
+  });
+
+  it("keeps the declared wording before any check", () => {
+    expect(languageStatus(b, { basis: "declared" })?.tooltip).not.toContain("accepted");
+    expect(languageStatus(b)?.tooltip).not.toContain("accepted");
+  });
+});

@@ -124,3 +124,74 @@ describe("quick pick", () => {
     expect(items[0]?.detail).toBe("1 span, 80 characters");
   });
 });
+
+describe("LanguageLensController accepted share (O30)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  function setup() {
+    const doc: LensDoc & { version: number } = { key: "a", version: 1 };
+    const published: LensState[] = [];
+    const c = new LanguageLensController<typeof doc>({
+      debounceMs: () => 500,
+      eligible: () => true,
+      spans: async () => [sp("swh", 100)],
+      breakdown: languageBreakdown,
+      publish: (_d, s) => void published.push(s),
+      clear: () => {},
+    });
+    return { doc, c, published };
+  }
+
+  it("shows the declared share until the check has answered", async () => {
+    const { doc, c, published } = setup();
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(published.at(-1)).toMatchObject({ basis: "declared" });
+  });
+
+  it("shows the share of accepted words once the check has answered, and 90% makes a language primary", async () => {
+    const { doc, c, published } = setup();
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    c.setAccepted(doc, [
+      { language: "swh", chars: 90, words: 9 },
+      { language: "en", chars: 10, words: 1 },
+    ]);
+    const s = published.at(-1);
+    expect(s?.basis).toBe("accepted");
+    expect(s?.breakdown).toMatchObject({ primary: "swh", multilingual: false });
+    c.setAccepted(doc, [
+      { language: "swh", chars: 89, words: 9 },
+      { language: "en", chars: 11, words: 1 },
+    ]);
+    expect(published.at(-1)?.breakdown).toMatchObject({ primary: "swh", multilingual: true });
+  });
+
+  it("marks the declared primary language as assumed when no word was accepted", async () => {
+    const { doc, c, published } = setup();
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    c.setAccepted(doc, []);
+    expect(published.at(-1)).toMatchObject({ basis: "assumed", assumed: "swh" });
+  });
+
+  it("recomputes after the spans arrive when the check answered first", async () => {
+    const { doc, c, published } = setup();
+    c.setAccepted(doc, [{ language: "en", chars: 5, words: 1 }]);
+    expect(published).toEqual([]); // no spans yet: nothing to show or hover
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(published.at(-1)).toMatchObject({ basis: "accepted" });
+    expect(published.at(-1)?.breakdown.primary).toBe("en");
+  });
+
+  it("falls back to the declared share when the accepted share is withdrawn", async () => {
+    const { doc, c, published } = setup();
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    c.setAccepted(doc, [{ language: "en", chars: 5, words: 1 }]);
+    c.setAccepted(doc, undefined);
+    expect(published.at(-1)).toMatchObject({ basis: "declared" });
+  });
+});

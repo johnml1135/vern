@@ -22,6 +22,18 @@ async function spell(known: string[], suggestions?: Record<string, string[]>) {
 }
 
 describe("findMisspellings", () => {
+  it("reports each accepted occurrence with the language of its group", async () => {
+    const s = await spell(["kitabu"]);
+    const seen: [string, string | undefined][] = [];
+    await findMisspellings(
+      [{ ...w("kitabu", 0), lang: "swh" }, { ...w("kitbu", 7), lang: "swh" }, w("kitabu", 13)],
+      () => s,
+      { onAccepted: (word, verdict) => seen.push([word.text, verdict.language ?? word.lang]) },
+    );
+    expect(seen.map(([t]) => t)).toEqual(["kitabu", "kitabu"]);
+    expect(seen[0]?.[1]).toBe("swh");
+  });
+
   it("returns the unaccepted words in text order with their ranges", async () => {
     const s = await spell(["kitabu"]);
     const out = await findMisspellings([w("kitabu", 0), w("kitbu", 7), w("kitbu", 13)], () => s);

@@ -1,6 +1,7 @@
 import { xmlExtractor } from "@vern/extract";
 import { describe, expect, it } from "vitest";
 import {
+  acceptedBreakdown,
   type LensSpan,
   languageBreakdown,
   lensSpans,
@@ -171,5 +172,38 @@ describe("the share agrees with the words PanGloss's segment finds (FakeEngine)"
     expect(b.primary).toBe("swh");
     expect([...byWords].sort((a, c) => c[1] - a[1])[0]?.[0]).toBe(b.primary);
     expect(b.shares.map((s) => s.language)).toEqual(["swh", "id"]);
+  });
+});
+
+describe("acceptedBreakdown (O30)", () => {
+  it("is primary at exactly 90% of accepted word characters", () => {
+    const b = acceptedBreakdown([
+      { language: "en", chars: 10, words: 2 },
+      { language: "swh", chars: 90, words: 9 },
+    ]);
+    expect(b).toMatchObject({ primary: "swh", multilingual: false });
+    expect(b.shares.map((s) => [s.language, s.share, s.spans])).toEqual([
+      ["swh", 0.9, 9],
+      ["en", 0.1, 2],
+    ]);
+  });
+
+  it("is multilingual below 90%, and empty when nothing was accepted", () => {
+    expect(
+      acceptedBreakdown([
+        { language: "swh", chars: 89, words: 8 },
+        { language: "en", chars: 11, words: 2 },
+      ]).multilingual,
+    ).toBe(true);
+    expect(acceptedBreakdown([])).toEqual({ multilingual: false, shares: [] });
+  });
+
+  it("agrees with languageBreakdown for the same weights", () => {
+    expect(
+      acceptedBreakdown([
+        { language: "a", chars: 3, words: 1 },
+        { language: "b", chars: 3, words: 1 },
+      ]).shares.map((s) => s.language),
+    ).toEqual(languageBreakdown([span("a", 3), span("b", 3)]).shares.map((s) => s.language));
   });
 });
