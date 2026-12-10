@@ -28,7 +28,6 @@ import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
 import { entryChoices, SearchController } from "../search-controller.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { QueryCorpus } from "./guide-queries.ts";
-import { RevealFocus } from "./reveal-focus.ts";
 
 export interface SearchDeps {
   /** The engine (screens and confirms) and lexicon for the open project, or why there are none. */
@@ -96,9 +95,6 @@ const LAST_QUERY = "vern.search.lastQuery";
 /** Morpheme search (#11): a command with a query input, and a results page with cancel in the Vern sidebar. */
 export function register(context: vscode.ExtensionContext, deps: SearchDeps): SearchFeature {
   let view: vscode.WebviewView | undefined;
-  const revealFocus = new RevealFocus(
-    () => void view?.webview.postMessage({ type: "vern.focus" } satisfies HostPush),
-  );
   /** The files of the last run, by the name the engine reported, so a click can open one. */
   let uris = new Map<string, vscode.Uri>();
   /** Files of the current run that are open in an editor (the only ones shown in Problems). */
@@ -357,17 +353,6 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       view = v;
       v.webview.options = { enableScripts: true, localResourceRoots: [pageRoot(context, page)] };
       wirePage(context, v.webview, page);
-      // Revealing the view (the Vern icon, the Search tab) puts the cursor in the query box. Only a
-      // change to visible does: VS Code restoring the sidebar at startup resolves the view without one,
-      // so the first reveal after startup does not focus (a focus call inside a webview VS Code has not
-      // focused is deferred, not dropped, so posting one at resolve could steal focus on restore).
-      v.onDidChangeVisibility(
-        () => {
-          if (v.visible) revealFocus.revealed();
-        },
-        undefined,
-        context.subscriptions,
-      );
       v.onDidDispose(
         () => {
           if (view === v) view = undefined;
@@ -425,9 +410,15 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
           ignoreFocusOut: true,
         }));
       if (query === undefined || query.trim() === "") return undefined;
-      // Reveal the sidebar view first so its page is there to show the run.
-      await revealFocus.quietly(() => vscode.commands.executeCommand(`${SEARCH_VIEW}.focus`));
-      await runWithProgress(query);
+      // Reveal the sidebar view so its page is there to show the run. An open view is shown without
+      // taking focus. The first time, the reveal command hands the view focus, so the run starts at
+      // once: the page loads to a running search and keeps the cursor out of the query box.
+      const reveal = view
+        ? view.show(true)
+        : vscode.commands.executeCommand(`${SEARCH_VIEW}.focus`);
+      const run = runWithProgress(query);
+      await reveal;
+      await run;
       return controller.state;
     }),
   );

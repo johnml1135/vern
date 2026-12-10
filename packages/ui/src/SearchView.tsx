@@ -37,8 +37,6 @@ export interface SearchViewProps {
   onOpen: (occurrence: Occurrence) => void;
   /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
   onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[] | null>;
-  /** The host raises this each time the view is revealed to the person; every change puts the cursor in the query box. The first value is the mount and does nothing. */
-  focusTick?: number;
 }
 
 /** What each failure means to the person who typed the query. */
@@ -328,21 +326,24 @@ function splitQuery(query: string): { ids: string[]; free: string } {
   return { ids, free: free.join(" | ") };
 }
 
-export function SearchView({
-  state,
-  onRun,
-  onCancel,
-  onOpen,
-  onEntries,
-  focusTick,
-}: SearchViewProps) {
+export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: SearchViewProps) {
   const root = useRef<HTMLDivElement>(null);
-  const seenTick = useRef(focusTick);
+  const runningNow = useRef(false);
+  runningNow.current = state.status === "running";
+  // The cursor goes to the query box when this webview gains focus (the Vern icon was clicked) and
+  // nothing in the view holds it yet. A webview VS Code restored at startup has no focus, so nothing is
+  // stolen; a search that is already running arrived with the reveal and keeps the cursor where it was.
   useEffect(() => {
-    if (focusTick === seenTick.current) return;
-    seenTick.current = focusTick;
-    root.current?.querySelector<HTMLInputElement>(".vern-search-query input")?.focus();
-  }, [focusTick]);
+    const take = () => {
+      const active = document.activeElement;
+      if (runningNow.current || (active !== null && active !== document.body)) return;
+      root.current?.querySelector<HTMLInputElement>(".vern-search-query input")?.focus();
+    };
+    // The page can load after VS Code gave the webview focus, so no focus event comes: ask once.
+    if (document.hasFocus()) take();
+    window.addEventListener("focus", take);
+    return () => window.removeEventListener("focus", take);
+  }, []);
   const initial = splitQuery(state.query);
   const [text, setText] = useState(initial.free);
   const [picked, setPicked] = useState<EntryChoice[]>([]);

@@ -6,7 +6,6 @@ import { onHostMessage, rpc } from "./host-rpc.ts";
 function App() {
   const [state, setState] = useState<SearchState | undefined>();
   const [error, setError] = useState<string | undefined>();
-  const [focusTick, setFocusTick] = useState(0);
   const refresh = useCallback(() => {
     rpc.call("search.current", undefined).then(
       (s) => {
@@ -20,10 +19,7 @@ function App() {
     refresh();
     // The host posts this when the search started, finished or was cancelled.
     return onHostMessage((m) => {
-      const type = (m as HostPush | null)?.type;
-      if (type === "vern.changed") refresh();
-      // The host posts this when the view is revealed: the cursor goes to the query box.
-      if (type === "vern.focus") setFocusTick((n) => n + 1);
+      if ((m as HostPush | null)?.type === "vern.changed") refresh();
     });
   }, [refresh]);
   if (error) return <p role="alert">{error}</p>;
@@ -33,7 +29,6 @@ function App() {
       // A new run replaces the input's draft with its own query.
       key={state.query}
       state={state}
-      focusTick={focusTick}
       onRun={(query) => void rpc.call("search.run", { query })}
       onCancel={() => void rpc.call("search.cancel", undefined)}
       onEntries={(q) => rpc.call("search.entries", q)}

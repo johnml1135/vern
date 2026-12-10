@@ -122,9 +122,7 @@ export interface EntryChoice {
 /** What the extension host pushes to a webview besides rpc replies. */
 export type HostPush =
   /** The state moved: ask for it again. */
-  | { type: "vern.changed" }
-  /** The Search view was revealed to the person: put the cursor in the query box. */
-  | { type: "vern.focus" };
+  { type: "vern.changed" };
 
 export interface SearchState {
   /** The query text as typed. */

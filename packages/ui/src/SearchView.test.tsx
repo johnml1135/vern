@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { WorkspaceOutcome } from "@vern/engine";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryChoice, SearchState } from "./protocol.ts";
 import css from "./SearchView.css?inline";
 import { SearchView } from "./SearchView.tsx";
@@ -528,6 +528,9 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
     />
   );
   const gainFocus = () => fireEvent.focus(window);
+  // A webview VS Code has not focused: the document has no focus until a test says it does.
+  beforeEach(() => vi.spyOn(document, "hasFocus").mockReturnValue(false));
+  afterEach(() => vi.restoreAllMocks());
 
   it("focuses the query box when the window gains focus and nothing in the view has it", () => {
     render(view());
@@ -557,16 +560,13 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
   });
 
   it("focuses on mount when the webview already has focus (it loaded after the focus was given)", () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    vi.mocked(document.hasFocus).mockReturnValue(true);
     render(view());
     expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Query" }));
-    vi.restoreAllMocks();
   });
 
   it("does not take focus on mount when the webview does not have it (startup restore)", () => {
-    vi.spyOn(document, "hasFocus").mockReturnValue(false);
     render(view());
     expect(document.activeElement).not.toBe(screen.getByRole("combobox", { name: "Query" }));
-    vi.restoreAllMocks();
   });
 });
