@@ -24,10 +24,10 @@ import { mapStemPreview, mapStems } from "../src/stems.ts";
 
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
-const choice = (stem: string, cls: ClassSignature = NOUN, surface = stem): StemChoice => ({
+const choice = (stem: string, cls: ClassSignature = NOUN, prefix = ""): StemChoice => ({
   stem,
   class: cls,
-  parse: { surface, morphs: [{ form: stem, kind: "stem" }] },
+  parse: { morphemes: [prefix, stem], rootIndex: 1 },
 });
 const prop = (word: string, count: number, ...choices: StemChoice[]): WordProposal => ({
   word,
@@ -71,7 +71,7 @@ describe("groupCandidates", () => {
     ]);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ wordCount: 1, tokens: 4 });
-    expect(rows[0]?.words[0]?.parse.surface).toBe("first");
+    expect(rows[0]?.words[0]?.parse.morphemes).toEqual(["first", "s"]);
   });
 
   it("is the same for any input order of equal rows", () => {
@@ -181,7 +181,7 @@ describe("capability gating", () => {
   });
 });
 
-describe("mapStems", () => {
+describe("mapStems (per-word status shape of #1090)", () => {
   const reply = (extra: Record<string, unknown>): ServeResult => ({
     id: "1",
     type: "result",
@@ -189,21 +189,22 @@ describe("mapStems", () => {
   });
   const raw = (word: string) => ({
     word,
-    choices: [
-      {
-        stem: "s",
-        class: NOUN,
-        parse: { surface: "s+x", morphs: [{ form: "s" }, { form: "x", gloss: "PL" }] },
-      },
-    ],
+    status: "choices",
+    choices: [{ stem: "s", class: NOUN, parse: { morphemes: ["s", "x"], rootIndex: 0 } }],
   });
 
-  it("maps a complete answer and a stopped prefix", () => {
-    const full = mapStems(reply({ results: [raw("a"), raw("b")], complete: true }), ["a", "b"]);
-    expect(full.ok && full.value.results[1]?.choices[0]?.parse.morphs[1]).toEqual({
-      form: "x",
-      gloss: "PL",
+  it("maps a complete answer, the no-choice statuses and a stopped prefix", () => {
+    const none = { word: "b", status: "none", choices: [] };
+    const full = mapStems(reply({ results: [raw("a"), none], complete: true }), ["a", "b"]);
+    expect(full.ok && full.value.results[0]?.choices[0]?.parse).toEqual({
+      morphemes: ["s", "x"],
+      rootIndex: 0,
     });
+    expect(full.ok && full.value.results[1]?.choices).toEqual([]);
+    for (const status of ["accepted", "unavailable"])
+      expect(mapStems(reply({ results: [{ word: "a", status }], complete: true }), ["a"]).ok).toBe(
+        true,
+      );
     const part = mapStems(reply({ results: [raw("a")], complete: false, stopReason: "deadline" }), [
       "a",
       "b",
@@ -211,14 +212,28 @@ describe("mapStems", () => {
     expect(part).toMatchObject({ ok: true, value: { complete: false, stopReason: "deadline" } });
   });
 
-  it("refuses a reply that is not a prefix in order, a short complete one, or a choice without a class", () => {
+  it("refuses a reply that is not a prefix in order, a short complete one, an unknown status, a choice without a class, and the old {surface, morphs} parse", () => {
     expect(mapStems(reply({ results: [raw("b")], complete: false }), ["a", "b"]).ok).toBe(false);
     expect(mapStems(reply({ results: [raw("a")], complete: true }), ["a", "b"]).ok).toBe(false);
-    const noClass = { word: "a", choices: [{ stem: "s", parse: {} }] };
+    expect(
+      mapStems(reply({ results: [{ word: "a", status: "maybe" }], complete: true }), ["a"]).ok,
+    ).toBe(false);
+    const noClass = { word: "a", status: "choices", choices: [{ stem: "s", parse: {} }] };
     expect(mapStems(reply({ results: [noClass], complete: true }), ["a"])).toMatchObject({
       ok: false,
       error: { code: "bad_reply" },
     });
+    const old = {
+      word: "a",
+      status: "choices",
+      choices: [{ stem: "s", class: NOUN, parse: { surface: "s", morphs: [{ form: "s" }] } }],
+    };
+    expect(mapStems(reply({ results: [old], complete: true }), ["a"]).ok).toBe(false);
+    const badIndex = {
+      ...raw("a"),
+      choices: [{ ...raw("a").choices[0], parse: { morphemes: ["s"], rootIndex: 1 } }],
+    };
+    expect(mapStems(reply({ results: [badIndex], complete: true }), ["a"]).ok).toBe(false);
   });
 });
 
@@ -232,7 +247,7 @@ console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4
 require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
   if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,
-    results:r.words.map(w=>({word:w,choices:[{stem:w.slice(0,2),class:${JSON.stringify(NOUN)},parse:{surface:w,morphs:[]}}]}))}));
+    results:r.words.map(w=>({word:w,status:"choices",choices:[{stem:w.slice(0,2),class:${JSON.stringify(NOUN)},parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}))}));
   else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
 
   async function serve(caps: string[]) {
@@ -450,24 +465,28 @@ describe("stems preview (the Other... form)", () => {
     type: "result",
     ...extra,
   });
-  it("reads {parses, parse?} and treats a stopped answer as an error, never as a no", () => {
-    expect(mapStemPreview(reply({ parses: false }))).toEqual({
+  const word = { word: "kitabu", form: "written", complete: true };
+  it("reads status choices as parses and none as no, and treats a stopped answer as an error, never as a no", () => {
+    expect(mapStemPreview(reply({ ...word, status: "none", choices: [] }))).toEqual({
       ok: true,
       value: { parses: false },
     });
     const yes = mapStemPreview(
       reply({
-        parses: true,
-        parse: { surface: "kitabu", morphs: [{ form: "kitab" }] },
+        ...word,
+        status: "choices",
+        choices: [
+          { stem: "kitab", class: NOUN, parse: { morphemes: ["kitab", "u"], rootIndex: 0 } },
+        ],
       }),
     );
     expect(yes).toEqual({
       ok: true,
-      value: { parses: true, parse: { surface: "kitabu", morphs: [{ form: "kitab" }] } },
+      value: { parses: true, parse: { morphemes: ["kitab", "u"], rootIndex: 0 } },
     });
-    expect(
-      mapStemPreview(reply({ parses: false, complete: false, stopReason: "deadline" })).ok,
-    ).toBe(false);
+    expect(mapStemPreview(reply({ ...word, complete: false, stopReason: "deadline" })).ok).toBe(
+      false,
+    );
     expect(mapStemPreview(reply({})).ok).toBe(false);
   });
 
@@ -493,7 +512,13 @@ describe("mapStems properNoun", () => {
         id: "1",
         type: "result",
         complete: true,
-        results: [{ word: "w", choices: [{ stem: "w", class: wire, parse: {} }] }],
+        results: [
+          {
+            word: "w",
+            status: "choices",
+            choices: [{ stem: "w", class: wire, parse: { morphemes: ["w"], rootIndex: 0 } }],
+          },
+        ],
       },
       ["w"],
     );

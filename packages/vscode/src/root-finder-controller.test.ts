@@ -20,7 +20,7 @@ const VERB = posSignature({ id: "v", label: "verb" }, 2);
 const choice = (stem: string, cls = NOUN): StemChoice => ({
   stem,
   class: cls,
-  parse: { surface: stem, morphs: [{ form: stem, kind: "stem" }] },
+  parse: { morphemes: [stem], rootIndex: 0 },
 });
 
 const stems: Record<string, StemChoice[]> = {

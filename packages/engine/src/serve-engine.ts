@@ -486,7 +486,7 @@ export class ServeEngine implements PanGlossEngine {
     try {
       const reply = await client.request(
         "stems",
-        { word, stem, class: cls },
+        { word, stem, class: cls.id },
         opts.signal ? { signal: opts.signal } : {},
       );
       return mapStemPreview(reply);

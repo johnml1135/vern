@@ -57,10 +57,9 @@ const ROOT_FINDER_DOCS =
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cancelled = (e: EngineError) => e.code === "cancelled";
 
-/** A parse as text: morphemes joined with `+`, a gloss in brackets; the surface when the morphs are not said. */
+/** A parse as text: the morphemes joined with `+`. */
 export function parseText(p: StemParse): string {
-  const morphs = p.morphs.map((m) => (m.gloss ? `${m.form}(${m.gloss})` : m.form)).join("+");
-  return morphs !== "" ? morphs : (p.surface ?? "");
+  return p.morphemes.join("+");
 }
 
 const emptyFilter = (): WordPattern => ({ pattern: "" });
@@ -454,12 +453,11 @@ export class RootFinderController {
             word: w.word,
             count: w.count,
             parse: parseText(w.parse),
-            ...(w.parse.morphs.length > 0
+            ...(w.parse.morphemes.length > 0
               ? {
-                  morphs: w.parse.morphs.map((m) => ({
-                    form: m.form,
-                    ...(m.gloss ? { gloss: m.gloss } : {}),
-                    ...(m.kind ? { kind: m.kind } : {}),
+                  morphs: w.parse.morphemes.map((form, i) => ({
+                    form,
+                    kind: i === w.parse.rootIndex ? ("stem" as const) : ("affix" as const),
                   })),
                 }
               : {}),

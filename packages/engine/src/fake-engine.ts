@@ -212,9 +212,7 @@ export class FakeEngine implements PanGlossEngine {
       : (table[word] ?? []).some((c) => c.stem === stem && c.class.id === cls.id);
     return {
       ok: true,
-      value: parses
-        ? { parses, parse: { surface: word, morphs: [{ form: stem, kind: "root" }] } }
-        : { parses },
+      value: parses ? { parses, parse: { morphemes: [stem], rootIndex: 0 } } : { parses },
     };
   }
 

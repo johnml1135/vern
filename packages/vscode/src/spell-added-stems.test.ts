@@ -31,7 +31,7 @@ const choice = (stem: string, cls = NOUN, properNoun = false): StemChoice => ({
   ...(properNoun ? { properNoun: true as const } : {}),
   stem,
   class: cls,
-  parse: { surface: stem, morphs: [{ form: stem, kind: "root" }] },
+  parse: { morphemes: [stem], rootIndex: 0 },
 });
 const pick = (c: typeof NOUN): ClassChoice => ({
   label: c.pos?.label ?? "",

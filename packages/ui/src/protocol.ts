@@ -142,7 +142,7 @@ export interface RootWordState {
   word: string;
   count: number;
   parse: string;
-  /** The parse by morpheme, in word order, so the view can set the stem apart; `kind` is PanGloss's, as given. */
+  /** The parse by morpheme, in word order, so the view can set the stem apart (`stem` at PanGloss's `rootIndex`, else `affix`). */
   morphs?: { form: string; gloss?: string; kind?: string }[];
 }
 

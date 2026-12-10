@@ -336,23 +336,19 @@ export interface SuggestOptions extends RequestOptions {
  */
 export const COST_TABLE_CAPABILITY = "suggest.costTable";
 
-/** Most words PanGloss `stems` takes in one request; more is `bad_request` (a server bound, not a request field). */
+/** Most words vern asks `stems` about in one call. v0.39.26 takes one `word` a request, so this is vern's own bound; PanGloss #1084 will batch. */
 export const STEMS_MAX_WORDS = 500;
-/** The `limit` of choices per word: 1 to 5, default 3. */
+/** The `limit` of choices per word: 1 to 5, default 3. v0.39.26 answers at most 3 and has no `limit` field, so vern cuts. */
 export const STEMS_DEFAULT_LIMIT = 3;
 export const STEMS_MAX_LIMIT = 5;
 
-/** One morpheme of a proposed parse. The wire's `parse` shape is not pinned yet (PanGloss#1084); only these are read. */
-export interface StemMorph {
-  form: string;
-  gloss?: string;
-  kind?: string;
-}
-
-/** How a word parses with the proposed stem: the surface and its morphemes, affixes stripped. */
+/**
+ * How a word parses with the proposed stem, as PanGloss `stems` v0.39.26 reports it (#1090): the morphemes' surface
+ * forms in order and the index of the root among them. A morpheme can be empty (a null affix).
+ */
 export interface StemParse {
-  surface?: string;
-  morphs: StemMorph[];
+  morphemes: string[];
+  rootIndex: number;
 }
 
 /** One proposed root for a word: the stem, its class (a `ClassSignature`, whose `id` is the grouping key) and the parse. */

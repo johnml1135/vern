@@ -520,7 +520,7 @@ export class SpellController<D extends SpellDoc> {
     }
     if (!r.value.parses)
       return { kind: "refused", message: `"${word}" does not parse with the stem "${stem}".` };
-    const text = r.value.parse?.morphs.map((m) => m.form).join("+");
+    const text = r.value.parse?.morphemes.join("+");
     return { kind: "parses", message: `"${word}" parses${text ? `: ${text}` : ""}.` };
   }
 

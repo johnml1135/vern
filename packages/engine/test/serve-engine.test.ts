@@ -260,14 +260,14 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
 
   // The transcript holds the exact request body {op, word, stem, class}; FakePangloss answers only a request
   // that matches it key for key, so a parse here proves what went on the wire.
-  it("sends {word, stem, class} on the stems op and reads {parses, parse?}", async () => {
+  it("sends {word, stem, class: id} on the stems op and reads status and the choice's parse", async () => {
     const e = await loaded("stems-preview");
     const yes = await e.stemPreview("kitabu", "kitab", cls);
     expect(yes).toEqual({
       ok: true,
       value: {
         parses: true,
-        parse: { surface: "kitabu", morphs: [{ form: "kitab", kind: "root" }] },
+        parse: { morphemes: ["kitab", "u"], rootIndex: 0 },
       },
     });
     expect(await e.stemPreview("kitabu", "kit", cls)).toEqual({
