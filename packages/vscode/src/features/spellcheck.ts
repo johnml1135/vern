@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import {
+  type AcceptedCount,
   type ClassChoice,
   fieldWorksWordListDir,
   type PanGlossEngine,
@@ -75,6 +76,13 @@ export interface SpellFeature {
   ignoreWords(root: string, lang: string | undefined, words: readonly string[]): Promise<void>;
   /** A word was added to an ignore list. */
   onIgnoreChanged: vscode.Event<string>;
+  /** The accepted words of each finished check (O30), `undefined` counts when a document has none. */
+  onAccepted: vscode.Event<AcceptedShare>;
+}
+
+export interface AcceptedShare {
+  document: vscode.TextDocument;
+  counts: readonly AcceptedCount[] | undefined;
 }
 
 const SOURCE = "Vern spell";
@@ -152,6 +160,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   const ignoreChanged = new vscode.EventEmitter<string>();
   context.subscriptions.push(ignoreChanged);
+  const acceptedShares = new vscode.EventEmitter<AcceptedShare>();
+  context.subscriptions.push(acceptedShares);
   async function spellEngine(project: string): Promise<SpellEngine | undefined> {
     const engine = await deps.quietEngine(project);
     if (!engine) return undefined;
@@ -270,6 +280,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       shown.delete(doc.uri.toString());
       collection.delete(doc.uri);
     },
+    accepted: (document, counts) => acceptedShares.fire({ document, counts }),
     log: deps.log,
   });
 
@@ -648,5 +659,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     ignoredWords,
     ignoreWords,
     onIgnoreChanged: ignoreChanged.event,
+    onAccepted: acceptedShares.event,
   };
 }

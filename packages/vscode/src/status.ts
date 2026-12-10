@@ -86,7 +86,20 @@ const SHOWN_LANGUAGES = 3;
  * The language item of the status bar for the active document: "swh 92% \u00b7 en 8%", the full breakdown in
  * the tooltip. Undefined (hidden) when there is no text.
  */
-export function languageStatus(b: LanguageBreakdown): StatusView | undefined {
+export function languageStatus(
+  b: LanguageBreakdown,
+  view: { basis: "declared" | "accepted" | "assumed"; assumed?: string } = { basis: "declared" },
+): StatusView | undefined {
+  if (view.basis === "assumed") {
+    if (!view.assumed) return undefined;
+    return {
+      text: `$(globe) (assumed) ${view.assumed}`,
+      tooltip: [
+        `No word was accepted, so ${view.assumed}, the document's declared primary language, is assumed.`,
+        "Click for the breakdown.",
+      ].join("\n"),
+    };
+  }
   if (!b.primary) return undefined;
   const shown = b.shares.slice(0, SHOWN_LANGUAGES).map((s) => `${s.language} ${percent(s)}`);
   const more = b.shares.length - SHOWN_LANGUAGES;
@@ -94,10 +107,12 @@ export function languageStatus(b: LanguageBreakdown): StatusView | undefined {
   return {
     text: `$(globe) ${shown.join(" \u00b7 ")}`,
     tooltip: [
-      "Languages in this document:",
+      view.basis === "accepted"
+        ? "Languages in this document, by accepted word characters:"
+        : "Languages in this document:",
       ...b.shares.map(
         (s) =>
-          `${s.language} ${percent(s)} (${plural(s.chars, "character")}, ${plural(s.spans, "span")})`,
+          `${s.language} ${percent(s)} (${plural(s.chars, "character")}, ${plural(s.spans, view.basis === "accepted" ? "word" : "span")})`,
       ),
       "Click for the breakdown.",
     ].join("\n"),

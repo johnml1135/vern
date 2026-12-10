@@ -466,6 +466,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     languages,
     hasProject: () => session.project !== undefined && session.index !== undefined,
     onChange: languagesChanged.event,
+    onAccepted: spell.onAccepted,
   });
 
   /** The engine on the cached copy (it screens and confirms) and the project's lexicon. */

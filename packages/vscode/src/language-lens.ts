@@ -1,12 +1,27 @@
-import type { LanguageBreakdown, LensSpan } from "@vern/engine";
+import {
+  type AcceptedCount,
+  acceptedBreakdown,
+  type LanguageBreakdown,
+  type LensSpan,
+} from "@vern/engine";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
+
+/**
+ * What the breakdown of a document is made of (O30): `declared` is each span's declared language by word
+ * characters, shown until the spell check has answered; `accepted` is the share of the words PanGloss accepted,
+ * per deciding language; `assumed` is a check that accepted nothing, so the document's declared primary language is assumed (O25).
+ */
+export type LensBasis = "declared" | "accepted" | "assumed";
 
 /** A document's spans with their languages as of one version, and the breakdown they add up to. */
 export interface LensState {
   readonly version: number;
   readonly spans: readonly LensSpan[];
   readonly breakdown: LanguageBreakdown;
+  readonly basis: LensBasis;
+  /** With basis `assumed`: the declared primary language of the document. */
+  readonly assumed?: string;
 }
 
 export interface LensDoc {
@@ -34,6 +49,9 @@ export class LanguageLensController<D extends LensDoc> {
   readonly #deps: LensDeps<D>;
   readonly #runners = new Map<string, LatestOnly>();
   readonly #states = new Map<string, LensState>();
+  /** The declared state of each document, before the accepted share replaces its breakdown. */
+  readonly #declared = new Map<string, LensState>();
+  readonly #accepted = new Map<string, readonly AcceptedCount[]>();
 
   constructor(deps: LensDeps<D>) {
     this.#deps = deps;
@@ -58,6 +76,20 @@ export class LanguageLensController<D extends LensDoc> {
     this.#runners.get(key)?.cancel();
     this.#runners.delete(key);
     this.#states.delete(key);
+    this.#declared.delete(key);
+    this.#accepted.delete(key);
+  }
+
+  /**
+   * The accepted words of the spell check's latest finished run (O30), or `undefined` to withdraw them. It is a
+   * subscription to results that the spell controller already debounces, so nothing here schedules a check.
+   * Held until the spans are read; the lens then shows the share of accepted words.
+   */
+  setAccepted(doc: D, counts: readonly AcceptedCount[] | undefined): void {
+    if (counts) this.#accepted.set(doc.key, counts);
+    else this.#accepted.delete(doc.key);
+    const declared = this.#declared.get(doc.key);
+    if (declared) this.#show(doc, declared);
   }
 
   /** The debounce setting changed: runners keep their delay, so drop them. */
@@ -76,10 +108,33 @@ export class LanguageLensController<D extends LensDoc> {
     if (signal.aborted || doc.version !== version) return;
     if (!spans) {
       this.#states.delete(doc.key);
+      this.#declared.delete(doc.key);
       this.#deps.clear(doc);
       return;
     }
-    const state = { version, spans, breakdown: this.#deps.breakdown(spans) };
+    const declared: LensState = {
+      version,
+      spans,
+      breakdown: this.#deps.breakdown(spans),
+      basis: "declared",
+    };
+    this.#declared.set(doc.key, declared);
+    this.#show(doc, declared);
+  }
+
+  #show(doc: D, declared: LensState): void {
+    const counts = this.#accepted.get(doc.key);
+    let state = declared;
+    if (counts) {
+      const breakdown = acceptedBreakdown(counts);
+      state = breakdown.primary
+        ? { ...declared, breakdown, basis: "accepted" }
+        : {
+            ...declared,
+            basis: "assumed",
+            ...(declared.breakdown.primary ? { assumed: declared.breakdown.primary } : {}),
+          };
+    }
     this.#states.set(doc.key, state);
     this.#deps.publish(doc, state);
   }
@@ -88,10 +143,12 @@ export class LanguageLensController<D extends LensDoc> {
 /** One quick pick row per language, primary first. */
 export function lensPickItems(
   b: LanguageBreakdown,
+  basis: LensBasis = "declared",
 ): { label: string; description: string; detail: string }[] {
+  const unit = basis === "accepted" ? "word" : "span";
   return b.shares.map((s) => ({
     label: s.language,
     description: `${percent(s)}${s.language === b.primary ? " (primary)" : ""}`,
-    detail: `${s.spans} ${s.spans === 1 ? "span" : "spans"}, ${s.chars} characters`,
+    detail: `${s.spans} ${unit}${s.spans === 1 ? "" : "s"}, ${s.chars} characters`,
   }));
 }

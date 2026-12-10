@@ -1,4 +1,10 @@
-import type { AcceptedCount, CheckVerdict, PanGlossEngine, RoutedWord, SuggestOutcome } from "@vern/engine";
+import type {
+  AcceptedCount,
+  CheckVerdict,
+  PanGlossEngine,
+  RoutedWord,
+  SuggestOutcome,
+} from "@vern/engine";
 import { SpellEngine, type SpellSource } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";

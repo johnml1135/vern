@@ -1,4 +1,5 @@
 import {
+  type AcceptedCount,
   extractFiles,
   type LensSpan,
   languageBreakdown,
@@ -23,6 +24,11 @@ export interface LanguageLensDeps {
   hasProject(): boolean;
   /** The project or its language settings changed (the host already dropped its cached sources). */
   onChange: vscode.Event<void>;
+  /** The accepted words of each finished spell check (features/spellcheck.ts), the data of the share (O30). */
+  onAccepted: vscode.Event<{
+    document: vscode.TextDocument;
+    counts: readonly AcceptedCount[] | undefined;
+  }>;
 }
 
 export const TOGGLE = "vern.languageLens.toggle";
@@ -51,8 +57,9 @@ const settings = () => {
 /**
  * Which language each span is in: a status bar item (the primary language, or "multilingual"; click for the
  * breakdown), an off-by-default lens (a dotted underline per language, hover with the language and where it
- * came from) and an off-by-default CodeLens per span. The share is the word characters per language, recomputed
- * after the spell-check debounce. Sentence detection waits for PanGloss #916, so a span's language is its
+ * came from) and an off-by-default CodeLens per span. The share is that of the words PanGloss accepted per deciding language
+ * (O30; the spell check's results, so it recomputes when a check finishes, after the spell-check debounce), and
+ * until a check has answered the declared word characters per language. Sentence detection waits for PanGloss #916, so a span's language is its
  * declared one, or "(assumed) primary" where nothing is declared. Logic is in `LanguageLensController`.
  */
 export function register(context: vscode.ExtensionContext, deps: LanguageLensDeps): void {
@@ -132,7 +139,12 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
 
   function refreshStatus(): void {
     const s = activeState();
-    const v = s && languageStatus(s.state.breakdown);
+    const v =
+      s &&
+      languageStatus(s.state.breakdown, {
+        basis: s.state.basis,
+        ...(s.state.assumed ? { assumed: s.state.assumed } : {}),
+      });
     if (!v) {
       item.hide();
       return;
@@ -153,7 +165,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
       void vscode.window.showInformationMessage("Vern: no language breakdown for this document.");
       return;
     }
-    await vscode.window.showQuickPick(lensPickItems(s.state.breakdown), {
+    await vscode.window.showQuickPick(lensPickItems(s.state.breakdown, s.state.basis), {
       title: "Languages in this document",
     });
   }
@@ -217,6 +229,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     vscode.commands.registerCommand(TOGGLE, toggle),
     vscode.commands.registerCommand(BREAKDOWN, breakdown),
     deps.onChange(refreshAll),
+    deps.onAccepted((e) => controller.setAccepted(asDoc(e.document), e.counts)),
     vscode.workspace.onDidOpenTextDocument((d) => schedule(d)),
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.contentChanges.length > 0) schedule(e.document);

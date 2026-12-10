@@ -93,12 +93,36 @@ export interface LanguageBreakdown {
 export const PRIMARY_MIN_SHARE = 0.9;
 
 export function languageBreakdown(spans: readonly LensSpan[]): LanguageBreakdown {
+  return breakdownOf(spans.map((s) => ({ language: s.language, chars: s.chars, units: 1 })));
+}
+
+/** Accepted word characters of one language, with how many word occurrences they came from. */
+export interface AcceptedCount {
+  readonly language: string;
+  readonly chars: number;
+  readonly words: number;
+}
+
+/**
+ * The share over accepted words (O30): the same rule as `languageBreakdown`, fed by the languages the check
+ * answered for the words it accepted. A word counts for the language that decided it (O24: the first of the
+ * order that accepts it). `spans` of each share is the number of accepted words.
+ */
+export function acceptedBreakdown(counts: Iterable<AcceptedCount>): LanguageBreakdown {
+  return breakdownOf(
+    [...counts].map((c) => ({ language: c.language, chars: c.chars, units: c.words })),
+  );
+}
+
+function breakdownOf(
+  entries: readonly { language: string; chars: number; units: number }[],
+): LanguageBreakdown {
   const by = new Map<string, { chars: number; spans: number }>();
   let total = 0;
-  for (const s of spans) {
+  for (const s of entries) {
     const e = by.get(s.language) ?? { chars: 0, spans: 0 };
     e.chars += s.chars;
-    e.spans += 1;
+    e.spans += s.units;
     by.set(s.language, e);
     total += s.chars;
   }

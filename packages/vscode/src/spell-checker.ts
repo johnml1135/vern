@@ -77,6 +77,8 @@ export async function findMisspellings(
     onUnavailable?: (project: string) => void;
     /** Called for a project whose PanGloss answered `check`. */
     onAvailable?: (project: string) => void;
+    /** Called for each occurrence PanGloss accepted, with its verdict (the language that decided is on it): the data of the language share (O30). */
+    onAccepted?: (word: RoutedWord, verdict: CheckVerdict) => void;
   } = {},
 ): Promise<SpellFinding[] | undefined> {
   // One check per (project, language): a project with several vernacular tags checks each span in its own.
@@ -115,6 +117,7 @@ export async function findMisspellings(
     for (const w of list) {
       const v = r.value.get(w.text);
       if (!v) continue;
+      if (v.status === "accepted") opts.onAccepted?.(w, v);
       if (v.degraded)
         opts.log?.(
           `Vern spell: ${project} sent a wrong-script verdict without a usable fix (${v.degraded}); it is shown as not recognized.`,

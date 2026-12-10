@@ -1,4 +1,6 @@
 export {
+  type AcceptedCount,
+  acceptedBreakdown,
   type LanguageBreakdown,
   type LanguageShare,
   type LensSource,

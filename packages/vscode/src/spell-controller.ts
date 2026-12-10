@@ -1,4 +1,5 @@
 import {
+  type AcceptedCount,
   type AcceptItem,
   type ClassChoice,
   type ClassSignature,
@@ -9,6 +10,7 @@ import {
   type SpellSource,
   type StemChoice,
   UNCHECKED_NOTE,
+  wordCharacters,
 } from "@vern/engine";
 import { LatestOnly } from "./latest-only.ts";
 import {
@@ -122,6 +124,12 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   /** Show the findings of the latest finished run for the document. */
   publish(doc: D, findings: readonly SpellFinding[]): void;
   clear(doc: D): void;
+  /**
+   * The accepted words of the latest finished run, in word characters per deciding language (the data of the
+   * language share, O30), or `undefined` when the run gave none (spell checking off, document skipped). A
+   * subscriber to check results: it never changes what is checked or when.
+   */
+  accepted?(doc: D, counts: readonly AcceptedCount[] | undefined): void;
   /** A line for the output channel (never a popup). */
   log(line: string): void;
 }
@@ -184,6 +192,7 @@ export class SpellController<D extends SpellDoc> {
     if (!this.#deps.settings().enabled || !this.#deps.eligible(doc)) {
       this.close(doc);
       this.#deps.clear(doc);
+      this.#deps.accepted?.(doc, undefined);
       return;
     }
     const r = this.#runners.get(doc.key) ?? new LatestOnly(this.#deps.settings().debounceMs);
@@ -231,6 +240,7 @@ export class SpellController<D extends SpellDoc> {
       );
       this.#found.delete(doc.key);
       this.#deps.clear(doc);
+      this.#deps.accepted?.(doc, undefined);
       return;
     }
     const engines = new Map<string, SpellEngine>();
@@ -242,6 +252,7 @@ export class SpellController<D extends SpellDoc> {
     if (signal.aborted) return;
     const checkable = this.#bySource(words, engines, flag === true);
     const seen = new Map<string, boolean>();
+    const accepted = new Map<string, { chars: number; words: number }>();
     // The ignore list is applied after the verdict, so the same verdicts serve a changed list.
     const lists = new Map<string, ReadonlySet<string>>();
     for (const lang of new Set(checkable.map((w) => w.lang ?? ""))) {
@@ -258,6 +269,14 @@ export class SpellController<D extends SpellDoc> {
         return l?.has(w) === true || l?.has(w.toLowerCase()) === true;
       },
       log: (line) => this.#logOnce(line),
+      onAccepted: (w, v) => {
+        const language = v.language ?? w.lang ?? w.languages?.[0];
+        if (!language) return;
+        const e = accepted.get(language) ?? { chars: 0, words: 0 };
+        e.chars += wordCharacters(w.text);
+        e.words += 1;
+        accepted.set(language, e);
+      },
       onUnavailable: (p) => seen.set(p, true),
       // One language group lacking `check` outweighs another that answered: unavailable wins.
       onAvailable: (p) => {
@@ -277,6 +296,12 @@ export class SpellController<D extends SpellDoc> {
     if (seen.size > 0 && ![...seen.values()].includes(true)) this.#logged.clear();
     this.#found.set(doc.key, result);
     this.#deps.publish(doc, result);
+    // A PanGloss without `check` accepted nothing because it answered nothing: no share, not an empty one.
+    const answered = [...seen.values()].includes(false);
+    this.#deps.accepted?.(
+      doc,
+      answered ? [...accepted].map(([language, e]) => ({ language, ...e })) : undefined,
+    );
   }
 
   /**

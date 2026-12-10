@@ -106,7 +106,10 @@ describe("languageStatus basis (O30)", () => {
   });
 
   it("marks the declared primary language as assumed when no word was accepted", () => {
-    const v = languageStatus(languageBreakdown([sp("swh", 5)]), { basis: "assumed", assumed: "swh" });
+    const v = languageStatus(languageBreakdown([sp("swh", 5)]), {
+      basis: "assumed",
+      assumed: "swh",
+    });
     expect(v?.text).toBe("$(globe) (assumed) swh");
     expect(v?.tooltip).toContain("No word was accepted");
   });
