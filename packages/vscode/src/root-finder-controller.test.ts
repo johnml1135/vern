@@ -105,6 +105,11 @@ describe("RootFinderController lexicon refusal", () => {
     expect(taken).toEqual(["/p"]);
     expect(c.state().lexiconRefused).toBeUndefined();
   });
+
+  it("gives the view the docs URL, so the view has none of its own", async () => {
+    const { c } = await setup();
+    expect(c.state().docsUrl).toMatch(/^https:\/\/.*sidebar\.md/);
+  });
 });
 
 describe("RootFinderController", () => {

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RootFinderState, RootRowState } from "./protocol.ts";
-import { RootFinderView } from "./RootFinderView.tsx";
+import { ROW_HEIGHT, RootFinderView, VIEWPORT_HEIGHT, windowOf } from "./RootFinderView.tsx";
 
 afterEach(() => {
   cleanup();
@@ -98,25 +98,24 @@ describe("RootFinderView", () => {
       }),
     );
     render(<RootFinderView {...p} />);
-    expect(screen.getByRole("note").textContent).toBe(
-      "This PanGloss does not offer root proposals yet.",
-    );
+    expect(screen.getByText("This PanGloss does not offer root proposals yet.")).toBeTruthy();
+    // No host docs URL, no link: the view has none of its own.
+    expect(screen.queryByRole("link", { name: /^Learn more/ })).toBeNull();
     expect((screen.getByRole("button", { name: "Find roots" }) as HTMLButtonElement).disabled).toBe(
       true,
     );
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("has Aa and regex toggles that say whether they are pressed", () => {
+  it("has an Aa toggle that says whether it is pressed, and shows the always-on regex as a static badge", () => {
     vi.useFakeTimers();
     const p = props(base({ status: "idle", rows: [] }));
     render(<RootFinderView {...p} />);
     const aa = screen.getByRole("button", { name: "Match case" });
     expect(aa.getAttribute("aria-pressed")).toBe("true");
-    // The host's filter is always a regular expression: the toggle says so and cannot be turned off.
-    const re = screen.getByRole("button", { name: "Regular expression" }) as HTMLButtonElement;
-    expect(re.getAttribute("aria-pressed")).toBe("true");
-    expect(re.disabled).toBe(true);
+    // The host's filter is always a regular expression: a badge says so; there is no control that cannot be used.
+    expect(screen.queryByRole("button", { name: "Regular expression" })).toBeNull();
+    expect(screen.getByTitle("The filter is always a regular expression").textContent).toBe(".*");
     fireEvent.click(aa);
     expect(aa.getAttribute("aria-pressed")).toBe("false");
     act(() => void vi.advanceTimersByTime(300));
@@ -125,25 +124,25 @@ describe("RootFinderView", () => {
 
   it("shows a candidate row with its class pill and what it explains", () => {
     render(<RootFinderView {...props(base())} />);
-    const item = screen.getAllByRole("listitem")[0] as HTMLElement;
+    const item = screen.getAllByRole("treeitem")[0] as HTMLElement;
     expect(within(item).getByText("stem0").tagName).toBe("STRONG");
     expect(within(item).getByText("noun")).toBeTruthy();
     expect(within(item).getByText("explains 3 words · 9 tokens")).toBeTruthy();
-    expect(within(item).getByRole("meter")).toBeTruthy();
+    expect(within(item).getByRole("progressbar", { name: "stem0 covers 9 tokens" })).toBeTruthy();
   });
 
   it("expands a row to its words with the stem set apart in each parse", () => {
     render(<RootFinderView {...props(base())} />);
-    const item = screen.getAllByRole("listitem")[1] as HTMLElement;
-    const toggle = within(item).getByRole("button", { name: /Show words of stem1/ });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    fireEvent.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(within(item).getByText("word1a")).toBeTruthy();
-    const stem = within(item).getByText("stem1", { selector: "mark" });
+    const stem1 = () => screen.getAllByRole("treeitem")[1] as HTMLElement;
+    expect(stem1().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(stem1());
+    expect(stem1().getAttribute("aria-expanded")).toBe("true");
+    const tree = screen.getByRole("tree");
+    expect(within(tree).getByText("word1a")).toBeTruthy();
+    const stem = within(tree).getByText("stem1", { selector: "mark" });
     expect(stem.parentElement?.parentElement?.textContent).toBe("wa-stem1-ni");
     // A word with no morphs falls back to the parse text.
-    expect(within(item).getByText("stem1+b")).toBeTruthy();
+    expect(within(tree).getByText("stem1+b")).toBeTruthy();
   });
 
   it("accepts and rejects one row from its own buttons", () => {
@@ -202,15 +201,16 @@ describe("RootFinderView", () => {
           base({
             availability: "no-stems",
             message: "This PanGloss does not offer root proposals yet.",
+            docsUrl: "https://host.example/roots-docs",
             status: "idle",
             rows: [],
           }),
         )}
       />,
     );
-    expect(screen.getByRole("img", { name: "Information" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /^Learn more/ }).getAttribute("href")).toContain(
-      "sidebar.md",
+    expect(screen.getByText(/does not offer root proposals yet/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: /^Learn more/ }).getAttribute("href")).toBe(
+      "https://host.example/roots-docs",
     );
   });
 
@@ -225,5 +225,66 @@ describe("RootFinderView", () => {
   it("does not show the unsupported empty state when PanGloss does offer proposals", () => {
     render(<RootFinderView {...props(base({ rows: [] }))} />);
     expect(screen.queryByRole("link", { name: /^Learn more/ })).toBeNull();
+  });
+});
+
+describe("RootFinderView windowing", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, i) => row(i));
+
+  it("draws a bounded number of rows for a large list", () => {
+    render(<RootFinderView {...props(base({ rows: many(5000) }))} />);
+    const drawn = screen.getAllByRole("treeitem").length;
+    expect(drawn).toBeGreaterThan(0);
+    expect(drawn).toBeLessThanOrEqual(windowOf([{ top: 0, height: ROW_HEIGHT }], 0).end + 30);
+    expect(screen.getByText("5,000 candidate roots".replace(",", "")).textContent).toContain(
+      "5000",
+    );
+    expect(screen.queryByText("stem4999")).toBeNull();
+  });
+
+  it("keeps the list bounded when many rows are open, and scrolls to later rows", () => {
+    render(<RootFinderView {...props(base({ rows: many(5000) }))} />);
+    fireEvent.click(screen.getAllByRole("treeitem")[0] as HTMLElement);
+    expect(screen.getAllByRole("treeitem").length).toBeLessThan(40);
+    const viewport = document.querySelector(".vern-roots-viewport") as HTMLElement;
+    viewport.scrollTop = 2000 * ROW_HEIGHT;
+    fireEvent.scroll(viewport);
+    expect(screen.getAllByRole("treeitem").length).toBeLessThan(40);
+    expect(screen.queryByText("stem0")).toBeNull();
+  });
+
+  it("does not render the other rows again when one is selected or opened", () => {
+    let reads = 0;
+    const counted = (i: number): RootRowState => {
+      const r = row(i);
+      return Object.defineProperty({ ...r }, "stem", {
+        enumerable: true,
+        get() {
+          reads++;
+          return `stem${i}`;
+        },
+      });
+    };
+    const rows = [counted(0), counted(1), counted(2), counted(3)];
+    render(<RootFinderView {...props(base({ rows }))} />);
+    const settle = reads;
+    expect(settle).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText("Select stem3"));
+    // Only stem3 renders again (its own reads); the three others are skipped.
+    const perRow = settle / 4;
+    expect(reads - settle).toBeLessThanOrEqual(perRow * 1.5 + 2);
+    expect(VIEWPORT_HEIGHT).toBeGreaterThan(0);
+  });
+
+  it("windowOf covers the viewport with overscan and an empty list", () => {
+    const items = Array.from({ length: 1000 }, (_, i) => ({
+      top: i * ROW_HEIGHT,
+      height: ROW_HEIGHT,
+    }));
+    const w = windowOf(items, 100 * ROW_HEIGHT);
+    expect(w.start).toBeLessThanOrEqual(100);
+    expect(w.end).toBeGreaterThan(100 + Math.floor(VIEWPORT_HEIGHT / ROW_HEIGHT));
+    expect(w.end - w.start).toBeLessThan(40);
+    expect(windowOf([], 0)).toEqual({ start: 0, end: 0 });
   });
 });
