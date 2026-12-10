@@ -34,6 +34,57 @@ describe("findMisspellings", () => {
     expect(seen[0]?.[1]).toBe("swh");
   });
 
+  it("sends PanGloss the span's ordered languages, grouped on that order (#180)", async () => {
+    const sent: (readonly string[] | undefined)[] = [];
+    const stub = {
+      verdicts: async (ws: string[], _s: unknown, languages?: readonly string[]) => {
+        sent.push(languages);
+        return {
+          ok: true as const,
+          value: new Map(ws.map((x) => [x, { status: "accepted" as const }])),
+        };
+      },
+    } as unknown as SpellEngine;
+    const span = (t: string, s: number, languages?: string[]): RoutedWord => ({
+      ...w(t, s),
+      lang: "swh",
+      ...(languages ? { languages } : {}),
+    });
+    await findMisspellings(
+      [
+        span("a", 0, ["swh", "en"]),
+        span("b", 2, ["swh", "en"]),
+        span("c", 4, ["en", "swh"]),
+        span("d", 6),
+      ],
+      () => stub,
+    );
+    expect(sent).toEqual([["swh", "en"], ["en", "swh"], ["swh"]]);
+  });
+
+  it("keys the verdict cache on the ordered language set (#180)", async () => {
+    const seen: (readonly string[] | undefined)[] = [];
+    const engine = {
+      state: {
+        kind: "ready",
+        project: "/p",
+        grammar: { cacheable: true, grammarId: "g", configHash: "h" },
+      },
+      check: async (ws: string[], o?: { languages?: string[] }) => {
+        seen.push(o?.languages);
+        return { ok: true as const, value: ws.map(() => ({ status: "accepted" as const })) };
+      },
+    };
+    const real = new SpellEngine(engine as never);
+    await real.verdicts(["x"], undefined, ["swh", "en"]);
+    await real.verdicts(["x"], undefined, ["swh", "en"]);
+    await real.verdicts(["x"], undefined, ["en", "swh"]);
+    expect(seen).toEqual([
+      ["swh", "en"],
+      ["en", "swh"],
+    ]);
+  });
+
   it("returns the unaccepted words in text order with their ranges", async () => {
     const s = await spell(["kitabu"]);
     const out = await findMisspellings([w("kitabu", 0), w("kitbu", 7), w("kitbu", 13)], () => s);

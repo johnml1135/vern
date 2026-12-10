@@ -61,6 +61,7 @@ function setup(
   const caps = opts.caps ?? ["check", "suggest"];
   const calls = { words: 0, check: 0, suggest: 0 };
   const suggestLanguages: (string[] | undefined)[] = [];
+  const checkLanguages: (string[] | undefined)[] = [];
   const banners: string[] = [];
   const signals: AbortSignal[] = [];
   const published: [string, SpellFinding[]][] = [];
@@ -74,10 +75,12 @@ function setup(
       : { kind: "idle" },
     check: async (
       words: string[],
+      o?: { languages?: string[] },
     ): Promise<
       { ok: true; value: CheckVerdict[] } | { ok: false; error: { code: string; message: string } }
     > => {
       calls.check++;
+      checkLanguages.push(o?.languages);
       if (!caps.includes("check"))
         return { ok: false, error: { code: "unsupported_op", message: "no" } };
       return {
@@ -137,7 +140,19 @@ function setup(
     accepted: (d, share) => void shares.push([d.key, share]),
     log: (l) => logs.push(l),
   });
-  return { c, calls, signals, published, cleared, shares, logs, state, suggestLanguages, banners };
+  return {
+    c,
+    calls,
+    signals,
+    published,
+    cleared,
+    shares,
+    logs,
+    state,
+    suggestLanguages,
+    checkLanguages,
+    banners,
+  };
 }
 
 const doc: Doc = { key: "file:///a.txt", version: 1 };
@@ -238,6 +253,7 @@ describe("SpellController lifecycle", () => {
     expect(t.published).toEqual([]);
     expect(t.cleared).toEqual([doc.key, doc.key]);
     expect(t.logs.filter((l) => l.includes("not checked"))).toHaveLength(1);
+    expect(t.logs.join("\n")).toContain("until the document is reopened or refreshed");
   });
 
   it("asks suggest only for a quick fix, and only for the word at that place", async () => {
@@ -565,6 +581,24 @@ describe("SpellController language share (O30)", () => {
     expect([...(counts ?? [])].sort((a, b) => a.language.localeCompare(b.language))).toEqual([
       { language: "en", chars: 7, words: 1 },
       { language: "swh", chars: 12, words: 2 },
+    ]);
+  });
+
+  it("credits the second language of a [swh, en] span when PanGloss decides it there (#180)", async () => {
+    const t = setup({
+      words: [
+        word("kitabu", 0, "swh", undefined, ["swh", "en"]),
+        word("english", 7, "swh", undefined, ["swh", "en"]),
+      ],
+      verdict: (w) => ofLanguage(w === "english" ? "en" : w),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.checkLanguages).toEqual([["swh", "en"]]);
+    const counts = [...(t.shares[0]?.[1]?.counts ?? [])];
+    expect(counts.sort((a, b) => a.language.localeCompare(b.language))).toEqual([
+      { language: "en", chars: 7, words: 1 },
+      { language: "swh", chars: 6, words: 1 },
     ]);
   });
 
