@@ -299,21 +299,23 @@ export class EngineSession {
    * A `vern.pangloss` or `vern.engine` setting event arrived. VS Code also fires one when a key is written with the value
    * it already has (a settings.json gaining `maxResident: 2` beside the default 2), and the event can land after serves have
    * started; resetting then would stop them for nothing. Resets only when the binary or a setting the pool was built from
-   * differs. A pool still being built has no snapshot yet, so it is dropped (it may have read the old values).
+   * differs. An event that lands while the pool is being built waits for the build and then compares against its snapshot,
+   * so the serves the build is about to feed are not stopped for nothing. Rejects when the build (binary resolution) fails.
    */
   async settingsChanged(): Promise<void> {
+    if (this.#holder.building()) await this.#holder.get();
     const snap = this.#holder.currentRouter();
-    if (snap) {
-      const now = this.#deps.settings();
-      const was = snap.settings;
-      const same =
-        now.guess === was.guess &&
-        now.maxResident === was.maxResident &&
-        now.idleMinutes === was.idleMinutes;
-      if (same && (await this.#deps.resolveBinary()) === snap.binary) {
-        // Not a change, unless a reset or rebuild ran while the binary was asked.
-        if (this.#holder.currentRouter() === snap) return;
-      }
+    // Nothing built and nothing building: the next build reads the new values.
+    if (!snap) return;
+    const now = this.#deps.settings();
+    const was = snap.settings;
+    const same =
+      now.guess === was.guess &&
+      now.maxResident === was.maxResident &&
+      now.idleMinutes === was.idleMinutes;
+    if (same && (await this.#deps.resolveBinary()) === snap.binary) {
+      // Not a change, unless a reset or rebuild ran while the binary was asked.
+      if (this.#holder.currentRouter() === snap) return;
     }
     await this.reset();
   }

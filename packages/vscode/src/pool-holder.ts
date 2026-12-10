@@ -20,6 +20,11 @@ export class PoolHolder<P extends { dispose(): Promise<void> | void }, R> {
     return this.#router;
   }
 
+  /** A build is in flight and has not yet produced a router. */
+  building(): boolean {
+    return this.#starting !== undefined && this.#router === undefined;
+  }
+
   /** The router, building the pool on first use; undefined when the build failed or the holder is closed (the next call retries unless closed). */
   get(): Promise<R | undefined> {
     if (this.#closed) return Promise.resolve(undefined);

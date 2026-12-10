@@ -118,6 +118,64 @@ describe("EngineSession", () => {
     expect(engines.at(-1)?.guess).toBe(true);
   });
 
+  it("keeps the build when a setting event with unchanged values lands while the pool is building", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const log: string[] = [];
+    const { session, engines } = setup({
+      onLog: (l) => void log.push(l),
+      resolveBinary: async () => {
+        await gate;
+        return "/bin/pangloss";
+      },
+    });
+    const pending = session.searchDepsFor("/p", lexicon);
+    await Promise.resolve();
+    const event = session.settingsChanged(); // lands mid-build, no snapshot yet
+    release();
+    await event;
+    expect((await pending).ok).toBe(true);
+    expect(session.pool()).toBeDefined();
+    expect(log.filter((l) => l === "pool: build begins")).toHaveLength(1);
+    expect(log).not.toContain("pool: reset");
+    await session.searchDepsFor("/q", lexicon);
+    expect(engines).toHaveLength(2); // two projects on one pool, no rebuild
+    expect(engines.every((e) => e.guess === false)).toBe(true);
+  });
+
+  it("resets after the build when a setting moved while the pool was building", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { session, engines, state } = setup({
+      resolveBinary: async () => {
+        await gate;
+        return "/bin/pangloss";
+      },
+    });
+    const pending = session.searchDepsFor("/p", lexicon);
+    await Promise.resolve();
+    const event = session.settingsChanged();
+    state.guess = true; // the build reads settings after the gate opens, so it sees true
+    release();
+    await event;
+    await pending;
+    expect(engines.at(-1)?.guess).toBe(true);
+    expect(session.pool()).toBeDefined();
+  });
+
+  it("rejects settingsChanged when the binary cannot be resolved, so the host can show it", async () => {
+    let fail = false;
+    const { session } = setup({
+      resolveBinary: async () => {
+        if (fail) throw new Error("download failed");
+        return "/bin/pangloss";
+      },
+    });
+    await session.searchDepsFor("/p", lexicon);
+    fail = true;
+    await expect(session.settingsChanged()).rejects.toThrow("download failed");
+  });
+
   it("resets when the binary a setting points at changes", async () => {
     let binary = "/bin/a";
     const { session, engines } = setup({ resolveBinary: async () => binary });
