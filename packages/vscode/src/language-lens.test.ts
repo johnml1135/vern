@@ -1,4 +1,4 @@
-import type { LensSpan } from "@vern/engine";
+import type { AcceptedCount, LensSpan } from "@vern/engine";
 import { languageBreakdown } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -125,6 +125,8 @@ describe("quick pick", () => {
   });
 });
 
+const full = (counts: AcceptedCount[]) => ({ counts, complete: true });
+
 describe("LanguageLensController accepted share (O30)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -154,17 +156,23 @@ describe("LanguageLensController accepted share (O30)", () => {
     const { doc, c, published } = setup();
     c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    c.setAccepted(doc, [
-      { language: "swh", chars: 90, words: 9 },
-      { language: "en", chars: 10, words: 1 },
-    ]);
+    c.setAccepted(
+      doc,
+      full([
+        { language: "swh", chars: 90, words: 9 },
+        { language: "en", chars: 10, words: 1 },
+      ]),
+    );
     const s = published.at(-1);
     expect(s?.basis).toBe("accepted");
     expect(s?.breakdown).toMatchObject({ primary: "swh", multilingual: false });
-    c.setAccepted(doc, [
-      { language: "swh", chars: 89, words: 9 },
-      { language: "en", chars: 11, words: 1 },
-    ]);
+    c.setAccepted(
+      doc,
+      full([
+        { language: "swh", chars: 89, words: 9 },
+        { language: "en", chars: 11, words: 1 },
+      ]),
+    );
     expect(published.at(-1)?.breakdown).toMatchObject({ primary: "swh", multilingual: true });
   });
 
@@ -172,13 +180,13 @@ describe("LanguageLensController accepted share (O30)", () => {
     const { doc, c, published } = setup();
     c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    c.setAccepted(doc, []);
+    c.setAccepted(doc, full([]));
     expect(published.at(-1)).toMatchObject({ basis: "assumed", assumed: "swh" });
   });
 
   it("recomputes after the spans arrive when the check answered first", async () => {
     const { doc, c, published } = setup();
-    c.setAccepted(doc, [{ language: "en", chars: 5, words: 1 }]);
+    c.setAccepted(doc, full([{ language: "en", chars: 5, words: 1 }]));
     expect(published).toEqual([]); // no spans yet: nothing to show or hover
     c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
@@ -190,8 +198,36 @@ describe("LanguageLensController accepted share (O30)", () => {
     const { doc, c, published } = setup();
     c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    c.setAccepted(doc, [{ language: "en", chars: 5, words: 1 }]);
+    c.setAccepted(doc, full([{ language: "en", chars: 5, words: 1 }]));
     c.setAccepted(doc, undefined);
     expect(published.at(-1)).toMatchObject({ basis: "declared" });
+  });
+
+  it("keeps the last complete share when a partial run reports, and the declared one when there is none", async () => {
+    const { doc, c, published } = setup();
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    c.setAccepted(doc, { counts: [{ language: "en", chars: 5, words: 1 }], complete: false });
+    expect(published.at(-1)).toMatchObject({ basis: "declared" });
+    c.setAccepted(doc, full([{ language: "en", chars: 50, words: 5 }]));
+    c.setAccepted(doc, { counts: [{ language: "swh", chars: 5, words: 1 }], complete: false });
+    expect(published.at(-1)?.basis).toBe("accepted");
+    expect(published.at(-1)?.breakdown.primary).toBe("en");
+  });
+
+  it("shows nothing assumed for a document with no words", async () => {
+    const t = setup();
+    const empty = new LanguageLensController<typeof t.doc>({
+      debounceMs: () => 500,
+      eligible: () => true,
+      spans: async () => [],
+      breakdown: languageBreakdown,
+      publish: (_d, s) => void t.published.push(s),
+      clear: () => {},
+    });
+    empty.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(600);
+    empty.setAccepted(t.doc, full([]));
+    expect(t.published.at(-1)?.assumed).toBeUndefined();
   });
 });

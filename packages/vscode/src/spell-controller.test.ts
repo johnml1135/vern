@@ -49,6 +49,8 @@ function setup(
     ready?: string[];
     /** The project guesses roots (the `vern.pangloss.guess` setting is on). */
     guessing?: boolean;
+    /** The run covers only part of the document (the #103 shape). */
+    covers?: boolean;
   } = {},
 ) {
   const caps = opts.caps ?? ["check", "suggest"];
@@ -58,7 +60,7 @@ function setup(
   const signals: AbortSignal[] = [];
   const published: [string, SpellFinding[]][] = [];
   const cleared: string[] = [];
-  const shares: [string, readonly AcceptedCount[] | undefined][] = [];
+  const shares: [string, AcceptedShare | undefined][] = [];
   const logs: string[] = [];
   const state = { enabled: true, eligible: true };
   const engine = {
@@ -126,7 +128,8 @@ function setup(
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f) => published.push([d.key, [...f]]),
     clear: (d) => cleared.push(d.key),
-    accepted: (d, counts) => void shares.push([d.key, counts]),
+    ...(opts.covers === false ? { covers: () => false } : {}),
+    accepted: (d, share) => void shares.push([d.key, share]),
     log: (l) => logs.push(l),
   });
   return { c, calls, signals, published, cleared, shares, logs, state, suggestLanguages, banners };
@@ -549,7 +552,9 @@ describe("SpellController language share (O30)", () => {
     expect(t.shares).toEqual([]);
     await vi.advanceTimersByTimeAsync(500);
     expect(t.shares).toHaveLength(1);
-    const [key, counts] = t.shares[0] ?? [];
+    const [key, share] = t.shares[0] ?? [];
+    const counts = share?.counts;
+    expect(share?.complete).toBe(true);
     expect(key).toBe(doc.key);
     // Each occurrence counts, so a repeated word weighs twice; a misspelled word counts for no language.
     expect([...(counts ?? [])].sort((a, b) => a.language.localeCompare(b.language))).toEqual([
@@ -562,14 +567,14 @@ describe("SpellController language share (O30)", () => {
     const t = setup({ words: [word("bad", 0)] });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.shares).toEqual([[doc.key, []]]);
+    expect(t.shares).toEqual([[doc.key, { counts: [], complete: true }]]);
   });
 
   it("takes the checked language when the verdict names none", async () => {
     const t = setup({ words: [word("ok", 0, "swh")] });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.shares[0]?.[1]).toEqual([{ language: "swh", chars: 2, words: 1 }]);
+    expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 2, words: 1 }]);
   });
 
   it("drops the share when the document is skipped for its size", async () => {
@@ -596,6 +601,20 @@ describe("SpellController language share (O30)", () => {
 
   it("publishes no share, not an empty one, from a PanGloss that lacks check", async () => {
     const t = setup({ caps: ["suggest"] });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.shares).toEqual([[doc.key, undefined]]);
+  });
+
+  it("says a run that covers part of the document is not complete", async () => {
+    const t = setup({ covers: false });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.shares[0]?.[1]).toMatchObject({ complete: false });
+  });
+
+  it("publishes no share for a document with no words", async () => {
+    const t = setup({ words: [] });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares).toEqual([[doc.key, undefined]]);
