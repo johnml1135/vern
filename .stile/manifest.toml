@@ -1,4 +1,4 @@
 schema = 1
 
 [worktree]
-clean = ["**/.tsc/**"]
+clean = ["**/.tsc/**", "**/dist/**", "out/**", "**/*.tsbuildinfo"]
