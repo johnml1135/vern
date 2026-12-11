@@ -93,9 +93,9 @@ export const SEARCH_VIEW = "vern.searchView";
 const COMMAND = "vern.searchMorphemes";
 /** The limits as the person set them (`vern.search.*`); read at the start of each run. */
 export function searchLimits(): SearchLimits {
-  const cfg = vscode.workspace.getConfiguration("vern.search");
+  const cfg = vscode.workspace.getConfiguration("vern");
   const n = (key: string, fallback: number) => {
-    const v = cfg.get<number>(key);
+    const v = cfg.get<number>(`search.${key}`);
     return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
   };
   return {
