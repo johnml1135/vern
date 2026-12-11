@@ -18,7 +18,7 @@ import type { ServeResult } from "../src/serve-client.ts";
 // biome-ignore lint/suspicious/noExplicitAny: tests poke a raw JSON document at any depth
 type Raw = any;
 
-// lexicon.transcript.jsonl was recorded on the real v0.39.29 binary (scripts/record-transcript.mjs, requests in
+// lexicon.transcript.jsonl was recorded on the real v0.39.30 binary (scripts/record-transcript.mjs, requests in
 // fixtures/requests/lexicon.requests.jsonl) on a copy of the MIT conformance witness; the live test replays it.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const fixturePath = fileURLToPath(new URL("./fixtures/lexicon.transcript.jsonl", import.meta.url));

@@ -250,7 +250,7 @@ describe("ServeEngine lifecycle", () => {
 });
 
 describe("ServeEngine.stemPreview (the Other... form)", () => {
-  // Recorded on PanGloss v0.39.29 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
+  // Recorded on PanGloss v0.39.30 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
   // only a request that matches the recorded body key for key, so a parse here proves what went on the wire.
   const cls = {
     id: "sig_d076fd483498f32f374dfdf06ca6f4c854acc1c4d45e32ca9bff09db2ffb63b0",

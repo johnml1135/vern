@@ -1,6 +1,6 @@
 // Runs inside the VS Code host started by scripts/windows-install-smoke.mjs, with the built vsix installed
 // from an isolated extensions dir (not the repo's dist). Reads its inputs from the environment:
-//   VERN_SMOKE_PIN_TAG  the tag in pangloss.pin.json, e.g. v0.39.29
+//   VERN_SMOKE_PIN_TAG  the tag in pangloss.pin.json, e.g. v0.39.30
 //   VERN_SMOKE_BIN      the bundled binary file name for this platform, e.g. pangloss-win-x64.exe
 const assert = require("node:assert");
 const { spawnSync } = require("node:child_process");

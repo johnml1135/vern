@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { ServeEngine } from "../src/index.ts";
 
-// spelling.transcript.jsonl was recorded on the real v0.39.29 binary (scripts/record-transcript.mjs with VERN_SPELLING=1,
+// spelling.transcript.jsonl was recorded on the real v0.39.30 binary (scripts/record-transcript.mjs with VERN_SPELLING=1,
 // requests in fixtures/requests/spelling.requests.jsonl) on the witness plus the wordforms of SPELLING_MARKS in
 // scripts/witness-copy.mjs: PanGloss #1113, the FieldWorks SpellingStatus overlay on `check` and `suggest`. The live
 // test replays it against the binary.
