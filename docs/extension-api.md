@@ -8,6 +8,8 @@
 | `getPanGloss(): Promise<{ path, version, source }>` | The PanGloss that vern runs. |
 | `onDidChangePanGloss: Event<void>` | Fires when `vern.pangloss.path` changes or a new resolution replaces the path. Call `getPanGloss()` again. |
 
+Members of VernApi not listed here (for example outputTrace, rpcCalls, engineState, settingsHandled) are test hooks, not part of the contract, and may change without an apiVersion bump.
+
 ## `getPanGloss()`
 
 - `path`: the executable.
