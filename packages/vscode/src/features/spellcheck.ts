@@ -302,6 +302,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     words: async (doc, signal, range) =>
       (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
     visible: (doc) => visibleOffsets(doc),
+    isActive: (doc) => vscode.window.activeTextEditor?.document === doc,
     length: (doc) => docLength(doc),
     markup: (doc, e) => touchesMarkup(doc, e),
     hasMarkup: (doc) => hasMarkup(doc.getText()),

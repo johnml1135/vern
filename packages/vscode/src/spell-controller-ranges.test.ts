@@ -22,6 +22,8 @@ function setup(
     gate?: { p?: Promise<void> };
     /** `words` calls after this many wait for `gate` (undefined: none wait). */
     holdAfter?: number;
+    isActive?: (d: Doc) => boolean;
+    order?: string[];
   } = {},
 ) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text, visible };
@@ -48,6 +50,7 @@ function setup(
     eligible: () => true,
     words: async (d, _s, range) => {
       ranges.push(range);
+      more.order?.push(d.key);
       if (more.holdAfter === undefined || ranges.length > more.holdAfter) await more.gate?.p;
       const [a, b] = range ?? [0, d.text.length];
       const out: RoutedWord[] = [];
@@ -62,6 +65,7 @@ function setup(
       return out;
     },
     visible: (d) => d.visible,
+    ...(more.isActive ? { isActive: more.isActive } : {}),
     length: (d) => d.text.length,
     ...(more.markup ? { markup: more.markup } : {}),
     ...(more.hasMarkup ? { hasMarkup: more.hasMarkup } : {}),
@@ -232,6 +236,20 @@ describe("SpellController checks the whole document: what is in view first, then
       expect(t.published).toHaveLength(2);
       expect(words(t.published[0] ?? [])).toEqual(["bad0", "bad1"]);
       expect(words(last(t.published))).toHaveLength(3000);
+    });
+
+    it("the active editor's document is checked before a background tab (#238)", async () => {
+      const order: string[] = [];
+      const t = setup(big, [win(0, 2)], { isActive: (d) => d.key === "file:///a.txt", order });
+      const hidden: Doc = { key: "file:///b.txt", version: 1, text: big, visible: [[0, big.length]] };
+      // The background tab is asked first and still waits for the active one.
+      t.c.schedule(hidden);
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(2000);
+      const lastA = order.lastIndexOf("file:///a.txt");
+      const firstB = order.indexOf("file:///b.txt");
+      expect(firstB).toBeGreaterThan(lastA);
+      expect(order.filter((k) => k === "file:///b.txt").length).toBeGreaterThan(2);
     });
 
     it("an open document no editor shows is checked in full", async () => {

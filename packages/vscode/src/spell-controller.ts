@@ -160,6 +160,8 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   addedStems?: AddedStemsPort;
   /** Milliseconds a typed stem waits before its preview is asked (default 200). */
   previewDebounceMs?: number;
+  /** Whether the document is in the active editor: its batches go before those of the documents in the background. */
+  isActive?(doc: D): boolean;
   /** Show the findings of the latest finished run for the document. */
   publish(doc: D, findings: readonly SpellFinding[]): void;
   clear(doc: D): void;
@@ -186,6 +188,9 @@ export interface SpellControllerDeps<D extends SpellDoc> {
  * engine did not load); `no-check` (its PanGloss lacks `check`). While batches run, `progressOf` says how far.
  */
 export type SpellOutcome = "on" | "no-words" | "engine-unavailable" | "no-check";
+
+/** A background document re-checks whether the active one is still running this often (ms). */
+export const BACKGROUND_WAIT_MS = 25;
 
 /** Findings of later batches reach the host at most this often (ms); the first batch and the last always do. */
 export const PUBLISH_EVERY_MS = 750;
@@ -326,6 +331,9 @@ export class SpellController<D extends SpellDoc> {
     if (edits?.length) this.#applyEdits(doc, edits);
     const r = this.#runners.get(doc.key) ?? new LatestOnly(this.#deps.settings().debounceMs);
     this.#runners.set(doc.key, r);
+    // The active editor's document counts as running from the moment it is asked, so a background tab asked
+    // a moment earlier still waits for it.
+    if (this.#deps.isActive?.(doc) === true) this.#activeRuns.add(doc.key);
     r.run((signal) => this.#check(doc, signal), delayMs);
   }
 
@@ -347,6 +355,7 @@ export class SpellController<D extends SpellDoc> {
   forget(key: string): void {
     this.#runners.get(key)?.cancel();
     this.#runners.delete(key);
+    this.#activeRuns.delete(key);
     this.#found.delete(key);
     this.#checked.delete(key);
     this.#progresses.delete(key);
@@ -430,9 +439,27 @@ export class SpellController<D extends SpellDoc> {
   }
 
   /** Between batches the event loop gets a turn, so hover, typing and other documents are not starved. */
-  #yield(): Promise<void> {
-    return new Promise((r) => setTimeout(r, 0));
+  async #yield(doc: D, signal: AbortSignal): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await this.#waitForActive(doc, signal);
   }
+
+  /**
+   * A document in the background waits while the active editor's document is being checked: its batches go first,
+   * so what the person is reading is never queued behind other tabs.
+   */
+  async #waitForActive(doc: D, signal: AbortSignal): Promise<void> {
+    while (
+      this.#activeRuns.size > 0 &&
+      !this.#activeRuns.has(doc.key) &&
+      !signal.aborted &&
+      this.#runners.has(doc.key)
+    )
+      await new Promise((resolve) => setTimeout(resolve, BACKGROUND_WAIT_MS));
+  }
+
+  /** Keys of the documents in the active editor whose run is in progress. */
+  readonly #activeRuns = new Set<string>();
 
   /** `r` in pieces of whole lines of about `WHOLE_READ_CHUNK` characters; each piece starts where the last ended. */
   #chunks(doc: D, r: Span): Span[] {
@@ -470,6 +497,15 @@ export class SpellController<D extends SpellDoc> {
   }
 
   async #check(doc: D, signal: AbortSignal): Promise<void> {
+    try {
+      await this.#checkRun(doc, signal);
+    } finally {
+      // An aborted run is followed by the run that aborted it, which asks again.
+      if (!signal.aborted) this.#activeRuns.delete(doc.key);
+    }
+  }
+
+  async #checkRun(doc: D, signal: AbortSignal): Promise<void> {
     const version = doc.version;
     this.#guessBanner();
     if (this.#deps.visible === undefined) {
@@ -506,6 +542,8 @@ export class SpellController<D extends SpellDoc> {
       c.answered = false;
       c.all = false;
     }
+    await this.#waitForActive(doc, signal);
+    if (signal.aborted) return;
     let issue: SpellOutcome | undefined;
     let ran = false;
     let lastShown = 0;
@@ -528,7 +566,7 @@ export class SpellController<D extends SpellDoc> {
       this.#setProgress(doc, more ? this.#progress(doc, c, length) : undefined);
       this.#setOutcome(doc.key, issue ?? (c.words.length === 0 ? "no-words" : "on"));
       if (!more) break;
-      await this.#yield();
+      await this.#yield(doc, signal);
       if (signal.aborted || !this.#runners.has(doc.key)) return;
     }
     this.#setProgress(doc, undefined);
