@@ -12,7 +12,7 @@ import {
   routeSpans,
   type ScreenObject,
   type SourceFile,
-  searchWorkspaceRouted,
+  searchFilesRouted,
 } from "../src/index.ts";
 
 const SWH = "/cache/swh.fwdata";
@@ -166,7 +166,7 @@ function routed(maxLoaded = 2) {
     created,
     disposed,
     asked,
-    deps: (extra: Partial<Parameters<typeof searchWorkspaceRouted>[0]> = {}) => ({
+    deps: (extra: Partial<Parameters<typeof searchFilesRouted>[0]> = {}) => ({
       catalog,
       defaultProject: SWH,
       sources: () => ({ default: "swh" }),
@@ -184,11 +184,11 @@ function routed(maxLoaded = 2) {
   };
 }
 
-describe("searchWorkspaceRouted", () => {
+describe("searchFilesRouted", () => {
   it("sends each span to the project of its language and tags the hits", async () => {
     const t = routed();
     const unrouted: [string, number][] = [];
-    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], {
+    const r = await searchFilesRouted(t.deps(), query, [MIXED], {
       onUnrouted: (p, n) => unrouted.push([p, n]),
     });
     expect(t.asked[SWH]).toEqual(["kitabu", "mtoto"]);
@@ -212,7 +212,7 @@ describe("searchWorkspaceRouted", () => {
       default: "swh",
     });
     const md: SourceFile = { path: "a.md", text: "buku" };
-    const r = await searchWorkspaceRouted(t.deps({ sources }), query, [md, f]);
+    const r = await searchFilesRouted(t.deps({ sources }), query, [md, f]);
     expect(t.asked[IND]).toEqual(["buku"]);
     expect(t.asked[SWH]).toBeUndefined();
     expect(r.ok && r.value.hits.map((h) => h.project)).toEqual([IND]);
@@ -222,14 +222,14 @@ describe("searchWorkspaceRouted", () => {
     const t = routed();
     const only = file("b.xml", '<p xml:lang="fr">livre</p><p xml:lang="en">book</p>');
     const unrouted: number[] = [];
-    const r = await searchWorkspaceRouted(t.deps(), query, [only], {
+    const r = await searchFilesRouted(t.deps(), query, [only], {
       onUnrouted: (_p, n) => unrouted.push(n),
     });
     expect(r).toMatchObject({ ok: true, value: { hits: [], wordforms: 0 } });
     expect(unrouted).toEqual([2]);
     expect(t.created).toEqual([]);
     const plain: SourceFile = { path: "c.xml", text: "<r>kitabu</r>" };
-    await searchWorkspaceRouted(t.deps(), query, [plain]);
+    await searchFilesRouted(t.deps(), query, [plain]);
     expect(t.asked[SWH]).toEqual(["kitabu"]);
   });
 
@@ -240,7 +240,7 @@ describe("searchWorkspaceRouted", () => {
       "m.xml",
       '<p xml:lang="swh">kitabu</p><p xml:lang="id">buku</p><p xml:lang="se">girji</p>',
     );
-    const r = await searchWorkspaceRouted(t.deps({ catalog: three }), query, [f]);
+    const r = await searchFilesRouted(t.deps({ catalog: three }), query, [f]);
     expect(r.ok && r.value.hits.map((h) => h.project)).toEqual([SWH, IND, SME]);
     expect(t.created).toEqual([SWH, IND, SME]);
     expect(t.pool.loaded()).toHaveLength(2);
@@ -264,7 +264,7 @@ describe("a routed search extracts each file once", () => {
   it("parses the file one time however many projects its spans go to", async () => {
     const extract = vi.spyOn(xmlExtractor, "extract");
     const t = routed();
-    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED]);
+    const r = await searchFilesRouted(t.deps(), query, [MIXED]);
     expect(r.ok && [...new Set(r.value.hits.map((h) => h.project))]).toEqual([SWH, IND]);
     expect(extract).toHaveBeenCalledTimes(1);
   });
@@ -274,7 +274,7 @@ describe("a routed search keeps its project's casing rules", () => {
   it("lowercases a Turkish project's words by Turkish rules", async () => {
     const TR = "/cache/tr.fwdata";
     const t = routed();
-    const r = await searchWorkspaceRouted(
+    const r = await searchFilesRouted(
       t.deps({ catalog: [{ project: TR, vernacular: ["tr"] }], defaultProject: TR }),
       query,
       [file("t.xml", '<p xml:lang="tr">\u0130stanbul I\u015f\u0131k</p>')],
@@ -292,18 +292,18 @@ describe("a routed search keeps its project's casing rules", () => {
     const t = routed();
     const ac = new AbortController();
     ac.abort();
-    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { signal: ac.signal });
+    const r = await searchFilesRouted(t.deps(), query, [MIXED], { signal: ac.signal });
     expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
   });
 });
 
-describe("searchWorkspaceRouted limits", () => {
+describe("searchFilesRouted limits", () => {
   it("starts no further serve once the run is aborted", async () => {
     const t = routed();
     const ac = new AbortController();
     const started: string[] = [];
     const base = t.deps();
-    const r = await searchWorkspaceRouted(
+    const r = await searchFilesRouted(
       {
         ...base,
         depsFor: async (p) => {
@@ -323,25 +323,19 @@ describe("searchWorkspaceRouted limits", () => {
 
   it("shares one wordform cap across projects and reports what was left out", async () => {
     const t = routed();
-    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { maxWordforms: 2 });
+    const r = await searchFilesRouted(t.deps(), query, [MIXED], { limits: { maxWordforms: 2 } });
     expect(t.asked[SWH]).toEqual(["kitabu", "mtoto"]);
-    expect(r.ok && r.value).toMatchObject({ truncated: 0, projectsLeftOut: [IND] });
+    // The other project's one word is past the shared cap: counted, never screened.
+    expect(t.asked[IND]).toBeUndefined();
+    expect(r.ok && r.value).toMatchObject({ wordforms: 2, truncated: 1 });
     expect(r.ok && r.value.hits.map((h) => h.wordform)).toEqual(["kitabu", "mtoto"]);
   });
 
-  it("still runs the next project while some of the cap is left", async () => {
+  it("still screens the next project's words while some of the cap is left", async () => {
     const t = routed();
-    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { maxWordforms: 3 });
+    const r = await searchFilesRouted(t.deps(), query, [MIXED], { limits: { maxWordforms: 3 } });
     expect(t.created).toContain(IND);
     expect(t.asked[IND]?.length).toBe(1);
-    expect(r.ok && r.value.projectsLeftOut).toEqual([]);
-  });
-
-  it("starts no serve for a project once the cap is spent, and reports it left out", async () => {
-    const t = routed();
-    const r = await searchWorkspaceRouted(t.deps(), query, [MIXED], { maxWordforms: 1 });
-    expect(t.created).not.toContain(IND);
-    expect(t.asked[IND]).toBeUndefined();
-    expect(r.ok && r.value.projectsLeftOut).toEqual([IND]);
+    expect(r.ok && r.value.truncated).toBe(0);
   });
 });

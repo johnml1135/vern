@@ -41,21 +41,20 @@ export {
 export {
   DEFAULT_MAX_WORDFORMS,
   type RoutedSearchDeps,
-  type RoutedSearchOptions,
   type SearchLimits,
-  searchWorkspace,
-  searchWorkspaceRouted,
   type WorkspaceDeps,
   type WorkspaceHit,
   type WorkspaceOutcome,
-  type WorkspaceSearchOptions,
 } from "./workspace.ts";
 export {
   DEFAULT_SEARCH_LIMITS,
+  filesAsCandidates,
   STREAM_BATCH,
   STREAM_MAX_OCCURRENCES,
   type StreamOptions,
   type StreamProgress,
+  searchFiles,
+  searchFilesRouted,
   searchWorkspaceStream,
   searchWorkspaceStreamRouted,
 } from "./workspace-stream.ts";

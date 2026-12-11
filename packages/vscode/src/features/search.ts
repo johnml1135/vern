@@ -13,8 +13,8 @@ import {
   type SearchLimits,
   type SourceFile,
   type StreamProgress,
-  searchWorkspace,
-  searchWorkspaceRouted,
+  searchFiles,
+  searchFilesRouted,
   searchWorkspaceStream,
   searchWorkspaceStreamRouted,
   vernacularFilter,
@@ -587,7 +587,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         sources({ path: read.get(file.path)?.fsPath ?? file.path, text: file.text });
       const routing = await deps.routing();
       if (routing)
-        return searchWorkspaceRouted({ ...routing, sources: sourcesOf }, q.value, files, {
+        return searchFilesRouted({ ...routing, sources: sourcesOf }, q.value, files, {
           signal,
           code,
         });
@@ -597,7 +597,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ?.ws()
         .filter((w) => w.kind === "vern")
         .map((w) => w.id);
-      return searchWorkspace(search.value, q.value, files, {
+      return searchFiles(search.value, q.value, files, {
         signal,
         code,
         ...(vernacular?.length ? { vernacular: vernacularFilter(vernacular, sourcesOf) } : {}),

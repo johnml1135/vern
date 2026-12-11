@@ -65,6 +65,8 @@ export interface StreamOptions {
   partialMs?: number;
   /** Words screened together; default `STREAM_BATCH`. */
   batch?: number;
+  /** What the host's own limits left out before the candidates were offered; added to the outcome's. */
+  omitted?: FileOmissions;
 }
 
 /** One project's share of a run: its grammar, its words, and the hits found so far. */
@@ -104,7 +106,7 @@ async function runStream(
   const signal = opts.signal;
   const cancelled = () => fail<WorkspaceOutcome>("cancelled", "search cancelled");
   const batchSize = opts.batch ?? STREAM_BATCH;
-  const omitted: FileOmissions = noOmissions();
+  const omitted: FileOmissions = { ...noOmissions(), ...opts.omitted };
   const skipped: string[] = [];
   const readErrors: ReadError[] = [];
   const problemFiles = new Set<string>();
@@ -144,7 +146,6 @@ async function runStream(
       problemFiles: [...problemFiles],
       wordforms: distinct,
       truncated,
-      projectsLeftOut: [],
       omitted,
       resolved: first?.resolved.resolved ?? ([] as ResolvedToken[]),
       prescreened,
@@ -361,6 +362,33 @@ export async function searchWorkspaceStream(
   );
 }
 
+/** Files already in memory as candidates, for callers that hold a scan (Guide queries, the word report). */
+export const filesAsCandidates = (files: readonly SourceFile[]): FileCandidate[] =>
+  files.map((f) => ({
+    path: f.path,
+    size: f.text.length,
+    ...(f.languageId ? { languageId: f.languageId } : {}),
+    read: () => f.text,
+  }));
+
+/** `searchWorkspaceStream` over files already read: the in-memory way into the one search path. */
+export const searchFiles = (
+  deps: WorkspaceDeps,
+  query: unknown,
+  files: readonly SourceFile[],
+  opts: StreamOptions & { vernacular?: VernacularFilter } = {},
+): Promise<Result<WorkspaceOutcome>> =>
+  searchWorkspaceStream(deps, query, filesAsCandidates(files), opts);
+
+/** `searchWorkspaceStreamRouted` over files already read. */
+export const searchFilesRouted = (
+  deps: RoutedSearchDeps,
+  query: unknown,
+  files: readonly SourceFile[],
+  opts: StreamOptions = {},
+): Promise<Result<WorkspaceOutcome>> =>
+  searchWorkspaceStreamRouted(deps, query, filesAsCandidates(files), opts);
+
 /** `searchWorkspaceStream` for files whose spans go to different projects (#21): one lane per project, opened on first use. */
 export async function searchWorkspaceStreamRouted(
   deps: RoutedSearchDeps,
@@ -381,6 +409,8 @@ export async function searchWorkspaceStreamRouted(
       }
       const out: Lane[] = [];
       for (const project of routing.projects) {
+        // A cancelled run must not start another serve.
+        if (opts.signal?.aborted) return fail("cancelled", "search cancelled");
         let lane = opened.get(project);
         if (!lane) {
           const d = await deps.depsFor(project);

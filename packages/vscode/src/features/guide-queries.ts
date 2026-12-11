@@ -1,5 +1,5 @@
 // Host side of the Guide's live `motif-query` blocks (#14): runs each block's `run:` line through the search path of #11
-// (searchWorkspaceRouted over PanGlossEngine.screen) over the workspace files. Read only; nothing here writes a Guide
+// (searchFilesRouted over PanGlossEngine.screen) over the workspace files. Read only; nothing here writes a Guide
 // or a project, and an engine that is not already loaded is never started. No `vscode` import.
 import {
   type CatalogProject,
@@ -8,12 +8,12 @@ import {
   type LanguageSources,
   queryOfRunLine,
   type Result,
-  type RoutedSearchOptions,
   type SourceFile,
-  searchWorkspaceRouted,
+  searchFilesRouted,
   type WorkspaceDeps,
   type WorkspaceOutcome,
 } from "@vern/engine";
+import type { CodeExtractors } from "@vern/extract";
 import { type FwmdDocument, fenceValues } from "@vern/fwmd";
 import type { GuideQueryHit, GuideQueryOutcome, GuideQueryResult } from "@vern/ui/host";
 
@@ -27,7 +27,7 @@ export interface QueryCorpus {
   omitted: FileOmissions;
   sources(file: SourceFile): LanguageSources;
   /** Code extractors for source files, as the search view uses them. */
-  code?: RoutedSearchOptions["code"];
+  code?: CodeExtractors;
 }
 
 export interface GuideQueryDeps {
@@ -199,7 +199,7 @@ async function runBlocks(doc: FwmdDocument, deps: GuideQueryDeps): Promise<Guide
     }
     // Only the chosen project is in the catalog: spans in another language are skipped, never sent elsewhere.
     const only = deps.catalog.filter((p) => p.project === project);
-    const r: Result<WorkspaceOutcome> = await searchWorkspaceRouted(
+    const r: Result<WorkspaceOutcome> = await searchFilesRouted(
       {
         catalog: only,
         defaultProject: project,

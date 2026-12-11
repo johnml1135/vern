@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { ServeClient, ServeEngine, ServeError } from "../src/index.ts";
-import { findWordforms, type Lexicon, searchWorkspace } from "../src/search/index.ts";
+import { findWordforms, type Lexicon, searchFiles } from "../src/search/index.ts";
 import { mapSegment } from "../src/segment.ts";
 import { MAX_REQUEST_LINE_BYTES } from "../src/serve-client.ts";
 
@@ -349,7 +349,7 @@ describe("ServeEngine and search with an abort signal", () => {
         throw new Error("a cancelled search must not screen");
       },
     };
-    const search = searchWorkspace(
+    const search = searchFiles(
       { engine: refuses, lexicon },
       {
         version: "motif.query.v2",

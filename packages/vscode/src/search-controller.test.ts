@@ -13,7 +13,6 @@ const outcome = (n: number): WorkspaceOutcome => ({
   problemFiles: [],
   wordforms: 0,
   truncated: 0,
-  projectsLeftOut: [],
   resolved: [],
   omitted: { files: 0, oversize: 0, overTotal: 0 },
 });

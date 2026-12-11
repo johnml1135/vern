@@ -18,21 +18,36 @@ const lexicon = {
 };
 
 /** A screen that keeps every word holding the root, and records each request: a stand-in for the tam grammar. */
-function fakeEngine() {
+function fakeEngine(hooks: { onScreen?: (call: number) => void } = {}) {
   const requests: string[][] = [];
-  const screen: PanGlossEngine["screen"] = async (_objects, words) => {
-    requests.push([...words]);
-    return {
-      ok: true,
-      value: {
-        rows: words.map((wordform, index) => ({
-          index,
-          wordform,
-          answer: (wordform.includes(GO) ? "maybe" : "no") as QueryAnswer,
-        })),
-        status: { state: "followed", members: [] },
-      },
-    };
+  const track = { inFlight: 0, startedAfterAbort: 0 };
+  const cancelledError = { ok: false as const, error: { code: "cancelled", message: "cancelled" } };
+  const screen: PanGlossEngine["screen"] = async (_objects, words, opts) => {
+    // Like the serve client: a request that starts after an abort is refused, one in flight ends cancelled.
+    if (opts?.signal?.aborted) {
+      track.startedAfterAbort++;
+      return cancelledError;
+    }
+    track.inFlight++;
+    try {
+      requests.push([...words]);
+      hooks.onScreen?.(requests.length);
+      await new Promise((r) => setTimeout(r, 1));
+      if (opts?.signal?.aborted) return cancelledError;
+      return {
+        ok: true,
+        value: {
+          rows: words.map((wordform, index) => ({
+            index,
+            wordform,
+            answer: (wordform.includes(GO) ? "maybe" : "no") as QueryAnswer,
+          })),
+          status: { state: "followed", members: [] },
+        },
+      };
+    } finally {
+      track.inFlight--;
+    }
   };
   const engine = {
     get state() {
@@ -42,7 +57,7 @@ function fakeEngine() {
     analyze: async () => ({ ok: false as const, error: { code: "unavailable", message: "stub" } }),
     screen,
   };
-  return { engine, requests };
+  return { engine, requests, track };
 }
 
 const tamilVern = () => vernacularFilter(["ta"], () => ({ default: "ta" }));
@@ -118,6 +133,8 @@ describe("searchWorkspaceStream", () => {
     expect(r.value.truncated).toBe(0);
     expect(r.value.prescreened).toBeGreaterThan(32_000);
     expect(r.value.files).toBe(1720);
+    // Memory follows the vocabulary, not the 1720 files: a generous bound (measured about 16 MB).
+    expect(peak).toBeLessThan(150_000_000);
     console.log(
       `large corpus: ${c.read()} files, ${(c.bytes() / 1e6).toFixed(1)} MB read, ${ms} ms, heap growth peak ${(peak / 1e6).toFixed(0)} MB, prescreen dropped ${r.value.prescreened} tokens, screened ${r.value.wordforms} distinct words in ${requests.length} requests`,
     );
@@ -171,6 +188,27 @@ describe("searchWorkspaceStream", () => {
     });
     expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
     expect(c.read()).toBeLessThanOrEqual(11);
+  });
+
+  it("cancelled during a screen batch: no further batch starts and none is left in flight", async () => {
+    const ac = new AbortController();
+    const { engine, requests, track } = fakeEngine({
+      // The abort lands while the second batch is being screened.
+      onScreen: (call) => {
+        if (call === 2) ac.abort();
+      },
+    });
+    const c = corpus({ noise: 0, tamil: 400 });
+    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, c.candidates, {
+      vernacular: tamilVern(),
+      signal: ac.signal,
+      batch: 20,
+    });
+    expect(r).toMatchObject({ ok: false, error: { code: "cancelled" } });
+    expect(requests).toHaveLength(2);
+    expect(track.startedAfterAbort).toBe(0);
+    expect(track.inFlight).toBe(0);
+    expect(c.read()).toBeLessThan(400);
   });
 
   it("reports what the limits left out, with the limits in force", async () => {

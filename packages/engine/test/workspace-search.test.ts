@@ -15,7 +15,7 @@ import {
   resolveQuery,
   SEARCHABLE_EXTENSIONS,
   ServeEngine,
-  searchWorkspace,
+  searchFiles,
   vernacularFilter,
 } from "../src/index.ts";
 import { segmenter } from "./segmenter.ts";
@@ -383,7 +383,7 @@ describe("findWordforms", () => {
   });
 });
 
-describe("searchWorkspace", () => {
+describe("searchFiles", () => {
   const engines: ServeEngine[] = [];
   afterEach(() => Promise.all(engines.splice(0).map((e) => e.dispose())));
   async function engine(): Promise<ServeEngine> {
@@ -429,7 +429,7 @@ describe("searchWorkspace", () => {
 
   it("resolves a gloss, screens the distinct wordforms and attaches occurrences", async () => {
     const { screen, asked } = screenOf({ membaca: "maybe", bacaan: "undecided" });
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: "read" } },
       [
@@ -466,7 +466,7 @@ describe("searchWorkspace", () => {
 
   it("returns an unmatched gloss as an error and screens nothing", async () => {
     const { screen, asked } = screenOf({});
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: "nothing" } },
       [{ path: "a.txt", text: "membaca" }],
@@ -477,19 +477,19 @@ describe("searchWorkspace", () => {
 
   it("limits the wordforms screened and says how many were left out", async () => {
     const { screen, asked } = screenOf({});
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "aa bb cc" }],
-      { maxWordforms: 2 },
+      { limits: { maxWordforms: 2 } },
     );
     expect(asked.words).toEqual(["aa", "bb"]);
-    expect(r.ok && r.value).toMatchObject({ wordforms: 3, truncated: 1 });
+    expect(r.ok && r.value).toMatchObject({ wordforms: 2, truncated: 1 });
   });
 
   it("tries the lowercase form of a capitalised word the grammar does not accept", async () => {
     const { screen, asked } = screenOf({ membaca: "maybe" });
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "Membaca buku\nXqzvk" }],
@@ -511,7 +511,7 @@ describe("searchWorkspace", () => {
 
   it("keeps a capitalised word's own answer when the grammar accepts it", async () => {
     const { screen } = screenOf({ Bacaan: "undecided", bacaan: "maybe" });
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "Bacaan" }],
@@ -523,7 +523,7 @@ describe("searchWorkspace", () => {
 
   it("finds no words in files with nothing readable and still answers", async () => {
     const { screen } = screenOf({});
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [],
@@ -535,7 +535,7 @@ describe("searchWorkspace", () => {
     const ac = new AbortController();
     ac.abort();
     const { screen } = screenOf({ membaca: "maybe" });
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "membaca" }],
@@ -546,7 +546,7 @@ describe("searchWorkspace", () => {
 
   it("tries a Turkish word's lowercase under the vernacular's own casing rules", async () => {
     const { screen, asked } = screenOf({});
-    await searchWorkspace(
+    await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "\u0130stanbul I\u015f\u0131k" }],
@@ -562,7 +562,7 @@ describe("searchWorkspace", () => {
 
   it("composes the lowercase form to NFC, and falls back when the tag is not valid", async () => {
     const { screen, asked } = screenOf({});
-    await searchWorkspace(
+    await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "E\u0301cole" }],
@@ -573,7 +573,7 @@ describe("searchWorkspace", () => {
 
   it("marks a hit that stands on the lowercase answer", async () => {
     const { screen } = screenOf({ membaca: "maybe", bacaan: "maybe" });
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "Membaca bacaan" }],
@@ -585,7 +585,7 @@ describe("searchWorkspace", () => {
 
   it("orders hits confirmed, maybe, undecided whatever the file order", async () => {
     const { screen } = screenOf({ bacaan: "undecided", baca: "maybe", membaca: "maybe" });
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "bacaan baca membaca" }],
@@ -599,7 +599,7 @@ describe("searchWorkspace", () => {
       msasByGloss: () => [{ entryId: ROOT_BACA, msaIds: ["00000000-0000-0000-0000-0000000000ff"] }],
     };
     const { screen } = screenOf({ membaca: "maybe" });
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon: other },
       { version: "motif.query.v2", from: "wordforms", where: { morph: "read" } },
       [{ path: "a.txt", text: "membaca" }],
@@ -611,7 +611,7 @@ describe("searchWorkspace", () => {
   it("passes the omitted files through and does not search a cancelled run's files", async () => {
     const { screen } = screenOf({});
     const omitted = { files: 3, oversize: 1, overTotal: 2 };
-    const r = await searchWorkspace(
+    const r = await searchFiles(
       { engine: withScreen(await engine(), screen), lexicon },
       { version: "motif.query.v2", from: "wordforms", where: { morph: `entry:${ROOT_BACA}` } },
       [{ path: "a.txt", text: "aa" }],
