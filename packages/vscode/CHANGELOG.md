@@ -2,7 +2,7 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
-## 0.3.0 (Preview)
+## 0.3.1 (Preview)
 
 First Visual Studio Marketplace release. Changes since 0.2.0:
 
@@ -18,21 +18,25 @@ First Visual Studio Marketplace release. Changes since 0.2.0:
 - **Root Finder.** Proposes roots for rejected words in batches, with ranked candidates, expandable parses and per-row Accept, Edit and Reject. Accepting saves a roots file and re-checks the words it explains.
 - **Word report.** `Vern: Word Report` writes per-language totals, the primary language, a per-file table and unknown words as Markdown, for a workspace, folder or file.
 - **Language status bar.** Each document's primary language and the share of accepted words per language.
-- **Download sample grammar.** `Vern: Download sample grammar` fetches a pinned, sha256-checked release from motif-sample-grammars (once a sample is pinned in the build) into a folder outside FieldWorks and shows its licence and sources.
+- **Download sample grammar.** `Vern: Download sample grammar` fetches the pinned, sha256-checked `tam-v0.1.0` release from motif-sample-grammars (#210, #67) into a folder outside FieldWorks and shows its licence and sources.
 - **Extension API.** `getPanGloss()` lets other extensions read the bundled PanGloss path and version.
 - **Spell check.** Reads `.pangloss` word and ignore lists, imports FieldWorks added words, sends PanGloss each span's ordered languages and checks only the visible and edited lines. "Add stem" and "Other..." in the quick-fix menu add a root from the grammar's own stem classes.
 
 ### Changed
 
 - The search view is a keyboard-navigable results tree grouped by file, with a morpheme picker and filter chips.
-- The Analysis panel is an interlinear card with parse tabs.
+- The analysis hover is a dense FieldWorks-style interlinear table per analysis (Word, Morphemes, Lex. Entries with affix markers, Lex. Gloss, Lex. Gram. Info.), with "Open in panel" (#212).
+- The Analysis panel has one tab per analysis, in the same dense layout (#212).
+- Suggest answers of kind phonetic, with a numeric cost field, map to quick fixes in PanGloss order (#203).
 - Webviews share one VS Code-native control kit with codicons.
 - New fern-frond activity-bar icon.
-- Bundled PanGloss is v0.39.31 (was v0.39.24 at 0.2.0). Roots files are schema version 2 with camelCase keys; a version 1 file is refused with a message to recreate it.
+- Bundled PanGloss is v0.39.31 (was v0.39.24 at 0.2.0) (#209). Roots files are schema version 2 with camelCase keys; a version 1 file is refused with a message to recreate it.
 - The Search editor panel is gone; Search lives in the Vern sidebar.
 
 ### Fixed
 
 - Spell diagnostics clear when a file is deleted or renamed away.
+- PanGloss import warnings notify once per change in the set, keyed by source project, not once per FieldWorks save (#196).
+- The activity-bar fern icon is optically centred (#211).
 - A setting change drops the running PanGloss resolution so the next call reads the new value, and a setting that changes nothing no longer stops running serves.
 - Several Root Finder, Words and Search focus, keyboard and accessibility fixes.
