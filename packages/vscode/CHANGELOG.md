@@ -9,7 +9,7 @@ First Visual Studio Marketplace release. Changes since 0.2.0:
 ### Marketplace
 
 - The extension is published as `johnml1135.vern`, marked Preview, with a Marketplace README, this changelog and the MIT licence in its manifest.
-- One build per platform: win32-x64, linux-x64, linux-arm64, darwin-x64 and darwin-arm64.
+- One build per platform: win32-x64, win32-arm64, linux-x64, linux-arm64, linux-armhf, alpine-x64, alpine-arm64, darwin-x64 and darwin-arm64 (every platform VS Code ships for, except web). Alpine builds carry the musl PanGloss binary; linux-armhf was smoke-tested only under qemu.
 - PanGloss's licence and third-party notices ship inside every build.
 
 ### New
@@ -28,7 +28,7 @@ First Visual Studio Marketplace release. Changes since 0.2.0:
 - The Analysis panel is an interlinear card with parse tabs.
 - Webviews share one VS Code-native control kit with codicons.
 - New fern-frond activity-bar icon.
-- Bundled PanGloss is v0.39.30 (was v0.39.24 at 0.2.0). Roots files are schema version 2 with camelCase keys; a version 1 file is refused with a message to recreate it.
+- Bundled PanGloss is v0.39.31 (was v0.39.24 at 0.2.0). Roots files are schema version 2 with camelCase keys; a version 1 file is refused with a message to recreate it.
 - The Search editor panel is gone; Search lives in the Vern sidebar.
 
 ### Fixed

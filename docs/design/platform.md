@@ -13,7 +13,7 @@ eslint 10.16.0, prettier 3.10.2, @vscode-elements/elements 2.5.1, @vscode-elemen
 - PanGloss v0.39.17 assets (`gh release view v0.39.17 -R sillsdev/PanGloss --json assets`): only
   `pangloss-linux-x64` (18,081,104 B, sha256 faae2974f741a5d4e246e1cb39dc1601fb2e006aa644dd943f9fa48395e7b742) and
   `pangloss-win-x64.exe` (17,455,616 B, sha256 47eaebec5e6c7c2edc40db627605b84a85ba59050a1ace5cbcbf8ee3db85d3b2),
-  plus `.sha256` sidecars and THIRD_PARTY_NOTICES.md. No macOS, no arm64. (`pangloss.exe` duplicates the win asset.)
+  plus `.sha256` sidecars and THIRD_PARTY_NOTICES.md. No macOS, no arm64. (`pangloss.exe` duplicates the win asset.) Superseded: since v0.39.31 PanGloss ships nine native assets and vern pins them all (decisions.md O68).
 - `gh` could download it for the owner. UNVERIFIED: whether sillsdev/PanGloss is public. If private, anonymous download
   on a tester's machine fails and bundling is the only option (see Q1 below).
 - VS Code docs: Linux CI needs Xvfb; official GitHub Actions recipe is `xvfb-run -a npm test` guarded by

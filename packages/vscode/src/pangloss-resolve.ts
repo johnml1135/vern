@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, createReadStream, createWriteStream } from "node:fs";
+import { constants, createReadStream, createWriteStream, existsSync } from "node:fs";
 import { access, chmod, mkdir, rename, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
@@ -29,11 +29,49 @@ export function parsePin(json: string): Pin {
   return pin;
 }
 
-export function platformKey(platform: string, arch: string): string | undefined {
-  if (platform === "win32") return arch === "x64" ? "win32-x64" : undefined;
-  if (platform !== "linux" && platform !== "darwin") return undefined;
-  if (arch !== "x64" && arch !== "arm64") return undefined;
-  return `${platform}-${arch}`;
+export type Libc = "glibc" | "musl";
+
+/**
+ * The pin key (= the vsce target) for this machine. Alpine is musl Linux: VS Code installs the
+ * `alpine-*` vsix there, and a glibc binary does not run on it, so `libc` picks `alpine-*` over
+ * `linux-*`. 32-bit ARM exists only for glibc (`linux-armhf`, node's `arm`).
+ */
+export function platformKey(
+  platform: string,
+  arch: string,
+  libc: Libc = "glibc",
+): string | undefined {
+  switch (platform) {
+    case "win32":
+      return arch === "x64" || arch === "arm64" ? `win32-${arch}` : undefined;
+    case "darwin":
+      return arch === "x64" || arch === "arm64" ? `darwin-${arch}` : undefined;
+    case "linux":
+      if (arch === "x64" || arch === "arm64")
+        return `${libc === "musl" ? "alpine" : "linux"}-${arch}`;
+      return arch === "arm" && libc === "glibc" ? "linux-armhf" : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * musl or glibc, from what the running Node reports: its diagnostic report header carries
+ * `glibcVersionRuntime` only on glibc. Where the report is unavailable, Alpine's own marker file decides.
+ * Only meaningful on Linux.
+ */
+export function detectLibc(
+  report: () => { header?: { glibcVersionRuntime?: string } } | undefined = () =>
+    process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined,
+  alpineMarker: () => boolean = () => existsSync("/etc/alpine-release"),
+): Libc {
+  try {
+    const header = report()?.header;
+    if (header) return header.glibcVersionRuntime ? "glibc" : "musl";
+  } catch {
+    // fall through to the marker file
+  }
+  return alpineMarker() ? "musl" : "glibc";
 }
 
 export function cachePath(storageDir: string, pin: Pin, asset: PinAsset): string {
@@ -63,6 +101,8 @@ export interface ResolveInput {
   pin: Pin;
   platform: string;
   arch: string;
+  /** Linux only: musl (Alpine) or glibc; default glibc. The host passes `detectLibc()`. */
+  libc?: Libc;
   /** The extension's globalStorage directory. */
   storageDir: string;
   /** Folder of a vsix-bundled binary (`dist/bin`); used when the file is there and matches the pin. */
@@ -93,7 +133,7 @@ export type Inspection =
 
 export async function inspectPangloss(input: ResolveInput): Promise<Inspection> {
   if (input.override) return { kind: "override", path: input.override };
-  const key = platformKey(input.platform, input.arch);
+  const key = platformKey(input.platform, input.arch, input.libc);
   const asset = key ? input.pin.assets[key] : undefined;
   if (!asset) return { kind: "unsupported", platform: input.platform, arch: input.arch };
   if (input.bundledDir) {
@@ -137,7 +177,7 @@ export async function resolvePangloss(input: ResolveInput): Promise<Resolution> 
         kind: "unsupported",
         platform: found.platform,
         arch: found.arch,
-        message: `Vern has no PanGloss build for ${found.platform}-${found.arch} (Windows x64, Linux x64 and arm64, macOS x64 and arm64 only). Set vern.pangloss.path to use your own binary.`,
+        message: `Vern has no PanGloss build for ${found.platform}-${found.arch} (Windows x64 and arm64, Linux x64, arm64 and armhf, Alpine x64 and arm64, macOS x64 and arm64 only). Set vern.pangloss.path to use your own binary.`,
       };
     case "corrupt":
       // A truncated or edited cache entry: drop it and fetch it again.

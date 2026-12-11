@@ -1,32 +1,52 @@
 {
   "schema": 1,
   "repo": "sillsdev/PanGloss",
-  "tag": "v0.39.30",
+  "tag": "v0.39.31",
   "assets": {
+    "alpine-arm64": {
+      "name": "pangloss-alpine-arm64",
+      "sha256": "3f9a8a0cc99dd9bfdd6e50bc14ebd0901cf839cdd85f02225b08a06fe4f7ac48",
+      "size": 17543128
+    },
+    "alpine-x64": {
+      "name": "pangloss-alpine-x64",
+      "sha256": "c5422f9ef61b400be8f20470785d36379ee0f3b23d1fa6b1e77c14620cfbcbb9",
+      "size": 19903840
+    },
     "darwin-arm64": {
       "name": "pangloss-osx-arm64",
-      "sha256": "9ba489b75362fcbe3148d863694116a6505fbbdb7655422d2b6db44e76278179",
-      "size": 16618672
+      "sha256": "318a051380cdd0439994a192e83097f8aecd0aa6a57116ea60cb60c3346915fa",
+      "size": 16619040
     },
     "darwin-x64": {
       "name": "pangloss-osx-x64",
-      "sha256": "770a7732e9a31b2db7fac1fea5fe44e5964aa46cb205ef63fc54d7da56ce7c93",
-      "size": 18424776
+      "sha256": "fcb9d3d189f23c43396362ee00d760abcf47c4d4166e9ee5530f473c5299abae",
+      "size": 18428992
     },
     "linux-arm64": {
       "name": "pangloss-linux-arm64",
-      "sha256": "e1eb8994b31b09f20723966db736346aff86fb1ba9b0302e265d1b898671e19b",
-      "size": 17627792
+      "sha256": "2e48d7c2c419d525b5f0a1dbb9230db289c7e397f77952f0e8c25ba271ee2d46",
+      "size": 17631744
+    },
+    "linux-armhf": {
+      "name": "pangloss-linux-armhf",
+      "sha256": "4c43b99759ecaf48c3a118edad16a0a572abe2a9063e2095ee773c0f17fc5bb5",
+      "size": 17640432
     },
     "linux-x64": {
       "name": "pangloss-linux-x64",
-      "sha256": "73b11f140a1f0b6e3e6b7303b47c701c77198965ce73954115464e29a2687ecd",
-      "size": 19754576
+      "sha256": "05c2d03d43650be7c07f121094f85ef88c30bf14bbbb2b88feb28eb41de51d4c",
+      "size": 19761896
+    },
+    "win32-arm64": {
+      "name": "pangloss-win-arm64.exe",
+      "sha256": "6a69c43b01f9cfab3054a07cc48827dc8cbc4f4b07df4d9e23398fef74edd414",
+      "size": 15656448
     },
     "win32-x64": {
       "name": "pangloss-win-x64.exe",
-      "sha256": "a629b40b987b00e03b830c39584579005c128dd4bd1ea15d2259e580329b5502",
-      "size": 19109888
+      "sha256": "b18d4db3a77125f7284e16177a52e52aa6345b55571963553c720c0582e312c3",
+      "size": 19113472
     }
   },
   "notices": {

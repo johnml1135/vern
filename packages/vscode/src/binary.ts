@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { Located } from "./pangloss-locator.ts";
-import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
+import { detectLibc, parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 
 /** Prepares the pangloss binary behind a progress notification and says how it went; shows nothing on failure. */
 export async function locateBinary(context: vscode.ExtensionContext): Promise<Located> {
@@ -23,6 +23,7 @@ export async function locateBinary(context: vscode.ExtensionContext): Promise<Lo
         ),
         platform: process.platform,
         arch: process.arch,
+        libc: process.platform === "linux" ? detectLibc() : undefined,
         storageDir: context.globalStorageUri.fsPath,
         bundledDir: join(context.extensionPath, "dist", "bin"),
         override: cfg.get<string>("pangloss.path"),

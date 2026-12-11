@@ -4,7 +4,7 @@ Vern is a tech demo. These steps cover what works in v0.2.0. The [README](../REA
 
 ## Install
 
-1. Download the `.vsix` for your machine from the [releases page](https://github.com/johnml1135/vern/releases): `vern-win32-x64`, `vern-linux-x64`, `vern-linux-arm64`, `vern-darwin-x64` or `vern-darwin-arm64`.
+1. Download the `.vsix` for your machine from the [releases page](https://github.com/johnml1135/vern/releases): `vern-win32-x64`, `vern-win32-arm64`, `vern-linux-x64`, `vern-linux-arm64`, `vern-linux-armhf`, `vern-alpine-x64`, `vern-alpine-arm64`, `vern-darwin-x64` or `vern-darwin-arm64`. Alpine (musl) Linux uses the `alpine` files; VS Code picks the right one from the Marketplace by itself.
 2. In VS Code run `Extensions: Install from VSIX...` and pick the file, or run `code --install-extension vern-<target>.vsix`.
 
 The vsix carries the PanGloss binary that vern is pinned to (`pangloss.pin.json`), so no download happens at first use. To try a different binary, set `vern.pangloss.path`.

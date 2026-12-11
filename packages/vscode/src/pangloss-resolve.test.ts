@@ -16,7 +16,9 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   cachePath,
+  detectLibc,
   downloadUrl,
+  inspectPangloss,
   type Pin,
   parsePin,
   platformKey,
@@ -93,17 +95,84 @@ describe("pin file", () => {
   it("maps platforms", () => {
     expect(platformKey("linux", "x64")).toBe("linux-x64");
     expect(platformKey("win32", "x64")).toBe("win32-x64");
+    expect(platformKey("win32", "arm64")).toBe("win32-arm64");
     expect(platformKey("linux", "arm64")).toBe("linux-arm64");
+    expect(platformKey("linux", "arm")).toBe("linux-armhf");
     expect(platformKey("darwin", "arm64")).toBe("darwin-arm64");
     expect(platformKey("darwin", "x64")).toBe("darwin-x64");
-    expect(platformKey("win32", "arm64")).toBeUndefined();
+    expect(platformKey("win32", "ia32")).toBeUndefined();
+    expect(platformKey("darwin", "arm")).toBeUndefined();
     expect(platformKey("linux", "ia32")).toBeUndefined();
     expect(platformKey("freebsd", "x64")).toBeUndefined();
   });
+  it("maps musl Linux to the alpine targets", () => {
+    expect(platformKey("linux", "x64", "musl")).toBe("alpine-x64");
+    expect(platformKey("linux", "arm64", "musl")).toBe("alpine-arm64");
+    expect(platformKey("linux", "x64", "glibc")).toBe("linux-x64");
+    // no musl 32-bit ARM build is published
+    expect(platformKey("linux", "arm", "musl")).toBeUndefined();
+    // libc means nothing off Linux
+    expect(platformKey("darwin", "arm64", "musl")).toBe("darwin-arm64");
+    expect(platformKey("win32", "x64", "musl")).toBe("win32-x64");
+  });
+  it("detects musl from the diagnostic report, then from Alpine's marker file", () => {
+    const never = () => {
+      throw new Error("marker must not be consulted");
+    };
+    expect(detectLibc(() => ({ header: { glibcVersionRuntime: "2.39" } }), never)).toBe("glibc");
+    expect(detectLibc(() => ({ header: {} }), never)).toBe("musl");
+    expect(
+      detectLibc(
+        () => undefined,
+        () => true,
+      ),
+    ).toBe("musl");
+    expect(
+      detectLibc(
+        () => undefined,
+        () => false,
+      ),
+    ).toBe("glibc");
+    const broken = () => {
+      throw new Error("report unavailable");
+    };
+    expect(detectLibc(broken, () => true)).toBe("musl");
+    expect(detectLibc(broken, () => false)).toBe("glibc");
+  });
   it("pins every platform the vsix targets", () => {
-    for (const k of ["linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64", "win32-x64"]) {
+    const targets = [
+      "win32-x64",
+      "win32-arm64",
+      "linux-x64",
+      "linux-arm64",
+      "linux-armhf",
+      "alpine-x64",
+      "alpine-arm64",
+      "darwin-x64",
+      "darwin-arm64",
+    ];
+    expect(Object.keys(realPin.assets).sort()).toEqual([...targets].sort());
+    for (const k of targets) {
       expect(realPin.assets[k]?.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
+  });
+  it("downloads the alpine asset on musl and the glibc one otherwise", async () => {
+    const two: Pin = {
+      ...pin,
+      assets: {
+        "linux-x64": { name: "g.bin", sha256: "a".repeat(64), size: 1 },
+        "alpine-x64": { name: "m.bin", sha256: "b".repeat(64), size: 1 },
+      },
+    };
+    const input = { pin: two, platform: "linux", arch: "x64", storageDir: store() };
+    expect(await inspectPangloss({ ...input, libc: "musl" })).toMatchObject({
+      kind: "needs-download",
+      asset: { name: "m.bin" },
+    });
+    expect(await inspectPangloss(input)).toMatchObject({
+      kind: "needs-download",
+      asset: { name: "g.bin" },
+    });
   });
 });
 

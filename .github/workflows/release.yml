@@ -22,7 +22,7 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  # The platforms are the asset keys of pangloss.pin.json, so adding one (win32-arm64 next) is a pin change.
+  # The platforms are the asset keys of pangloss.pin.json, so adding one is a pin change. A key is the vsce target name.
   targets:
     runs-on: ubuntu-latest
     outputs:

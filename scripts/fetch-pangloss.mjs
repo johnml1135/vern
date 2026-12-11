@@ -2,7 +2,7 @@
 // checks its sha256 against pangloss.pin.json, then does the same for PanGloss's LICENSE and
 // THIRD_PARTY_NOTICES.md at the pinned tag (into dist/pangloss-notices, shipped in the vsix because the
 // binary is redistributed). Used by the release workflow before `vsce package`.
-// Usage: node scripts/fetch-pangloss.mjs <linux-x64|linux-arm64|darwin-x64|darwin-arm64|win32-x64>
+// Usage: node scripts/fetch-pangloss.mjs <a key of pangloss.pin.json assets: win32-x64, win32-arm64, linux-x64, linux-arm64, linux-armhf, alpine-x64, alpine-arm64, darwin-x64, darwin-arm64>
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

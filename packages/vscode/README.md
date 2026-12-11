@@ -26,7 +26,7 @@ The screenshots are real output on a conformance test grammar.
 ## What you need
 
 - **A FieldWorks project.** Vern reads the project's `.fwdata` file as last saved, so save in FieldWorks first. Run `Vern: Pick FieldWorks Project`. Vern looks in `vern.projectsFolder`, or in `C:\ProgramData\SIL\FieldWorks\Projects` when that is empty. To try Vern without a project, run `Vern: Download sample grammar`, which fetches a published sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars) once a sample is pinned in the build.
-- **A supported platform.** Vern publishes one build per platform: Windows x64, Linux x64, Linux arm64, macOS x64 and macOS arm64. VS Code picks the right one. The macOS PanGloss binaries are unsigned and have not been tested on a Mac, so Gatekeeper may block them. There is no web version.
+- **A supported platform.** Vern publishes one build per platform: Windows x64 and arm64, Linux x64, arm64 and armhf, Alpine Linux x64 and arm64, macOS x64 and macOS arm64 (every platform VS Code ships for, except web). VS Code picks the right one. The Linux armhf build was smoke-tested only under qemu. The macOS PanGloss binaries are unsigned and have not been tested on a Mac, so Gatekeeper may block them. There is no web version.
 - **VS Code 1.100 or later.**
 
 ## PanGloss is bundled
