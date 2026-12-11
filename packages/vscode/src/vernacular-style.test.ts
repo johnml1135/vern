@@ -145,3 +145,32 @@ describe("contrast of the contributed colour defaults (WCAG AA is 4.5:1)", () =>
         expect(contrastRatio(added[kind] as string, bg)).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe("the manifest", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+    contributes: {
+      commands: { command: string; title: string }[];
+      configuration: { properties: Record<string, { default?: unknown; enum?: string[] }> };
+    };
+  };
+  const props = pkg.contributes.configuration.properties;
+
+  it("has the five independent settings with the default of fern and nothing else, and no vern.vernacular.style", () => {
+    expect(
+      ["color", "bold", "italic", "underline", "font"].map(
+        (k) => props[`vern.vernacular.${k}`]?.default,
+      ),
+    ).toEqual(["fern", false, false, "none", ""]);
+    expect(props["vern.vernacular.style"]).toBeUndefined();
+  });
+
+  it("offers no wavy underline (that is the spell squiggle)", () => {
+    expect(props["vern.vernacular.underline"]?.enum).toEqual(["none", "dotted", "solid"]);
+  });
+
+  it("contributes the Configure command", () => {
+    expect(
+      pkg.contributes.commands.find((c) => c.command === "vern.vernacular.configure")?.title,
+    ).toBe("Vern: Configure Vernacular Font");
+  });
+});

@@ -30,6 +30,19 @@ All of it reads your FieldWorks project and never writes to it.
 
 The screenshots are real output on the MIT conformance witness grammar. A CI step renders them (`scripts/screenshots.mjs`).
 
+## Vernacular text
+
+Vernacular text in a Vern document (spans in one of the project's vernacular writing systems, not the analysis language) is drawn in fern green, in light, dark and high-contrast themes. Run **Vern: Configure Vernacular Font** to choose the colour (fern, the theme's own green, a custom `#rrggbb`, or none), bold, italic, a dotted or solid underline and the font, with a live preview, and where to keep the choice.
+
+The same fields are settings `vern.vernacular.color`, `.bold`, `.italic`, `.underline` and `.font`, or `vernacular` in the project's `.pangloss/pangloss.config.json` so a team sees the same thing. Highest wins, field by field: project file, workspace settings, user settings, default.
+
+```json
+{ "version": 1, "vernacular": { "color": "theme", "underline": "dotted" },
+  "writingSystems": { "ta-Taml": { "font": "Noto Sans Tamil" } } }
+```
+
+The font is the writing system's `font` from the file's front matter, else this config; a font you do not have falls back to the editor font. Set `vern.vernacular.font` to `off` if your VS Code ignores it.
+
 ## Off until PanGloss ships it
 
 These are built or planned on the Vern side and wait for PanGloss.
@@ -39,7 +52,7 @@ These are built or planned on the Vern side and wait for PanGloss.
 - Live checks of added roots (#915).
 - Sentence language (#916).
 
-Not planned for 0.2.0: inline font or input switching in the editor (the Guide preview shows fonts and direction per writing system; per-span input waits for Paratext 10), a WASM backend and a web demo (parked until after Speller 1.0), and Paratext 10.
+Not planned for 0.2.0: input switching in the editor (the Guide preview shows fonts and direction per writing system; per-span input waits for Paratext 10), a WASM backend and a web demo (parked until after Speller 1.0), and Paratext 10.
 
 The Guide viewer and editor are meant to become the basis for Paratext 10 apps later.
 
