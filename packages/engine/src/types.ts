@@ -357,7 +357,7 @@ export interface CheckOptions extends RequestOptions {
 /** `kind` and `edits` as PanGloss `suggest` reports them (serve-protocol.md, Op `suggest`, v0.39.25). */
 export interface Suggestion {
   word: string;
-  kind: "case" | "diacritic" | "edit";
+  kind: "case" | "diacritic" | "edit" | "phonetic";
   edits: number;
 }
 

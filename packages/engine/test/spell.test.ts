@@ -506,7 +506,7 @@ describe("suggest settings and slow mode", () => {
     expect(r).toMatchObject({ ok: true, value: { screen: "used", maxEditsApplied: 2 } });
   });
 
-  it("refuses a script suggestion kind: the wire has case, diacritic and edit only", async () => {
+  it("refuses a script suggestion kind: the wire has case, diacritic, edit and phonetic only", async () => {
     // Hand-written: a real binary never says `script`.
     const e = await serve(
       ["suggest", "screen"],
@@ -523,6 +523,75 @@ describe("suggest settings and slow mode", () => {
                 status: "suggestions",
                 complete: true,
                 suggestions: [{ word: "kitabu", kind: "script", edits: 0 }],
+              },
+            ],
+          },
+        },
+      ],
+    );
+    expect(await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({
+      ok: false,
+    });
+  });
+
+  it("maps phonetic suggestions in the returned order, with a numeric cost field ignored", async () => {
+    // Hand-written: the wire shape of PanGloss #1168/#1189 (phonetic kind; a required `cost` is coming, #1149).
+    const e = await serve(
+      ["suggest", "screen"],
+      [
+        {
+          request: { op: "suggest", word: "q", maxSuggestions: 10, timeoutMs: 1000 },
+          response: {
+            type: "result",
+            op: "suggest",
+            word: "q",
+            results: [
+              {
+                language: "swh",
+                status: "suggestions",
+                complete: true,
+                suggestions: [
+                  { word: "zeta", kind: "phonetic", edits: 3, cost: 2.5 },
+                  { word: "alfa", kind: "edit", edits: 1, cost: 1 },
+                  { word: "beta", kind: "phonetic", edits: 2, cost: 0.25 },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    );
+    expect(await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({
+      ok: true,
+      value: {
+        suggestions: [
+          { word: "zeta", kind: "phonetic", edits: 3 },
+          { word: "alfa", kind: "edit", edits: 1 },
+          { word: "beta", kind: "phonetic", edits: 2 },
+        ],
+      },
+    });
+  });
+
+  it("still refuses an unknown kind next to phonetic", async () => {
+    const e = await serve(
+      ["suggest", "screen"],
+      [
+        {
+          request: { op: "suggest", word: "q", maxSuggestions: 10, timeoutMs: 1000 },
+          response: {
+            type: "result",
+            op: "suggest",
+            word: "q",
+            results: [
+              {
+                language: "swh",
+                status: "suggestions",
+                complete: true,
+                suggestions: [
+                  { word: "a", kind: "phonetic", edits: 1 },
+                  { word: "b", kind: "sound", edits: 1 },
+                ],
               },
             ],
           },

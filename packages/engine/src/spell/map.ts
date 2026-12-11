@@ -76,7 +76,7 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
   return { ok: true, value: out };
 }
 
-const KINDS = ["case", "diacritic", "edit"] as const;
+const KINDS = ["case", "diacritic", "edit", "phonetic"] as const;
 
 function mapSuggestion(raw: unknown): Suggestion | undefined {
   if (!isObj(raw) || typeof raw.word !== "string" || raw.word === "") return undefined;
