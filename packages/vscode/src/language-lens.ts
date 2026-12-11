@@ -174,9 +174,26 @@ export interface WritingSystemKinds {
   readonly kind: string;
 }
 
+/** A tag's language and script, the script filled in by likely subtags (`ta` is `ta`+`Taml`); undefined for a tag Intl rejects. */
+function languageScript(tag: string): string | undefined {
+  try {
+    const l = new Intl.Locale(tag).maximize();
+    return `${l.language}-${l.script ?? ""}`;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Two tags name the same language in the same script: `ta` and `ta-Taml` do, `ta` and `ta-Latn` do not. Unparseable tags match only exactly, ignoring case. */
+export function sameLanguageScript(a: string, b: string): boolean {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
+  const x = languageScript(a);
+  return x !== undefined && x === languageScript(b);
+}
+
 /**
- * The spans in a vernacular language: the span's language is the id of one of the project's vernacular
- * writing systems (`kind` "vern", compared case-insensitively) and not also one of its analysis writing systems.
+ * The spans in a vernacular language: the span's language is one of the project's vernacular writing systems
+ * (`kind` "vern"; same language and script, see `sameLanguageScript`) and not also one of its analysis writing systems.
  * A span with nothing declared is "(assumed) primary", the project's default vernacular, so it counts as vernacular
  * only through the same test; the analysis language and text in other languages never do. No project, no spans.
  */
@@ -184,15 +201,12 @@ export function vernacularSpans(
   spans: readonly LensSpan[],
   writingSystems: readonly WritingSystemKinds[],
 ): LensSpan[] {
-  const ids = (kind: string) =>
-    new Set(writingSystems.filter((w) => w.kind === kind).map((w) => w.id.toLowerCase()));
+  const ids = (kind: string) => writingSystems.filter((w) => w.kind === kind).map((w) => w.id);
   const vern = ids("vern");
-  if (vern.size === 0) return [];
+  if (vern.length === 0) return [];
   const analysis = ids("analysis");
-  return spans.filter((s) => {
-    const l = s.language.toLowerCase();
-    return vern.has(l) && !analysis.has(l);
-  });
+  const matches = (l: string, of: readonly string[]) => of.some((id) => sameLanguageScript(l, id));
+  return spans.filter((s) => matches(s.language, vern) && !matches(s.language, analysis));
 }
 
 /** A document longer than this (characters) is decorated in the visible range only (the spell check's approach, #216). */
@@ -226,4 +240,61 @@ export function vernacularPlan(
   const vern = vernacularSpans(spans, writingSystems);
   plan[style] = ranges ? spansInRanges(vern, ranges) : vern;
   return plan;
+}
+
+export type VernacularType = Exclude<VernacularStyle, "off">;
+const VERNACULAR_TYPES: readonly VernacularType[] = ["color", "bold", "colorBold"];
+
+export interface PainterDeps<D extends { version: number }, E> {
+  style(): VernacularStyle;
+  writingSystems(): readonly WritingSystemKinds[];
+  /** The document's length in characters. */
+  length(doc: D): number;
+  /** What `editor` shows, with a margin, as offsets. */
+  visible(doc: D, editor: E): readonly (readonly [number, number])[];
+  /** Sets the decoration of one type on `editor`; an empty list clears it. */
+  set(editor: E, type: VernacularType, spans: readonly LensSpan[], doc: D): void;
+  /** Disposes the decoration types. */
+  release(): void;
+}
+
+/**
+ * The vernacular decoration without `vscode`. It draws from the spans the lens read, whatever the dotted-underline
+ * lens setting; never from a state older than the document; and in a large document only what is visible, so a scroll
+ * redraws a large document only.
+ */
+export class VernacularPainter<D extends { version: number }, E> {
+  readonly #deps: PainterDeps<D, E>;
+  #disposed = false;
+
+  constructor(deps: PainterDeps<D, E>) {
+    this.#deps = deps;
+  }
+
+  /** Draws `state` (undefined clears). A state older than the document is left alone: edits move the old decorations, the next state replaces them. */
+  paint(doc: D, editor: E, state: LensState | undefined): void {
+    if (this.#disposed || (state && state.version !== doc.version)) return;
+    const ranges = this.#large(doc) ? this.#deps.visible(doc, editor) : undefined;
+    const plan = vernacularPlan(
+      state?.spans,
+      this.#deps.style(),
+      this.#deps.writingSystems(),
+      ranges,
+    );
+    for (const t of VERNACULAR_TYPES) this.#deps.set(editor, t, plan[t], doc);
+  }
+
+  /** The editor scrolled: only a large document has anything to redraw. */
+  scrolled(doc: D, editor: E, state: LensState | undefined): void {
+    if (state && this.#large(doc)) this.paint(doc, editor, state);
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#deps.release();
+  }
+
+  #large(doc: D): boolean {
+    return this.#deps.length(doc) > LARGE_DOCUMENT_CHARS;
+  }
 }

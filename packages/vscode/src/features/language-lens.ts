@@ -9,14 +9,12 @@ import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import type { LanguageHost } from "../language-host.ts";
 import {
-  LARGE_DOCUMENT_CHARS,
   LanguageLensController,
   type LensDoc,
   type LensState,
   lensPickItems,
-  spansInRanges,
+  VernacularPainter,
   type VernacularStyle,
-  vernacularPlan,
   vernacularStyleOf,
   type WritingSystemKinds,
 } from "../language-lens.ts";
@@ -146,38 +144,26 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
   const rangeOf = (doc: vscode.TextDocument, s: LensSpan) =>
     new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.end));
 
-  /** The offsets an editor shows with a margin: the whole document unless it is large. */
-  function drawnRanges(
-    doc: vscode.TextDocument,
-    editor: vscode.TextEditor,
-  ): [number, number][] | undefined {
-    if (doc.offsetAt(doc.lineAt(Math.max(0, doc.lineCount - 1)).range.end) <= LARGE_DOCUMENT_CHARS)
-      return undefined;
-    return editor.visibleRanges.map((r) => [
-      doc.offsetAt(new vscode.Position(Math.max(0, r.start.line - VISIBLE_MARGIN_LINES), 0)),
-      doc.offsetAt(
-        doc.lineAt(Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES)).range.end,
-      ),
-    ]);
-  }
-
-  /**
-   * The vernacular decoration, from the spans the lens already read (no second extraction): empty for style `off`,
-   * for a document the lens does not read, and outside the visible range of a large document.
-   */
-  function drawVernacular(
-    doc: vscode.TextDocument,
-    editor: vscode.TextEditor,
-    state: LensState | undefined,
-  ): void {
-    const ranges = drawnRanges(doc, editor);
-    const plan = vernacularPlan(state?.spans, settings().vernacular, deps.writingSystems(), ranges);
-    for (const s of ["color", "bold", "colorBold"] as const)
+  const painter = new VernacularPainter<vscode.TextDocument, vscode.TextEditor>({
+    style: () => settings().vernacular,
+    writingSystems: () => deps.writingSystems(),
+    length: (doc) => doc.offsetAt(doc.lineAt(Math.max(0, doc.lineCount - 1)).range.end),
+    visible: (doc, editor) =>
+      editor.visibleRanges.map((r) => [
+        doc.offsetAt(new vscode.Position(Math.max(0, r.start.line - VISIBLE_MARGIN_LINES), 0)),
+        doc.offsetAt(
+          doc.lineAt(Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES)).range.end,
+        ),
+      ]),
+    set: (editor, type, spans, doc) =>
       editor.setDecorations(
-        vernTypeOf(s),
-        plan[s].map((x) => rangeOf(doc, x)),
-      );
-  }
+        vernTypeOf(type),
+        spans.map((x) => rangeOf(doc, x)),
+      ),
+    release: () => {
+      for (const t of vernTypes.values()) t.dispose();
+    },
+  });
 
   /** The lens: a decoration type per language; a type with no spans (or the lens off) gets an empty list, which clears it. */
   function draw(doc: vscode.TextDocument, state: LensState | undefined): void {
@@ -185,7 +171,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     for (const [i, share] of (shown?.breakdown.shares ?? []).entries()) typeOf(share.language, i);
     for (const editor of vscode.window.visibleTextEditors) {
       if (editor.document.uri.toString() !== doc.uri.toString()) continue;
-      drawVernacular(doc, editor, state);
+      painter.paint(doc, editor, state);
       for (const [language, type] of types) {
         const spans = (shown?.spans ?? []).filter((s) => s.language === language);
         editor.setDecorations(
@@ -288,7 +274,8 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     { dispose: () => lenses?.dispose() },
     {
       dispose: () => {
-        for (const t of [...types.values(), ...vernTypes.values()]) t.dispose();
+        for (const t of types.values()) t.dispose();
+        painter.dispose();
       },
     },
     vscode.commands.registerCommand(TOGGLE, toggle),
@@ -311,8 +298,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     // Scrolling a large document redraws from the spans already read.
     vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
       const d = e.textEditor.document;
-      const state = controller.state(d.uri.toString());
-      if (state) drawVernacular(d, e.textEditor, state);
+      painter.scrolled(d, e.textEditor, controller.state(d.uri.toString()));
     }),
     vscode.window.onDidChangeVisibleTextEditors(() => {
       for (const [key, d] of docs) draw(d, controller.state(key));

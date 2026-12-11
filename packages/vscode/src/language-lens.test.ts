@@ -2,11 +2,14 @@ import type { AcceptedCount, LensSpan } from "@vern/engine";
 import { languageBreakdown } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  LARGE_DOCUMENT_CHARS,
   LanguageLensController,
   type LensDoc,
   type LensState,
   lensPickItems,
+  sameLanguageScript,
   spansInRanges,
+  VernacularPainter,
   vernacularPlan,
   vernacularSpans,
   vernacularStyleOf,
@@ -305,33 +308,128 @@ describe("vernacular style", () => {
   });
 });
 
-describe("vernacular decoration and the controller", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+describe("sameLanguageScript", () => {
+  it("matches a bare tag to its script tag, both ways, and not another script or language", () => {
+    expect(sameLanguageScript("ta", "ta-Taml")).toBe(true);
+    expect(sameLanguageScript("ta-Taml", "ta")).toBe(true);
+    expect(sameLanguageScript("TA", "ta-taml")).toBe(true);
+    expect(sameLanguageScript("ta", "ta-Latn")).toBe(false);
+    expect(sameLanguageScript("ta", "ml")).toBe(false);
+    expect(sameLanguageScript("not a tag", "NOT A TAG")).toBe(true);
+    expect(sameLanguageScript("not a tag", "ta")).toBe(false);
+  });
 
-  it("reuses the spans the lens read: one extraction per burst, the plan comes from the published state", async () => {
-    const doc: LensDoc & { version: number } = { key: "a", version: 1 };
-    const spans = vi.fn(async () => [sp("ta", 8), sp("en", 2)] as readonly LensSpan[]);
-    const published: LensState[] = [];
-    const c = new LanguageLensController<typeof doc>({
-      debounceMs: () => 500,
-      eligible: () => true,
-      spans,
-      breakdown: languageBreakdown,
-      publish: (_d, s) => void published.push(s),
-      clear: () => {},
+  it("a span tagged ta is vernacular in a project whose vernacular is ta-Taml, and the reverse", () => {
+    const span = (language: string): LensSpan => ({
+      start: 0,
+      end: 5,
+      chars: 5,
+      language,
+      source: "markup",
     });
-    c.schedule(doc);
-    await vi.advanceTimersByTimeAsync(600);
-    const ws = [
-      { id: "ta", kind: "vern" },
-      { id: "en", kind: "analysis" },
-    ];
-    for (const style of ["color", "bold", "off"] as const)
-      vernacularPlan(published[0]?.spans, style, ws);
-    expect(spans).toHaveBeenCalledTimes(1);
-    expect(vernacularPlan(published[0]?.spans, "color", ws).color.map((s) => s.language)).toEqual([
-      "ta",
-    ]);
+    const en = { id: "en", kind: "analysis" };
+    expect(vernacularSpans([span("ta")], [{ id: "ta-Taml", kind: "vern" }, en])).toHaveLength(1);
+    expect(vernacularSpans([span("ta-Taml")], [{ id: "ta", kind: "vern" }, en])).toHaveLength(1);
+    expect(vernacularSpans([span("ta-Latn")], [{ id: "ta", kind: "vern" }, en])).toHaveLength(0);
+  });
+});
+
+describe("VernacularPainter wiring", () => {
+  const ws = [
+    { id: "ta", kind: "vern" },
+    { id: "en", kind: "analysis" },
+  ];
+  const span = (language: string, start: number): LensSpan => ({
+    start,
+    end: start + 5,
+    chars: 5,
+    language,
+    source: "markup",
+  });
+  const state = (version: number): LensState => ({
+    version,
+    spans: [span("ta", 10), span("en", 30), span("ta", 150_000)],
+    breakdown: languageBreakdown([span("ta", 1)]),
+    basis: "declared",
+  });
+
+  function setup(length = 1000) {
+    const doc = { version: 1, length };
+    const calls: { type: string; starts: number[] }[] = [];
+    let style: "color" | "bold" | "colorBold" | "off" = "color";
+    let released = 0;
+    const painter = new VernacularPainter<typeof doc, object>({
+      style: () => style,
+      writingSystems: () => ws,
+      length: (d) => d.length,
+      visible: () => [[0, 100]],
+      set: (_e, type, spans) => void calls.push({ type, starts: spans.map((s) => s.start) }),
+      release: () => void released++,
+    });
+    const held = (type: string) => calls.filter((c) => c.type === type).at(-1)?.starts;
+    return {
+      doc,
+      painter,
+      calls,
+      held,
+      setStyle: (s: typeof style) => (style = s),
+      released: () => released,
+    };
+  }
+  const editor = {};
+
+  it("draws the vernacular spans with no lens setting involved (the lens being off is not an input)", () => {
+    const t = setup();
+    t.painter.paint(t.doc, editor, state(1));
+    expect(t.held("color")).toEqual([10, 150_000]);
+    expect(t.held("bold")).toEqual([]);
+  });
+
+  it("a style change moves the spans to the new type and off clears all", () => {
+    const t = setup();
+    t.painter.paint(t.doc, editor, state(1));
+    t.setStyle("colorBold");
+    t.painter.paint(t.doc, editor, state(1));
+    expect(t.held("color")).toEqual([]);
+    expect(t.held("colorBold")).toEqual([10, 150_000]);
+    t.setStyle("off");
+    t.painter.paint(t.doc, editor, state(1));
+    expect(t.held("colorBold")).toEqual([]);
+  });
+
+  it("undefined state clears; a state older than the document is not drawn", () => {
+    const t = setup();
+    t.painter.paint(t.doc, editor, undefined);
+    expect(t.held("color")).toEqual([]);
+    t.calls.length = 0;
+    t.doc.version = 2;
+    t.painter.paint(t.doc, editor, state(1));
+    expect(t.calls).toEqual([]);
+  });
+
+  it("dispose releases the types and draws nothing after", () => {
+    const t = setup();
+    t.painter.dispose();
+    t.painter.paint(t.doc, editor, state(1));
+    expect(t.released()).toBe(1);
+    expect(t.calls).toEqual([]);
+  });
+
+  it("a scroll in a small document redraws nothing", () => {
+    const t = setup(1000);
+    t.painter.scrolled(t.doc, editor, state(1));
+    expect(t.calls).toEqual([]);
+  });
+
+  it("a scroll in a big document redraws the visible range, and not from a stale state", () => {
+    const t = setup(LARGE_DOCUMENT_CHARS + 1);
+    t.painter.scrolled(t.doc, editor, state(1));
+    expect(t.held("color")).toEqual([10]); // 150000 is outside [0,100]
+    t.calls.length = 0;
+    t.doc.version = 2; // edited, the debounce has not published yet
+    t.painter.scrolled(t.doc, editor, state(1));
+    expect(t.calls).toEqual([]);
+    t.painter.scrolled(t.doc, editor, undefined);
+    expect(t.calls).toEqual([]);
   });
 });
