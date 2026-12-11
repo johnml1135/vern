@@ -66,6 +66,8 @@ export interface RoutedRead {
   words: RoutedWord[];
   /** Spans in the window that no project's vernacular includes: skipped, never sent to the default project. */
   unrouted: number;
+  /** The distinct languages those spans declare, in first-seen order; empty when they declare none. */
+  unroutedLanguages: string[];
   /** The dictionary tags of spans no grammar covers (only when `dictionaries` was asked for), with or without words. */
   dictionaryTags?: string[];
 }
@@ -86,6 +88,7 @@ function plan(
   const projects = new Set<string>();
   const dictionaryTags = new Set<string>();
   let unrouted = 0;
+  const unroutedLanguages = new Set<string>();
   for (const span of extraction.spans) {
     if (window && !overlaps(span, window)) continue;
     const blind = !sources && routing.catalog.length > 1;
@@ -96,9 +99,18 @@ function plan(
     const tag = p || languages.length === 0 ? undefined : dictionaries?.tagOf(languages);
     if (p) projects.add(p);
     else if (tag) dictionaryTags.add(tag);
-    else unrouted++;
+    else {
+      unrouted++;
+      for (const l of languages) unroutedLanguages.add(l);
+    }
   }
-  return { choose, projects: [...projects], dictionaryTags: [...dictionaryTags], unrouted };
+  return {
+    choose,
+    projects: [...projects],
+    dictionaryTags: [...dictionaryTags],
+    unrouted,
+    unroutedLanguages: [...unroutedLanguages],
+  };
 }
 
 const filterFor = (
@@ -144,8 +156,8 @@ export async function routedWordsOfText(
 ): Promise<Result<RoutedRead>> {
   const got = await extract(file, opts);
   if (!got.ok) return got;
-  if (!got.value) return { ok: true, value: { words: [], unrouted: 0 } };
-  const { choose, projects, dictionaryTags, unrouted } = plan(
+  if (!got.value) return { ok: true, value: { words: [], unrouted: 0, unroutedLanguages: [] } };
+  const { choose, projects, dictionaryTags, unrouted, unroutedLanguages } = plan(
     got.value,
     file,
     opts.routing,
@@ -218,7 +230,7 @@ export async function routedWordsOfText(
   words.sort((a, b) => a.start - b.start);
   return {
     ok: true,
-    value: { words, unrouted, ...(opts.dictionaries ? { dictionaryTags } : {}) },
+    value: { words, unrouted, unroutedLanguages, ...(opts.dictionaries ? { dictionaryTags } : {}) },
   };
 }
 

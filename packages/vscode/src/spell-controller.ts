@@ -195,9 +195,25 @@ export interface SpellControllerDeps<D extends SpellDoc> {
    * `complete: false`, so its counts never replace the document's share.
    */
   covers?(doc: D): boolean;
+  /** The outcome of `key` changed (or was forgotten): ask `outcomeOf`. For the per-document status item. */
+  outcomeChanged?(key: string): void;
   /** A line for the output channel (never a popup). */
   log(line: string): void;
 }
+
+/**
+ * Why a document is or is not being spell checked, as the latest run settled it (#225): `on`; `partial` (over
+ * `maxWords`: only the visible and edited lines); `too-big` (over it with no ranges to limit to: skipped);
+ * `no-words` (no span goes to a grammar: no language declared, or none that a project covers);
+ * `engine-unavailable` (a project's engine did not load); `no-check` (its PanGloss lacks `check`).
+ */
+export type SpellOutcome =
+  | "on"
+  | "partial"
+  | "too-big"
+  | "no-words"
+  | "engine-unavailable"
+  | "no-check";
 
 /** The first whole read goes in chunks of about this many characters (whole lines), counting words as it goes. */
 export const WHOLE_READ_CHUNK = 20_000;
@@ -265,6 +281,19 @@ export class SpellController<D extends SpellDoc> {
   readonly #logged = new Set<string>();
   // Documents the over-cap notice was given for (kept after a close and across refreshes: once per document).
   readonly #overNoticed = new Set<string>();
+  readonly #outcomes = new Map<string, SpellOutcome>();
+
+  /** How the latest finished run of a document went; undefined before any run, or for a document not checked. */
+  outcomeOf(key: string): SpellOutcome | undefined {
+    return this.#outcomes.get(key);
+  }
+
+  #setOutcome(key: string, o: SpellOutcome | undefined): void {
+    if (this.#outcomes.get(key) === o) return;
+    if (o) this.#outcomes.set(key, o);
+    else this.#outcomes.delete(key);
+    this.#deps.outcomeChanged?.(key);
+  }
 
   constructor(deps: SpellControllerDeps<D>) {
     this.#deps = deps;
@@ -343,6 +372,7 @@ export class SpellController<D extends SpellDoc> {
     this.#runners.delete(key);
     this.#found.delete(key);
     this.#checked.delete(key);
+    this.#setOutcome(key, undefined);
   }
 
   #applyEdits(doc: D, edits: readonly TextEdit[]): void {
@@ -408,6 +438,7 @@ export class SpellController<D extends SpellDoc> {
   #markOverCap(doc: D, c: Checked): void {
     c.overCap = true;
     c.wholeDone = true;
+    this.#setOutcome(doc.key, "partial");
     if (this.#shown(doc)) this.#noteOver(doc);
   }
 
@@ -536,6 +567,7 @@ export class SpellController<D extends SpellDoc> {
       this.#found.delete(doc.key);
       this.#deps.clear(doc);
       this.#deps.accepted?.(doc, undefined);
+      this.#setOutcome(doc.key, "too-big");
       return;
     }
     const engines = new Map<string, SpellEngine>();
@@ -543,6 +575,15 @@ export class SpellController<D extends SpellDoc> {
       const s = await this.#deps.spellOf(p);
       if (s) engines.set(p, s);
     }
+    const known = plan?.whole ? words : [...(c?.words ?? []), ...words];
+    let outcome: SpellOutcome =
+      known.length === 0
+        ? "no-words"
+        : [...new Set(words.map((w) => w.project))].some((p) => !engines.has(p))
+          ? "engine-unavailable"
+          : c?.overCap
+            ? "partial"
+            : "on";
     const flag = words.some((w) => w.dictionary) ? await this.#deps.dictionaryFlag?.() : false;
     if (signal.aborted) return;
     const sourceOf = this.#deps.sourceOf;
@@ -599,6 +640,8 @@ export class SpellController<D extends SpellDoc> {
       this.#lacksCheck.set(p, lacks);
     }
     if (seen.size > 0 && ![...seen.values()].includes(true)) this.#logged.clear();
+    if ([...seen.values()].includes(true)) outcome = "no-check";
+    this.#setOutcome(doc.key, outcome);
     // A PanGloss without `check` accepted nothing because it answered nothing: no share, not an empty one.
     // A document with no words has no share either, so nothing is assumed for it.
     const decided = checkable.length > 0 && [...seen.values()].includes(false);

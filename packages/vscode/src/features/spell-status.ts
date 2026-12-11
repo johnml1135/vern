@@ -1,0 +1,75 @@
+import * as vscode from "vscode";
+import { type SpellStatusFacts, spellStatusView, statusReasonOf } from "../spell-status.ts";
+import type { AnalysisFeature } from "./analysis.ts";
+import type { SpellFeature } from "./spellcheck.ts";
+
+const CLICK = "vern.spell.statusClick";
+
+/**
+ * The per-document spell status item (#225): "Spell: on", "Spell: partial (visible lines)" or "Spell: off: <reason>",
+ * for the document in the active editor. The reason logic is in `spell-status.ts`; the other status items (engine
+ * state, language share) say nothing about whether this document is checked, and stay as they are.
+ */
+export function register(
+  context: vscode.ExtensionContext,
+  deps: {
+    spell: SpellFeature;
+    analysis(): AnalysisFeature | undefined;
+    hasProject(): boolean;
+  },
+): { item: vscode.StatusBarItem; update(): void } {
+  const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 47);
+  item.name = "Vern spell check";
+  item.command = CLICK;
+
+  const facts = (doc: vscode.TextDocument): SpellStatusFacts => {
+    const c = vscode.workspace.getConfiguration("vern.spell");
+    return {
+      scheme: doc.uri.scheme,
+      languageId: doc.languageId,
+      enabled: c.get<boolean>("enabled") !== false,
+      hasProject: deps.hasProject(),
+      vernDocument: deps.analysis()?.isVernDocument(doc) === true,
+      maxWords: Math.max(1, c.get<number>("maxWords") ?? 5000),
+      outcome: deps.spell.outcomeOf(doc.uri),
+      unrouted: deps.analysis()?.unroutedOf(doc),
+      readFailed: deps.analysis()?.readFailed(doc) === true,
+    };
+  };
+
+  let explained = "";
+  let setting: { kind: string; id?: string } = { kind: "explain" };
+  function update(): void {
+    const doc = vscode.window.activeTextEditor?.document;
+    const reason = doc ? statusReasonOf(facts(doc)) : undefined;
+    if (!reason) {
+      item.hide();
+      return;
+    }
+    const v = spellStatusView(reason);
+    item.text = v.text;
+    item.tooltip = v.tooltip;
+    explained = v.tooltip;
+    setting = v.action;
+    item.show();
+  }
+
+  context.subscriptions.push(
+    item,
+    vscode.commands.registerCommand(CLICK, async () => {
+      if (setting.kind === "setting" && setting.id)
+        return vscode.commands.executeCommand("workbench.action.openSettings", setting.id);
+      if (setting.kind === "command" && setting.id)
+        return vscode.commands.executeCommand(setting.id);
+      await vscode.window.showInformationMessage(explained);
+    }),
+    deps.spell.onOutcome(() => update()),
+    vscode.window.onDidChangeActiveTextEditor(() => update()),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("vern")) update();
+    }),
+    deps.spell.onAccepted(() => update()),
+  );
+  update();
+  return { item, update };
+}

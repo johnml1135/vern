@@ -66,6 +66,13 @@ export interface AnalysisFeature {
     /** Offsets to read (whole lines); absent: the whole document (#103). */
     range?: readonly [number, number],
   ): Promise<RoutedWord[]>;
+  /**
+   * What the latest quiet read of the document found no grammar for: the languages of the spans no project covers
+   * (empty: those spans declare none). Undefined when that read had no such span. For the spell status item (#225).
+   */
+  unroutedOf(doc: vscode.TextDocument): { languages: readonly string[] } | undefined;
+  /** The latest quiet read of the document failed (its project's engine could not start, or the language settings are unreadable). */
+  readFailed(doc: vscode.TextDocument): boolean;
 }
 
 const SELECTOR_KEY = "analysis.documentSelector";
@@ -412,8 +419,12 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     signal?: AbortSignal,
     range?: readonly [number, number],
   ): Promise<RoutedWord[]> {
+    const key = doc.uri.toString();
     const routing = await wordRouting(true);
-    if (!routing) return [];
+    if (!routing) {
+      if (!signal?.aborted) failedReads.add(key);
+      return [];
+    }
     const ready = deps.dictionaryReady ? await deps.dictionaryReady() : false;
     const r = await routedWordsOfText(sourceOf(doc), {
       routing,
@@ -430,9 +441,16 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       ...(range ? { range } : {}),
     });
     if (!r.ok) {
-      if (!signal?.aborted) deps.log(`Vern: ${r.error.message}`);
+      if (!signal?.aborted) {
+        failedReads.add(key);
+        deps.log(`Vern: ${r.error.message}`);
+      }
       return [];
     }
+    failedReads.delete(key);
+    if (r.value.unrouted > 0)
+      unroutedReads.set(doc.uri.toString(), { languages: r.value.unroutedLanguages });
+    else unroutedReads.delete(doc.uri.toString());
     if (!ready) {
       for (const tag of r.value.dictionaryTags ?? []) {
         if (dormantNoted.has(tag)) continue;
@@ -445,10 +463,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     return r.value.words;
   }
   const dormantNoted = new Set<string>();
+  const failedReads = new Set<string>();
+  const unroutedReads = new Map<string, { languages: readonly string[] }>();
 
   return {
     isVernDocument: isVernDoc,
     quietWords,
+    readFailed: (doc) => failedReads.has(doc.uri.toString()),
+    unroutedOf: (doc) => unroutedReads.get(doc.uri.toString()),
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
     invalidate: () => controller.invalidate(),

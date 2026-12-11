@@ -26,6 +26,7 @@ import { register as registerSampleGrammar } from "./features/sample-grammar.ts"
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
 import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
+import { register as registerSpellStatus } from "./features/spell-status.ts";
 import { register as registerSpell } from "./features/spellcheck.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
@@ -496,6 +497,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     onEngineChange: spellChanged.event,
     log: (line) => output.appendLine(line),
+  });
+
+  registerSpellStatus(context, {
+    spell,
+    analysis: () => analysis,
+    hasProject: () => session.project !== undefined && session.index !== undefined,
   });
 
   registerLanguageLens(context, {

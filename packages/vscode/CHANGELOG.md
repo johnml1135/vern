@@ -21,6 +21,8 @@ First Visual Studio Marketplace release. Changes since 0.2.0:
 - **Download sample grammar.** `Vern: Download sample grammar` fetches the pinned, sha256-checked `tam-v0.1.0` release from motif-sample-grammars (#210, #67) into a folder outside FieldWorks and shows its licence and sources.
 - **Extension API.** `getPanGloss()` lets other extensions read the bundled PanGloss path and version.
 - **Spell check.** Reads `.pangloss` word and ignore lists, imports FieldWorks added words, sends PanGloss each span's ordered languages and checks only the visible and edited lines. "Add stem" and "Other..." in the quick-fix menu add a root from the grammar's own stem classes.
+- **Letters outside the alphabet are flagged (#219).** A word with a letter the language does not use (an English `x` in a Tamil word) now gets its own squiggle, "has a letter Tamil does not use: x", at the same level as a misspelled word. New setting `vern.spell.severity.invalidShape` (default information). `vern.spell.severity.incomplete` is now only for words the grammar ran out of time or work on, and stays off by default.
+- **Spell status for each document (#225).** A status bar item reads "Spell: on", "Spell: partial (visible lines)" (over `vern.spell.maxWords`) or "Spell: off: <reason>" (turned off, no project, a kind of document Vern does not read, no language set, no grammar for the language, the engine not ready). Click it to open the setting or read the reason.
 
 ### Changed
 

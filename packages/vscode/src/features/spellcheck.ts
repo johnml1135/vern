@@ -31,6 +31,7 @@ import {
   type AddedStemsPort,
   SpellController,
   type SpellDoc,
+  type SpellOutcome,
   type StemFormUi,
   type StemNote,
   type StemOption,
@@ -88,6 +89,10 @@ export interface SpellFeature {
   onIgnoreChanged: vscode.Event<string>;
   /** The accepted words of each finished check (O30), `undefined` counts when a document has none. */
   onAccepted: vscode.Event<AcceptedShareEvent>;
+  /** How the latest run of a document went (#225); undefined before any run or for a document not checked. */
+  outcomeOf(uri: vscode.Uri): SpellOutcome | undefined;
+  /** A document's outcome changed (or was forgotten). */
+  onOutcome: vscode.Event<string>;
 }
 
 export interface AcceptedShareEvent {
@@ -199,6 +204,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   context.subscriptions.push(ignoreChanged);
   const acceptedShares = new vscode.EventEmitter<AcceptedShareEvent>();
   context.subscriptions.push(acceptedShares);
+  const outcomes = new vscode.EventEmitter<string>();
+  context.subscriptions.push(outcomes);
   async function spellEngine(project: string): Promise<SpellEngine | undefined> {
     const engine = await deps.quietEngine(project);
     if (!engine) return undefined;
@@ -342,6 +349,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       collection.delete(doc.uri);
     },
     accepted: (document, share) => acceptedShares.fire({ document, share }),
+    outcomeChanged: (key) => outcomes.fire(key),
     log: deps.log,
   });
 
@@ -738,5 +746,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     ignoreWords,
     onIgnoreChanged: ignoreChanged.event,
     onAccepted: acceptedShares.event,
+    outcomeOf: (uri) => controller.outcomeOf(uri.toString()),
+    onOutcome: outcomes.event,
   };
 }

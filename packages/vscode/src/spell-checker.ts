@@ -1,7 +1,12 @@
 import type { CheckVerdict, RoutedWord, ScriptFix, SpellEngine, SuggestLookup } from "@vern/engine";
 
 /** What a finding is called in the settings (`vern.spell.severity.<category>`) and in the wording. */
-export type SpellCategory = "notRecognized" | "misspelled" | "wrongScript" | "invalidShape" | "incomplete";
+export type SpellCategory =
+  | "notRecognized"
+  | "misspelled"
+  | "wrongScript"
+  | "invalidShape"
+  | "incomplete";
 export type SpellSeverity = "error" | "warning" | "information" | "hint" | "off";
 export type SeveritySettings = Record<SpellCategory, SpellSeverity>;
 
@@ -191,9 +196,7 @@ export async function findMisspellings(
         ...(v.source === "fieldworks" ? { source: "fieldworks" as const } : {}),
         ...(v.fix ? { fix: v.fix } : {}),
         ...(v.limits ? { limits: v.limits } : {}),
-        ...(category === "invalidShape"
-          ? { letters: foreignLetters(w.text, usedLetters) }
-          : {}),
+        ...(category === "invalidShape" ? { letters: foreignLetters(w.text, usedLetters) } : {}),
       });
     }
   }
