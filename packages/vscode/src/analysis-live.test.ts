@@ -2,7 +2,7 @@ import { ServeEngine } from "@vern/engine";
 import { ProjectIndex } from "@vern/fieldworks";
 import { describe, expect, it } from "vitest";
 import { AnalysisController } from "./analysis-controller.ts";
-import { hoverMarkdown } from "./hover-text.ts";
+import { hoverHtml } from "./hover-text.ts";
 
 // Needs the real binary and a COPY of the swh project (never the original):
 //   PANGLOSS_BIN=.../pangloss-linux-x64 VERN_TEST_SWH=/tmp/claude-1000/vern-live/swh.fwdata
@@ -43,15 +43,13 @@ describe.skipIf(!bin || !swh)("live swh analysis and entry cards", () => {
 
       const kitabu = await full("kitabu");
       expect(kitabu.analyses).toHaveLength(2);
-      const md = hoverMarkdown(kitabu, (id) => index.entry(id), index.ws(), "command:x");
-      expect(md).toContain("parsed (2)");
-      expect(md).toContain("2. ");
+      const html = hoverHtml(kitabu, index.ws(), "command:x");
+      expect(html).toContain("parsed (2)");
+      expect(html).toContain("A2");
 
       const odd = await full("xqzvk");
       expect(odd.status).toBe("invalid-shape");
-      expect(hoverMarkdown(odd, () => undefined, index.ws(), "command:x")).toContain(
-        "not in alphabet",
-      );
+      expect(hoverHtml(odd, index.ws(), "command:x")).toContain("not in alphabet");
     } finally {
       await engine.dispose();
     }

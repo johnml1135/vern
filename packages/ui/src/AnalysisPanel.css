@@ -2,78 +2,28 @@
   color: var(--vern-fg);
   background: var(--vern-bg);
   font-family: var(--vern-font);
-  padding: 8px 12px;
+  padding: 4px 8px;
   font-size: var(--vern-font-size);
 }
 .vern-panel-head {
   display: flex;
   align-items: baseline;
-  gap: 12px;
+  gap: 8px;
+  margin-bottom: 2px;
 }
 .vern-panel-word {
   margin: 0;
-  font-size: 1.4em;
-}
-.vern-il-card {
-  margin-top: 8px;
-  padding: 14px 18px;
-  border: 1px solid var(--vern-border);
-  border-radius: 4px;
-  background: var(--vscode-sideBar-background, var(--vscode-editorWidget-background, transparent));
-}
-.vern-il-block {
-  display: flex;
-  gap: 12px;
-}
-.vern-il {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.vern-il-col {
-  display: grid;
-  gap: 2px;
-  text-align: start;
-  background: none;
-  color: inherit;
-  font: inherit;
-  border: 1px solid transparent;
-  border-radius: 3px;
-  min-width: 90px;
-  padding: 2px 6px;
-  cursor: pointer;
-}
-.vern-il-col:hover {
-  background: var(--vscode-list-hoverBackground);
-}
-.vern-il-col[aria-pressed="true"] {
-  border-color: var(--vern-focus);
-}
-.vern-il-col[data-guessed="true"] {
-  border: 1px dashed var(--vern-focus);
-}
-.vern-il-form {
   font-size: 1.15em;
 }
-.vern-il-gloss {
-  color: var(--vern-muted);
-}
-.vern-il-cat {
-  color: var(--vern-link);
-  font-size: 0.85em;
-  font-style: italic;
-}
-.vern-il-null {
-  color: var(--vern-muted);
+.vern-panel .vern-tab {
+  padding: 1px 8px;
+  font-size: 0.92em;
 }
 .vern-panel-note {
   color: var(--vern-muted);
 }
 .vern-sel {
-  margin-top: 12px;
+  margin-top: 6px;
 }
 .vern-sel-list {
   display: flex;
@@ -126,30 +76,92 @@
 }
 .vern-panel-grammar {
   display: block;
-  margin-top: 12px;
-  padding-top: 6px;
+  margin-top: 6px;
+  padding-top: 3px;
   border-top: 1px solid var(--vern-border);
   color: var(--vern-muted);
   font-size: 0.85em;
 }
-.vern-il-labels {
-  display: grid;
-  gap: 2px;
-  padding: 3px 7px;
-  color: var(--vern-muted);
-  font-size: 0.85em;
-  text-transform: uppercase;
+
+/* The interlinear table: FLEx's rows, small type, a tight grid, thin rules between morpheme columns. */
+.vern-il-card {
+  padding: 2px 0 0;
 }
-.vern-il-labels .vern-il-form {
-  font-size: 1.15em;
-}
-.vern-il-gloss {
+.vern-il {
+  border-collapse: collapse;
   font-size: 0.92em;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  color: var(--vern-fg);
+  line-height: 1.25;
 }
-.vern-il > li + li {
+.vern-il th,
+.vern-il td {
+  padding: 1px 8px;
+  text-align: start;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+.vern-il-label {
+  color: var(--vern-muted);
+  font-size: 0.88em;
+  font-weight: normal;
+  padding-inline-start: 0;
+  padding-inline-end: 10px;
+  border-inline-end: 1px solid var(--vern-border);
+}
+.vern-il[dir="rtl"] .vern-il-label {
+  text-align: right;
+}
+.vern-il-col + .vern-il-col {
   border-inline-start: 1px solid var(--vern-border);
-  padding-inline-start: 12px;
+}
+.vern-il-row + .vern-il-row > * {
+  border-top: 1px solid color-mix(in srgb, var(--vern-border) 45%, transparent);
+}
+.vern-il-word td {
+  font-size: 1.1em;
+  font-weight: 600;
+}
+.vern-il-morphemes {
+  font-size: 1.05em;
+}
+.vern-il-gloss .vern-il-col {
+  font-weight: 600;
+}
+.vern-il-gram .vern-il-col {
+  color: var(--vern-link);
+  font-style: italic;
+}
+.vern-il-null {
+  color: var(--vern-muted);
+}
+.vern-il-col[data-picked="true"] {
+  background: var(--vern-hover);
+}
+.vern-il-col[data-guessed="true"] {
+  background-image: repeating-linear-gradient(
+    135deg,
+    transparent 0 4px,
+    color-mix(in srgb, var(--vern-warn) 18%, transparent) 4px 5px
+  );
+}
+.vern-il-col:hover {
+  background-color: var(--vern-hover);
+}
+.vern-il-col button {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.vern-il-col button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-decoration-color: var(--vern-focus);
+  text-underline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .vern-il-col[data-picked="true"] {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
 }

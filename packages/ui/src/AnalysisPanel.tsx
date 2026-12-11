@@ -1,9 +1,10 @@
-import type { Analysis, Morph, WordAnalysis } from "@vern/engine";
+import type { Morph, WordAnalysis } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import { useEffect, useId, useState } from "react";
 import "./primitives/theme.css";
 import "./AnalysisPanel.css";
 import { EntryCard, silfwLink } from "./EntryCard.tsx";
+import { type InterlinearCell, type InterlinearModel, interlinearModels } from "./interlinear.ts";
 import { Chip, TabPanel, Tabs } from "./primitives/index.tsx";
 import type { PanelState, SelectionState } from "./protocol.ts";
 import { type StatusView, statusView } from "./status.ts";
@@ -18,85 +19,81 @@ export interface AnalysisPanelProps {
   onCopyLink?: (link: string) => void | Promise<void>;
 }
 
-const NULL_MARK = "∅";
-
 function StatusChip({ view }: { view: StatusView }) {
   return <Chip tone={view.tone}>{view.label}</Chip>;
 }
 
-function slotTitle(m: Morph): string {
-  if (!m.slot) return m.kind;
-  return `${m.kind}, slot ${m.slot.name}${m.slot.optional ? " (optional)" : ""}`;
-}
-
-/** Interlinear block of one analysis: form, gloss, category, one column per morph. */
+/** Interlinear table of one analysis, laid out like FLEx's: row labels at the start, one column per morph. */
 function Block({
-  analysis,
+  model,
   ws,
   picked,
   onPick,
+  morphs,
 }: {
-  analysis: Analysis;
+  model: InterlinearModel;
   ws: readonly WsInfo[];
-  /** Index of the picked morph in this analysis. */
+  /** Index of the picked morph (column) in this analysis. */
   picked: number | undefined;
   onPick: (m: Morph, i: number) => void;
+  morphs: readonly Morph[];
 }) {
-  const hasGloss = analysis.morphs.some((m) => m.gloss !== "");
-  const hasCat = analysis.morphs.some((m) => m.category);
-  // The block flows in the direction of its first morph's writing system.
-  const first = wsOf(ws, analysis.morphs[0]?.formWs ?? "");
+  // The table flows in the direction of its first morph's writing system.
+  const first = wsOf(ws, morphs[0]?.formWs ?? "");
+  const dir = first?.rtl ? "rtl" : "ltr";
+  const cell = (c: InterlinearCell) =>
+    c.isNull ? (
+      <span className="vern-il-null">{c.text}</span>
+    ) : c.ws ? (
+      <WsText ws={wsOf(ws, c.ws)} id={c.ws}>
+        {c.text}
+      </WsText>
+    ) : (
+      c.text
+    );
   return (
-    <div className="vern-il-block" dir={first?.rtl ? "rtl" : "ltr"}>
-      {hasGloss || hasCat ? (
-        <div className="vern-il-labels" aria-hidden="true">
-          <span className="vern-il-form">&nbsp;</span>
-          {hasGloss ? <span>Gloss</span> : null}
-          {hasCat ? <span>Category</span> : null}
-        </div>
-      ) : null}
-      <ol
-        className="vern-il"
-        aria-label={`Analysis ${analysis.index + 1}`}
-        dir={first?.rtl ? "rtl" : "ltr"}
-      >
-        {analysis.morphs.map((m, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: a form can repeat within a word
-          <li key={i}>
-            <button
-              type="button"
-              className="vern-il-col"
-              title={slotTitle(m)}
-              data-guessed={m.guessed}
-              aria-pressed={picked === i}
-              onClick={() => onPick(m, i)}
-            >
-              <span className="vern-il-form">
-                {m.form === "" ? (
-                  <span className="vern-il-null">{NULL_MARK}</span>
-                ) : (
-                  <WsText ws={wsOf(ws, m.formWs)} id={m.formWs}>
-                    {m.form}
-                  </WsText>
-                )}
-              </span>
-              {hasGloss ? (
-                <span className="vern-il-gloss">
-                  {m.gloss === "" ? (
-                    <span className="vern-il-null">{NULL_MARK}</span>
+    <table className="vern-il" dir={dir} aria-label={`Analysis ${model.index + 1}`}>
+      <tbody>
+        {model.rows.map((row) => (
+          <tr key={row.key} className={`vern-il-row vern-il-${row.key}`}>
+            <th scope="row" className="vern-il-label" dir="ltr">
+              {row.label}
+            </th>
+            {row.span ? (
+              <td colSpan={Math.max(model.columns, 1)}>
+                {row.cells[0] ? cell(row.cells[0]) : null}
+              </td>
+            ) : (
+              row.cells.map((c, i) => (
+                <td
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a form can repeat within a word
+                  key={i}
+                  className="vern-il-col"
+                  title={c.title}
+                  data-guessed={model.guessedColumns[i] === true}
+                  data-picked={picked === i}
+                >
+                  {row.key === "morphemes" ? (
+                    <button
+                      type="button"
+                      aria-pressed={picked === i}
+                      onClick={() => {
+                        const m = morphs[i];
+                        if (m) onPick(m, i);
+                      }}
+                    >
+                      {cell(c)}
+                    </button>
                   ) : (
-                    <WsText ws={wsOf(ws, m.glossWs)} id={m.glossWs}>
-                      {m.gloss}
-                    </WsText>
+                    cell(c)
                   )}
-                </span>
-              ) : null}
-              {hasCat ? <span className="vern-il-cat">{m.category?.abbr ?? ""}</span> : null}
-            </button>
-          </li>
+                </td>
+              ))
+            )}
+          </tr>
         ))}
-      </ol>
-    </div>
+      </tbody>
+    </table>
   );
 }
 
@@ -220,7 +217,9 @@ function Detail({
   const vern = defaultVern(state.ws);
   const firstMorph = analysis.analyses[0]?.morphs[0];
   const headWs = wsOf(state.ws, firstMorph?.formWs ?? "") ?? vern;
+  const models = interlinearModels(analysis, state.ws);
   const shown = analysis.analyses[tab] ?? analysis.analyses[0];
+  const shownModel = models[tab] ?? models[0];
   // By position, not identity: every refresh brings fresh morph objects.
   const picked = pickedAt === undefined ? undefined : shown?.morphs[pickedAt];
   const loaded = picked && entry?.id === picked.entryId ? entry.value : undefined;
@@ -243,29 +242,29 @@ function Detail({
         </p>
       ) : (
         <>
-          {analysis.analyses.length > 1 ? (
-            <Tabs
-              label="Analyses"
-              idPrefix={tabs}
-              selected={String(tab)}
-              onSelect={(id) => {
-                setTab(Number(id));
-                setPickedAt(undefined);
-              }}
-              tabs={analysis.analyses.map((a, i) => ({
-                id: String(i),
-                label: `${a.index + 1}${a.guessed ? " (guessed)" : ""}`,
-              }))}
-            />
-          ) : null}
-          {shown && analysis.analyses.length > 1 ? (
+          <Tabs
+            label="Analyses"
+            idPrefix={tabs}
+            selected={String(tab)}
+            onSelect={(id) => {
+              setTab(Number(id));
+              setPickedAt(undefined);
+            }}
+            tabs={models.map((m, i) => ({
+              id: String(i),
+              label: `${m.tab}${m.guessed ? " (guessed)" : ""}`,
+            }))}
+          />
+          {shownModel && shown ? (
             <TabPanel idPrefix={tabs} id={String(tab)} className="vern-il-card">
-              <Block analysis={shown} ws={state.ws} picked={pickedAt} onPick={pick} />
+              <Block
+                model={shownModel}
+                ws={state.ws}
+                picked={pickedAt}
+                onPick={pick}
+                morphs={shown.morphs}
+              />
             </TabPanel>
-          ) : shown ? (
-            <div className="vern-il-card">
-              <Block analysis={shown} ws={state.ws} picked={pickedAt} onPick={pick} />
-            </div>
           ) : null}
         </>
       )}

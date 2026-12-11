@@ -14,7 +14,7 @@ import type { Api, Handlers, PanelState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { AnalysisController, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
-import { hoverMarkdown, md } from "../hover-text.ts";
+import { hoverHtml, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
 import type { ProjectSession } from "../project-session.ts";
@@ -373,9 +373,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         const a = r.value;
         const index = deps.grammar(project)?.index;
         const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word, project }]))}`;
-        const text = new vscode.MarkdownString(
-          hoverMarkdown(a, (id) => index?.entry(id), index?.ws() ?? [], open),
-        );
+        const text = new vscode.MarkdownString(hoverHtml(a, index?.ws() ?? [], open));
+        text.supportHtml = true;
         text.isTrusted = { enabledCommands: [OPEN] };
         return new vscode.Hover(text, range);
       },

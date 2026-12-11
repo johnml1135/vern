@@ -8,7 +8,7 @@ test("the analysis page shows tabs, the status chip and an entry card on click",
   await expect(page.getByText("parsed (2)")).toBeVisible();
   await expect(page.getByRole("tab")).toHaveCount(2);
   await page.getByRole("tab").nth(1).click();
-  await expect(page.getByRole("list", { name: "Analysis 2" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "Analysis 2" })).toBeVisible();
   await page.getByRole("article").getByRole("button", { name: /baca/ }).first().click();
   await expect(page.getByRole("region", { name: "Entry baca" })).toBeVisible();
 });
@@ -16,7 +16,7 @@ test("the analysis page shows tabs, the status chip and an entry card on click",
 test("the analysis page renders the Arabic sample right to left", async ({ page }) => {
   await page.goto("/?page=analysis");
   await page.getByRole("button", { name: "arabic (rtl)" }).click();
-  await expect(page.getByRole("list", { name: "Analysis 1" })).toHaveAttribute("dir", "rtl");
+  await expect(page.getByRole("table", { name: "Analysis 1" })).toHaveAttribute("dir", "rtl");
 });
 
 test("the guide page renders the sample Guide", async ({ page }) => {

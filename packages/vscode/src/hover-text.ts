@@ -1,64 +1,80 @@
-import type { Analysis, Morph, WordAnalysis } from "@vern/engine";
-import type { Entry, MultiStr, WsInfo } from "@vern/fieldworks/types";
-import { statusView } from "@vern/ui/host";
+import type { WordAnalysis } from "@vern/engine";
+import type { WsInfo } from "@vern/fieldworks/types";
+import { type InterlinearModel, interlinearModels, statusView } from "@vern/ui/host";
 
-/** How many analyses a hover lists; the panel has the rest. */
-const MAX_ANALYSES = 3;
+/** How many analyses a hover stacks; the panel has the rest. */
+export const MAX_ANALYSES = 5;
 
 /** Escapes markdown punctuation in text that came from a project. */
 export function md(text: string): string {
   return text.replace(/[\\`*_{}[\]()#+!|<>~-]/g, "\\$&").replace(/\r?\n/g, " ");
 }
 
-function first(ms: MultiStr | undefined, list: readonly WsInfo[], kind: "vern" | "analysis") {
-  if (!ms) return undefined;
-  const ofKind = list.filter((w) => w.kind === kind && ms[w.id]);
-  const pick = ofKind.find((w) => w.isDefault) ?? ofKind[0];
-  return pick ? ms[pick.id] : Object.values(ms).find((t) => t !== "");
+/** Escapes text for HTML content and double-quoted attributes. */
+export function esc(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
-function morphLine(m: Morph, entry: Entry | undefined, ws: readonly WsInfo[]): string {
-  const head = (entry && first(entry.headword, ws, "vern")) || m.headword || m.form;
-  const sense =
-    entry?.senses.find((s) => s.id === m.senseId) ??
-    entry?.senses.find((s) => s.msaId === m.msaId) ??
-    entry?.senses[0];
-  const gloss = (sense && first(sense.gloss, ws, "analysis")) || m.gloss;
-  const pos = sense && first(sense.posAbbr, ws, "analysis");
-  const rest = [gloss && md(gloss), pos && `(${md(pos)})`].filter(Boolean).join(" ");
-  return `   - **${md(head)}**${rest ? ` — ${rest}` : ""}${m.guessed ? " (guessed)" : ""}`;
+// The hover's sanitiser keeps only table tags, b/i, span and a. It drops class, dir, lang and every
+// style but span colour and background-colour, so the markup carries meaning in plain text and the
+// colours are a bonus: a build that drops them still shows every row. See docs/design/analysis.md.
+const MUTED = 'style="color:var(--vscode-descriptionForeground);"';
+const LINK = 'style="color:var(--vscode-textLink-foreground);"';
+
+const RLI = "⁧";
+const PDI = "⁩";
+
+function cellHtml(key: string, text: string, rtl: boolean, isNull: boolean): string {
+  // The sanitiser drops `dir`, so an isolate keeps a right-to-left form's marker at its own edge.
+  const t = esc(rtl ? `${RLI}${text}${PDI}` : text);
+  if (isNull) return `<span ${MUTED}>${t}</span>`;
+  switch (key) {
+    case "morphemes":
+    case "word":
+      return `<b>${t}</b>`;
+    case "gram":
+      return t === "" ? t : `<i><span ${LINK}>${t}</span></i>`;
+    default:
+      return t;
+  }
 }
 
-function analysisLines(
-  a: Analysis,
-  lookup: (id: string) => Entry | undefined,
-  ws: readonly WsInfo[],
-): string[] {
-  const row = a.morphs
-    .map((m) => `\`${m.form.replace(/`/g, "")}\` *${md(m.gloss || "∅")}*`)
-    .join(" + ");
-  return [
-    `${a.index + 1}. ${row}`,
-    ...a.morphs.map((m) => morphLine(m, m.entryId ? lookup(m.entryId) : undefined, ws)),
-  ];
+function tableHtml(m: InterlinearModel): string {
+  const span = Math.max(m.columns, 1) + 1;
+  const head = `<tr><th align="left" colspan="${span}">${m.tab}${m.guessed ? " (guessed)" : ""}</th></tr>`;
+  const rows = m.rows.map((r) => {
+    const label = `<td><span ${MUTED}>${esc(r.label)}</span></td>`;
+    if (r.span) {
+      const c = r.cells[0];
+      const text = c ? cellHtml(r.key, c.text, c.rtl, false) : "";
+      return `<tr>${label}<td colspan="${Math.max(m.columns, 1)}">${text}</td></tr>`;
+    }
+    const cells = r.cells.map(
+      (c) =>
+        `<td${c.title ? ` title="${esc(c.title)}"` : ""}>${cellHtml(r.key, c.text, c.rtl, c.isNull === true)}</td>`,
+    );
+    return `<tr>${label}${cells.join("")}</tr>`;
+  });
+  return `<table>${head}${rows.join("")}</table>`;
 }
 
 /**
- * The compact hover for a vernacular word: status, then per analysis its morphs with glosses and
- * the headword and first sense of each. `openPanel` is a command URI for the "Open in panel" link.
+ * The dense hover for a vernacular word: its status, then every analysis (to `MAX_ANALYSES`) stacked as
+ * the same interlinear table the panel draws, headed A1, A2, and a link into the panel. One line of
+ * HTML with no blank line, so the markdown parser keeps it one block; the host sets `supportHtml`.
+ * `openPanel` is a command URI for the "Open in panel" link.
  */
-export function hoverMarkdown(
-  a: WordAnalysis,
-  lookup: (id: string) => Entry | undefined,
-  ws: readonly WsInfo[],
-  openPanel: string,
-): string {
+export function hoverHtml(a: WordAnalysis, ws: readonly WsInfo[], openPanel: string): string {
   const view = statusView(a);
-  const out = [`**${md(a.word)}** · ${view.label}`];
-  const shown = a.analyses.slice(0, MAX_ANALYSES);
-  if (shown.length > 0) out.push("", ...shown.flatMap((x) => analysisLines(x, lookup, ws)));
-  const more = a.analyses.length - shown.length;
-  if (more > 0) out.push("", `*${more} more in the panel*`);
-  out.push("", `[Open in panel](${openPanel})`);
-  return out.join("\n");
+  const out = [`<b>${esc(a.word)}</b> · ${esc(view.label)}`];
+  const models = interlinearModels(a, ws);
+  out.push(...models.slice(0, MAX_ANALYSES).map(tableHtml));
+  const more = models.length - MAX_ANALYSES;
+  const link = `<a href="${esc(openPanel)}">Open in panel</a>`;
+  out.push(more > 0 ? `+${more} more — ${link}` : link);
+  return `<div>${out.join("")}</div>`;
 }

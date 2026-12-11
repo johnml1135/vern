@@ -59,66 +59,104 @@ describe("AnalysisPanel header and status", () => {
   });
 });
 
+const rowsOf = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole("row")
+    .map((r) => [...r.querySelectorAll("th, td")].map((c) => c.textContent));
+
 describe("AnalysisPanel interlinear tabs", () => {
-  it("gives one tab per analysis and switches the block", () => {
+  it("gives one tab per analysis, headed A1, A2, and switches the table", () => {
     show(withWord(membacanya));
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(2);
+    expect(tabs.map((t) => t.textContent)).toEqual(["A1", "A2"]);
     expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
-    const first = screen.getByRole("list", { name: "Analysis 1" });
-    expect(
-      within(first)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["meⁿAVv", "bacareadv"]);
+    expect(rowsOf(screen.getByRole("table", { name: "Analysis 1" }))).toEqual([
+      ["Word", "membacanya"],
+      ["Morphemes", "meⁿ", "baca"],
+      ["Lex. Entries", "meN", "baca"],
+      ["Lex. Gloss", "AV", "read"],
+      ["Lex. Gram. Info.", "v", "v"],
+    ]);
     fireEvent.click(tabs[1] as HTMLElement);
-    expect(screen.getByRole("list", { name: "Analysis 2" })).toBeTruthy();
+    expect(rowsOf(screen.getByRole("table", { name: "Analysis 2" }))[3]).toEqual([
+      "Lex. Gloss",
+      "AV2",
+      "read",
+    ]);
     expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").getAttribute("aria-labelledby")).toBe(tabs[1]?.id);
   });
 
-  it("shows no tab strip for a single analysis", () => {
+  it("moves between tabs with the arrow keys, Home and End", () => {
+    show(withWord(membacanya));
+    const [a1, a2] = screen.getAllByRole("tab") as [HTMLElement, HTMLElement];
+    a1.focus();
+    fireEvent.keyDown(a1, { key: "ArrowRight" });
+    expect(a2.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(a2);
+    expect(a2.tabIndex).toBe(0);
+    expect(a1.tabIndex).toBe(-1);
+    fireEvent.keyDown(a2, { key: "ArrowRight" });
+    expect(a1.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(a1, { key: "End" });
+    expect(a2.getAttribute("aria-selected")).toBe("true");
+    fireEvent.keyDown(a2, { key: "Home" });
+    expect(a1.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("shows a single A1 tab for a single analysis", () => {
     show(withWord(membaca));
-    expect(screen.queryByRole("tablist")).toBeNull();
-    expect(screen.getByRole("list", { name: "Analysis 1" })).toBeTruthy();
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["A1"]);
+    expect(screen.getByRole("table", { name: "Analysis 1" })).toBeTruthy();
   });
 
   it("marks guessed morphs and puts the slot in a tooltip", () => {
-    show(arabicState);
-    const [stem, suffix] = within(screen.getByRole("list", { name: "Analysis 1" })).getAllByRole(
-      "button",
-    );
-    expect(stem?.getAttribute("data-guessed")).toBe("false");
-    expect(suffix?.getAttribute("title")).toBe("inflectional, slot Possessor (optional)");
+    const { container } = show(arabicState);
+    const cells = container.querySelectorAll(".vern-il-morphemes .vern-il-col");
+    expect(cells[0]?.getAttribute("data-guessed")).toBe("false");
+    expect(cells[1]?.getAttribute("title")).toBe("inflectional, slot Possessor (optional)");
     cleanup();
-    show(withWord(membacaz));
-    const roots = within(screen.getByRole("list", { name: "Analysis 1" })).getAllByRole("button");
+    const guessed = show(withWord(membacaz));
+    const roots = guessed.container.querySelectorAll(".vern-il-morphemes .vern-il-col");
     expect(roots[1]?.getAttribute("data-guessed")).toBe("true");
   });
 
-  it("shows the null mark for an empty form or gloss", () => {
+  it("shows the null mark for an empty form and leaves a missing gloss empty", () => {
     const a = structuredClone(membaca);
     const m = a.analyses[0]?.morphs[0];
     if (!m) throw new Error("sample has morphs");
     m.form = "";
     m.gloss = "";
     show(withWord(a));
-    expect(screen.getAllByText("∅")).toHaveLength(2);
+    expect(screen.getAllByText("∅")).toHaveLength(1);
+    const table = screen.getByRole("table", { name: "Analysis 1" });
+    expect(rowsOf(table)[1]).toEqual(["Morphemes", "∅", "baca"]);
+    expect(rowsOf(table)[3]).toEqual(["Lex. Gloss", "", "read"]);
   });
 
   it("hides the category row when no morph has a category", () => {
     const a = structuredClone(membaca);
     for (const m of a.analyses[0]?.morphs ?? []) delete m.category;
     const { container } = show(withWord(a));
-    expect(container.querySelector(".vern-il-cat")).toBeNull();
+    expect(container.querySelector(".vern-il-gram")).toBeNull();
+  });
+
+  it("keeps the empty and loading states", () => {
+    show({ ws: [], busy: true });
+    expect(screen.getByText("Analyzing...")).toBeTruthy();
+    cleanup();
+    show(withWord(waefrathi));
+    expect(screen.getByText("No analysis.")).toBeTruthy();
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 });
 
 describe("AnalysisPanel right to left", () => {
   it("sets direction, language and font and isolates the markers", () => {
     const { container } = show(arabicState);
-    const list = screen.getByRole("list", { name: "Analysis 1" });
-    expect(list.getAttribute("dir")).toBe("rtl");
-    const forms = container.querySelectorAll(".vern-il-form [lang='ar']");
+    const table = screen.getByRole("table", { name: "Analysis 1" });
+    expect(table.getAttribute("dir")).toBe("rtl");
+    const forms = container.querySelectorAll(".vern-il-morphemes [lang='ar']");
     expect(forms).toHaveLength(2);
     const suffix = forms[1] as HTMLElement;
     expect(suffix.getAttribute("dir")).toBe("rtl");
@@ -126,12 +164,14 @@ describe("AnalysisPanel right to left", () => {
     expect(suffix.querySelector("bdi")?.textContent).toBe("-هم");
     const head = screen.getByRole("heading", { level: 2 }).querySelector("span") as HTMLElement;
     expect(head.getAttribute("dir")).toBe("rtl");
+    // The row labels stay left to right.
+    expect(container.querySelector(".vern-il-label")?.getAttribute("dir")).toBe("ltr");
   });
 
   it("does not wrap left-to-right text in bdi", () => {
     const { container } = show(withWord(membaca));
     expect(container.querySelector("bdi")).toBeNull();
-    expect(screen.getByRole("list", { name: "Analysis 1" }).getAttribute("dir")).toBe("ltr");
+    expect(screen.getByRole("table", { name: "Analysis 1" }).getAttribute("dir")).toBe("ltr");
   });
 });
 

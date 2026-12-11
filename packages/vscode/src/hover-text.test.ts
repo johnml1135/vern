@@ -1,91 +1,119 @@
-import type { WordAnalysis } from "@vern/engine";
-import type { Entry, WsInfo } from "@vern/fieldworks/types";
+import type { Analysis, WordAnalysis } from "@vern/engine";
+import type { WsInfo } from "@vern/fieldworks/types";
+import { arabicWord, arabicWs, membaca, membacanya, waefrathi } from "@vern/ui/sample";
 import { describe, expect, it } from "vitest";
-import { hoverMarkdown, md } from "./hover-text.ts";
+import { sanitiserDrops } from "./hover-allowlist.ts";
+import { esc, hoverHtml, MAX_ANALYSES, md } from "./hover-text.ts";
 
 const ws: WsInfo[] = [
   { id: "id", kind: "vern", rtl: false, isDefault: true, ldml: "none" },
   { id: "en", kind: "analysis", rtl: false, isDefault: true, ldml: "none" },
 ];
+const open = "command:vern.showAnalysis?%5B%7B%22word%22%3A%22membaca%22%7D%5D";
+const rows = (html: string) => [...html.matchAll(/<tr>(.*?)<\/tr>/g)].map((m) => m[1] ?? "");
+const cellsOf = (row: string) => [...row.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1] ?? "");
+const plain = (s: string) => s.replace(/<[^>]*>/g, "");
 
-const entries: Record<string, Entry> = {
-  e1: {
-    id: "e1",
-    headword: { id: "meN-" },
-    lexemeForm: { id: "meN" },
-    morphType: {},
-    allomorphs: [],
-    senses: [
-      { id: "s0", gloss: { en: "other" } },
-      { id: "s1", gloss: { en: "AV" }, posAbbr: { en: "v" } },
-    ],
-    entryRefs: [],
-  },
-};
+describe("hoverHtml", () => {
+  it("stacks every analysis as an interlinear table headed A1, A2 with the FLEx row labels", () => {
+    const html = hoverHtml(membacanya, ws, open);
+    expect(html.match(/<table>/g)).toHaveLength(2);
+    expect(html).toContain('<th align="left" colspan="3">A1</th>');
+    expect(html).toContain('<th align="left" colspan="3">A2</th>');
+    const first = rows(html)
+      .slice(1, 6)
+      .map((r) => plain(cellsOf(r).join("|")));
+    expect(first).toEqual([
+      "Word|membacanya",
+      "Morphemes|meⁿ|baca",
+      "Lex. Entries|meN|baca",
+      "Lex. Gloss|AV|read",
+      "Lex. Gram. Info.|v|v",
+    ]);
+    expect(html).toContain("AV2");
+    expect(html).toContain("parsed (2)");
+  });
 
-const word: WordAnalysis = {
-  word: "membaca",
-  detail: "full",
-  status: "ok",
-  analyses: [
-    {
-      id: "a0",
-      index: 0,
-      surface: "mem+?baca",
-      guessed: false,
-      morphs: [
+  it("is one line with no blank line and ends with the Open in panel link", () => {
+    const html = hoverHtml(membacanya, ws, open);
+    expect(html).not.toContain("\n");
+    expect(html.startsWith("<div>")).toBe(true);
+    expect(html.endsWith(`<a href="${open}">Open in panel</a></div>`)).toBe(true);
+  });
+
+  it("emits only markup the VS Code hover sanitiser keeps", () => {
+    for (const w of [membaca, membacanya, arabicWord, waefrathi]) {
+      expect(sanitiserDrops(hoverHtml(w, w === arabicWord ? arabicWs : ws, open))).toEqual([]);
+    }
+  });
+
+  it("says unparsed with no table", () => {
+    const html = hoverHtml(waefrathi, ws, open);
+    expect(html).toContain("unparsed");
+    expect(html).not.toContain("<table>");
+  });
+
+  it("caps the analyses and says how many more the panel has", () => {
+    const a0 = membaca.analyses[0] as Analysis;
+    const many: WordAnalysis = {
+      ...membaca,
+      analyses: Array.from({ length: 8 }, (_, i) => ({ ...a0, id: `a${i}`, index: i })),
+    };
+    const html = hoverHtml(many, ws, open);
+    expect(html.match(/<table>/g)).toHaveLength(MAX_ANALYSES);
+    expect(html).toContain(`>A${MAX_ANALYSES}</th>`);
+    expect(html).not.toContain(`>A${MAX_ANALYSES + 1}</th>`);
+    expect(html).toContain(`+${8 - MAX_ANALYSES} more — <a href=`);
+  });
+
+  it("leaves out rows the data lacks and never invents Word Gloss or Word Cat.", () => {
+    const a0 = membaca.analyses[0] as Analysis;
+    const bare: WordAnalysis = {
+      ...membaca,
+      analyses: [
         {
-          form: "meⁿ",
-          formWs: "id",
-          headword: "meN",
-          gloss: "AV",
-          glossWs: "en",
-          kind: "inflectional",
-          guessed: false,
-          entryId: "e1",
-          formId: "f1",
-          msaId: "m1",
-          senseId: "s1",
+          ...a0,
+          morphs: a0.morphs.map((m) => {
+            const { category: _c, ...rest } = m;
+            return { ...rest, gloss: "", headword: "" };
+          }),
         },
       ],
-    },
-  ],
-  capped: false,
-  guessed: false,
-  workSteps: 0,
-  elapsedMs: 0,
-};
-
-describe("hoverMarkdown", () => {
-  it("lists morphs, glosses, the headword and the parse-chosen sense", () => {
-    const text = hoverMarkdown(word, (id) => entries[id], ws, "command:vern.showAnalysis");
-    expect(text).toContain("**membaca** · parsed (1)");
-    expect(text).toContain("1. `meⁿ` *AV*");
-    expect(text).toContain("   - **meN\\-** — AV (v)");
-    expect(text).not.toContain("other");
-    expect(text).toContain("[Open in panel](command:vern.showAnalysis)");
-  });
-
-  it("says unparsed with no lines and caps the analyses it lists", () => {
-    const none = hoverMarkdown(
-      { ...word, status: "no-parse", analyses: [] },
-      () => undefined,
-      ws,
-      "command:x",
-    );
-    expect(none).toContain("unparsed");
-    const a0 = word.analyses[0];
-    if (!a0) throw new Error("fixture");
-    const many = {
-      ...word,
-      analyses: [0, 1, 2, 3, 4].map((i) => ({ ...a0, id: `a${i}`, index: i })),
     };
-    const text = hoverMarkdown(many, () => undefined, ws, "command:x");
-    expect(text).toContain("*2 more in the panel*");
-    expect(text).not.toContain("4. ");
+    const html = hoverHtml(bare, ws, open);
+    expect(html).toContain("Morphemes");
+    for (const label of [
+      "Lex. Entries",
+      "Lex. Gloss",
+      "Lex. Gram. Info.",
+      "Word Gloss",
+      "Word Cat.",
+    ])
+      expect(html).not.toContain(label);
   });
 
+  it("escapes project text and isolates a right-to-left form", () => {
+    const a0 = membaca.analyses[0] as Analysis;
+    const m0 = a0.morphs[0];
+    if (!m0) throw new Error("fixture");
+    const evil: WordAnalysis = {
+      ...membaca,
+      word: "a<b>&",
+      analyses: [{ ...a0, morphs: [{ ...m0, gloss: '"><script>x</script>' }] }],
+    };
+    const html = hoverHtml(evil, ws, open);
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("a&lt;b&gt;&amp;");
+    expect(sanitiserDrops(html)).toEqual([]);
+    expect(hoverHtml(arabicWord, arabicWs, open)).toContain("⁧");
+  });
+});
+
+describe("escaping helpers", () => {
   it("escapes markdown from project text", () => {
     expect(md("a*b_[c]\nd")).toBe("a\\*b\\_\\[c\\] d");
+  });
+  it("escapes html", () => {
+    expect(esc(`<a href="x">&</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
   });
 });

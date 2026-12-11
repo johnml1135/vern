@@ -1,4 +1,14 @@
 // The React-free part of ui, safe to import from an extension host.
+
+export {
+  type InterlinearCell,
+  type InterlinearModel,
+  type InterlinearRow,
+  interlinearModels,
+  interlinearOf,
+  NULL_MARK,
+  type RowKey,
+} from "./interlinear.ts";
 export type {
   Api,
   EntryChoice,
