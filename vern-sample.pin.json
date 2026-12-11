@@ -2,6 +2,9 @@
   "schema": 1,
   "repo": "johnml1135/motif-sample-grammars",
   "lang": "tam",
-  "status": "unpinned",
-  "reason": "no sample pinned in this build: motif-sample-grammars has no tagged release yet"
+  "status": "pinned",
+  "tag": "tam-v0.1.0",
+  "asset": "tam-v0.1.0.zip",
+  "sha256": "90d18a711bbb6680b7144d356175d056a47ae3b0ecffceb6da197ffa37623fd2",
+  "size": 1429955
 }
