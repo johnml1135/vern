@@ -31,7 +31,7 @@
   "homepage": "https://github.com/johnml1135/vern#readme",
   "icon": "media/icon.png",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.3.0",
   "type": "module",
   "main": "./dist/extension.cjs",
   "engines": {

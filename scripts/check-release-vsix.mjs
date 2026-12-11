@@ -32,7 +32,7 @@ for (const [key, asset] of Object.entries(pin.assets)) {
     "extension/dist/pangloss-notices/LICENSE",
     "extension/dist/pangloss-notices/THIRD_PARTY_NOTICES.md",
     "extension/dist/THIRD-PARTY-NOTICES.md",
-    "extension/LICENSE",
+    "extension/LICENSE.txt",
     "extension/readme.md",
     "extension/changelog.md",
   ]) {

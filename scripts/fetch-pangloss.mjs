@@ -57,6 +57,8 @@ for (const [file, want] of Object.entries(pin.notices ?? {})) {
   console.log(`${file} ${got} -> ${join(noticeDir, file)}`);
 }
 if (Object.keys(pin.notices ?? {}).length === 0) {
-  console.error("pangloss.pin.json has no notices: the redistributed binary needs its licence files");
+  console.error(
+    "pangloss.pin.json has no notices: the redistributed binary needs its licence files",
+  );
   process.exit(1);
 }

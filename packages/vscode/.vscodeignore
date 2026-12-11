@@ -16,3 +16,5 @@
 !dist/search/**
 !dist/roots/**
 !dist/pangloss-notices/**
+!CHANGELOG.md
+!README.md
