@@ -20,6 +20,7 @@ import { orderedSet } from "./validate.ts";
  * - `writingSystems` merge per language id, then per field; a later field overrides (O28). A
  *   per-language `packs` list replaces, not appends, because it is that language's priority order.
  * - `limits` override per key (O35).
+ * - `vernacular` overrides per field.
  */
 export function mergeConfigs(layers: readonly PartialConfig[]): ResolvedConfig {
   let languages: string[] = [];
@@ -27,6 +28,7 @@ export function mergeConfigs(layers: readonly PartialConfig[]): ResolvedConfig {
   const languageMap: Record<string, string[]> = Object.create(null);
   const writingSystems: Record<string, WritingSystemOverride> = Object.create(null);
   const limits: ResolvedConfig["limits"] = {};
+  const vernacular: ResolvedConfig["vernacular"] = {};
 
   for (const layer of layers) {
     if (layer.languages) languages = orderedSet(layer.languages);
@@ -38,6 +40,7 @@ export function mergeConfigs(layers: readonly PartialConfig[]): ResolvedConfig {
       writingSystems[ws] = { ...writingSystems[ws], ...o };
     }
     Object.assign(limits, layer.limits);
+    Object.assign(vernacular, layer.vernacular);
   }
   return {
     version: CONFIG_VERSION,
@@ -46,5 +49,6 @@ export function mergeConfigs(layers: readonly PartialConfig[]): ResolvedConfig {
     writingSystems,
     packs: orderedSet(packs),
     limits,
+    vernacular,
   };
 }

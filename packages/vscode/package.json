@@ -205,17 +205,31 @@
         "command": "vern.wordReport",
         "title": "Vern: Word Report",
         "icon": "$(output)"
+      },
+      {
+        "command": "vern.vernacular.configure",
+        "title": "Vern: Configure Vernacular Font"
       }
     ],
     "colors": [
       {
         "id": "vern.vernacularForeground",
-        "description": "Colour of vernacular text in Vern documents (setting vern.vernacular.style).",
+        "description": "Colour of vernacular text in Vern documents: fern green (setting vern.vernacular.color = fern). Every default passes WCAG AA (4.5:1) on its theme kind's default editor background.",
         "defaults": {
-          "dark": "#89D185",
-          "light": "#2E7D32",
-          "highContrast": "#89D185",
-          "highContrastLight": "#1B5E20"
+          "dark": "#7FB36B",
+          "light": "#4F7942",
+          "highContrast": "#9CD08B",
+          "highContrastLight": "#3F6B34"
+        }
+      },
+      {
+        "id": "vern.vernacularThemeForeground",
+        "description": "Colour of vernacular text when vern.vernacular.color is theme: the green the theme already uses for added files (gitDecoration.addedResourceForeground).",
+        "defaults": {
+          "dark": "gitDecoration.addedResourceForeground",
+          "light": "gitDecoration.addedResourceForeground",
+          "highContrast": "gitDecoration.addedResourceForeground",
+          "highContrastLight": "gitDecoration.addedResourceForeground"
         }
       }
     ],
@@ -356,22 +370,59 @@
           "minimum": 0,
           "description": "Milliseconds to wait after the last edit before checking the document."
         },
-        "vern.vernacular.style": {
+        "vern.vernacular.color": {
           "type": "string",
-          "default": "color",
+          "default": "fern",
+          "anyOf": [
+            {
+              "enum": [
+                "fern",
+                "theme",
+                "none"
+              ],
+              "enumDescriptions": [
+                "Fern green: the colour `vern.vernacularForeground`, a green that passes WCAG AA on the default light, dark and high-contrast themes.",
+                "The green your theme already uses for added files (`gitDecoration.addedResourceForeground`, the colour `vern.vernacularThemeForeground`). If the theme does not define it, VS Code's own default for it applies.",
+                "No colour: mark vernacular text with bold, italic, underline or a font only."
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^#[0-9a-fA-F]{6}$",
+              "description": "A colour as #rrggbb."
+            }
+          ],
+          "markdownDescription": "Colour of vernacular text (spans in one of the open project's vernacular writing systems, such as Tamil in a `.fw.md` Guide file; not the analysis language) in Vern documents: `fern` (default), `theme`, `none` or a `#rrggbb` colour. Applies at once, no reload. Precedence, highest first: the project file `.pangloss/pangloss.config.json` (`vernacular.color`), workspace settings, user settings, the default. The fern and theme colours can be overridden in `workbench.colorCustomizations` (`vern.vernacularForeground`, `vern.vernacularThemeForeground`). Independent of `#vern.languageLens.enabled#` and the two combine. In a document over 200,000 characters only the visible lines are marked. Run *Vern: Configure Vernacular Font* to choose with a preview."
+        },
+        "vern.vernacular.bold": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show vernacular text in bold. Combines with the colour and the other marks. Same precedence as `#vern.vernacular.color#`."
+        },
+        "vern.vernacular.italic": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show vernacular text in italic. Combines with the colour and the other marks. Same precedence as `#vern.vernacular.color#`."
+        },
+        "vern.vernacular.underline": {
+          "type": "string",
+          "default": "none",
           "enum": [
-            "color",
-            "bold",
-            "colorBold",
-            "off"
+            "none",
+            "dotted",
+            "solid"
           ],
           "enumDescriptions": [
-            "Show vernacular text in the colour `vern.vernacularForeground` (green).",
-            "Show vernacular text in bold.",
-            "Show vernacular text in colour and bold.",
-            "Do not mark vernacular text."
+            "No underline.",
+            "A dotted underline.",
+            "A solid underline."
           ],
-          "markdownDescription": "How vernacular text (spans in one of the open project's vernacular writing systems, such as Tamil in a `.fw.md` Guide file; not the analysis language) stands out in Vern documents. Applies at once, no reload. The colour is the theme colour `vern.vernacularForeground`: override it in `workbench.colorCustomizations`. Independent of `#vern.languageLens.enabled#`, the dotted underline per language, and the two combine. In a document over 200,000 characters only the visible lines are marked. A decoration cannot change the font, so the front-matter `font` is not applied."
+          "markdownDescription": "Underline vernacular text. Dotted or solid only: a wavy line would look like a spelling error. Same precedence as `#vern.vernacular.color#`."
+        },
+        "vern.vernacular.font": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Font of vernacular text. Empty (default): the writing system's own font, from the file's front matter `writingSystems.<id>.font`, else the project file's `writingSystems.<id>.font` in `.pangloss/pangloss.config.json`. `off`: leave the editor font alone. Any other value is a font family name used for all vernacular text. A font that is not installed falls back to the editor font without a message. VS Code decorations have no font setting, so the font is set through CSS in the decoration's `textDecoration`; if your VS Code ignores it, set `off`. Same precedence as `#vern.vernacular.color#`."
         },
         "vern.languageLens.enabled": {
           "type": "boolean",

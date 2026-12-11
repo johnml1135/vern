@@ -10,6 +10,7 @@ import {
   type ResolvedLanguages,
   resolveConfig,
   resolveSpanLanguages,
+  type VernacularAppearance,
 } from "@vern/engine";
 import type { Span } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
@@ -46,6 +47,19 @@ export interface LanguageHost {
   /** Forgets the resolver: a config file, a workspace folder or the project changed, so the next call reads them again. */
   invalidate(): void;
   resolve(file: HostFile, span: Pick<Span, "languages">): Promise<ResolvedLanguages | undefined>;
+  /**
+   * The project file layer of how vernacular text looks for `file`: the `vernacular` object and each writing
+   * system's `font` of the merged `.pangloss/pangloss.config.json` files of the folder that owns it (the same
+   * read as `resolve`, kept and dropped with it). Undefined when no project is open.
+   */
+  vernacularFor(file: HostFile): Promise<ProjectVernacular | undefined>;
+}
+
+/** What the project's config files say about vernacular text. */
+export interface ProjectVernacular {
+  appearance: VernacularAppearance;
+  /** Writing-system id to its `font`. */
+  fonts: Record<string, string>;
 }
 
 export interface LanguageHostDeps {
@@ -62,7 +76,7 @@ export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
   const userRoot = deps.userRoot ?? homedir();
 
   let cached: ReturnType<typeof readSources> | undefined;
-  function sourcesResolver() {
+  function read() {
     const mine = cached ?? readSources();
     cached = mine;
     // A rejection is not kept: the next call reads again (unless invalidate() already replaced it).
@@ -71,6 +85,7 @@ export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
     });
     return mine;
   }
+  const sourcesResolver = async () => (await read())?.sources;
 
   async function readSources() {
     const ws = deps.index()?.ws() ?? [];
@@ -80,15 +95,25 @@ export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
     const base = { projectDefault, ...(projectAnalysis ? { projectAnalysis } : {}) };
     const folders = deps.folders().map((f) => resolve(f));
     const settings = new Map<string, LanguageSettings>();
+    const looks = new Map<string, ProjectVernacular>();
+    const look = (c: {
+      vernacular: VernacularAppearance;
+      writingSystems: Record<string, { font?: string }>;
+    }) => ({
+      appearance: c.vernacular,
+      fonts: Object.fromEntries(
+        Object.entries(c.writingSystems).flatMap(([id, w]) => (w.font ? [[id, w.font]] : [])),
+      ),
+    });
     for (const f of folders) {
       const { config } = await resolveConfig(nodeFs, { user: userRoot, workspace: f });
       settings.set(f, { ...base, config });
+      looks.set(f, look(config));
     }
     // A file outside every folder gets the user scope only.
     const { config: outside } = await resolveConfig(nodeFs, { user: userRoot });
     const none: LanguageSettings = { ...base, config: outside };
-    return (file: HostFile): LanguageSources => {
-      const abs = resolve(file.path);
+    const ownerOf = (abs: string) => {
       let owner: string | undefined;
       for (const f of folders) {
         if (
@@ -97,10 +122,20 @@ export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
         )
           owner = f;
       }
+      return owner;
+    };
+    const vernacular = (file: HostFile): ProjectVernacular => {
+      const owner = ownerOf(resolve(file.path));
+      return (owner && looks.get(owner)) || look(outside);
+    };
+    const sources = (file: HostFile): LanguageSources => {
+      const abs = resolve(file.path);
+      const owner = ownerOf(abs);
       if (!owner) return languageSourcesFor(none, { path: abs, text: file.text });
       const s = settings.get(owner) as LanguageSettings;
       return languageSourcesFor(s, { path: relative(owner, abs), text: file.text });
     };
+    return { sources, vernacular };
   }
   return {
     sourcesResolver,
@@ -110,6 +145,9 @@ export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
     async resolve(file, span) {
       const sources = (await sourcesResolver())?.(file);
       return sources && resolveSpanLanguages(span, sources);
+    },
+    async vernacularFor(file) {
+      return (await read())?.vernacular(file);
     },
   };
 }

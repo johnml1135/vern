@@ -1,9 +1,12 @@
 import {
   extractFiles,
+  frontMatterFonts,
   type LensSpan,
   languageBreakdown,
   lensSpans,
+  parseAppearance,
   sourceLabel,
+  type VernacularAppearance,
 } from "@vern/engine";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
@@ -13,13 +16,27 @@ import {
   type LensDoc,
   type LensState,
   lensPickItems,
+  type VernacularLook,
   VernacularPainter,
-  type VernacularStyle,
-  vernacularStyleOf,
   type WritingSystemKinds,
 } from "../language-lens.ts";
 import type { AcceptedShare } from "../spell-controller.ts";
 import { languageStatus } from "../status.ts";
+import {
+  type ConfigureUi,
+  configureVernacular,
+  currentMarks,
+  type PickItem,
+} from "../vernacular-configure.ts";
+import { writeProjectMarks } from "../vernacular-project.ts";
+import {
+  type DecorationSpec,
+  LAYERS,
+  MARK_FIELDS,
+  type MarkLayer,
+  resolveMarks,
+  type VernacularMarks,
+} from "../vernacular-style.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 
 export interface LanguageLensDeps {
@@ -42,8 +59,8 @@ export const BREAKDOWN = "vern.languageLens.breakdown";
 const SECTION = "vern.languageLens";
 
 // Theme chart colours, so no hard-coded colour: one per language, in breakdown order.
-// The contributed colour of vernacular text (package.json "colors"); a user overrides it in workbench.colorCustomizations.
-export const VERNACULAR_COLOR = "vern.vernacularForeground";
+export const CONFIGURE = "vern.vernacular.configure";
+const VERNACULAR = "vern.vernacular";
 const PALETTE = ["charts.blue", "charts.orange", "charts.green", "charts.purple", "charts.red"];
 
 type Doc = vscode.TextDocument & LensDoc;
@@ -58,9 +75,6 @@ const settings = () => {
   return {
     enabled: c.get<boolean>("enabled") === true,
     codeLens: c.get<boolean>("codeLens") === true,
-    vernacular: vernacularStyleOf(
-      vscode.workspace.getConfiguration("vern.vernacular").get<string>("style"),
-    ),
     debounceMs: Math.max(
       0,
       vscode.workspace.getConfiguration("vern.spell").get<number>("debounceMs") ?? 500,
@@ -84,19 +98,52 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
   const codeLensChanged = new vscode.EventEmitter<void>();
   const docs = new Map<string, vscode.TextDocument>();
 
-  // One decoration type per style, made on first use; the types not in force are emptied, so a setting change needs no reload.
-  // Decorations cannot set a font family, so the front-matter `font` is not applied here.
-  const vernTypes = new Map<VernacularStyle, vscode.TextEditorDecorationType>();
-  const vernTypeOf = (style: Exclude<VernacularStyle, "off">) => {
-    let t = vernTypes.get(style);
+  // One decoration type per look (its JSON), made on first use; the painter empties the looks not in force, so a
+  // setting change needs no reload.
+  // The font rides in `textDecoration` after a `;` because a decoration has no fontFamily: see decorationSpec.
+  const vernTypes = new Map<string, vscode.TextEditorDecorationType>();
+  const vernTypeOf = (key: string, spec: DecorationSpec) => {
+    let t = vernTypes.get(key);
     if (!t) {
+      const { themeColor, ...css } = spec;
       t = vscode.window.createTextEditorDecorationType({
-        ...(style !== "bold" ? { color: new vscode.ThemeColor(VERNACULAR_COLOR) } : {}),
-        ...(style !== "color" ? { fontWeight: "bold" } : {}),
+        ...css,
+        ...(themeColor ? { color: new vscode.ThemeColor(themeColor) } : {}),
       });
-      vernTypes.set(style, t);
+      vernTypes.set(key, t);
     }
     return t;
+  };
+
+  // The project-file layer of each open document (its folder's `vernacular` and writing-system fonts, and the
+  // file's own front-matter fonts), read with the spans; and the live preview of the Configure command.
+  const projectLooks = new Map<
+    string,
+    { appearance: VernacularAppearance; fonts: Record<string, string>[] }
+  >();
+  let preview: Partial<VernacularMarks> | undefined;
+
+  /** Every layer's stored value of the marks, highest precedence first (project, workspace, user). */
+  const storedLayers = (resource: vscode.Uri | undefined, projectLayer: VernacularAppearance) => {
+    const c = vscode.workspace.getConfiguration(VERNACULAR, resource);
+    const pick = (which: "workspace" | "user"): VernacularAppearance => {
+      const raw: Record<string, unknown> = {};
+      for (const f of MARK_FIELDS) {
+        const i = c.inspect(f);
+        const v =
+          which === "workspace" ? (i?.workspaceFolderValue ?? i?.workspaceValue) : i?.globalValue;
+        if (v !== undefined) raw[f] = v;
+      }
+      return parseAppearance(raw, () => undefined); // an invalid value is dropped; the settings schema flags it
+    };
+    return { project: projectLayer, workspace: pick("workspace"), user: pick("user") };
+  };
+
+  const lookOf = (doc: vscode.TextDocument): VernacularLook => {
+    const mine = projectLooks.get(doc.uri.toString());
+    const l = storedLayers(doc.uri, mine?.appearance ?? {});
+    const marks = { ...resolveMarks(LAYERS.map((k) => l[k])), ...preview };
+    return { marks, fonts: mine?.fonts ?? [] };
   };
 
   const typeOf = (language: string, order: number) => {
@@ -124,6 +171,12 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
       const file = { path: doc.uri.fsPath, text: doc.getText(), languageId: doc.languageId };
       const [e] = await extractFiles([file], { code, signal });
       if (!e || !("extraction" in e)) return undefined;
+      const project = await deps.languages.vernacularFor(file);
+      projectLooks.set(doc.key, {
+        appearance: project?.appearance ?? {},
+        // The file's own front-matter font beats the project's for the same writing system.
+        fonts: [frontMatterFonts(file.path, file.text), project?.fonts ?? {}],
+      });
       return lensSpans(e.extraction, read({ path: file.path, text: file.text }));
     },
     breakdown: languageBreakdown,
@@ -145,7 +198,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.end));
 
   const painter = new VernacularPainter<vscode.TextDocument, vscode.TextEditor>({
-    style: () => settings().vernacular,
+    look: lookOf,
     writingSystems: () => deps.writingSystems(),
     length: (doc) => doc.offsetAt(doc.lineAt(Math.max(0, doc.lineCount - 1)).range.end),
     visible: (doc, editor) =>
@@ -155,9 +208,9 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
           doc.lineAt(Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES)).range.end,
         ),
       ]),
-    set: (editor, type, spans, doc) =>
+    set: (editor, key, spec, spans, doc) =>
       editor.setDecorations(
-        vernTypeOf(type),
+        vernTypeOf(key, spec),
         spans.map((x) => rangeOf(doc, x)),
       ),
     release: () => {
@@ -203,6 +256,58 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     item.text = v.text;
     item.tooltip = v.tooltip;
     item.show();
+  }
+
+  const redrawAll = () => {
+    for (const [key, d] of docs) draw(d, controller.state(key));
+  };
+
+  /** `Vern: Configure Vernacular Font`: pick colour, marks and font with a live preview, then where to keep them. */
+  async function configure(): Promise<void> {
+    const doc = vscode.window.activeTextEditor?.document;
+    const folder =
+      (doc && vscode.workspace.getWorkspaceFolder(doc.uri)) ??
+      vscode.workspace.workspaceFolders?.[0];
+    const layers = storedLayers(
+      doc?.uri,
+      projectLooks.get(doc?.uri.toString() ?? "")?.appearance ?? {},
+    );
+    const targets: MarkLayer[] = [
+      ...(folder ? (["project"] as const) : []),
+      ...(vscode.workspace.workspaceFolders?.length ? (["workspace"] as const) : []),
+      "user",
+    ];
+    const message = await configureVernacular({
+      ui: quickPickUi(),
+      current: currentMarks(layers),
+      layers,
+      targets,
+      preview: (marks) => {
+        preview = marks;
+        redrawAll();
+      },
+      async save(target, marks) {
+        if (target === "project") {
+          if (!folder) throw new Error("no project folder is open");
+          await writeProjectMarks(folder.uri.fsPath, marks);
+          return; // the config watcher re-reads the file and redraws
+        }
+        const c = vscode.workspace.getConfiguration(VERNACULAR);
+        const where =
+          target === "workspace"
+            ? vscode.ConfigurationTarget.Workspace
+            : vscode.ConfigurationTarget.Global;
+        for (const f of MARK_FIELDS) {
+          await c.update(f, marks[f], where);
+        }
+      },
+    }).catch((e: unknown) => {
+      void vscode.window.showErrorMessage(
+        `Vern: could not save the vernacular style: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return undefined;
+    });
+    if (message) void vscode.window.showInformationMessage(message);
   }
 
   const schedule = (d: vscode.TextDocument, delay?: number) => controller.schedule(asDoc(d), delay);
@@ -280,6 +385,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     },
     vscode.commands.registerCommand(TOGGLE, toggle),
     vscode.commands.registerCommand(BREAKDOWN, breakdown),
+    vscode.commands.registerCommand(CONFIGURE, configure),
     deps.onChange(refreshAll),
     deps.onAccepted((e) => controller.setAccepted(asDoc(e.document), e.share)),
     vscode.workspace.onDidOpenTextDocument((d) => schedule(d)),
@@ -287,6 +393,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
       if (e.contentChanges.length > 0) schedule(e.document);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => {
+      projectLooks.delete(d.uri.toString());
       controller.forget(d.uri.toString());
       draw(d, undefined);
       docs.delete(d.uri.toString());
@@ -306,11 +413,64 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerProviders();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
-      if (e.affectsConfiguration(SECTION) || e.affectsConfiguration("vern.vernacular")) {
+      if (e.affectsConfiguration(SECTION) || e.affectsConfiguration(VERNACULAR)) {
         for (const [key, d] of docs) draw(d, controller.state(key));
         codeLensChanged.fire();
       }
     }),
   );
   refreshAll();
+}
+
+/** The Configure flow's QuickPick and InputBox, one at a time; Escape dismisses the whole flow. */
+function quickPickUi(): ConfigureUi {
+  function show<T>(
+    o: { title: string; items: PickItem<T>[] },
+    many: boolean,
+    start: readonly T[],
+    onActive?: (v: T) => void,
+    onTicks?: (v: readonly T[]) => void,
+  ): Promise<readonly T[] | undefined> {
+    return new Promise((resolve) => {
+      const qp = vscode.window.createQuickPick<vscode.QuickPickItem & { value: T }>();
+      qp.title = o.title;
+      qp.items = o.items;
+      qp.canSelectMany = many;
+      if (many) qp.selectedItems = qp.items.filter((i) => start.includes(i.value));
+      else qp.activeItems = qp.items.filter((i) => start.includes(i.value));
+      let done = false;
+      const finish = (v: readonly T[] | undefined) => {
+        if (done) return;
+        done = true;
+        qp.dispose();
+        resolve(v);
+      };
+      qp.onDidChangeActive((a) => {
+        const v = a[0]?.value;
+        if (!many && v !== undefined) onActive?.(v);
+      });
+      qp.onDidChangeSelection((sel) => {
+        if (many) onTicks?.(sel.map((i) => i.value));
+      });
+      qp.onDidAccept(() =>
+        finish(many ? qp.selectedItems.map((i) => i.value) : qp.activeItems.map((i) => i.value)),
+      );
+      qp.onDidHide(() => finish(undefined));
+      qp.show();
+    });
+  }
+  return {
+    async pick(o) {
+      const r = await show(o, false, [o.active], o.onActive);
+      return r?.[0];
+    },
+    pickMany: (o) => show(o, true, o.selected, undefined, o.onChange),
+    input: async (o) =>
+      vscode.window.showInputBox({
+        title: o.title,
+        prompt: o.prompt,
+        value: o.value,
+        validateInput: o.validate,
+      }),
+  };
 }

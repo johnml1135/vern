@@ -2,6 +2,7 @@
 // this document and discovers nothing. PanGloss echoes `configHash`; the host never hashes (O14, O10).
 
 import type { WsId } from "../types.ts";
+import type { VernacularAppearance } from "./vernacular.ts";
 
 export const CONFIG_VERSION = 1;
 
@@ -54,6 +55,8 @@ export interface PartialConfig {
   writingSystems?: Record<WsId, WritingSystemOverride>;
   packs?: string[];
   limits?: ConfigLimits;
+  /** How vernacular text is marked in the editor; host-only, never sent to PanGloss. */
+  vernacular?: VernacularAppearance;
 }
 
 /** The merged document handed to PanGloss. */
@@ -66,6 +69,8 @@ export interface ResolvedConfig {
   writingSystems: Record<WsId, WritingSystemOverride>;
   packs: string[];
   limits: ConfigLimits;
+  /** Host-only, see `PartialConfig.vernacular`; a later layer's field overrides an earlier one's. */
+  vernacular: VernacularAppearance;
 }
 
 export interface ConfigDiagnostic {

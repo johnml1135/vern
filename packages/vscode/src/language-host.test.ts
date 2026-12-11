@@ -155,4 +155,44 @@ describe("LanguageHost", () => {
     fail = false;
     expect(await host.sourcesResolver()).toBeTypeOf("function");
   });
+
+  it("gives each file its owning folder's vernacular layer and writing-system fonts", async () => {
+    const a = mkdtempSync(join(tmpdir(), "vern-lh-"));
+    mkdirSync(join(a, ".pangloss"));
+    writeFileSync(
+      join(a, ".pangloss", "pangloss.config.json"),
+      JSON.stringify({
+        version: 1,
+        vernacular: { color: "theme", italic: true },
+        writingSystems: { ta: { font: "Noto Sans Tamil" }, en: {} },
+      }),
+    );
+    const b = folder({});
+    const host = createLanguageHost({ index, folders: () => [a, b], userRoot: empty() });
+    expect(await host.vernacularFor({ path: join(a, "x.md"), text: "" })).toEqual({
+      appearance: { color: "theme", italic: true },
+      fonts: { ta: "Noto Sans Tamil" },
+    });
+    expect(await host.vernacularFor({ path: join(b, "x.md"), text: "" })).toEqual({
+      appearance: {},
+      fonts: {},
+    });
+    expect(
+      (await host.vernacularFor({ path: join(tmpdir(), "x.md"), text: "" }))?.appearance,
+    ).toEqual({});
+  });
+
+  it("changed project file is read again after invalidate", async () => {
+    const a = folder({});
+    const host = createLanguageHost({ index, folders: () => [a], userRoot: empty() });
+    expect((await host.vernacularFor({ path: join(a, "x.md"), text: "" }))?.appearance).toEqual({});
+    writeFileSync(
+      join(a, ".pangloss", "pangloss.config.json"),
+      JSON.stringify({ version: 1, vernacular: { bold: true } }),
+    );
+    host.invalidate();
+    expect((await host.vernacularFor({ path: join(a, "x.md"), text: "" }))?.appearance).toEqual({
+      bold: true,
+    });
+  });
 });

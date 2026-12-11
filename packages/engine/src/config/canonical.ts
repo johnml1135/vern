@@ -16,8 +16,8 @@ function sortKeys(value: unknown): unknown {
 /**
  * The text sent to PanGloss as the resolved document (O14). The host does not hash it: PanGloss
  * hashes what it received and echoes `configHash` (cache key). `languageMap` is left out: the
- * host applies the folder map when it resolves a span's language, so PanGloss never sees it. Same document, same bytes: keys sorted by code unit, no whitespace, arrays in order. */
+ * host applies the folder map when it resolves a span's language, so PanGloss never sees it; `vernacular` (how the editor marks text) is left out for the same reason. Same document, same bytes: keys sorted by code unit, no whitespace, arrays in order. */
 export function buildConfigPayload(config: ResolvedConfig): string {
-  const { languageMap: _host, ...document } = config;
+  const { languageMap: _host, vernacular: _display, ...document } = config;
   return JSON.stringify(sortKeys(document));
 }

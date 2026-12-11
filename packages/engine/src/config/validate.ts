@@ -7,6 +7,7 @@ import {
   type PartialConfig,
   type WritingSystemOverride,
 } from "./types.ts";
+import { parseAppearance } from "./vernacular.ts";
 
 type Obj = Record<string, unknown>;
 const isStrings = (v: unknown): v is string[] =>
@@ -69,6 +70,9 @@ export function parseConfigText(
       case "limits":
         if (isObj(value)) config.limits = parseLimits(value, diag);
         else diag("warning", "limits must be an object; ignored");
+        break;
+      case "vernacular":
+        config.vernacular = parseAppearance(value, (m) => diag("warning", m));
         break;
       default:
         diag("warning", `unknown field ${key}; ignored`);

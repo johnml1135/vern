@@ -4,6 +4,7 @@ import {
   buildConfigPayload,
   CONFIG_FILE,
   type ConfigFileSystem,
+  frontMatterFonts,
   mergeConfigs,
   resolveConfig,
 } from "../src/index.ts";
@@ -82,6 +83,7 @@ describe("resolveConfig", () => {
       writingSystems: {},
       packs: [],
       limits: {},
+      vernacular: {},
     });
   });
 
@@ -164,6 +166,7 @@ describe("canonical serialisation", () => {
     ]);
     const b = {
       languageMap: {},
+      vernacular: {},
       limits: {},
       packs: [],
       writingSystems: { en: {}, id: { casePolicy: "exact", font: "x" } },
@@ -179,5 +182,62 @@ describe("canonical serialisation", () => {
     expect(buildConfigPayload(c)).toBe(
       '{"languages":["id"],"limits":{},"packs":["p"],"version":1,"writingSystems":{}}',
     );
+  });
+});
+
+describe("vernacular appearance", () => {
+  it("is read from a file, merged per field with the later scope winning, and checked", async () => {
+    const r = await resolveConfig(
+      fakeFs({
+        [at("/u")]: doc({ vernacular: { color: "theme", bold: true, italic: true } }),
+        [at("/w")]: doc({
+          vernacular: { color: "#AABBCC", underline: "dotted", font: "off", bold: "yes", wavy: 1 },
+        }),
+      }),
+      roots,
+    );
+    expect(r.config.vernacular).toEqual({
+      color: "#aabbcc",
+      bold: true,
+      italic: true,
+      underline: "dotted",
+      font: "off",
+    });
+    expect(r.diagnostics.map((d) => d.message).sort()).toEqual([
+      "vernacular.bold is unknown or invalid; ignored",
+      "vernacular.wavy is unknown or invalid; ignored",
+    ]);
+  });
+
+  it("refuses a wavy underline, a colour that is not a name or #rrggbb, and a font with CSS in it", async () => {
+    const r = await resolveConfig(
+      fakeFs({
+        [at("/w")]: doc({
+          vernacular: { underline: "wavy", color: "red", font: "A'; color: red", italic: true },
+        }),
+      }),
+      roots,
+    );
+    expect(r.config.vernacular).toEqual({ italic: true });
+    expect(r.diagnostics).toHaveLength(3);
+  });
+
+  it("is host-only: the payload sent to PanGloss never carries it", () => {
+    const c = mergeConfigs([{ languages: ["id"], vernacular: { color: "theme" } }]);
+    expect(buildConfigPayload(c)).not.toContain("vernacular");
+    expect(buildConfigPayload(c)).toBe(buildConfigPayload(mergeConfigs([{ languages: ["id"] }])));
+  });
+});
+
+describe("front-matter fonts", () => {
+  const FM =
+    '---\nfwmd: 1\nanalysis: en\nvernacular: ta\nwritingSystems:\n  ta:\n    lang: ta-Taml\n    font: Noto Sans Tamil\n  en:\n    lang: en\n    font: ""\n---\n\nx\n';
+  it("maps a writing system's font by its id and its lang; an empty font is none; other formats have none", () => {
+    expect(frontMatterFonts("a.fw.md", FM)).toEqual({
+      ta: "Noto Sans Tamil",
+      "ta-Taml": "Noto Sans Tamil",
+    });
+    expect(frontMatterFonts("a.md", FM)).toEqual({});
+    expect(frontMatterFonts("a.fw.md", "no front matter")).toEqual({});
   });
 });

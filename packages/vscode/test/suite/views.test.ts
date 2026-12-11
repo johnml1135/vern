@@ -35,6 +35,7 @@ suite("vern sidebar views (#135)", () => {
       "vern.words.refresh",
       "vern.words.open",
       "vern.wordReport",
+      "vern.vernacular.configure",
     ])
       assert.ok(commands.includes(c), c);
   });

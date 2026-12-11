@@ -1,12 +1,19 @@
 import {
   type AcceptedCount,
   acceptedBreakdown,
+  isFontName,
   type LanguageBreakdown,
   type LensSpan,
 } from "@vern/engine";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
 import type { AcceptedShare } from "./spell-controller.ts";
+import {
+  type DecorationSpec,
+  decorationSpec,
+  isBlank,
+  type VernacularMarks,
+} from "./vernacular-style.ts";
 
 /**
  * What the breakdown of a document is made of (O30): `declared` is each span's declared language by word
@@ -156,18 +163,6 @@ export function lensPickItems(
   }));
 }
 
-/** `vern.vernacular.style`: how vernacular text is marked out of the box. */
-export type VernacularStyle = "color" | "bold" | "colorBold" | "off";
-
-export const VERNACULAR_STYLES: readonly VernacularStyle[] = ["color", "bold", "colorBold", "off"];
-
-/** An unknown or missing value is the default, `color`. */
-export function vernacularStyleOf(value: unknown): VernacularStyle {
-  return VERNACULAR_STYLES.includes(value as VernacularStyle)
-    ? (value as VernacularStyle)
-    : "color";
-}
-
 /** The project's writing systems as the host knows them (the project index's `ws()`): `kind` tells vernacular from analysis. */
 export interface WritingSystemKinds {
   readonly id: string;
@@ -220,40 +215,69 @@ export function spansInRanges(
   return spans.filter((s) => ranges.some(([a, b]) => s.start < b && s.end > a));
 }
 
+/** How one document's vernacular text looks: the merged marks and the writing-system fonts to look up, highest precedence first. */
+export interface VernacularLook {
+  marks: VernacularMarks;
+  fonts: readonly Record<string, string>[];
+}
+
 /**
- * What each vernacular decoration type holds for one document: the vernacular spans (in `ranges` only, when given)
- * under the type of `style`, and nothing under the other types, so a setting change clears the old style and `off`
- * clears all. The spans are those the lens already read.
+ * The font of a span's language: the `font` mark when it names a family or is `off`; else the writing system's own
+ * font, from the first of `fonts` (the file's front matter, then the project config) that has one for the same
+ * language and script. A name that is not a plain font name is never used.
+ */
+export function fontFor(look: VernacularLook, language: string): string | undefined {
+  const { font } = look.marks;
+  if (font === "off") return undefined;
+  if (font !== "") return font;
+  for (const source of look.fonts) {
+    const key = Object.keys(source).find((k) => sameLanguageScript(k, language));
+    const name = key === undefined ? undefined : source[key]?.trim();
+    if (name && isFontName(name)) return name;
+  }
+  return undefined;
+}
+
+/** What one decoration look holds for a document. */
+export interface PlannedLook {
+  spec: DecorationSpec;
+  spans: LensSpan[];
+}
+
+/**
+ * The vernacular spans (in `ranges` only, when given) grouped by the look each draws with: the marks are the same
+ * for all, the font differs per language. Keyed by the look's JSON, so the host makes one decoration type per look
+ * and a look nothing uses is gone from the plan. A look that draws nothing (colour `none`, no mark, no font) is left out.
  */
 export function vernacularPlan(
   spans: readonly LensSpan[] | undefined,
-  style: VernacularStyle,
+  look: VernacularLook,
   writingSystems: readonly WritingSystemKinds[],
   ranges?: readonly (readonly [number, number])[],
-): Record<Exclude<VernacularStyle, "off">, LensSpan[]> {
-  const plan: Record<Exclude<VernacularStyle, "off">, LensSpan[]> = {
-    color: [],
-    bold: [],
-    colorBold: [],
-  };
-  if (!spans || style === "off") return plan;
+): Map<string, PlannedLook> {
+  const plan = new Map<string, PlannedLook>();
+  if (!spans) return plan;
   const vern = vernacularSpans(spans, writingSystems);
-  plan[style] = ranges ? spansInRanges(vern, ranges) : vern;
+  for (const span of ranges ? spansInRanges(vern, ranges) : vern) {
+    const spec = decorationSpec(look.marks, fontFor(look, span.language));
+    if (isBlank(spec)) continue;
+    const key = JSON.stringify(spec);
+    const held = plan.get(key);
+    if (held) held.spans.push(span);
+    else plan.set(key, { spec, spans: [span] });
+  }
   return plan;
 }
 
-export type VernacularType = Exclude<VernacularStyle, "off">;
-const VERNACULAR_TYPES: readonly VernacularType[] = ["color", "bold", "colorBold"];
-
-export interface PainterDeps<D extends { version: number }, E> {
-  style(): VernacularStyle;
+export interface PainterDeps<D extends { version: number }, E extends object> {
+  look(doc: D): VernacularLook;
   writingSystems(): readonly WritingSystemKinds[];
   /** The document's length in characters. */
   length(doc: D): number;
   /** What `editor` shows, with a margin, as offsets. */
   visible(doc: D, editor: E): readonly (readonly [number, number])[];
-  /** Sets the decoration of one type on `editor`; an empty list clears it. */
-  set(editor: E, type: VernacularType, spans: readonly LensSpan[], doc: D): void;
+  /** Sets the decoration of one look (`key` is its JSON) on `editor`; an empty list clears it. */
+  set(editor: E, key: string, spec: DecorationSpec, spans: readonly LensSpan[], doc: D): void;
   /** Disposes the decoration types. */
   release(): void;
 }
@@ -261,10 +285,12 @@ export interface PainterDeps<D extends { version: number }, E> {
 /**
  * The vernacular decoration without `vscode`. It draws from the spans the lens read, whatever the dotted-underline
  * lens setting; never from a state older than the document; and in a large document only what is visible, so a scroll
- * redraws a large document only.
+ * redraws a large document only. A look an editor showed and the new plan lacks is cleared, so a changed setting
+ * leaves nothing of the old one.
  */
-export class VernacularPainter<D extends { version: number }, E> {
+export class VernacularPainter<D extends { version: number }, E extends object> {
   readonly #deps: PainterDeps<D, E>;
+  readonly #drawn = new WeakMap<E, Map<string, DecorationSpec>>();
   #disposed = false;
 
   constructor(deps: PainterDeps<D, E>) {
@@ -277,11 +303,20 @@ export class VernacularPainter<D extends { version: number }, E> {
     const ranges = this.#large(doc) ? this.#deps.visible(doc, editor) : undefined;
     const plan = vernacularPlan(
       state?.spans,
-      this.#deps.style(),
+      this.#deps.look(doc),
       this.#deps.writingSystems(),
       ranges,
     );
-    for (const t of VERNACULAR_TYPES) this.#deps.set(editor, t, plan[t], doc);
+    const before = this.#drawn.get(editor) ?? new Map<string, DecorationSpec>();
+    for (const [key, spec] of before) {
+      if (!plan.has(key)) this.#deps.set(editor, key, spec, [], doc);
+    }
+    const now = new Map<string, DecorationSpec>();
+    for (const [key, p] of plan) {
+      this.#deps.set(editor, key, p.spec, p.spans, doc);
+      now.set(key, p.spec);
+    }
+    this.#drawn.set(editor, now);
   }
 
   /** The editor scrolled: only a large document has anything to redraw. */

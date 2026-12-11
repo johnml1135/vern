@@ -2,6 +2,7 @@ import type { AcceptedCount, LensSpan } from "@vern/engine";
 import { languageBreakdown } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  fontFor,
   LARGE_DOCUMENT_CHARS,
   LanguageLensController,
   type LensDoc,
@@ -9,11 +10,12 @@ import {
   lensPickItems,
   sameLanguageScript,
   spansInRanges,
+  type VernacularLook,
   VernacularPainter,
   vernacularPlan,
   vernacularSpans,
-  vernacularStyleOf,
 } from "./language-lens.ts";
+import { DEFAULT_MARKS, type VernacularMarks } from "./vernacular-style.ts";
 
 const sp = (language: string, chars: number): LensSpan => ({
   start: 0,
@@ -278,33 +280,63 @@ describe("vernacular style", () => {
     expect(vernacularSpans(spans, [])).toEqual([]);
   });
 
-  it("the style picks the one decoration type that holds the spans", () => {
-    expect(vernacularPlan(spans, "color", ws).color).toHaveLength(3);
-    const bold = vernacularPlan(spans, "bold", ws);
-    expect(bold.bold).toHaveLength(3);
-    expect(bold.color).toEqual([]);
-    expect(vernacularPlan(spans, "colorBold", ws).colorBold).toHaveLength(3);
+  const look = (
+    marks: Partial<VernacularMarks> = {},
+    fonts: Record<string, string>[] = [],
+  ): VernacularLook => ({
+    marks: { ...DEFAULT_MARKS, ...marks },
+    fonts,
+  });
+  const held = (plan: ReturnType<typeof vernacularPlan>) =>
+    [...plan.values()].map((p) => ({ spec: p.spec, starts: p.spans.map((s) => s.start) }));
+
+  it("the default look draws the vernacular spans in the fern colour and nothing else", () => {
+    expect(held(vernacularPlan(spans, look(), ws))).toEqual([
+      { spec: { themeColor: "vern.vernacularForeground" }, starts: [10, 20, 40] },
+    ]);
   });
 
-  it("style off removes every decoration, and a change from one style to another moves the spans", () => {
-    const off = vernacularPlan(spans, "off", ws);
-    expect([off.color, off.bold, off.colorBold]).toEqual([[], [], []]);
-    const live = vernacularPlan(spans, "bold", ws);
-    expect([live.color.length, live.bold.length]).toEqual([0, 3]);
-    expect(vernacularPlan(undefined, "color", ws).color).toEqual([]);
+  it("colour none with no mark draws nothing, and no spans draw nothing", () => {
+    expect(vernacularPlan(spans, look({ color: "none" }), ws).size).toBe(0);
+    expect(vernacularPlan(undefined, look(), ws).size).toBe(0);
+    expect(held(vernacularPlan(spans, look({ color: "none", bold: true }), ws))[0]?.spec).toEqual({
+      fontWeight: "bold",
+    });
+  });
+
+  it("spans of two languages with two fonts draw under two looks, one without a font", () => {
+    const two = [at("ta", 10), at("sw", 20)];
+    const both = [...ws, { id: "sw", kind: "vern" }];
+    const plan = vernacularPlan(two, look({}, [{ ta: "Noto Sans Tamil" }]), both);
+    expect(held(plan)).toEqual([
+      {
+        spec: {
+          themeColor: "vern.vernacularForeground",
+          textDecoration: "none; font-family: 'Noto Sans Tamil'",
+        },
+        starts: [10],
+      },
+      { spec: { themeColor: "vern.vernacularForeground" }, starts: [20] },
+    ]);
   });
 
   it("a large document is decorated in the ranges given only, from the same spans", () => {
-    const plan = vernacularPlan(spans, "color", ws, [[15, 35]]);
-    expect(plan.color.map((s) => s.start)).toEqual([20]);
+    const plan = vernacularPlan(spans, look(), ws, [[15, 35]]);
+    expect([...plan.values()].flatMap((p) => p.spans.map((s) => s.start))).toEqual([20]);
     expect(spansInRanges(spans, [])).toEqual([]);
   });
 
-  it("an unknown setting value is the default", () => {
-    expect(vernacularStyleOf(undefined)).toBe("color");
-    expect(vernacularStyleOf("rainbow")).toBe("color");
-    expect(vernacularStyleOf("colorBold")).toBe("colorBold");
-    expect(vernacularStyleOf("off")).toBe("off");
+  it("the font: an explicit family wins, off drops it, else the first source with the language's script, plain names only", () => {
+    const fonts: Record<string, string>[] = [
+      { "ta-Taml": "Front Matter Font" },
+      { ta: "Project Font" },
+    ];
+    expect(fontFor(look({}, fonts), "ta")).toBe("Front Matter Font");
+    expect(fontFor(look({}, [{}, { ta: "Project Font" }]), "TA")).toBe("Project Font");
+    expect(fontFor(look({}, fonts), "sw")).toBeUndefined();
+    expect(fontFor(look({ font: "Charis SIL" }, fonts), "ta")).toBe("Charis SIL");
+    expect(fontFor(look({ font: "off" }, fonts), "ta")).toBeUndefined();
+    expect(fontFor(look({}, [{ ta: "x'; color: red" }]), "ta")).toBeUndefined();
   });
 });
 
@@ -355,52 +387,55 @@ describe("VernacularPainter wiring", () => {
 
   function setup(length = 1000) {
     const doc = { version: 1, length };
-    const calls: { type: string; starts: number[] }[] = [];
-    let style: "color" | "bold" | "colorBold" | "off" = "color";
+    const calls: { key: string; starts: number[] }[] = [];
+    let marks: VernacularMarks = DEFAULT_MARKS;
     let released = 0;
     const painter = new VernacularPainter<typeof doc, object>({
-      style: () => style,
+      look: () => ({ marks, fonts: [] }),
       writingSystems: () => ws,
       length: (d) => d.length,
       visible: () => [[0, 100]],
-      set: (_e, type, spans) => void calls.push({ type, starts: spans.map((s) => s.start) }),
+      set: (_e, key, _spec, spans) => void calls.push({ key, starts: spans.map((s) => s.start) }),
       release: () => void released++,
     });
-    const held = (type: string) => calls.filter((c) => c.type === type).at(-1)?.starts;
+    const held = (key: string) => calls.filter((c) => c.key === key).at(-1)?.starts;
     return {
       doc,
       painter,
       calls,
       held,
-      setStyle: (s: typeof style) => (style = s),
+      setMarks: (m: Partial<VernacularMarks>) => (marks = { ...DEFAULT_MARKS, ...m }),
       released: () => released,
     };
   }
   const editor = {};
+  const FERN = JSON.stringify({ themeColor: "vern.vernacularForeground" });
+  const FERN_BOLD = JSON.stringify({ themeColor: "vern.vernacularForeground", fontWeight: "bold" });
 
   it("draws the vernacular spans with no lens setting involved (the lens being off is not an input)", () => {
     const t = setup();
     t.painter.paint(t.doc, editor, state(1));
-    expect(t.held("color")).toEqual([10, 150_000]);
-    expect(t.held("bold")).toEqual([]);
+    expect(t.held(FERN)).toEqual([10, 150_000]);
+    expect(t.calls).toHaveLength(1);
   });
 
-  it("a style change moves the spans to the new type and off clears all", () => {
+  it("a change of marks moves the spans to the new look and clears the old one; none clears all", () => {
     const t = setup();
     t.painter.paint(t.doc, editor, state(1));
-    t.setStyle("colorBold");
+    t.setMarks({ bold: true });
     t.painter.paint(t.doc, editor, state(1));
-    expect(t.held("color")).toEqual([]);
-    expect(t.held("colorBold")).toEqual([10, 150_000]);
-    t.setStyle("off");
+    expect(t.held(FERN)).toEqual([]);
+    expect(t.held(FERN_BOLD)).toEqual([10, 150_000]);
+    t.setMarks({ color: "none" });
     t.painter.paint(t.doc, editor, state(1));
-    expect(t.held("colorBold")).toEqual([]);
+    expect(t.held(FERN_BOLD)).toEqual([]);
   });
 
-  it("undefined state clears; a state older than the document is not drawn", () => {
+  it("undefined state clears what was drawn; a state older than the document is not drawn", () => {
     const t = setup();
+    t.painter.paint(t.doc, editor, state(1));
     t.painter.paint(t.doc, editor, undefined);
-    expect(t.held("color")).toEqual([]);
+    expect(t.held(FERN)).toEqual([]);
     t.calls.length = 0;
     t.doc.version = 2;
     t.painter.paint(t.doc, editor, state(1));
@@ -424,7 +459,7 @@ describe("VernacularPainter wiring", () => {
   it("a scroll in a big document redraws the visible range, and not from a stale state", () => {
     const t = setup(LARGE_DOCUMENT_CHARS + 1);
     t.painter.scrolled(t.doc, editor, state(1));
-    expect(t.held("color")).toEqual([10]); // 150000 is outside [0,100]
+    expect(t.held(FERN)).toEqual([10]); // 150000 is outside [0,100]
     t.calls.length = 0;
     t.doc.version = 2; // edited, the debounce has not published yet
     t.painter.scrolled(t.doc, editor, state(1));

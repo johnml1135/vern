@@ -56,3 +56,19 @@ export function fileLanguages(path: string, text: string): readonly string[] | u
   }
   return undefined;
 }
+
+/**
+ * The fonts an fwmd file's front matter gives its writing systems, by writing-system id and by its `lang` (a
+ * span's language tag may be either). Other formats have none; an empty `font` is no font.
+ */
+export function frontMatterFonts(path: string, text: string): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
+  if (!path.toLowerCase().endsWith(".fw.md")) return out;
+  const fm = parseFrontMatter(text.replace(/\r\n/g, "\n")).frontMatter;
+  for (const [id, ws] of Object.entries(fm?.writingSystems ?? {})) {
+    if (!ws.font) continue;
+    out[id] = ws.font;
+    out[ws.lang] ??= ws.font;
+  }
+  return out;
+}

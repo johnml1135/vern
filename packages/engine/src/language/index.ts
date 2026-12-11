@@ -18,7 +18,7 @@ export {
   resolveSentenceLanguages,
   type SentenceDetector,
 } from "./detect.ts";
-export { fileLanguages } from "./file.ts";
+export { fileLanguages, frontMatterFonts } from "./file.ts";
 export {
   type CatalogProject,
   chooseGrammar,
