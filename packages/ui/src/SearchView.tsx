@@ -34,6 +34,8 @@ export interface SearchViewProps {
   state: SearchState;
   onRun: (query: string) => void;
   onCancel: () => void;
+  /** Where the next search looks (`search.scope`). */
+  onScope: (kind: "workspace" | "current" | "pick") => void;
   onOpen: (occurrence: Occurrence) => void;
   /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
   onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[] | null>;
@@ -326,7 +328,14 @@ function splitQuery(query: string): { ids: string[]; free: string } {
   return { ids, free: free.join(" | ") };
 }
 
-export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: SearchViewProps) {
+export function SearchView({
+  state,
+  onRun,
+  onCancel,
+  onScope,
+  onOpen,
+  onEntries,
+}: SearchViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const runningNow = useRef(false);
   runningNow.current = state.status === "running";
@@ -421,6 +430,10 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
     [allGroups, shown],
   );
   const filesWithHits = allGroups.filter((g) => g.path !== undefined).length;
+  const unconfirmed = (o?.hits ?? []).filter((h) => h.reason === "confirm.limit").length;
+  const incomplete =
+    o !== undefined &&
+    (o.truncated > 0 || o.omitted.files > 0 || o.omitted.oversize > 0 || unconfirmed > 0);
   const placesComplete = (o?.hits ?? []).every((h) => h.occurrenceCount <= h.occurrences.length);
   return (
     <div className="vern-search" ref={root}>
@@ -471,7 +484,30 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
       </div>
       {state.project ? <p className="vern-muted">Project {state.project}</p> : null}
       {state.status === "idle" ? <Alert>Type a query to search the workspace.</Alert> : null}
-      {running ? <Alert>Searching...</Alert> : null}
+      <div className="vern-search-scope">
+        <span className="vern-muted">
+          {state.scope ? `Folder: ${state.scope}` : "Whole workspace"}
+        </span>
+        <Button variant="secondary" disabled={running} onClick={() => onScope("current")}>
+          This folder
+        </Button>
+        <Button variant="secondary" disabled={running} onClick={() => onScope("pick")}>
+          Choose folder...
+        </Button>
+        {state.scope ? (
+          <Button variant="secondary" disabled={running} onClick={() => onScope("workspace")}>
+            Whole workspace
+          </Button>
+        ) : null}
+      </div>
+      {running ? (
+        <Alert>
+          Searching
+          {state.progress
+            ? `: ${state.progress.files} files read, ${state.progress.wordforms} words found, ${state.progress.screened} screened`
+            : "..."}
+        </Alert>
+      ) : null}
       {state.status === "cancelled" ? <Alert>Search cancelled.</Alert> : null}
       {state.status === "error" && state.error ? (
         <Alert tone="error">
@@ -480,9 +516,10 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
           <p className="vern-muted">{state.error.code}</p>
         </Alert>
       ) : null}
-      {state.status === "done" && o ? (
+      {(state.status === "done" || running) && o ? (
         <div className="vern-search-results">
           <p role="status">
+            {running ? "Partial result so far: " : incomplete ? "Incomplete, see below: " : ""}
             {[
               `${o.counts.confirmed} confirmed`,
               `${o.counts.maybe} maybe`,
@@ -517,26 +554,37 @@ export function SearchView({ state, onRun, onCancel, onOpen, onEntries }: Search
             </p>
           ) : null}
           {o.truncated > 0 ? (
-            <p role="note">{o.truncated} wordforms were left out: too many to search at once.</p>
-          ) : null}
-          {o.projectsLeftOut.length > 0 ? (
             <p role="note">
-              Not searched, because the wordform limit was reached first:{" "}
-              {o.projectsLeftOut.join(", ")}. Raise the result limit or search fewer files to
-              include {o.projectsLeftOut.length === 1 ? "it" : "them"}.
+              {o.truncated} occurrences of further wordforms were not searched: more than{" "}
+              {o.limits?.maxWordforms ?? "the limit of"} distinct words. Raise{" "}
+              <code>vern.search.maxWordforms</code> to search them.
             </p>
           ) : null}
           {o.omitted.files > 0 ? (
-            <p role="note">{o.omitted.files} files were left out: over the file limit.</p>
+            <p role="note">
+              {o.omitted.files} files were not read: more than{" "}
+              {o.limits?.maxFiles ?? "the limit of"} files. Raise <code>vern.search.maxFiles</code>,
+              or search a folder.
+            </p>
           ) : null}
           {o.omitted.oversize > 0 ? (
-            <p role="note">{o.omitted.oversize} files were skipped: over the size limit.</p>
+            <p role="note">
+              {o.omitted.oversize} files were skipped: over{" "}
+              {o.limits ? `${o.limits.maxFileBytes / 1_000_000} MB` : "the size limit"}. Raise{" "}
+              <code>vern.search.maxFileSizeMB</code> to read them.
+            </p>
           ) : null}
-          {o.omitted.listingCapped ? (
-            <p role="note">The workspace listing was cut short; some files were not searched.</p>
+          {unconfirmed > 0 ? (
+            <p role="note">
+              {unconfirmed} words were not confirmed by a parse (limit{" "}
+              {o.limits?.maxConfirm ?? "reached"}); they stay Maybe. Raise{" "}
+              <code>vern.search.maxConfirm</code> to parse more of them.
+            </p>
           ) : null}
-          {o.omitted.overTotal > 0 ? (
-            <p role="note">{o.omitted.overTotal} files were left out: over the total size limit.</p>
+          {o.prescreened ? (
+            <p className="vern-muted">
+              {o.prescreened} words with no letter in the project's script were not searched.
+            </p>
           ) : null}
           <p role="note" aria-label="Differences from Motif" className="vern-muted">
             Matches like Motif's morph query, except: a capitalised word is also tried in lowercase,

@@ -79,6 +79,8 @@ export interface Api {
   "search.current": { params: undefined; result: SearchState };
   /** Start a search from the query text; a running one is cancelled first. The host posts `vern.changed` as the state moves. */
   "search.run": { params: { query: string }; result: null };
+  /** Where the next search looks: the whole workspace, the folder of the active editor's file, or a folder the person picks. */
+  "search.scope": { params: { kind: "workspace" | "current" | "pick" }; result: null };
   /** Stop the running search; the state becomes `cancelled`. */
   "search.cancel": { params: undefined; result: null };
   /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it). `null` when no project lexicon is loaded (the view says so); `[]` when nothing matches. */
@@ -132,8 +134,24 @@ export interface SearchState {
   status: "idle" | "running" | "done" | "cancelled" | "error";
   /** Why the last search failed: the engine's stable code and message. */
   error?: { code: string; message: string };
+  /** A finished search's outcome, or while running the hits found so far (`partial`). */
   outcome?: WorkspaceOutcome;
+  /** Set while running: `outcome` holds what the screened batches found so far, not the answer. */
+  partial?: true;
+  /** While running: files read, words found and screened. */
+  progress?: SearchProgress;
+  /** The folder the search reads, relative to its workspace folder; absent: the whole workspace. */
+  scope?: string;
   project?: string;
+}
+
+/** How far a running search has got. */
+export interface SearchProgress {
+  files: number;
+  wordforms: number;
+  screened: number;
+  confirmed: number;
+  maybe: number;
 }
 
 /** One row to accept: its key, and what the person changed in the Edit form (absent fields keep the proposal's). */

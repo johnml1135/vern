@@ -57,6 +57,7 @@ const view = (state: Partial<SearchState>, extra = {}) => {
   const props = {
     onRun: vi.fn(),
     onCancel: vi.fn(),
+    onScope: vi.fn(),
     onOpen: vi.fn(),
     onEntries: vi.fn(async (): Promise<EntryChoice[] | null> => []),
     ...extra,
@@ -90,13 +91,14 @@ describe("SearchView", () => {
 
   it("says the counts in one line", () => {
     view({ status: "done", outcome });
+    // The fixture holds a word the parse limit left unconfirmed, so the line says it is incomplete.
     expect(screen.getByRole("status").textContent).toBe(
-      "1 confirmed · 1 maybe · 1 undecided in at least 1 file with hits",
+      "Incomplete, see below: 1 confirmed · 1 maybe · 1 undecided in at least 1 file with hits",
     );
     cleanup();
     view({ status: "done", outcome: { ...outcome, counts: { ...outcome.counts, undecided: 0 } } });
     expect(screen.getByRole("status").textContent).toBe(
-      "1 confirmed · 1 maybe in at least 1 file with hits",
+      "Incomplete, see below: 1 confirmed · 1 maybe in at least 1 file with hits",
     );
   });
 
@@ -183,18 +185,8 @@ describe("SearchView", () => {
 
   it("notes skipped files and wordforms left out", () => {
     view({ status: "done", outcome: { ...outcome, truncated: 12 } });
-    expect(screen.getByText(/12 wordforms were left out/)).toBeTruthy();
+    expect(screen.getByText(/12 occurrences of further wordforms were not searched/)).toBeTruthy();
     expect(screen.getByText(/1 files have no reader/)).toBeTruthy();
-  });
-
-  it("names the grammar projects the wordform limit left out", () => {
-    view({ status: "done", outcome: { ...outcome, projectsLeftOut: ["ind"] } });
-    expect(
-      screen.getByText(/Not searched.*: ind\. Raise the result limit.*include it\./),
-    ).toBeTruthy();
-    cleanup();
-    view({ status: "done", outcome: { ...outcome, projectsLeftOut: ["ind", "sme"] } });
-    expect(screen.getByText(/: ind, sme\. .*include them\./)).toBeTruthy();
   });
 
   it("says which readers failed and lists the files with extraction problems", () => {
@@ -214,17 +206,57 @@ describe("SearchView", () => {
     expect(screen.getByText("x.xml")).toBeTruthy();
   });
 
-  it("says which files the limits left out", () => {
+  it("names the setting to raise for every limit that cut the search", () => {
+    const limits = {
+      maxFiles: 50000,
+      maxFileBytes: 10_000_000,
+      maxWordforms: 500000,
+      maxConfirm: 1000,
+    };
     view({
       status: "done",
       outcome: {
         ...outcome,
-        omitted: { files: 12, oversize: 2, overTotal: 3 },
+        truncated: 7,
+        limits,
+        omitted: { files: 12, oversize: 2, overTotal: 0 },
+        hits: [{ ...outcome.hits[0], reason: "confirm.limit" } as (typeof outcome.hits)[number]],
       },
     });
-    expect(screen.getByText(/12 files were left out: over the file limit/)).toBeTruthy();
-    expect(screen.getByText(/2 files were skipped: over the size limit/)).toBeTruthy();
-    expect(screen.getByText(/3 files were left out: over the total size limit/)).toBeTruthy();
+    expect(screen.getByText(/12 files were not read: more than 50000 files/)).toBeTruthy();
+    expect(screen.getByText("vern.search.maxFiles")).toBeTruthy();
+    expect(screen.getByText(/2 files were skipped: over 10 MB/)).toBeTruthy();
+    expect(screen.getByText("vern.search.maxFileSizeMB")).toBeTruthy();
+    expect(screen.getByText(/7 occurrences of further wordforms were not searched/)).toBeTruthy();
+    expect(screen.getByText("vern.search.maxWordforms")).toBeTruthy();
+    expect(screen.getByText(/1 words were not confirmed by a parse \(limit 1000\)/)).toBeTruthy();
+    expect(screen.getByText("vern.search.maxConfirm")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toMatch(/^Incomplete, see below/);
+  });
+
+  it("asks for a folder scope and shows the one in force", () => {
+    const p = view({ scope: "corpus/tam" });
+    expect(screen.getByText("Folder: corpus/tam")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "This folder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose folder..." }));
+    fireEvent.click(screen.getByRole("button", { name: "Whole workspace" }));
+    expect(p.onScope.mock.calls).toEqual([["current"], ["pick"], ["workspace"]]);
+  });
+
+  it("shows progress and the hits so far while running", () => {
+    view({
+      status: "running",
+      partial: true,
+      progress: { files: 120, wordforms: 900, screened: 800, confirmed: 1, maybe: 2 },
+      outcome,
+    });
+    expect(screen.getByText(/120 files read, 900 words found, 800 screened/)).toBeTruthy();
+    expect(screen.getByText(/^Partial result so far/)).toBeTruthy();
+  });
+
+  it("says how many words the script prescreen dropped", () => {
+    view({ status: "done", outcome: { ...outcome, prescreened: 35440 } });
+    expect(screen.getByText(/35440 words with no letter in the project's script/)).toBeTruthy();
   });
 
   it("says nothing about limits when none were hit", () => {
