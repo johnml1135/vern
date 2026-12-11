@@ -269,6 +269,14 @@ async function download(
   const cap = Math.min(pin.size ?? limits.maxArchiveBytes, limits.maxArchiveBytes);
   try {
     const res = await doFetch(url, { signal });
+    if (res.status === 404) {
+      // GitHub answers 404, not 401/403, for a private repository, so this is also what a person sees while the
+      // sample repository is private. Say so instead of leaving them with a bare status.
+      return refuse(
+        "download",
+        `${url} answered HTTP 404: the sample grammar release ${pin.tag} was not found. It may not be published yet, or its repository (${pin.repo}) may not be public yet. Nothing was installed.`,
+      );
+    }
     if (!res.ok || !res.body) return refuse("download", `${url} answered HTTP ${res.status}`);
     const total = Number(res.headers.get("content-length")) || cap;
     const chunks: Uint8Array[] = [];
