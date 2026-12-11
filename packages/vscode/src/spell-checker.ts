@@ -79,22 +79,38 @@ export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
 
 const LETTER = /^\p{L}$/u;
 
+/** The script of a language tag (`ta` is `Taml`, `sr-Latn` is `Latn`), or undefined when the runtime cannot say. */
+export function scriptOfLanguage(tag: string | undefined): string | undefined {
+  if (!tag) return undefined;
+  try {
+    return new Intl.Locale(tag).maximize().script;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
- * The letters of an invalid-shape word that the language probably does not use, in order and without repeats.
- * PanGloss does not name them, so: the letters outside the script most of the word's letters are in (the x of
- * `செல்x`); for a word wholly in one script, the letters no accepted word of this run used (`accepted`), when any
- * word was accepted. Otherwise none, and the message does not name any.
+ * The letters of an invalid-shape word that the language does not use, in order and without repeats: those outside
+ * the language's own script (`Taml` for `ta`: the x of `செல்x`). PanGloss does not name them. A language whose script
+ * is not known uses the script most of the word's letters are in. A letter in the language's own script that it
+ * does not use cannot be told apart from one it does, so a word wholly in the script names none and the message
+ * still says the word has a letter the language does not use.
  */
-export function foreignLetters(word: string, accepted?: ReadonlySet<string>): string[] {
+export function foreignLetters(word: string, lang?: string): string[] {
   const letters = [...word].filter((c) => LETTER.test(c));
-  const tally = new Map<string, number>();
-  for (const c of letters) tally.set(scriptOf(c), (tally.get(scriptOf(c)) ?? 0) + 1);
-  let home: string | undefined;
-  for (const [s, n] of tally) if (!home || n > (tally.get(home) ?? 0)) home = s;
-  let odd = letters.filter((c) => scriptOf(c) !== home);
-  if (odd.length === 0 && accepted && accepted.size > 0)
-    odd = letters.filter((c) => !accepted.has(c.toLowerCase()) && !accepted.has(c));
-  return [...new Set(odd)];
+  const own = scriptOfLanguage(lang);
+  let inside: (c: string) => boolean;
+  if (own) {
+    const re = new RegExp(`^\\p{Script=${own}}$`, "u");
+    inside = (c) => re.test(c);
+  } else {
+    const tally = new Map<string, number>();
+    for (const c of letters) tally.set(scriptOf(c), (tally.get(scriptOf(c)) ?? 0) + 1);
+    let home: string | undefined;
+    for (const [s, n] of tally) if (!home || n > (tally.get(home) ?? 0)) home = s;
+    inside = (c) => scriptOf(c) === home;
+  }
+  return [...new Set(letters.filter((c) => !inside(c)))];
 }
 
 /** A language's name in plain English (`ta` is Tamil); the tag itself when the runtime does not know it. */
@@ -168,11 +184,6 @@ export async function findMisspellings(
       continue;
     }
     opts.onAvailable?.(project);
-    const usedLetters = new Set<string>();
-    for (const w of list) {
-      if (r.value.get(w.text)?.status === "accepted")
-        for (const c of w.text) if (LETTER.test(c)) usedLetters.add(c);
-    }
     for (const w of list) {
       const v = r.value.get(w.text);
       if (!v) continue;
@@ -196,7 +207,7 @@ export async function findMisspellings(
         ...(v.source === "fieldworks" ? { source: "fieldworks" as const } : {}),
         ...(v.fix ? { fix: v.fix } : {}),
         ...(v.limits ? { limits: v.limits } : {}),
-        ...(category === "invalidShape" ? { letters: foreignLetters(w.text, usedLetters) } : {}),
+        ...(category === "invalidShape" ? { letters: foreignLetters(w.text, lang) } : {}),
       });
     }
   }

@@ -1,7 +1,9 @@
 import { basename } from "node:path";
 import {
   type CatalogProject,
+  extractSource,
   type PanGlossEngine,
+  type Result,
   type RoutedWord,
   routedWordAtOffset,
   routedWordsOfText,
@@ -9,6 +11,7 @@ import {
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
+import type { Extraction } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type Api,
@@ -405,6 +408,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   context.subscriptions.push(
     { dispose: () => hover?.dispose() },
     { dispose: () => followLatest.cancel() },
+    vscode.workspace.onDidCloseTextDocument((d) => reads.delete(d.uri.toString())),
     vscode.commands.registerCommand(OPEN, showAnalysis),
     vscode.commands.registerCommand(OPEN_DOCUMENT, showDocumentAnalysis),
     vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
@@ -413,6 +417,26 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       if (e.affectsConfiguration(`vern.${SELECTOR_KEY}`)) registerHover();
     }),
   );
+
+  const reads = new Map<
+    string,
+    { version: number; file: ReturnType<typeof sourceOf>; extraction: Extraction | null }
+  >();
+  async function readOnce(
+    doc: vscode.TextDocument,
+    signal?: AbortSignal,
+  ): Promise<Result<{ file: ReturnType<typeof sourceOf>; extraction: Extraction | null }>> {
+    const key = doc.uri.toString();
+    const hit = reads.get(key);
+    if (hit && hit.version === doc.version) return { ok: true, value: hit };
+    const file = sourceOf(doc);
+    const got = await extractSource(file, { code, ...(signal ? { signal } : {}) });
+    if (!got.ok) return got;
+    // An aborted extraction is not kept.
+    if (signal?.aborted) return { ok: false, error: { code: "cancelled", message: "cancelled" } };
+    reads.set(key, { version: doc.version, file, extraction: got.value });
+    return { ok: true, value: { file, extraction: got.value } };
+  }
 
   async function quietWords(
     doc: vscode.TextDocument,
@@ -426,9 +450,19 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       return [];
     }
     const ready = deps.dictionaryReady ? await deps.dictionaryReady() : false;
-    const r = await routedWordsOfText(sourceOf(doc), {
+    // A long document is read in many windows: its text and extraction are made once per version (#238).
+    const once = await readOnce(doc, signal);
+    if (!once.ok) {
+      if (!signal?.aborted) {
+        failedReads.add(key);
+        deps.log(`Vern: ${once.error.message}`);
+      }
+      return [];
+    }
+    const r = await routedWordsOfText(once.value.file, {
       routing,
       code,
+      extraction: once.value.extraction,
       ...(deps.dictionaryTagOf
         ? {
             dictionaries: {

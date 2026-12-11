@@ -1,6 +1,7 @@
 import { FakeEngine, type RoutedWord, SpellEngine } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import {
+  foreignLetters,
   DEFAULT_SEVERITY,
   findMisspellings,
   messageOf,
@@ -157,6 +158,19 @@ describe("findMisspellings", () => {
         severity: { ...DEFAULT_SEVERITY, invalidShape: "off" },
       }),
     ).toEqual([]);
+  });
+
+  it("names letters from the language's script, never from the words checked with it (#238)", () => {
+    expect(foreignLetters("செல்x", "ta")).toEqual(["x"]);
+    // A word wholly in the language's script names none: the alphabet is not guessed from other words.
+    expect(foreignLetters("செல்", "ta")).toEqual([]);
+    // A word wholly outside it names every letter.
+    expect(foreignLetters("abcb", "ta")).toEqual(["a", "b", "c"]);
+    // A Latin-script language cannot name an unused Latin letter, but names a foreign-script one.
+    expect(foreignLetters("kitxbu", "sw")).toEqual([]);
+    expect(foreignLetters("kit\u0436bu", "sw")).toEqual(["\u0436"]);
+    // No language: the script most letters are in.
+    expect(foreignLetters("செல்x")).toEqual(["x"]);
   });
 
   it("skips a project whose PanGloss lacks check, and says so", async () => {

@@ -135,7 +135,11 @@ const vernacularOf = (
   return vernacular ? { vernacular } : {};
 };
 
-async function extract(file: SourceFile, opts: RoutedOptions): Promise<Result<Extraction | null>> {
+/** The extraction of one file: null for a format nothing reads. Callers that read one file in many windows keep it (#238). */
+export async function extractSource(
+  file: SourceFile,
+  opts: Pick<WordsOptions, "code" | "signal">,
+): Promise<Result<Extraction | null>> {
   const [e] = await extractFiles([file], {
     ...(opts.code ? { code: opts.code } : {}),
     ...(opts.signal ? { signal: opts.signal } : {}),
@@ -152,9 +156,17 @@ async function extract(file: SourceFile, opts: RoutedOptions): Promise<Result<Ex
  */
 export async function routedWordsOfText(
   file: SourceFile,
-  opts: RoutedOptions & { range?: readonly [number, number]; dictionaries?: DictionaryRouting },
+  opts: RoutedOptions & {
+    range?: readonly [number, number];
+    dictionaries?: DictionaryRouting;
+    /** The file's extraction already made by `extractSource` (null: a format nothing reads); absent: extracted here. */
+    extraction?: Extraction | null;
+  },
 ): Promise<Result<RoutedRead>> {
-  const got = await extract(file, opts);
+  const got: Result<Extraction | null> =
+    opts.extraction !== undefined
+      ? { ok: true, value: opts.extraction }
+      : await extractSource(file, opts);
   if (!got.ok) return got;
   if (!got.value) return { ok: true, value: { words: [], unrouted: 0, unroutedLanguages: [] } };
   const { choose, projects, dictionaryTags, unrouted, unroutedLanguages } = plan(
@@ -244,7 +256,7 @@ export async function routedWordAtOffset(
   offset: number,
   opts: RoutedOptions,
 ): Promise<Result<{ word?: RoutedWord; unrouted?: true }>> {
-  const got = await extract(file, opts);
+  const got = await extractSource(file, opts);
   if (!got.ok) return got;
   if (!got.value) return { ok: true, value: {} };
   const window = [offset, offset] as const;
