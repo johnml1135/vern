@@ -9,7 +9,7 @@ import { mapSegment } from "../src/segment.ts";
 import { MAX_REQUEST_LINE_BYTES } from "../src/serve-client.ts";
 
 // Cancel (PanGloss #1002, serve-protocol.md "Bounds and cancel"). cancel.wire.jsonl was recorded from
-// pangloss v0.39.28 (scripts/record-wire.mjs) on a copy of an MIT conformance witness (O41); FakePangloss is held to it here and the
+// pangloss v0.39.29 (scripts/record-wire.mjs) on a copy of an MIT conformance witness (O41); FakePangloss is held to it here and the
 // live test replays it against the binary.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const basic = fileURLToPath(new URL("./fixtures/basic.transcript.jsonl", import.meta.url));
