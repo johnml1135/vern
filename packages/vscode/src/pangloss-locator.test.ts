@@ -62,6 +62,23 @@ describe("PanGlossLocator", () => {
     expect(resolve).toHaveBeenCalledTimes(2);
   });
 
+  it("does not hand a caller after a setting change the resolution that read the old setting", async () => {
+    const old = script('echo "pangloss 1.0.0"');
+    const fresh = script('echo "pangloss 2.0.0"');
+    let finishOld: (l: Located) => void = () => {};
+    const resolve = vi
+      .fn<() => Promise<Located>>()
+      .mockImplementationOnce(() => new Promise<Located>((r) => (finishOld = r)))
+      .mockImplementationOnce(async () => ready(fresh));
+    const loc = new PanGlossLocator({ resolve });
+    const first = loc.get();
+    loc.settingChanged();
+    expect((await loc.get()).version).toBe("2.0.0");
+    finishOld(ready(old));
+    expect((await first).version).toBe("1.0.0");
+    expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
   it("reads the version once per binary", async () => {
     const bin = script("echo x");
     const runVersion = vi.fn(async () => "pangloss 9.9.9\n");

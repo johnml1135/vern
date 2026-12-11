@@ -124,6 +124,8 @@ export class PanGlossLocator {
 
   /** `vern.pangloss.path` changed: tell listeners once; the resolution that follows does not tell them again. */
   settingChanged(): void {
+    // A resolution already running read the old setting; the next caller starts one that reads the new.
+    this.#inFlight = undefined;
     this.#lastPath = undefined;
     this.#deps.onChange?.();
   }

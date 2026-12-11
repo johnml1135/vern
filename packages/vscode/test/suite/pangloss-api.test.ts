@@ -33,6 +33,9 @@ suite("vern extension API: getPanGloss", () => {
     const sub = api.onDidChangePanGloss(() => fired++);
     await setPath(bin);
     const got = await api.getPanGloss();
+    // The settings event can arrive just after the update's promise.
+    const deadline = Date.now() + 5000;
+    while (fired === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
     sub.dispose();
     assert.strictEqual(got.path, bin);
     assert.strictEqual(got.source, "override");
