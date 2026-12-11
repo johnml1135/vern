@@ -482,9 +482,16 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       return [];
     }
     failedReads.delete(key);
-    if (r.value.unrouted > 0)
-      unroutedReads.set(doc.uri.toString(), { languages: r.value.unroutedLanguages });
-    else unroutedReads.delete(doc.uri.toString());
+    // The batches of one version of a document add up: a later batch with nothing skipped does not hide an earlier one's.
+    const before = unroutedReads.get(key);
+    const same = before !== undefined && before.version === doc.version && range !== undefined;
+    if (r.value.unrouted > 0 || (same && before.skipped))
+      unroutedReads.set(key, {
+        version: doc.version,
+        skipped: true,
+        languages: [...new Set([...(same ? before.languages : []), ...r.value.unroutedLanguages])],
+      });
+    else unroutedReads.delete(key);
     if (!ready) {
       for (const tag of r.value.dictionaryTags ?? []) {
         if (dormantNoted.has(tag)) continue;
@@ -498,13 +505,19 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   }
   const dormantNoted = new Set<string>();
   const failedReads = new Set<string>();
-  const unroutedReads = new Map<string, { languages: readonly string[] }>();
+  const unroutedReads = new Map<
+    string,
+    { version: number; skipped: boolean; languages: readonly string[] }
+  >();
 
   return {
     isVernDocument: isVernDoc,
     quietWords,
     readFailed: (doc) => failedReads.has(doc.uri.toString()),
-    unroutedOf: (doc) => unroutedReads.get(doc.uri.toString()),
+    unroutedOf: (doc) => {
+      const u = unroutedReads.get(doc.uri.toString());
+      return u?.skipped ? { languages: u.languages } : undefined;
+    },
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
     invalidate: () => controller.invalidate(),

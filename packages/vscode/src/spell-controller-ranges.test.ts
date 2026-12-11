@@ -241,7 +241,12 @@ describe("SpellController checks the whole document: what is in view first, then
     it("the active editor's document is checked before a background tab (#238)", async () => {
       const order: string[] = [];
       const t = setup(big, [win(0, 2)], { isActive: (d) => d.key === "file:///a.txt", order });
-      const hidden: Doc = { key: "file:///b.txt", version: 1, text: big, visible: [[0, big.length]] };
+      const hidden: Doc = {
+        key: "file:///b.txt",
+        version: 1,
+        text: big,
+        visible: [[0, big.length]],
+      };
       // The background tab is asked first and still waits for the active one.
       t.c.schedule(hidden);
       t.c.schedule(t.doc);

@@ -5,7 +5,8 @@ import type { SpellOutcome } from "./spell-controller.ts";
 export type SpellStatusReason =
   /** Batches are running; `done` of about `total` words are checked (absent: not counted yet). */
   | { kind: "checking"; done?: number; total?: number }
-  | { kind: "on" }
+  /** Every word was checked, but `skipped`: text in those languages (empty: in none) had no grammar and was left out (absent: nothing was). */
+  | { kind: "on"; skipped?: readonly string[] }
   | { kind: "turned-off" }
   | { kind: "no-project" }
   /** Outside `vern.analysis.documentSelector`: the kind of document, as VS Code names it (`markdown`). */
@@ -49,7 +50,7 @@ export function reasonOf(
     case undefined:
       return readFailed ? { kind: "engine" } : { kind: "checking" };
     case "on":
-      return { kind: "on" };
+      return unrouted ? { kind: "on", skipped: unrouted.languages } : { kind: "on" };
     default:
       // No words: the read failed (its engine would not start); else words in no language a grammar covers, or in
       // none at all; else the document simply has no words.
@@ -68,18 +69,28 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
       return {
         text:
           r.done !== undefined && r.total !== undefined
-            ? `$(sync~spin) Spell: checking ${r.done} / ${r.total} words`
+            ? `$(sync~spin) Spell: checking ${r.done.toLocaleString("en")} of about ${r.total.toLocaleString("en")} words`
             : "$(sync~spin) Spell: checking",
         tooltip:
           "Vern checks the whole document: the lines you can see first, then the rest in the background. The total is an estimate until the end. Click for the spelling settings.",
         action: { kind: "setting", id: "vern.spell" },
       };
-    case "on":
+    case "on": {
+      if (r.skipped) {
+        const none = r.skipped.length === 0;
+        const why = none ? "no language" : `no grammar for ${list(r.skipped)}`;
+        return {
+          text: `$(check) Spell: on (some text skipped: ${why})`,
+          tooltip: `Vern checked the rest of this document, but not the text with ${why}. Click for the spelling settings.`,
+          action: { kind: "setting", id: "vern.spell" },
+        };
+      }
       return {
         text: "$(check) Spell: on",
         tooltip: "Vern has checked every word of this document. Click for the spelling settings.",
         action: { kind: "setting", id: "vern.spell" },
       };
+    }
     case "turned-off":
       return {
         text: "$(circle-slash) Spell: off: turned off in settings",

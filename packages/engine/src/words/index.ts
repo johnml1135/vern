@@ -12,10 +12,10 @@ export {
 } from "./report.ts";
 export {
   type DictionaryRouting,
+  extractSource,
   type RoutedRead,
   type RoutedWord,
   routedWordAtOffset,
-  extractSource,
   routedWordsOfText,
   type WordRouting,
 } from "./routed.ts";

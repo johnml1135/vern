@@ -81,8 +81,16 @@ describe("the per-document spell status item (#225)", () => {
 
   it("says how far a long document is, then on; there is no partial state", () => {
     const v = textOf(facts({ outcome: "on", progress: { done: 120, total: 450 } }));
-    expect(v?.text).toBe("$(sync~spin) Spell: checking 120 / 450 words");
+    expect(v?.text).toBe("$(sync~spin) Spell: checking 120 of about 450 words");
     expect(textOf(facts({ outcome: "on" }))?.text).toBe("$(check) Spell: on");
+  });
+
+  it("does not claim every word was checked when some text had no grammar (#238)", () => {
+    const some = textOf(facts({ outcome: "on", unrouted: { languages: ["ta"] } }));
+    expect(some?.text).toBe("$(check) Spell: on (some text skipped: no grammar for Tamil)");
+    expect(some?.tooltip).not.toContain("every word");
+    const noLang = textOf(facts({ outcome: "on", unrouted: { languages: [] } }));
+    expect(noLang?.text).toBe("$(check) Spell: on (some text skipped: no language)");
   });
 
   it("says off, and why, for a markdown file outside the selector", () => {

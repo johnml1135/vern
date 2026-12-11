@@ -1,9 +1,9 @@
 import { FakeEngine, type RoutedWord, SpellEngine } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import {
-  foreignLetters,
   DEFAULT_SEVERITY,
   findMisspellings,
+  foreignLetters,
   messageOf,
   PREPARING_LABEL,
   quickFixes,
