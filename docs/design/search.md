@@ -1,5 +1,7 @@
 # Morpheme search: research for vern (2026-12-07)
 
+Status (2026-12-11, #217): the workspace search no longer takes the first 20000 words of a whole-corpus read. It streams one file at a time, drops words outside the project's scripts before the screen, screens new wordforms in batches, and reports every limit it hit with the `vern.search.*` setting to raise (see AGENTS.md, search). The cap discussion below predates this.
+
 Status (2026-12-09): vern now screens through the `screen` op on `pangloss serve` (v0.39.24), not the `pangloss screen --query` CLI this report measured; the CLI adapter is deleted. The request is `{op:"screen", words, queries:[{name, objects:[{kind,id}]}]}`; each row answers `maybe`, `no` or `undecided` per query, a refused query carries the build's code, and a request stopped by a bound or by `cancel` keeps `stopReason` and is an error in vern, never read as `no`. `PanGlossEngine.screen` batches 2000 words / 800,000 bytes per request. The measurements below are from the CLI and stay as dated notes.
 
 Sources: Motif origin/main seed-main (`M:` = /home/johnm/work/motif.worktrees/seed-main), PanGloss seed-main 6ce353334 (`P:`), v0.39.17 binary run on COPIES in /tmp/claude-1000/vern-search/work. Nothing unverified is unmarked.
