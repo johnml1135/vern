@@ -91,7 +91,9 @@ export interface SpellFeature {
   onAccepted: vscode.Event<AcceptedShareEvent>;
   /** How the latest run of a document went (#225); undefined before any run or for a document not checked. */
   outcomeOf(uri: vscode.Uri): SpellOutcome | undefined;
-  /** A document's outcome changed (or was forgotten). */
+  /** Words checked and an estimate of all of them while a document's batches run (#225). */
+  progressOf(uri: vscode.Uri): { done: number; total: number } | undefined;
+  /** A document's outcome or progress changed (or was forgotten). */
   onOutcome: vscode.Event<string>;
 }
 
@@ -144,7 +146,6 @@ const settings = () => {
     enabled: c.get<boolean>("enabled") !== false,
     severity: severityOf(c),
     debounceMs: Math.max(0, c.get<number>("debounceMs") ?? 500),
-    maxWords: Math.max(1, c.get<number>("maxWords") ?? 5000),
   };
 };
 
@@ -302,23 +303,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
     visible: (doc) => visibleOffsets(doc),
     length: (doc) => docLength(doc),
-    checkWholeFirst: true,
-    shown: (doc) =>
-      vscode.window.visibleTextEditors.some(
-        (e) => e.document.uri.toString() === doc.uri.toString(),
-      ),
-    overCap: (doc, maxWords) => {
-      void vscode.window
-        .showInformationMessage(
-          `Vern: ${vscode.workspace.asRelativePath(doc.uri)} has more than ${maxWords} distinct words, so it is spell checked only around the visible lines and the lines you edit. Raise vern.spell.maxWords to check more at once.`,
-          "Open setting",
-        )
-        .then((pick) =>
-          pick
-            ? vscode.commands.executeCommand("workbench.action.openSettings", "vern.spell.maxWords")
-            : undefined,
-        );
-    },
     markup: (doc, e) => touchesMarkup(doc, e),
     hasMarkup: (doc) => hasMarkup(doc.getText()),
     align: (doc, r) => alignToLines(doc, r),
@@ -747,6 +731,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     onIgnoreChanged: ignoreChanged.event,
     onAccepted: acceptedShares.event,
     outcomeOf: (uri) => controller.outcomeOf(uri.toString()),
+    progressOf: (uri) => controller.progressOf(uri.toString()),
     onOutcome: outcomes.event,
   };
 }

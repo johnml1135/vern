@@ -9,7 +9,7 @@ const h = vi.hoisted(() => {
     return { dispose: () => {} };
   };
   const state = {
-    config: { enabled: true, debounceMs: 500, maxWords: 5000 } as Record<string, unknown>,
+    config: { enabled: true, debounceMs: 500 } as Record<string, unknown>,
     docs: [] as unknown[],
     diagnostics: new Map<string, unknown[]>(),
     provider: undefined as undefined | { provideCodeActions(...a: unknown[]): Promise<unknown[]> },
@@ -237,7 +237,7 @@ describe("features/spellcheck lifecycle", () => {
     for (const k of Object.keys(h.listeners)) delete h.listeners[k];
     h.state.docs = [];
     h.state.diagnostics.clear();
-    h.state.config = { enabled: true, debounceMs: 500, maxWords: 5000 };
+    h.state.config = { enabled: true, debounceMs: 500 };
     h.state.provider = undefined;
     h.state.commands.clear();
     h.state.root = undefined;
@@ -340,7 +340,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     for (const k of Object.keys(h.listeners)) delete h.listeners[k];
     h.state.docs = [];
     h.state.diagnostics.clear();
-    h.state.config = { enabled: true, debounceMs: 500, maxWords: 5000 };
+    h.state.config = { enabled: true, debounceMs: 500 };
     h.state.root = undefined;
   });
   afterEach(() => vi.useRealTimers());

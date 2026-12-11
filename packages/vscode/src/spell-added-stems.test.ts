@@ -119,7 +119,7 @@ async function setup(o: Setup = {}) {
   };
   const spell = new SpellEngine(engine, { timeoutMs: o.timeoutMs ?? 1000 });
   const c = new SpellController<SpellDoc>({
-    settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 0, maxWords: 100 }),
+    settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 0 }),
     eligible: () => true,
     words: async () => [{ text: "bad", start: 0, end: 3, project: "/p" }],
     spellOf: async () => spell,

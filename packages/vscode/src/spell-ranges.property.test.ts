@@ -41,7 +41,7 @@ function harness(text: string, wholeFirst: boolean) {
   } as unknown as PanGlossEngine;
   const spell = new SpellEngine(engine);
   const c = new SpellController<Doc>({
-    settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 5, maxWords: 1000 }),
+    settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 5 }),
     eligible: () => true,
     words: async (d, _s, range) => {
       const [a, b] = range ?? [0, d.text.length];
@@ -59,7 +59,6 @@ function harness(text: string, wholeFirst: boolean) {
     visible: (d) => d.visible,
     length: (d) => d.text.length,
     align: (d, r) => alignToLines(lineDoc(d.text), r),
-    ...(wholeFirst ? { checkWholeFirst: true } : {}),
     spellOf: async () => spell,
     ignored: async () => new Set(),
     publish: (_d, f) => published.push([...f]),

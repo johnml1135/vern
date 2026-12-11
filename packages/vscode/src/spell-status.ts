@@ -3,10 +3,9 @@ import type { SpellOutcome } from "./spell-controller.ts";
 
 /** Why a document is not spell checked, or how: what the per-document status item (#225) says. */
 export type SpellStatusReason =
-  | { kind: "checking" }
+  /** Batches are running; `done` of about `total` words are checked (absent: not counted yet). */
+  | { kind: "checking"; done?: number; total?: number }
   | { kind: "on" }
-  | { kind: "partial"; maxWords: number }
-  | { kind: "too-big"; maxWords: number }
   | { kind: "turned-off" }
   | { kind: "no-project" }
   /** Outside `vern.analysis.documentSelector`: the kind of document, as VS Code names it (`markdown`). */
@@ -33,26 +32,27 @@ const list = (languages: readonly string[]): string => languages.map(languageNam
 /** The reason for a document that is eligible, from the controller's latest outcome and what the last read found no grammar for. */
 export function reasonOf(
   outcome: SpellOutcome | undefined,
-  maxWords: number,
   unrouted: { languages: readonly string[] } | undefined,
   readFailed = false,
+  progress?: { done: number; total: number },
 ): SpellStatusReason {
   switch (outcome) {
-    case undefined:
-      return { kind: "checking" };
-    case "on":
-      return { kind: "on" };
-    case "partial":
-      return { kind: "partial", maxWords };
-    case "too-big":
-      return { kind: "too-big", maxWords };
     case "engine-unavailable":
       return { kind: "engine" };
     case "no-check":
       return { kind: "no-check" };
-    case "no-words":
-      // The read failed (its engine would not start); else words in no language a grammar covers, or in none at all;
-      // else the document simply has no words.
+    default:
+      break;
+  }
+  if (progress) return { kind: "checking", done: progress.done, total: progress.total };
+  switch (outcome) {
+    case undefined:
+      return readFailed ? { kind: "engine" } : { kind: "checking" };
+    case "on":
+      return { kind: "on" };
+    default:
+      // No words: the read failed (its engine would not start); else words in no language a grammar covers, or in
+      // none at all; else the document simply has no words.
       if (readFailed) return { kind: "engine" };
       if (!unrouted) return { kind: "on" };
       return unrouted.languages.length === 0
@@ -66,27 +66,19 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
   switch (r.kind) {
     case "checking":
       return {
-        text: "$(sync~spin) Spell: checking",
-        tooltip: "Vern is checking this document's spelling.",
+        text:
+          r.done !== undefined && r.total !== undefined
+            ? `$(sync~spin) Spell: checking ${r.done} / ${r.total} words`
+            : "$(sync~spin) Spell: checking",
+        tooltip:
+          "Vern checks the whole document: the lines you can see first, then the rest in the background. The total is an estimate until the end. Click for the spelling settings.",
         action: { kind: "setting", id: "vern.spell" },
       };
     case "on":
       return {
         text: "$(check) Spell: on",
-        tooltip: "Vern checks every word of this document. Click for the spelling settings.",
+        tooltip: "Vern has checked every word of this document. Click for the spelling settings.",
         action: { kind: "setting", id: "vern.spell" },
-      };
-    case "partial":
-      return {
-        text: "$(eye) Spell: partial (visible lines)",
-        tooltip: `This document has more than ${r.maxWords} different words, so Vern checks only the lines you can see and the lines you edit. Click to change the limit (vern.spell.maxWords).`,
-        action: { kind: "setting", id: "vern.spell.maxWords" },
-      };
-    case "too-big":
-      return {
-        text: "$(circle-slash) Spell: off: too many words",
-        tooltip: `This document has more than ${r.maxWords} different words, so Vern did not check it. Click to change the limit (vern.spell.maxWords).`,
-        action: { kind: "setting", id: "vern.spell.maxWords" },
       };
     case "turned-off":
       return {
@@ -147,9 +139,10 @@ export interface SpellStatusFacts {
   hasProject: boolean;
   /** The document matches `vern.analysis.documentSelector`. */
   vernDocument: boolean;
-  maxWords: number;
   /** `SpellController.outcomeOf` for the document. */
   outcome: SpellOutcome | undefined;
+  /** `SpellController.progressOf` for the document. */
+  progress: { done: number; total: number } | undefined;
   /** `AnalysisFeature.unroutedOf` for the document. */
   unrouted: { languages: readonly string[] } | undefined;
   /** `AnalysisFeature.readFailed` for the document. */
@@ -162,5 +155,5 @@ export function statusReasonOf(f: SpellStatusFacts): SpellStatusReason | undefin
   if (!f.enabled) return { kind: "turned-off" };
   if (!f.hasProject) return { kind: "no-project" };
   if (!f.vernDocument) return { kind: "not-read", languageId: f.languageId };
-  return reasonOf(f.outcome, f.maxWords, f.unrouted, f.readFailed);
+  return reasonOf(f.outcome, f.unrouted, f.readFailed, f.progress);
 }

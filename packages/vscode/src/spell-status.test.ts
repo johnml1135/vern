@@ -13,7 +13,7 @@ const facts = (over: Partial<SpellStatusFacts> = {}): SpellStatusFacts => ({
   enabled: true,
   hasProject: true,
   vernDocument: true,
-  maxWords: 5000,
+  progress: undefined,
   outcome: "on",
   unrouted: undefined,
   readFailed: false,
@@ -29,11 +29,7 @@ interface Doc extends SpellDoc {
 }
 
 /** A real controller over a fake engine; `words` is what the document's read gives. */
-function run(
-  words: RoutedWord[],
-  maxWords: number,
-  opts: { ranged?: boolean; engine?: boolean } = {},
-) {
+function run(words: RoutedWord[], opts: { ranged?: boolean; engine?: boolean } = {}) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text: "x".repeat(200) };
   const engine = {
     state: { kind: "idle" },
@@ -44,13 +40,11 @@ function run(
   } as unknown as PanGlossEngine;
   const spell = new SpellEngine(engine);
   const c = new SpellController<Doc>({
-    settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 10, maxWords }),
+    settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 10 }),
     eligible: () => true,
     words: async (_d, _s, range) =>
       range ? words.filter((w) => w.start >= range[0] && w.end <= range[1]) : words,
-    ...(opts.ranged
-      ? { visible: () => [[0, 200] as [number, number]], length: () => 200, checkWholeFirst: true }
-      : {}),
+    ...(opts.ranged ? { visible: () => [[0, 200] as [number, number]], length: () => 200 } : {}),
     spellOf: async () => (opts.engine === false ? undefined : spell),
     ignored: async () => new Set(),
     publish: () => {},
@@ -73,30 +67,22 @@ describe("the per-document spell status item (#225)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  const outcome = async (
-    words: RoutedWord[],
-    max: number,
-    o = {},
-  ): Promise<SpellOutcome | undefined> => {
-    const t = run(words, max, o);
+  const outcome = async (words: RoutedWord[], o = {}): Promise<SpellOutcome | undefined> => {
+    const t = run(words, o);
     await vi.advanceTimersByTimeAsync(50);
     return t.c.outcomeOf(t.doc.key);
   };
 
   it("says on for a checked document", async () => {
-    const o = await outcome([w("aa", 0)], 100);
+    const o = await outcome([w("aa", 0)]);
     expect(o).toBe("on");
     expect(textOf(facts({ outcome: o }))?.text).toBe("$(check) Spell: on");
   });
 
-  it("says partial (visible lines) for a document over the word limit", async () => {
-    const many = Array.from({ length: 8 }, (_, i) => w(`w${i}`, i * 3));
-    const o = await outcome(many, 3, { ranged: true });
-    expect(o).toBe("partial");
-    const v = textOf(facts({ outcome: o, maxWords: 3 }));
-    expect(v?.text).toBe("$(eye) Spell: partial (visible lines)");
-    expect(v?.tooltip).toContain("more than 3 different words");
-    expect(v?.action).toEqual({ kind: "setting", id: "vern.spell.maxWords" });
+  it("says how far a long document is, then on; there is no partial state", () => {
+    const v = textOf(facts({ outcome: "on", progress: { done: 120, total: 450 } }));
+    expect(v?.text).toBe("$(sync~spin) Spell: checking 120 / 450 words");
+    expect(textOf(facts({ outcome: "on" }))?.text).toBe("$(check) Spell: on");
   });
 
   it("says off, and why, for a markdown file outside the selector", () => {
@@ -107,7 +93,7 @@ describe("the per-document spell status item (#225)", () => {
   });
 
   it("names the language that has no grammar, or says no language is set", async () => {
-    const o = await outcome([], 100);
+    const o = await outcome([]);
     expect(o).toBe("no-words");
     const none = textOf(facts({ outcome: o, unrouted: { languages: ["ta"] } }));
     expect(none?.text).toBe("$(circle-slash) Spell: off: no grammar for Tamil");
@@ -117,7 +103,7 @@ describe("the per-document spell status item (#225)", () => {
   });
 
   it("says the engine is not ready when it would not load, or the read failed", async () => {
-    const o = await outcome([w("aa", 0)], 100, { engine: false });
+    const o = await outcome([w("aa", 0)], { engine: false });
     expect(o).toBe("engine-unavailable");
     expect(textOf(facts({ outcome: o }))?.text).toContain("Spell: off: the engine is not ready");
     expect(textOf(facts({ outcome: "no-words", readFailed: true }))?.text).toContain(

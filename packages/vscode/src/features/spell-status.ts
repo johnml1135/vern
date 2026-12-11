@@ -6,7 +6,7 @@ import type { SpellFeature } from "./spellcheck.ts";
 const CLICK = "vern.spell.statusClick";
 
 /**
- * The per-document spell status item (#225): "Spell: on", "Spell: partial (visible lines)" or "Spell: off: <reason>",
+ * The per-document spell status item (#225): "Spell: on", "Spell: off: <reason>",
  * for the document in the active editor. The reason logic is in `spell-status.ts`; the other status items (engine
  * state, language share) say nothing about whether this document is checked, and stay as they are.
  */
@@ -30,8 +30,8 @@ export function register(
       enabled: c.get<boolean>("enabled") !== false,
       hasProject: deps.hasProject(),
       vernDocument: deps.analysis()?.isVernDocument(doc) === true,
-      maxWords: Math.max(1, c.get<number>("maxWords") ?? 5000),
       outcome: deps.spell.outcomeOf(doc.uri),
+      progress: deps.spell.progressOf(doc.uri),
       unrouted: deps.analysis()?.unroutedOf(doc),
       readFailed: deps.analysis()?.readFailed(doc) === true,
     };

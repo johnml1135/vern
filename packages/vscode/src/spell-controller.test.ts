@@ -111,7 +111,6 @@ function setup(
       enabled: state.enabled,
       severity: DEFAULT_SEVERITY,
       debounceMs: 500,
-      maxWords: 100,
       ...opts.settings,
     }),
     eligible: () => state.eligible,
@@ -241,19 +240,6 @@ describe("SpellController lifecycle", () => {
     }
     expect(t.published.every(([, f]) => f.length === 0)).toBe(true);
     expect(t.logs.filter((l) => l.includes("lacks the check op"))).toHaveLength(1);
-  });
-
-  it("skips a document over the word cap with one note", async () => {
-    const many = Array.from({ length: 5 }, (_, i) => word(`w${i}`, i * 3));
-    const t = setup({ words: many, settings: { maxWords: 3 } });
-    for (let i = 0; i < 2; i++) {
-      t.c.schedule(doc, 0);
-      await vi.advanceTimersByTimeAsync(10);
-    }
-    expect(t.published).toEqual([]);
-    expect(t.cleared).toEqual([doc.key, doc.key]);
-    expect(t.logs.filter((l) => l.includes("not checked"))).toHaveLength(1);
-    expect(t.logs.join("\n")).toContain("until the document is reopened or refreshed");
   });
 
   it("asks suggest only for a quick fix, and only for the word at that place", async () => {
@@ -640,13 +626,6 @@ describe("SpellController language share (O30)", () => {
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 2, words: 1 }]);
-  });
-
-  it("drops the share when the document is skipped for its size", async () => {
-    const t = setup({ settings: { maxWords: 1 }, words: [word("a", 0), word("b", 2)] });
-    t.c.schedule(doc);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(t.shares).toEqual([[doc.key, undefined]]);
   });
 
   it("publishes no share for a run a newer edit superseded", async () => {
