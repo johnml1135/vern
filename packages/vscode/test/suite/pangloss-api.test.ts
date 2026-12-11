@@ -7,8 +7,9 @@ import type { VernApi } from "../../src/extension.ts";
 
 // dist/test/pangloss-api.test.cjs -> repo root
 const root = resolve(__dirname, "../../../..");
-const pinTag = (JSON.parse(readFileSync(join(root, "pangloss.pin.json"), "utf8")) as { tag: string })
-  .tag;
+const pinTag = (
+  JSON.parse(readFileSync(join(root, "pangloss.pin.json"), "utf8")) as { tag: string }
+).tag;
 // Set by the `live` CI job (and by hand): the real pinned binary.
 const bin = process.env.PANGLOSS_BIN;
 

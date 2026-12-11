@@ -95,12 +95,10 @@ export class PanGlossLocator {
   /** The resolution in flight, if any, else a new one: callers share one download. */
   resolution(): Promise<Located> {
     if (!this.#inFlight) {
-      const p = this.#deps.resolve().then(
-        (r) => {
-          this.#noticePath(r.kind === "ready" ? r.path : undefined);
-          return r;
-        },
-      );
+      const p = this.#deps.resolve().then((r) => {
+        this.#noticePath(r.kind === "ready" ? r.path : undefined);
+        return r;
+      });
       const clear = () => {
         if (this.#inFlight === p) this.#inFlight = undefined;
       };

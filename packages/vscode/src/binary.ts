@@ -43,9 +43,7 @@ export async function locateBinary(context: vscode.ExtensionContext): Promise<Lo
 }
 
 /** `locateBinary` for the engine: a failure is shown here and returns undefined. */
-export async function resolveBinary(
-  locate: () => Promise<Located>,
-): Promise<string | undefined> {
+export async function resolveBinary(locate: () => Promise<Located>): Promise<string | undefined> {
   const resolved = await locate();
   if (resolved.kind !== "ready") {
     void vscode.window.showErrorMessage(`Vern: ${resolved.message}`);
