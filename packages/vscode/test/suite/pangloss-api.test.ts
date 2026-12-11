@@ -29,6 +29,9 @@ suite("vern extension API: getPanGloss", () => {
     const api = await ext.activate();
     assert.strictEqual(api.apiVersion, 1);
 
+    // Another suite may have left the setting at this binary; start from unset so setting it is a change.
+    await setPath(undefined);
+    await new Promise((r) => setTimeout(r, 500));
     let fired = 0;
     const sub = api.onDidChangePanGloss(() => fired++);
     await setPath(bin);
