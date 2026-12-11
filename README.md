@@ -6,7 +6,7 @@ Meet Vern the Fern.
 
 vern is a tech demo. It lets people try [PanGloss](https://github.com/sillsdev/PanGloss) on a local FieldWorks grammar, especially one they built with [Motif](https://github.com/sillsdev/motif). It is also the testbed for deploying PanGloss into editors and the web.
 
-To try it, see [Getting started](docs/getting-started.md). Version 0.2.0 is a VS Code extension; download the `.vsix` for your platform from the v0.2.0 [GitHub release](https://github.com/johnml1135/vern/releases) (it is a draft until the owner publishes it) and install it with `Extensions: Install from VSIX...`. Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
+To try it, see [Getting started](docs/getting-started.md). Version 0.2.0 is a VS Code extension; download the `.vsix` for your platform from the v0.2.0 [GitHub release](https://github.com/johnml1135/vern/releases) (it is a draft until the owner publishes it) and install it with `Extensions: Install from VSIX...`. Other extensions can read the PanGloss path and version: see the [extension API](docs/extension-api.md). Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
 
 ## What works now
 
