@@ -22,6 +22,7 @@ export type {
   RootWordState,
   RpcRequest,
   RpcResponse,
+  SearchProgress,
   SearchState,
   SelectionItem,
   SelectionProject,

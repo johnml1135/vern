@@ -99,6 +99,37 @@ describe("SearchController", () => {
     expect(c.state).toMatchObject({ query: "two", status: "done", outcome: outcome(2) });
   });
 
+  it("shows the hits so far and the progress while the run reports them, and keeps the scope", async () => {
+    let finish: (r: Result<WorkspaceOutcome>) => void = () => {};
+    let report: Parameters<SearchRun>[2] = () => {};
+    const c = new SearchController(
+      (_q, _s, r) =>
+        new Promise((resolve) => {
+          report = r;
+          finish = resolve;
+        }),
+      () => {},
+    );
+    c.setScope("corpus/tam");
+    const seen: number[] = [];
+    const p = c.start("AV", (pr) => seen.push(pr.files));
+    const progress = { files: 5, wordforms: 9, screened: 4, confirmed: 1, maybe: 0 };
+    report({ progress, partial: outcome(1) });
+    expect(c.state).toMatchObject({
+      status: "running",
+      scope: "corpus/tam",
+      partial: true,
+      progress,
+      outcome: outcome(1),
+    });
+    expect(seen).toEqual([5]);
+    finish({ ok: true, value: outcome(3) });
+    await p;
+    expect(c.state).toMatchObject({ status: "done", scope: "corpus/tam", outcome: outcome(3) });
+    expect(c.state.partial).toBeUndefined();
+    expect(c.state.progress).toBeUndefined();
+  });
+
   it("cancel with nothing running does nothing", () => {
     const onChange = vi.fn();
     new SearchController(async () => ({ ok: true, value: outcome(0) }), onChange).cancel();

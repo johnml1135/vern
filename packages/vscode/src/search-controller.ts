@@ -1,8 +1,26 @@
 import type { Result, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, MultiStr, WsInfo } from "@vern/fieldworks/types";
-import { ENTRY_CHOICE_LIMIT, type EntryChoice, type SearchState } from "@vern/ui/host";
+import {
+  ENTRY_CHOICE_LIMIT,
+  type EntryChoice,
+  type SearchProgress,
+  type SearchState,
+} from "@vern/ui/host";
 
-export type SearchRun = (query: string, signal: AbortSignal) => Promise<Result<WorkspaceOutcome>>;
+/** What a running search tells the controller: how far it has got, and the hits so far. */
+export interface SearchReport {
+  progress?: SearchProgress;
+  partial?: WorkspaceOutcome;
+}
+
+export type SearchRun = (
+  query: string,
+  signal: AbortSignal,
+  report: (r: SearchReport) => void,
+) => Promise<Result<WorkspaceOutcome>>;
+
+/** The page and the progress notification are told of a report at most this often (ms). */
+const REPORT_EVERY_MS = 400;
 
 /**
  * The search view's state machine, free of VS Code. One search runs at a time: starting another or
@@ -13,6 +31,8 @@ export class SearchController {
   readonly #run: SearchRun;
   readonly #onChange: () => void;
   #running: { abort: AbortController; done: Promise<void> } | undefined;
+  #scope: string | undefined;
+  #onProgress: ((p: SearchProgress) => void) | undefined;
 
   constructor(run: SearchRun, onChange: () => void, project?: string) {
     this.#run = run;
@@ -26,12 +46,26 @@ export class SearchController {
     this.#onChange();
   }
 
+  /** The folder the next search reads (relative label), or undefined for the whole workspace. */
+  setScope(scope: string | undefined): void {
+    this.#scope = scope;
+    const { scope: _old, ...rest } = this.state;
+    this.state = scope ? { ...rest, scope } : rest;
+    this.#onChange();
+  }
+
   /** Runs the query; resolves when it has finished, failed or been cancelled or replaced. */
-  start(query: string): Promise<void> {
+  start(query: string, onProgress?: (p: SearchProgress) => void): Promise<void> {
     this.#running?.abort.abort();
     const abort = new AbortController();
     const { project } = this.state;
-    this.state = { query, status: "running", ...(project ? { project } : {}) };
+    this.#onProgress = onProgress;
+    this.state = {
+      query,
+      status: "running",
+      ...(project ? { project } : {}),
+      ...(this.#scope ? { scope: this.#scope } : {}),
+    };
     this.#onChange();
     const mine: { abort: AbortController; done: Promise<void> } = {
       abort,
@@ -44,8 +78,26 @@ export class SearchController {
 
   async #finish(mine: { abort: AbortController }, query: string): Promise<void> {
     let r: Result<WorkspaceOutcome>;
+    let last = 0;
+    const report = (rep: SearchReport) => {
+      if (this.#running !== mine) return;
+      const { project, scope } = this.state;
+      this.state = {
+        query,
+        status: "running",
+        ...(project ? { project } : {}),
+        ...(scope ? { scope } : {}),
+        ...(rep.progress ? { progress: rep.progress } : {}),
+        ...(rep.partial ? { outcome: rep.partial, partial: true as const } : {}),
+      };
+      const now = Date.now();
+      if (now - last < REPORT_EVERY_MS) return;
+      last = now;
+      if (rep.progress) this.#onProgress?.(rep.progress);
+      this.#onChange();
+    };
     try {
-      r = await this.#run(query, mine.abort.signal);
+      r = await this.#run(query, mine.abort.signal, report);
     } catch (e) {
       r = {
         ok: false,
@@ -55,8 +107,8 @@ export class SearchController {
     // Replaced or cancelled while running: the newer state stands.
     if (this.#running !== mine) return;
     this.#running = undefined;
-    const { project } = this.state;
-    const base = { query, ...(project ? { project } : {}) };
+    const { project, scope } = this.state;
+    const base = { query, ...(project ? { project } : {}), ...(scope ? { scope } : {}) };
     if (r.ok) this.state = { ...base, status: "done", outcome: r.value };
     else if (r.error.code === "cancelled") this.state = { ...base, status: "cancelled" };
     else this.state = { ...base, status: "error", error: r.error };
@@ -68,8 +120,13 @@ export class SearchController {
     if (!running) return;
     this.#running = undefined;
     running.abort.abort();
-    const { project } = this.state;
-    this.state = { query: this.state.query, status: "cancelled", ...(project ? { project } : {}) };
+    const { project, scope } = this.state;
+    this.state = {
+      query: this.state.query,
+      status: "cancelled",
+      ...(project ? { project } : {}),
+      ...(scope ? { scope } : {}),
+    };
     this.#onChange();
   }
 }
