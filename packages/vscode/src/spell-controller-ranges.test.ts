@@ -223,6 +223,17 @@ describe("SpellController checks the whole document: what is in view first, then
       expect(covered(t.ranges)).toBe(big.length);
     });
 
+    it("hands the host the findings once per interval, not once per batch (#238)", async () => {
+      const t = setup(big, [win(0, 2)]);
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      // Several batches ran inside one interval: the first and the last were shown, none between.
+      expect(t.ranges.length).toBeGreaterThan(2);
+      expect(t.published).toHaveLength(2);
+      expect(words(t.published[0] ?? [])).toEqual(["bad0", "bad1"]);
+      expect(words(last(t.published))).toHaveLength(3000);
+    });
+
     it("an open document no editor shows is checked in full", async () => {
       const t = setup(big, [[0, big.length]]);
       t.c.schedule(t.doc);

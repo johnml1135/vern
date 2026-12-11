@@ -187,6 +187,9 @@ export interface SpellControllerDeps<D extends SpellDoc> {
  */
 export type SpellOutcome = "on" | "no-words" | "engine-unavailable" | "no-check";
 
+/** Findings of later batches reach the host at most this often (ms); the first batch and the last always do. */
+export const PUBLISH_EVERY_MS = 750;
+
 /** A batch of the document (whole lines) is about this many characters; a long document is checked batch by batch. */
 export const WHOLE_READ_CHUNK = 20_000;
 
@@ -505,14 +508,23 @@ export class SpellController<D extends SpellDoc> {
     }
     let issue: SpellOutcome | undefined;
     let ran = false;
+    let lastShown = 0;
     for (;;) {
       const batch = this.#nextBatch(doc, c, length);
       if (!batch) break;
-      ran = true;
       const r = await this.#batch(doc, c, batch, signal, version);
       if (!r) return;
       issue ??= r.issue;
       const more = c.covered.reduce((n, [a, b]) => n + (b - a), 0) < length;
+      // The first batch (what is in view) is shown at once, later ones at most every `PUBLISH_EVERY_MS` and at the end:
+      // every publish hands the host all the findings, so a long document would cost batches times findings.
+      if (!ran || !more || Date.now() - lastShown >= PUBLISH_EVERY_MS) {
+        c.changed = false;
+        lastShown = Date.now();
+        this.#publish(doc, c.findings);
+        this.#deps.accepted?.(doc, this.#shareOf(doc, c));
+      }
+      ran = true;
       this.#setProgress(doc, more ? this.#progress(doc, c, length) : undefined);
       this.#setOutcome(doc.key, issue ?? (c.words.length === 0 ? "no-words" : "on"));
       if (!more) break;
@@ -628,10 +640,9 @@ export class SpellController<D extends SpellDoc> {
       c.accepted = [...c.accepted, ...acceptedWords];
       if (decided) c.answered = true;
       c.dirty = subtractSpans(c.dirty, need);
-      c.changed = false;
+      // Shown by the caller, which throttles the background batches.
+      c.changed = true;
       c.hasMarkup = this.#deps.hasMarkup?.(doc) ?? false;
-      this.#publish(doc, c.findings);
-      this.#deps.accepted?.(doc, this.#shareOf(doc, c));
       return { words: words.length, ...(issue ? { issue } : {}) };
     }
     this.#publish(doc, result);
