@@ -39,6 +39,8 @@ export interface SpellFinding {
   status: "misspelled" | "incomplete" | "wrong-script";
   /** `misspelled` says who is asking: the grammar does not recognize a word, a dictionary calls it misspelled. */
   category: SpellCategory;
+  /** `fieldworks`: a person marked the wordform incorrect in FieldWorks (PanGloss #1113), so the message says so. */
+  source?: "fieldworks";
   /** Only on `wrong-script`: the corrected word. */
   fix?: ScriptFix;
   /** Why a search stopped (`timed_out`, `capped`, `invalid_shape`, ...). */
@@ -49,7 +51,10 @@ export interface SpellFinding {
 export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
   switch (v.status) {
     case "misspelled":
-      return v.source === "dictionary" ? "misspelled" : "notRecognized";
+      // A dictionary or a person's FieldWorks mark calls the word wrong; only a grammar "does not recognize" it.
+      return v.source === "dictionary" || v.source === "fieldworks"
+        ? "misspelled"
+        : "notRecognized";
     case "wrong-script":
       return v.fix ? "wrongScript" : undefined;
     case "incomplete":
@@ -140,6 +145,7 @@ export async function findMisspellings(
         ...(w.languages ? { languages: w.languages } : {}),
         status: v.status as SpellFinding["status"],
         category,
+        ...(v.source === "fieldworks" ? { source: "fieldworks" as const } : {}),
         ...(v.fix ? { fix: v.fix } : {}),
         ...(v.limits ? { limits: v.limits } : {}),
       });
@@ -218,7 +224,9 @@ export function messageOf(f: SpellFinding): string {
     case "notRecognized":
       return `"${f.word}" is not recognized by the grammar.`;
     case "misspelled":
-      return `"${f.word}" is misspelled.`;
+      return f.source === "fieldworks"
+        ? `"${f.word}" is marked incorrect in FieldWorks.`
+        : `"${f.word}" is misspelled.`;
     case "wrongScript": {
       const c = f.fix?.changes[0];
       const home = c ? scriptOf(c.to) : "the language's";

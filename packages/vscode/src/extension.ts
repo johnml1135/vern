@@ -192,6 +192,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onChange: render,
     // The edge into ready for a project: the Guide preview can now run the checks it had to skip.
     onReady: () => engineReady.fire(),
+    // Import warnings of the project's serve (`ready.diagnostics`), each with its code in the log.
+    onImportWarnings: (p, diagnostics) =>
+      reportLoadProblems(
+        basename(session.project?.cachedPath === p ? session.project.sourcePath : p),
+        diagnostics.map((d) => `${d.code}: ${d.description}`),
+        problemSink,
+      ),
     dictionaries: () => spellDictionaries?.dictionaries.packs() ?? [],
     onPackRefused: (_project, language, message) =>
       void vscode.window.showWarningMessage(

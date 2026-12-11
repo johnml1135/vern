@@ -1,8 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+// @ts-expect-error a plain .mjs script with no types
+import { addSpellingMarks } from "../../../../scripts/witness-copy.mjs";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
 import {
   describeHasStemClasses,
@@ -119,18 +123,34 @@ const stable = (v: unknown): unknown => {
 // Every recorded transcript was recorded from this binary on the witness; replaying each request
 // live must give the recorded reply, so the recordings cannot drift from what the pin does.
 describe.skipIf(!bin || !fwdata)("live transcripts", () => {
-  for (const name of ["witness", "segment", "lexicon"]) {
+  for (const name of ["witness", "segment", "lexicon", "spelling"]) {
     it(`replays ${name}.transcript.jsonl as recorded`, async () => {
+      // spelling was recorded on the witness copy plus the SPELLING_MARKS wordforms (scripts/witness-copy.mjs).
+      let project = fwdata as string;
+      if (name === "spelling") {
+        const dir = mkdtempSync(join(tmpdir(), "vern-spelling-"));
+        project = join(dir, "w.fwdata");
+        copyFileSync(fwdata as string, project);
+        addSpellingMarks(project);
+      }
       const { entries } = parseTranscript(
         readFileSync(new URL(`../fixtures/${name}.transcript.jsonl`, import.meta.url), "utf8"),
       );
       const client = new ServeClient({
         command: bin as string,
-        args: ["serve", "--project", fwdata as string, "--guess=false"],
+        args: ["serve", "--project", project, "--guess=false"],
         readyTimeoutMs: 60_000,
       });
       try {
         await client.start();
+        if (name === "spelling")
+          expect(
+            ((client.ready?.diagnostics ?? []) as { code: string }[]).map((d) => d.code).sort(),
+          ).toEqual([
+            "fwdata.conflicting-spelling-marks",
+            "fwdata.missing-required-field",
+            "fwdata.unrecognized-enum-value",
+          ]);
         for (const { request, response } of entries) {
           // vern sends no per-request bounds (the session's serve flags apply), so ServeClient refuses
           // `maxWork`; that recorded stop reply is the shape the unit tests map, not a live replay.

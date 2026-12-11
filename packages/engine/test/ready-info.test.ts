@@ -40,6 +40,29 @@ describe("readyInfo", () => {
     });
   });
 
+  it("keeps the diagnostics that carry a code and leaves out an empty list", () => {
+    expect(readyInfo({ ...base, diagnostics: [] })).toEqual({});
+    expect(
+      readyInfo({
+        ...base,
+        diagnostics: [
+          {
+            level: "warning",
+            code: "fwdata.conflicting-spelling-marks",
+            description: "d",
+            extra: 1,
+          },
+          { level: "warning" },
+          "x",
+        ],
+      }),
+    ).toEqual({
+      diagnostics: [
+        { level: "warning", code: "fwdata.conflicting-spelling-marks", description: "d" },
+      ],
+    });
+  });
+
   it("ignores mistyped fields", () => {
     expect(readyInfo({ ...base, grammarId: 5 as never, limits: [] as never })).toEqual({});
   });

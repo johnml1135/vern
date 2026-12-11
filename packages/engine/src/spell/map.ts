@@ -63,7 +63,9 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
       status: (degraded ? "misspelled" : raw.status) as CheckStatus,
       ...(fix ? { fix } : {}),
       ...(degraded ? { degraded: "malformed-wrong-script-fix" as const } : {}),
-      ...(raw.source === "grammar" || raw.source === "dictionary" ? { source: raw.source } : {}),
+      ...(raw.source === "grammar" || raw.source === "dictionary" || raw.source === "fieldworks"
+        ? { source: raw.source }
+        : {}),
       ...(typeof raw.language === "string" ? { language: raw.language } : {}),
       ...(typeof raw.form === "string" ? { form: raw.form } : {}),
       ...(Array.isArray(raw.limits)
@@ -102,9 +104,11 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
       : undefined;
   const maxEditsApplied =
     typeof reply.maxEditsApplied === "number" ? reply.maxEditsApplied : undefined;
+  let acceptedBy: "fieldworks" | undefined;
   for (const g of results) {
     if (!isObj(g) || typeof g.status !== "string") return bad("suggest", "a group lacks a status");
     statuses.push(g.status);
+    if (g.status === "accepted" && g.source === "fieldworks") acceptedBy = "fieldworks";
     if (g.complete === false) {
       complete = false;
       if (typeof g.stopReason === "string") stopReason ??= g.stopReason;
@@ -136,6 +140,7 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
       ...(stopReason ? { stopReason } : {}),
       ...(screen ? { screen } : {}),
       ...(maxEditsApplied !== undefined ? { maxEditsApplied } : {}),
+      ...(status === "accepted" && acceptedBy ? { acceptedBy } : {}),
     },
   };
 }

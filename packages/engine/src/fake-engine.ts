@@ -10,6 +10,7 @@ import type {
   EngineState,
   InventoryOutcome,
   LexiconReport,
+  ReadyDiagnostic,
   RequestOptions,
   Result,
   ScreenObject,
@@ -55,6 +56,8 @@ export interface FakeEngineData {
    * hold added stems). A list, possibly empty: it does, and the answer holds it.
    */
   stemClasses?: StemClassEntry[] | "none";
+  /** What `ready.diagnostics` holds (import warnings with their codes). Absent: none. */
+  diagnostics?: ReadyDiagnostic[];
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
   noLexicon?: boolean;
   /** The `grammarFingerprint` `lexicon` answers (default `sha256_fake`). */
@@ -99,6 +102,7 @@ export class FakeEngine implements PanGlossEngine {
       kind: "ready",
       project: path,
       loadMs: 0,
+      ...(this.#data.diagnostics?.length ? { diagnostics: this.#data.diagnostics } : {}),
       capabilities: [
         "parse",
         "check",

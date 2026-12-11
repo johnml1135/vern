@@ -1,0 +1,5 @@
+{"op":"check","checks":[{"word":"ga"},{"word":"Ga"},{"word":"tada"},{"word":"Tada"},{"word":"taga"},{"word":"da"},{"word":"Da"},{"word":"ba"},{"word":"zq"},{"word":"zzz"}]}
+{"op":"check","checks":[{"word":"Tada"}],"casePolicy":"exact"}
+{"op":"suggest","word":"gaa","maxSuggestions":10,"timeoutMs":1000}
+{"op":"suggest","word":"ga","maxSuggestions":10,"timeoutMs":1000}
+{"op":"suggest","word":"tada","maxSuggestions":10,"timeoutMs":1000}

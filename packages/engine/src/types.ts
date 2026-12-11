@@ -228,6 +228,18 @@ export interface ReadyInfo {
   capabilities?: string[];
   engine?: { version?: string; build?: string };
   limits?: ReadyLimits;
+  /** `ready.diagnostics`: the grammar's import and compile warnings, as sent; absent when the grammar loaded clean. */
+  diagnostics?: ReadyDiagnostic[];
+}
+
+/**
+ * One `GrammarHealthDiagnostic` of `ready.diagnostics` (serve-protocol.md): `code` is the stable id, for example
+ * `fwdata.conflicting-spelling-marks`, `fwdata.unrecognized-enum-value` or `fwdata.missing-required-field`.
+ */
+export interface ReadyDiagnostic {
+  level: string;
+  code: string;
+  description: string;
 }
 
 /** `ready.limits`: the per-word ceilings the server's flags set; a bound that is off is absent. */
@@ -322,8 +334,11 @@ export interface CheckVerdict {
   form?: string;
   /** Why an `incomplete` verdict is incomplete (`capped`, `timed_out`, `invalid_shape`, ...). */
   limits?: string[];
-  /** Which source decided: `grammar` (the default when absent) or a published `dictionary`. */
-  source?: "grammar" | "dictionary";
+  /**
+   * Which source decided: `grammar` (the default when absent), a published `dictionary`, or `fieldworks` when a
+   * person's FieldWorks SpellingStatus mark on the wordform decided (PanGloss #1113; `form` is then the form the mark was found on).
+   */
+  source?: "grammar" | "dictionary" | "fieldworks";
   /** Set when the reply was malformed and this verdict was lowered to what could be trusted. */
   degraded?: "malformed-wrong-script-fix";
   /** Only on `wrong-script`: the word with its look-alike letters replaced. */
@@ -358,6 +373,8 @@ export interface SuggestOutcome {
   screen?: "used" | "unavailable" | "refused";
   /** The edit distance the search was capped at; 1 when the screen was not used. Absent when not said. */
   maxEditsApplied?: number;
+  /** `fieldworks` when an `accepted` answer is a person's FieldWorks "correct" mark, not the grammar or a dictionary. */
+  acceptedBy?: "fieldworks";
 }
 
 export interface SuggestOptions extends RequestOptions {

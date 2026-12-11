@@ -2,7 +2,7 @@ import { type ChildProcessByStdio, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { isObj } from "./internal/util.ts";
-import type { ReadyInfo } from "./types.ts";
+import type { ReadyDiagnostic, ReadyInfo } from "./types.ts";
 
 // JSONL over stdio, per docs/formats/serve-protocol.md in PanGloss (pangloss.serve, schemaVersion 4).
 
@@ -22,6 +22,22 @@ export interface ServeReady {
   capabilities?: unknown;
   engine?: unknown;
   limits?: unknown;
+}
+
+/** The records of `ready.diagnostics` that carry a code; a record's missing level or description is left blank, not invented. */
+function readyDiagnostics(raw: unknown): ReadyDiagnostic[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((d) =>
+    isObj(d) && typeof d.code === "string"
+      ? [
+          {
+            level: typeof d.level === "string" ? d.level : "",
+            code: d.code,
+            description: typeof d.description === "string" ? d.description : "",
+          },
+        ]
+      : [],
+  );
 }
 
 /** Reads the identity fields of `ready`. Absent or mistyped fields are left out, never defaulted. */
@@ -47,6 +63,8 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
     out.capabilities = ready.capabilities.filter((c): c is string => typeof c === "string");
   }
   if (isObj(ready.engine)) out.engine = strings(ready.engine, ["version", "build"]);
+  const diagnostics = readyDiagnostics(ready.diagnostics);
+  if (diagnostics.length > 0) out.diagnostics = diagnostics;
   if (isObj(ready.limits)) {
     out.limits = Object.fromEntries(
       Object.entries(ready.limits).filter((e): e is [string, number] => typeof e[1] === "number"),

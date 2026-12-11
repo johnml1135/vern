@@ -17,6 +17,7 @@ import {
   type LexiconDocument,
   type LoadedGrammar,
   type PanGlossEngine,
+  type ReadyDiagnostic,
   type Result,
   resolveConfig,
   ServeEngine,
@@ -76,6 +77,8 @@ export interface EngineSessionDeps {
   onLexiconResent?(project: string, refusal: string | undefined): void;
   /** PanGloss refused a dictionary pack at start; the host tells the person (see `ServeEngineOptions.onPackRefused`). */
   onPackRefused?(project: string, language: string | undefined, message: string): void;
+  /** A project's serve started with import warnings (`ready.diagnostics`), once per change in the set of warnings; the host tells the person. */
+  onImportWarnings?(project: string, diagnostics: readonly ReadyDiagnostic[]): void;
   /** Seam for tests: does this binary take `serve --dictionary`? Default: read `pangloss --describe`. */
   hasDictionaryFlag?(binary: string): Promise<boolean>;
   /** Seam for tests: does this binary's `--describe` say `inventory` answers `stemClasses`? Default: read it. */
@@ -127,6 +130,8 @@ export class EngineSession {
   readonly #described = new Map<string, Promise<unknown>>();
   readonly #stemClassFlags = new Map<string, Promise<boolean>>();
   readonly #stemsBatchFlags = new Map<string, Promise<boolean>>();
+  /** The codes last reported per project, so a restart with the same warnings does not tell the person again. */
+  readonly #warned = new Map<string, string>();
 
   constructor(deps: EngineSessionDeps) {
     this.#deps = deps;
@@ -172,7 +177,10 @@ export class EngineSession {
         e.onStateChange((st) => {
           d.onChange();
           const ready = st.kind === "ready";
-          if (ready && !wasReady && st.project === project) d.onReady(project);
+          if (ready && !wasReady && st.project === project) {
+            d.onReady(project);
+            this.#importWarnings(project, st.diagnostics ?? []);
+          }
           wasReady = ready;
         });
         return e;
@@ -185,6 +193,13 @@ export class EngineSession {
       router: createRouter(pool, { catalog: d.catalog, defaultProject: d.defaultProject }),
     };
     return { pool, router: snapshot };
+  }
+
+  #importWarnings(project: string, diagnostics: readonly ReadyDiagnostic[]): void {
+    const signature = diagnostics.map((d) => `${d.code}\n${d.description}`).join("\n\n");
+    if (this.#warned.get(project) === signature) return;
+    this.#warned.set(project, signature);
+    if (diagnostics.length > 0) this.#deps.onImportWarnings?.(project, diagnostics);
   }
 
   async #readLimits(): Promise<Limits> {

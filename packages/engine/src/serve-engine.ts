@@ -245,6 +245,9 @@ export class ServeEngine implements PanGlossEngine {
       if (this.#client !== client)
         return fail("disposed", "the engine was disposed during the load");
       const info = readyInfo(ready);
+      // The structured copy stays in the state; the log keeps one line per warning with its code.
+      for (const d of info.diagnostics ?? [])
+        this.#opts.onLog?.(`import ${d.level || "warning"} ${d.code}: ${d.description}`);
       const doc = info.capabilities?.includes("lexicon") ? this.#opts.lexicon?.() : undefined;
       // No roots file (removed since): nothing is held, so nothing is refused.
       if (!doc) this.#opts.onLexiconResent?.(undefined);

@@ -35,6 +35,28 @@ describe("findMisspellings", () => {
     expect(seen[0]?.[1]).toBe("swh");
   });
 
+  it("flags a word FieldWorks marks incorrect as misspelled, with the FieldWorks wording (#1113)", async () => {
+    const stub = {
+      verdicts: async (ws: string[]) => ({
+        ok: true as const,
+        value: new Map(
+          ws.map((x) => [
+            x,
+            x === "ga"
+              ? { status: "misspelled" as const, source: "fieldworks" as const, form: "written" }
+              : { status: "misspelled" as const, source: "grammar" as const },
+          ]),
+        ),
+      }),
+    } as unknown as SpellEngine;
+    const found = await findMisspellings([w("ga", 0), w("zq", 3)], () => stub, {});
+    expect(found?.map((f) => [f.word, f.category, f.source])).toEqual([
+      ["ga", "misspelled", "fieldworks"],
+      ["zq", "notRecognized", undefined],
+    ]);
+    expect(messageOf(found?.[0] as SpellFinding)).toBe('"ga" is marked incorrect in FieldWorks.');
+  });
+
   it("sends PanGloss the span's ordered languages, grouped on that order (#180)", async () => {
     const sent: (readonly string[] | undefined)[] = [];
     const stub = {

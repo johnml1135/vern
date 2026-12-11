@@ -10,7 +10,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { prepareWitnessCopy } from "./witness-copy.mjs";
+import { prepareSpellingCopy, prepareWitnessCopy } from "./witness-copy.mjs";
 
 const [bin, witnessDir, requestsPath, outPath, note] = process.argv.slice(2);
 if (!note) {
@@ -19,9 +19,11 @@ if (!note) {
   );
   process.exit(2);
 }
+// VERN_SPELLING=1 adds the SPELLING_MARKS wordforms to the copy (spelling.transcript.jsonl).
+const copy = process.env.VERN_SPELLING === "1" ? prepareSpellingCopy : prepareWitnessCopy;
 const project = witnessDir.endsWith(".xml")
   ? witnessDir
-  : prepareWitnessCopy(witnessDir, mkdtempSync(join(tmpdir(), "vern-witness-")));
+  : copy(witnessDir, mkdtempSync(join(tmpdir(), "vern-witness-")));
 const pin = JSON.parse(readFileSync(new URL("../pangloss.pin.json", import.meta.url), "utf8"));
 const requests = readFileSync(requestsPath, "utf8")
   .split("\n")

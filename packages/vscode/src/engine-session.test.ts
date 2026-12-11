@@ -330,6 +330,30 @@ describe("EngineSession", () => {
     expect(await pending).toMatchObject({ ok: false, error: { code: "cancelled" } });
   });
 
+  it("hands the import warnings of a serve start to the host once, until they change", async () => {
+    const seen: string[][] = [];
+    const warn = (code: string) => ({ level: "warning", code, description: `${code} d` });
+    let diagnostics = [warn("fwdata.conflicting-spelling-marks")];
+    const { session } = setup({
+      createEngine: () => new FakeEngine({ analyses: {}, known: [], diagnostics }),
+      onImportWarnings: (_p, ds) => void seen.push(ds.map((d) => d.code)),
+    });
+    await session.engineOf("/p");
+    await session.reset();
+    await session.engineOf("/p");
+    expect(seen).toEqual([["fwdata.conflicting-spelling-marks"]]);
+    diagnostics = [
+      warn("fwdata.conflicting-spelling-marks"),
+      warn("fwdata.unrecognized-enum-value"),
+    ];
+    await session.reset();
+    await session.engineOf("/p");
+    expect(seen).toEqual([
+      ["fwdata.conflicting-spelling-marks"],
+      ["fwdata.conflicting-spelling-marks", "fwdata.unrecognized-enum-value"],
+    ]);
+  });
+
   it("repaints on a state change and reports the ready edge once", async () => {
     const { session, events } = setup();
     await session.engineOf("/p");
