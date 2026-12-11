@@ -8,6 +8,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -268,6 +270,8 @@ describe("installSample", () => {
     if (r.kind !== "refused") throw new Error(JSON.stringify(r));
     expect(r.reason).toBe("download");
     expect(r.message).toMatch(/404/);
+    expect(r.message).toMatch(/not found.*not be public yet.*Nothing was installed/s);
+    expect(readdirSync(dest)).toEqual([]);
   });
 
   it("refuses a body longer than the pinned size", async () => {
@@ -433,5 +437,50 @@ describe("walkthrough", () => {
     const pkg = JSON.parse(readFileSync(join(here, "../package.json"), "utf8"));
     const steps = pkg.contributes.walkthroughs[0].steps as { id: string; when?: string }[];
     expect(steps.find((s) => s.id === "vern.sampleGrammar")?.when).toBe("vern.samplePinned");
+  });
+});
+
+// The real release asset, served from a local HTTP server (never GitHub). The repository is private, so CI cannot
+// fetch it: set VERN_SAMPLE_ZIP to a local copy of tam-v0.1.0.zip (`gh release download tam-v0.1.0 -R
+// johnml1135/motif-sample-grammars`) to run it; without it the test is skipped.
+const REAL_ZIP = process.env.VERN_SAMPLE_ZIP;
+describe.skipIf(!REAL_ZIP)("the real tam sample release", () => {
+  it("is the pinned asset: hash, size, <lang>/ layout, provenance, within SAMPLE_ZIP_LIMITS", async () => {
+    const pin = parseSamplePin(readFileSync(join(here, "../../../vern-sample.pin.json"), "utf8"));
+    if (pin.status !== "pinned") throw new Error("the pin is not pinned");
+    const zip = readFileSync(REAL_ZIP as string);
+    expect(sha(zip)).toBe(pin.sha256);
+    expect(zip.length).toBe(pin.size);
+    const server = createServer((req, res) => {
+      if (req.url === `/${pin.repo}/releases/download/${pin.tag}/${pin.asset}`) {
+        res.writeHead(200, { "content-length": zip.length });
+        res.end(zip);
+      } else {
+        res.writeHead(404).end();
+      }
+    });
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const dest = tmp();
+      const r = await installSample({
+        pin,
+        destDir: dest,
+        fetch: ((u: RequestInfo | URL) =>
+          fetch(
+            String(u).replace("https://github.com", `http://127.0.0.1:${port}`),
+          )) as typeof fetch,
+      });
+      if (r.kind !== "installed") throw new Error(JSON.stringify(r));
+      expect(r.dir).toBe(join(dest, pin.tag, "tam"));
+      expect(r.licence.length).toBeGreaterThan(0);
+      expect(r.sources.length).toBeGreaterThan(0);
+      expect(readdirSync(join(dest, pin.tag))).toEqual(["tam"]);
+      expect(readdirSync(r.dir)).toEqual(
+        expect.arrayContaining(["LICENSE", "SOURCES.yaml", "project"]),
+      );
+    } finally {
+      server.close();
+    }
   });
 });
