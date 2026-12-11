@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as vscode from "vscode";
+import type { Located } from "./pangloss-locator.ts";
 import { parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 
-/** Prepares the pangloss binary behind a progress notification; a failure is shown here and returns undefined. */
-export async function resolveBinary(context: vscode.ExtensionContext): Promise<string | undefined> {
+/** Prepares the pangloss binary behind a progress notification and says how it went; shows nothing on failure. */
+export async function locateBinary(context: vscode.ExtensionContext): Promise<Located> {
   const cfg = vscode.workspace.getConfiguration("vern");
   const resolved = await vscode.window.withProgress(
     {
@@ -12,11 +13,11 @@ export async function resolveBinary(context: vscode.ExtensionContext): Promise<s
       title: "Vern: preparing PanGloss",
       cancellable: true,
     },
-    (progress, token) => {
+    async (progress, token): Promise<Located> => {
       let shown = 0;
       const abort = new AbortController();
       token.onCancellationRequested(() => abort.abort(new Error("cancelled")));
-      return resolvePangloss({
+      const r = await resolvePangloss({
         pin: parsePin(
           readFileSync(join(context.extensionPath, "dist", "pangloss.pin.json"), "utf8"),
         ),
@@ -32,8 +33,20 @@ export async function resolveBinary(context: vscode.ExtensionContext): Promise<s
           shown = pct;
         },
       });
+      // A dismissed notification surfaces as a failed download; say what it was.
+      return abort.signal.aborted && r.kind === "failed"
+        ? { kind: "cancelled", message: "PanGloss preparation was cancelled." }
+        : r;
     },
   );
+  return resolved;
+}
+
+/** `locateBinary` for the engine: a failure is shown here and returns undefined. */
+export async function resolveBinary(
+  locate: () => Promise<Located>,
+): Promise<string | undefined> {
+  const resolved = await locate();
   if (resolved.kind !== "ready") {
     void vscode.window.showErrorMessage(`Vern: ${resolved.message}`);
     return undefined;

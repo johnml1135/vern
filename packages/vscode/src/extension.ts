@@ -14,7 +14,7 @@ import {
 import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { resolveBinary } from "./binary.ts";
+import { locateBinary, resolveBinary } from "./binary.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
@@ -32,6 +32,7 @@ import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catal
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
+import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, listProjects } from "./projects.ts";
 import type { SpellFinding } from "./spell-checker.ts";
@@ -43,6 +44,17 @@ const PROJECT_KEY = "vern.project";
 
 /** What the integration test can observe. */
 export interface VernApi {
+  /** Version of this API shape; 1 is the first. Another extension checks it before using a newer member. */
+  readonly apiVersion: 1;
+  /**
+   * The PanGloss Vern runs: its path, the version the binary reports (`pangloss --version`) and where
+   * it came from. Resolves after any first-use download (one shared download); rejects with an `Error`
+   * whose `reason` is `unsupported`, `download`, `hash-mismatch`, `write`, `version-unreadable` or
+   * `cancelled`. A `vern.pangloss.path` override is version-checked the same way.
+   */
+  getPanGloss(): Promise<PanGlossInfo>;
+  /** Fires when `vern.pangloss.path` changes or a new resolution replaces the path; call `getPanGloss()` again. */
+  readonly onDidChangePanGloss: vscode.Event<void>;
   getProject(): string | undefined;
   /** The index of the open project, undefined until one is opened. */
   getIndex(): ProjectIndex | undefined;
@@ -121,6 +133,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(session);
 
   const projectChanged = new vscode.EventEmitter<void>();
+  const panGlossChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(panGlossChanged);
+  // One resolution at a time, shared by the engine and `getPanGloss()`, so a first-use download runs once.
+  const panGloss = new PanGlossLocator({
+    resolve: () => locateBinary(context),
+    onChange: () => panGlossChanged.fire(),
+  });
   const engineReady = new vscode.EventEmitter<void>();
   context.subscriptions.push(projectChanged, engineReady);
   const project = () => state.get<string>(PROJECT_KEY);
@@ -147,7 +166,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   let spellDictionaries: ReturnType<typeof registerSpellDictionaries> | undefined;
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
-    resolveBinary: () => resolveBinary(context),
+    resolveBinary: () => resolveBinary(() => panGloss.resolution()),
     settings: () => {
       const cfg = vscode.workspace.getConfiguration("vern");
       return {
@@ -354,6 +373,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       output.appendLine(
         `settings event: ${["vern.pangloss", "vern.engine"].filter((k) => e.affectsConfiguration(k)).join(", ")}`,
       );
+      if (e.affectsConfiguration("vern.pangloss.path")) panGloss.settingChanged();
       analysis?.invalidate();
       engineSession.settingsChanged().catch((err: unknown) => {
         const message = `Vern: could not apply the changed settings: ${err instanceof Error ? err.message : String(err)}`;
@@ -593,6 +613,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
 
   return {
+    apiVersion: 1,
+    getPanGloss: () => panGloss.get(),
+    onDidChangePanGloss: panGlossChanged.event,
     guide,
     languages,
     searchState: () => search.state(),
