@@ -58,12 +58,12 @@ suite("vern analysis", () => {
     const text = hoverText(hovers);
     assert.match(text, /membaca/);
     assert.match(text, /parsed \(1\)/);
-    assert.match(text, /`meⁿ`/);
-    assert.match(text, /`baca`/);
-    assert.match(text, /\*AV\*/);
-    assert.match(text, /\*\*meN\\-\*\*/, "headword with the prefix marker");
-    assert.match(text, /\(v\)/);
-    assert.match(text, /\[Open in panel\]\(command:vern\.showAnalysis/);
+    assert.match(text, /<th[^>]*>A1<\/th>/, "analysis heading");
+    assert.match(text, /Morphemes<[^]*<b>meⁿ<\/b>[^]*<b>baca<\/b>/, "morpheme columns");
+    assert.match(text, /Lex\. Entries<[^]*<td>meN<\/td><td>baca<\/td>/, "headwords");
+    assert.match(text, /Lex\. Gloss<[^]*<td>AV<\/td><td>read<\/td>/, "glosses");
+    assert.match(text, /Lex\. Gram\. Info\.<[^]*>v<\/span>/, "categories");
+    assert.match(text, /<a href="command:vern\.showAnalysis[^"]*">Open in panel<\/a>/);
 
     const none = await vscode.commands.executeCommand<vscode.Hover[]>(
       "vscode.executeHoverProvider",
