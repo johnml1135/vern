@@ -101,4 +101,4 @@ Vern is on the Visual Studio Marketplace as `johnml1135.vern`, marked Preview un
 
 1. Versions: a minor bump on every PanGloss pin change and for each batch of features, a patch for fixes. The version comes from the tag; `packages/vscode/package.json` stays `0.0.0` (do not commit the version `vsce package <version>` writes into it or the lockfile). Add the version's entry to `packages/vscode/CHANGELOG.md` first.
 2. Push a `v<version>` tag. `release.yml` runs the gate, builds one vsix per platform in `pangloss.pin.json`, install-tests the Windows one and creates a draft GitHub release.
-3. A person publishes the draft. That triggers `.github/workflows/publish.yml`, which verifies every platform vsix and publishes each with trusted publishing (no token). Dry run: Actions > publish > Run workflow with the tag and `dry_run` on.
+3. A person publishes the draft. That triggers `.github/workflows/publish.yml`, which verifies every platform vsix and publishes each with trusted publishing (no token). Dry run (works on the draft, before you publish it): Actions > publish > Run workflow with the tag and `dry_run` on.

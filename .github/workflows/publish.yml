@@ -6,10 +6,20 @@ name: publish
 #
 # Platforms come from pangloss.pin.json (one vsix per pinned PanGloss asset). A missing vsix fails the job
 # before anything is published. vsce reads each vsix's TargetPlatform, so no --target is passed.
-# Dry run: Actions > publish > Run workflow, give a release tag and leave dry_run on. It downloads and
-# verifies the vsix files and publishes nothing. (A workflow_dispatch with dry_run off publishes, for
-# retrying after a failed platform: --skip-duplicate makes vsce skip a platform already published at this
-# version, while any other error still fails the job.)
+#
+# Two jobs, split by privilege. Both download and verify through .github/actions/fetch-verify-vsix, so the
+# checks cannot drift between them.
+#   verify  (workflow_dispatch with dry_run on, the default): Actions > publish > Run workflow, give a
+#           release tag and leave dry_run on. It has contents: write, because a token with only
+#           contents: read cannot see a DRAFT release, and the dry run exists to check a draft before a
+#           person publishes it. It has no id-token permission and no vsce publish call, so it cannot publish.
+#   publish (release: published, or workflow_dispatch with dry_run off to retry after a failed platform):
+#           contents: read and id-token: write. Downloads, verifies, then publishes each platform;
+#           --skip-duplicate makes vsce skip a platform already published at this version, while any other
+#           error still fails the job. It never runs in dry-run mode (its `if` excludes it), and a published
+#           release is visible to a read-only token.
+# The workflow's own ref supplies the action and the checker (ci/); the tag supplies pangloss.pin.json (tag/).
+# A change to this file takes effect for workflow_dispatch only once it is on the default branch.
 # Open VSX is not published yet.
 on:
   release:
@@ -17,20 +27,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag whose vsix files to use, e.g. v0.3.0"
+        description: "Release tag whose vsix files to use, e.g. v0.3.0 (a draft is fine for a dry run)"
         required: true
       dry_run:
         description: "Download and verify only; publish nothing"
         type: boolean
         default: true
 
-permissions:
-  contents: read
-  id-token: write
-
-concurrency:
-  group: publish
-  cancel-in-progress: false
+permissions: {}
 
 env:
   # Pinned: --oidc together with --packagePath is confirmed in this version's out/publish.js.
@@ -38,24 +42,64 @@ env:
   TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
 
 jobs:
-  publish:
+  verify:
+    if: github.event_name == 'workflow_dispatch' && inputs.dry_run
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write # read draft releases; no id-token, so no Marketplace publishing
     steps:
       - uses: actions/checkout@v7
         with:
+          path: ci
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
           ref: ${{ env.TAG }}
+          path: tag
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version-file: .nvmrc
-      - name: Download the release's vsix files
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir out
-      - name: Verify every pinned platform is there, at the tag's version, with the pinned binary and notices (sha256)
-        run: node scripts/check-release-vsix.mjs out "${TAG#v}"
+          node-version-file: ci/.nvmrc
+      - uses: ./ci/.github/actions/fetch-verify-vsix
+        with:
+          tag: ${{ env.TAG }}
+          token: ${{ github.token }}
+      - name: Dry run, nothing published
+        working-directory: tag
+        run: |
+          ls -l out/
+          echo "dry run: would publish $(ls out/vern-*.vsix | wc -l) vsix files for $TAG"
+
+  publish:
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: ci
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          path: tag
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: ci/.nvmrc
+      - uses: ./ci/.github/actions/fetch-verify-vsix
+        with:
+          tag: ${{ env.TAG }}
+          token: ${{ github.token }}
       - name: Publish each platform
-        if: github.event_name == 'release' || !inputs.dry_run
+        working-directory: tag
         run: |
           set -euo pipefail
           for f in out/vern-*.vsix; do
@@ -63,8 +107,3 @@ jobs:
             npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --skip-duplicate --packagePath "$f"
             echo "::endgroup::"
           done
-      - name: Dry run, nothing published
-        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
-        run: |
-          ls -l out/
-          echo "dry run: would publish $(ls out/vern-*.vsix | wc -l) vsix files for $TAG"

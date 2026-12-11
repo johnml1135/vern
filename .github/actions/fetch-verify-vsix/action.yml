@@ -1,0 +1,36 @@
+name: Fetch and verify the release vsix files
+description: >-
+  Downloads the vsix files of a GitHub release (a draft too, if the token can see drafts) into out/, then
+  verifies every platform in pangloss.pin.json is there at the tag's version with the pinned binary and
+  notices. The checker is the workflow ref's own script, run against the tag's pin. Publishes nothing.
+  Shared by the verify and publish jobs of publish.yml so the two cannot drift.
+inputs:
+  tag:
+    description: "Release tag, e.g. v0.3.0"
+    required: true
+  token:
+    description: "GitHub token that can read the release (contents: write to see a draft)"
+    required: true
+  tag-dir:
+    description: "Checkout of the tag (holds pangloss.pin.json); the vsix files go to <tag-dir>/out"
+    default: tag
+  ci-dir:
+    description: "Checkout of the workflow's own ref (holds scripts/check-release-vsix.mjs)"
+    default: ci
+runs:
+  using: composite
+  steps:
+    - name: Download the release's vsix files
+      shell: bash
+      working-directory: ${{ inputs.tag-dir }}
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TAG: ${{ inputs.tag }}
+      run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir out
+    - name: Verify every pinned platform is there, at the tag's version, with the pinned binary and notices (sha256)
+      shell: bash
+      working-directory: ${{ inputs.tag-dir }}
+      env:
+        TAG: ${{ inputs.tag }}
+        CHECKER: ${{ github.workspace }}/${{ inputs.ci-dir }}/scripts/check-release-vsix.mjs
+      run: node "$CHECKER" out "${TAG#v}"
