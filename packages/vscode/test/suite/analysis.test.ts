@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { setSetting } from "./settings.ts";
 import { fwdata, ID } from "./indonesian-fixture.ts";
+import { setSetting } from "./settings.ts";
 
 const root = resolve(__dirname, "../../../..");
 const fakePangloss = join(root, "packages/engine/src/fake-pangloss.ts");

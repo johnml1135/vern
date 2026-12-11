@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { setSetting } from "./settings.ts";
 import { UNSAVED_NOTICE } from "../../src/unsaved-notice.ts";
+import { setSetting } from "./settings.ts";
 
 // dist/test/extension.test.cjs -> repo root
 const root = resolve(__dirname, "../../../..");

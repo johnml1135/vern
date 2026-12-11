@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { setSetting } from "./settings.ts";
 import { fwdata, ID } from "./indonesian-fixture.ts";
+import { setSetting } from "./settings.ts";
 
 // What the search host does around the engine, on the recorded Indonesian transcript replay (no `screen`, no
 // binary): extractor problems in Problems, language sources, and a gloss nothing has. The real screen's
