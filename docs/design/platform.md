@@ -223,6 +223,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 5. e2e: a handful of Playwright tests on the browser harness.
 Fix = failing test first at the lowest level that reproduces it. Transcripts are golden files: regenerate with
 `node tools/record-transcript.mjs`, review the diff, commit with the pin.
+A pin bump also updates `notices` in `pangloss.pin.json` (sha256 of PanGloss's `LICENSE` and `THIRD_PARTY_NOTICES.md` at the new tag): `node scripts/fetch-pangloss.mjs linux-x64` prints the expected and actual hashes, and the CI `package` job fails on a stale one.
 
 ## Style
 - TypeScript strict, ESM, no default exports in libraries, no `any` without a comment saying why.

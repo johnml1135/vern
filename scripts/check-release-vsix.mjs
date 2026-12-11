@@ -2,8 +2,10 @@
 // Usage: node scripts/check-release-vsix.mjs <dir> <version>
 // For every platform key in the pin there must be <dir>/vern-<key>.vsix whose manifest says that
 // TargetPlatform and <version>, and which holds the PanGloss binary, its notices and vern's notices.
-// Fails loudly (exit 1) listing everything wrong; prints the platform keys on success.
+// The bundled PanGloss binary and the two notices files are re-hashed against the pin, so an asset
+// swapped after the build is refused. Fails loudly (exit 1) listing everything wrong; prints the platform keys on success.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
@@ -27,6 +29,23 @@ for (const [key, asset] of Object.entries(pin.assets)) {
   const ver = /<Identity[^>]*\sVersion="([^"]+)"/.exec(manifest)?.[1];
   if (target !== key) problems.push(`${file}: TargetPlatform is ${target}, expected ${key}`);
   if (ver !== version) problems.push(`${file}: version is ${ver}, expected ${version}`);
+  const hashOf = (name) =>
+    createHash("sha256")
+      .update(execFileSync("unzip", ["-p", file, name], { maxBuffer: 1 << 28 }))
+      .digest("hex");
+  const pinned = [
+    [`extension/dist/bin/${asset.name}`, asset.sha256],
+    ...Object.entries(pin.notices ?? {}).map(([n, v]) => [
+      `extension/dist/pangloss-notices/${n}`,
+      v.sha256,
+    ]),
+  ];
+  for (const [name, want] of pinned) {
+    if (!names.includes(name)) continue; // reported as missing below
+    const got = hashOf(name);
+    if (got !== want)
+      problems.push(`${file}: ${name} sha256 ${got}, pangloss.pin.json expects ${want}`);
+  }
   for (const want of [
     `extension/dist/bin/${asset.name}`,
     "extension/dist/pangloss-notices/LICENSE",

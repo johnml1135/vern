@@ -1,37 +1,15 @@
 {
   "name": "vern",
   "displayName": "Vern",
-  "description": "Spell check and morpheme search from a FieldWorks grammar, using the PanGloss parser. Preview.",
+  "description": "Try the PanGloss parser on a local FieldWorks project.",
   "publisher": "johnml1135",
-  "license": "MIT",
-  "preview": true,
-  "categories": [
-    "Linters",
-    "Other"
-  ],
-  "keywords": [
-    "fieldworks",
-    "flex",
-    "linguistics",
-    "morphology",
-    "spell check",
-    "spellchecker",
-    "grammar",
-    "pangloss",
-    "motif",
-    "usfm"
-  ],
   "repository": {
     "type": "git",
     "url": "https://github.com/johnml1135/vern.git"
   },
-  "bugs": {
-    "url": "https://github.com/johnml1135/vern/issues"
-  },
-  "homepage": "https://github.com/johnml1135/vern#readme",
   "icon": "media/icon.png",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.0.0",
   "type": "module",
   "main": "./dist/extension.cjs",
   "engines": {

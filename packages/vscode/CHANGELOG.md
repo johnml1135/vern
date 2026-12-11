@@ -18,7 +18,7 @@ First Visual Studio Marketplace release. Changes since 0.2.0:
 - **Root Finder.** Proposes roots for rejected words in batches, with ranked candidates, expandable parses and per-row Accept, Edit and Reject. Accepting saves a roots file and re-checks the words it explains.
 - **Word report.** `Vern: Word Report` writes per-language totals, the primary language, a per-file table and unknown words as Markdown, for a workspace, folder or file.
 - **Language status bar.** Each document's primary language and the share of accepted words per language.
-- **Download sample grammar.** `Vern: Download sample grammar` fetches a pinned, sha256-checked release from motif-sample-grammars into a folder outside FieldWorks and shows its licence and sources.
+- **Download sample grammar.** `Vern: Download sample grammar` fetches a pinned, sha256-checked release from motif-sample-grammars (once a sample is pinned in the build) into a folder outside FieldWorks and shows its licence and sources.
 - **Extension API.** `getPanGloss()` lets other extensions read the bundled PanGloss path and version.
 - **Spell check.** Reads `.pangloss` word and ignore lists, imports FieldWorks added words, sends PanGloss each span's ordered languages and checks only the visible and edited lines. "Add stem" and "Other..." in the quick-fix menu add a root from the grammar's own stem classes.
 

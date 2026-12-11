@@ -8,7 +8,8 @@ name: publish
 # before anything is published. vsce reads each vsix's TargetPlatform, so no --target is passed.
 # Dry run: Actions > publish > Run workflow, give a release tag and leave dry_run on. It downloads and
 # verifies the vsix files and publishes nothing. (A workflow_dispatch with dry_run off publishes, for
-# retrying after a failed platform; vsce says "already exists" for one that went through.)
+# retrying after a failed platform: --skip-duplicate makes vsce skip a platform already published at this
+# version, while any other error still fails the job.)
 # Open VSX is not published yet.
 on:
   release:
@@ -51,7 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir out
-      - name: Verify every pinned platform is there, at the tag's version
+      - name: Verify every pinned platform is there, at the tag's version, with the pinned binary and notices (sha256)
         run: node scripts/check-release-vsix.mjs out "${TAG#v}"
       - name: Publish each platform
         if: github.event_name == 'release' || !inputs.dry_run
@@ -59,7 +60,7 @@ jobs:
           set -euo pipefail
           for f in out/vern-*.vsix; do
             echo "::group::publish $f"
-            npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --packagePath "$f"
+            npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --skip-duplicate --packagePath "$f"
             echo "::endgroup::"
           done
       - name: Dry run, nothing published

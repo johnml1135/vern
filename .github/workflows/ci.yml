@@ -39,7 +39,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: node scripts/fetch-pangloss.mjs linux-x64
+      - name: Fetch the pinned PanGloss binary and notices (a stale pin sha256, including notices, fails here)
+        run: node scripts/fetch-pangloss.mjs linux-x64
       - run: npm run package -- linux-x64 0.0.0
       - run: ls -l out/ && unzip -l out/vern-linux-x64.vsix | grep 'extension/dist/bin/pangloss-'
       - name: Check the code grammars are inside the vsix
