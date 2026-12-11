@@ -68,6 +68,8 @@ export interface VernApi {
   engineState(): EngineState;
   /** The last 200 lines written to the Vern output channel, with times. For tests: they print it when they fail. */
   outputTrace(): readonly string[];
+  /** Resolves once every `vern.pangloss` / `vern.engine` settings event received so far has been fully handled (the pool reset or kept). For tests. */
+  settingsHandled(): Promise<void>;
   /** Every project whose serve is resident, least recently used first, with its state. */
   loadedProjects(): readonly LoadedState[];
   /** The status bar's current text. */
@@ -374,6 +376,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
 
   // A changed binary, guess or pool setting takes effect at the next analysis, on a fresh pool.
+  let settingsHandled: Promise<void> = Promise.resolve();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration("vern.pangloss") && !e.affectsConfiguration("vern.engine"))
@@ -383,11 +386,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       );
       if (e.affectsConfiguration("vern.pangloss.path")) panGloss.settingChanged();
       analysis?.invalidate();
-      engineSession.settingsChanged().catch((err: unknown) => {
+      const handled = engineSession.settingsChanged().catch((err: unknown) => {
         const message = `Vern: could not apply the changed settings: ${err instanceof Error ? err.message : String(err)}`;
         output.appendLine(message);
         void vscode.window.showErrorMessage(message);
       });
+      settingsHandled = Promise.all([settingsHandled, handled]).then(() => undefined);
     }),
   );
   // Serve limits come from `pangloss.config.json` (user scope and each workspace folder): re-read when one changes.
@@ -640,6 +644,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     rpcCalls,
     engineState,
     outputTrace: () => trace,
+    settingsHandled: () => settingsHandled,
     loadedProjects: loadedStates,
     statusText: () => String(statusItem.text),
     lastAnalysis: () => analysis?.lastAnalysis(),

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { setSetting } from "./settings.ts";
 import { fwdata, ID } from "./indonesian-fixture.ts";
 
 // What the search host does around the engine, on the recorded Indonesian transcript replay (no `screen`, no
@@ -35,9 +36,7 @@ suite("vern search host without a screen", () => {
       `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\nexec node "${fakePangloss}" "${transcript}"\n`,
     );
     chmodSync(bin, 0o755);
-    await vscode.workspace
-      .getConfiguration("vern")
-      .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
+    await setSetting("pangloss.path", bin);
     await vscode.commands.executeCommand("vern.pickProject", { path });
 
     // Three malformed files are open in editors when the search reads the workspace.

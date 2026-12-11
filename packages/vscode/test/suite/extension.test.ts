@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { setSetting } from "./settings.ts";
 import { UNSAVED_NOTICE } from "../../src/unsaved-notice.ts";
 
 // dist/test/extension.test.cjs -> repo root
@@ -58,9 +59,7 @@ suite("vern extension", () => {
       `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
     );
     chmodSync(bin, 0o755);
-    await vscode.workspace
-      .getConfiguration("vern")
-      .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
+    await setSetting("pangloss.path", bin);
 
     assert.strictEqual(
       await vscode.commands.executeCommand("vern.pickProject", { path: fwdata }),
@@ -145,9 +144,7 @@ suite("vern extension", () => {
       `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\nexec node "${fakePangloss}" "${transcript}"\n`,
     );
     chmodSync(bin, 0o755);
-    await vscode.workspace
-      .getConfiguration("vern")
-      .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
+    await setSetting("pangloss.path", bin);
 
     // No call-through: a real notification would wait for an answer. Filter, since other prompts use it too.
     const original = vscode.window.showInformationMessage;

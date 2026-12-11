@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { setSetting } from "./settings.ts";
 
 // dist/test/pangloss-api.test.cjs -> repo root
 const root = resolve(__dirname, "../../../..");
@@ -13,10 +14,8 @@ const pinTag = (
 // Set by the `live` CI job (and by hand): the real pinned binary.
 const bin = process.env.PANGLOSS_BIN;
 
-async function setPath(value: string | undefined): Promise<void> {
-  await vscode.workspace
-    .getConfiguration("vern")
-    .update("pangloss.path", value, vscode.ConfigurationTarget.Global);
+function setPath(value: string | undefined): Promise<void> {
+  return setSetting("pangloss.path", value);
 }
 
 suite("vern extension API: getPanGloss", () => {

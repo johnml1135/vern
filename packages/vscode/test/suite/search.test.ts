@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { setSetting } from "./settings.ts";
 
 // Runs only in the `live` CI job (or by hand): the real pinned PanGloss on a COPY of the MIT conformance
 // witness, which that job prepares with scripts/witness-copy.mjs (the one copy rule).
@@ -23,9 +24,7 @@ suite("vern morpheme search on the witness", () => {
     assert.ok(ext, "extension is installed in the test host");
     const api = await ext.activate();
 
-    await vscode.workspace
-      .getConfiguration("vern")
-      .update("pangloss.path", bin, vscode.ConfigurationTarget.Global);
+    await setSetting("pangloss.path", bin);
     await vscode.commands.executeCommand("vern.pickProject", { path });
 
     // Open buffers stand in for disk, unsaved edits included: a capitalised word typed into the

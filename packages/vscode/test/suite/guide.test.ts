@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { setSetting } from "./settings.ts";
 
 // dist/test/guide.test.cjs -> repo root
 const root = resolve(__dirname, "../../../..");
@@ -30,9 +31,7 @@ suite("vern guide", () => {
     cpSync(guideFixture, fwdata);
     const before = hash(fwdata);
     const copies = join(dir, "working-copies");
-    await vscode.workspace
-      .getConfiguration("vern")
-      .update("guide.workingCopyFolder", copies, vscode.ConfigurationTarget.Global);
+    await setSetting("guide.workingCopyFolder", copies);
 
     await vscode.commands.executeCommand("vern.pickProject", { path: fwdata });
     const nodes = api.guide.nodes();

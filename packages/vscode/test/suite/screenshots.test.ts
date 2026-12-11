@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { setSetting } from "./settings.ts";
 
 // Not a test: renders vern's real UI for the README (scripts/screenshots.mjs, the `screenshots` CI step). It runs
 // only when VERN_SCREENSHOT_DIR is set, on the MIT conformance witness copy (VERN_TEST_FWDATA, made by
@@ -68,7 +69,7 @@ suite("vern screenshots", () => {
 
     const cfg = vscode.workspace.getConfiguration();
     const g = vscode.ConfigurationTarget.Global;
-    await cfg.update("vern.pangloss.path", bin, g);
+    await setSetting("pangloss.path", bin);
     await cfg.update("workbench.colorTheme", "Default Light Modern", g);
     await cfg.update("workbench.startupEditor", "none", g);
     await cfg.update("editor.minimap.enabled", false, g);

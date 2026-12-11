@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { setSetting } from "./settings.ts";
 
 // dist/test/pool.test.cjs -> repo root
 const root = resolve(__dirname, "../../../..");
@@ -24,28 +25,6 @@ async function until(cond: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + 15_000;
   while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   assert.ok(cond(), `timed out waiting for ${what}`);
-}
-
-/**
- * Sets a `vern.*` setting and returns once the extension has seen the change. The extension resets its pool from
- * onDidChangeConfiguration, which can be delivered after `update` resolves; a reset landing mid-test would stop
- * the serves the test is counting (issue #141). Listeners run in registration order, so ours runs after the extension's.
- */
-async function setSetting(key: string, value: unknown): Promise<void> {
-  const cfg = vscode.workspace.getConfiguration("vern");
-  const before = cfg.get(key);
-  let seen = false;
-  const sub = vscode.workspace.onDidChangeConfiguration((e) => {
-    if (e.affectsConfiguration(`vern.${key}`)) seen = true;
-  });
-  try {
-    await cfg.update(key, value, vscode.ConfigurationTarget.Global);
-    // An event fires only when the effective value changes (clearing a key that is not stored changes nothing).
-    const changed = vscode.workspace.getConfiguration("vern").get(key) !== before;
-    if (changed) await until(() => seen, `the extension to see vern.${key} change`);
-  } finally {
-    sub.dispose();
-  }
 }
 
 const names = (api: VernApi) => api.loadedProjects().map((l) => basename(l.project, ".fwdata"));
