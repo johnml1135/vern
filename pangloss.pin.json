@@ -29,5 +29,13 @@
       "size": 19109888
     }
   },
+  "notices": {
+    "LICENSE": {
+      "sha256": "f75dfee2b7607ac8a6815d677c103c69a6ac6141544cf2ba74f1f9497ecd1c04"
+    },
+    "THIRD_PARTY_NOTICES.md": {
+      "sha256": "206e9ed170acb8cb18f67cb2548ffff8d631d6551c1b16a5ba0ecec62d976383"
+    }
+  },
   "serveSchema": "pangloss.serve/4"
 }

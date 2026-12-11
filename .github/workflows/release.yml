@@ -1,6 +1,7 @@
 name: release
 # Builds one vsix per pinned platform, each holding the pinned PanGloss binary (sha256-checked
-# against pangloss.pin.json), and attaches them to a draft GitHub release. Does not publish to the Marketplace.
+# against pangloss.pin.json), and attaches them to a draft GitHub release.
+# A person publishing that draft triggers publish.yml, which sends them to the Marketplace.
 # Dry run: Actions > release > Run workflow; this builds and uploads the vsix files as workflow
 # artifacts, install-tests the Windows one and creates no release (the release job runs on tags only).
 on:
@@ -21,13 +22,24 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  # The platforms are the asset keys of pangloss.pin.json, so adding one (win32-arm64 next) is a pin change.
+  targets:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.read.outputs.list }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        run: echo "list=$(node -e 'console.log(JSON.stringify(Object.keys(JSON.parse(require("fs").readFileSync("pangloss.pin.json","utf8")).assets)))')" >> "$GITHUB_OUTPUT"
+
   vsix:
+    needs: [targets]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        target: [linux-x64, linux-arm64, darwin-x64, darwin-arm64, win32-x64]
+        target: ${{ fromJSON(needs.targets.outputs.list) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -42,8 +54,10 @@ jobs:
         env:
           VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
         run: node scripts/package-vsix.mjs ${{ matrix.target }} "${VERSION#v}"
-      - name: Check the binary is inside the vsix
-        run: unzip -l out/vern-${{ matrix.target }}.vsix | grep 'extension/dist/bin/pangloss-'
+      - name: Check the binary and the notices are inside the vsix
+        run: |
+          unzip -l out/vern-${{ matrix.target }}.vsix | grep 'extension/dist/bin/pangloss-'
+          unzip -l out/vern-${{ matrix.target }}.vsix | grep 'extension/dist/pangloss-notices/THIRD_PARTY_NOTICES.md'
       - name: List the vsix and its size
         run: ls -l out/
       - uses: actions/upload-artifact@v7
@@ -80,11 +94,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: vsix-*
           path: out
           merge-multiple: true
+      - name: Every pinned platform is here, at the tag's version
+        run: node scripts/check-release-vsix.mjs out "${GITHUB_REF_NAME#v}"
       - name: Attach to a draft GitHub release (publish it by hand)
         env:
           GH_TOKEN: ${{ github.token }}

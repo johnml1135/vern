@@ -1,5 +1,7 @@
 // Downloads the pinned PanGloss binary for one platform key into packages/vscode/dist/bin and
-// checks its sha256 against pangloss.pin.json. Used by the release workflow before `vsce package`.
+// checks its sha256 against pangloss.pin.json, then does the same for PanGloss's LICENSE and
+// THIRD_PARTY_NOTICES.md at the pinned tag (into dist/pangloss-notices, shipped in the vsix because the
+// binary is redistributed). Used by the release workflow before `vsce package`.
 // Usage: node scripts/fetch-pangloss.mjs <linux-x64|linux-arm64|darwin-x64|darwin-arm64|win32-x64>
 import { createHash } from "node:crypto";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -33,3 +35,28 @@ const out = join(dir, asset.name);
 writeFileSync(out, body);
 chmodSync(out, 0o755);
 console.log(`${asset.name} ${actual} -> ${out}`);
+
+// The licence and third-party notices of the redistributed binary, at the same tag, sha256-checked.
+const noticeDir = join("packages", "vscode", "dist", "pangloss-notices");
+rmSync(noticeDir, { recursive: true, force: true });
+mkdirSync(noticeDir, { recursive: true });
+for (const [file, want] of Object.entries(pin.notices ?? {})) {
+  const noticeUrl = `https://raw.githubusercontent.com/${pin.repo}/${pin.tag}/${file}`;
+  const r = await fetch(noticeUrl);
+  if (!r.ok) {
+    console.error(`${noticeUrl} answered HTTP ${r.status}`);
+    process.exit(1);
+  }
+  const text = Buffer.from(await r.arrayBuffer());
+  const got = createHash("sha256").update(text).digest("hex");
+  if (got !== want.sha256) {
+    console.error(`${file}: sha256 ${got}, pin expects ${want.sha256}`);
+    process.exit(1);
+  }
+  writeFileSync(join(noticeDir, file), text);
+  console.log(`${file} ${got} -> ${join(noticeDir, file)}`);
+}
+if (Object.keys(pin.notices ?? {}).length === 0) {
+  console.error("pangloss.pin.json has no notices: the redistributed binary needs its licence files");
+  process.exit(1);
+}

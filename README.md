@@ -6,7 +6,7 @@ Meet Vern the Fern.
 
 vern is a tech demo. It lets people try [PanGloss](https://github.com/sillsdev/PanGloss) on a local FieldWorks grammar, especially one they built with [Motif](https://github.com/sillsdev/motif). It is also the testbed for deploying PanGloss into editors and the web.
 
-To try it, see [Getting started](docs/getting-started.md). Version 0.2.0 is a VS Code extension; download the `.vsix` for your platform from the v0.2.0 [GitHub release](https://github.com/johnml1135/vern/releases) (it is a draft until the owner publishes it) and install it with `Extensions: Install from VSIX...`. Other extensions can read the PanGloss path and version: see the [extension API](docs/extension-api.md). Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
+To try it, see [Getting started](docs/getting-started.md). Vern is a VS Code extension (Preview): install `johnml1135.vern` from the Visual Studio Marketplace, or download the `.vsix` for your platform from a [GitHub release](https://github.com/johnml1135/vern/releases) and install it with `Extensions: Install from VSIX...`. Other extensions can read the PanGloss path and version: see the [extension API](docs/extension-api.md). Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
 
 ## What works now
 
@@ -94,3 +94,11 @@ PanGloss reads the `.fwdata` file as last saved. A running FLEx may hold unsaved
 ## License
 
 See [LICENSE](LICENSE).
+
+## Releasing
+
+Vern is on the Visual Studio Marketplace as `johnml1135.vern`, marked Preview until v1.0 (decisions O65-O70).
+
+1. Versions: a minor bump on every PanGloss pin change and for each batch of features, a patch for fixes. The version comes from the tag; `packages/vscode/package.json` stays `0.0.0`. Add the version's entry to `packages/vscode/CHANGELOG.md` first.
+2. Push a `v<version>` tag. `release.yml` runs the gate, builds one vsix per platform in `pangloss.pin.json`, install-tests the Windows one and creates a draft GitHub release.
+3. A person publishes the draft. That triggers `.github/workflows/publish.yml`, which verifies every platform vsix and publishes each with trusted publishing (no token). Dry run: Actions > publish > Run workflow with the tag and `dry_run` on.

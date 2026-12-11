@@ -36,6 +36,15 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
   Source: https://github.com/lddubeau/saxes
   Copyright (c) Louis-Dominique Dubeau (ISC)
 
+## PanGloss (the bundled binary)
+
+Each platform's vsix carries one pinned PanGloss executable in `dist/bin/` (the tag and sha256 are in `pangloss.pin.json`). PanGloss (https://github.com/sillsdev/PanGloss, Copyright (c) 2026 John Lambert) is MIT-licensed. Its `LICENSE` and its own `THIRD_PARTY_NOTICES.md` at the pinned tag ship unmodified, sha256-checked, in `dist/pangloss-notices/`. That file lists every Rust crate built into the executable with its licence, and holds the complete text of the licences that require it.
+
+Two points it records matter for redistribution:
+
+- Spellbook 0.4.2 (https://github.com/helix-editor/spellbook) is MPL-2.0 and linked in unmodified. Its complete source is at https://github.com/helix-editor/spellbook and https://crates.io/crates/spellbook/0.4.2; the MPL-2.0 text is in `dist/pangloss-notices/THIRD_PARTY_NOTICES.md`. The MPL covers Spellbook only, not PanGloss or vern.
+- SQLite (public domain) and the Zstandard library (BSD-3-Clause option) are built into the binary from source.
+
 ## MIT License
 
 Applies to every component above except saxes, each with its own copyright line listed above.

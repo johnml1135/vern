@@ -1,0 +1,69 @@
+name: publish
+# Publishes the per-platform vsix files of a published GitHub release to the Visual Studio Marketplace
+# (publisher johnml1135) with trusted publishing (OIDC, no token). release.yml builds the draft release on
+# a v* tag; a person publishes that draft, which triggers this workflow. The Marketplace policy names this
+# file (publish.yml) and the repository, so renaming it breaks publishing until the policy is changed.
+#
+# Platforms come from pangloss.pin.json (one vsix per pinned PanGloss asset). A missing vsix fails the job
+# before anything is published. vsce reads each vsix's TargetPlatform, so no --target is passed.
+# Dry run: Actions > publish > Run workflow, give a release tag and leave dry_run on. It downloads and
+# verifies the vsix files and publishes nothing. (A workflow_dispatch with dry_run off publishes, for
+# retrying after a failed platform; vsce says "already exists" for one that went through.)
+# Open VSX is not published yet.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag whose vsix files to use, e.g. v0.3.0"
+        required: true
+      dry_run:
+        description: "Download and verify only; publish nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  # Pinned: --oidc together with --packagePath is confirmed in this version's out/publish.js.
+  VSCE_VERSION: "4.1.1"
+  TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Download the release's vsix files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir out
+      - name: Verify every pinned platform is there, at the tag's version
+        run: node scripts/check-release-vsix.mjs out "${TAG#v}"
+      - name: Publish each platform
+        if: github.event_name == 'release' || !inputs.dry_run
+        run: |
+          set -euo pipefail
+          for f in out/vern-*.vsix; do
+            echo "::group::publish $f"
+            npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --packagePath "$f"
+            echo "::endgroup::"
+          done
+      - name: Dry run, nothing published
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: |
+          ls -l out/
+          echo "dry run: would publish $(ls out/vern-*.vsix | wc -l) vsix files for $TAG"

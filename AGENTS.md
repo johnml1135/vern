@@ -8,7 +8,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 - NEVER write to a FieldWorks project (`*.fwdata`, anything under `C:\ProgramData\SIL\FieldWorks\Projects` or
   `/mnt/c/ProgramData/SIL/FieldWorks/Projects`). Read only; tests and recordings use a COPY under a tmp dir.
   Never commit a `.fwdata` or a pangloss binary.
-- PanGloss is pinned in `pangloss.pin.json` (tag, per-platform sha256). Change the pin only in its own commit,
+- PanGloss is pinned in `pangloss.pin.json` (tag, per-platform sha256). The pin also holds the sha256 of PanGloss's `LICENSE` and `THIRD_PARTY_NOTICES.md` at that tag (shipped in the vsix); update them with the tag. Change the pin only in its own commit,
   re-record transcripts in that commit, and say why. Never download an unpinned binary.
 - The sample grammar is pinned in `vern-sample.pin.json` (tag `<lang>-v<semver>`, the PUBLISHED sha256 of `<tag>.zip` from johnml1135/motif-sample-grammars; `status` is `unpinned` until the first tag). Vern ships and keeps no grammar material; the download never goes into a FieldWorks projects folder (`packages/vscode/src/sample-grammar.ts`).
 - All engine access goes through `PanGlossEngine` in `packages/engine`. No other package spawns PanGloss.
