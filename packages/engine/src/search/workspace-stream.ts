@@ -108,7 +108,6 @@ async function runStream(
   const skipped: string[] = [];
   const readErrors: ReadError[] = [];
   const problemFiles = new Set<string>();
-  const unrouted = new Map<string, number>();
   const lanes = new Map<string | undefined, Lane>();
   for (const l of source.initial ?? []) lanes.set(l.project, l);
   let files = 0;
@@ -284,14 +283,14 @@ async function runStream(
       continue;
     }
     files++;
+    const chosen = await source.lanesOf(e);
+    if (!chosen.ok) return chosen;
     if (e.extraction.diagnostics.length > 0) problemFiles.add(file.path);
     try {
       opts.onDiagnostics?.(file, e.extraction.diagnostics);
     } catch {
       // Diagnostics are advisory; the search goes on.
     }
-    const chosen = await source.lanesOf(e);
-    if (!chosen.ok) return chosen;
     for (const lane of chosen.value) {
       if (!lanes.has(lane.project)) lanes.set(lane.project, lane);
       const found = await findWordformsIn([e], {
@@ -318,7 +317,6 @@ async function runStream(
     if (!done.ok) return done;
   }
   progress();
-  for (const [path, n] of unrouted) opts.onUnrouted?.(path, n);
   return { ok: true, value: outcome() };
 }
 
@@ -374,13 +372,11 @@ export async function searchWorkspaceStreamRouted(
   const choose = (languages: readonly string[]) =>
     chooseGrammar(languages, catalog, deps.defaultProject)?.project;
   const opened = new Map<string, Lane>();
-  const unroutedFiles = new Map<string, number>();
   const source: Source = {
     routed: true,
     async lanesOf(e) {
       const routing = routeSpans([e], { sources: deps.sources, choose });
       for (const [path, n] of routing.unrouted) {
-        unroutedFiles.set(path, n);
         opts.onUnrouted?.(path, n);
       }
       const out: Lane[] = [];

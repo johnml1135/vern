@@ -555,6 +555,7 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
       state={state}
       onRun={() => {}}
       onCancel={() => {}}
+      onScope={() => {}}
       onOpen={() => {}}
       onEntries={async () => null}
     />

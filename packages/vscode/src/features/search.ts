@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import {
   collectFiles,
   DEFAULT_FILE_LIMITS,
+  DEFAULT_SEARCH_LIMITS,
   type FileCandidate,
   type FileOmissions,
   isSearchable,
@@ -9,10 +10,13 @@ import {
   parseQueryText,
   type Result,
   type RoutedSearchDeps,
-  SEARCHABLE_EXTENSIONS,
+  type SearchLimits,
   type SourceFile,
+  type StreamProgress,
   searchWorkspace,
   searchWorkspaceRouted,
+  searchWorkspaceStream,
+  searchWorkspaceStreamRouted,
   vernacularFilter,
   type WorkspaceDeps,
   type WorkspaceOutcome,
@@ -26,6 +30,7 @@ import type { LanguageHost } from "../language-host.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
 import { entryChoices, SearchController } from "../search-controller.ts";
+import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { QueryCorpus } from "./guide-queries.ts";
 
@@ -86,8 +91,57 @@ export interface SearchFeature {
 export const SEARCH_VIEW = "vern.searchView";
 
 const COMMAND = "vern.searchMorphemes";
-const EXCLUDE = `**/{${EXCLUDED_DIRS.join(",")}}/**`;
-const LISTING_CAP = DEFAULT_FILE_LIMITS.maxFiles * 5;
+/** The limits as the person set them (`vern.search.*`); read at the start of each run. */
+export function searchLimits(): SearchLimits {
+  const cfg = vscode.workspace.getConfiguration("vern.search");
+  const n = (key: string, fallback: number) => {
+    const v = cfg.get<number>(key);
+    return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : fallback;
+  };
+  return {
+    maxFiles: n("maxFiles", DEFAULT_SEARCH_LIMITS.maxFiles),
+    maxFileBytes: Math.round(n("maxFileSizeMB", DEFAULT_SEARCH_LIMITS.maxFileBytes / 1e6) * 1e6),
+    maxWordforms: n("maxWordforms", DEFAULT_SEARCH_LIMITS.maxWordforms),
+    maxConfirm: n("maxConfirm", DEFAULT_SEARCH_LIMITS.maxConfirm),
+  };
+}
+
+/** The globs a person excluded in `files.exclude` and `search.exclude` (a `when` clause is not read). */
+function excludeGlobs(folder: vscode.Uri): string[] {
+  const out: string[] = [];
+  for (const section of ["files", "search"]) {
+    const map =
+      vscode.workspace.getConfiguration(section, folder).get<Record<string, unknown>>("exclude") ??
+      {};
+    for (const [glob, on] of Object.entries(map)) if (on === true) out.push(glob);
+  }
+  return out;
+}
+
+/** A VS Code folder as the walk's file system. */
+function walkFs(root: vscode.Uri): WalkFs {
+  const decoder = new TextDecoder("utf-8");
+  return {
+    async list(dir) {
+      const entries = await vscode.workspace.fs.readDirectory(
+        dir === "" ? root : vscode.Uri.joinPath(root, dir),
+      );
+      return (
+        entries
+          // A linked folder could lead back into the tree; a linked file is read.
+          .filter(([, t]) => !(t & vscode.FileType.Directory && t & vscode.FileType.SymbolicLink))
+          .map(([name, t]) => ({ name, dir: (t & vscode.FileType.Directory) !== 0 }))
+      );
+    },
+    async text(path) {
+      try {
+        return decoder.decode(await vscode.workspace.fs.readFile(vscode.Uri.joinPath(root, path)));
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
 /** More than this in one file is noise; the first ones say what is wrong. */
 const MAX_PROBLEMS_PER_FILE = 50;
 const LAST_QUERY = "vern.search.lastQuery";
@@ -106,51 +160,49 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   // Extractor problems for files read by a search; cleared when the file changes or closes.
   const problems = vscode.languages.createDiagnosticCollection("vern-extract");
 
+  /** The folder the next search reads; undefined is every workspace folder. */
+  let scope: vscode.Uri | undefined;
+
   /**
-   * The workspace's searchable files, within the engine's limits (reported, not silent). An open
-   * document's text (unsaved edits included) stands in for its disk copy; open documents the listing
-   * missed are added. Open documents are subject to the same exclusions and limits.
+   * The searchable files as candidates, one directory listing at a time (the walk honours `files.exclude`,
+   * `search.exclude` and `.gitignore`), then the open documents the walk did not meet. An open document's text
+   * (unsaved edits included) stands in for its disk copy. The map and set it fills are only paths; the text of a
+   * file is read when the consumer asks, so nothing here holds the corpus.
    */
-  async function readFiles(
+  async function* candidatesOf(
     signal: AbortSignal,
-    track = true,
+    into: { uris: Map<string, vscode.Uri>; open: Set<string> },
     only?: ReadonlySet<string>,
-  ): Promise<{ files: SourceFile[]; omitted: FileOmissions; uris: Map<string, vscode.Uri> }> {
-    const glob = `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`;
-    // Listing is cheap; the limits apply when reading, so the overflow can be counted.
-    const found = await vscode.workspace.findFiles(glob, EXCLUDE, LISTING_CAP + 1);
-    const open = new Map<string, vscode.TextDocument>();
+  ): AsyncGenerator<FileCandidate> {
+    const decoder = new TextDecoder("utf-8");
+    const openDocs = new Map<string, vscode.TextDocument>();
     for (const d of vscode.workspace.textDocuments) {
       if (d.uri.scheme === "file" && !d.isClosed && isSearchable(d.fileName, d.languageId)) {
-        open.set(d.uri.toString(), d);
+        openDocs.set(d.uri.toString(), d);
       }
     }
-    const listed = new Set(found.map((u) => u.toString()));
-    const extra = [...open.values()]
-      .filter(
-        (d) =>
-          !listed.has(d.uri.toString()) &&
-          vscode.workspace.getWorkspaceFolder(d.uri) &&
-          !isExcluded(vscode.workspace.asRelativePath(d.uri, true)),
-      )
-      .map((d) => d.uri);
-    const next = new Map<string, vscode.Uri>();
-    const nextOpen = new Set<string>();
-    const decoder = new TextDecoder("utf-8");
-    const candidates: FileCandidate[] = [];
-    for (const uri of [...found, ...extra]) {
-      if (signal.aborted) break;
-      if (only && !only.has(uri.fsPath)) continue;
+    const walked = new Set<string>();
+    const useIgnoreFiles = vscode.workspace
+      .getConfiguration("search")
+      .get<boolean>("useIgnoreFiles", true);
+    const inScope = (uri: vscode.Uri) =>
+      scope === undefined ||
+      uri.fsPath === scope.fsPath ||
+      uri.fsPath.startsWith(scope.fsPath + (scope.fsPath.endsWith("/") ? "" : "/")) ||
+      uri.fsPath.startsWith(`${scope.fsPath}\\`);
+
+    async function* candidate(uri: vscode.Uri): AsyncGenerator<FileCandidate> {
+      if (only && !only.has(uri.fsPath)) return;
       const path = vscode.workspace.asRelativePath(uri, true);
-      const doc = open.get(uri.toString());
+      const doc = openDocs.get(uri.toString());
       let size: number;
       try {
         // An open buffer's size is its text's; a disk file's is stat'd, so an over-size one is never read.
         size = doc ? Buffer.byteLength(doc.getText()) : (await vscode.workspace.fs.stat(uri)).size;
       } catch {
-        continue; // gone since the listing
+        return; // gone since the listing
       }
-      candidates.push({
+      yield {
         path,
         size,
         ...(doc ? { languageId: doc.languageId } : {}),
@@ -158,23 +210,63 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
           const text = doc
             ? doc.getText()
             : decoder.decode(await vscode.workspace.fs.readFile(uri));
-          next.set(path, uri);
-          if (doc) nextOpen.add(path);
+          into.uris.set(path, uri);
+          if (doc) into.open.add(path);
           return text;
         },
-      });
+      };
     }
+
+    const roots = scope ? [scope] : (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri);
+    for (const root of roots) {
+      const base = vscode.workspace.getWorkspaceFolder(root)?.uri ?? root;
+      for await (const rel of walkFiles(walkFs(root), {
+        excludeGlobs: excludeGlobs(base),
+        skipDirs: EXCLUDED_DIRS,
+        useIgnoreFiles,
+        wanted: (path) => isSearchable(path),
+        signal,
+      })) {
+        const uri = vscode.Uri.joinPath(root, rel);
+        if (openDocs.has(uri.toString())) walked.add(uri.toString());
+        yield* candidate(uri);
+      }
+    }
+    for (const d of openDocs.values()) {
+      if (signal.aborted) return;
+      if (
+        walked.has(d.uri.toString()) ||
+        !inScope(d.uri) ||
+        !vscode.workspace.getWorkspaceFolder(d.uri) ||
+        isExcluded(vscode.workspace.asRelativePath(d.uri, true))
+      )
+        continue;
+      yield* candidate(d.uri);
+    }
+  }
+
+  /**
+   * The searchable files read into memory, within the limits (reported, not silent), for the views that hold a
+   * whole scan (Words, the Guide's queries, the word report). The search itself streams: see `candidatesOf`.
+   */
+  async function readFiles(
+    signal: AbortSignal,
+    track = true,
+    only?: ReadonlySet<string>,
+  ): Promise<{ files: SourceFile[]; omitted: FileOmissions; uris: Map<string, vscode.Uri> }> {
+    const into = { uris: new Map<string, vscode.Uri>(), open: new Set<string>() };
+    const { maxFiles, maxFileBytes } = searchLimits();
     const r = await collectFiles(
-      candidates,
-      {},
-      { signal, listingCapped: found.length > LISTING_CAP },
+      candidatesOf(signal, into, only),
+      { maxFiles, maxFileBytes, maxTotalBytes: DEFAULT_FILE_LIMITS.maxTotalBytes },
+      { signal },
     );
     // A superseded or cancelled run must not replace the map a newer run built.
     if (track && !signal.aborted) {
-      uris = next;
-      openPaths = nextOpen;
+      uris = into.uris;
+      openPaths = into.open;
     }
-    return { ...r, uris: next };
+    return { ...r, uris: into.uris };
   }
 
   /** Spans no project matched, per file of the current run: one info diagnostic per file (#21). */
@@ -237,7 +329,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   });
 
   const controller = new SearchController(
-    async (text, signal) => {
+    async (text, signal, report) => {
       // The collection is this search's output: start empty so nothing stale outlives its search.
       problems.clear();
       shown.clear();
@@ -245,60 +337,74 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       const q = parseQueryText(text);
       if (!q.ok) return q;
       const routing = await deps.routing();
+      const search = routing ? undefined : await deps.ensureSearch();
+      if (search && !search.ok) return search;
+      const sources = await deps.languages.sourcesResolver();
+      if (routing && !sources) return noProject();
+      // The run's own map: the files are read as the search reaches them, so a click can open a hit at once.
+      const into = { uris: new Map<string, vscode.Uri>(), open: new Set<string>() };
+      uris = into.uris;
+      openPaths = into.open;
+      const limits = searchLimits();
+      const candidates = candidatesOf(signal, into);
+      const shared = {
+        signal,
+        code,
+        limits,
+        onDiagnostics: showProblems,
+        onProgress: (p: StreamProgress) =>
+          report({
+            progress: {
+              files: p.files,
+              wordforms: p.wordforms,
+              screened: p.screened,
+              confirmed: p.confirmed,
+              maybe: p.maybe,
+            },
+          }),
+        onPartial: (partial: WorkspaceOutcome) => report({ partial }),
+      } as const;
+      const finish = (r: Result<WorkspaceOutcome>): Result<WorkspaceOutcome> =>
+        r.ok
+          ? {
+              ok: true,
+              value: {
+                ...r.value,
+                problemFiles: r.value.problemFiles.filter((p) => !shown.has(p)),
+              },
+            }
+          : r;
+      const sourcesOf = (file: SourceFile) =>
+        (sources as NonNullable<typeof sources>)({
+          path: uris.get(file.path)?.fsPath ?? file.path,
+          text: file.text,
+        });
       if (routing) {
-        const { files, omitted } = await readFiles(signal);
-        const sources = await deps.languages.sourcesResolver();
-        if (!sources) return noProject();
-        const r = await searchWorkspaceRouted(
-          {
-            ...routing,
-            sources: (file) =>
-              sources({ path: uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
-          },
+        const r = await searchWorkspaceStreamRouted(
+          { ...routing, sources: sourcesOf },
           q.value,
-          files,
-          {
-            signal,
-            code,
-            omitted,
-            onDiagnostics: showProblems,
-            onUnrouted: (path, n) => unrouted.set(path, n),
-          },
+          candidates,
+          { ...shared, onUnrouted: (path, n) => unrouted.set(path, n) },
         );
         showUnrouted();
-        if (!r.ok) return r;
-        return {
-          ok: true,
-          value: { ...r.value, problemFiles: r.value.problemFiles.filter((p) => !shown.has(p)) },
-        };
+        return finish(r);
       }
-      const search = await deps.ensureSearch();
-      if (!search.ok) return search;
-      const { files, omitted } = await readFiles(signal);
       const vernacular = deps.session.index
         ?.ws()
         .filter((w) => w.kind === "vern")
         .map((w) => w.id);
-      // Config is read once per run, per workspace folder; sources are then looked up per file.
-      const sources = await deps.languages.sourcesResolver();
-      const r = await searchWorkspace(search.value, q.value, files, {
-        signal,
-        code,
-        onDiagnostics: showProblems,
-        omitted,
-        ...(vernacular?.length && sources
-          ? {
-              vernacular: vernacularFilter(vernacular, (file) =>
-                sources({ path: uris.get(file.path)?.fsPath ?? file.path, text: file.text }),
-              ),
-            }
-          : {}),
-      });
-      if (!r.ok) return r;
-      return {
-        ok: true,
-        value: { ...r.value, problemFiles: r.value.problemFiles.filter((p) => !shown.has(p)) },
-      };
+      const r = await searchWorkspaceStream(
+        (search as Extract<typeof search, { ok: true }>).value,
+        q.value,
+        candidates,
+        {
+          ...shared,
+          ...(vernacular?.length && sources
+            ? { vernacular: vernacularFilter(vernacular, sourcesOf) }
+            : {}),
+        },
+      );
+      return finish(r);
     },
     () => void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush),
   );
@@ -332,6 +438,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       void runWithProgress(query);
       return null;
     },
+    "search.scope": async ({ kind }) => {
+      await chooseScope(kind);
+      return null;
+    },
     "search.cancel": () => {
       controller.cancel();
       return null;
@@ -342,6 +452,40 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return null;
     },
   };
+  /** Sets the folder the next search reads: all of the workspace, the active file's folder, or a chosen one. */
+  async function chooseScope(kind: "workspace" | "current" | "pick"): Promise<boolean> {
+    let next: vscode.Uri | undefined;
+    if (kind === "current") {
+      const file = vscode.window.activeTextEditor?.document.uri;
+      if (!file || file.scheme !== "file" || !vscode.workspace.getWorkspaceFolder(file)) {
+        void vscode.window.showInformationMessage(
+          "Vern: open a file in a workspace folder to search its folder.",
+        );
+        return false;
+      }
+      next = vscode.Uri.joinPath(file, "..");
+    } else if (kind === "pick") {
+      const picked = await vscode.window.showOpenDialog({
+        canSelectFolders: true,
+        canSelectFiles: false,
+        canSelectMany: false,
+        title: "Vern: folder to search",
+        ...(vscode.workspace.workspaceFolders?.[0]
+          ? { defaultUri: vscode.workspace.workspaceFolders[0].uri }
+          : {}),
+      });
+      next = picked?.[0];
+      if (!next) return false;
+    }
+    setScope(next);
+    return true;
+  }
+
+  function setScope(uri: vscode.Uri | undefined): void {
+    scope = uri;
+    controller.setScope(uri ? vscode.workspace.asRelativePath(uri, true) : undefined);
+  }
+
   const page = {
     dir: "search",
     script: "search",
@@ -373,10 +517,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         title: "Vern: searching morphemes",
         cancellable: true,
       },
-      async (_progress, token) => {
+      async (progress, token) => {
         const sub = token.onCancellationRequested(() => controller.cancel());
         try {
-          await controller.start(query);
+          await controller.start(query, (p) =>
+            progress.report({
+              message: `${p.files} files, ${p.wordforms} words, ${p.screened} screened`,
+            }),
+          );
         } finally {
           sub.dispose();
         }
@@ -398,6 +546,12 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     vscode.window.tabGroups.onDidChangeTabs((e) => {
       for (const tab of e.closed)
         if (tab.input instanceof vscode.TabInputText) problems.delete(tab.input.uri);
+    }),
+    vscode.commands.registerCommand("vern.searchMorphemesInFolder", async (uri?: vscode.Uri) => {
+      // From the Explorer: the clicked folder. From the palette: the active file's folder.
+      if (uri instanceof vscode.Uri) setScope(uri);
+      else if (!(await chooseScope("current"))) return undefined;
+      return vscode.commands.executeCommand(COMMAND);
     }),
     vscode.commands.registerCommand(COMMAND, async (arg?: { query?: string }) => {
       const query =

@@ -105,6 +105,10 @@
         "title": "Vern: Search Morphemes"
       },
       {
+        "command": "vern.searchMorphemesInFolder",
+        "title": "Vern: Search Morphemes in This Folder"
+      },
+      {
         "command": "vern.guide.open",
         "title": "Vern: Open Guide Section (read only)"
       },
@@ -294,6 +298,30 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Folder with FieldWorks' added-word dictionaries (`<writing system id>.dic`) for *Vern: Import FieldWorks Added Words*. On Windows it defaults to `%APPDATA%\\hunspell`; elsewhere set it (from WSL, for example `/mnt/c/Users/<you>/AppData/Roaming/hunspell`). The folder is only read."
+        },
+        "vern.search.maxFiles": {
+          "type": "number",
+          "default": 50000,
+          "minimum": 1,
+          "markdownDescription": "Most files a morpheme search reads. Files past it are counted and named in the results; raise it, or search a folder, to read them. Files are read one at a time, so a high limit costs time, not memory."
+        },
+        "vern.search.maxFileSizeMB": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0.1,
+          "markdownDescription": "Largest file (in MB) a morpheme search reads. Bigger files are counted and named in the results."
+        },
+        "vern.search.maxWordforms": {
+          "type": "number",
+          "default": 500000,
+          "minimum": 1,
+          "markdownDescription": "Most distinct vernacular words a morpheme search screens. Only words with a letter in the project's script count; English, code and numbers use none of it. Words past the limit are counted in the results."
+        },
+        "vern.search.maxConfirm": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 0,
+          "markdownDescription": "Most words a morpheme search confirms by parsing after the screen. The rest stay *Maybe*, and the results say how many."
         },
         "vern.spell.maxWords": {
           "type": "number",
@@ -527,6 +555,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "vern.searchMorphemesInFolder",
+          "when": "resourceScheme == file && explorerResourceIsFolder",
+          "group": "vern@2"
+        },
         {
           "command": "vern.wordReport",
           "when": "resourceScheme == file",
