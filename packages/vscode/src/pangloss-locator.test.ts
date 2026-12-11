@@ -30,6 +30,23 @@ describe("readPanglossVersion", () => {
     expect(await readPanglossVersion(script('echo "pangloss 0.39.28"'))).toBe("0.39.28");
     expect(parseVersion("pangloss 1.2.3-rc.1\r\nmore")).toBe("1.2.3-rc.1");
   });
+  it("accepts a build suffix and returns the semver", () => {
+    expect(parseVersion("pangloss 0.39.28 (abc)\n")).toBe("0.39.28");
+    expect(parseVersion("pangloss 0.39.28+abc\n")).toBe("0.39.28");
+    expect(parseVersion("pangloss 0.39.28-rc.1+abc def\n")).toBe("0.39.28-rc.1");
+  });
+  it("still rejects garbage", () => {
+    for (const bad of [
+      "",
+      "hello",
+      "pangloss",
+      "pangloss x.y",
+      "pangloss 1.2",
+      "other 1.2.3",
+      "pangloss 1.2.3x",
+    ])
+      expect(parseVersion(bad)).toBeUndefined();
+  });
   it("rejects output that is not a PanGloss version", async () => {
     const p = script('echo "hello world"');
     expect(await reasonOf(readPanglossVersion(p))).toBe("version-unreadable");
@@ -77,6 +94,25 @@ describe("PanGlossLocator", () => {
     finishOld(ready(old));
     expect((await first).version).toBe("1.0.0");
     expect(resolve).toHaveBeenCalledTimes(2);
+  });
+
+  it("a resolution dropped by a setting change does not move the last path, so the event fires once", async () => {
+    const a = script('echo "pangloss 1.0.0"');
+    const b = script('echo "pangloss 2.0.0"');
+    const finish: Array<(l: Located) => void> = [];
+    const onChange = vi.fn();
+    const loc = new PanGlossLocator({
+      resolve: () => new Promise<Located>((r) => finish.push(r)),
+      onChange,
+    });
+    const old = loc.resolution();
+    loc.settingChanged(); // fires once
+    const fresh = loc.resolution();
+    finish[1]?.(ready(b));
+    await fresh;
+    finish[0]?.(ready(a)); // late, stale
+    await old;
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it("reads the version once per binary", async () => {

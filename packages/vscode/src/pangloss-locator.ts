@@ -45,9 +45,14 @@ export type RunVersion = (path: string) => Promise<string>;
 const defaultRun: RunVersion = async (path) =>
   (await run(path, ["--version"], { timeout: 15_000, maxBuffer: 1024 * 1024 })).stdout;
 
-/** `pangloss 0.39.28` on the first line; anything else is not a PanGloss we can version-check. */
+/**
+ * `pangloss 0.39.28` on the first line, optionally followed by a build suffix (`0.39.28+abc`,
+ * `0.39.28 (abc)`); returns the semver. Anything else is not a PanGloss we can version-check.
+ */
 export function parseVersion(stdout: string): string | undefined {
-  return /^pangloss (\S+)\s*$/.exec(stdout.split(/\r?\n/, 1)[0] ?? "")?.[1];
+  return /^pangloss (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\+\S*)?(?:\s.*)?$/.exec(
+    stdout.split(/\r?\n/, 1)[0] ?? "",
+  )?.[1];
 }
 
 export async function readPanglossVersion(
@@ -95,8 +100,9 @@ export class PanGlossLocator {
   /** The resolution in flight, if any, else a new one: callers share one download. */
   resolution(): Promise<Located> {
     if (!this.#inFlight) {
-      const p = this.#deps.resolve().then((r) => {
-        this.#noticePath(r.kind === "ready" ? r.path : undefined);
+      const p: Promise<Located> = this.#deps.resolve().then((r) => {
+        // A resolution dropped by settingChanged() read the old setting; it must not move #lastPath.
+        if (this.#inFlight === p) this.#noticePath(r.kind === "ready" ? r.path : undefined);
         return r;
       });
       const clear = () => {

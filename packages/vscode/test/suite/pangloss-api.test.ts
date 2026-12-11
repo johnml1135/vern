@@ -46,7 +46,8 @@ suite("vern extension API: getPanGloss", () => {
     assert.ok(fired >= 1, "changing vern.pangloss.path fires onDidChangePanGloss");
   });
 
-  test("a script override is version-checked, and one that does not answer is rejected with a reason", async () => {
+  test("a script override is version-checked, and one that does not answer is rejected with a reason", async function () {
+    if (process.platform === "win32") return this.skip(); // shell-script stand-ins
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);
     const api = await ext.activate();
