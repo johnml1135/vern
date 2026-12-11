@@ -107,6 +107,7 @@ Platform
 - O26 (Q3) Visuals:
   - status bar: primary language or "multilingual", with a breakdown on click;
   - a language-lens toggle (dotted underline per language), off by default;
+  - vernacular text (spans in the project's vernacular writing systems, not analysis) in the theme colour `vern.vernacularForeground`, on by default (`vern.vernacular.style`: color, bold, colorBold, off), drawn from the lens's spans, visible range only in a document over 200,000 characters;
   - hover shows language and source;
   - per-paragraph CodeLens available, off by default.
 - O27 (Q4) XML translations: honour `xml:lang`; built-in XLIFF/TMX/Android strings/.resx; config rules map element paths to languages.
