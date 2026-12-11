@@ -34,6 +34,7 @@ function readyDiagnostics(raw: unknown): ReadyDiagnostic[] {
             level: typeof d.level === "string" ? d.level : "",
             code: d.code,
             description: typeof d.description === "string" ? d.description : "",
+            ...(Array.isArray(d.subjects) ? { subjects: d.subjects } : {}),
           },
         ]
       : [],

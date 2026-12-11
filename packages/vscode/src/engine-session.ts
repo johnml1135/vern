@@ -106,6 +106,13 @@ interface Limits {
   invalid: boolean;
 }
 
+/** The set of warnings, order and repeats ignored: each is its code plus what it is about (`subjects`, else the description). */
+function warningSet(diagnostics: readonly ReadyDiagnostic[]): string {
+  const one = (d: ReadyDiagnostic) =>
+    `${d.code}\n${d.subjects !== undefined && d.subjects.length > 0 ? JSON.stringify(d.subjects) : d.description}`;
+  return [...new Set(diagnostics.map(one))].sort().join("\n\n");
+}
+
 const norm = (p: string) => (process.platform === "win32" ? p.toLowerCase() : p);
 
 /**
@@ -130,7 +137,7 @@ export class EngineSession {
   readonly #described = new Map<string, Promise<unknown>>();
   readonly #stemClassFlags = new Map<string, Promise<boolean>>();
   readonly #stemsBatchFlags = new Map<string, Promise<boolean>>();
-  /** The codes last reported per project, so a restart with the same warnings does not tell the person again. */
+  /** The warning set last reported per source project (not per cached copy, whose path changes with every FieldWorks save), so a restart or a reload with the same warnings does not tell the person again. */
   readonly #warned = new Map<string, string>();
 
   constructor(deps: EngineSessionDeps) {
@@ -196,9 +203,10 @@ export class EngineSession {
   }
 
   #importWarnings(project: string, diagnostics: readonly ReadyDiagnostic[]): void {
-    const signature = diagnostics.map((d) => `${d.code}\n${d.description}`).join("\n\n");
-    if (this.#warned.get(project) === signature) return;
-    this.#warned.set(project, signature);
+    const key = norm(this.#deps.sourceOf(project) ?? project);
+    const signature = warningSet(diagnostics);
+    if (this.#warned.get(key) === signature) return;
+    this.#warned.set(key, signature);
     if (diagnostics.length > 0) this.#deps.onImportWarnings?.(project, diagnostics);
   }
 

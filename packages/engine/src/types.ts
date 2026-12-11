@@ -240,6 +240,8 @@ export interface ReadyDiagnostic {
   level: string;
   code: string;
   description: string;
+  /** What the warning is about (`subjects` of the record), kept as sent; absent when the record has none. */
+  subjects?: unknown[];
 }
 
 /** `ready.limits`: the per-word ceilings the server's flags set; a bound that is off is absent. */

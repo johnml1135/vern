@@ -360,4 +360,72 @@ describe("EngineSession", () => {
     expect(events.ready).toEqual(["/p"]);
     expect(events.changes).toBeGreaterThan(0);
   });
+
+  describe("import warnings across FieldWorks saves", () => {
+    const warn = (code: string, subject = "a") => ({
+      level: "warning",
+      code,
+      description: `${code} ${subject}`,
+      subjects: [subject],
+    });
+    function warned(initial: ReturnType<typeof warn>[], sourceOf: (p: string) => string | undefined) {
+      const state = { diagnostics: initial };
+      const seen: string[] = [];
+      const { session } = setup({
+        sourceOf,
+        createEngine: () => new FakeEngine({ analyses: {}, known: [], diagnostics: state.diagnostics }),
+        onImportWarnings: (p, ds) => void seen.push(`${p}: ${ds.map((d) => d.code).join(",")}`),
+      });
+      return { state, seen, session };
+    }
+    const source = (p: string) => p.replace(/-\d+$/, "");
+
+    it("tells once for the same warnings on a new cached copy of one source (a save)", async () => {
+      const t = warned([warn("w1")], source);
+      await t.session.engineOf("/cache/x.fwdata-1");
+      await t.session.engineOf("/cache/x.fwdata-2");
+      await t.session.engineOf("/cache/x.fwdata-3");
+      expect(t.seen).toEqual(["/cache/x.fwdata-1: w1"]);
+    });
+
+    it("tells again when the set of warnings changes, and when it clears and returns", async () => {
+      const t = warned([warn("w1")], source);
+      await t.session.engineOf("/cache/x.fwdata-1");
+      t.state.diagnostics = [warn("w1"), warn("w2")];
+      await t.session.engineOf("/cache/x.fwdata-2");
+      t.state.diagnostics = [warn("w1", "b"), warn("w2")];
+      await t.session.engineOf("/cache/x.fwdata-3");
+      t.state.diagnostics = [];
+      await t.session.engineOf("/cache/x.fwdata-4");
+      t.state.diagnostics = [warn("w1", "b"), warn("w2")];
+      await t.session.engineOf("/cache/x.fwdata-5");
+      expect(t.seen).toEqual([
+        "/cache/x.fwdata-1: w1",
+        "/cache/x.fwdata-2: w1,w2",
+        "/cache/x.fwdata-3: w1,w2",
+        "/cache/x.fwdata-5: w1,w2",
+      ]);
+    });
+
+    it("ignores the order of the warnings", async () => {
+      const t = warned([warn("w1"), warn("w2")], source);
+      await t.session.engineOf("/cache/x.fwdata-1");
+      t.state.diagnostics = [warn("w2"), warn("w1")];
+      await t.session.engineOf("/cache/x.fwdata-2");
+      expect(t.seen).toHaveLength(1);
+    });
+
+    it("keeps projects apart, and a project with no known source is keyed by its own path", async () => {
+      const t = warned([warn("w1")], source);
+      await t.session.engineOf("/cache/x.fwdata-1");
+      await t.session.engineOf("/cache/y.fwdata-1");
+      expect(t.seen).toEqual(["/cache/x.fwdata-1: w1", "/cache/y.fwdata-1: w1"]);
+      const u = warned([warn("w1")], () => undefined);
+      await u.session.engineOf("/p-1");
+      await u.session.engineOf("/p-2");
+      await u.session.reset();
+      await u.session.engineOf("/p-1");
+      expect(u.seen).toEqual(["/p-1: w1", "/p-2: w1"]);
+    });
+  });
 });
