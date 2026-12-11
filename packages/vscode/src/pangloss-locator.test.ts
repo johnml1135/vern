@@ -27,13 +27,13 @@ const reasonOf = async (p: Promise<unknown>) => {
 
 describe("readPanglossVersion", () => {
   it("reads the version the binary prints", async () => {
-    expect(await readPanglossVersion(script('echo "pangloss 0.39.28"'))).toBe("0.39.28");
+    expect(await readPanglossVersion(script('echo "pangloss 0.39.29"'))).toBe("0.39.29");
     expect(parseVersion("pangloss 1.2.3-rc.1\r\nmore")).toBe("1.2.3-rc.1");
   });
   it("accepts a build suffix and returns the semver", () => {
-    expect(parseVersion("pangloss 0.39.28 (abc)\n")).toBe("0.39.28");
-    expect(parseVersion("pangloss 0.39.28+abc\n")).toBe("0.39.28");
-    expect(parseVersion("pangloss 0.39.28-rc.1+abc def\n")).toBe("0.39.28-rc.1");
+    expect(parseVersion("pangloss 0.39.29 (abc)\n")).toBe("0.39.29");
+    expect(parseVersion("pangloss 0.39.29+abc\n")).toBe("0.39.29");
+    expect(parseVersion("pangloss 0.39.29-rc.1+abc def\n")).toBe("0.39.29-rc.1");
   });
   it("still rejects garbage", () => {
     for (const bad of [

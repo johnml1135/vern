@@ -368,12 +368,16 @@ describe("EngineSession", () => {
       description: `${code} ${subject}`,
       subjects: [subject],
     });
-    function warned(initial: ReturnType<typeof warn>[], sourceOf: (p: string) => string | undefined) {
+    function warned(
+      initial: ReturnType<typeof warn>[],
+      sourceOf: (p: string) => string | undefined,
+    ) {
       const state = { diagnostics: initial };
       const seen: string[] = [];
       const { session } = setup({
         sourceOf,
-        createEngine: () => new FakeEngine({ analyses: {}, known: [], diagnostics: state.diagnostics }),
+        createEngine: () =>
+          new FakeEngine({ analyses: {}, known: [], diagnostics: state.diagnostics }),
         onImportWarnings: (p, ds) => void seen.push(`${p}: ${ds.map((d) => d.code).join(",")}`),
       });
       return { state, seen, session };

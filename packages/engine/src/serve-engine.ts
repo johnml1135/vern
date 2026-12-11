@@ -494,7 +494,7 @@ export class ServeEngine implements PanGlossEngine {
     if (!supportsOp(this, STEMS_BATCH_CAPABILITY))
       return fail("unsupported_op", "this PanGloss does not take words[] on stems");
     const client = ready.value;
-    // v0.39.28 takes `words` (1 to 500) and `limit` (1 to 5) in one request and answers in input order; a stop
+    // Since v0.39.28 serve takes `words` (1 to 500) and `limit` (1 to 5) in one request and answers in input order; a stop
     // returns the finished prefix, which `mapStems` reads and the caller resumes after.
     try {
       const reply = await client.request(

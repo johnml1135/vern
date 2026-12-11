@@ -20,7 +20,7 @@ export type PanGlossReason =
 
 export interface PanGlossInfo {
   path: string;
-  /** What `pangloss --version` printed (`0.39.28`), not the pin's tag. */
+  /** What `pangloss --version` printed (`0.39.29`), not the pin's tag. */
   version: string;
   source: PanGlossSource;
 }
@@ -46,8 +46,8 @@ const defaultRun: RunVersion = async (path) =>
   (await run(path, ["--version"], { timeout: 15_000, maxBuffer: 1024 * 1024 })).stdout;
 
 /**
- * `pangloss 0.39.28` on the first line, optionally followed by a build suffix (`0.39.28+abc`,
- * `0.39.28 (abc)`); returns the semver. Anything else is not a PanGloss we can version-check.
+ * `pangloss 0.39.29` on the first line, optionally followed by a build suffix (`0.39.29+abc`,
+ * `0.39.29 (abc)`); returns the semver. Anything else is not a PanGloss we can version-check.
  */
 export function parseVersion(stdout: string): string | undefined {
   return /^pangloss (\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\+\S*)?(?:\s.*)?$/.exec(
