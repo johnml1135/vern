@@ -32,6 +32,8 @@ export {
   factsOfClass,
   filterUnknownWords,
   outsideScript,
+  passesPrescreen,
+  prescreen,
   scriptsOfTags,
   type WordClass,
   type WordFacts,

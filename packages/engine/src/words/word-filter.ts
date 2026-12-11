@@ -84,6 +84,34 @@ export function outsideScript(word: string, scripts: readonly string[]): boolean
   return true;
 }
 
+/**
+ * The cheap test before PanGloss: true when the word has a letter and, if the project's `scripts` are known,
+ * at least one letter in them. A word with no letters (digits, punctuation, underscores) and a word wholly in
+ * another script (English, code identifiers, JSON keys in a Tamil project) is not worth a screen. A word mixing
+ * scripts stays: it is a look-alike case (`wrong-script`) that PanGloss reports. Unknown scripts (an empty
+ * list) keep every word with a letter.
+ */
+export function passesPrescreen(word: string, scripts: readonly string[]): boolean {
+  return LETTER.test(word) && !outsideScript(word, scripts);
+}
+
+/**
+ * The words that pass `passesPrescreen`, in order, and how many it removed. The one place spell check, the
+ * Words view and morpheme search drop words that no project script could read before spending a screen on them.
+ */
+export function prescreen(
+  words: Iterable<string>,
+  scripts: readonly string[],
+): { kept: string[]; removed: number } {
+  const kept: string[] = [];
+  let removed = 0;
+  for (const w of words) {
+    if (passesPrescreen(w, scripts)) kept.push(w);
+    else removed++;
+  }
+  return { kept, removed };
+}
+
 export interface WordPattern {
   /** A JavaScript regular expression source, matched with the `u` flag over the NFC word. */
   pattern: string;

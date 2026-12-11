@@ -35,6 +35,8 @@ export interface SearchOutcome {
   counts: SearchCounts;
   /** Words left `undecided` (reason `deadline`) because even a one-word screen hit the serve deadline. */
   deadlineSettled: number;
+  /** Parses (`analyze`) the confirmation spent, so a caller screening in batches can share one budget. */
+  parsed: number;
 }
 
 export const DEFAULT_MAX_CONFIRM = 500;
@@ -163,7 +165,8 @@ export async function searchMorphemes(
   }
   const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
   const hits: SearchHit[] = [];
-  let budget = opts.maxConfirm ?? DEFAULT_MAX_CONFIRM;
+  const confirmBudget = opts.maxConfirm ?? DEFAULT_MAX_CONFIRM;
+  let budget = confirmBudget;
   const keep = (wordform: string, answer: "maybe" | "undecided", reason: string | undefined) => {
     counts[answer]++;
     hits.push({ wordform, answer, ...(reason ? { reason } : {}), analyses: [] });
@@ -201,5 +204,13 @@ export async function searchMorphemes(
     }
   }
   if (signal?.aborted) return fail("cancelled", "search cancelled");
-  return { ok: true, value: { hits, counts, deadlineSettled: tally.settled } };
+  return {
+    ok: true,
+    value: {
+      hits,
+      counts,
+      deadlineSettled: tally.settled,
+      parsed: confirmBudget - Math.max(budget, 0),
+    },
+  };
 }

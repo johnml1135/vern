@@ -42,6 +42,7 @@ export {
   DEFAULT_MAX_WORDFORMS,
   type RoutedSearchDeps,
   type RoutedSearchOptions,
+  type SearchLimits,
   searchWorkspace,
   searchWorkspaceRouted,
   type WorkspaceDeps,
@@ -49,6 +50,15 @@ export {
   type WorkspaceOutcome,
   type WorkspaceSearchOptions,
 } from "./workspace.ts";
+export {
+  DEFAULT_SEARCH_LIMITS,
+  STREAM_BATCH,
+  STREAM_MAX_OCCURRENCES,
+  type StreamOptions,
+  type StreamProgress,
+  searchWorkspaceStream,
+  searchWorkspaceStreamRouted,
+} from "./workspace-stream.ts";
 export {
   patchWorkspaceWords,
   type WordformGroup,

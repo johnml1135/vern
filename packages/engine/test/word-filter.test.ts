@@ -6,6 +6,8 @@ import {
   compileWordPattern,
   filterUnknownWords,
   outsideScript,
+  passesPrescreen,
+  prescreen,
   scriptsOfTags,
   type WordFacts,
 } from "../src/index.ts";
@@ -187,5 +189,27 @@ describe("classifyOwnWords", () => {
       scripts: [],
     });
     expect(r).toMatchObject({ ok: false, error: { code: "boom" } });
+  });
+});
+
+describe("prescreen", () => {
+  const tamil = scriptsOfTags(["ta"]);
+
+  it("removes Latin words, code identifiers, digits and punctuation for a Tamil project", () => {
+    const words = ["செல்", "hello", "foo_bar", "camelCaseId", "2024", "---", "_", "வந்தான்"];
+    expect(prescreen(words, tamil)).toEqual({ kept: ["செல்", "வந்தான்"], removed: 6 });
+  });
+
+  it("keeps a word that mixes scripts: PanGloss reports it as wrong-script", () => {
+    expect(passesPrescreen("செல்a", tamil)).toBe(true);
+    expect(passesPrescreen("செல்1", tamil)).toBe(true);
+  });
+
+  it("keeps Latin words for a Latin project, and every word with a letter when the script is unknown", () => {
+    expect(prescreen(["baca", "2024", "செல்"], scriptsOfTags(["swh"]))).toEqual({
+      kept: ["baca"],
+      removed: 2,
+    });
+    expect(prescreen(["baca", "செல்", "7"], [])).toEqual({ kept: ["baca", "செல்"], removed: 1 });
   });
 });

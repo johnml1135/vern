@@ -15,7 +15,7 @@ const outcome = (n: number): WorkspaceOutcome => ({
   truncated: 0,
   projectsLeftOut: [],
   resolved: [],
-  omitted: { files: 0, oversize: 0, overTotal: 0, listingCapped: false },
+  omitted: { files: 0, oversize: 0, overTotal: 0 },
 });
 
 /** A run the test settles by hand; it records its signal and rejects like the real one on abort. */

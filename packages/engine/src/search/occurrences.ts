@@ -5,6 +5,7 @@ import { type LanguageSources, resolveSpanLanguages } from "../language/index.ts
 import {
   type Extracted,
   extractFiles,
+  passesPrescreen,
   type ReadError,
   type SourceFile,
   type VernacularFilter,
@@ -69,6 +70,11 @@ export interface FindOptions {
    * span counts.
    */
   vernacular?: VernacularFilter;
+  /**
+   * The project's vernacular scripts (`scriptsOfTags`): a word with no letter in them (or no letter at all) is
+   * dropped before it is counted (`passesPrescreen`) and totalled in `prescreened`. Absent: no word is dropped.
+   */
+  prescreenScripts?: readonly string[];
   /** Code extractors, loaded per language on first use; without them code files are skipped. */
   code?: CodeExtractors;
   /**
@@ -92,6 +98,8 @@ export interface FoundWordforms {
   errors: ReadError[];
   /** Files whose extractor reported diagnostics, in order read. */
   diagnosed: string[];
+  /** Word tokens `prescreenScripts` dropped (not distinct words: a dropped word is not kept to be counted once). */
+  prescreened: number;
 }
 
 const lineStarts = (text: string): number[] => {
@@ -138,6 +146,7 @@ export async function findWordformsIn(
   const skipped: string[] = [];
   const errors: ReadError[] = [];
   const diagnosed: string[] = [];
+  let prescreened = 0;
   const filter = opts.vernacular;
   const slice = opts.sliceMs ?? 15;
   let sliceStart = Date.now();
@@ -170,6 +179,10 @@ export async function findWordformsIn(
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
     for (const w of words) {
+      if (opts.prescreenScripts && !passesPrescreen(w.text, opts.prescreenScripts)) {
+        prescreened++;
+        continue;
+      }
       const entry = wordforms.get(w.text) ?? {
         occurrences: [],
         count: 0,
@@ -191,5 +204,5 @@ export async function findWordformsIn(
     }
     if (failed) errors.push({ path: file.path, message: failed });
   }
-  return { wordforms, skipped, errors, diagnosed };
+  return { wordforms, skipped, errors, diagnosed, prescreened };
 }

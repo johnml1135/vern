@@ -69,10 +69,22 @@ export interface WorkspaceOutcome {
   omitted: FileOmissions;
   /** What a gloss or category in the query resolved to. */
   resolved: ResolvedToken[];
+  /** Streaming search only: word tokens the script prescreen dropped (no letter in the project's scripts). */
+  prescreened?: number;
+  /** Streaming search only: the limits in force, so a message can name the setting and its value. */
+  limits?: SearchLimits;
+}
+
+/** The limits of a streaming search; each is a `vern.search.*` setting in the extension. */
+export interface SearchLimits {
+  maxFiles: number;
+  maxFileBytes: number;
+  maxWordforms: number;
+  maxConfirm: number;
 }
 
 /** Lowercase by the vernacular's own casing rules (Turkish İ and I), composed to NFC; a tag the runtime rejects means no locale. */
-function lowerCase(w: string, tag: string | undefined): string {
+export function lowerCase(w: string, tag: string | undefined): string {
   let l: string;
   try {
     l = tag ? w.toLocaleLowerCase(tag) : w.toLowerCase();
@@ -84,7 +96,7 @@ function lowerCase(w: string, tag: string | undefined): string {
 
 export const DEFAULT_MAX_WORDFORMS = 20_000;
 
-const ORDER = { confirmed: 0, maybe: 1, undecided: 2, no: 3 } as const;
+export const ORDER = { confirmed: 0, maybe: 1, undecided: 2, no: 3 } as const;
 
 /**
  * Morpheme search over workspace files: resolve glosses and categories, find the distinct wordforms

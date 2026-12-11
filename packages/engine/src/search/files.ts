@@ -25,13 +25,11 @@ export interface FileOmissions {
   oversize: number;
   /** Files that would take the total past its limit. */
   overTotal: number;
-  /** The host's listing stopped at its own cap, so there may be more files than were offered. */
-  listingCapped: boolean;
 }
 
 export const DEFAULT_FILE_LIMITS = {
-  maxFiles: 2000,
-  maxFileBytes: 2_000_000,
+  maxFiles: 50_000,
+  maxFileBytes: 10_000_000,
   maxTotalBytes: 100_000_000,
 } as const;
 
@@ -39,15 +37,14 @@ export const noOmissions = (): FileOmissions => ({
   files: 0,
   oversize: 0,
   overTotal: 0,
-  listingCapped: false,
 });
 
 /**
- * True when the limits (or the host's listing cap) cut what a full read would keep, so a patch cannot know what
+ * True when the limits cut what a full read would keep, so a patch cannot know what
  * the files it did not read would add. An oversize file alone does not count: it stays out of a patch as well.
  */
 export function scanIsLimited(o: FileOmissions): boolean {
-  return o.files > 0 || o.overTotal > 0 || o.listingCapped;
+  return o.files > 0 || o.overTotal > 0;
 }
 
 /** Would a scan patched to this many files and bytes pass a limit that a full read applies by leaving files out. */
@@ -67,18 +64,17 @@ export function folderNeedsRescan(isDirectory: boolean, entries: number): boolea
  * Checks the signal and yields between files; an abort returns what was read so far.
  */
 export async function collectFiles(
-  candidates: Iterable<FileCandidate>,
+  candidates: Iterable<FileCandidate> | AsyncIterable<FileCandidate>,
   limits: FileLimits = {},
-  opts: { signal?: AbortSignal; sliceMs?: number; listingCapped?: boolean } = {},
+  opts: { signal?: AbortSignal; sliceMs?: number } = {},
 ): Promise<{ files: SourceFile[]; omitted: FileOmissions }> {
   const { maxFiles, maxFileBytes, maxTotalBytes } = { ...DEFAULT_FILE_LIMITS, ...limits };
   const slice = opts.sliceMs ?? 15;
   const files: SourceFile[] = [];
   const omitted = noOmissions();
-  omitted.listingCapped = opts.listingCapped === true;
   let total = 0;
   let sliceStart = Date.now();
-  for (const c of candidates) {
+  for await (const c of candidates) {
     if (opts.signal?.aborted) break;
     if (Date.now() - sliceStart >= slice) {
       await yieldToLoop();

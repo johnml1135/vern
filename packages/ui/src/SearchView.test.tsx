@@ -51,7 +51,7 @@ const outcome: WorkspaceOutcome = {
   truncated: 0,
   projectsLeftOut: [],
   resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 2 }],
-  omitted: { files: 0, oversize: 0, overTotal: 0, listingCapped: false },
+  omitted: { files: 0, oversize: 0, overTotal: 0 },
 };
 const view = (state: Partial<SearchState>, extra = {}) => {
   const props = {
@@ -219,7 +219,7 @@ describe("SearchView", () => {
       status: "done",
       outcome: {
         ...outcome,
-        omitted: { files: 12, oversize: 2, overTotal: 3, listingCapped: true },
+        omitted: { files: 12, oversize: 2, overTotal: 3 },
       },
     });
     expect(screen.getByText(/12 files were left out: over the file limit/)).toBeTruthy();

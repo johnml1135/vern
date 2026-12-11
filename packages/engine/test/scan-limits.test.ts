@@ -13,7 +13,6 @@ describe("scanIsLimited", () => {
     ["an oversize file alone: it stays out of a patch too", { oversize: 1 }, false],
     ["files past the count limit", { files: 1 }, true],
     ["files that took the total past its limit", { overTotal: 1 }, true],
-    ["a listing that stopped at its cap", { listingCapped: true }, true],
   ])("%s", (_n, over, want) => {
     expect(scanIsLimited({ ...noOmissions(), ...over })).toBe(want);
   });
