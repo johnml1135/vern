@@ -31,14 +31,14 @@ describe("hoverHtml", () => {
       "Lex. Gram. Info.|v|v",
     ]);
     expect(html).toContain("AV2");
-    expect(html).toContain("parsed (2)");
+    expect(html).toContain("<div>parsed (2)</div>");
   });
 
   it("is one line with no blank line and ends with the Open in panel link", () => {
     const html = hoverHtml(membacanya, ws, open);
     expect(html).not.toContain("\n");
     expect(html.startsWith("<div>")).toBe(true);
-    expect(html.endsWith(`<a href="${open}">Open in panel</a></div>`)).toBe(true);
+    expect(html.endsWith(`<div><a href="${open}">Open in panel</a></div></div>`)).toBe(true);
   });
 
   it("emits only markup the VS Code hover sanitiser keeps", () => {
@@ -49,7 +49,7 @@ describe("hoverHtml", () => {
 
   it("says unparsed with no table", () => {
     const html = hoverHtml(waefrathi, ws, open);
-    expect(html).toContain("unparsed");
+    expect(html).toContain("<b>waefrathi</b> · unparsed");
     expect(html).not.toContain("<table>");
   });
 

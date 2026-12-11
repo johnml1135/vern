@@ -47,7 +47,7 @@ function tableHtml(m: InterlinearModel): string {
   const span = Math.max(m.columns, 1) + 1;
   const head = `<tr><th align="left" colspan="${span}">${m.tab}${m.guessed ? " (guessed)" : ""}</th></tr>`;
   const rows = m.rows.map((r) => {
-    const label = `<td><span ${MUTED}>${esc(r.label)}</span></td>`;
+    const label = `<td><small><span ${MUTED}>${esc(r.label)}</span></small></td>`;
     if (r.span) {
       const c = r.cells[0];
       const text = c ? cellHtml(r.key, c.text, c.rtl, false) : "";
@@ -70,11 +70,12 @@ function tableHtml(m: InterlinearModel): string {
  */
 export function hoverHtml(a: WordAnalysis, ws: readonly WsInfo[], openPanel: string): string {
   const view = statusView(a);
-  const out = [`<b>${esc(a.word)}</b> · ${esc(view.label)}`];
   const models = interlinearModels(a, ws);
+  // Each table has its own Word row, so the heading repeats the word only when there is no table.
+  const out = [models.length > 0 ? esc(view.label) : `<b>${esc(a.word)}</b> · ${esc(view.label)}`];
   out.push(...models.slice(0, MAX_ANALYSES).map(tableHtml));
   const more = models.length - MAX_ANALYSES;
   const link = `<a href="${esc(openPanel)}">Open in panel</a>`;
-  out.push(more > 0 ? `+${more} more — ${link}` : link);
-  return `<div>${out.join("")}</div>`;
+  out.push(`<div>${more > 0 ? `+${more} more — ${link}` : link}</div>`);
+  return `<div><div>${out[0]}</div>${out.slice(1).join("")}</div>`;
 }
