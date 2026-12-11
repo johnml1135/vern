@@ -25,6 +25,22 @@ const empty = () => mkdtempSync(join(tmpdir(), "vern-user-"));
 const none = { languages: undefined };
 
 describe("LanguageHost", () => {
+  it("a plain .txt with no front matter is Tamil in a folder mapped to ta, else the project's default vernacular", async () => {
+    const dir = folder({ lists: ["ta"] });
+    const host = createLanguageHost({ index, folders: () => [dir], userRoot: empty() });
+    const word = { text: "bible_x\nword\n" };
+    const r = (p: string) => host.resolve({ path: join(dir, p), ...word }, none);
+    expect(await r(join("lists", "bible_x.words.txt"))).toEqual({
+      languages: ["ta"],
+      source: "folder",
+    });
+    // No mapping for the folder: the project's default vernacular writing system ("id" here), not no language.
+    expect(await r(join("other", "bible_x.words.txt"))).toEqual({
+      languages: ["id"],
+      source: "default",
+    });
+  });
+
   it("resolves config per owning workspace folder, not the first folder's", async () => {
     const a = folder({ docs: ["fr"] });
     const b = folder({ docs: ["sw"], "docs/x": ["de"] });

@@ -22,6 +22,7 @@ function setup(
     hasMarkup?: (d: Doc) => boolean;
     /** Held by every `words` call: a test releases it to let the run go on. */
     gate?: { p?: Promise<void> };
+    overCap?: (d: Doc, maxWords: number) => void;
   } = {},
 ) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text, visible };
@@ -64,6 +65,7 @@ function setup(
     visible: (d) => d.visible,
     length: (d) => d.text.length,
     ...(more.wholeFirst ? { checkWholeFirst: true } : {}),
+    ...(more.overCap ? { overCap: more.overCap } : {}),
     ...(more.markup ? { markup: more.markup } : {}),
     ...(more.hasMarkup ? { hasMarkup: more.hasMarkup } : {}),
     accepted: (_d, share) => shares.push(share),
@@ -173,15 +175,19 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     expect(last(t.published)).toEqual(last(whole.published));
   });
 
-  it("the word cap counts the words checked so far and clears findings once it is passed", async () => {
-    const t = setup(TEXT, [L1], 5);
+  it("the word cap counts the words checked so far, then only the lines in view stay read, with one notice", async () => {
+    const notes: number[] = [];
+    const t = setup(TEXT, [L1], 5, { overCap: (_d, n) => notes.push(n) });
     t.c.schedule(t.doc);
     await vi.advanceTimersByTimeAsync(20);
     expect(words(last(t.published))).toEqual(["bad1"]);
+    expect(notes).toEqual([]);
     t.doc.visible = [L1, L2, L3];
     t.c.schedule(t.doc);
     await vi.advanceTimersByTimeAsync(20);
-    expect(last(t.published)).toEqual([]);
+    // Not skipped: the findings are shown, the cap only says so.
+    expect(words(last(t.published))).toEqual(["bad1", "bad2", "bad3"]);
+    expect(notes).toEqual([5]);
     expect(t.logs.some((l) => l.includes("vern.spell.maxWords"))).toBe(true);
   });
 
@@ -239,21 +245,97 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     expect(last(t.ranges)).toEqual([0, t.doc.text.length]);
   });
 
-  it("a document over the cap reads nothing more on later edits and scrolls (one notice)", async () => {
-    const t = setup(TEXT, [L1], 2, { wholeFirst: true });
-    t.c.schedule(t.doc);
-    await vi.advanceTimersByTimeAsync(20);
-    expect(t.ranges.length).toBe(1);
-    t.doc.text = "bad1 ok1\nbad2 ok2\nbad3 ok3 x\n";
-    t.doc.version = 2;
-    t.c.schedule(t.doc, undefined, [{ start: 26, oldLength: 0, newLength: 2 }]);
-    await vi.advanceTimersByTimeAsync(20);
-    t.doc.visible = [L3];
-    t.c.schedule(t.doc);
-    await vi.advanceTimersByTimeAsync(20);
-    expect(t.ranges.length).toBe(1);
-    expect(t.logs.filter((l) => l.includes("vern.spell.maxWords")).length).toBe(1);
-    expect(last(t.published)).toEqual([]);
+  describe("a document over the cap (checkWholeFirst, small maxWords)", () => {
+    // 40 lines, each with 2 distinct words: far over maxWords 3, and longer than 16 * 3 characters.
+    const lines = Array.from({ length: 40 }, (_, i) => `bad${i} ok${i}`);
+    const big = `${lines.join("\n")}\n`;
+    const start = (n: number) => lines.slice(0, n).join("\n").length + (n > 0 ? 1 : 0);
+    const win = (a: number, b: number): [number, number] => [start(a), start(b) - 1];
+
+    it("is checked in the visible range, then more after a scroll, never read whole", async () => {
+      const notes: number[] = [];
+      const t = setup(big, [win(0, 2)], 3, { wholeFirst: true, overCap: (_d, n) => notes.push(n) });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(words(last(t.published))).toEqual(["bad0", "bad1"]);
+      t.doc.visible = [win(0, 2), win(30, 32)];
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(words(last(t.published))).toEqual(["bad0", "bad1", "bad30", "bad31"]);
+      // Every read has a range, and none is the whole document.
+      expect(t.ranges.every((r) => r !== undefined && r[1] - r[0] < big.length)).toBe(true);
+      expect(t.ranges).toEqual([
+        [0, start(2)],
+        [start(30), start(32)],
+      ]);
+      expect(notes).toEqual([3]);
+    });
+
+    it("says so once over a refresh, edits and scrolls, and rereads no whole document on them", async () => {
+      const notes: number[] = [];
+      const t = setup(big, [win(0, 2)], 3, { wholeFirst: true, overCap: (_d, n) => notes.push(n) });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      t.doc.text = `X${big}`;
+      t.doc.version = 2;
+      t.c.schedule(t.doc, undefined, [{ start: 0, oldLength: 0, newLength: 1 }]);
+      await vi.advanceTimersByTimeAsync(20);
+      t.doc.visible = [win(10, 12)];
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      t.c.refresh([t.doc]);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(notes).toEqual([3]);
+      expect(t.logs.filter((l) => l.includes("vern.spell.maxWords"))).toHaveLength(1);
+      expect(t.ranges.every((r) => r !== undefined && r[1] - r[0] < big.length)).toBe(true);
+      expect(words(last(t.published)).length).toBeGreaterThan(0);
+    });
+
+    it("a deletion of markup rebuilds only the lines in view, committing when it finishes", async () => {
+      const gate: { p?: Promise<void> } = {};
+      const text = `${big}`;
+      const t = setup(text, [win(0, 2)], 3, {
+        wholeFirst: true,
+        hasMarkup: () => true,
+        gate,
+      });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      const before = t.published.length;
+      let release: () => void = () => {};
+      gate.p = new Promise<void>((r) => {
+        release = r;
+      });
+      t.doc.version = 2;
+      t.c.schedule(t.doc, undefined, [{ start: 0, oldLength: 1, newLength: 0 }]);
+      await vi.advanceTimersByTimeAsync(20);
+      // The rebuild is still reading: nothing new was published yet.
+      expect(t.published.length).toBe(before);
+      release();
+      await vi.advanceTimersByTimeAsync(20);
+      expect(t.published.length).toBe(before + 1);
+      expect(t.ranges.every((r) => r !== undefined && r[1] - r[0] < text.length)).toBe(true);
+    });
+
+    it("a short document under the cap is still read whole first", async () => {
+      const t = setup(TEXT, [L1], 100, { wholeFirst: true });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(t.ranges).toEqual([[0, TEXT.length]]);
+    });
+
+    it("a short document whose whole read has more words than the cap falls back to the visible lines", async () => {
+      const notes: number[] = [];
+      const t = setup(TEXT, [L1], 2, { wholeFirst: true, overCap: (_d, n) => notes.push(n) });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(t.ranges).toEqual([
+        [0, TEXT.length],
+        [0, 9],
+      ]);
+      expect(words(last(t.published))).toEqual(["bad1"]);
+      expect(notes).toEqual([2]);
+    });
   });
 
   describe("deleted markup", () => {

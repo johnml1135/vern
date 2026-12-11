@@ -296,6 +296,18 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     visible: (doc) => visibleOffsets(doc),
     length: (doc) => docLength(doc),
     checkWholeFirst: true,
+    overCap: (doc, maxWords) => {
+      void vscode.window
+        .showInformationMessage(
+          `Vern: ${vscode.workspace.asRelativePath(doc.uri)} has more than ${maxWords} distinct words, so it is spell checked only around the visible lines and the lines you edit. Raise vern.spell.maxWords to check more at once.`,
+          "Open setting",
+        )
+        .then((pick) =>
+          pick
+            ? vscode.commands.executeCommand("workbench.action.openSettings", "vern.spell.maxWords")
+            : undefined,
+        );
+    },
     markup: (doc, e) => touchesMarkup(doc, e),
     hasMarkup: (doc) => hasMarkup(doc.getText()),
     align: (doc, r) => alignToLines(doc, r),

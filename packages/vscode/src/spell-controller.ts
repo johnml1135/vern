@@ -107,7 +107,10 @@ export interface SpellSettings {
   /** Per category: a severity, or `off` for no finding. */
   severity: SeveritySettings;
   debounceMs: number;
-  /** A document with more distinct vernacular words than this is not checked (one quiet note). */
+  /**
+   * A document with more distinct vernacular words than this (or too long to count them without reading it all) is
+   * checked only around the visible lines and the edited ones, with one notice.
+   */
   maxWords: number;
 }
 
@@ -127,8 +130,16 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   visible?(doc: D): readonly Span[];
   /** The document's length in offsets: needed to know when the checked ranges cover all of it. Absent: no run is complete. */
   length?(doc: D): number;
-  /** The first check of a document reads all of it, so its share is complete at once (the cap is then whole-file too). */
+  /**
+   * The first check of a document reads all of it, so its share is complete at once. Only for a document that can be
+   * under `maxWords`: a longer one is never read whole (it is over the cap, see `overCap`).
+   */
   checkWholeFirst?: boolean;
+  /**
+   * The document is over `maxWords` (counted, or presumed from its length) and is checked only around the visible
+   * lines from now on. Called once per document, so the host can say so (a notice, not a popup per scroll).
+   */
+  overCap?(doc: D, maxWords: number): void;
   /**
    * `edit` (in the document as it is now) changes language markup whose effect can reach other lines: a span's
    * `ws=`/`.v` mark or front matter. The whole document is then read again; no earlier verdict stays.
@@ -181,6 +192,13 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   log(line: string): void;
 }
 
+/**
+ * A document longer than this many characters per `maxWords` is presumed over the cap without being read: a distinct
+ * word takes at least a letter and a separator, and this much text per allowed word is already more than a text with
+ * few distinct words (a repetitive one) usually needs.
+ */
+export const WHOLE_READ_CHARS_PER_WORD = 16;
+
 const overlaps = (spans: readonly Span[], x: { start: number; end: number }): boolean =>
   spans.some(([a, b]) => x.start < b && x.end > a);
 
@@ -198,10 +216,10 @@ interface Checked {
   answered: boolean;
   /** Everything must be read again (markup changed); kept until a whole read finishes. */
   all: boolean;
-  /** The whole first read happened (it may have tripped the cap). */
+  /** The whole first read happened (or was never to happen: see `overCap`). */
   wholeDone: boolean;
-  /** The document is over the word cap: nothing is read for it until a refresh or a reopen. */
-  capped: boolean;
+  /** The document is over the word cap: only the visible and edited lines are ever read, never the whole. */
+  overCap: boolean;
   /** The text held language markup when it was last read: a deletion may then have removed some. */
   hasMarkup: boolean;
   /** An edit moved or dropped verdicts since they were last shown. */
@@ -242,6 +260,8 @@ export class SpellController<D extends SpellDoc> {
   readonly #lacksCheck = new Map<string, boolean>();
   // Lines already written, so a persistent condition is logged once, not per keystroke. Cleared by a clean run.
   readonly #logged = new Set<string>();
+  // Documents the over-cap notice was given for (kept after a close and across refreshes: once per document).
+  readonly #overNoticed = new Set<string>();
 
   constructor(deps: SpellControllerDeps<D>) {
     this.#deps = deps;
@@ -356,12 +376,21 @@ export class SpellController<D extends SpellDoc> {
   #needed(doc: D, c: Checked | undefined): { need: Span[]; whole: boolean } | undefined {
     const visible = this.#deps.visible?.(doc);
     if (!visible || !c) return undefined;
+    const align = (r: Span): Span => this.#deps.align?.(doc, r) ?? r;
     if (c.all || (this.#deps.checkWholeFirst && !c.wholeDone)) {
       const length = this.#deps.length?.(doc);
       if (length === undefined) return undefined;
-      return { need: length > 0 ? [[0, length]] : [], whole: true };
+      // Too long to hold maxWords distinct words without being read whole: presumed over the cap, never read whole.
+      if (!c.overCap && length > WHOLE_READ_CHARS_PER_WORD * this.#deps.settings().maxWords)
+        this.#markOverCap(doc, c);
+      if (!c.overCap) return { need: length > 0 ? [[0, length]] : [], whole: true };
+      c.wholeDone = true;
+      // Markup changed: no earlier verdict stays, but what replaces them is only the lines in view and the edited ones.
+      if (c.all) {
+        const need = mergeSpans([...c.dirty, ...visible].map(align));
+        return { need, whole: true };
+      }
     }
-    const align = (r: Span): Span => this.#deps.align?.(doc, r) ?? r;
     const dirty = mergeSpans(c.dirty.map(align));
     // The edited lines are read again whole: what was found there is stale, and so is the coverage.
     c.covered = subtractSpans(c.covered, dirty);
@@ -373,6 +402,19 @@ export class SpellController<D extends SpellDoc> {
       need: mergeSpans([...dirty, ...subtractSpans(visible.map(align), c.covered)]),
       whole: false,
     };
+  }
+
+  /** The document is over the cap: from now on only its visible and edited lines are read. One notice, ever. */
+  #markOverCap(doc: D, c: Checked): void {
+    c.overCap = true;
+    c.wholeDone = true;
+    if (this.#overNoticed.has(doc.key)) return;
+    this.#overNoticed.add(doc.key);
+    const { maxWords } = this.#deps.settings();
+    this.#deps.log(
+      `Vern spell: ${doc.key} has more than ${maxWords} distinct words (vern.spell.maxWords); it is spell checked only around the visible lines and the lines you edit.`,
+    );
+    this.#deps.overCap?.(doc, maxWords);
   }
 
   /** The accepted share of what `c` holds, or undefined while nothing was decided. */
@@ -411,14 +453,12 @@ export class SpellController<D extends SpellDoc> {
         answered: false,
         all: false,
         wholeDone: false,
-        capped: false,
+        overCap: false,
         hasMarkup: false,
         changed: false,
       };
       this.#checked.set(doc.key, c);
     }
-    // Over the cap: the first whole read said so; nothing is read again until a refresh or a reopen.
-    if (c?.capped) return;
     const plan = this.#needed(doc, c);
     const need = plan?.need;
     if (c && plan && !plan.whole && need?.length === 0) {
@@ -439,19 +479,21 @@ export class SpellController<D extends SpellDoc> {
     } else words.push(...(await this.#deps.words(doc, signal)));
     if (signal.aborted || !this.#runners.has(doc.key)) return;
     const { maxWords } = this.#deps.settings();
-    // The cap is on the words read so far, so a large file is skipped once enough of it has been read.
+    // The cap is on the words read so far.
     const counted = new Set(
       [...(plan?.whole ? [] : (c?.words ?? [])), ...words].map((w) => w.text),
     );
-    if (counted.size > maxWords) {
-      // The cap: documents over it are skipped, not partly checked.
+    if (c && plan && counted.size > maxWords && !c.overCap) {
+      // The words held outgrew the cap: from now on only what is in view is read. This run's words are kept, but a
+      // whole read (every word of the document) is dropped, as it covered more than the lines in view.
+      this.#markOverCap(doc, c);
+      if (plan.whole) return this.#check(doc, signal);
+    }
+    if (!c && counted.size > maxWords) {
+      // No ranges to limit the check to: a document over the cap is skipped, not partly checked.
       this.#logOnce(
         `Vern spell: ${doc.key} has more than ${maxWords} distinct words; not checked until the document is reopened or refreshed (vern.spell.maxWords).`,
       );
-      if (c) {
-        c.capped = true;
-        c.wholeDone = true;
-      }
       this.#found.delete(doc.key);
       this.#deps.clear(doc);
       this.#deps.accepted?.(doc, undefined);
