@@ -11,17 +11,17 @@ export interface VernacularMarks {
   bold: boolean;
   italic: boolean;
   underline: Underline;
-  /** `""` the writing system's own font, `off` none, else a family for all vernacular text. */
+  /** `off` none (default), `""` the writing system's own font, else a family for all vernacular text. */
   font: string;
 }
 
-/** Out of the box: fern green and nothing else. */
+/** Out of the box: fern green and nothing else (the font is off until it has been checked in a real window). */
 export const DEFAULT_MARKS: VernacularMarks = {
   color: "fern",
   bold: false,
   italic: false,
   underline: "none",
-  font: "",
+  font: "off",
 };
 
 export const MARK_FIELDS = ["color", "bold", "italic", "underline", "font"] as const;

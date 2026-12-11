@@ -83,7 +83,7 @@ describe("Vern: Configure Vernacular Font", () => {
       const r = run(["fern", [], "none", "", target]);
       expect(await r.result).toMatch(/^Vernacular style saved to /);
       expect(r.saved.map((s) => s.target)).toEqual([target]);
-      expect(r.saved[0]?.marks).toEqual(DEFAULT_MARKS);
+      expect(r.saved[0]?.marks).toEqual({ ...DEFAULT_MARKS, font: "" });
     }
   });
 
@@ -107,6 +107,20 @@ describe("Vern: Configure Vernacular Font", () => {
     expect(await r.result).toBeUndefined();
     expect(r.saved).toEqual([]);
     expect(r.previews.at(-1)).toBeUndefined();
+  });
+
+  it("dismissing at the colour step, in either input box, or at the target step saves nothing", async () => {
+    for (const answers of [
+      [undefined],
+      ["custom", undefined],
+      ["fern", [], "none", "name", undefined],
+      ["fern", [], "none", "", undefined],
+    ]) {
+      const r = run(answers);
+      expect(await r.result).toBeUndefined();
+      expect(r.saved).toEqual([]);
+      expect(r.previews.at(-1)).toBeUndefined();
+    }
   });
 
   it("offers only the targets that exist", async () => {
@@ -161,7 +175,7 @@ describe("writeProjectMarks", () => {
     const path = await writeProjectMarks(d, { ...DEFAULT_MARKS, color: "theme", bold: true });
     expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({
       version: 1,
-      vernacular: { color: "theme", bold: true, italic: false, underline: "none", font: "" },
+      vernacular: { color: "theme", bold: true, italic: false, underline: "none", font: "off" },
     });
   });
 

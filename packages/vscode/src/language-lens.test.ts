@@ -307,7 +307,7 @@ describe("vernacular style", () => {
   it("spans of two languages with two fonts draw under two looks, one without a font", () => {
     const two = [at("ta", 10), at("sw", 20)];
     const both = [...ws, { id: "sw", kind: "vern" }];
-    const plan = vernacularPlan(two, look({}, [{ ta: "Noto Sans Tamil" }]), both);
+    const plan = vernacularPlan(two, look({ font: "" }, [{ ta: "Noto Sans Tamil" }]), both);
     expect(held(plan)).toEqual([
       {
         spec: {
@@ -331,12 +331,13 @@ describe("vernacular style", () => {
       { "ta-Taml": "Front Matter Font" },
       { ta: "Project Font" },
     ];
-    expect(fontFor(look({}, fonts), "ta")).toBe("Front Matter Font");
-    expect(fontFor(look({}, [{}, { ta: "Project Font" }]), "TA")).toBe("Project Font");
-    expect(fontFor(look({}, fonts), "sw")).toBeUndefined();
+    expect(fontFor(look({ font: "" }, fonts), "ta")).toBe("Front Matter Font");
+    expect(fontFor(look({ font: "" }, [{}, { ta: "Project Font" }]), "TA")).toBe("Project Font");
+    expect(fontFor(look({ font: "" }, fonts), "sw")).toBeUndefined();
     expect(fontFor(look({ font: "Charis SIL" }, fonts), "ta")).toBe("Charis SIL");
     expect(fontFor(look({ font: "off" }, fonts), "ta")).toBeUndefined();
-    expect(fontFor(look({}, [{ ta: "x'; color: red" }]), "ta")).toBeUndefined();
+    expect(fontFor(look({}, fonts), "ta")).toBeUndefined(); // off is the default
+    expect(fontFor(look({ font: "" }, [{ ta: "x'; color: red" }]), "ta")).toBeUndefined();
   });
 });
 

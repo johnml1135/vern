@@ -12,7 +12,7 @@ export interface VernacularAppearance {
   italic?: boolean;
   /** Dotted or solid only: wavy is the spell checker's squiggle. */
   underline?: Underline;
-  /** `""` the writing system's own font, `off` no font, else a font family name for all vernacular text. */
+  /** `off` no font (the default), `""` the writing system's own font, else a font family name for all vernacular text. */
   font?: string;
 }
 

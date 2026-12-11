@@ -19,7 +19,7 @@ describe("precedence: project > workspace > user > default", () => {
       bold: false,
       italic: false,
       underline: "none",
-      font: "",
+      font: "off",
     });
   });
 
@@ -32,7 +32,7 @@ describe("precedence: project > workspace > user > default", () => {
       bold: true,
       italic: true,
       underline: "dotted",
-      font: "",
+      font: "off",
     });
     expect(resolveMarks([{}, workspace, user]).color).toBe("#112233");
     expect(resolveMarks([{}, {}, user]).color).toBe("none");
@@ -160,7 +160,7 @@ describe("the manifest", () => {
       ["color", "bold", "italic", "underline", "font"].map(
         (k) => props[`vern.vernacular.${k}`]?.default,
       ),
-    ).toEqual(["fern", false, false, "none", ""]);
+    ).toEqual(["fern", false, false, "none", "off"]);
     expect(props["vern.vernacular.style"]).toBeUndefined();
   });
 

@@ -61,6 +61,8 @@ const SECTION = "vern.languageLens";
 // Theme chart colours, so no hard-coded colour: one per language, in breakdown order.
 export const CONFIGURE = "vern.vernacular.configure";
 const VERNACULAR = "vern.vernacular";
+/** Cached decoration types for vernacular looks (one per colour, mark and font combination in use). */
+const MAX_VERNACULAR_TYPES = 32;
 const PALETTE = ["charts.blue", "charts.orange", "charts.green", "charts.purple", "charts.red"];
 
 type Doc = vscode.TextDocument & LensDoc;
@@ -105,6 +107,13 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
   const vernTypeOf = (key: string, spec: DecorationSpec) => {
     let t = vernTypes.get(key);
     if (!t) {
+      // A look is cached until deactivate; a long Configure session or many fonts could pile them up, so past
+      // MAX_VERNACULAR_TYPES all are disposed and the open documents redrawn (which rebuilds only the looks in use).
+      if (vernTypes.size >= MAX_VERNACULAR_TYPES) {
+        for (const old of vernTypes.values()) old.dispose();
+        vernTypes.clear();
+        setTimeout(redrawAll, 0);
+      }
       const { themeColor, ...css } = spec;
       t = vscode.window.createTextEditorDecorationType({
         ...css,

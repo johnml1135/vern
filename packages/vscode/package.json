@@ -421,8 +421,10 @@
         },
         "vern.vernacular.font": {
           "type": "string",
-          "default": "",
-          "markdownDescription": "Font of vernacular text. Empty (default): the writing system's own font, from the file's front matter `writingSystems.<id>.font`, else the project file's `writingSystems.<id>.font` in `.pangloss/pangloss.config.json`. `off`: leave the editor font alone. Any other value is a font family name used for all vernacular text. A font that is not installed falls back to the editor font without a message. VS Code decorations have no font setting, so the font is set through CSS in the decoration's `textDecoration`; if your VS Code ignores it, set `off`. Same precedence as `#vern.vernacular.color#`."
+          "default": "off",
+          "markdownDescription": "Font of vernacular text. `off` (default): leave the editor font alone. Empty: the writing system's own font, from the file's front matter `writingSystems.<id>.font`, else the project file's `writingSystems.<id>.font` in `.pangloss/pangloss.config.json`. Any other value is a font family name used for all vernacular text. A font that is not installed falls back to the editor font without a message. VS Code decorations have no font setting, so the font is set through CSS in the decoration's `textDecoration`, which has not yet been checked in a real VS Code window (a different font can move the caret, selection and wrapping in a monospace editor); that is why it is off until you choose it. Same precedence as `#vern.vernacular.color#`.",
+          "pattern": "^(|off|[\\p{L}\\p{N} ._+()-]{1,100})$",
+          "patternErrorMessage": "Use off, empty, or a plain font name: letters, digits, spaces and . _ + ( ) -"
         },
         "vern.languageLens.enabled": {
           "type": "boolean",

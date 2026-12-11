@@ -41,7 +41,7 @@ The same fields are settings `vern.vernacular.color`, `.bold`, `.italic`, `.unde
   "writingSystems": { "ta-Taml": { "font": "Noto Sans Tamil" } } }
 ```
 
-The font is the writing system's `font` from the file's front matter, else this config; a font you do not have falls back to the editor font. Set `vern.vernacular.font` to `off` if your VS Code ignores it.
+The font is off by default, because a different font can move the caret and wrapping in a monospace editor and it has not yet been checked in a real window. Choose "the writing system's font" in the command (or set `vern.vernacular.font` to empty) to use the writing system's `font` from the file's front matter, else this config; a font you do not have falls back to the editor font.
 
 ## Off until PanGloss ships it
 
