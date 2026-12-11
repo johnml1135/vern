@@ -502,6 +502,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     analysis: () => analysis,
     languages,
     hasProject: () => session.project !== undefined && session.index !== undefined,
+    writingSystems: () => session.index?.ws() ?? [],
     onChange: languagesChanged.event,
     onAccepted: spell.onAccepted,
   });

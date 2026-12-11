@@ -24,6 +24,7 @@ First Visual Studio Marketplace release. Changes since 0.2.0:
 
 ### Changed
 
+- Vernacular text is green by default. In a Vern document, text in one of the open project's vernacular writing systems (such as Tamil in a `.fw.md` Guide file) shows in the theme colour `vern.vernacularForeground`; the analysis language is left alone. `vern.vernacular.style` is `color` (default), `bold`, `colorBold` or `off` and applies at once. It is separate from the opt-in dotted-underline language lens (`vern.languageLens.enabled`), and the two combine. In a very large document only the visible lines are marked. The front-matter `font` is still not applied (a decoration cannot set a font).
 - The search view is a keyboard-navigable results tree grouped by file, with a morpheme picker and filter chips.
 - The analysis hover is a dense FieldWorks-style interlinear table per analysis (Word, Morphemes, Lex. Entries with affix markers, Lex. Gloss, Lex. Gram. Info.), with "Open in panel" (#212).
 - The Analysis panel has one tab per analysis, in the same dense layout (#212).

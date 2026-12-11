@@ -6,6 +6,10 @@ import {
   type LensDoc,
   type LensState,
   lensPickItems,
+  spansInRanges,
+  vernacularPlan,
+  vernacularSpans,
+  vernacularStyleOf,
 } from "./language-lens.ts";
 
 const sp = (language: string, chars: number): LensSpan => ({
@@ -229,5 +233,105 @@ describe("LanguageLensController accepted share (O30)", () => {
     await vi.advanceTimersByTimeAsync(600);
     empty.setAccepted(t.doc, full([]));
     expect(t.published.at(-1)?.assumed).toBeUndefined();
+  });
+});
+
+describe("vernacular style", () => {
+  const ws = [
+    { id: "ta", kind: "vern" },
+    { id: "ta-Taml", kind: "vern" },
+    { id: "en", kind: "analysis" },
+  ];
+  const at = (
+    language: string,
+    start: number,
+    source: LensSpan["source"] = "markup",
+  ): LensSpan => ({
+    start,
+    end: start + 5,
+    chars: 5,
+    language,
+    source,
+  });
+  const spans = [
+    at("en", 0),
+    at("ta", 10),
+    at("TA-taml", 20),
+    at("fr", 30),
+    at("ta", 40, "default"),
+  ];
+
+  it("a vernacular span is decorated, an analysis span and another language are not", () => {
+    expect(vernacularSpans(spans, ws).map((s) => s.start)).toEqual([10, 20, 40]);
+  });
+
+  it("an assumed-primary span counts only because the primary is vernacular", () => {
+    expect(vernacularSpans([at("ta", 0, "default")], ws)).toHaveLength(1);
+    expect(vernacularSpans([at("en", 0, "default")], ws)).toHaveLength(0);
+  });
+
+  it("a language that is both vernacular and analysis is not marked, and no project marks nothing", () => {
+    expect(vernacularSpans([at("ta", 0)], [...ws, { id: "ta", kind: "analysis" }])).toEqual([]);
+    expect(vernacularSpans(spans, [])).toEqual([]);
+  });
+
+  it("the style picks the one decoration type that holds the spans", () => {
+    expect(vernacularPlan(spans, "color", ws).color).toHaveLength(3);
+    const bold = vernacularPlan(spans, "bold", ws);
+    expect(bold.bold).toHaveLength(3);
+    expect(bold.color).toEqual([]);
+    expect(vernacularPlan(spans, "colorBold", ws).colorBold).toHaveLength(3);
+  });
+
+  it("style off removes every decoration, and a change from one style to another moves the spans", () => {
+    const off = vernacularPlan(spans, "off", ws);
+    expect([off.color, off.bold, off.colorBold]).toEqual([[], [], []]);
+    const live = vernacularPlan(spans, "bold", ws);
+    expect([live.color.length, live.bold.length]).toEqual([0, 3]);
+    expect(vernacularPlan(undefined, "color", ws).color).toEqual([]);
+  });
+
+  it("a large document is decorated in the ranges given only, from the same spans", () => {
+    const plan = vernacularPlan(spans, "color", ws, [[15, 35]]);
+    expect(plan.color.map((s) => s.start)).toEqual([20]);
+    expect(spansInRanges(spans, [])).toEqual([]);
+  });
+
+  it("an unknown setting value is the default", () => {
+    expect(vernacularStyleOf(undefined)).toBe("color");
+    expect(vernacularStyleOf("rainbow")).toBe("color");
+    expect(vernacularStyleOf("colorBold")).toBe("colorBold");
+    expect(vernacularStyleOf("off")).toBe("off");
+  });
+});
+
+describe("vernacular decoration and the controller", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("reuses the spans the lens read: one extraction per burst, the plan comes from the published state", async () => {
+    const doc: LensDoc & { version: number } = { key: "a", version: 1 };
+    const spans = vi.fn(async () => [sp("ta", 8), sp("en", 2)] as readonly LensSpan[]);
+    const published: LensState[] = [];
+    const c = new LanguageLensController<typeof doc>({
+      debounceMs: () => 500,
+      eligible: () => true,
+      spans,
+      breakdown: languageBreakdown,
+      publish: (_d, s) => void published.push(s),
+      clear: () => {},
+    });
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    const ws = [
+      { id: "ta", kind: "vern" },
+      { id: "en", kind: "analysis" },
+    ];
+    for (const style of ["color", "bold", "off"] as const)
+      vernacularPlan(published[0]?.spans, style, ws);
+    expect(spans).toHaveBeenCalledTimes(1);
+    expect(vernacularPlan(published[0]?.spans, "color", ws).color.map((s) => s.language)).toEqual([
+      "ta",
+    ]);
   });
 });

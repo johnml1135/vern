@@ -9,10 +9,16 @@ import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import type { LanguageHost } from "../language-host.ts";
 import {
+  LARGE_DOCUMENT_CHARS,
   LanguageLensController,
   type LensDoc,
   type LensState,
   lensPickItems,
+  spansInRanges,
+  type VernacularStyle,
+  vernacularPlan,
+  vernacularStyleOf,
+  type WritingSystemKinds,
 } from "../language-lens.ts";
 import type { AcceptedShare } from "../spell-controller.ts";
 import { languageStatus } from "../status.ts";
@@ -22,6 +28,8 @@ export interface LanguageLensDeps {
   analysis(): AnalysisFeature | undefined;
   languages: LanguageHost;
   hasProject(): boolean;
+  /** The open project's writing systems: which are vernacular and which analysis. */
+  writingSystems(): readonly WritingSystemKinds[];
   /** The project or its language settings changed (the host already dropped its cached sources). */
   onChange: vscode.Event<void>;
   /** The accepted words of each finished spell check (features/spellcheck.ts), the data of the share (O30). */
@@ -36,17 +44,25 @@ export const BREAKDOWN = "vern.languageLens.breakdown";
 const SECTION = "vern.languageLens";
 
 // Theme chart colours, so no hard-coded colour: one per language, in breakdown order.
+// The contributed colour of vernacular text (package.json "colors"); a user overrides it in workbench.colorCustomizations.
+export const VERNACULAR_COLOR = "vern.vernacularForeground";
 const PALETTE = ["charts.blue", "charts.orange", "charts.green", "charts.purple", "charts.red"];
 
 type Doc = vscode.TextDocument & LensDoc;
 const asDoc = (d: vscode.TextDocument): Doc =>
   Object.create(d, { key: { get: () => d.uri.toString() } });
 
+/** Lines drawn beyond the screen each way in a large document, so a short scroll finds them drawn. */
+const VISIBLE_MARGIN_LINES = 40;
+
 const settings = () => {
   const c = vscode.workspace.getConfiguration(SECTION);
   return {
     enabled: c.get<boolean>("enabled") === true,
     codeLens: c.get<boolean>("codeLens") === true,
+    vernacular: vernacularStyleOf(
+      vscode.workspace.getConfiguration("vern.vernacular").get<string>("style"),
+    ),
     debounceMs: Math.max(
       0,
       vscode.workspace.getConfiguration("vern.spell").get<number>("debounceMs") ?? 500,
@@ -69,6 +85,21 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
   const types = new Map<string, vscode.TextEditorDecorationType>();
   const codeLensChanged = new vscode.EventEmitter<void>();
   const docs = new Map<string, vscode.TextDocument>();
+
+  // One decoration type per style, made on first use; the types not in force are emptied, so a setting change needs no reload.
+  // Decorations cannot set a font family, so the front-matter `font` is not applied here.
+  const vernTypes = new Map<VernacularStyle, vscode.TextEditorDecorationType>();
+  const vernTypeOf = (style: Exclude<VernacularStyle, "off">) => {
+    let t = vernTypes.get(style);
+    if (!t) {
+      t = vscode.window.createTextEditorDecorationType({
+        ...(style !== "bold" ? { color: new vscode.ThemeColor(VERNACULAR_COLOR) } : {}),
+        ...(style !== "color" ? { fontWeight: "bold" } : {}),
+      });
+      vernTypes.set(style, t);
+    }
+    return t;
+  };
 
   const typeOf = (language: string, order: number) => {
     let t = types.get(language);
@@ -115,12 +146,46 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
   const rangeOf = (doc: vscode.TextDocument, s: LensSpan) =>
     new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.end));
 
+  /** The offsets an editor shows with a margin: the whole document unless it is large. */
+  function drawnRanges(
+    doc: vscode.TextDocument,
+    editor: vscode.TextEditor,
+  ): [number, number][] | undefined {
+    if (doc.offsetAt(doc.lineAt(Math.max(0, doc.lineCount - 1)).range.end) <= LARGE_DOCUMENT_CHARS)
+      return undefined;
+    return editor.visibleRanges.map((r) => [
+      doc.offsetAt(new vscode.Position(Math.max(0, r.start.line - VISIBLE_MARGIN_LINES), 0)),
+      doc.offsetAt(
+        doc.lineAt(Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES)).range.end,
+      ),
+    ]);
+  }
+
+  /**
+   * The vernacular decoration, from the spans the lens already read (no second extraction): empty for style `off`,
+   * for a document the lens does not read, and outside the visible range of a large document.
+   */
+  function drawVernacular(
+    doc: vscode.TextDocument,
+    editor: vscode.TextEditor,
+    state: LensState | undefined,
+  ): void {
+    const ranges = drawnRanges(doc, editor);
+    const plan = vernacularPlan(state?.spans, settings().vernacular, deps.writingSystems(), ranges);
+    for (const s of ["color", "bold", "colorBold"] as const)
+      editor.setDecorations(
+        vernTypeOf(s),
+        plan[s].map((x) => rangeOf(doc, x)),
+      );
+  }
+
   /** The lens: a decoration type per language; a type with no spans (or the lens off) gets an empty list, which clears it. */
   function draw(doc: vscode.TextDocument, state: LensState | undefined): void {
     const shown = settings().enabled ? state : undefined;
     for (const [i, share] of (shown?.breakdown.shares ?? []).entries()) typeOf(share.language, i);
     for (const editor of vscode.window.visibleTextEditors) {
       if (editor.document.uri.toString() !== doc.uri.toString()) continue;
+      drawVernacular(doc, editor, state);
       for (const [language, type] of types) {
         const spans = (shown?.spans ?? []).filter((s) => s.language === language);
         editor.setDecorations(
@@ -223,7 +288,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     { dispose: () => lenses?.dispose() },
     {
       dispose: () => {
-        for (const t of types.values()) t.dispose();
+        for (const t of [...types.values(), ...vernTypes.values()]) t.dispose();
       },
     },
     vscode.commands.registerCommand(TOGGLE, toggle),
@@ -243,13 +308,19 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
       if (e) schedule(e.document);
       refreshStatus();
     }),
+    // Scrolling a large document redraws from the spans already read.
+    vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
+      const d = e.textEditor.document;
+      const state = controller.state(d.uri.toString());
+      if (state) drawVernacular(d, e.textEditor, state);
+    }),
     vscode.window.onDidChangeVisibleTextEditors(() => {
       for (const [key, d] of docs) draw(d, controller.state(key));
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerProviders();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
-      if (e.affectsConfiguration(SECTION)) {
+      if (e.affectsConfiguration(SECTION) || e.affectsConfiguration("vern.vernacular")) {
         for (const [key, d] of docs) draw(d, controller.state(key));
         codeLensChanged.fire();
       }

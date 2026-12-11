@@ -203,6 +203,18 @@
         "icon": "$(output)"
       }
     ],
+    "colors": [
+      {
+        "id": "vern.vernacularForeground",
+        "description": "Colour of vernacular text in Vern documents (setting vern.vernacular.style).",
+        "defaults": {
+          "dark": "#89D185",
+          "light": "#2E7D32",
+          "highContrast": "#89D185",
+          "highContrastLight": "#1B5E20"
+        }
+      }
+    ],
     "configuration": {
       "title": "Vern",
       "properties": {
@@ -315,6 +327,23 @@
           "default": 500,
           "minimum": 0,
           "description": "Milliseconds to wait after the last edit before checking the document."
+        },
+        "vern.vernacular.style": {
+          "type": "string",
+          "default": "color",
+          "enum": [
+            "color",
+            "bold",
+            "colorBold",
+            "off"
+          ],
+          "enumDescriptions": [
+            "Show vernacular text in the colour `vern.vernacularForeground` (green).",
+            "Show vernacular text in bold.",
+            "Show vernacular text in colour and bold.",
+            "Do not mark vernacular text."
+          ],
+          "markdownDescription": "How vernacular text (spans in one of the open project's vernacular writing systems, such as Tamil in a `.fw.md` Guide file; not the analysis language) stands out in Vern documents. Applies at once, no reload. The colour is the theme colour `vern.vernacularForeground`: override it in `workbench.colorCustomizations`. Independent of `#vern.languageLens.enabled#`, the dotted underline per language, and the two combine. In a document over 200,000 characters only the visible lines are marked. A decoration cannot change the font, so the front-matter `font` is not applied."
         },
         "vern.languageLens.enabled": {
           "type": "boolean",

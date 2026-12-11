@@ -155,3 +155,75 @@ export function lensPickItems(
     detail: `${s.spans} ${unit}${s.spans === 1 ? "" : "s"}, ${s.chars} characters`,
   }));
 }
+
+/** `vern.vernacular.style`: how vernacular text is marked out of the box. */
+export type VernacularStyle = "color" | "bold" | "colorBold" | "off";
+
+export const VERNACULAR_STYLES: readonly VernacularStyle[] = ["color", "bold", "colorBold", "off"];
+
+/** An unknown or missing value is the default, `color`. */
+export function vernacularStyleOf(value: unknown): VernacularStyle {
+  return VERNACULAR_STYLES.includes(value as VernacularStyle)
+    ? (value as VernacularStyle)
+    : "color";
+}
+
+/** The project's writing systems as the host knows them (the project index's `ws()`): `kind` tells vernacular from analysis. */
+export interface WritingSystemKinds {
+  readonly id: string;
+  readonly kind: string;
+}
+
+/**
+ * The spans in a vernacular language: the span's language is the id of one of the project's vernacular
+ * writing systems (`kind` "vern", compared case-insensitively) and not also one of its analysis writing systems.
+ * A span with nothing declared is "(assumed) primary", the project's default vernacular, so it counts as vernacular
+ * only through the same test; the analysis language and text in other languages never do. No project, no spans.
+ */
+export function vernacularSpans(
+  spans: readonly LensSpan[],
+  writingSystems: readonly WritingSystemKinds[],
+): LensSpan[] {
+  const ids = (kind: string) =>
+    new Set(writingSystems.filter((w) => w.kind === kind).map((w) => w.id.toLowerCase()));
+  const vern = ids("vern");
+  if (vern.size === 0) return [];
+  const analysis = ids("analysis");
+  return spans.filter((s) => {
+    const l = s.language.toLowerCase();
+    return vern.has(l) && !analysis.has(l);
+  });
+}
+
+/** A document longer than this (characters) is decorated in the visible range only (the spell check's approach, #216). */
+export const LARGE_DOCUMENT_CHARS = 200_000;
+
+/** The spans that overlap any of `ranges` (`[start, end)` offsets). */
+export function spansInRanges(
+  spans: readonly LensSpan[],
+  ranges: readonly (readonly [number, number])[],
+): LensSpan[] {
+  return spans.filter((s) => ranges.some(([a, b]) => s.start < b && s.end > a));
+}
+
+/**
+ * What each vernacular decoration type holds for one document: the vernacular spans (in `ranges` only, when given)
+ * under the type of `style`, and nothing under the other types, so a setting change clears the old style and `off`
+ * clears all. The spans are those the lens already read.
+ */
+export function vernacularPlan(
+  spans: readonly LensSpan[] | undefined,
+  style: VernacularStyle,
+  writingSystems: readonly WritingSystemKinds[],
+  ranges?: readonly (readonly [number, number])[],
+): Record<Exclude<VernacularStyle, "off">, LensSpan[]> {
+  const plan: Record<Exclude<VernacularStyle, "off">, LensSpan[]> = {
+    color: [],
+    bold: [],
+    colorBold: [],
+  };
+  if (!spans || style === "off") return plan;
+  const vern = vernacularSpans(spans, writingSystems);
+  plan[style] = ranges ? spansInRanges(vern, ranges) : vern;
+  return plan;
+}
