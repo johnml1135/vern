@@ -296,6 +296,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     visible: (doc) => visibleOffsets(doc),
     length: (doc) => docLength(doc),
     checkWholeFirst: true,
+    shown: (doc) =>
+      vscode.window.visibleTextEditors.some(
+        (e) => e.document.uri.toString() === doc.uri.toString(),
+      ),
     overCap: (doc, maxWords) => {
       void vscode.window
         .showInformationMessage(

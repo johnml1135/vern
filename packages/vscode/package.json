@@ -287,7 +287,7 @@
           "type": "number",
           "default": 5000,
           "minimum": 1,
-          "description": "A document with more distinct vernacular words than this (or too long to count them without reading all of it) is spell checked only around the visible lines and the lines you edit, and Vern says so once per document. Keeps a large file from keeping the project's PanGloss busy."
+          "description": "A document with more distinct vernacular words than this is spell checked only around the visible lines and the lines you edit, and Vern says so once per document. Keeps a large file from keeping the project's PanGloss busy."
         },
         "vern.spell.keyboard": {
           "type": "object",

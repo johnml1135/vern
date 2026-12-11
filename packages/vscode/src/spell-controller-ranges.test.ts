@@ -23,6 +23,7 @@ function setup(
     /** Held by every `words` call: a test releases it to let the run go on. */
     gate?: { p?: Promise<void> };
     overCap?: (d: Doc, maxWords: number) => void;
+    shown?: (d: Doc) => boolean;
   } = {},
 ) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text, visible };
@@ -66,6 +67,7 @@ function setup(
     length: (d) => d.text.length,
     ...(more.wholeFirst ? { checkWholeFirst: true } : {}),
     ...(more.overCap ? { overCap: more.overCap } : {}),
+    ...(more.shown ? { shown: more.shown } : {}),
     ...(more.markup ? { markup: more.markup } : {}),
     ...(more.hasMarkup ? { hasMarkup: more.hasMarkup } : {}),
     accepted: (_d, share) => shares.push(share),
@@ -245,41 +247,47 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
     expect(last(t.ranges)).toEqual([0, t.doc.text.length]);
   });
 
-  describe("a document over the cap (checkWholeFirst, small maxWords)", () => {
-    // 40 lines, each with 2 distinct words: far over maxWords 3, and longer than 16 * 3 characters.
-    const lines = Array.from({ length: 40 }, (_, i) => `bad${i} ok${i}`);
+  describe("a long document, with checkWholeFirst", () => {
+    // 3000 lines of 2 distinct words each: about 31k characters, more than one whole-read chunk (20k).
+    const lines = Array.from({ length: 3000 }, (_, i) => `bad${i} ok${i}`);
     const big = `${lines.join("\n")}\n`;
     const start = (n: number) => lines.slice(0, n).join("\n").length + (n > 0 ? 1 : 0);
     const win = (a: number, b: number): [number, number] => [start(a), start(b) - 1];
+    const partial = (r: readonly [number, number] | undefined, len: number) =>
+      r !== undefined && r[1] - r[0] < len;
 
-    it("is checked in the visible range, then more after a scroll, never read whole", async () => {
+    it("over the cap by a real count: visible range, more after a scroll, never read whole, one notice", async () => {
       const notes: number[] = [];
       const t = setup(big, [win(0, 2)], 3, { wholeFirst: true, overCap: (_d, n) => notes.push(n) });
       t.c.schedule(t.doc);
       await vi.advanceTimersByTimeAsync(20);
       expect(words(last(t.published))).toEqual(["bad0", "bad1"]);
-      t.doc.visible = [win(0, 2), win(30, 32)];
+      t.doc.visible = [win(0, 2), win(2000, 2002)];
       t.c.schedule(t.doc);
       await vi.advanceTimersByTimeAsync(20);
-      expect(words(last(t.published))).toEqual(["bad0", "bad1", "bad30", "bad31"]);
-      // Every read has a range, and none is the whole document.
-      expect(t.ranges.every((r) => r !== undefined && r[1] - r[0] < big.length)).toBe(true);
-      expect(t.ranges).toEqual([
+      expect(words(last(t.published))).toEqual(["bad0", "bad1", "bad2000", "bad2001"]);
+      expect(t.ranges.every((r) => partial(r, big.length))).toBe(true);
+      // The count stopped in the first chunk, then only the lines in view were read.
+      expect(t.ranges.slice(1)).toEqual([
         [0, start(2)],
-        [start(30), start(32)],
+        [start(2000), start(2002)],
       ]);
       expect(notes).toEqual([3]);
+      expect(t.logs.filter((l) => l.includes("more than 3 distinct words"))).toHaveLength(1);
     });
 
-    it("says so once over a refresh, edits and scrolls, and rereads no whole document on them", async () => {
+    it("says so once over edits, a scroll and a refresh, rereading the edited line only", async () => {
       const notes: number[] = [];
       const t = setup(big, [win(0, 2)], 3, { wholeFirst: true, overCap: (_d, n) => notes.push(n) });
       t.c.schedule(t.doc);
       await vi.advanceTimersByTimeAsync(20);
-      t.doc.text = `X${big}`;
+      const before = t.ranges.length;
+      t.doc.text = big.replace("ok1\n", "bad9x\n");
       t.doc.version = 2;
-      t.c.schedule(t.doc, undefined, [{ start: 0, oldLength: 0, newLength: 1 }]);
+      t.c.schedule(t.doc, undefined, [{ start: start(1) + 5, oldLength: 3, newLength: 5 }]);
       await vi.advanceTimersByTimeAsync(20);
+      expect(t.ranges.slice(before)).toEqual([[start(1), start(2) + 2]]);
+      expect(words(last(t.published))).toEqual(["bad0", "bad1", "bad9x"]);
       t.doc.visible = [win(10, 12)];
       t.c.schedule(t.doc);
       await vi.advanceTimersByTimeAsync(20);
@@ -287,18 +295,61 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
       await vi.advanceTimersByTimeAsync(20);
       expect(notes).toEqual([3]);
       expect(t.logs.filter((l) => l.includes("vern.spell.maxWords"))).toHaveLength(1);
-      expect(t.ranges.every((r) => r !== undefined && r[1] - r[0] < big.length)).toBe(true);
-      expect(words(last(t.published)).length).toBeGreaterThan(0);
+      expect(t.ranges.every((r) => partial(r, big.length))).toBe(true);
+    });
+
+    it("a long repetitive document under the cap is read whole, in chunks, with no notice", async () => {
+      const rep = `${Array.from({ length: 3000 }, (_, i) => (i % 2 ? "bad1 ok1" : "bad2 ok2")).join("\n")}\n`;
+      const notes: number[] = [];
+      const t = setup(rep, [[0, 8]], 5, { wholeFirst: true, overCap: (_d, n) => notes.push(n) });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      // Counted over the whole text in pieces (no read of it all at once), and every line is checked.
+      expect(t.ranges.length).toBeGreaterThan(1);
+      expect(t.ranges.every((r) => partial(r, rep.length))).toBe(true);
+      expect(words(last(t.published)).length).toBe(3000);
+      expect(notes).toEqual([]);
+      expect(t.logs.filter((l) => l.includes("vern.spell.maxWords"))).toHaveLength(0);
+      // An edit does not read the document again.
+      const n = t.ranges.length;
+      t.doc.text = `Z${rep}`;
+      t.doc.version = 2;
+      t.c.schedule(t.doc, undefined, [{ start: 0, oldLength: 0, newLength: 1 }]);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(t.ranges.length - n).toBe(1);
+      expect(notes).toEqual([]);
+    });
+
+    it("a document no editor shows is not read once over the cap and says nothing until it is shown", async () => {
+      const notes: number[] = [];
+      let shown = false;
+      const t = setup(big, [[0, big.length]], 3, {
+        wholeFirst: true,
+        overCap: (_d, n) => notes.push(n),
+        shown: () => shown,
+      });
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      // Only the count's first chunk was read, not the document.
+      expect(t.ranges.length).toBe(1);
+      expect(partial(t.ranges[0], big.length)).toBe(true);
+      expect(notes).toEqual([]);
+      t.doc.version = 2;
+      t.c.schedule(t.doc, undefined, [{ start: 0, oldLength: 0, newLength: 1 }]);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(t.ranges.length).toBe(1);
+      shown = true;
+      t.doc.visible = [win(0, 2)];
+      t.c.schedule(t.doc);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(notes).toEqual([3]);
+      expect(words(last(t.published))).toEqual(["bad0", "bad1"]);
+      expect(t.ranges.every((r) => partial(r, big.length))).toBe(true);
     });
 
     it("a deletion of markup rebuilds only the lines in view, committing when it finishes", async () => {
       const gate: { p?: Promise<void> } = {};
-      const text = `${big}`;
-      const t = setup(text, [win(0, 2)], 3, {
-        wholeFirst: true,
-        hasMarkup: () => true,
-        gate,
-      });
+      const t = setup(big, [win(0, 2)], 3, { wholeFirst: true, hasMarkup: () => true, gate });
       t.c.schedule(t.doc);
       await vi.advanceTimersByTimeAsync(20);
       const before = t.published.length;
@@ -309,22 +360,21 @@ describe("SpellController checks only visible and changed ranges (#103)", () => 
       t.doc.version = 2;
       t.c.schedule(t.doc, undefined, [{ start: 0, oldLength: 1, newLength: 0 }]);
       await vi.advanceTimersByTimeAsync(20);
-      // The rebuild is still reading: nothing new was published yet.
       expect(t.published.length).toBe(before);
       release();
       await vi.advanceTimersByTimeAsync(20);
       expect(t.published.length).toBe(before + 1);
-      expect(t.ranges.every((r) => r !== undefined && r[1] - r[0] < text.length)).toBe(true);
+      expect(t.ranges.every((r) => partial(r, big.length))).toBe(true);
     });
 
-    it("a short document under the cap is still read whole first", async () => {
+    it("a short document under the cap is read whole first", async () => {
       const t = setup(TEXT, [L1], 100, { wholeFirst: true });
       t.c.schedule(t.doc);
       await vi.advanceTimersByTimeAsync(20);
       expect(t.ranges).toEqual([[0, TEXT.length]]);
     });
 
-    it("a short document whose whole read has more words than the cap falls back to the visible lines", async () => {
+    it("a short document over the cap falls back to the visible lines", async () => {
       const notes: number[] = [];
       const t = setup(TEXT, [L1], 2, { wholeFirst: true, overCap: (_d, n) => notes.push(n) });
       t.c.schedule(t.doc);

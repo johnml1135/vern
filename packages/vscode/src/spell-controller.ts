@@ -131,15 +131,22 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   /** The document's length in offsets: needed to know when the checked ranges cover all of it. Absent: no run is complete. */
   length?(doc: D): number;
   /**
-   * The first check of a document reads all of it, so its share is complete at once. Only for a document that can be
-   * under `maxWords`: a longer one is never read whole (it is over the cap, see `overCap`).
+   * The first check of a document reads all of it, so its share is complete at once. The read is in chunks of whole
+   * lines and stops as soon as the distinct words read pass `maxWords` (the document is then over the cap, see
+   * `overCap`), so a document far over the cap is only read as far as the count needs.
    */
   checkWholeFirst?: boolean;
   /**
-   * The document is over `maxWords` (counted, or presumed from its length) and is checked only around the visible
-   * lines from now on. Called once per document, so the host can say so (a notice, not a popup per scroll).
+   * The document has more than `maxWords` distinct words (a real count) and is checked only around the visible
+   * lines from now on. Called once per document and session, and only while an editor shows it (`shown`), so the host
+   * can say so (a notice, not a popup per scroll).
    */
   overCap?(doc: D, maxWords: number): void;
+  /**
+   * An editor shows the document. Absent: it is shown. An over-cap document no editor shows is not read at all; it is
+   * checked when it becomes visible (and the notice is given then).
+   */
+  shown?(doc: D): boolean;
   /**
    * `edit` (in the document as it is now) changes language markup whose effect can reach other lines: a span's
    * `ws=`/`.v` mark or front matter. The whole document is then read again; no earlier verdict stays.
@@ -192,12 +199,8 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   log(line: string): void;
 }
 
-/**
- * A document longer than this many characters per `maxWords` is presumed over the cap without being read: a distinct
- * word takes at least a letter and a separator, and this much text per allowed word is already more than a text with
- * few distinct words (a repetitive one) usually needs.
- */
-export const WHOLE_READ_CHARS_PER_WORD = 16;
+/** The first whole read goes in chunks of about this many characters (whole lines), counting words as it goes. */
+export const WHOLE_READ_CHUNK = 20_000;
 
 const overlaps = (spans: readonly Span[], x: { start: number; end: number }): boolean =>
   spans.some(([a, b]) => x.start < b && x.end > a);
@@ -216,7 +219,7 @@ interface Checked {
   answered: boolean;
   /** Everything must be read again (markup changed); kept until a whole read finishes. */
   all: boolean;
-  /** The whole first read happened (or was never to happen: see `overCap`). */
+  /** The whole first read happened (or was cut short by the cap: see `overCap`). */
   wholeDone: boolean;
   /** The document is over the word cap: only the visible and edited lines are ever read, never the whole. */
   overCap: boolean;
@@ -380,9 +383,6 @@ export class SpellController<D extends SpellDoc> {
     if (c.all || (this.#deps.checkWholeFirst && !c.wholeDone)) {
       const length = this.#deps.length?.(doc);
       if (length === undefined) return undefined;
-      // Too long to hold maxWords distinct words without being read whole: presumed over the cap, never read whole.
-      if (!c.overCap && length > WHOLE_READ_CHARS_PER_WORD * this.#deps.settings().maxWords)
-        this.#markOverCap(doc, c);
       if (!c.overCap) return { need: length > 0 ? [[0, length]] : [], whole: true };
       c.wholeDone = true;
       // Markup changed: no earlier verdict stays, but what replaces them is only the lines in view and the edited ones.
@@ -404,10 +404,19 @@ export class SpellController<D extends SpellDoc> {
     };
   }
 
-  /** The document is over the cap: from now on only its visible and edited lines are read. One notice, ever. */
+  /** The document passed the cap on a real count: from now on only its visible and edited lines are read. */
   #markOverCap(doc: D, c: Checked): void {
     c.overCap = true;
     c.wholeDone = true;
+    if (this.#shown(doc)) this.#noteOver(doc);
+  }
+
+  #shown(doc: D): boolean {
+    return this.#deps.shown?.(doc) ?? true;
+  }
+
+  /** One log line and one notice per document (per session: kept over refreshes, edits and a close). */
+  #noteOver(doc: D): void {
     if (this.#overNoticed.has(doc.key)) return;
     this.#overNoticed.add(doc.key);
     const { maxWords } = this.#deps.settings();
@@ -415,6 +424,20 @@ export class SpellController<D extends SpellDoc> {
       `Vern spell: ${doc.key} has more than ${maxWords} distinct words (vern.spell.maxWords); it is spell checked only around the visible lines and the lines you edit.`,
     );
     this.#deps.overCap?.(doc, maxWords);
+  }
+
+  /** `r` in pieces of whole lines of about `WHOLE_READ_CHUNK` characters; each piece starts where the last ended. */
+  #chunks(doc: D, r: Span): Span[] {
+    const out: Span[] = [];
+    let at = r[0];
+    while (at < r[1]) {
+      const to = Math.min(r[1], at + WHOLE_READ_CHUNK);
+      const end = Math.min(r[1], this.#deps.align?.(doc, [at, to])[1] ?? to);
+      const next = end > at ? end : to;
+      out.push([at, next]);
+      at = next;
+    }
+    return out;
   }
 
   /** The accepted share of what `c` holds, or undefined while nothing was decided. */
@@ -459,6 +482,11 @@ export class SpellController<D extends SpellDoc> {
       };
       this.#checked.set(doc.key, c);
     }
+    if (c?.overCap) {
+      // Over the cap, nothing is read for a document no editor shows: it is checked when it becomes visible.
+      if (!this.#shown(doc)) return;
+      this.#noteOver(doc);
+    }
     const plan = this.#needed(doc, c);
     const need = plan?.need;
     if (c && plan && !plan.whole && need?.length === 0) {
@@ -471,14 +499,25 @@ export class SpellController<D extends SpellDoc> {
       return;
     }
     const words: RoutedWord[] = [];
+    const { maxWords } = this.#deps.settings();
     if (need) {
-      for (const r of need) {
-        words.push(...(await this.#deps.words(doc, signal, r)));
-        if (signal.aborted) return;
+      // A whole first read is counted as it goes and stops once the distinct words pass the cap.
+      const counting = c !== undefined && plan?.whole === true && !c.overCap;
+      const distinct = new Set<string>();
+      reading: for (const r of need) {
+        for (const piece of counting ? this.#chunks(doc, r) : [r]) {
+          const got = await this.#deps.words(doc, signal, piece);
+          if (signal.aborted) return;
+          for (const w of got) {
+            if (counting && w.start < piece[0]) continue;
+            words.push(w);
+            distinct.add(w.text);
+          }
+          if (counting && distinct.size > maxWords) break reading;
+        }
       }
     } else words.push(...(await this.#deps.words(doc, signal)));
     if (signal.aborted || !this.#runners.has(doc.key)) return;
-    const { maxWords } = this.#deps.settings();
     // The cap is on the words read so far.
     const counted = new Set(
       [...(plan?.whole ? [] : (c?.words ?? [])), ...words].map((w) => w.text),
