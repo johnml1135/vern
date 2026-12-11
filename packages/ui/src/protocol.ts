@@ -41,6 +41,8 @@ export interface PanelState {
   /** Project name, for `silfw:` links. */
   project?: string;
   ws: WsInfo[];
+  /** The shown word's entries' FLEx headwords by entry guid (markers, homograph number), from the project index. */
+  headwords?: Record<string, string>;
   /** The word being shown, in full detail. */
   analysis?: WordAnalysis;
   selection?: SelectionState;

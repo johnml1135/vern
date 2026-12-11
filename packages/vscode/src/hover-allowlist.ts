@@ -10,7 +10,7 @@ export const ALLOWED_TAGS: ReadonlySet<string> = new Set(
 
 export const ALLOWED_ATTRS: ReadonlySet<string> = new Set(
   `align autoplay alt colspan controls draggable height href loop muted playsinline poster rowspan src target
-   title type width start checked disabled value for name role tabindex`.split(/\s+/),
+   title type width start checked disabled value data-code data-href data-severity`.split(/\s+/),
 );
 
 /** The only `style` the sanitiser keeps, and only on a `span`. */

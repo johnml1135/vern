@@ -104,6 +104,27 @@ describe("AnalysisPanel interlinear tabs", () => {
     expect(a1.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("clamps the selected tab when a refresh brings fewer analyses", () => {
+    const { rerender } = show(withWord(membacanya));
+    fireEvent.click(screen.getAllByRole("tab")[1] as HTMLElement);
+    expect(screen.getAllByRole("tab")[1]?.getAttribute("aria-selected")).toBe("true");
+    rerender(<AnalysisPanel state={withWord(membaca)} loadEntry={none} />);
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(1);
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("table", { name: "Analysis 1" })).toBeTruthy();
+  });
+
+  it("shows the index's headwords, with affix markers, in the Lex. Entries row", () => {
+    const heads = { "c0ea3a41-9c3c-4927-a464-82f99e378e8e": "meN-" };
+    show({ ...withWord(membaca), headwords: heads });
+    expect(rowsOf(screen.getByRole("table", { name: "Analysis 1" }))[2]).toEqual([
+      "Lex. Entries",
+      "meN-",
+      "baca",
+    ]);
+  });
+
   it("shows a single A1 tab for a single analysis", () => {
     show(withWord(membaca));
     expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["A1"]);

@@ -10,7 +10,13 @@ import {
   type WordRouting,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
-import type { Api, Handlers, PanelState, SelectionState } from "@vern/ui/host";
+import {
+  type Api,
+  type Handlers,
+  headwordsOf,
+  type PanelState,
+  type SelectionState,
+} from "@vern/ui/host";
 import * as vscode from "vscode";
 import { AnalysisController, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
@@ -203,9 +209,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const project =
       shown?.name ??
       (session.project ? basename(session.project.sourcePath, ".fwdata") : undefined);
+    const index = shown?.index ?? session.index;
+    const ws = index?.ws() ?? [];
+    const headwords =
+      c.analysis && index ? headwordsOf(c.analysis, (id) => index.entry(id), ws) : {};
     return {
       ...(project ? { project } : {}),
-      ws: shown?.index.ws() ?? session.index?.ws() ?? [],
+      ws,
+      ...(Object.keys(headwords).length > 0 ? { headwords } : {}),
       ...(c.analysis ? { analysis: c.analysis } : {}),
       ...(c.selection
         ? { selection: withProjects(c.selection, deps.grammar, session.project?.cachedPath) }
@@ -373,7 +384,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         const a = r.value;
         const index = deps.grammar(project)?.index;
         const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word, project }]))}`;
-        const text = new vscode.MarkdownString(hoverHtml(a, index?.ws() ?? [], open));
+        const hws = index?.ws() ?? [];
+        const heads = index ? headwordsOf(a, (id) => index.entry(id), hws) : {};
+        const text = new vscode.MarkdownString(hoverHtml(a, hws, open, heads));
         text.supportHtml = true;
         text.isTrusted = { enabledCommands: [OPEN] };
         return new vscode.Hover(text, range);

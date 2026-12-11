@@ -1,5 +1,6 @@
 import type { Analysis, Morph, WordAnalysis } from "@vern/engine";
-import type { WsInfo } from "@vern/fieldworks/types";
+import type { Entry, WsInfo } from "@vern/fieldworks/types";
+import { piecesOf } from "./multistr.ts";
 
 /** The mark for an empty form (a null affix), as FieldWorks draws it. */
 export const NULL_MARK = "∅";
@@ -51,6 +52,29 @@ export interface InterlinearModel {
   rows: InterlinearRow[];
 }
 
+/** Entry guid -> its FLEx headword (affix markers, homograph number), for the Lex. Entries row. */
+export type Headwords = Readonly<Record<string, string>>;
+
+/**
+ * The project index's headword of each entry a morph names, in the default vernacular writing
+ * system. PanGloss's own headword is the bare form (`meN`); the index adds `meN-` and `bank1`.
+ */
+export function headwordsOf(
+  a: WordAnalysis,
+  entry: (id: string) => Entry | undefined,
+  ws: readonly WsInfo[],
+): Headwords {
+  const out: Record<string, string> = {};
+  for (const x of a.analyses)
+    for (const m of x.morphs) {
+      if (!m.entryId || m.entryId in out) continue;
+      const e = entry(m.entryId);
+      const text = e ? piecesOf(e.headword, ws, "vern")[0]?.text : undefined;
+      if (text) out[m.entryId] = text;
+    }
+  return out;
+}
+
 function slotTitle(m: Morph): string {
   if (!m.slot) return m.kind;
   return `${m.kind}, slot ${m.slot.name}${m.slot.optional ? " (optional)" : ""}`;
@@ -66,6 +90,7 @@ export function interlinearOf(
   wordWs: string,
   a: Analysis,
   ws: readonly WsInfo[],
+  headwords: Headwords = {},
 ): InterlinearModel {
   const morphs = a.morphs;
   const rows: InterlinearRow[] = [];
@@ -89,7 +114,11 @@ export function interlinearOf(
       add(
         "entries",
         false,
-        morphs.map((m) => ({ text: m.headword, ws: m.formWs, rtl: rtlOf(ws, m.formWs) })),
+        morphs.map((m) => ({
+          text: headwords[m.entryId] ?? m.headword,
+          ws: m.formWs,
+          rtl: rtlOf(ws, m.formWs),
+        })),
       );
     if (morphs.some((m) => m.gloss !== ""))
       add(
@@ -119,7 +148,13 @@ export function interlinearOf(
 }
 
 /** The models of every analysis of a word, in the engine's order. */
-export function interlinearModels(a: WordAnalysis, ws: readonly WsInfo[]): InterlinearModel[] {
+export function interlinearModels(
+  a: WordAnalysis,
+  ws: readonly WsInfo[],
+  headwords: Headwords = {},
+): InterlinearModel[] {
   const first = a.analyses[0]?.morphs[0]?.formWs ?? "";
-  return a.analyses.map((x) => interlinearOf(a.word, x.morphs[0]?.formWs ?? first, x, ws));
+  return a.analyses.map((x) =>
+    interlinearOf(a.word, x.morphs[0]?.formWs ?? first, x, ws, headwords),
+  );
 }

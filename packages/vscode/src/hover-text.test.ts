@@ -17,21 +17,34 @@ const plain = (s: string) => s.replace(/<[^>]*>/g, "");
 describe("hoverHtml", () => {
   it("stacks every analysis as an interlinear table headed A1, A2 with the FLEx row labels", () => {
     const html = hoverHtml(membacanya, ws, open);
-    expect(html.match(/<table>/g)).toHaveLength(2);
+    expect(html.match(/<th /g)).toHaveLength(2);
+    expect(html.match(/>Word</g)).toHaveLength(1);
     expect(html).toContain('<th align="left" colspan="3">A1</th>');
     expect(html).toContain('<th align="left" colspan="3">A2</th>');
-    const first = rows(html)
-      .slice(1, 6)
-      .map((r) => plain(cellsOf(r).join("|")));
-    expect(first).toEqual([
+    const all = rows(html).map((r) => plain(cellsOf(r).join("|")));
+    expect(all).toEqual([
       "Word|membacanya",
+      "",
       "Morphemes|meⁿ|baca",
       "Lex. Entries|meN|baca",
       "Lex. Gloss|AV|read",
       "Lex. Gram. Info.|v|v",
-    ]);
+      "",
+      "Morphemes|meⁿ|baca",
+      "Lex. Entries|meN|baca",
+      "Lex. Gloss|AV2|read",
+      "Lex. Gram. Info.|v|v",
+    ]); // the "" rows are the A1 and A2 headings, which have no td
     expect(html).toContain("AV2");
     expect(html).toContain("<div>parsed (2)</div>");
+  });
+
+  it("shows the project index's headword with affix markers and homograph number, else the bare one", () => {
+    const [m0, m1] = (membaca.analyses[0] as Analysis).morphs;
+    const heads = { [(m0 as { entryId: string }).entryId]: "meN-" };
+    const html = hoverHtml(membaca, ws, open, heads);
+    expect(html).toContain("<td>meN-</td><td>baca</td>");
+    expect(m1?.headword).toBe("baca");
   });
 
   it("is one line with no blank line and ends with the Open in panel link", () => {
@@ -60,7 +73,7 @@ describe("hoverHtml", () => {
       analyses: Array.from({ length: 8 }, (_, i) => ({ ...a0, id: `a${i}`, index: i })),
     };
     const html = hoverHtml(many, ws, open);
-    expect(html.match(/<table>/g)).toHaveLength(MAX_ANALYSES);
+    expect(html.match(/<th /g)).toHaveLength(MAX_ANALYSES);
     expect(html).toContain(`>A${MAX_ANALYSES}</th>`);
     expect(html).not.toContain(`>A${MAX_ANALYSES + 1}</th>`);
     expect(html).toContain(`+${8 - MAX_ANALYSES} more — <a href=`);

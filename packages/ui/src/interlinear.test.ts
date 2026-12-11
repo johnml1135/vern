@@ -1,7 +1,15 @@
 import type { Analysis, Morph } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { interlinearModels, interlinearOf, NULL_MARK } from "./interlinear.ts";
-import { arabicWord, arabicWs, indonesianWs, membaca, membacanya, membacaz } from "./sample.ts";
+import { headwordsOf, interlinearModels, interlinearOf, NULL_MARK } from "./interlinear.ts";
+import {
+  arabicWord,
+  arabicWs,
+  indonesianWs,
+  membaca,
+  membacanya,
+  membacaz,
+  sampleEntries,
+} from "./sample.ts";
 
 const keys = (m: { rows: { key: string }[] }) => m.rows.map((r) => r.key);
 const texts = (m: ReturnType<typeof interlinearOf>, key: string) =>
@@ -96,5 +104,17 @@ describe("interlinearOf", () => {
     expect(m?.rows[1]?.cells[0]?.rtl).toBe(true);
     expect(interlinearModels(membacaz, indonesianWs)[0]?.guessedColumns).toContain(true);
     expect(model?.rows.find((r) => r.key === "gram")?.cells[0]?.title).toBe("Verb");
+  });
+
+  it("takes headwords from the index lookup, else the parse's bare headword", () => {
+    const entry = sampleEntries.find((e) => e.id === "c0ea3a41-9c3c-4927-a464-82f99e378e8e");
+    const heads = headwordsOf(
+      membaca,
+      (id) => (id === entry?.id ? entry : undefined),
+      indonesianWs,
+    );
+    expect(heads).toEqual({ [entry?.id ?? ""]: "meN-" });
+    const [m] = interlinearModels(membaca, indonesianWs, heads);
+    expect(texts(m as never, "entries")).toEqual(["meN-", "baca"]);
   });
 });

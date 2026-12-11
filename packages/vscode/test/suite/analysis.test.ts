@@ -60,7 +60,11 @@ suite("vern analysis", () => {
     assert.match(text, /parsed \(1\)/);
     assert.match(text, /<th[^>]*>A1<\/th>/, "analysis heading");
     assert.match(text, /Morphemes<[\s\S]*<b>meⁿ<\/b>[\s\S]*<b>baca<\/b>/, "morpheme columns");
-    assert.match(text, /Lex\. Entries<[\s\S]*<td>meN<\/td><td>baca<\/td>/, "headwords");
+    assert.match(
+      text,
+      /Lex\. Entries<[\s\S]*<td>meN-<\/td><td>baca<\/td>/,
+      "headword with the prefix marker from the project index",
+    );
     assert.match(text, /Lex\. Gloss<[\s\S]*<td>AV<\/td><td>read<\/td>/, "glosses");
     assert.match(text, /Lex\. Gram\. Info\.<[\s\S]*>v<\/span>/, "categories");
     assert.match(text, /<a href="command:vern\.showAnalysis[^"]*">Open in panel<\/a>/);

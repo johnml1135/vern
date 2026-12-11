@@ -217,9 +217,11 @@ function Detail({
   const vern = defaultVern(state.ws);
   const firstMorph = analysis.analyses[0]?.morphs[0];
   const headWs = wsOf(state.ws, firstMorph?.formWs ?? "") ?? vern;
-  const models = interlinearModels(analysis, state.ws);
-  const shown = analysis.analyses[tab] ?? analysis.analyses[0];
-  const shownModel = models[tab] ?? models[0];
+  const models = interlinearModels(analysis, state.ws, state.headwords);
+  // A refresh of the same word can bring fewer analyses than the selected tab.
+  const at = Math.min(tab, Math.max(models.length - 1, 0));
+  const shown = analysis.analyses[at];
+  const shownModel = models[at];
   // By position, not identity: every refresh brings fresh morph objects.
   const picked = pickedAt === undefined ? undefined : shown?.morphs[pickedAt];
   const loaded = picked && entry?.id === picked.entryId ? entry.value : undefined;
@@ -245,7 +247,7 @@ function Detail({
           <Tabs
             label="Analyses"
             idPrefix={tabs}
-            selected={String(tab)}
+            selected={String(at)}
             onSelect={(id) => {
               setTab(Number(id));
               setPickedAt(undefined);
@@ -256,7 +258,7 @@ function Detail({
             }))}
           />
           {shownModel && shown ? (
-            <TabPanel idPrefix={tabs} id={String(tab)} className="vern-il-card">
+            <TabPanel idPrefix={tabs} id={String(at)} className="vern-il-card">
               <Block
                 model={shownModel}
                 ws={state.ws}

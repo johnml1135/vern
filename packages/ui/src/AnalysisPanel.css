@@ -160,6 +160,10 @@
   text-underline-offset: 2px;
 }
 @media (forced-colors: active) {
+  .vern-il-col[data-guessed="true"] {
+    outline: 1px dashed CanvasText;
+    outline-offset: -1px;
+  }
   .vern-il-col[data-picked="true"] {
     outline: 1px solid CanvasText;
     outline-offset: -1px;
