@@ -282,6 +282,18 @@
           "default": "information",
           "description": "A word with a look-alike letter from another script (for example Cyrillic а in a Latin word). Needs a PanGloss that reports it; nothing shows until then. Default information. Values: error, warning, information, hint or off."
         },
+        "vern.spell.severity.invalidShape": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warning",
+            "information",
+            "hint",
+            "off"
+          ],
+          "default": "information",
+          "description": "A word with a letter the language does not use (for example an English x in a Tamil word). Shown like a misspelled word by default. Values: error, warning, information, hint or off."
+        },
         "vern.spell.severity.incomplete": {
           "type": "string",
           "enum": [

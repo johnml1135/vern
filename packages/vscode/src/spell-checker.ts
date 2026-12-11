@@ -1,7 +1,7 @@
 import type { CheckVerdict, RoutedWord, ScriptFix, SpellEngine, SuggestLookup } from "@vern/engine";
 
 /** What a finding is called in the settings (`vern.spell.severity.<category>`) and in the wording. */
-export type SpellCategory = "notRecognized" | "misspelled" | "wrongScript" | "incomplete";
+export type SpellCategory = "notRecognized" | "misspelled" | "wrongScript" | "invalidShape" | "incomplete";
 export type SpellSeverity = "error" | "warning" | "information" | "hint" | "off";
 export type SeveritySettings = Record<SpellCategory, SpellSeverity>;
 
@@ -9,6 +9,7 @@ export const SPELL_CATEGORIES: readonly SpellCategory[] = [
   "notRecognized",
   "misspelled",
   "wrongScript",
+  "invalidShape",
   "incomplete",
 ];
 export const SPELL_SEVERITIES: readonly SpellSeverity[] = [
@@ -18,11 +19,15 @@ export const SPELL_SEVERITIES: readonly SpellSeverity[] = [
   "hint",
   "off",
 ];
-/** Blue squiggles for the three that name a word; `incomplete` stays quiet until asked for. */
+/**
+ * Blue squiggles for the four that name a word (a letter the language does not use is a misspelling to a writer, so
+ * `invalidShape` starts as `misspelled` does); `incomplete` (a time or work bound) stays quiet until asked for.
+ */
 export const DEFAULT_SEVERITY: SeveritySettings = {
   notRecognized: "information",
   misspelled: "information",
   wrongScript: "information",
+  invalidShape: "information",
   incomplete: "off",
 };
 
@@ -45,6 +50,8 @@ export interface SpellFinding {
   fix?: ScriptFix;
   /** Why a search stopped (`timed_out`, `capped`, `invalid_shape`, ...). */
   limits?: string[];
+  /** Only on `invalidShape`: the letters the language does not use, when they can be told apart (see `foreignLetters`). */
+  letters?: string[];
 }
 
 /** The category of a verdict, or undefined when it is not a finding (accepted, mixed, skipped, ...). */
@@ -58,9 +65,40 @@ export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
     case "wrong-script":
       return v.fix ? "wrongScript" : undefined;
     case "incomplete":
-      return "incomplete";
+      // `invalid_shape` (a letter outside the language's alphabet) is a misspelling to a writer; any other limit is a bound.
+      return v.limits?.includes("invalid_shape") ? "invalidShape" : "incomplete";
     default:
       return undefined;
+  }
+}
+
+const LETTER = /^\p{L}$/u;
+
+/**
+ * The letters of an invalid-shape word that the language probably does not use, in order and without repeats.
+ * PanGloss does not name them, so: the letters outside the script most of the word's letters are in (the x of
+ * `செல்x`); for a word wholly in one script, the letters no accepted word of this run used (`accepted`), when any
+ * word was accepted. Otherwise none, and the message does not name any.
+ */
+export function foreignLetters(word: string, accepted?: ReadonlySet<string>): string[] {
+  const letters = [...word].filter((c) => LETTER.test(c));
+  const tally = new Map<string, number>();
+  for (const c of letters) tally.set(scriptOf(c), (tally.get(scriptOf(c)) ?? 0) + 1);
+  let home: string | undefined;
+  for (const [s, n] of tally) if (!home || n > (tally.get(home) ?? 0)) home = s;
+  let odd = letters.filter((c) => scriptOf(c) !== home);
+  if (odd.length === 0 && accepted && accepted.size > 0)
+    odd = letters.filter((c) => !accepted.has(c.toLowerCase()) && !accepted.has(c));
+  return [...new Set(odd)];
+}
+
+/** A language's name in plain English (`ta` is Tamil); the tag itself when the runtime does not know it. */
+export function languageName(tag: string | undefined): string {
+  if (!tag) return "this language";
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(tag) ?? tag;
+  } catch {
+    return tag;
   }
 }
 
@@ -125,6 +163,11 @@ export async function findMisspellings(
       continue;
     }
     opts.onAvailable?.(project);
+    const usedLetters = new Set<string>();
+    for (const w of list) {
+      if (r.value.get(w.text)?.status === "accepted")
+        for (const c of w.text) if (LETTER.test(c)) usedLetters.add(c);
+    }
     for (const w of list) {
       const v = r.value.get(w.text);
       if (!v) continue;
@@ -148,6 +191,9 @@ export async function findMisspellings(
         ...(v.source === "fieldworks" ? { source: "fieldworks" as const } : {}),
         ...(v.fix ? { fix: v.fix } : {}),
         ...(v.limits ? { limits: v.limits } : {}),
+        ...(category === "invalidShape"
+          ? { letters: foreignLetters(w.text, usedLetters) }
+          : {}),
       });
     }
   }
@@ -233,6 +279,10 @@ export function messageOf(f: SpellFinding): string {
       const what = c ? `${scriptOf(c.from)} ${c.from}` : "a letter from another script";
       const n = (f.fix?.changes.length ?? 0) > 1 ? ` (${f.fix?.changes.length} letters)` : "";
       return `"${f.word}": ${what} in a ${home} word${n}.`;
+    }
+    case "invalidShape": {
+      const named = f.letters?.length ? `: ${f.letters.join(", ")}` : "";
+      return `"${f.word}" has a letter ${languageName(f.lang)} does not use${named}.`;
     }
     case "incomplete": {
       const why = f.limits?.length ? ` (${f.limits.join(", ")})` : "";

@@ -134,6 +134,31 @@ describe("findMisspellings", () => {
     ).toEqual([]);
   });
 
+  it("reports a letter outside the alphabet as its own finding, naming the letter (#219)", async () => {
+    const word = "செல்x";
+    const stub = {
+      verdicts: async () => ({
+        ok: true as const,
+        value: new Map([
+          [word, { status: "incomplete" as const, limits: ["invalid_shape"] }],
+          ["slow", { status: "incomplete" as const, limits: ["timed_out"] }],
+        ]),
+      }),
+    } as unknown as SpellEngine;
+    const words = [{ ...w(word, 0), lang: "ta" }, w("slow", 20)];
+    const out = await findMisspellings(words, () => stub);
+    // On by default at the misspelled level; the time-bound word stays off.
+    expect(out).toHaveLength(1);
+    expect(out?.[0]).toMatchObject({ category: "invalidShape", letters: ["x"] });
+    expect(DEFAULT_SEVERITY.invalidShape).toBe(DEFAULT_SEVERITY.misspelled);
+    expect(messageOf(out?.[0] as never)).toBe(`"${word}" has a letter Tamil does not use: x.`);
+    expect(
+      await findMisspellings(words, () => stub, {
+        severity: { ...DEFAULT_SEVERITY, invalidShape: "off" },
+      }),
+    ).toEqual([]);
+  });
+
   it("skips a project whose PanGloss lacks check, and says so", async () => {
     const stub = {
       verdicts: async () => ({
