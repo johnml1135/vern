@@ -49,6 +49,8 @@ export type HostToWeb =
   /** Updates `from` .. `from + updates.length` of the session's log; the client's own are its confirmations. */
   | { type: "updates"; session: number; from: number; updates: WireUpdate[] }
   | { type: "config"; config: LiveConfig }
+  /** The query results may have changed under an unchanged document (the engine loaded, the searched files changed): ask again. */
+  | { type: "queriesChanged" }
   | { type: "diagnostics"; items: WireDiagnostic[] }
   | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };
 

@@ -25,6 +25,8 @@ export interface FwmdEditorDeps {
   queryResults(
     doc: vscode.TextDocument,
   ): Promise<{ line: number; result: GuideQueryResult }[] | undefined>;
+  /** Fires when results may have changed under an unchanged Guide; the page asks again. */
+  onQueriesChanged: vscode.Event<void>;
 }
 
 const NO_PROJECT = {
@@ -225,6 +227,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
           }));
           session.onDocumentChange(changes);
         }),
+        deps.onQueriesChanged(() => void panel.webview.postMessage({ type: "queriesChanged" })),
         vscode.languages.onDidChangeDiagnostics((e) => {
           if (e.uris.some((u) => u.toString() === key)) session.sendDiagnostics();
         }),
