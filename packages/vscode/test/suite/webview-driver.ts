@@ -74,6 +74,9 @@ export async function openLive(driver: WebviewDriver, uri: vscode.Uri): Promise<
     },
     contentText: () => frame.locator(".cm-content").innerText(),
     shot: async (path) => {
+      // Toasts (a download offer, a status note) are not what the picture is about.
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await new Promise((r) => setTimeout(r, 300));
       // The editor's webview is the biggest one on screen (the sidebar's views are webviews too).
       const boxes = await driver.page.locator("iframe.webview").evaluateAll((els) =>
         els.map((e) => {
