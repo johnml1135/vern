@@ -1,0 +1,187 @@
+// One open live editor, from the host's side, without vscode: the handshake, the push/edit/ack cycle, the
+// echo of our own edits, and the resync when the two texts cannot be reconciled. The extension gives it a
+// TextDocument port; the tests and the browser harness give it a simulated document.
+import { DocAuthority, type DocChange, type LineEdit, normalizeEol } from "./authority.ts";
+import type { LiveConfig } from "./config.ts";
+import type { HostToWeb, Request, Response, WebToHost, WireDiagnostic } from "./protocol.ts";
+
+/** What the session needs of the document it edits. */
+export interface DocumentPort {
+  getText(): string;
+  /** Applies the edits (all in the coordinates of the text before) as one undoable change. */
+  applyEdits(edits: LineEdit[]): Promise<boolean>;
+}
+
+export interface SessionDeps {
+  port: DocumentPort;
+  post(msg: HostToWeb): void;
+  config(): LiveConfig;
+  diagnostics(): WireDiagnostic[];
+  answer(request: Request): Promise<Response>;
+  /** A fresh, never-reused session number. */
+  nextSession(): number;
+  onResync?(): void;
+  /** The page reported an uncaught error or a blocked resource. */
+  report?(message: string): void;
+}
+
+export class SyncSession {
+  authority: DocAuthority | undefined;
+  ready = false;
+  readonly #deps: SessionDeps;
+  #chain: Promise<unknown> = Promise.resolve();
+  #pending = 0;
+  #inflight: LineEdit[] | undefined;
+
+  constructor(deps: SessionDeps) {
+    this.#deps = deps;
+  }
+
+  /** One thing at a time: a push and the document events it causes must not interleave. */
+  run<T>(fn: () => Promise<T> | T): Promise<T> {
+    const next = this.#chain.then(fn, fn);
+    this.#chain = next.catch(() => undefined);
+    return next;
+  }
+
+  init(): void {
+    this.#inflight = undefined;
+    const d = this.#deps;
+    this.authority = new DocAuthority(d.port.getText(), d.nextSession());
+    d.post({
+      type: "init",
+      session: this.authority.session,
+      text: this.authority.text,
+      config: d.config(),
+    });
+    this.sendDiagnostics();
+  }
+
+  resync(): void {
+    this.#deps.onResync?.();
+    this.init();
+  }
+
+  sendDiagnostics(): void {
+    if (this.ready) this.#deps.post({ type: "diagnostics", items: this.#deps.diagnostics() });
+  }
+
+  sendConfig(): void {
+    if (this.ready) this.#deps.post({ type: "config", config: this.#deps.config() });
+  }
+
+  /**
+   * The webview's changes become one edit of the document. The authority takes them at once, and the document's own
+   * event for them (the echo) is recognised and skipped when it comes.
+   */
+  async push(msg: Extract<WebToHost, { type: "push" }>): Promise<void> {
+    const a = this.authority;
+    const d = this.#deps;
+    if (!a || msg.session !== a.session) return;
+    // The document moved and its events are queued behind this push: let them go first (they bring the authority up
+    // to date, so this push is then answered as "behind") instead of editing at stale positions.
+    if (this.#pending > 0) {
+      void this.run(() => this.push(msg));
+      return;
+    }
+    if (normalizeEol(d.port.getText()) !== a.text) {
+      this.resync();
+      return;
+    }
+    let edits: LineEdit[] | undefined;
+    try {
+      edits = a.push(msg.version, msg.updates);
+    } catch {
+      this.resync();
+      return;
+    }
+    if (!edits) {
+      // The client is behind: it gets what it missed and pushes again.
+      d.post({
+        type: "updates",
+        session: a.session,
+        from: msg.version,
+        updates: a.updatesSince(msg.version),
+      });
+      return;
+    }
+    this.#inflight = edits;
+    const ok = await d.port.applyEdits(edits);
+    if (!ok) {
+      this.#inflight = undefined;
+      this.resync();
+      return;
+    }
+    d.post({
+      type: "updates",
+      session: a.session,
+      from: msg.version,
+      updates: a.updatesSince(msg.version),
+    });
+  }
+
+  /** The document changed (any cause, ours included): the one entry for its change events. */
+  onDocumentChange(changes: DocChange[]): void {
+    if (changes.length === 0) return;
+    this.#pending++;
+    void this.run(() => this.#event(changes));
+  }
+
+  #event(changes: DocChange[]): void {
+    this.#pending--;
+    const a = this.authority;
+    const d = this.#deps;
+    if (!a) return;
+    if (this.#inflight && sameEdits(this.#inflight, changes)) {
+      // The echo of the edit we made: the authority has it already.
+      this.#inflight = undefined;
+    } else {
+      const before = a.version;
+      const update = a.applyExternal(changes);
+      if (update) d.post({ type: "updates", session: a.session, from: before, updates: [update] });
+    }
+    // Only when nothing else is queued is the document's text the state after this event: compare then. Edits that
+    // did not touch each other's lines agree; the ones that did are a race no authority can win without a version.
+    if (this.#pending === 0 && normalizeEol(d.port.getText()) !== a.text) this.resync();
+  }
+
+  handle(msg: WebToHost): Promise<void> {
+    return this.run(async () => {
+      switch (msg.type) {
+        case "ready":
+          this.ready = true;
+          this.init();
+          return;
+        case "push":
+          await this.push(msg);
+          return;
+        case "error":
+          this.#deps.report?.(msg.message);
+          return;
+        case "request": {
+          try {
+            const result = await this.#deps.answer(msg.request);
+            this.#deps.post({ type: "response", id: msg.id, ok: true, result });
+          } catch (e) {
+            this.#deps.post({
+              type: "response",
+              id: msg.id,
+              ok: false,
+              error: e instanceof Error ? e.message : String(e),
+            });
+          }
+        }
+      }
+    });
+  }
+}
+
+/** Whether a document event is exactly the edits we asked for (same ranges and text, in any order). */
+function sameEdits(ours: LineEdit[], event: DocChange[]): boolean {
+  if (ours.length !== event.length) return false;
+  const key = (e: DocChange) =>
+    `${e.start.line}:${e.start.character}-${e.end.line}:${e.end.character}=${normalizeEol(e.text)}`;
+  const mine = ours.map(key).sort();
+  const theirs = event.map(key).sort();
+  return mine.every((k, i) => k === theirs[i]);
+}

@@ -19,7 +19,9 @@ import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { register as registerCspell } from "./features/cspell.ts";
+import { type FwmdEditorApi, register as registerFwmdEditor } from "./features/fwmd-editor.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
+import { projectOf } from "./features/guide-source.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
@@ -86,6 +88,8 @@ export interface VernApi {
   lastSelection(): SelectionState | undefined;
   /** The Grammar Guide viewer, working copies and editor (features/guide.ts). */
   readonly guide: GuideApi;
+  /** The live-preview custom editor for `*.fw.md` (spike, features/fwmd-editor.ts). */
+  readonly fwmdEditor: FwmdEditorApi;
   /** The one language-per-span resolution (language-host.ts); later features reuse it. */
   readonly languages: LanguageHost;
   /** The morpheme search page's state (features/search.ts). */
@@ -632,6 +636,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onEngineReady: engineReady.event,
   });
 
+  const fwmdEditor = registerFwmdEditor(context, {
+    project: () => (session.index ? projectOf(session.index) : undefined),
+    queryResults: (doc) => guide.queryResults(doc),
+  });
+
   const words = registerWords(context, {
     search,
     languages,
@@ -674,6 +683,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     getPanGloss: () => panGloss.get(),
     onDidChangePanGloss: panGlossChanged.event,
     guide,
+    fwmdEditor,
     languages,
     searchState: () => search.state(),
     wordsView: () => words.controller.view(),

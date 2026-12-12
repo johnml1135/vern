@@ -2,6 +2,12 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
+## Unreleased
+
+### New
+
+- **Live Guide editor (preview).** A `*.fw.md` file can open in an editor that shows it the way it reads: headings, bold, the vernacular text in its own font and colour, interlinear examples, tables and `motif-query` cards drawn as in the Guide preview, with the markup hidden on every line except the one your caret is on (like Obsidian's live preview). It is opt-in: the text editor stays the default. Use **Reopen Editor With… > Vern: Live Guide editor (preview)**, `Vern: Open Guide in the live editor (preview)`, or set `workbench.editorAssociations` for `*.fw.md` to `vern.fwmdLive`; `Vern: Reopen Guide as text` goes back. It edits the same document as the text editor, so save, undo and redo (VS Code's own), the dirty dot, Git and a text editor open beside it all keep working. Fonts, language and direction come from the file's front matter `writingSystems`, then from the open project; a file that names none uses the editor font. `motif-query` cards show the Guide's live result (the same run the preview and the Problems panel share). Squiggles, hover analysis and quick fixes come from the same providers as in the text editor. Known limits: each keystroke is its own undo step (VS Code keeps the one undo stack), one live editor per document, no structured pickers yet, and a quick second edit from another editor while you type on a line it moves can reset the page (your last keystrokes in that instant are lost). See `docs/walkthroughs/live-guide-editor.md`.
+
 ## 0.3.1 (Preview)
 
 First Visual Studio Marketplace release. Changes since 0.2.0:

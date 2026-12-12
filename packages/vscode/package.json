@@ -222,6 +222,14 @@
       {
         "command": "vern.vernacular.configure",
         "title": "Vern: Configure Vernacular Font"
+      },
+      {
+        "command": "vern.fwmd.openLive",
+        "title": "Vern: Open Guide in the live editor (preview)"
+      },
+      {
+        "command": "vern.fwmd.openText",
+        "title": "Vern: Reopen Guide as text"
       }
     ],
     "colors": [
@@ -592,6 +600,16 @@
           "command": "vern.guide.run",
           "when": "editorLangId == fwmd && resourceScheme == file",
           "group": "navigation"
+        },
+        {
+          "command": "vern.fwmd.openLive",
+          "when": "resourceFilename =~ /\\.fw\\.md$/ && activeCustomEditorId != vern.fwmdLive",
+          "group": "navigation"
+        },
+        {
+          "command": "vern.fwmd.openText",
+          "when": "activeCustomEditorId == vern.fwmdLive",
+          "group": "navigation"
         }
       ],
       "editor/context": [
@@ -679,10 +697,22 @@
           "icon": "media/vern.svg"
         }
       ]
-    }
+    },
+    "customEditors": [
+      {
+        "viewType": "vern.fwmdLive",
+        "displayName": "Vern: Live Guide editor (preview)",
+        "selector": [
+          {
+            "filenamePattern": "*.fw.md"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
   },
   "scripts": {
-    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.guide.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts",
+    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.guide.config.ts && vite build --config vite.fwmd.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts",
     "test": "npm run build && node build.mjs --tests && vscode-test"
   },
   "dependencies": {
@@ -690,6 +720,7 @@
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
     "@vern/fwmd": "*",
+    "@vern/fwmd-live": "*",
     "@vern/ui": "*"
   },
   "devDependencies": {
@@ -701,6 +732,7 @@
     "@vscode/tree-sitter-wasm": "^0.3.1",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
+    "playwright-core": "^1.65.2",
     "react": "^19",
     "react-dom": "^19",
     "vite": "^8.4.1",
