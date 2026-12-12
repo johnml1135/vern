@@ -1,0 +1,28 @@
+{
+  "name": "vern-test-shown-editor",
+  "displayName": "Vern test: a stand-in for the live Guide editor",
+  "publisher": "vern-test",
+  "version": "0.0.0",
+  "private": true,
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onCustomEditor:vern.fwmdLive"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "vern.fwmdLive",
+        "displayName": "Vern test: live Guide editor stand-in",
+        "selector": [
+          {
+            "filenamePattern": "*.fw.md"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
+  }
+}
