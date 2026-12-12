@@ -21,7 +21,7 @@ import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps } from "./guide-qu
 import { debounced, queryRefresher } from "./guide-query-refresh.ts";
 import { guideReferences } from "./guide-references.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
-import { blockAtLine, blockStartLines, lineOfBlock } from "./guide-sync.ts";
+import { blockAtLine, lineOfBlock, readStartLines } from "./guide-sync.ts";
 import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
 
 export interface GuideDeps {
@@ -245,12 +245,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const linesOf = (doc: vscode.TextDocument): number[] => {
     const key = doc.uri.toString();
     if (starts?.uri !== key || starts.version !== doc.version) {
-      const { document, text, sourceLine } = read(doc.getText());
-      // Non-decreasing even if an export lists a section's fields out of order.
-      let prev = 0;
-      const lines = blockStartLines(text, document.blocks).map(
-        (l) => (prev = Math.max(prev, sourceLine(l))),
-      );
+      const lines = readStartLines(read(doc.getText()));
       starts = { uri: key, version: doc.version, lines };
     }
     return starts.lines;

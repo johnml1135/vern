@@ -1,5 +1,5 @@
 // Scroll sync between the fwmd editor and the Guide preview. Pure, so it is unit-tested without VS Code.
-import type { Block } from "@vern/fwmd";
+import type { Block, GuideRead } from "@vern/fwmd";
 
 /** Zero-based line of a source offset. */
 export function lineOfOffset(text: string, offset: number): number {
@@ -21,6 +21,18 @@ export function blockStartLines(text: string, blocks: readonly Block[]): number[
     out.push(prev);
   }
   return out;
+}
+
+/**
+ * The first line of each block of a read Guide, in the lines of the file the editor shows (an export's blocks are
+ * read from converted text, so each start is mapped back). Non-decreasing, even for an export that lists a section's
+ * fields out of order.
+ */
+export function readStartLines(read: GuideRead): number[] {
+  let prev = 0;
+  return blockStartLines(read.text, read.document.blocks).map(
+    (l) => (prev = Math.max(prev, read.sourceLine(l))),
+  );
 }
 
 /** The block an editor line belongs to: the last block starting at or before it (the first one above all). */

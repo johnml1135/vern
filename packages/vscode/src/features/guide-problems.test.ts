@@ -1,4 +1,4 @@
-import { checkInterlinears, parse } from "@vern/fwmd";
+import { checkInterlinears, parse, readGuide } from "@vern/fwmd";
 import { describe, expect, test } from "vitest";
 import { guideProblems, wordColumns } from "./guide-problems.ts";
 
@@ -120,5 +120,56 @@ describe("guideProblems", () => {
     expect(
       guideProblems(TEXT, doc, { state: "checked", interlinears: [], unsupported: [] }),
     ).toEqual([]);
+  });
+});
+
+describe("an export's problems are on the export's own lines (#244)", () => {
+  const section = (n: number, discussion: string) =>
+    [
+      "---",
+      "fwmd: 1",
+      `record: "/lists/GDR/GDR-${n}"`,
+      `guid: 00000000-0000-0000-0000-00000000000${n}`,
+      'parent: ""',
+      `position: ${n}`,
+      "---",
+      "",
+      "::: {field=title}",
+      `Section ${n}`,
+      ":::",
+      "",
+      "::: {field=description}",
+      "",
+      ":::",
+      "",
+      "::: {field=discussion}",
+      discussion,
+      ":::",
+      "",
+    ].join("\n");
+  const example = [
+    "Intro.",
+    "",
+    "::: {.interlinear}",
+    "word: [membaca buku]{.v}",
+    "morphemes: [mem-baca buku]{.v}",
+    "gloss: AV-read",
+    ":::",
+  ].join("\n");
+  const text = `${section(1, "First.")}\n${section(2, example)}`;
+
+  test("the word line of the example is the export's word line, and the columns are the word's", async () => {
+    const read = readGuide(text);
+    expect(read.isExport).toBe(true);
+    const checks = await checkInterlinears(read.document, { unavailable: "engine-not-loaded" });
+    const problems = guideProblems(read.text, read.document, checks);
+    const mis = problems.find((p) => p.code === "guide.interlinear-misaligned");
+    expect(mis).toBeDefined();
+    const source = text.split("\n");
+    const line = read.sourceLine(mis?.range.start.line ?? -1);
+    expect(source[line]).toBe("word: [membaca buku]{.v}");
+    expect(line).toBe(source.findIndex((l) => l.startsWith("word:")));
+    // Without the mapping the same problem is on a line of the converted text, which is another line.
+    expect(mis?.range.start.line).not.toBe(line);
   });
 });
