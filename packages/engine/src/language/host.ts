@@ -11,6 +11,8 @@ export interface LanguageSettings {
   projectDefault: string;
   /** The project's default analysis writing system: what unmarked text in a `.fw.md` file is. */
   projectAnalysis?: string;
+  /** The project's vernacular writing-system tags (see `LanguageSources.vernacular`). */
+  projectVernacular?: readonly string[];
 }
 
 /** A file as the host read it; `path` is relative to the workspace, `/` or `\` separated. */
@@ -45,6 +47,7 @@ export function languageSourcesFor(
     ...(file_ ? { file: file_ } : {}),
     ...(folder ? { folder } : {}),
     ...(settings.config?.languages.length ? { config: settings.config.languages } : {}),
+    ...(settings.projectVernacular?.length ? { vernacular: settings.projectVernacular } : {}),
     default: settings.projectDefault,
   };
 }

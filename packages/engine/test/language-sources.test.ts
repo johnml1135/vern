@@ -118,6 +118,42 @@ describe("languageSourcesFor and precedence", () => {
     // Unmarked text keeps the file level.
     expect(resolveSpanLanguages({}, sources())).toEqual({ languages: ["en"], source: "file" });
   });
+  it("a {.v} span takes a vernacular from the config's languages, never the first entry blindly (#245)", () => {
+    const v = { vernacular: true } as const;
+    const sources = (config: string[], own = ["ta"]) => ({
+      file: ["en"],
+      config,
+      vernacular: own,
+      default: "ta",
+    });
+    expect(resolveSpanLanguages(v, sources(["en", "ta"]))).toEqual({
+      languages: ["ta"],
+      source: "config",
+    });
+    // The project's tag may carry a region or script the list does not.
+    expect(resolveSpanLanguages(v, sources(["en", "ta"], ["ta-Taml"])).languages).toEqual(["ta"]);
+    // A folder entry is filtered the same way and still beats the config.
+    expect(resolveSpanLanguages(v, { ...sources(["id"]), folder: ["en", "ta"] })).toEqual({
+      languages: ["ta"],
+      source: "folder",
+    });
+    // Another project's language is kept whole when no entry is the open project's.
+    expect(resolveSpanLanguages(v, sources(["sw", "en"]))).toEqual({
+      languages: ["sw", "en"],
+      source: "config",
+    });
+    // Unmarked text is not filtered.
+    expect(resolveSpanLanguages({}, sources(["en", "ta"], ["ta"]))).toEqual({
+      languages: ["en"],
+      source: "file",
+    });
+  });
+  it("languageSourcesFor carries the project's vernacular tags", () => {
+    expect(
+      languageSourcesFor(settings({ projectVernacular: ["ta"] }), { path: "x.txt", text: "x" })
+        .vernacular,
+    ).toEqual(["ta"]);
+  });
   it("span markup beats everything", () => {
     const r = resolveFileSpanLanguages(
       settings({ config }),
