@@ -14,7 +14,7 @@ import {
   type WorkspaceHit,
 } from "../../src/index.ts";
 
-// Integration: the public tam sample grammar (vern-sample.pin.json, fetched by scripts/fetch-sample.mjs) with the
+// Integration: the public tam sample grammar (vern-sample.pin.json, fetched by scripts/fetch-sample.mjs, which calls `ensureTamSample` in packages/vscode/test/fixtures/tam-sample.ts; the engine project cannot import it, tsc's rootDir) with the
 // pinned PanGloss. VERN_TEST_TAM is a COPY of the sample's project .fwdata; skipped when it or PANGLOSS_BIN is unset.
 const bin = process.env.PANGLOSS_BIN;
 const tam = process.env.VERN_TEST_TAM;
