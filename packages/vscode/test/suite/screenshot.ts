@@ -27,7 +27,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /**
  * Takes a picture of the VS Code window the test host runs in and returns the files written. It is the one helper
  * for walkthrough and README pictures (docs/walkthroughs/README.md). It shoots the whole X screen with ImageMagick
- * `import`, so it only works under a virtual display: it refuses `DISPLAY=:0` (on WSL that is the owner's desktop).
+ * `import`, so it only works under a virtual display: it refuses `DISPLAY=:0`/`:1` and a set `WAYLAND_DISPLAY` (on WSL that is the owner's desktop).
  * Without ImageMagick it returns [] and says so, unless `VERN_REQUIRE_SCREENSHOTS` is set (CI sets it).
  */
 export async function takeScreenshot(
@@ -36,7 +36,11 @@ export async function takeScreenshot(
 ): Promise<string[]> {
   assert.match(name, /^[\w.-]+$/, `a screenshot name is letters, digits, dot, dash: ${name}`);
   const display = process.env.DISPLAY ?? "";
-  assert.ok(display !== "" && display !== ":0", `no screenshots on DISPLAY=${display}: use xvfb`);
+  // WSLg's display is :0, :0.0 or (rarely) :1 with a Wayland socket: refuse all of them, only xvfb is allowed.
+  assert.ok(
+    display !== "" && !/^:[01](\.\d+)?$/.test(display) && !process.env.WAYLAND_DISPLAY,
+    `no screenshots on DISPLAY=${display}${process.env.WAYLAND_DISPLAY ? " with WAYLAND_DISPLAY set" : ""}: use xvfb`,
+  );
   const probe = spawnSync("import", ["-version"], { stdio: "ignore" });
   if (probe.error) {
     if (process.env.VERN_REQUIRE_SCREENSHOTS) throw new Error("ImageMagick `import` is missing");
