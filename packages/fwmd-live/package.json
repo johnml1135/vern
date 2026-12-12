@@ -8,7 +8,8 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
-    }
+    },
+    "./live.css": "./src/live.css"
   },
   "dependencies": {
     "@codemirror/collab": "^6.1.1",

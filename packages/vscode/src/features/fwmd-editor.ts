@@ -1,0 +1,244 @@
+// The live-preview editor for `*.fw.md` (spike, epic #237): a CustomTextEditorProvider hosting CodeMirror 6 in a
+// webview. The TextDocument stays the source of truth: the webview edits a replica, and its changes come back here as
+// WorkspaceEdits, so undo, dirty state, save, git and the other views keep working. The sync logic is the vscode-free
+// `SyncSession` of @vern/fwmd-live (tested without vscode); this file is the vscode wiring.
+import { randomBytes } from "node:crypto";
+import type { Project } from "@vern/fwmd";
+import {
+  type HostToWeb,
+  type LiveConfig,
+  type Request,
+  type Response,
+  SyncSession,
+  type WebToHost,
+} from "@vern/fwmd-live";
+import * as vscode from "vscode";
+import { webviewHtml } from "../html.ts";
+import { pageRoot } from "../webview-panel.ts";
+
+export const FWMD_LIVE_VIEW_TYPE = "vern.fwmdLive";
+
+export interface FwmdEditorDeps {
+  /** The open project's analysis and vernacular writing systems, when a project is open. */
+  project(): Pick<Project, "analysis" | "vernacular" | "writingSystems"> | undefined;
+}
+
+const NO_PROJECT = {
+  analysis: "en",
+  vernacular: "qaa",
+  writingSystems: {
+    en: { lang: "en", dir: "ltr" as const, font: "" },
+    qaa: { lang: "qaa", dir: "ltr" as const, font: "" },
+  },
+};
+
+/** The live view's settings: the project's writing systems and `vern.vernacular.*`, as the text editor's painter reads them. */
+function liveConfig(deps: FwmdEditorDeps): LiveConfig {
+  const p = deps.project() ?? NO_PROJECT;
+  const c = vscode.workspace.getConfiguration("vern.vernacular");
+  const underline = c.get<string>("underline");
+  return {
+    analysis: p.analysis,
+    vernacular: p.vernacular.split(/[,\s]+/)[0] ?? p.vernacular,
+    writingSystems: p.writingSystems,
+    marks: {
+      color: c.get<string>("color") ?? "fern",
+      bold: c.get<boolean>("bold") ?? false,
+      italic: c.get<boolean>("italic") ?? false,
+      underline: underline === "solid" || underline === "dotted" ? underline : "none",
+      font: c.get<string>("font") ?? "off",
+    },
+  };
+}
+
+/** What the integration test can observe and drive. */
+export interface FwmdEditorApi {
+  /** Messages the host posted to the webview, newest last. */
+  posted(): readonly HostToWeb[];
+  /** Delivers a message as if the webview had sent it. */
+  receive(uri: vscode.Uri, msg: WebToHost): Promise<void>;
+  /** The webview's replica of the document, as the host believes it (`\n` line ends). */
+  authorityText(uri: vscode.Uri): string | undefined;
+  /** How many times the two sides could not be reconciled and the webview was reset. */
+  resyncs(): number;
+}
+
+const lsp = (s: vscode.DiagnosticSeverity): 1 | 2 | 3 | 4 => (s + 1) as 1 | 2 | 3 | 4;
+const wirePos = (p: vscode.Position) => ({ line: p.line, character: p.character });
+const toPos = (p: { line: number; character: number }) => new vscode.Position(p.line, p.character);
+
+const escapeHtml = (s: string) =>
+  s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+
+async function renderHover(content: unknown): Promise<string> {
+  const value =
+    typeof content === "string"
+      ? content
+      : content && typeof content === "object" && "value" in content
+        ? String((content as { value: unknown }).value)
+        : "";
+  if (!value) return "";
+  try {
+    // The Markdown extension's own renderer: the same HTML the text editor's hover shows.
+    const html = await vscode.commands.executeCommand<string>("markdown.api.render", value);
+    if (typeof html === "string") return html;
+  } catch {
+    // fall through to plain text
+  }
+  return `<pre>${escapeHtml(value)}</pre>`;
+}
+
+export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps): FwmdEditorApi {
+  const posted: HostToWeb[] = [];
+  const sessions = new Map<string, SyncSession>();
+  let resyncs = 0;
+  let sessionCounter = 0;
+
+  function sessionFor(document: vscode.TextDocument, webview: vscode.Webview): SyncSession {
+    let actions: (vscode.CodeAction | vscode.Command)[] = [];
+    const answer = async (request: Request): Promise<Response> => {
+      const uri = document.uri;
+      switch (request.method) {
+        case "hover": {
+          const hovers =
+            (await vscode.commands.executeCommand<vscode.Hover[]>(
+              "vscode.executeHoverProvider",
+              uri,
+              toPos(request.position),
+            )) ?? [];
+          const html = (
+            await Promise.all(hovers.flatMap((h) => h.contents).map((c) => renderHover(c)))
+          ).filter((h) => h !== "");
+          return { method: "hover", html };
+        }
+        case "codeActions": {
+          const range = new vscode.Range(toPos(request.start), toPos(request.end));
+          actions =
+            (await vscode.commands.executeCommand<(vscode.CodeAction | vscode.Command)[]>(
+              "vscode.executeCodeActionProvider",
+              uri,
+              range,
+              undefined,
+              20,
+            )) ?? [];
+          return {
+            method: "codeActions",
+            actions: actions.map((a, index) => ({ index, title: a.title })),
+          };
+        }
+        case "runAction": {
+          const action = actions[request.index];
+          if (!action) return { method: "runAction", done: false };
+          // A CodeAction carries an edit and/or a command; a bare Command is the command itself.
+          const isAction = "kind" in action || "edit" in action;
+          const edit = isAction ? (action as vscode.CodeAction).edit : undefined;
+          if (edit) await vscode.workspace.applyEdit(edit);
+          const run = isAction ? (action as vscode.CodeAction).command : (action as vscode.Command);
+          if (run?.command)
+            await vscode.commands.executeCommand(run.command, ...(run.arguments ?? []));
+          return { method: "runAction", done: true };
+        }
+      }
+    };
+    return new SyncSession({
+      port: {
+        getText: () => document.getText(),
+        applyEdits: (edits) => {
+          const edit = new vscode.WorkspaceEdit();
+          for (const e of edits)
+            edit.replace(document.uri, new vscode.Range(toPos(e.start), toPos(e.end)), e.text);
+          return Promise.resolve(vscode.workspace.applyEdit(edit));
+        },
+      },
+      post: (msg) => {
+        posted.push(msg);
+        if (posted.length > 500) posted.splice(0, 250);
+        void webview.postMessage(msg);
+      },
+      config: () => liveConfig(deps),
+      diagnostics: () =>
+        vscode.languages.getDiagnostics(document.uri).map((d) => ({
+          start: wirePos(d.range.start),
+          end: wirePos(d.range.end),
+          severity: lsp(d.severity),
+          message: d.message,
+          ...(d.source ? { source: d.source } : {}),
+          ...(d.code !== undefined
+            ? { code: String(typeof d.code === "object" ? d.code.value : d.code) }
+            : {}),
+        })),
+      answer,
+      nextSession: () => ++sessionCounter,
+      onResync: () => {
+        resyncs++;
+      },
+    });
+  }
+
+  const provider: vscode.CustomTextEditorProvider = {
+    resolveCustomTextEditor(document, panel) {
+      const dist = pageRoot(context, { dir: "fwmd-editor" });
+      panel.webview.options = { enableScripts: true, localResourceRoots: [dist] };
+      const asset = (ext: string) =>
+        panel.webview.asWebviewUri(vscode.Uri.joinPath(dist, `fwmd-editor.${ext}`)).toString();
+      panel.webview.html = webviewHtml({
+        nonce: randomBytes(16).toString("base64"),
+        cspSource: panel.webview.cspSource,
+        scriptUri: asset("js"),
+        styleUri: asset("css"),
+      });
+      const session = sessionFor(document, panel.webview);
+      const key = document.uri.toString();
+      sessions.set(key, session);
+      const subs: vscode.Disposable[] = [
+        panel.webview.onDidReceiveMessage((m: WebToHost) => void session.handle(m)),
+        vscode.workspace.onDidChangeTextDocument((e) => {
+          if (e.document !== document || e.contentChanges.length === 0) return;
+          const changes = e.contentChanges.map((c) => ({
+            start: wirePos(c.range.start),
+            end: wirePos(c.range.end),
+            text: c.text,
+          }));
+          void session.run(() => session.external(changes));
+        }),
+        vscode.languages.onDidChangeDiagnostics((e) => {
+          if (e.uris.some((u) => u.toString() === key)) session.sendDiagnostics();
+        }),
+        vscode.workspace.onDidChangeConfiguration((e) => {
+          if (e.affectsConfiguration("vern")) session.sendConfig();
+        }),
+      ];
+      panel.onDidDispose(() => {
+        for (const s of subs) s.dispose();
+        sessions.delete(key);
+      });
+    },
+  };
+
+  context.subscriptions.push(
+    vscode.window.registerCustomEditorProvider(FWMD_LIVE_VIEW_TYPE, provider, {
+      webviewOptions: { retainContextWhenHidden: true },
+      supportsMultipleEditorsPerDocument: false,
+    }),
+    vscode.commands.registerCommand("vern.fwmd.openLive", async (arg?: vscode.Uri) => {
+      const uri = arg ?? vscode.window.activeTextEditor?.document.uri;
+      if (!uri) return;
+      await vscode.commands.executeCommand("vscode.openWith", uri, FWMD_LIVE_VIEW_TYPE);
+    }),
+    vscode.commands.registerCommand("vern.fwmd.openText", async (arg?: vscode.Uri) => {
+      const uri = arg ?? vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      const target =
+        uri instanceof vscode.Uri ? uri : (uri as { uri?: vscode.Uri } | undefined)?.uri;
+      if (target) await vscode.commands.executeCommand("vscode.openWith", target, "default");
+    }),
+  );
+
+  return {
+    posted: () => posted,
+    receive: async (uri, msg) => {
+      await sessions.get(uri.toString())?.handle(msg);
+    },
+    authorityText: (uri) => sessions.get(uri.toString())?.authority?.text,
+    resyncs: () => resyncs,
+  };
+}
