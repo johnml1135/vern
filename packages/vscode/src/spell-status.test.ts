@@ -93,6 +93,38 @@ describe("the per-document spell status item (#225)", () => {
     expect(noLang?.text).toBe("$(check) Spell: on (some text skipped: no language)");
   });
 
+  it("says the true total when VS Code is given only a window of the findings (#283)", () => {
+    const v = textOf(facts({ outcome: "on", window: { found: 44_734, marked: 500 } }));
+    expect(v?.text).toBe("$(check) Spell: 44,734 words not recognised");
+    expect(v?.tooltip).toContain("44,734");
+    expect(v?.tooltip).toContain("500 nearest");
+    expect(v?.action).toEqual({ kind: "command", id: "vern.spell.nextMisspelling" });
+    const some = textOf(
+      facts({
+        outcome: "on",
+        window: { found: 600, marked: 500 },
+        unrouted: { languages: ["ta"] },
+      }),
+    );
+    expect(some?.text).toBe(
+      "$(check) Spell: 600 words not recognised (some text skipped: no grammar for Tamil)",
+    );
+    // Every finding is marked: nothing to explain, the item is as before.
+    expect(textOf(facts({ outcome: "on", window: { found: 40, marked: 40 } }))?.text).toBe(
+      "$(check) Spell: on",
+    );
+    // A run still going says how far it is, not the total so far.
+    expect(
+      textOf(
+        facts({
+          outcome: "on",
+          progress: { done: 1, total: 9 },
+          window: { found: 44_734, marked: 500 },
+        }),
+      )?.text,
+    ).toContain("checking");
+  });
+
   it("says off, and why, for a markdown file outside the selector", () => {
     const v = textOf(facts({ vernDocument: false, languageId: "markdown", outcome: undefined }));
     expect(v?.text).toContain("Spell: off: not a vernacular document");

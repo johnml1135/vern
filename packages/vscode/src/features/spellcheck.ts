@@ -42,6 +42,7 @@ import { importFieldWorksWords } from "../spell-import.ts";
 import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
 import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
+import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
@@ -76,8 +77,10 @@ export interface SpellDeps {
 }
 
 export interface SpellFeature {
-  /** Findings of the last run per document uri. */
+  /** Findings of the last run per document uri: all of them, whatever VS Code is given as diagnostics (#283). */
   findings(uri: vscode.Uri): readonly SpellFinding[];
+  /** How many findings VS Code holds as diagnostics for the document: all of them up to `MARKER_WINDOW`, else the window around what is shown. */
+  markedOf(uri: vscode.Uri): number;
   /** Recheck every open vernacular document now (through the debounce-free runner, so an edit replaces it). */
   refreshAll(): Promise<void>;
   /** Drop every cached verdict and suggestion (a dictionary or a language's source changed). */
@@ -113,6 +116,11 @@ export const IMPORT_WORDS_COMMAND = "vern.spell.importFieldWorksWords";
 export const ADD_STEM_COMMAND = "vern.spell.addStem";
 export const ADD_STEM_OTHER_COMMAND = "vern.spell.addStemOther";
 export const EDIT_ADDED_COMMAND = "vern.spell.editAdded";
+export const NEXT_COMMAND = "vern.spell.nextMisspelling";
+export const PREVIOUS_COMMAND = "vern.spell.previousMisspelling";
+
+/** How long a scroll must rest before the diagnostics follow it. */
+const WINDOW_FOLLOW_MS = 120;
 
 const clamp = (v: number | undefined, lo: number, hi: number, d: number) =>
   Math.min(hi, Math.max(lo, Math.floor(v ?? d)));
@@ -159,6 +167,17 @@ const docLength = (doc: vscode.TextDocument): number =>
 /** Lines read beyond the screen each way, so a short scroll finds its lines checked. */
 const VISIBLE_MARGIN_LINES = 40;
 
+/** What the text editors showing `doc` can see right now, without a margin; the whole document when none does. */
+function viewOffsets(doc: vscode.TextDocument, shown: Pick<ShownDocuments, "textEditors">): Span[] {
+  const editors = shown.textEditors(doc);
+  if (editors.length === 0) return [[0, docLength(doc)]];
+  return mergeSpans(
+    editors.flatMap((e) =>
+      e.visibleRanges.map((r): Span => [doc.offsetAt(r.start), doc.offsetAt(r.end)]),
+    ),
+  );
+}
+
 /** What the text editors showing `doc` can see, with a margin; the whole document when none does, as for a live Guide editor (#103). */
 function visibleOffsets(
   doc: vscode.TextDocument,
@@ -199,6 +218,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const deleted = new Set<string>();
   // Uris with diagnostics in the collection, so a delete of anything else is a no-op.
   const published = new Set<string>();
+  // What VS Code holds per document: the findings of the last run and the indexes of those given as diagnostics (#283).
+  const marked = new Map<
+    string,
+    { doc: vscode.TextDocument; findings: readonly SpellFinding[]; indexes: number[] }
+  >();
+  const follow = new Map<string, ReturnType<typeof setTimeout>>();
   const lists = new IgnoreLists("ignore");
   const wordLists = new IgnoreLists("words");
   const rootOf = (uri: vscode.Uri): string | undefined =>
@@ -268,6 +293,47 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
   };
 
+  /**
+   * Gives VS Code the diagnostics for a document: every finding when they fit, else the window around what the editors
+   * show (#283). The collection is set only when the chosen findings changed, so a scroll within them costs nothing.
+   */
+  function showWindow(key: string, force = false): void {
+    const m = marked.get(key);
+    if (!m) return;
+    const indexes = windowIndexes(m.findings, viewOffsets(m.doc, deps.shown));
+    const same =
+      !force && indexes.length === m.indexes.length && indexes.every((v, i) => v === m.indexes[i]);
+    if (same) return;
+    m.indexes = indexes;
+    const severity = settings().severity;
+    collection.set(
+      m.doc.uri,
+      indexes.map((i) => {
+        const f = m.findings[i] as SpellFinding;
+        const d = new vscode.Diagnostic(
+          new vscode.Range(m.doc.positionAt(f.start), m.doc.positionAt(f.end)),
+          messageOf(f),
+          diagSeverity(severity[f.category]),
+        );
+        d.source = SOURCE;
+        d.code = f.category;
+        return d;
+      }),
+    );
+  }
+  /** A scroll or a new editor moved what is shown: the window follows once it rests. */
+  function followView(doc: vscode.TextDocument): void {
+    const key = doc.uri.toString();
+    if (!marked.has(key) || follow.has(key)) return;
+    follow.set(
+      key,
+      setTimeout(() => {
+        follow.delete(key);
+        showWindow(key);
+      }, WINDOW_FOLLOW_MS),
+    );
+  }
+
   const controller = new SpellController<vscode.TextDocument & SpellDoc>({
     settings,
     ...(addedStems ? { addedStems } : {}),
@@ -319,22 +385,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     publish: (doc, findings) => {
       published.add(doc.uri.toString());
       deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
-      collection.set(
-        doc.uri,
-        findings.map((f) => {
-          const d = new vscode.Diagnostic(
-            new vscode.Range(doc.positionAt(f.start), doc.positionAt(f.end)),
-            messageOf(f),
-            diagSeverity(settings().severity[f.category]),
-          );
-          d.source = SOURCE;
-          d.code = f.category;
-          return d;
-        }),
-      );
+      marked.set(doc.uri.toString(), { doc, findings, indexes: [] });
+      showWindow(doc.uri.toString(), true);
     },
     clear: (doc) => {
       published.delete(doc.uri.toString());
+      marked.delete(doc.uri.toString());
       collection.delete(doc.uri);
     },
     accepted: (document, share) => acceptedShares.fire({ document, share }),
@@ -619,6 +675,33 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       );
   };
 
+  /** Moves the cursor to the next or previous finding of the active document, past the window VS Code marks (#283). */
+  const step = async (direction: 1 | -1): Promise<SpellFinding | undefined> => {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor) return undefined;
+    const findings = controller.findings(editor.document.uri.toString());
+    if (findings.length === 0) {
+      void vscode.window.showInformationMessage(
+        "Vern: no words not recognised in this document (yet).",
+      );
+      return undefined;
+    }
+    const at = editor.document.offsetAt(editor.selection.active);
+    // Past the last (or before the first) word the search starts again at the other end.
+    const f =
+      direction === 1
+        ? (nextFinding(findings, at) ?? findings[0])
+        : (previousFinding(findings, at) ?? findings.at(-1));
+    if (!f) return undefined;
+    const range = new vscode.Range(
+      editor.document.positionAt(f.start),
+      editor.document.positionAt(f.end),
+    );
+    editor.selection = new vscode.Selection(range.start, range.end);
+    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    return f;
+  };
+
   const selector = () =>
     vscode.workspace
       .getConfiguration("vern")
@@ -648,6 +731,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     // Early exit: a file never opened or checked has nothing to clear.
     for (const k of gone) {
       controller.forget(k);
+      marked.delete(k);
       const d = docs.get(k);
       collection.delete(d ? d.uri : vscode.Uri.parse(k));
       if (d) deleted.add(k);
@@ -669,6 +753,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.commands.registerCommand(ADD_STEM_COMMAND, addStem),
     vscode.commands.registerCommand(ADD_STEM_OTHER_COMMAND, addStemOther),
     vscode.commands.registerCommand(EDIT_ADDED_COMMAND, editAdded),
+    vscode.commands.registerCommand(NEXT_COMMAND, () => step(1)),
+    vscode.commands.registerCommand(PREVIOUS_COMMAND, () => step(-1)),
     { dispose: () => registration?.dispose() },
     { dispose: () => controller.dispose() },
     vscode.workspace.onDidOpenTextDocument((d) => {
@@ -688,9 +774,19 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         );
     }),
     // Scrolling reads only the lines that came into view.
-    vscode.window.onDidChangeTextEditorVisibleRanges((e) => scheduleDoc(e.textEditor.document)),
+    vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
+      scheduleDoc(e.textEditor.document);
+      followView(e.textEditor.document);
+    }),
+    vscode.window.onDidChangeVisibleTextEditors(() => {
+      for (const m of marked.values()) followView(m.doc);
+    }),
+    { dispose: () => follow.forEach((t) => void clearTimeout(t)) },
     vscode.workspace.onDidCloseTextDocument((d) => {
       controller.close(track(d));
+      marked.delete(d.uri.toString());
+      clearTimeout(follow.get(d.uri.toString()));
+      follow.delete(d.uri.toString());
       docs.delete(d.uri.toString());
       published.delete(d.uri.toString());
       deleted.delete(d.uri.toString());
@@ -728,6 +824,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   return {
     findings: (uri) => controller.findings(uri.toString()),
+    markedOf: (uri) => marked.get(uri.toString())?.indexes.length ?? 0,
     refreshAll,
     clearCaches: () => caches.clear(),
     spellEngine,

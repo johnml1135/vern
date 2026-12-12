@@ -143,6 +143,14 @@
         "title": "Vern: Add Word to the Spell-Check Word List"
       },
       {
+        "command": "vern.spell.nextMisspelling",
+        "title": "Vern: Next Misspelling"
+      },
+      {
+        "command": "vern.spell.previousMisspelling",
+        "title": "Vern: Previous Misspelling"
+      },
+      {
         "command": "vern.spell.importFieldWorksWords",
         "title": "Vern: Import FieldWorks Added Words"
       },

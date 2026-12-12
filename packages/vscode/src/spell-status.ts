@@ -6,7 +6,7 @@ export type SpellStatusReason =
   /** Batches are running; `done` of about `total` words are checked (absent: not counted yet). */
   | { kind: "checking"; done?: number; total?: number }
   /** Every word was checked, but `skipped`: text in those languages (empty: in none) had no grammar and was left out (absent: nothing was). */
-  | { kind: "on"; skipped?: readonly string[] }
+  | { kind: "on"; skipped?: readonly string[]; window?: { found: number; marked: number } }
   | { kind: "turned-off" }
   | { kind: "no-project" }
   /** Outside `vern.analysis.documentSelector`: the kind of document, as VS Code names it (`markdown`). */
@@ -36,6 +36,7 @@ export function reasonOf(
   unrouted: { languages: readonly string[] } | undefined,
   readFailed = false,
   progress?: { done: number; total: number },
+  window?: { found: number; marked: number },
 ): SpellStatusReason {
   switch (outcome) {
     case "engine-unavailable":
@@ -50,7 +51,11 @@ export function reasonOf(
     case undefined:
       return readFailed ? { kind: "engine" } : { kind: "checking" };
     case "on":
-      return unrouted ? { kind: "on", skipped: unrouted.languages } : { kind: "on" };
+      return {
+        kind: "on",
+        ...(unrouted ? { skipped: unrouted.languages } : {}),
+        ...(window && window.found > window.marked ? { window } : {}),
+      };
     default:
       // No words: the read failed (its engine would not start); else words in no language a grammar covers, or in
       // none at all; else the document simply has no words.
@@ -76,12 +81,24 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
         action: { kind: "setting", id: "vern.spell" },
       };
     case "on": {
-      if (r.skipped) {
-        const none = r.skipped.length === 0;
-        const why = none ? "no language" : `no grammar for ${list(r.skipped)}`;
+      const skip = r.skipped
+        ? ` (some text skipped: ${r.skipped.length === 0 ? "no language" : `no grammar for ${list(r.skipped)}`})`
+        : "";
+      const skipNote = r.skipped
+        ? ` The text with ${r.skipped.length === 0 ? "no language" : `no grammar for ${list(r.skipped)}`} was not checked.`
+        : "";
+      if (r.window) {
+        const found = r.window.found.toLocaleString("en");
         return {
-          text: `$(check) Spell: on (some text skipped: ${why})`,
-          tooltip: `Vern checked the rest of this document, but not the text with ${why}. Click for the spelling settings.`,
+          text: `$(check) Spell: ${found} words not recognised${skip}`,
+          tooltip: `Vern checked every word of this document and found ${found} not recognised. The editor and the Problems panel mark the ${r.window.marked.toLocaleString("en")} nearest to where you are looking and follow you as you scroll; click, or use Vern: Next Misspelling and Previous Misspelling, to step through all of them.${skipNote}`,
+          action: { kind: "command", id: "vern.spell.nextMisspelling" },
+        };
+      }
+      if (r.skipped) {
+        return {
+          text: `$(check) Spell: on${skip}`,
+          tooltip: `Vern checked the rest of this document, but not the text with ${r.skipped.length === 0 ? "no language" : `no grammar for ${list(r.skipped)}`}. Click for the spelling settings.`,
           action: { kind: "setting", id: "vern.spell" },
         };
       }
@@ -154,6 +171,8 @@ export interface SpellStatusFacts {
   outcome: SpellOutcome | undefined;
   /** `SpellController.progressOf` for the document. */
   progress: { done: number; total: number } | undefined;
+  /** Findings of the latest run and how many of them VS Code holds as diagnostics (#283). */
+  window?: { found: number; marked: number };
   /** `AnalysisFeature.unroutedOf` for the document. */
   unrouted: { languages: readonly string[] } | undefined;
   /** `AnalysisFeature.readFailed` for the document. */
@@ -166,5 +185,5 @@ export function statusReasonOf(f: SpellStatusFacts): SpellStatusReason | undefin
   if (!f.enabled) return { kind: "turned-off" };
   if (!f.hasProject) return { kind: "no-project" };
   if (!f.vernDocument) return { kind: "not-read", languageId: f.languageId };
-  return reasonOf(f.outcome, f.unrouted, f.readFailed, f.progress);
+  return reasonOf(f.outcome, f.unrouted, f.readFailed, f.progress, f.window);
 }
