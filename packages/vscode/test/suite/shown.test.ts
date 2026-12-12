@@ -156,7 +156,7 @@ suite("vern shown documents", () => {
 
     // A short Guide: one misaligned example and one word the grammar rejects, so the panel is readable.
     const text =
-      '---\nfwmd: 1\nanalysis: "fr"\nvernacular: "en"\n---\n\n# Prefixes\n\n## GA-1 The prefix\n\nThe form [taga]{.v} is a word, and so is [ga]{.v}. A person wrote [tada]{.v} here.\n\n::: {.interlinear}\nword: [taga ga]{.v}\nmorphemes: [ta-ga ga]{.v}\ngloss: PFX-root\n:::\n';
+      '---\nfwmd: 1\nanalysis: "fr"\nvernacular: "en"\n---\n\n# Prefixes\n\n## GA-1 The prefix\n\nThe form [taga]{.v} is a word, and so is [ga]{.v}. A person wrote [tada]{.v} here.\n\n::: {.interlinear}\nword: [taga ga]{.v}\nmorphemes: [taga ga]{.v}\ngloss: PFX-root\n:::\n';
     const uri = await openInCustomEditor(text);
     if (bin && witness)
       await until(() => api.spellFindings(uri).length > 0, "a spell finding", 60_000);
@@ -167,7 +167,7 @@ suite("vern shown documents", () => {
       ["Default Dark Modern", "dark"],
     ] as const) {
       await cfg.update("workbench.colorTheme", theme, g);
-      await vscode.commands.executeCommand("workbench.actions.view.problems");
+      await vscode.commands.executeCommand("workbench.panel.markers.view.focus");
       await sleep(3000);
       await vscode.commands.executeCommand("notifications.clearAll");
       execFileSync("import", [
