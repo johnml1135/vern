@@ -138,7 +138,6 @@ suite("vern integration on the tam sample", () => {
     await takeScreenshot("spell-tamil-hover", { theme: "light", settleMs: 3000 });
     await vscode.commands.executeCommand("editor.action.quickFix");
     await takeScreenshot("spell-tamil-quickfix", { theme: "light", settleMs: 3000 });
-    await vscode.commands.executeCommand("closeCodeActionWidget");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
