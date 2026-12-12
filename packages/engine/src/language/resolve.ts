@@ -28,14 +28,19 @@ function dedupe(languages: readonly string[]): string[] {
 /**
  * Picks the first declared source that has any language: markup (the span's own `languages`),
  * then file, folder map, config, default. Sources are not merged; the winner keeps its order.
+ *
+ * A span marked vernacular with no language of its own (`{.v}` in a file that names no vernacular, #245) skips the
+ * file level, which for a `.fw.md` is the analysis language it is not in, and so takes the folder map, then the
+ * config, then the project's default vernacular. A vernacular the file's front matter names is still markup, and
+ * wins over all of them.
  */
 export function resolveSpanLanguages(
-  span: Pick<Span, "languages">,
+  span: Pick<Span, "languages" | "vernacular">,
   sources: LanguageSources,
 ): ResolvedLanguages {
   const steps: [LanguageSource, readonly string[] | undefined][] = [
     ["markup", span.languages],
-    ["file", sources.file],
+    ["file", span.vernacular ? undefined : sources.file],
     ["folder", sources.folder],
     ["config", sources.config],
   ];

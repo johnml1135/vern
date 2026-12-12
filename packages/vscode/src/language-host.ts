@@ -46,7 +46,10 @@ export interface LanguageHost {
   sourcesResolver(): Promise<((file: HostFile) => LanguageSources) | undefined>;
   /** Forgets the resolver: a config file, a workspace folder or the project changed, so the next call reads them again. */
   invalidate(): void;
-  resolve(file: HostFile, span: Pick<Span, "languages">): Promise<ResolvedLanguages | undefined>;
+  resolve(
+    file: HostFile,
+    span: Pick<Span, "languages" | "vernacular">,
+  ): Promise<ResolvedLanguages | undefined>;
   /**
    * The project file layer of how vernacular text looks for `file`: the `vernacular` object and each writing
    * system's `font` of the merged `.pangloss/pangloss.config.json` files of the folder that owns it (the same

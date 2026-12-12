@@ -14,7 +14,7 @@ import {
   type WorkspaceOutcome,
 } from "@vern/engine";
 import type { CodeExtractors } from "@vern/extract";
-import { type FwmdDocument, fenceValues } from "@vern/fwmd";
+import { type FwmdDocument, fenceValues, isGuideFile } from "@vern/fwmd";
 import type { GuideQueryHit, GuideQueryOutcome, GuideQueryResult } from "@vern/ui/host";
 
 /** Hits listed per block; the counts still cover them all. */
@@ -106,7 +106,7 @@ function globRe(glob: string): RegExp {
  * corpus: its own words, including the query it shows, would answer itself.
  */
 export function searched(files: SourceFile[], paths: readonly string[] | undefined): SourceFile[] {
-  const own = files.filter((f) => !/\.fw\.md$/i.test(f.path));
+  const own = files.filter((f) => !isGuideFile(f.path));
   if (!paths) return own;
   const tests = paths.map((p) => {
     const n = norm(p);

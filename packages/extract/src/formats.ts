@@ -1,3 +1,4 @@
+import { GUIDE_EXTENSION } from "@vern/fwmd";
 import type { CodeLanguage } from "./code.ts";
 import { jsonExtractor } from "./json.ts";
 import { fwmdExtractor, markdownExtractor } from "./markdown.ts";
@@ -18,7 +19,7 @@ interface Format {
 
 /** The one table of readable formats: extension and language id to reader. */
 const FORMATS: Format[] = [
-  { extensions: [".fw.md"], reader: { extractor: fwmdExtractor } },
+  { extensions: [GUIDE_EXTENSION], languageIds: ["fwmd"], reader: { extractor: fwmdExtractor } },
   {
     extensions: [".md", ".markdown"],
     languageIds: ["markdown"],

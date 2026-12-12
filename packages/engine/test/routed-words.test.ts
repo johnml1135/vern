@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type CatalogProject,
   FakeEngine,
+  languageSourcesFor,
   routedWordAtOffset,
   routedWordsOfText,
   type WordRouting,
@@ -234,5 +235,53 @@ describe("the span's declared languages in order (O24)", () => {
     const { r } = await routing();
     const got = await routedWordsOfText({ path: "a.txt", text: "kitabu" }, { routing: r });
     expect(got.ok && got.value.words[0]).not.toHaveProperty("languages");
+  });
+});
+
+describe("{.v} spans in a .fw.md that names no vernacular (#245)", () => {
+  const TA = "/cache/ta.fwdata";
+  const settings = { projectDefault: "ta", projectAnalysis: "en" };
+  const read = async (
+    raw: string,
+    extra: Partial<typeof settings> & {
+      config?: { languages: string[]; languageMap: Record<string, string[]> };
+    } = {},
+  ) => {
+    const { r } = await routing({
+      catalog: [{ project: TA, vernacular: ["ta"] }],
+      defaultProject: TA,
+      sources: (f) => languageSourcesFor({ ...settings, ...extra }, f),
+    });
+    const got = await routedWordsOfText({ path: "docs/x.fw.md", text: raw }, { routing: r });
+    return got.ok
+      ? { words: got.value.words.map((w) => w.text), unrouted: got.value.unrouted }
+      : got;
+  };
+  const NOTE = "A note: [மரம்]{.v} and [செல்]{.v} are words.\n";
+
+  it("routes them to the project's vernacular, and leaves the English prose alone", async () => {
+    expect(await read(NOTE)).toEqual({ words: ["மரம்", "செல்"], unrouted: 3 });
+  });
+
+  it("does the same when the front matter names only an analysis language", async () => {
+    expect(
+      (await read(`---\nfwmd: 1\nanalysis: "en"\n---\n\n${NOTE}`)) as { words: string[] },
+    ).toMatchObject({
+      words: ["மரம்", "செல்"],
+    });
+  });
+
+  it("lets the language map say which language the folder's vernacular spans are, ahead of the project", async () => {
+    const config = { languages: [], languageMap: { docs: ["swh"] } };
+    // No project covers swh, so the spans are unrouted: the map was believed, not the project default.
+    expect(await read(NOTE, { config })).toEqual({ words: [], unrouted: 5 });
+  });
+
+  it("lets a vernacular the front matter names win over both", async () => {
+    const config = { languages: [], languageMap: { docs: ["swh"] } };
+    const raw = `---\nfwmd: 1\nvernacular: "ta"\nwritingSystems:\n  ta:\n    lang: "ta"\n---\n\n${NOTE}`;
+    expect((await read(raw, { config })) as { words: string[] }).toMatchObject({
+      words: ["மரம்", "செல்"],
+    });
   });
 });

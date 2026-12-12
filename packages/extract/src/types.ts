@@ -24,6 +24,11 @@ export interface Span {
   readonly map: OffsetMap;
   /** Ordered language set from declared markup; absent when unknown. */
   readonly languages?: string[];
+  /**
+   * Marked as vernacular text (`{.v}`) without naming a language, because the file declares no vernacular. The host
+   * says which one: see `resolveSpanLanguages`. Never set together with `languages`.
+   */
+  readonly vernacular?: true;
   /** Absent means `prose`. */
   readonly role?: SpanRole;
 }

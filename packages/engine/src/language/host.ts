@@ -1,3 +1,4 @@
+import { isGuideFile } from "@vern/fwmd";
 import type { ResolvedConfig } from "../config/types.ts";
 import { fileLanguages } from "./file.ts";
 import { type LanguageSources, lookupFolderLanguages } from "./resolve.ts";
@@ -35,9 +36,7 @@ export function languageSourcesFor(
   // Unmarked text in an fwmd file is analysis (fieldworks-markdown.md): without a front-matter
   // `analysis`, the project's analysis language stands for it.
   const analysis =
-    file.path.toLowerCase().endsWith(".fw.md") && settings.projectAnalysis
-      ? [settings.projectAnalysis]
-      : undefined;
+    isGuideFile(file.path) && settings.projectAnalysis ? [settings.projectAnalysis] : undefined;
   const file_ = fileLanguages(file.path, file.text) ?? analysis;
   const folder = settings.config
     ? lookupFolderLanguages(settings.config.languageMap, file.path)

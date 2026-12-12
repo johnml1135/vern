@@ -96,6 +96,28 @@ describe("languageSourcesFor and precedence", () => {
     expect(at("notes/x.md", MD_LANGS)).toEqual({ languages: ["swh", "en"], source: "file" });
     expect(at("notes/x.fw.md", FWMD)).toEqual({ languages: ["en"], source: "file" });
   });
+  it("a {.v} span with no language of its own skips the file's analysis language (#245)", () => {
+    const v = { vernacular: true } as const;
+    const sources = (extra: object = {}) => ({ file: ["en"], default: "ta", ...extra });
+    // Nothing declared for the folder or the config: the project's default vernacular.
+    expect(resolveSpanLanguages(v, sources())).toEqual({ languages: ["ta"], source: "default" });
+    // The language map says which one it is, and beats the project default...
+    expect(resolveSpanLanguages(v, sources({ folder: ["sw"] }))).toEqual({
+      languages: ["sw"],
+      source: "folder",
+    });
+    // ...as the configured languages do, after the map.
+    expect(resolveSpanLanguages(v, sources({ config: ["id"] }))).toEqual({
+      languages: ["id"],
+      source: "config",
+    });
+    // A vernacular the file names is markup and beats both.
+    expect(
+      resolveSpanLanguages({ ...v, languages: ["ta-IN"] }, sources({ folder: ["sw"] })),
+    ).toEqual({ languages: ["ta-IN"], source: "markup" });
+    // Unmarked text keeps the file level.
+    expect(resolveSpanLanguages({}, sources())).toEqual({ languages: ["en"], source: "file" });
+  });
   it("span markup beats everything", () => {
     const r = resolveFileSpanLanguages(
       settings({ config }),

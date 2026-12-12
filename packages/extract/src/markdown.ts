@@ -151,13 +151,17 @@ interface Lang {
   vernacular?: string;
 }
 
-function attrLanguage(attrs: string, lang: Lang): string | undefined {
+/** A `{.v}` span in a file that names no vernacular writing system; the host picks the language. */
+const UNNAMED_VERNACULAR = Symbol("unnamed vernacular");
+type SpanLang = string | typeof UNNAMED_VERNACULAR | undefined;
+
+function attrLanguage(attrs: string, lang: Lang): SpanLang {
   const ws = /(?:^|\s)ws=(?:"([^"]*)"|'([^']*)'|([^\s}]+))/.exec(attrs);
   if (ws) {
     const id = (ws[1] ?? ws[2] ?? ws[3]) as string;
     return lang.ws(id);
   }
-  if (/(?:^|\s)\.v(?=\s|$)/.test(attrs)) return lang.vernacular;
+  if (/(?:^|\s)\.v(?=\s|$)/.test(attrs)) return lang.vernacular ?? UNNAMED_VERNACULAR;
   return undefined;
 }
 
@@ -165,7 +169,7 @@ function attrLanguage(attrs: string, lang: Lang): string | undefined {
 function applyFwmdSpans(
   items: Item[],
   lang: Lang,
-): { items: Item[]; langs: (string | undefined)[]; groups: number[] } {
+): { items: Item[]; langs: SpanLang[]; groups: number[] } {
   const ch = items.map((it) =>
     it === BREAK
       ? "\uE000"
@@ -177,7 +181,7 @@ function applyFwmdSpans(
   );
   const s = ch.join("");
   const removed = new Array<boolean>(items.length).fill(false);
-  const langs = new Array<string | undefined>(items.length).fill(undefined);
+  const langs = new Array<SpanLang>(items.length).fill(undefined);
   const groups = new Array<number>(items.length).fill(0);
   const drop = (a: number, b: number) => {
     for (let k = a; k < b; k++) removed[k] = true;
@@ -198,7 +202,7 @@ function applyFwmdSpans(
     }
   }
   const keep: Item[] = [];
-  const kl: (string | undefined)[] = [];
+  const kl: SpanLang[] = [];
   const kg: number[] = [];
   items.forEach((it, k) => {
     if (removed[k]) return;
@@ -211,12 +215,12 @@ function applyFwmdSpans(
 
 function toSpans(
   items: readonly Item[],
-  langs: readonly (string | undefined)[],
+  langs: readonly SpanLang[],
   groups: readonly number[],
 ): Span[] {
   const spans: Span[] = [];
   let cur: Unit[] = [];
-  let curLang: string | undefined;
+  let curLang: SpanLang;
   let curGroup = 0;
   const flush = () => {
     // Trim whitespace at both ends; an all-blank run is not prose.
@@ -228,7 +232,13 @@ function toSpans(
     cur = [];
     if (units.length === 0) return;
     const { text, map, raw } = spanFromUnits(units);
-    spans.push(curLang ? { text, raw, map, languages: [curLang] } : { text, raw, map });
+    spans.push(
+      curLang === UNNAMED_VERNACULAR
+        ? { text, raw, map, vernacular: true }
+        : curLang
+          ? { text, raw, map, languages: [curLang] }
+          : { text, raw, map },
+    );
   };
   items.forEach((it, k) => {
     if (it === BREAK) {

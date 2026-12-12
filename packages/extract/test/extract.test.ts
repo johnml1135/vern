@@ -399,9 +399,37 @@ describe("usfm", () => {
   });
 });
 
+describe("a {.v} span in a file that names no vernacular (#245)", () => {
+  const spans = (raw: string) =>
+    fwmdExtractor.extract(raw).spans.map((s) => [s.text, s.languages, s.vernacular]);
+  const fm = (ws: string) => `---\nfwmd: 1\n${ws}---\n\n`;
+
+  it("is marked vernacular, not given a language and not left looking like the file's analysis text", () => {
+    expect(spans("A note: [மரம்]{.v} and [செல்]{.v} are words.")).toEqual([
+      ["A note:", undefined, undefined],
+      ["மரம்", undefined, true],
+      ["and", undefined, undefined],
+      ["செல்", undefined, true],
+      ["are words.", undefined, undefined],
+    ]);
+  });
+
+  it("still takes the language the front matter names, and an explicit ws=", () => {
+    const named = `${fm('vernacular: "ta"\nwritingSystems:\n  ta:\n    lang: "ta-IN"\n')}x [மரம்]{.v} [a]{ws=ar}\n`;
+    expect(spans(named)).toEqual([
+      ["x", undefined, undefined],
+      ["மரம்", ["ta-IN"], undefined],
+      ["a", ["ar"], undefined],
+    ]);
+    // Front matter with no vernacular is the same as none.
+    expect(spans(`${fm('analysis: "en"\n')}[மரம்]{.v}\n`)).toEqual([["மரம்", undefined, true]]);
+  });
+});
+
 describe("the format table", () => {
   it("picks the longest extension, then the language id, else nothing", () => {
     expect(formatFor("a.fw.md")).toEqual({ extractor: fwmdExtractor });
+    expect(formatFor("untitled", "fwmd")).toEqual({ extractor: fwmdExtractor });
     expect(formatFor("A.MD")).toEqual({ extractor: markdownExtractor });
     expect(formatFor("a.ts")).toEqual({ code: "typescript" });
     expect(formatFor("untitled", "python")).toEqual({ code: "python" });

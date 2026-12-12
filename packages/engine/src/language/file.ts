@@ -1,4 +1,4 @@
-import { parseFrontMatter } from "@vern/fwmd";
+import { isGuideFile, parseFrontMatter } from "@vern/fwmd";
 
 const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
@@ -42,7 +42,7 @@ function keyTags(block: string, key: string): string[] {
  */
 export function fileLanguages(path: string, text: string): readonly string[] | undefined {
   const lower = path.toLowerCase();
-  if (lower.endsWith(".fw.md")) {
+  if (isGuideFile(path)) {
     const fm = parseFrontMatter(text.replace(/\r\n/g, "\n")).frontMatter;
     if (!fm?.analysis) return undefined;
     return [fm.writingSystems[fm.analysis]?.lang ?? fm.analysis];
@@ -63,7 +63,7 @@ export function fileLanguages(path: string, text: string): readonly string[] | u
  */
 export function frontMatterFonts(path: string, text: string): Record<string, string> {
   const out: Record<string, string> = Object.create(null);
-  if (!path.toLowerCase().endsWith(".fw.md")) return out;
+  if (!isGuideFile(path)) return out;
   const fm = parseFrontMatter(text.replace(/\r\n/g, "\n")).frontMatter;
   for (const [id, ws] of Object.entries(fm?.writingSystems ?? {})) {
     if (!ws.font) continue;
