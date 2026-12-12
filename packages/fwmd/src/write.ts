@@ -1,7 +1,9 @@
 // The canonical writer: blocks to fwmd text (spec "Escapes", "Canonical order", "The five forms").
+
 import { CLASSES, isBare } from "./attributes.ts";
 import { codePoints, hex, isInvisible, isLetterOrDigit, isLoneSurrogate, isMark } from "./chars.ts";
 import { writeFence } from "./fences.ts";
+import { GUIDE_EXTENSION } from "./guide-file.ts";
 import { classifyDestination, findByGuid, parseSilfwQuery } from "./links.ts";
 import type {
   Block,
@@ -157,7 +159,7 @@ const relativePath = (base: string, target: string) => {
   const t = target.split("/").filter(Boolean);
   let i = 0;
   while (i < b.length && i < t.length - 1 && b[i] === t[i]) i++;
-  return `${"../".repeat(b.length - i)}${t.slice(i).join("/")}.fw.md`;
+  return `${"../".repeat(b.length - i)}${t.slice(i).join("/")}${GUIDE_EXTENSION}`;
 };
 
 function destination(d: string, table: boolean): string {

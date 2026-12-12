@@ -54,6 +54,9 @@ export interface GuideApi {
 }
 
 const SCHEME = "vern-guide";
+/** Why Format Document leaves a Guide export alone (shown as a hint on its first line). */
+const EXPORT_HINT =
+  "A Guide export written by Motif: Vern reads and checks it, but Format Document leaves it alone. Start a working copy to edit a section.";
 const FALLBACK_PROJECT: Project = {
   analysis: "en",
   vernacular: "qaa",
@@ -140,16 +143,25 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
     if (doc.languageId !== "fwmd") return;
-    const found = read(doc.getText()).document.findings;
-    diagnostics.set(
-      doc.uri,
-      found.map((f) => {
-        const d = new vscode.Diagnostic(toRange(f.range), f.message, severity(f));
-        d.code = f.id;
-        d.source = "fwmd";
-        return d;
-      }),
-    );
+    const { document, isExport } = read(doc.getText());
+    const found = document.findings.map((f) => {
+      const d = new vscode.Diagnostic(toRange(f.range), f.message, severity(f));
+      d.code = f.id;
+      d.source = "fwmd";
+      return d;
+    });
+    // Format Document does nothing on an export; say why where the user will look.
+    if (isExport) {
+      const d = new vscode.Diagnostic(
+        new vscode.Range(0, 0, 0, 0),
+        EXPORT_HINT,
+        vscode.DiagnosticSeverity.Hint,
+      );
+      d.code = "vern.guide-export";
+      d.source = "fwmd";
+      found.unshift(d);
+    }
+    diagnostics.set(doc.uri, found);
   };
 
   // ---- Problems panel: the Guide checks' findings (#14) ----
@@ -318,7 +330,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const editor = vscode.window.activeTextEditor;
     if (editor?.document.languageId === "fwmd") previewDoc = editor.document;
     if (!previewDoc) {
-      void vscode.window.showInformationMessage("Vern: open a Guide working copy (*.fw.md) first.");
+      void vscode.window.showInformationMessage(
+        `Vern: open a Guide working copy (*${GUIDE_EXTENSION}) first.`,
+      );
       return;
     }
     if (panel) {

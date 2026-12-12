@@ -302,6 +302,15 @@ suite("vern guide", () => {
       "the query is read from its wrapper",
     );
 
+    const hint = vscode.languages
+      .getDiagnostics(doc.uri)
+      .find((d) => d.code === "vern.guide-export");
+    assert.strictEqual(
+      hint?.severity,
+      vscode.DiagnosticSeverity.Hint,
+      "says why Format does nothing",
+    );
+    assert.strictEqual(hint?.range.start.line, 0);
     // The formatter does not rewrite what Motif wrote.
     const edits = await vscode.commands.executeCommand<vscode.TextEdit[]>(
       "vscode.executeFormatDocumentProvider",

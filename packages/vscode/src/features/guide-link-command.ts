@@ -1,6 +1,6 @@
 // The Guide link picker and the `vern.guide.insertLink` command: inserts `guid=` markup at the selections.
 import type { ProjectIndex } from "@vern/fieldworks";
-import type { Project } from "@vern/fwmd";
+import { GUIDE_EXTENSION, type Project } from "@vern/fwmd";
 import * as vscode from "vscode";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 
@@ -44,7 +44,9 @@ export async function insertLink(
 ): Promise<string | undefined> {
   const editor = vscode.window.activeTextEditor;
   if (editor?.document.languageId !== "fwmd") {
-    void vscode.window.showInformationMessage("Vern: open a Guide working copy (*.fw.md) first.");
+    void vscode.window.showInformationMessage(
+      `Vern: open a Guide working copy (*${GUIDE_EXTENSION}) first.`,
+    );
     return undefined;
   }
   const ix = host.index();

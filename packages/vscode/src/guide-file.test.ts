@@ -45,19 +45,28 @@ describe("what a Guide file is (#243)", () => {
     expect(isSearchable("tam.fwmd")).toBe(false);
   });
 
-  it("is not tested for by a second spelling in the code that asks", () => {
+  it("is not spelled out in any package's code but its definition", () => {
     const root = join(here, "..", "..");
-    const spelled = /endsWith\(["']\.fw\.md["']\)|\\\.fw\\\.md/;
+    // A literal `.fw.md` (or the regex `\.fw\.md`) in code, comments stripped: tests and fixtures may spell it.
+    const spelled = /\.fw\.md|\.fw\\\.md|fw\\\.md/;
+    const code = (text: string) =>
+      text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
     const sources = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory()
-          ? sources(join(dir, e.name))
+          ? e.name === "node_modules" || e.name.startsWith(".") || e.name === "dist"
+            ? []
+            : sources(join(dir, e.name))
           : /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)
             ? [join(dir, e.name)]
             : [],
       );
-    for (const pkgName of ["engine", "extract", "vscode"])
-      for (const f of sources(join(root, pkgName, "src")))
-        expect(readFileSync(f, "utf8"), f).not.toMatch(spelled);
+    const defined = join(root, "fwmd", "src", "guide-file.ts");
+    const files = readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .flatMap((d) => sources(join(root, d.name, "src")));
+    expect(files.length).toBeGreaterThan(100);
+    for (const f of files)
+      if (f !== defined) expect(code(readFileSync(f, "utf8")), f).not.toMatch(spelled);
   });
 });

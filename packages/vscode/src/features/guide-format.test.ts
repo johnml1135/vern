@@ -1,5 +1,6 @@
+import { type Block, type Run, readGuide } from "@vern/fwmd";
 import { describe, expect, test } from "vitest";
-import { formatGuide } from "./guide-format.ts";
+import { formatGuide, GUIDE_PARSE } from "./guide-format.ts";
 import { planFromTemplate } from "./guide-working-copy.ts";
 
 // Tamil written as FieldWorks text in the sample is NFC: U+0BCA (o), U+0BCB (oo) and U+0BCC (au) are one code
@@ -53,5 +54,46 @@ describe("Format Document keeps the form the text was written in", () => {
 
   test("a document with an error is not formatted", () => {
     expect(formatGuide("::: nonsense-open\n")).toBeUndefined();
+  });
+});
+
+describe("readGuide with the host's options keeps the form the text was written in (#247, #244)", () => {
+  const nfd = NFC.map((w) => w.normalize("NFD"));
+  const words = (blocks: Block[]) =>
+    blocks.flatMap((b): Run[] => (b.kind === "paragraph" ? b.runs : [])).map((r) => r.text);
+  const section = (body: string) =>
+    [
+      "---",
+      "fwmd: 1",
+      'record: "/lists/GDR/GDR-1"',
+      "guid: 00000000-0000-0000-0000-000000000001",
+      'parent: ""',
+      "position: 1",
+      "---",
+      "",
+      "::: {field=title}",
+      "One",
+      ":::",
+      "",
+      "::: {field=discussion}",
+      body,
+      ":::",
+      "",
+    ].join("\n");
+
+  test("a working copy in NFD is read as NFD, an NFC one as NFC", () => {
+    expect(words(readGuide(`${nfd.join(" ")}\n`, GUIDE_PARSE).document.blocks)).toEqual([
+      nfd.join(" "),
+    ]);
+    expect(words(readGuide(`${NFC.join(" ")}\n`, GUIDE_PARSE).document.blocks)).toEqual([
+      NFC.join(" "),
+    ]);
+  });
+
+  test("an export in NFD is read as NFD, an NFC one as NFC", () => {
+    const read = (w: string[]) => readGuide(section(w.join(" ")), GUIDE_PARSE);
+    expect(read(nfd).isExport).toBe(true);
+    expect(words(read(nfd).document.blocks)).toContain(nfd.join(" "));
+    expect(words(read(NFC).document.blocks)).toContain(NFC.join(" "));
   });
 });

@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { GUIDE_EXTENSION } from "@vern/fwmd";
 import { listProjects } from "./projects.ts";
 
 // What to offer after a sample grammar is installed: use it now, try it on a small text, read its Guide intro.
@@ -28,7 +29,7 @@ export interface SampleFiles {
 export async function sampleFiles(dir: string, lang: string): Promise<SampleFiles> {
   const projects = await listProjects(join(dir, "project"));
   const project = (projects.find((p) => p.name === lang) ?? projects[0])?.path;
-  const intro = join(dir, "guide", "intro.fw.md");
+  const intro = join(dir, "guide", `intro${GUIDE_EXTENSION}`);
   let corpus: string | undefined;
   try {
     const names = (await readdir(join(dir, "corpus"))).filter((n) => n.endsWith(".txt")).sort();

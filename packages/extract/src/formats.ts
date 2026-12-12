@@ -49,7 +49,7 @@ export const SEARCHABLE_EXTENSIONS: readonly string[] = [
  * (`<name>.fw.md.json`, host-written bookkeeping: project path, GUIDs, hashes) is JSON, not the user's text (#252). It
  * stays beside its working copy (decisions L14) and is skipped here, in the one table every reader goes through.
  */
-const NOT_TEXT = [".fw.md.json"];
+const NOT_TEXT = [`${GUIDE_EXTENSION}.json`];
 
 /** The reader for a file: by the longest matching extension, else by language id; none for a name in `NOT_TEXT`. */
 export function formatFor(path: string, languageId?: string): Reader | undefined {
