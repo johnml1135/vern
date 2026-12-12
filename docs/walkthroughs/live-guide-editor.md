@@ -19,7 +19,13 @@ Open `mixed-scripts.fw.md`, then pick **Reopen Editor With…** (the arrow in th
 `View: Reopen Editor With…`) and choose **Vern: Live Guide editor (preview)**. Or run `Vern: Open Guide in the live
 editor (preview)`.
 
-You should see the page, not the markup:
+Before, the same file in the plain text editor, where every bracket and `{.v}` shows:
+
+| Light | Dark |
+|---|---|
+| ![The same Guide in the text editor: raw markup on every line](img/live-guide-mixed-scripts-text-light.png) | ![The same in a dark theme](img/live-guide-mixed-scripts-text-dark.png) |
+
+After, in the live editor, you see the page, not the markup:
 
 | Light | Dark |
 |---|---|
@@ -57,19 +63,44 @@ as the aligned example the Guide preview shows.
 |---|---|
 | ![An interlinear example drawn as aligned words, glosses and a free translation](img/live-guide-interlinear-light.png) | ![The same in a dark theme](img/live-guide-interlinear-dark.png) |
 
-### 4. Query cards show their live result
+### 4. With a project open: a real query result, the analysis on hover, and quick fixes
+
+The next three pictures are the live editor on the public tam sample grammar (`vern-sample.pin.json`) with the pinned
+PanGloss: `Vern: Pick FieldWorks Project` on the sample's `tam.fwdata`, then a small Guide (front matter with
+`vernacular: "ta"`, one sentence with two Tamil words marked `{.v}`, one `motif-query` block).
 
 A `motif-query` block is a card with the block's own fields and, under it, **Live result** from the same run the Guide
-preview and the Problems panel use (one search serves all three).
+preview and the Problems panel use (one search serves all three). Once the engine has loaded it shows the counts and the
+words found, with the file and line each came from:
 
 | Light | Dark |
 |---|---|
-| ![A motif-query card with the Live result beneath it](img/live-guide-query-card-light.png) | ![The same in a dark theme](img/live-guide-query-card-dark.png) |
+| ![The query card with its live result: 1 use it, 799 no, and the word செய்த with where it was found](img/live-guide-tam-query-result-light.png) | ![The same in a dark theme](img/live-guide-tam-query-result-dark.png) |
 
-In the picture the result says why it did not run: `vern runs only 'motif query words --where …'; 'forms' is not
-supported` (the public test Guide uses a Motif command vern does not run). With a project open and its engine loaded, the
-card shows counts and the first hits. With no project it says so; a Guide never starts an engine. The card refreshes
-about a second after you stop typing.
+Point at a vernacular word and the hover is PanGloss's own analysis: the word, its morphs, the lexicon entries, glosses
+and categories (here *செய்த* = *do* + past + relative):
+
+| Light | Dark |
+|---|---|
+| ![Hover on செய்த: parsed, morphemes செய் த ∅, glosses do PST REL](img/live-guide-tam-hover-light.png) | ![The same in a dark theme](img/live-guide-tam-hover-dark.png) |
+
+A word the grammar does not accept (here *ககககக*) is underlined. Point at it for the message and **Quick fixes…** for the
+menu: ignore the word, add it to the word list, add it with another stem, class or gloss, open the analysis, or modify.
+Choosing one runs the same action as in the text editor.
+
+| Light | Dark |
+|---|---|
+| ![The squiggle's tooltip and the quick-fix menu listing Ignore word, Add to the word list, Edit added words…](img/live-guide-tam-quick-fixes-light.png) | ![The same in a dark theme](img/live-guide-tam-quick-fixes-dark.png) |
+
+With no project open, the card says why it did not run ("No FieldWorks project is open"); with a project open but its
+engine not yet loaded it says so, and fills in by itself when the engine loads (a Guide never starts an engine). In the
+public test Guide the query uses a Motif command vern does not run, and the card says that:
+
+| Light | Dark |
+|---|---|
+| ![A motif-query card whose live result says vern cannot run this query](img/live-guide-query-card-light.png) | ![The same in a dark theme](img/live-guide-query-card-dark.png) |
+
+The card also refreshes about a second after you stop typing, and when the files the query searches change.
 
 ### 5. Go back to the text
 
@@ -82,6 +113,8 @@ was converted; the file on disk is whatever you saved.
   open". Nothing else changes.
 - **A font is not installed.** Text falls back to the editor font; the page never shows boxes for text the editor font
   can draw.
+- **The file is read-only** (a read-only file system, or a file VS Code will not edit). The page shows "This file is
+  read-only" and does not take typing, instead of undoing every key.
 - **You type while a different editor changes the same lines.** The two sides are merged; if a change moves the very line
   you are typing into at that instant, the page resets to the file and the last keystrokes are lost (the text editor
   would have kept them; #275). This needs two editors changing one place within about a tenth of a second.
@@ -113,8 +146,8 @@ the references as plain spaces, and the source form (isolated left-to-right) onl
 ### The Writer
 
 Touched only when a Guide is open; spell squiggles appear in the live editor as in the text editor, and a quick fix
-(Fix to, Ignore, Add to word list) is offered from the squiggle's tooltip. The walkthrough works. Gap: Problems-panel
-clicks reveal the line in the text editor, not in the live editor (#273).
+(Ignore the word, Add to the word list, Edit added words…) is offered from the squiggle's tooltip. The walkthrough works. Squiggles, Guide-check Problems and spell checking also follow a Guide that is open only in the live editor (#267).
+Gap: Problems-panel clicks reveal the line in the text editor, not in the live editor (#273).
 
 ### The Academic
 
