@@ -19,6 +19,8 @@ export interface LiveConfig {
   analysis: string;
   writingSystems: Record<string, WritingSystem>;
   marks: VernacularMarks;
+  /** The document cannot be changed (a read-only file system or file, or the host refused an edit): the page does not take typing. */
+  readOnly: boolean;
 }
 
 export const DEFAULT_CONFIG: LiveConfig = {
@@ -26,6 +28,7 @@ export const DEFAULT_CONFIG: LiveConfig = {
   analysis: "en",
   writingSystems: {},
   marks: { color: "fern", bold: false, italic: false, underline: "none", font: "off" },
+  readOnly: false,
 };
 
 export const setLiveConfig = StateEffect.define<LiveConfig>();

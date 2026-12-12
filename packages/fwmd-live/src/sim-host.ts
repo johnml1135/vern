@@ -17,12 +17,16 @@ export interface SimOptions {
   /** Milliseconds `applyEdits` takes (the round trip to the workbench). */
   applyDelayMs?: number;
   answer?: (r: Request) => Promise<Response>;
+  /** The document refuses every edit, as a read-only file does. */
+  readOnly?: boolean;
 }
 
 export class SimHost {
   text: string;
   resyncs = 0;
   edits = 0;
+  /** How many edits were refused; once one is, the config says `readOnly`. */
+  refused = 0;
   diagnostics: WireDiagnostic[] = [];
   applyDelayMs: number;
   /** Set by whoever owns the webview: where `post` goes. */
@@ -40,6 +44,7 @@ export class SimHost {
         applyEdits: async (edits) => {
           if (this.applyDelayMs > 0) await new Promise((r) => setTimeout(r, this.applyDelayMs));
           else await Promise.resolve();
+          if (opts.readOnly) return false;
           this.#apply(edits);
           return true;
         },
@@ -48,12 +53,15 @@ export class SimHost {
         this.posted.push(m);
         this.toWeb(m);
       },
-      config: () => opts.config ?? DEFAULT_CONFIG,
+      config: () => ({ ...(opts.config ?? DEFAULT_CONFIG), readOnly: this.refused > 0 }),
       diagnostics: () => this.diagnostics,
       answer: opts.answer ?? (async () => ({ method: "hover", html: [] })),
       nextSession: () => ++this.#sessions,
       onResync: () => {
         this.resyncs++;
+      },
+      onRejected: () => {
+        this.refused++;
       },
     });
   }

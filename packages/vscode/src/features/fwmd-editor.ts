@@ -37,11 +37,12 @@ const NO_PROJECT = {
 };
 
 /** The live view's settings: the project's writing systems and `vern.vernacular.*`, as the text editor's painter reads them. */
-function liveConfig(deps: FwmdEditorDeps): LiveConfig {
+function liveConfig(deps: FwmdEditorDeps, readOnly: boolean): LiveConfig {
   const p = deps.project() ?? NO_PROJECT;
   const c = vscode.workspace.getConfiguration("vern.vernacular");
   const underline = c.get<string>("underline");
   return {
+    readOnly,
     analysis: p.analysis,
     vernacular: p.vernacular.split(/[,\s]+/)[0] ?? p.vernacular,
     writingSystems: p.writingSystems,
@@ -105,6 +106,8 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
 
   function sessionFor(document: vscode.TextDocument, webview: vscode.Webview): SyncSession {
     let actions: (vscode.CodeAction | vscode.Command)[] = [];
+    let rejected = false;
+    const writable = vscode.workspace.fs.isWritableFileSystem(document.uri.scheme) !== false;
     const answer = async (request: Request): Promise<Response> => {
       const uri = document.uri;
       switch (request.method) {
@@ -168,7 +171,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         if (posted.length > 500) posted.splice(0, 250);
         void webview.postMessage(msg);
       },
-      config: () => liveConfig(deps),
+      config: () => liveConfig(deps, rejected || !writable),
       diagnostics: () =>
         vscode.languages.getDiagnostics(document.uri).map((d) => ({
           start: wirePos(d.range.start),
@@ -182,6 +185,10 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         })),
       answer,
       nextSession: () => ++sessionCounter,
+      onRejected: () => {
+        // A read-only file (or one VS Code will not edit): block typing with a notice, not a reset on every key.
+        rejected = true;
+      },
       onResync: () => {
         resyncs++;
       },

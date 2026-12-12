@@ -8,6 +8,9 @@ export interface HtmlInput {
 export function webviewHtml({ nonce, cspSource, scriptUri, styleUri }: HtmlInput): string {
   const csp = [
     "default-src 'none'",
+    // default-src does not cover these two: no form posts anywhere, and no <base> to repoint relative URLs.
+    "form-action 'none'",
+    "base-uri 'none'",
     `script-src 'nonce-${nonce}'`,
     `style-src ${cspSource} 'unsafe-inline'`,
     `font-src ${cspSource} data:`,

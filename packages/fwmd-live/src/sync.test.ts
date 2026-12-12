@@ -161,3 +161,44 @@ describe("document sync between the webview and the host", () => {
     console.log(`random interleavings: 12 rounds x 30 steps, ${resyncs} resync(s)`);
   }, 60_000);
 });
+
+describe("a document the host will not change", () => {
+  it("blocks typing and says so once, instead of resetting the page on every key", async () => {
+    const host = new SimHost(SAMPLE, { readOnly: true });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createFwmdEditor(parent, (m) => void host.receive(m));
+    host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 3));
+    };
+    await settle();
+    // The first key is refused by the host: one reset, and from then on the page is read only with a notice.
+    editor.view?.dispatch({ changes: { from: 0, insert: "X" }, selection: { anchor: 1 } });
+    await settle();
+    expect(host.refused).toBe(1);
+    expect(host.resyncs).toBe(1);
+    expect(editor.view?.state.doc.toString()).toBe(SAMPLE);
+    expect(parent.querySelector<HTMLElement>(".cm-fw-readonly")?.hidden).toBe(false);
+    expect(editor.view?.state.readOnly).toBe(true);
+    // Keys after that do not reach the host at all.
+    editor.view?.contentDOM.dispatchEvent(
+      new InputEvent("beforeinput", { data: "Y", inputType: "insertText", cancelable: true }),
+    );
+    await settle();
+    expect(host.refused).toBe(1);
+    expect(host.resyncs).toBe(1);
+    editor.destroy();
+  });
+
+  it("shows no notice on a writable document", async () => {
+    const host = new SimHost(SAMPLE);
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createFwmdEditor(parent, (m) => void host.receive(m));
+    host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(parent.querySelector<HTMLElement>(".cm-fw-readonly")?.hidden).toBe(true);
+    editor.destroy();
+  });
+});
