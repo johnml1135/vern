@@ -166,7 +166,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     options,
     ...(project ? { project } : {}),
     report,
-    normalize: (options as { normalize?: boolean }).normalize !== false,
+    normalize: options.normalize !== false,
   };
   const conv = new InlineConverter(ictx);
 

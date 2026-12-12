@@ -2,19 +2,12 @@
 // in the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
 import { SEARCHABLE_EXTENSIONS } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
-import {
-  canonicalize,
-  type Finding,
-  GDR_TABLE_STYLES,
-  isGuideExport,
-  type Project,
-  parse,
-  parseGuideExport,
-} from "@vern/fwmd";
+import { type Finding, isGuideExport, type Project, parse, parseGuideExport } from "@vern/fwmd";
 import type { GuidePreview, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
+import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
 import { insertLink } from "./guide-link-command.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
 import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps, queryKey } from "./guide-queries.ts";
@@ -54,7 +47,6 @@ export interface GuideApi {
 }
 
 const SCHEME = "vern-guide";
-const PARSE = { tableStyles: GDR_TABLE_STYLES };
 const FALLBACK_PROJECT: Project = {
   analysis: "en",
   vernacular: "qaa",
@@ -219,10 +211,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const formatter: vscode.DocumentFormattingEditProvider = {
     provideDocumentFormattingEdits(doc) {
       const text = doc.getText();
-      // A document with errors would lose the markup the reader cannot keep; leave it for the user to fix.
-      if (parse(text, PARSE).findings.some((f) => f.severity === "error")) return [];
-      const out = canonicalize(text, PARSE);
-      if (out === text) return [];
+      // A document with errors is left for the user to fix.
+      const out = formatGuide(text);
+      if (out === undefined || out === text) return [];
       return [
         vscode.TextEdit.replace(
           new vscode.Range(doc.positionAt(0), doc.positionAt(text.length)),

@@ -70,6 +70,11 @@ describe("runs and writing systems", () => {
     const runs = runsOf(first("café\n"));
     expect(runs[0]?.text).toBe("café");
   });
+  it("keeps the written form with normalize: false", () => {
+    const nfc = "caf\u00e9";
+    expect(runsOf(first(`${nfc}\n`))[0]?.text).toBe(nfc.normalize("NFD"));
+    expect(runsOf(first(`${nfc}\n`, { normalize: false }))[0]?.text).toBe(nfc);
+  });
 });
 
 describe("blocks", () => {

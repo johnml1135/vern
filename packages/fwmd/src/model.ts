@@ -207,6 +207,11 @@ export interface ParseOptions {
   unknownGuids?: "rebind";
   linkBase?: string;
   projectName?: string;
+  /**
+   * Whether run text is normalised to NFD, the form FieldWorks stores (default true). A host that edits a file in
+   * place passes false so the text keeps the form its author wrote.
+   */
+  normalize?: boolean;
 }
 
 export interface WriteOptions {

@@ -90,6 +90,7 @@ export function planFromTemplate(input: {
   const skeleton =
     kind === "frame" ? frameSkeleton() : sectionSkeleton(title as string, "New section");
   const text = canonicalize(`${skeleton}\n`, {
+    normalize: false,
     tableStyles: GDR_TABLE_STYLES,
     project: { ...project, tableStyles: GDR_TABLE_STYLES },
     analysis: project.analysis,
