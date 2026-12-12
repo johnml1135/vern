@@ -14,6 +14,10 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 - Chinese, Japanese, Korean and Cantonese projects no longer break script checks: their likely script (Hans, Hant, Jpan, Kore) is not a Unicode script name, so a `\p{Script=…}` pattern threw. One helper maps them (Han, Hiragana, Katakana, Hangul) for the Words view, search pre-screen, the invalid-letter message of spell check and the cSpell pattern.
 
+### Spike (not for release)
+
+- `vern.fwmdLive.enabled` (off) and `vern.fwmdLive.hide`, with `Vern: Toggle FieldWorks Markdown Live Preview (spike)`: an experimental Obsidian-style preview of `.fw.md` in the ordinary text editor using text decorations only (#237, prototype A). The text is never changed.
+
 ## 0.3.1 (Preview)
 
 First Visual Studio Marketplace release. Changes since 0.2.0:
