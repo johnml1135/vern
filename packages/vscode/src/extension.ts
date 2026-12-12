@@ -128,13 +128,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const session = new ProjectSession(
     context.globalStorageUri.fsPath,
     indexOptions,
-    (previousCachedPath) => {
-      // The reload made a new cached copy; the serve on the old one is of no further use.
+    async (previousCachedPath) => {
+      // The reload made a new cached copy; the serve on the old one is of no further use. It is stopped before the
+      // reload returns, and before the views are told, so the two serves never run side by side and a caller that
+      // reloads can rely on the old process being gone.
       // An analysis still holding a handle on the old path may start it again; that serve is
       // stopped by idleMinutes or eviction, and the pruned copy makes its load fail once the cache
       // grace period (pruneGraceMs) has passed (a quick restart often still loads), which the user sees
       // as an error on a request they had already superseded. Not worth a retire list in a demo.
-      void engineSession.release(previousCachedPath);
+      await engineSession.release(previousCachedPath);
       projectChanged.fire();
     },
     (name, problems) => reportLoadProblems(name, problems, problemSink),
