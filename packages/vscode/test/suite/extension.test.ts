@@ -31,6 +31,22 @@ async function until(cond: () => boolean, what: string): Promise<void> {
   assert.ok(cond(), `timed out waiting for ${what}`);
 }
 
+/** Process ids the wrapper logged, in start order (it `exec`s the fake, so the id is the serve's). */
+function pids(pidLog: string): number[] {
+  if (!existsSync(pidLog)) return [];
+  return readFileSync(pidLog, "utf8").split("\n").filter(Boolean).map(Number);
+}
+
+/** True while the process exists (signal 0 delivers nothing); an exited child that was reaped is gone. */
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
 /** The `--project` values the wrapper was started with, in order. */
 function projectArgs(argsLog: string): string[] {
   if (!existsSync(argsLog)) return [];
@@ -53,10 +69,11 @@ suite("vern extension", () => {
     const fwdata = join(dir, "Demo", "Demo.fwdata");
     writeFileSync(fwdata, project(1));
     const argsLog = join(dir, "args.log");
+    const pidLog = join(dir, "pids.log");
     const bin = join(dir, "pangloss");
     writeFileSync(
       bin,
-      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
+      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\necho "$@" >> "${argsLog}"\necho $$ >> "${pidLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
     );
     chmodSync(bin, 0o755);
     try {
@@ -116,10 +133,18 @@ suite("vern extension", () => {
       await until(() => api.reloadPending, "the reload prompt");
       assert.strictEqual(api.getIndex()?.counts().entries, 1);
       assert.strictEqual(api.engineState().kind, "ready", "the old engine runs until reload");
+      const oldServe = pids(pidLog)[0] as number;
+      assert.ok(alive(oldServe), "the serve on the old copy is running before the reload");
       await vscode.commands.executeCommand("vern.reloadProject");
       assert.strictEqual(api.reloadPending, false);
       assert.strictEqual(api.getIndex()?.counts().entries, 2);
-      await until(() => api.engineState().kind === "idle", "the engine to be released on reload");
+      // The reload command returns when the old copy's serve is gone, not some time after: no wait, no timer. (The
+      // engine state of the open project cannot say so: it follows the new copy, which the Words view starts on its own.)
+      assert.strictEqual(alive(oldServe), false, "the serve on the old copy has exited");
+      assert.ok(
+        api.loadedProjects().every((l) => l.project !== cachedBefore),
+        "the old copy is no longer loaded",
+      );
 
       // The next analysis restarts it on the new copy.
       await vscode.commands.executeCommand("vern.showAnalysis", { word: "membaca" });
