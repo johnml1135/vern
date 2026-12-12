@@ -247,4 +247,25 @@ describe("Guide export (record files, one per section)", () => {
     );
     expect(bare.find((r) => r.text === "மரம்")?.ws).toBe("x-vernacular");
   });
+
+  it("reports what it leaves out: stray text, fields it does not read, a second title", () => {
+    const stray = `${section(1, "Body.")}\nBetween records.\n`;
+    const extra = section(2, "Two.").replace(
+      "::: {field=discussion}",
+      "::: {field=notes}\nA note.\n:::\n\n::: {field=title ws=ta}\nAnother title\n:::\n\n::: {field=discussion}",
+    );
+    const t = `${stray}\n${extra}`;
+    const r = readGuide(t);
+    const lines = t.split("\n");
+    const left = r.document.findings.filter((f) => f.id.startsWith("fwmd.export."));
+    expect(left.map((f) => [f.id, f.severity, lines[f.range.start.line]])).toEqual([
+      ["fwmd.export.ignored-text", "warning", "Between records."],
+      ["fwmd.export.ignored-field", "warning", "::: {field=notes}"],
+      ["fwmd.export.ignored-field", "warning", "::: {field=title ws=ta}"],
+    ]);
+    expect(left[1]?.message).toContain("notes field");
+    expect(left[2]?.message).toContain("second title");
+    // A clean export says nothing.
+    expect(readGuide(text).document.findings).toEqual([]);
+  });
 });

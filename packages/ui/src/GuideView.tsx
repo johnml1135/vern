@@ -578,10 +578,13 @@ function ReferenceView({ reference, systems }: { reference: GuideReference; syst
   );
 }
 
-/** A line above the Guide when the reader found errors, so nothing the reader left out goes unsaid (#246). */
+/**
+ * A line above the Guide when the reader found errors or left part of an export out, so nothing it did not show goes
+ * unsaid (#246). The wording holds for a working copy as well as an export.
+ */
 function UnreadNote({ findings }: { findings: FwmdDocument["findings"] }) {
-  const errors = findings.filter((f) => f.severity === "error");
-  const first = errors[0];
+  const unread = findings.filter((f) => f.severity === "error" || f.id.startsWith("fwmd.export."));
+  const first = unread[0];
   if (!first) return null;
   return (
     <aside
@@ -591,11 +594,11 @@ function UnreadNote({ findings }: { findings: FwmdDocument["findings"] }) {
       role="status"
     >
       <strong>
-        {errors.length === 1
-          ? "1 problem in this Guide's text."
-          : `${errors.length} problems in this Guide's text.`}
+        {unread.length === 1
+          ? "1 problem in this file."
+          : `${unread.length} problems in this file.`}
       </strong>{" "}
-      What the reader could not keep may be missing or shown as plain text below. First:{" "}
+      Text the reader could not keep may be missing below or shown as plain text. First:{" "}
       {first.message} (line {first.range.start.line + 1}). The editor marks each one.
     </aside>
   );

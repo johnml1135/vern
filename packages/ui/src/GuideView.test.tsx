@@ -376,7 +376,7 @@ describe("what the reader could not read (#246)", () => {
     const text = section(wrapped('::: {custom-style="Note"}'));
     render(<GuideView document={readGuide(text).document} />);
     const note = screen.getByLabelText("Could not be read");
-    expect(note.textContent).toContain("1 problem in this Guide's text");
+    expect(note.textContent).toContain("1 problem in this file");
     expect(note.textContent).toContain("A block marker inside a styled div must be escaped");
     // The line is the export's own (1-based), not the converted text's.
     const line = text.split("\n").indexOf("```motif-query") + 1;
@@ -386,5 +386,16 @@ describe("what the reader could not read (#246)", () => {
   it("is not shown for a Guide the reader read whole", () => {
     view();
     expect(screen.queryByLabelText("Could not be read")).toBeNull();
+  });
+
+  it("also says so for text an export has and the reader does not show, and for a working copy's errors", () => {
+    const text = `${section("Body.")}\nA stray line.\n`;
+    const { container } = render(<GuideView document={readGuide(text).document} />);
+    const note = container.querySelector('[aria-label="Could not be read"]');
+    expect(note?.textContent).toContain("1 problem in this file");
+    expect(note?.textContent).toContain("Text between the fields of /lists/GDR/GDR-1 is not shown");
+    cleanup();
+    render(<GuideView document={parse('::: {custom-style="Note"}\n```\nx\n```\n:::\n')} />);
+    expect(screen.getByLabelText("Could not be read").textContent).toContain("(line ");
   });
 });

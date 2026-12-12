@@ -95,10 +95,33 @@ function fieldValue(lines: string[], at: number[]): { value: string; lines: numb
   return { value: u.lines.slice(a, b).join("\n").trim(), lines: u.at.slice(a, b) };
 }
 
-/** Splits an export into its sections. Text between sections' fields is ignored. */
+/** Something in an export the reader does not show: the line it starts on (zero-based) and what it is. */
+export interface Dropped {
+  id: "fwmd.export.ignored-text" | "fwmd.export.ignored-field";
+  line: number;
+  message: string;
+}
+
+/** Splits an export into its sections. Text between sections' fields is ignored (`readGuide` reports it). */
 export function splitGuideExport(text: string): GuideExportSection[] {
+  return scan(text).sections;
+}
+
+function scan(text: string): { sections: GuideExportSection[]; dropped: Dropped[] } {
   const lines = clean(text);
   const sections: GuideExportSection[] = [];
+  const dropped: Dropped[] = [];
+  // One entry per run of stray lines, not per line.
+  let strayAt = -2;
+  const stray = (line: number, where: string) => {
+    if (line !== strayAt + 1)
+      dropped.push({
+        id: "fwmd.export.ignored-text",
+        line,
+        message: `Text ${where} is not shown: only the title, description and discussion fields are read.`,
+      });
+    strayAt = line;
+  };
   let i = 0;
   while (i < lines.length) {
     const h = header(lines, i);
@@ -127,9 +150,11 @@ export function splitGuideExport(text: string): GuideExportSection[] {
     while (i < lines.length && !nextRecord()) {
       const f = FIELD.exec(lines[i] ?? "");
       if (!f) {
+        if ((lines[i] ?? "").trim() !== "") stray(i, `between the fields of ${s.record}`);
         i++;
         continue;
       }
+      const fieldLine = i;
       // A field closes at its matching bare fence; divs nest, and fenced code is text.
       let depth = 1;
       let fenced = false;
@@ -164,11 +189,20 @@ export function splitGuideExport(text: string): GuideExportSection[] {
       } else if (key === "discussion" && !s.discussion) {
         s.discussion = value;
         s.discussionLines = valueAt;
+      } else if (value !== "") {
+        const known = key === "title" || key === "description" || key === "discussion";
+        dropped.push({
+          id: "fwmd.export.ignored-field",
+          line: fieldLine,
+          message: known
+            ? `A second ${key} field of ${s.record} is not shown (the first is).`
+            : `The ${key} field of ${s.record} is not shown: only title, description and discussion are read.`,
+        });
       }
     }
     sections.push(s);
   }
-  return sections;
+  return { sections, dropped };
 }
 
 const heading = (s: GuideExportSection) =>
@@ -200,11 +234,14 @@ function exportFrontMatter(project: Project | undefined): string[] {
 interface Converted {
   text: string;
   sections: { offset: number; s: GuideExportSection }[];
+  /** What the conversion left out, as findings on the export's own lines. */
+  dropped: Finding[];
   /** The source line of each line of `text`. */
   lineMap: number[];
 }
 
 function convert(text: string, project?: Project): Converted {
+  const { sections: found, dropped } = scan(text);
   const lines: string[] = [];
   const lineMap: number[] = [];
   let offset = 0;
@@ -216,7 +253,7 @@ function convert(text: string, project?: Project): Converted {
   for (const l of exportFrontMatter(project)) emit(l, 0);
   emit("", 0);
   const at: { offset: number; s: GuideExportSection }[] = [];
-  for (const s of splitGuideExport(text)) {
+  for (const s of found) {
     at.push({ offset, s });
     const own = s.titleLine ?? s.line;
     // Level 1, so the discussion's own headings (levels 2 and 3) nest below it.
@@ -235,7 +272,13 @@ function convert(text: string, project?: Project): Converted {
     lines.pop();
     lineMap.pop();
   }
-  return { text: `${lines.join("\n")}\n`, sections: at, lineMap };
+  const droppedFindings: Finding[] = dropped.map((d) => ({
+    id: d.id,
+    severity: "warning",
+    message: d.message,
+    range: { start: { line: d.line, character: 0 }, end: { line: d.line, character: 0 } },
+  }));
+  return { text: `${lines.join("\n")}\n`, sections: at, dropped: droppedFindings, lineMap };
 }
 
 /** One document text for the whole export: a level-1 heading per section, then its description and discussion. */
@@ -246,8 +289,8 @@ export function guideExportToDocument(text: string): string {
 function readExport(
   text: string,
   options: ParseOptions,
-): { document: FwmdDocument; text: string; lineMap: number[] } {
-  const { text: body, sections, lineMap } = convert(text, options.project);
+): { document: FwmdDocument; text: string; lineMap: number[]; dropped: Finding[] } {
+  const { text: body, sections, lineMap, dropped } = convert(text, options.project);
   const doc = parse(body, options);
   const findings: Finding[] = doc.findings;
   for (const { offset, s } of sections) {
@@ -269,16 +312,20 @@ function readExport(
       });
     }
   }
-  return { document: doc, text: body, lineMap };
+  return { document: doc, text: body, lineMap, dropped };
 }
 
 /**
  * Reads a whole export as one document. Each section's heading carries its `guid`, `parent` and `position`, so
- * `#guid-` links resolve; a field left open at the next record is a finding. Positions (findings, block ranges)
- * are in the converted text; `readGuide` gives them back in the export's own lines.
+ * `#guid-` links resolve; a field left open at the next record is a finding, and so is text it leaves out (stray
+ * text, a field that is not title, description or discussion, a second title). Positions (findings, block ranges)
+ * are in the converted text, except the left-out findings, which are on the export's lines; `readGuide` gives
+ * them all back in the export's own lines.
  */
 export function parseGuideExport(text: string, options: ParseOptions = {}): FwmdDocument {
-  return readExport(text, options).document;
+  const { document, dropped } = readExport(text, options);
+  document.findings.push(...dropped);
+  return document;
 }
 
 export interface GuideRead {
@@ -320,5 +367,7 @@ export function readGuide(text: string, options: ReadGuideOptions = {}): GuideRe
     f.range.start.line = sourceLine(f.range.start.line);
     f.range.end.line = sourceLine(f.range.end.line);
   }
+  // What the conversion left out is not in the converted text: its findings are already on the export's lines.
+  read.document.findings.push(...read.dropped);
   return { document: read.document, text: read.text, isExport: true, sourceLine };
 }
