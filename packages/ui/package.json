@@ -15,6 +15,10 @@
     "./sample": {
       "types": "./src/sample.ts",
       "default": "./src/sample.ts"
+    },
+    "./guide-view": {
+      "types": "./src/GuideView.tsx",
+      "default": "./src/GuideView.tsx"
     }
   },
   "dependencies": {

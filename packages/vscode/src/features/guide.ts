@@ -67,6 +67,14 @@ export interface GuideApi {
   reveal(block: number): number | undefined;
   /** How many `guide.scroll` messages the editor's scrolling has sent to the preview. */
   scrollsPosted(): number;
+  /**
+   * The live results of a working copy's `motif-query` blocks, each with the zero-based line its fence starts on: the
+   * same run (and the same shared slot) the preview and the Problems panel use, so one search serves all three.
+   * `undefined` when the document changed during the run; `[]` when it has no query block.
+   */
+  queryResults(
+    doc: vscode.TextDocument,
+  ): Promise<{ line: number; result: GuideQueryResult }[] | undefined>;
 }
 
 const SCHEME = "vern-guide";
@@ -594,5 +602,21 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     blockLines: () => (previewDoc ? linesOf(previewDoc) : []),
     reveal: revealBlock,
     scrollsPosted: () => scrollsPosted,
+    queryResults: async (doc) => {
+      const version = doc.version;
+      const { document, text, sourceLine } = read(doc.getText());
+      const isQuery = (b: GuideRead["document"]["blocks"][number]) =>
+        b.kind === "fence" && b.fence === "motif-query";
+      if (!document.blocks.some(isQuery)) return [];
+      const results = await queryRuns.run(doc.uri.toString(), version, document, deps.queries());
+      if (!results || doc.isClosed || doc.version !== version) return undefined;
+      return results.flatMap((result) => {
+        const range = document.blocks[result.block]?.range;
+        if (!range) return [];
+        // The block's offset is in the text that was parsed (an export is converted first); the editor wants its own line.
+        const line = text.slice(0, range.start).split("\n").length - 1;
+        return [{ line: sourceLine(line), result }];
+      });
+    },
   };
 }

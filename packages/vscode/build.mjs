@@ -20,7 +20,8 @@ if (tests) {
       platform: "node",
       format: "cjs",
       target: "node22",
-      external: ["vscode"],
+      // playwright-core drives the live editor's webview over CDP (test/suite/webview-driver.ts); it cannot be bundled.
+      external: ["vscode", "playwright-core"],
       ...extractBundleOptions,
       sourcemap: true,
     });
@@ -40,7 +41,8 @@ if (tests) {
     platform: "node",
     format: "cjs",
     target: "node22",
-    external: ["vscode"],
+    // playwright-core drives the live editor's webview over CDP (test/suite/webview-driver.ts); it cannot be bundled.
+      external: ["vscode", "playwright-core"],
     ...extractBundleOptions,
     sourcemap: true,
   });

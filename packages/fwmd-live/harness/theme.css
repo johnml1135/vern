@@ -1,0 +1,28 @@
+/* Dark+ values of the --vscode-* tokens the editor and the Guide components read. */
+:root {
+  --vscode-font-family: "DejaVu Sans", "Noto Sans Tamil", "Scheherazade New", sans-serif;
+  --vscode-font-size: 13px;
+  --vscode-editor-font-family: "DejaVu Sans Mono", monospace;
+  --vscode-editor-font-size: 14px;
+  --vscode-foreground: #cccccc;
+  --vscode-editor-foreground: #d4d4d4;
+  --vscode-editor-background: #1e1e1e;
+  --vscode-descriptionForeground: #9d9d9d;
+  --vscode-panel-border: #404040;
+  --vscode-focusBorder: #007fd4;
+  --vscode-textLink-foreground: #3794ff;
+  --vscode-textLink-activeForeground: #3794ff;
+  --vscode-badge-background: #4d4d4d;
+  --vscode-badge-foreground: #ffffff;
+  --vscode-editorLineNumber-foreground: #858585;
+  --vscode-editorCursor-foreground: #aeafad;
+  --vscode-editor-selectionBackground: #264f78;
+  --vscode-editorWidget-background: #252526;
+  --vscode-editorHoverWidget-background: #252526;
+  --vscode-editorHoverWidget-foreground: #cccccc;
+  --vscode-editorHoverWidget-border: #454545;
+  --vscode-editorError-foreground: #f14c4c;
+  --vscode-editorWarning-foreground: #cca700;
+  --vscode-editorInfo-foreground: #3794ff;
+  --vscode-vern-vernacularForeground: #7fb36b;
+}

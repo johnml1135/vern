@@ -32,6 +32,9 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - @keymanapp/common-types 18.0.255 (reads a user's Keyman .kmx), with @keymanapp/keyman-version, @keymanapp/ldml-keyboard-constants and restructure 3.0.1
   Source: https://github.com/keymanapp/keyman (common/web/types), https://github.com/foliojs/restructure
   Copyright (c) SIL Global / Marc Durdin (Keyman); Copyright (c) Devon Govett (restructure)
+- CodeMirror 6 (the live Guide editor's webview bundle): @codemirror/state 6.7.6, view 6.44.3, language 6.13.1, commands 6.11.2, search 6.7.3, lint 6.9.8 and collab 6.1.1, with the Lezer parser system (@lezer/common 1.5.7, markdown 1.8.3, highlight 1.2.5)
+  Source: https://github.com/codemirror, https://github.com/lezer-parser
+  Copyright (c) 2018-2021 Marijn Haverbeke and others
 - saxes 6.0.0
   Source: https://github.com/lddubeau/saxes
   Copyright (c) Louis-Dominique Dubeau (ISC)

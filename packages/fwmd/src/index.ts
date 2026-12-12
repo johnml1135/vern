@@ -1,4 +1,5 @@
 export { canonicalize, validate } from "./api.ts";
+export { type AttrBlock, type AttrItem, decodeRefs, scanAttributes } from "./attributes.ts";
 export {
   FENCE_KEYS,
   FENCE_KINDS,
