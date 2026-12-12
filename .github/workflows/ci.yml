@@ -118,6 +118,12 @@ jobs:
           "$PANGLOSS_BIN" --describe > "$RUNNER_TEMP/describe.json"
           head -c 300 "$RUNNER_TEMP/describe.json"; echo
           npx vitest run packages/engine/test/live packages/fieldworks/test/live.test.ts
+      - name: search on the tam sample grammar (#221, #220, #227)
+        timeout-minutes: 12
+        run: |
+          export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
+          export VERN_TEST_TAM="$(node scripts/fetch-sample.mjs "$RUNNER_TEMP/sample")"
+          npx vitest run packages/engine/test/live/tam-search.test.ts
       - name: vscode host search on the witness copy (#123)
         run: |
           export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
