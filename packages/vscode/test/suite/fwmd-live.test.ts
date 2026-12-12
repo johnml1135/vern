@@ -309,6 +309,21 @@ suite("vern fwmd live preview, prototype A", () => {
     await sleep(1500);
     await shoot("70-diff-editor");
 
+    // 10. A multi-word interlinear example (fwmd's own mixed-scripts test Guide), rendered and raw.
+    const mixed = process.env.VERN_FWMD_LIVE_MIXED;
+    if (mixed) {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      const md = await vscode.workspace.openTextDocument(vscode.Uri.file(mixed));
+      const me = await vscode.window.showTextDocument(md);
+      me.selection = new vscode.Selection(md.lineCount - 1, 0, md.lineCount - 1, 0);
+      await setSetting("fwmdLive.enabled", false);
+      await sleep(600);
+      await shoot("80-mixed-off");
+      await setSetting("fwmdLive.enabled", true);
+      await sleep(800);
+      await shoot("81-mixed-on");
+    }
+
     writeFileSync(join(outDir, "results.json"), `${JSON.stringify(results, null, 2)}\n`);
     await setSetting("fwmdLive.enabled", false);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
