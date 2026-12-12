@@ -84,7 +84,7 @@ export class SimHost {
       text: r.text,
     }));
     // The event VS Code fires for every change, ours included.
-    void this.session.run(() => this.session.external(changes));
+    this.session.onDocumentChange(changes);
     return changes;
   }
 

@@ -84,6 +84,48 @@ describe("document sync between the webview and the host", () => {
     editor.destroy();
   });
 
+  it("keeps every typed character while outside edits land during a slow applyEdit", async () => {
+    const { host, editor, settle } = open(SAMPLE, 30);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    const typing = (async () => {
+      for (const ch of "0123456789abcdefghij") {
+        view.dispatch({ changes: { from: view.state.doc.length - 1, insert: ch } });
+        await new Promise((r) => setTimeout(r, 15));
+      }
+    })();
+    const outside = (async () => {
+      for (let i = 0; i < 5; i++) {
+        await new Promise((r) => setTimeout(r, 60));
+        host.externalEdit([
+          { start: { line: 2, character: 0 }, end: { line: 2, character: 0 }, text: `#${i}` },
+        ]);
+      }
+    })();
+    await Promise.all([typing, outside]);
+    await settle();
+    expect(editor.view?.state.doc.toString()).toBe(host.text);
+    expect(host.text).toContain("0123456789abcdefghij");
+    expect(host.resyncs).toBe(0);
+    editor.destroy();
+  });
+
+  it("converges after an outside edit that moves the lines an edit in flight was aimed at", async () => {
+    const { host, editor, settle } = open(SAMPLE, 30);
+    await settle();
+    editor.view?.dispatch({ changes: { from: editor.view.state.doc.length - 1, insert: "Z" } });
+    await new Promise((r) => setTimeout(r, 5));
+    // A new first line while "Z" is being applied at its old line number.
+    host.externalEdit([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "new line\n" },
+    ]);
+    await settle();
+    expect(editor.view?.state.doc.toString()).toBe(host.text);
+    expect(host.resyncs).toBeLessThanOrEqual(1);
+    editor.destroy();
+  });
+
   it("always converges: random typing and outside edits, with a slow applyEdit", async () => {
     let seed = 12345;
     const rnd = (n: number) => {

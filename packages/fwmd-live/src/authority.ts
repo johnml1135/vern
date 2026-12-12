@@ -84,12 +84,11 @@ export class DocAuthority {
   }
 
   /**
-   * A change someone else made to the TextDocument (the text editor beside, undo, a formatter, git). Returns the
-   * update to send, or undefined when the document already equals this text (the echo of our own edit).
+   * A change someone else made to the TextDocument (the text editor beside, undo, a formatter, git), as VS Code
+   * reports it: ranges of the text before the event. Returns the update to send to the webview.
    */
-  external(changes: DocChange[], documentText: string): WireUpdate | undefined {
-    const target = normalizeEol(documentText);
-    if (target === this.text) return undefined;
+  applyExternal(changes: DocChange[]): WireUpdate | undefined {
+    if (changes.length === 0) return undefined;
     const specs = changes.map((c) => ({
       from: this.#offset(c.start),
       to: this.#offset(c.end),
@@ -101,8 +100,6 @@ export class DocAuthority {
     } catch {
       return undefined;
     }
-    // Ranges of an event are exact only if this text is the text before it; anything else is a race: say so.
-    if (set.apply(this.#doc).toString() !== target) return undefined;
     const update: WireUpdate = { clientID: "vscode", changes: set.toJSON() };
     this.#log.push(update);
     this.#doc = set.apply(this.#doc);

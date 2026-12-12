@@ -199,7 +199,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
             end: wirePos(c.range.end),
             text: c.text,
           }));
-          void session.run(() => session.external(changes));
+          session.onDocumentChange(changes);
         }),
         vscode.languages.onDidChangeDiagnostics((e) => {
           if (e.uris.some((u) => u.toString() === key)) session.sendDiagnostics();

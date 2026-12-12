@@ -28,6 +28,8 @@ export class SyncSession {
   ready = false;
   readonly #deps: SessionDeps;
   #chain: Promise<unknown> = Promise.resolve();
+  #pending = 0;
+  #inflight: LineEdit[] | undefined;
 
   constructor(deps: SessionDeps) {
     this.#deps = deps;
@@ -41,6 +43,7 @@ export class SyncSession {
   }
 
   init(): void {
+    this.#inflight = undefined;
     const d = this.#deps;
     this.authority = new DocAuthority(d.port.getText(), d.nextSession());
     d.post({
@@ -65,15 +68,22 @@ export class SyncSession {
     if (this.ready) this.#deps.post({ type: "config", config: this.#deps.config() });
   }
 
-  /** The webview's changes become one edit of the document. */
+  /**
+   * The webview's changes become one edit of the document. The authority takes them at once, and the document's own
+   * event for them (the echo) is recognised and skipped when it comes.
+   */
   async push(msg: Extract<WebToHost, { type: "push" }>): Promise<void> {
     const a = this.authority;
     const d = this.#deps;
     if (!a || msg.session !== a.session) return;
-    // The document already moved: its change event is queued behind this push. Let that go first (it brings the
-    // authority up to date, so this push is then answered as "behind") instead of editing at stale positions.
-    if (normalizeEol(d.port.getText()) !== a.text) {
+    // The document moved and its events are queued behind this push: let them go first (they bring the authority up
+    // to date, so this push is then answered as "behind") instead of editing at stale positions.
+    if (this.#pending > 0) {
       void this.run(() => this.push(msg));
+      return;
+    }
+    if (normalizeEol(d.port.getText()) !== a.text) {
+      this.resync();
       return;
     }
     let edits: LineEdit[] | undefined;
@@ -93,9 +103,10 @@ export class SyncSession {
       });
       return;
     }
+    this.#inflight = edits;
     const ok = await d.port.applyEdits(edits);
-    // An edit made elsewhere between our reading and applying shifts the ranges: never trust, compare.
-    if (!ok || normalizeEol(d.port.getText()) !== a.text) {
+    if (!ok) {
+      this.#inflight = undefined;
       this.resync();
       return;
     }
@@ -107,15 +118,29 @@ export class SyncSession {
     });
   }
 
-  /** The document changed and the webview did not do it (the text editor beside, undo, a formatter, git). */
-  external(changes: DocChange[]): void {
+  /** The document changed (any cause, ours included): the one entry for its change events. */
+  onDocumentChange(changes: DocChange[]): void {
+    if (changes.length === 0) return;
+    this.#pending++;
+    void this.run(() => this.#event(changes));
+  }
+
+  #event(changes: DocChange[]): void {
+    this.#pending--;
     const a = this.authority;
     const d = this.#deps;
-    if (!a || changes.length === 0) return;
-    const before = a.version;
-    const update = a.external(changes, d.port.getText());
-    if (update) d.post({ type: "updates", session: a.session, from: before, updates: [update] });
-    else if (normalizeEol(d.port.getText()) !== a.text) this.resync();
+    if (!a) return;
+    if (this.#inflight && sameEdits(this.#inflight, changes)) {
+      // The echo of the edit we made: the authority has it already.
+      this.#inflight = undefined;
+    } else {
+      const before = a.version;
+      const update = a.applyExternal(changes);
+      if (update) d.post({ type: "updates", session: a.session, from: before, updates: [update] });
+    }
+    // Only when nothing else is queued is the document's text the state after this event: compare then. Edits that
+    // did not touch each other's lines agree; the ones that did are a race no authority can win without a version.
+    if (this.#pending === 0 && normalizeEol(d.port.getText()) !== a.text) this.resync();
   }
 
   handle(msg: WebToHost): Promise<void> {
@@ -144,4 +169,14 @@ export class SyncSession {
       }
     });
   }
+}
+
+/** Whether a document event is exactly the edits we asked for (same ranges and text, in any order). */
+function sameEdits(ours: LineEdit[], event: DocChange[]): boolean {
+  if (ours.length !== event.length) return false;
+  const key = (e: DocChange) =>
+    `${e.start.line}:${e.start.character}-${e.end.line}:${e.end.character}=${normalizeEol(e.text)}`;
+  const mine = ours.map(key).sort();
+  const theirs = event.map(key).sort();
+  return mine.every((k, i) => k === theirs[i]);
 }
