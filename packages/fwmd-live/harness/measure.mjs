@@ -38,6 +38,23 @@ async function scrollToLine(page, n) {
     await page.waitForTimeout(150);
   }
 }
+/** Scrolls until a widget of this class is laid out, then centres it. */
+async function showWidget(page, cls, approxLine) {
+  await scrollToLine(page, approxLine);
+  for (let i = 0; i < 8; i++) {
+    const found = await page.evaluate((cls) => {
+      const el = document.querySelector(cls);
+      if (el) el.scrollIntoView({ block: "center" });
+      return Boolean(el);
+    }, cls);
+    if (found) break;
+    await page.evaluate(() => {
+      window.__fwmd.view.scrollDOM.scrollTop += 300;
+    });
+    await page.waitForTimeout(150);
+  }
+  await page.waitForTimeout(200);
+}
 const caretTo = (page, n, col = 0) =>
   page.evaluate(
     ([n, col]) => {
@@ -206,8 +223,7 @@ try {
   await page.waitForTimeout(300);
   await shot(page, "01-tam-top-unfocused");
   const ilLine = lineOf(/^::: \{\.interlinear\}/);
-  await scrollToLine(page, ilLine - 6);
-  await page.evaluate(() => window.__fwmd.view.contentDOM.blur());
+  await showWidget(page, ".cm-fw-block-interlinear", ilLine - 6);
   await shot(page, "02-tam-interlinear-widget");
   await caretTo(page, ilLine + 1);
   await page.waitForTimeout(300);
@@ -215,10 +231,10 @@ try {
   await shot(page, "03-tam-interlinear-caret-inside-raw");
   const fenceLine = lineOf(/^```motif-query/);
   await page.evaluate(() => window.__fwmd.view.contentDOM.blur());
-  await scrollToLine(page, fenceLine - 8);
+  await showWidget(page, ".cm-fw-block-fence", fenceLine - 8);
   await shot(page, "04-tam-motif-query-widget");
   const tableLine = lineOf(/^\| Rule \|/);
-  await scrollToLine(page, tableLine - 4);
+  await showWidget(page, ".cm-fw-block-table", tableLine - 4);
   await shot(page, "05-tam-pipe-table-widget");
   const spans = lineOf(/The ablative is one morpheme, spelled/);
   await scrollToLine(page, spans - 8);
@@ -232,8 +248,11 @@ try {
     spell: window.__host.fakeSpell(["இருந்து", "Corpus", "வைத்திருப்பது"]),
   }));
   m.diagnostics = found;
-  await scrollToLine(page, spans - 8);
-  await page.evaluate(() => window.__fwmd.view.contentDOM.blur());
+  await scrollToLine(page, 1);
+  await page.evaluate(() => {
+    window.__fwmd.view.contentDOM.blur();
+    document.activeElement?.blur?.();
+  });
   await page.waitForTimeout(300);
   const squiggles = await page.evaluate(() => document.querySelectorAll(".cm-lintRange").length);
   m.diagnostics.squigglesRendered = squiggles;
@@ -260,6 +279,7 @@ try {
     }
   }
   // hover analysis on a vernacular word
+  await scrollToLine(page, spans - 8);
   await page.mouse.move(2, 2);
   await page.waitForTimeout(300);
   const word = await page.evaluate(() => {
@@ -291,7 +311,7 @@ try {
   await page.keyboard.press("Control+f");
   await page.waitForSelector(".cm-search input[name=search]");
   await page.fill(".cm-search input[name=search]", "from that");
-  await page.keyboard.press("Enter");
+  await page.click(".cm-search button[name=next]");
   await page.waitForTimeout(500);
   await shot(page, "10-find-reveals-source-in-interlinear");
   m.find = await page.evaluate(() => {

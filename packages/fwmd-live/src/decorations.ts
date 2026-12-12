@@ -13,7 +13,7 @@ import {
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { type LiveConfig, liveConfig } from "./config.ts";
 import { spanLook } from "./spans.ts";
-import { FieldEdge, FrontMatterCard, GuideBlockWidget } from "./widgets.tsx";
+import { EntityWidget, FieldEdge, FrontMatterCard, GuideBlockWidget } from "./widgets.tsx";
 
 const hidden = Decoration.replace({});
 const syntax = Decoration.mark({ class: "cm-fw-syntax" });
@@ -42,6 +42,10 @@ const touches = (doc: Text, lines: [number, number][], from: number, to: number)
   const b = doc.lineAt(Math.min(to, doc.length)).number;
   return lines.some(([x, y]) => x <= b && y >= a);
 };
+
+const NUMERIC_REF = /&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));/g;
+/** A character reference's text stays in the source, in left-to-right order whatever script surrounds it. */
+const entityMark = Decoration.mark({ class: "cm-fw-entity-src" });
 
 const MOTIF_FENCES = new Set(["motif-query", "motif-claim", "motif-show"]);
 
@@ -87,6 +91,21 @@ export function buildDecorations(state: EditorState): DecorationSet {
   const lineDeco = (cls: string, from: number, to: number) => {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
       out.push(Decoration.line({ class: cls }).range(doc.line(n).from));
+  };
+
+  /** Numeric references in [from, to): the character they name off the caret's line, the source (isolated) on it. */
+  const references = (from: number, to: number, shown: boolean) => {
+    for (const m of doc.sliceString(from, to).matchAll(NUMERIC_REF)) {
+      const code = m[1] !== undefined ? Number.parseInt(m[1], 16) : Number.parseInt(m[2] ?? "", 10);
+      if (!(code > 0 && code <= 0x10ffff) || (code >= 0xd800 && code <= 0xdfff)) continue;
+      const a = from + (m.index ?? 0);
+      const b = a + m[0].length;
+      out.push(
+        shown
+          ? entityMark.range(a, b)
+          : Decoration.replace({ widget: new EntityWidget(code) }).range(a, b),
+      );
+    }
   };
 
   // The lines between a div's fences (none when the fences are adjacent or the div is unclosed).
@@ -221,6 +240,7 @@ export function buildDecorations(state: EditorState): DecorationSet {
           if (look.dir) spec.dir = look.dir;
           if (attrs.from > node.from + 2)
             out.push(Decoration.mark({ attributes: spec }).range(node.from + 1, attrs.from - 1));
+          references(node.from + 1, attrs.from - 1, onCaret());
           if (onCaret()) {
             out.push(syntax.range(node.from, node.from + 1));
             out.push(syntax.range(attrs.from - 1, node.to));
@@ -266,6 +286,9 @@ export function buildDecorations(state: EditorState): DecorationSet {
             out.push((on ? syntax : hidden).range(m.from, m.to));
           return undefined;
         }
+        case "Entity":
+          references(node.from, node.to, onCaret());
+          return false;
         case "QuoteMark":
         case "ListMark":
           out.push(syntax.range(node.from, node.to));

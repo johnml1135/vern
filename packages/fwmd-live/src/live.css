@@ -154,7 +154,7 @@
   background-image: none;
   text-decoration: underline dotted var(--vscode-editorHint-foreground, #75beff);
 }
-.cm-tooltip {
+.cm-editor .cm-tooltip {
   color: var(--vscode-editorHoverWidget-foreground);
   background: var(--vscode-editorHoverWidget-background);
   border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
@@ -195,16 +195,52 @@
   background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
   color: var(--vscode-menu-selectionForeground, inherit);
 }
-.cm-panels {
+.cm-editor .cm-panels {
   color: var(--vscode-foreground);
   background: var(--vscode-editorWidget-background);
   border-color: var(--vscode-panel-border, #454545);
   font-family: var(--vscode-font-family);
   font-size: var(--vscode-font-size, 13px);
 }
-.cm-panels input,
-.cm-panels button {
+.cm-editor .cm-panels input,
+.cm-editor .cm-panels button {
   font: inherit;
+  color: var(--vscode-input-foreground, inherit);
+  background: var(--vscode-input-background, transparent);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, #454545));
+}
+.cm-editor .cm-panels button {
+  color: var(--vscode-button-secondaryForeground, inherit);
+  background: var(--vscode-button-secondaryBackground, transparent);
+}
+.cm-editor .cm-panels label {
+  color: var(--vscode-foreground);
+}
+.cm-editor .cm-panels-top {
+  border-bottom: 1px solid var(--vscode-panel-border, #454545);
+}
+.cm-editor .cm-tooltip-lint {
+  max-width: 36rem;
+}
+.cm-editor .cm-diagnostic {
+  padding: 4px 8px;
+}
+.cm-editor .cm-diagnosticAction {
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: 0;
+  padding: 0 4px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.cm-fw-entity-src {
+  unicode-bidi: isolate;
+  direction: ltr;
+  color: var(--vscode-editorLineNumber-foreground, #858585);
+}
+.cm-fw-entity-invisible {
+  color: var(--vscode-editorLineNumber-foreground, #858585);
+  opacity: 0.6;
 }
 .cm-searchMatch {
   background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));

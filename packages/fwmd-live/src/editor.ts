@@ -5,7 +5,14 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { type Diagnostic, linter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
 import { ChangeSet, EditorState } from "@codemirror/state";
-import { drawSelection, EditorView, hoverTooltip, keymap, type Tooltip } from "@codemirror/view";
+import {
+  drawSelection,
+  EditorView,
+  hoverTooltip,
+  keymap,
+  type Tooltip,
+  ViewPlugin,
+} from "@codemirror/view";
 import { DEFAULT_CONFIG, type LiveConfig, liveConfig, setLiveConfig } from "./config.ts";
 import { focused, livePreview, liveStats, setFocused } from "./decorations.ts";
 import { fwmdMarkdown } from "./lezer.ts";
@@ -17,6 +24,29 @@ import type {
   WireAction,
   WireDiagnostic,
 } from "./protocol.ts";
+
+/**
+ * Focus anywhere inside the editor's own DOM counts (the search panel is part of it): a match the search selects
+ * must show its source, and the content alone has no focus then.
+ */
+const focusWithin = ViewPlugin.define((view) => {
+  const set = (on: boolean) => {
+    if (view.state.field(focused) !== on)
+      queueMicrotask(() => view.dispatch({ effects: setFocused.of(on) }));
+  };
+  const onIn = () => set(true);
+  const onOut = (e: FocusEvent) => {
+    if (!(e.relatedTarget instanceof Node) || !view.dom.contains(e.relatedTarget)) set(false);
+  };
+  view.dom.addEventListener("focusin", onIn);
+  view.dom.addEventListener("focusout", onOut);
+  return {
+    destroy() {
+      view.dom.removeEventListener("focusin", onIn);
+      view.dom.removeEventListener("focusout", onOut);
+    },
+  };
+});
 
 export interface FwmdEditor {
   receive(msg: HostToWeb): void;
@@ -157,7 +187,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
         fwmdMarkdown(),
         liveConfig.init(() => config),
         focused,
-        EditorView.focusChangeEffect.of((_s, on) => setFocused.of(on)),
+        focusWithin,
         livePreview,
         collab({ startVersion: 0, clientID: id }),
         history(),

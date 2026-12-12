@@ -148,3 +148,24 @@ export function focusSource(view: EditorView, dom: HTMLElement): void {
   view.dispatch({ selection: { anchor: view.posAtDOM(dom) }, scrollIntoView: true });
   view.focus();
 }
+
+/** A numeric character reference (`&#x20;`, `&#x200B;`) drawn as the character it names; invisible ones as a faint dot. */
+export class EntityWidget extends WidgetType {
+  readonly code: number;
+  constructor(code: number) {
+    super();
+    this.code = code;
+  }
+  eq(other: EntityWidget): boolean {
+    return other.code === this.code;
+  }
+  toDOM(): HTMLElement {
+    const dom = document.createElement("span");
+    const ch = String.fromCodePoint(this.code);
+    const invisible = /^[\p{Cf}\p{Cc}]$/u.test(ch);
+    dom.className = invisible ? "cm-fw-entity cm-fw-entity-invisible" : "cm-fw-entity";
+    dom.textContent = invisible ? "\u00B7" : ch;
+    dom.title = `U+${this.code.toString(16).toUpperCase().padStart(4, "0")}`;
+    return dom;
+  }
+}
