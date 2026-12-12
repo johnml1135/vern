@@ -243,7 +243,7 @@
         "vern.projectsFolder": {
           "type": "string",
           "default": "",
-          "description": "Folder holding FieldWorks projects. Empty uses C:\\ProgramData\\SIL\\FieldWorks\\Projects on Windows and /mnt/c/ProgramData/SIL/FieldWorks/Projects under WSL; elsewhere, Pick FieldWorks Project offers to choose a .fwdata file or folder and remembers it."
+          "description": "Folder holding FieldWorks projects. Empty uses C:\\ProgramData\\SIL\\FieldWorks\\Projects on Windows and /mnt/c/ProgramData/SIL/FieldWorks/Projects under WSL; elsewhere, Pick FieldWorks Project offers to choose a .fwdata file and remembers its folder."
         },
         "vern.spell.enabled": {
           "type": "boolean",

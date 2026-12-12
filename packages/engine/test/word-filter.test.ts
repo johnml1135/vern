@@ -8,7 +8,9 @@ import {
   outsideScript,
   passesPrescreen,
   prescreen,
+  scriptClass,
   scriptsOfTags,
+  unicodeScriptNames,
   type WordFacts,
 } from "../src/index.ts";
 
@@ -129,6 +131,33 @@ describe("scripts", () => {
     expect(scriptsOfTags(["swh"])).toEqual(["Latn"]);
     expect(scriptsOfTags(["ru"])).toEqual(["Cyrl"]);
     expect(scriptsOfTags(["not a tag"])).toEqual([]);
+  });
+
+  it("maps ISO 15924 codes that are not Unicode scripts to names a regular expression takes, for zh, ja, ko and yue", () => {
+    expect(scriptsOfTags(["zh"])).toEqual(["Han"]);
+    expect(scriptsOfTags(["yue"])).toEqual(["Han"]);
+    expect(scriptsOfTags(["ja"]).sort()).toEqual(["Han", "Hiragana", "Katakana"]);
+    expect(scriptsOfTags(["ko"]).sort()).toEqual(["Han", "Hangul"]);
+    expect(unicodeScriptNames("Hant")).toEqual(["Han"]);
+    // Neither an unknown code nor a made-up one throws; both give nothing.
+    expect(unicodeScriptNames("Qaaa")).toEqual([]);
+    expect(unicodeScriptNames("nonsense")).toEqual([]);
+    expect(scriptClass(["Han", "Bogus"])).toBe("\\p{Script=Han}");
+    for (const tag of ["zh", "zh-Hant", "ja", "ko", "yue", "sr", "ta", "swh"]) {
+      const names = scriptsOfTags([tag]);
+      expect(names.length, tag).toBeGreaterThan(0);
+      expect(() => new RegExp(`[${scriptClass(names)}]`, "u"), tag).not.toThrow();
+    }
+  });
+
+  it("calls a word outside by the mapped scripts for zh, ja, ko and yue, without throwing", () => {
+    expect(outsideScript("你好", scriptsOfTags(["zh"]))).toBe(false);
+    expect(outsideScript("你好", scriptsOfTags(["yue"]))).toBe(false);
+    expect(outsideScript("ひらがな", scriptsOfTags(["ja"]))).toBe(false);
+    expect(outsideScript("カタカナ", scriptsOfTags(["ja"]))).toBe(false);
+    expect(outsideScript("한글", scriptsOfTags(["ko"]))).toBe(false);
+    expect(outsideScript("hello", scriptsOfTags(["ja"]))).toBe(true);
+    expect(passesPrescreen("你好", scriptsOfTags(["zh"]))).toBe(true);
   });
 
   it("calls a word outside only when none of its letters is in the script", () => {

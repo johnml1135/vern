@@ -42,13 +42,57 @@ export function classifyWord(f: WordFacts): WordClass {
   return "undecided";
 }
 
+/**
+ * ISO 15924 codes that name no single Unicode Script (`\p{Script=Hans}` throws), and the Unicode Script names
+ * they stand for. Every other four-letter code is passed through and kept only if the runtime accepts it.
+ */
+const COMPOSITE_SCRIPTS: Readonly<Record<string, readonly string[]>> = {
+  Hans: ["Han"],
+  Hant: ["Han"],
+  Hanb: ["Han", "Bopomofo"],
+  Jpan: ["Han", "Hiragana", "Katakana"],
+  Hrkt: ["Hiragana", "Katakana"],
+  Kore: ["Hangul", "Han"],
+};
+
+const valid = new Map<string, boolean>();
+function isUnicodeScript(name: string): boolean {
+  let ok = valid.get(name);
+  if (ok === undefined) {
+    try {
+      new RegExp(`\\p{Script=${name}}`, "u");
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    valid.set(name, ok);
+  }
+  return ok;
+}
+
+/**
+ * The Unicode Script names an ISO 15924 code stands for (`Jpan` is Han, Hiragana and Katakana), the one place that
+ * knows which codes are not Unicode scripts. Never throws; a code the runtime does not know gives none.
+ */
+export function unicodeScriptNames(iso: string): string[] {
+  return (COMPOSITE_SCRIPTS[iso] ?? [iso]).filter(isUnicodeScript);
+}
+
+/** The body of a regular-expression class (`\p{Script=Han}\p{Script=Hiragana}`, for `u`) matching letters of `names`. */
+export function scriptClass(names: readonly string[]): string {
+  return names
+    .filter(isUnicodeScript)
+    .map((n) => `\\p{Script=${n}}`)
+    .join("");
+}
+
 /** Unicode script names of a BCP 47 tag: its script subtag, else the likely one (`swh` is Latn). Empty when unknowable. */
 export function scriptsOfTags(tags: readonly string[]): string[] {
   const out = new Set<string>();
   for (const tag of tags) {
     try {
       const script = new Intl.Locale(tag).maximize().script;
-      if (script) out.add(script);
+      if (script) for (const name of unicodeScriptNames(script)) out.add(name);
     } catch {
       // An invalid tag has no script; the word is then never outside it.
     }
@@ -63,7 +107,7 @@ function inScript(script: string): RegExp {
   let re = SCRIPT_CACHE.get(script);
   if (!re) {
     // Common and Inherited letters (digits, marks, ZWJ) belong to every script.
-    re = new RegExp(`[^\\p{L}]|\\p{Script=${script}}`, "u");
+    re = new RegExp(`[^\\p{L}]|[${scriptClass([script])}]`, "u");
     SCRIPT_CACHE.set(script, re);
   }
   return re;

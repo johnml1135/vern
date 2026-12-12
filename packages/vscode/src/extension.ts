@@ -36,7 +36,7 @@ import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.t
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
-import { chooseProject } from "./project-choice.ts";
+import { BROWSE, CHOOSE, chooseProject } from "./project-choice.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder } from "./projects.ts";
 import type { SpellFinding } from "./spell-checker.ts";
@@ -568,26 +568,31 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       remember: (folder) => context.globalState.update(CHOSEN_FOLDER_KEY, folder),
       ui: {
         warn: async (message, ...buttons) => vscode.window.showWarningMessage(message, ...buttons),
-        pick: async (projects, cur) =>
-          (
-            await vscode.window.showQuickPick(
-              projects.map((p) => ({
+        pick: async (projects, cur) => {
+          const choose = { label: CHOOSE, description: undefined, detail: undefined };
+          const item = await vscode.window.showQuickPick(
+            [
+              ...projects.map((p) => ({
                 label: p.name,
                 description: p.path === cur ? "current" : undefined,
                 detail: p.path,
               })),
-              { placeHolder: "Pick a FieldWorks project (read only)" },
-            )
-          )?.detail,
+              choose,
+            ],
+            { placeHolder: "Pick a FieldWorks project (read only)" },
+          );
+          if (!item) return undefined;
+          return item === choose ? BROWSE : projects.find((p) => p.path === item.detail);
+        },
         browse: async () =>
           (
             await vscode.window.showOpenDialog({
               canSelectFiles: true,
-              canSelectFolders: true,
+              canSelectFolders: false,
               canSelectMany: false,
               filters: { "FieldWorks project": ["fwdata"] },
               openLabel: "Choose",
-              title: "Choose a FieldWorks .fwdata file, or a folder of projects (read only)",
+              title: "Choose a FieldWorks project (.fwdata file, read only)",
             })
           )?.[0]?.fsPath,
       },

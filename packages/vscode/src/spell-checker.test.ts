@@ -171,6 +171,15 @@ describe("findMisspellings", () => {
     expect(foreignLetters("kit\u0436bu", "sw")).toEqual(["\u0436"]);
     // No language: the script most letters are in.
     expect(foreignLetters("செல்x")).toEqual(["x"]);
+    // Tags whose likely script is Hans, Hant, Jpan or Kore are not Unicode scripts; they must not throw (#238 batch).
+    for (const lang of ["zh", "yue", "ja", "ko"]) {
+      expect(() => foreignLetters("abc", lang), lang).not.toThrow();
+      expect(foreignLetters("abc", lang), lang).toEqual(["a", "b", "c"]);
+    }
+    expect(foreignLetters("你好x", "zh")).toEqual(["x"]);
+    expect(foreignLetters("你好x", "yue")).toEqual(["x"]);
+    expect(foreignLetters("ひカ字x", "ja")).toEqual(["x"]);
+    expect(foreignLetters("한글x", "ko")).toEqual(["x"]);
   });
 
   it("skips a project whose PanGloss lacks check, and says so", async () => {

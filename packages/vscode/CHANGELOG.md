@@ -7,8 +7,12 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 ### New
 
 - After **Download sample grammar**, a message offers **Use this grammar now**: it picks the sample's project and opens a few lines of the sample's language in an untitled document to try (the sample's own `corpus/*.txt` instead, if it ships one). A sample with `guide/intro.fw.md` offers to open it. Nothing is written inside the downloaded project (#222).
-- `Vern: Pick FieldWorks Project` offers **Choose a .fwdata file or folder…** when no projects are found, and remembers the folder in extension state (not a setting). On macOS and native Linux, where `vern.projectsFolder` is empty, the message no longer says `no .fwdata projects under ""` (#226).
+- `Vern: Pick FieldWorks Project` offers **Choose a .fwdata file…** when no projects are found, and as the last row of the project list, and remembers the folder in extension state (not a setting). A configured folder with no projects falls back to the platform default, then the remembered folder. On macOS and native Linux, where `vern.projectsFolder` is empty, the message no longer says `no .fwdata projects under ""` (#226).
 - `Vern: Stop cSpell flagging vernacular words…` adds one `ignoreRegExpList` pattern for the open project's scripts to the workspace's cSpell settings, only after you click Write workspace setting (#215).
+
+### Fixed
+
+- Chinese, Japanese, Korean and Cantonese projects no longer break script checks: their likely script (Hans, Hant, Jpan, Kore) is not a Unicode script name, so a `\p{Script=…}` pattern threw. One helper maps them (Han, Hiragana, Katakana, Hangul) for the Words view, search pre-screen, the invalid-letter message of spell check and the cSpell pattern.
 
 ## 0.3.1 (Preview)
 

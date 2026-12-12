@@ -1,4 +1,12 @@
-import type { CheckVerdict, RoutedWord, ScriptFix, SpellEngine, SuggestLookup } from "@vern/engine";
+import {
+  type CheckVerdict,
+  type RoutedWord,
+  type ScriptFix,
+  type SpellEngine,
+  type SuggestLookup,
+  scriptClass,
+  scriptsOfTags,
+} from "@vern/engine";
 
 /** What a finding is called in the settings (`vern.spell.severity.<category>`) and in the wording. */
 export type SpellCategory =
@@ -79,16 +87,6 @@ export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
 
 const LETTER = /^\p{L}$/u;
 
-/** The script of a language tag (`ta` is `Taml`, `sr-Latn` is `Latn`), or undefined when the runtime cannot say. */
-export function scriptOfLanguage(tag: string | undefined): string | undefined {
-  if (!tag) return undefined;
-  try {
-    return new Intl.Locale(tag).maximize().script;
-  } catch {
-    return undefined;
-  }
-}
-
 /**
  * The letters of an invalid-shape word that the language does not use, in order and without repeats: those outside
  * the language's own script (`Taml` for `ta`: the x of `செல்x`). PanGloss does not name them. A language whose script
@@ -98,10 +96,11 @@ export function scriptOfLanguage(tag: string | undefined): string | undefined {
  */
 export function foreignLetters(word: string, lang?: string): string[] {
   const letters = [...word].filter((c) => LETTER.test(c));
-  const own = scriptOfLanguage(lang);
+  // The language's own scripts (`ta` is Taml, `ja` is Han, Hiragana and Katakana); none when the runtime cannot say.
+  const own = scriptsOfTags(lang ? [lang] : []);
   let inside: (c: string) => boolean;
-  if (own) {
-    const re = new RegExp(`^\\p{Script=${own}}$`, "u");
+  if (own.length > 0) {
+    const re = new RegExp(`^[${scriptClass(own)}]$`, "u");
     inside = (c) => re.test(c);
   } else {
     const tally = new Map<string, number>();

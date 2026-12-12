@@ -1,3 +1,5 @@
+import { scriptClass } from "@vern/engine";
+
 // cSpell (Code Spell Checker) flags every vernacular word as unknown. vern offers, on a click, one workspace
 // setting that makes cSpell skip the project's vernacular scripts; it never writes a setting on its own.
 // Pure of `vscode`: the host passes `CspellDeps`.
@@ -12,8 +14,7 @@ export const CSPELL_KEY = "ignoreRegExpList";
  * works). The class holds the scripts' letters and marks plus the joiners that sit inside words.
  */
 export function ignorePattern(scripts: readonly string[]): string {
-  const classes = scripts.map((s) => `\\p{Script=${s}}`).join("");
-  return `/[${classes}\\p{M}\\u200C\\u200D]+/gu`;
+  return `/[${scriptClass(scripts)}\\p{M}\\u200C\\u200D]+/gu`;
 }
 
 export interface CspellUi {
@@ -66,7 +67,7 @@ export async function offerCspellIgnore(d: CspellDeps): Promise<CspellOutcome> {
   }
   const latin = scripts.includes("Latn");
   const detail =
-    `Adds this to ${CSPELL_SECTION}.${CSPELL_KEY} in the workspace settings (.vscode/settings.json):\n\n${pattern}\n\n` +
+    `Adds this to ${CSPELL_SECTION}.${CSPELL_KEY} in the workspace settings:\n\n${pattern}\n\n` +
     `cSpell then skips words in ${scripts.join(", ")}. Vern's own spell check is not affected.` +
     (latin ? "\n\nLatin script is also English: cSpell will skip English words here too." : "");
   if (!(await d.ui.confirm("Stop cSpell flagging vernacular words?", detail, WRITE))) {

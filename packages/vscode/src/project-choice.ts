@@ -1,19 +1,27 @@
 import { stat } from "node:fs/promises";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { listProjects, type ProjectEntry } from "./projects.ts";
 
-// "Vern: Pick FieldWorks Project" without a projects folder to look in (macOS and native Linux have no default)
-// or with nothing in it: offer to browse for a `.fwdata` file or a folder, and remember where it was.
+// "Vern: Pick FieldWorks Project" without a projects folder to look in (macOS and native Linux have no default),
+// with nothing in it, or with projects somewhere else: browse for a `.fwdata` file and remember its folder.
 // Pure of `vscode`: the host passes `ChoiceUi`.
 
-export const CHOOSE = "Choose a .fwdata file or folder…";
+export const CHOOSE = "Choose a .fwdata file…";
+/** What `ChoiceUi.pick` answers when the person took the "Choose a .fwdata file…" row. */
+export const BROWSE = "browse";
 
 export interface ChoiceUi {
   /** A warning with buttons; the clicked button, or undefined when dismissed. */
   warn(message: string, ...buttons: string[]): Promise<string | undefined>;
-  /** One project of the list (its `.fwdata` path), or undefined when dismissed. */
-  pick(projects: readonly ProjectEntry[], current: string | undefined): Promise<string | undefined>;
-  /** A file picker that takes a `.fwdata` file or a folder; its path, or undefined when cancelled. */
+  /** One project of the list, `BROWSE` for the extra "Choose a .fwdata file…" row, or undefined when dismissed. */
+  pick(
+    projects: readonly ProjectEntry[],
+    current: string | undefined,
+  ): Promise<ProjectEntry | typeof BROWSE | undefined>;
+  /**
+   * A file picker for one `.fwdata` file: a dialog that takes files and folders shows folders only on Linux and
+   * Windows, so a file is all it asks for. The file's path, or undefined when cancelled.
+   */
   browse(): Promise<string | undefined>;
 }
 
@@ -36,38 +44,41 @@ export async function chooseProject(input: ChoiceInput): Promise<string | undefi
   );
   for (const folder of folders) {
     const projects = await listProjects(folder);
-    if (projects.length > 0) return input.ui.pick(projects, input.current);
+    if (projects.length > 0) {
+      const picked = await input.ui.pick(projects, input.current);
+      return picked === BROWSE ? browse(input) : picked?.path;
+    }
   }
   const message = folders[0]
     ? `Vern: no .fwdata projects under "${folders[0]}".`
     : "Vern: no FieldWorks projects folder is set.";
   if ((await input.ui.warn(message, CHOOSE)) !== CHOOSE) return undefined;
-  const chosen = await input.ui.browse();
-  if (!chosen) return undefined;
-  return fromChoice(chosen, input);
+  return browse(input);
 }
 
-async function fromChoice(chosen: string, input: ChoiceInput): Promise<string | undefined> {
-  let info: Awaited<ReturnType<typeof stat>>;
+/**
+ * The folder to remember for a chosen file: FieldWorks keeps `<Projects>/<name>/<name>.fwdata`, so there the
+ * folder above the project's own, which lists its siblings next time; any other file remembers its own folder.
+ */
+export function folderToRemember(file: string): string {
+  const own = dirname(file);
+  const stem = basename(file, ".fwdata");
+  return basename(own) === stem ? dirname(own) : own;
+}
+
+async function browse(input: ChoiceInput): Promise<string | undefined> {
+  const chosen = await input.ui.browse();
+  if (!chosen) return undefined;
+  if (!chosen.endsWith(".fwdata")) {
+    void input.ui.warn(`Vern: "${chosen}" is not a .fwdata file.`);
+    return undefined;
+  }
   try {
-    info = await stat(chosen);
+    if (!(await stat(chosen)).isFile()) throw new Error("not a file");
   } catch {
     void input.ui.warn(`Vern: cannot read "${chosen}".`);
     return undefined;
   }
-  if (info.isFile()) {
-    if (!chosen.endsWith(".fwdata")) {
-      void input.ui.warn(`Vern: "${chosen}" is not a .fwdata file.`);
-      return undefined;
-    }
-    await input.remember(dirname(chosen));
-    return chosen;
-  }
-  const projects = await listProjects(chosen);
-  if (projects.length === 0) {
-    void input.ui.warn(`Vern: no .fwdata projects under "${chosen}".`);
-    return undefined;
-  }
-  await input.remember(chosen);
-  return projects.length === 1 ? projects[0]?.path : input.ui.pick(projects, input.current);
+  await input.remember(folderToRemember(chosen));
+  return chosen;
 }

@@ -27,12 +27,18 @@ export function register(
         existing: () =>
           vscode.workspace.getConfiguration(CSPELL_SECTION).inspect<string[]>(CSPELL_KEY)
             ?.workspaceValue ?? [],
-        write: (list) =>
-          Promise.resolve(
-            vscode.workspace
+        // A read-only or malformed settings file is said, not left to a generic "command failed".
+        write: async (list) => {
+          try {
+            await vscode.workspace
               .getConfiguration(CSPELL_SECTION)
-              .update(CSPELL_KEY, list, vscode.ConfigurationTarget.Workspace),
-          ),
+              .update(CSPELL_KEY, list, vscode.ConfigurationTarget.Workspace);
+          } catch (e) {
+            void vscode.window.showErrorMessage(
+              `Vern: could not write the cSpell setting: ${e instanceof Error ? e.message : String(e)}`,
+            );
+          }
+        },
         ui: {
           confirm: async (message, detail, button) =>
             (await vscode.window.showInformationMessage(

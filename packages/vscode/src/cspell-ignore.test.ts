@@ -1,3 +1,4 @@
+import { scriptsOfTags } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import { type CspellDeps, ignorePattern, offerCspellIgnore } from "./cspell-ignore.ts";
 
@@ -35,6 +36,18 @@ describe("cSpell offer (#215)", () => {
     const re = parsed(ignorePattern(["Tamil"]));
     expect("வீட்டில் hello".replace(re, "")).toBe(" hello");
     expect("க்\u200Dஷ".replace(re, "")).toBe("");
+  });
+
+  it("compiles for every script, including zh, ja, ko and yue, which are not Unicode script names", () => {
+    for (const tag of ["ta", "swh", "zh", "zh-Hant", "yue", "ja", "ko", "ru"]) {
+      const pattern = ignorePattern(scriptsOfTags([tag]));
+      expect(() => parsed(pattern), tag).not.toThrow();
+    }
+    expect("你好 hello".replace(parsed(ignorePattern(scriptsOfTags(["yue"]))), "")).toBe(" hello");
+    expect("ひカ字 한글 x".replace(parsed(ignorePattern(scriptsOfTags(["ja"]))), "")).toBe(
+      " 한글 x",
+    );
+    expect("한글 字 x".replace(parsed(ignorePattern(scriptsOfTags(["ko"]))), "")).toBe("  x");
   });
 
   it("writes nothing until the person clicks, then adds the pattern to the workspace list", async () => {

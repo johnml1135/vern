@@ -8,10 +8,12 @@ import { listProjects } from "./projects.ts";
 
 /**
  * A few words of the sample's language for a person who has no text of their own yet, written by vern (the sample
- * ships no corpus). They are headwords of the sample's lexicon. Never written into the downloaded project.
+ * ships no corpus). They are word pairs, not sentences, which is enough for a word-level checker. Each word was
+ * run through PanGloss v0.39.31 on tam-v0.1.0 and parses (படித்தான் is படி+த்த+ான்; the bare stem படி does not).
+ * Never written into the downloaded project.
  */
 const SAMPLE_TEXTS: Readonly<Record<string, string>> = {
-  tam: "நான் வீடு\nஅவன் பள்ளி\nபுத்தகம் படி\nதண்ணீர்\n",
+  tam: "நான் வீடு\nஅவன் பள்ளி\nபுத்தகம் படித்தான்\nதண்ணீர்\n",
 };
 
 export interface SampleFiles {
