@@ -318,19 +318,22 @@ suite("vern integration on the tam sample", () => {
       findings.length < m.wordList.lines * 0.9,
       `${findings.length} of 56,000 lines marked`,
     );
-    assert.ok(findings.length > 5_000, `${findings.length} findings: more than VS Code can mark`);
+    assert.ok(
+      findings.length > 5_000,
+      `${findings.length} findings: more than the 2,000 Vern gives VS Code`,
+    );
 
     // The status says the true total, whatever VS Code is given.
     assert.strictEqual(
       api.spellStatusText(),
       `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognised`,
     );
-    // VS Code is given a window of at most 500 findings (it draws a bounded number per file), the one around what the
+    // VS Code is given a window of at most 2,000 findings (it draws a bounded number per file), the one around what the
     // editor shows: at the top there are marks for the top and none for line 56,000.
     const marked = () => vscode.languages.getDiagnostics(doc.uri);
     const onLine = (line: number) => marked().some((d) => d.range.start.line === line);
-    assert.ok(marked().length <= 500, `${marked().length} diagnostics, at most 500`);
-    assert.ok(marked().length >= 400, `${marked().length} diagnostics: the window is full`);
+    assert.ok(marked().length <= 2000, `${marked().length} diagnostics, at most 2,000`);
+    assert.ok(marked().length > 1900, `${marked().length} diagnostics: the window is full`);
     assert.ok(
       marked().some((d) => d.range.start.line < 100),
       "the top of the list is marked while the editor shows the top",
@@ -344,7 +347,7 @@ suite("vern integration on the tam sample", () => {
     // Scroll to the end: the window follows and the last line gets its squiggle.
     editor.revealRange(last.range, vscode.TextEditorRevealType.AtTop);
     await until(() => onLine(lastLine), "a diagnostic on the last line after scrolling", 20_000);
-    assert.ok(marked().length <= 500, `${marked().length} diagnostics, at most 500`);
+    assert.ok(marked().length <= 2000, `${marked().length} diagnostics, at most 2,000`);
     assert.ok(!marked().some((d) => d.range.start.line < 100), "the top left the window");
     assert.strictEqual(api.spellFindings(doc.uri).length, findings.length, "no finding was lost");
 
@@ -382,7 +385,7 @@ suite("vern integration on the tam sample", () => {
     );
     assert.strictEqual(editor.selection.start.line, lineOf(mid), "the cursor went there");
     await until(() => onLine(lineOf(mid)), "the window to move to the word Next went to", 20_000);
-    assert.ok(marked().length <= 500);
+    assert.ok(marked().length <= 2000);
 
     at(lastLine - 200);
     let line = -1;
