@@ -1,17 +1,18 @@
 import * as assert from "node:assert";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { installSample, readSamplePin } from "../../src/sample-grammar.ts";
+import { LIVE_GUIDE_VIEW_TYPE } from "../../src/shown-documents.ts";
 import { setSetting } from "./settings.ts";
 import { guideWithMisalignedExamples, guideWithMisspelledWords } from "./shown-guide.ts";
 
 // A document shown only in a custom editor (no text editor) counts as shown. The stand-in editor is
 // test/shown-editor-ext, loaded beside vern with the live Guide editor's viewType. The Guides are generated, as long
 // as the tam Guide (1,647 lines); the spell test runs only in the `live` job (the pinned PanGloss on the MIT witness).
-const VIEW_TYPE = "vern.fwmdLive";
 const bin = process.env.PANGLOSS_BIN;
 const witness = process.env.VERN_TEST_FWDATA;
 // Pictures for docs/walkthroughs/problems-in-any-tab.md: set by hand under xvfb (`import` shoots the X screen).
@@ -40,10 +41,42 @@ async function openInCustomEditor(text: string): Promise<vscode.Uri> {
   const file = join(mkdtempSync(join(tmpdir(), "vern-shown-")), "example.fw.md");
   writeFileSync(file, text);
   const uri = vscode.Uri.file(file);
-  await vscode.commands.executeCommand("vscode.openWith", uri, VIEW_TYPE);
+  await vscode.commands.executeCommand("vscode.openWith", uri, LIVE_GUIDE_VIEW_TYPE);
   await until(() => customTab(uri) !== undefined, "the custom editor tab");
   assert.deepStrictEqual(textEditorsOf(uri), [], "no text editor shows the document");
   return uri;
+}
+
+/** Opens (or brings forward) the document in the custom editor. */
+async function showInCustomEditor(uri: vscode.Uri): Promise<void> {
+  await vscode.commands.executeCommand("vscode.openWith", uri, LIVE_GUIDE_VIEW_TYPE);
+  await until(() => customTab(uri)?.isActive === true, "the custom editor tab to be active");
+}
+
+/** Opens another document in the same group, so the custom editor tab is behind it. */
+async function coverWithTextEditor(): Promise<void> {
+  const file = join(mkdtempSync(join(tmpdir(), "vern-cover-")), "cover.txt");
+  writeFileSync(file, "nothing to check here\n");
+  await vscode.window.showTextDocument(vscode.Uri.file(file), {
+    viewColumn: vscode.ViewColumn.One,
+    preview: false,
+  });
+}
+
+/** The spell findings once they have stopped changing for `quietMs` (a whole-document check has no end signal). */
+async function settledFindings(api: VernApi, uri: vscode.Uri, quietMs = 4000, ms = 150_000) {
+  const deadline = Date.now() + ms;
+  let last = -1;
+  let since = Date.now();
+  while (Date.now() < deadline) {
+    const n = api.spellFindings(uri).length;
+    if (n !== last) {
+      last = n;
+      since = Date.now();
+    } else if (n > 0 && Date.now() - since >= quietMs) return api.spellFindings(uri);
+    await sleep(250);
+  }
+  return assert.fail(`spell findings never settled (last count ${last})`);
 }
 
 const vernProblems = (uri: vscode.Uri) =>
@@ -75,6 +108,23 @@ suite("vern shown documents", () => {
     );
     assert.ok(Date.now() - started < 30_000, "the problems arrive within the time budget");
     assert.deepStrictEqual(textEditorsOf(uri), [], "still no text editor");
+
+    // A tab behind another tab is not shown: its Problems go, and they come back when the tab comes forward.
+    await coverWithTextEditor();
+    await until(() => vernProblems(uri).length === 0, "the problems to clear behind another tab");
+    await showInCustomEditor(uri);
+    await until(() => misaligned().length === guide.planted.length, "the problems to return");
+
+    // Typing in the custom-editor document: fixing one example's gloss drops exactly that problem.
+    const fixLine = guide.planted[0] as number;
+    const edit = new vscode.WorkspaceEdit();
+    edit.replace(uri, new vscode.Range(fixLine + 2, 0, fixLine + 2, 200), "gloss: AV-read book");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await until(
+      () => misaligned().length === guide.planted.length - 1,
+      "the fixed example's problem to go",
+    );
+    assert.deepStrictEqual(textEditorsOf(uri), [], "typing did not open a text editor");
 
     const tab = customTab(uri);
     assert.ok(tab);
@@ -120,6 +170,27 @@ suite("vern shown documents", () => {
     );
     assert.deepStrictEqual(textEditorsOf(uri), [], "still no text editor");
 
+    // Behind another tab the spell findings stay (every open document is checked); only the Guide checks follow tabs.
+    await coverWithTextEditor();
+    await sleep(1500);
+    assert.strictEqual(
+      api.spellFindings(uri).length,
+      guide.planted.length,
+      "findings stay behind a tab",
+    );
+    await showInCustomEditor(uri);
+
+    // Typing in the custom-editor document: one more misspelled word is found, and the others stay.
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(uri, new vscode.Position(guide.lines - 1, 0), "A last line: [tada]{.v}\n");
+    assert.ok(await vscode.workspace.applyEdit(edit));
+    await until(
+      () => api.spellFindings(uri).length === guide.planted.length + 1,
+      "the typed word to be found",
+      30_000,
+    );
+    assert.deepStrictEqual(textEditorsOf(uri), [], "typing did not open a text editor");
+
     const tab = customTab(uri);
     assert.ok(tab);
     await vscode.window.tabGroups.close(tab);
@@ -128,6 +199,66 @@ suite("vern shown documents", () => {
       "the findings to go when the tab closes",
     );
     await until(() => spell().length === 0, "the squiggles to go when the tab closes");
+  });
+
+  test("the tam Guide in a custom editor is spell checked as it is in a text editor, on the tam sample", async function () {
+    if (!bin) return this.skip();
+    this.timeout(480_000);
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    const api = await ext.activate();
+    // The public tam sample (vern-sample.pin.json, sha256 checked) and its 1,647-line Guide.
+    const pin = readSamplePin(join(__dirname, "../../../.."));
+    assert.ok(pin.kind === "ok", JSON.stringify(pin));
+    const installed = await installSample({
+      pin: pin.pin,
+      destDir: mkdtempSync(join(tmpdir(), "vern-tam-sample-")),
+    });
+    assert.ok(installed.kind === "installed", JSON.stringify(installed));
+    await setSetting("pangloss.path", bin);
+    await vscode.commands.executeCommand("vern.pickProject", {
+      path: join(installed.dir, "project", "tam.fwdata"),
+    });
+    const original = readFileSync(join(installed.dir, "guide", "guide-tam.fwmd"), "utf8");
+    assert.ok(original.split("\n").length >= 1600, "the real tam Guide");
+    // Every word the Guide's own examples use is one the grammar accepts, so plant 40 Tamil non-words at its end
+    // (the grammar rejects all four: PanGloss `check` says misspelled).
+    const nonWords = ["ககககக", "ழழழழழ", "தததத", "கடகடகட"];
+    const planted = Array.from({ length: 40 }, (_, i) => `[${nonWords[i % 4]}]{.v}`);
+    const guideText = `${original}\n\n${planted.join("\n\n")}\n`;
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    // The same text in two working copies: once in a text editor, once only in the custom editor.
+    const asText = vscode.Uri.file(
+      join(mkdtempSync(join(tmpdir(), "vern-tam-guide-")), "as-text.fw.md"),
+    );
+    writeFileSync(asText.fsPath, guideText);
+    await vscode.window.showTextDocument(asText, { preview: false });
+    const textFindings = await settledFindings(api, asText);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    const uri = await openInCustomEditor(guideText);
+    const customFindings = await settledFindings(api, uri);
+    assert.deepStrictEqual(textEditorsOf(uri), [], "still no text editor");
+    assert.strictEqual(
+      customFindings.length,
+      textFindings.length,
+      "the custom editor gets the findings a text editor gets",
+    );
+    assert.deepStrictEqual(
+      customFindings.map((f) => f.word),
+      textFindings.map((f) => f.word),
+    );
+    // Read whole, not only the lines a viewport would lead with: all 40 planted words, at the end, are found.
+    assert.strictEqual(customFindings.filter((f) => nonWords.includes(f.word)).length, 40);
+
+    const tab = customTab(uri);
+    assert.ok(tab);
+    await vscode.window.tabGroups.close(tab);
+    await until(
+      () => api.spellFindings(uri).length === 0,
+      "the findings to go when the tab closes",
+    );
   });
 
   test("pictures of the Problems panel for a document shown only in a custom editor", async function () {

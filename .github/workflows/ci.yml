@@ -122,7 +122,7 @@ jobs:
         run: |
           export PANGLOSS_BIN="$PWD/packages/vscode/dist/bin/pangloss-linux-x64"
           export VERN_TEST_FWDATA="$(node scripts/witness-copy.mjs "witness-src/$WITNESS_DIR" "$RUNNER_TEMP/witness-vscode")"
-          xvfb-run -a npm run test -w vern -- --grep "on the witness|getPanGloss"
+          xvfb-run -a npm run test -w vern -- --grep "on the witness|on the tam sample|getPanGloss"
       - name: README screenshots on the witness copy (artifact only, never gates)
         timeout-minutes: 6
         continue-on-error: true
