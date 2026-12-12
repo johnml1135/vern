@@ -19,6 +19,7 @@ import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { register as registerCspell } from "./features/cspell.ts";
+import { register as registerFwmdLive } from "./features/fwmd-live.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
@@ -512,6 +513,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     hasProject: () => session.project !== undefined && session.index !== undefined,
   });
 
+  registerFwmdLive(context);
   registerLanguageLens(context, {
     analysis: () => analysis,
     languages,

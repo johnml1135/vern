@@ -213,6 +213,14 @@
       {
         "command": "vern.vernacular.configure",
         "title": "Vern: Configure Vernacular Font"
+      },
+      {
+        "command": "vern.fwmdLive.toggle",
+        "title": "Vern: Toggle FieldWorks Markdown Live Preview (spike)"
+      },
+      {
+        "command": "vern.fwmdLive.stats",
+        "title": "Vern: FieldWorks Markdown Live Preview Timings (spike)"
       }
     ],
     "colors": [
@@ -506,6 +514,22 @@
             }
           },
           "description": "Documents whose words are vernacular, as VS Code document filters. The analysis panel, hover and cursor tracking work on these. In .fw.md files only [text]{.v} spans count. Language per span comes later."
+        },
+        "vern.fwmdLive.enabled": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Spike (#237): show `.fw.md` markup rendered in the ordinary text editor with text decorations (syntax hidden, vernacular spans styled, headings sized, interlinear blocks aligned) except on the cursor line(s). The text is never changed. Off by default."
+        },
+        "vern.fwmdLive.hide": {
+          "type": "string",
+          "enum": [
+            "collapse",
+            "display",
+            "invisible",
+            "dim"
+          ],
+          "default": "collapse",
+          "markdownDescription": "Spike (#237): how hidden syntax is drawn: `collapse` (font-size 0), `display` (display none), `invisible` (opacity 0, keeps the width) or `dim`."
         }
       }
     },
