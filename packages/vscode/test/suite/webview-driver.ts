@@ -3,7 +3,7 @@
 // reach it through the workbench, so the test sends real key events to the workbench page and reads the page back.
 import { type Browser, chromium, type Frame, type Page } from "playwright-core";
 import * as vscode from "vscode";
-import { FWMD_LIVE_VIEW_TYPE } from "../../src/features/fwmd-editor.ts";
+import { LIVE_GUIDE_VIEW_TYPE } from "../../src/shown-documents.ts";
 
 export class WebviewDriver {
   readonly browser: Browser;
@@ -61,7 +61,7 @@ export interface OpenLive {
 
 export async function openLive(driver: WebviewDriver, uri: vscode.Uri): Promise<OpenLive> {
   const t0 = performance.now();
-  await vscode.commands.executeCommand("vscode.openWith", uri, FWMD_LIVE_VIEW_TYPE);
+  await vscode.commands.executeCommand("vscode.openWith", uri, LIVE_GUIDE_VIEW_TYPE);
   const frame = await driver.frameWith(".cm-content .cm-line");
   const openMs = performance.now() - t0;
   const doc = await vscode.workspace.openTextDocument(uri);

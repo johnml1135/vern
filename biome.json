@@ -22,7 +22,7 @@
   "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "overrides": [
     {
-      "includes": ["packages/ui/**"],
+      "includes": ["packages/ui/**", "packages/fwmd-live/src/**"],
       "linter": {
         "rules": {
           "style": {

@@ -1,4 +1,4 @@
-// The live-preview editor for `*.fw.md` (spike, epic #237): a CustomTextEditorProvider hosting CodeMirror 6 in a
+// The live-preview editor for `*.fw.md` (epic #237): a CustomTextEditorProvider hosting CodeMirror 6 in a
 // webview. The TextDocument stays the source of truth: the webview edits a replica, and its changes come back here as
 // WorkspaceEdits, so undo, dirty state, save, git and the other views keep working. The sync logic is the vscode-free
 // `SyncSession` of @vern/fwmd-live (tested without vscode); this file is the vscode wiring.
@@ -15,9 +15,8 @@ import {
 import type { GuideQueryResult } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
+import { LIVE_GUIDE_VIEW_TYPE } from "../shown-documents.ts";
 import { pageRoot } from "../webview-panel.ts";
-
-export const FWMD_LIVE_VIEW_TYPE = "vern.fwmdLive";
 
 export interface FwmdEditorDeps {
   /** The open project's analysis and vernacular writing systems, when a project is open. */
@@ -234,14 +233,14 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   };
 
   context.subscriptions.push(
-    vscode.window.registerCustomEditorProvider(FWMD_LIVE_VIEW_TYPE, provider, {
+    vscode.window.registerCustomEditorProvider(LIVE_GUIDE_VIEW_TYPE, provider, {
       webviewOptions: { retainContextWhenHidden: true },
       supportsMultipleEditorsPerDocument: false,
     }),
     vscode.commands.registerCommand("vern.fwmd.openLive", async (arg?: vscode.Uri) => {
       const uri = arg ?? vscode.window.activeTextEditor?.document.uri;
       if (!uri) return;
-      await vscode.commands.executeCommand("vscode.openWith", uri, FWMD_LIVE_VIEW_TYPE);
+      await vscode.commands.executeCommand("vscode.openWith", uri, LIVE_GUIDE_VIEW_TYPE);
     }),
     vscode.commands.registerCommand("vern.fwmd.openText", async (arg?: vscode.Uri) => {
       const uri = arg ?? vscode.window.tabGroups.activeTabGroup.activeTab?.input;

@@ -88,7 +88,7 @@ export interface VernApi {
   lastSelection(): SelectionState | undefined;
   /** The Grammar Guide viewer, working copies and editor (features/guide.ts). */
   readonly guide: GuideApi;
-  /** The live-preview custom editor for `*.fw.md` (spike, features/fwmd-editor.ts). */
+  /** The live-preview custom editor for `*.fw.md` (features/fwmd-editor.ts). */
   readonly fwmdEditor: FwmdEditorApi;
   /** The one language-per-span resolution (language-host.ts); later features reuse it. */
   readonly languages: LanguageHost;
