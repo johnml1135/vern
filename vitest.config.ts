@@ -29,7 +29,7 @@ export default defineConfig({
       {
         test: {
           name: "fwmd-live",
-          environment: "node",
+          environment: "happy-dom",
           include: ["packages/fwmd-live/**/*.test.ts"],
         },
       },

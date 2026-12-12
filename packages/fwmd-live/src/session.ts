@@ -70,6 +70,12 @@ export class SyncSession {
     const a = this.authority;
     const d = this.#deps;
     if (!a || msg.session !== a.session) return;
+    // The document already moved: its change event is queued behind this push. Let that go first (it brings the
+    // authority up to date, so this push is then answered as "behind") instead of editing at stale positions.
+    if (normalizeEol(d.port.getText()) !== a.text) {
+      void this.run(() => this.push(msg));
+      return;
+    }
     let edits: LineEdit[] | undefined;
     try {
       edits = a.push(msg.version, msg.updates);
