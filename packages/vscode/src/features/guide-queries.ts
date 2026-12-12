@@ -220,13 +220,6 @@ async function runBlocks(doc: FwmdDocument, deps: GuideQueryDeps): Promise<Guide
   return out;
 }
 
-/**
- * The run slot of a working copy. A whole-Guide export is parsed differently for the preview than a file is for the
- * editor, so their block numbers differ and they must not share a run.
- */
-export const queryKey = (uri: string, exported: boolean): string =>
-  exported ? `${uri}#export` : uri;
-
 export type QueryRunDeps = Omit<GuideQueryDeps, "signal">;
 
 interface Slot {
@@ -334,7 +327,7 @@ export async function guideQueriesReply(
   live: () => { uri: string; version: number } | undefined,
   runs: GuideQueryRuns,
   deps: QueryRunDeps,
-  /** Which run to share; see `queryKey`. */
+  /** Which run to share: the editor and the preview read a Guide the same way, so one document is one run. */
   key: string,
 ): Promise<{ revision: number; uri: string; queries: GuideQueryResult[] } | undefined> {
   const same = () => {

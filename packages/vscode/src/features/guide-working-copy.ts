@@ -7,6 +7,7 @@ import {
   canonicalize,
   frameSkeleton,
   GDR_TABLE_STYLES,
+  GUIDE_EXTENSION,
   type Project,
   sectionSkeleton,
 } from "@vern/fwmd";
@@ -62,7 +63,7 @@ export function planFromSection(input: {
     n.level === 1 ? slug(partTitle) : `${slug(partTitle)}-${slug(n.abbreviation || n.title)}`;
   const covered = nodes.filter((x) => x.id === n.id || (n.level === 1 && x.parentId === n.id));
   return {
-    file: join(folder, `${name}.fw.md`),
+    file: join(folder, `${name}${GUIDE_EXTENSION}`),
     text,
     sidecar: {
       vern: 1,
@@ -97,7 +98,10 @@ export function planFromTemplate(input: {
     vernacular: project.vernacular,
   });
   return {
-    file: join(input.folder, `${kind === "frame" ? "frame" : slug(title as string)}.fw.md`),
+    file: join(
+      input.folder,
+      `${kind === "frame" ? "frame" : slug(title as string)}${GUIDE_EXTENSION}`,
+    ),
     text,
     sidecar: { vern: 1, project: input.projectPath, from: "template", items: [] },
   };

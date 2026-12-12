@@ -15,7 +15,6 @@ import {
   MAX_QUERIES,
   type QueryCorpus,
   type QueryRunDeps,
-  queryKey,
   runGuideQueries,
   searched,
 } from "./guide-queries.ts";
@@ -193,7 +192,7 @@ describe("guideQueriesReply and GuideQueryRuns", () => {
   const live =
     (version = 3) =>
     () => ({ uri: "file:///a.fw.md", version });
-  const key = queryKey("file:///a.fw.md", false);
+  const key = "file:///a.fw.md";
 
   test("answers for the shown revision only", async () => {
     const { d } = deps({ search: await loaded() });

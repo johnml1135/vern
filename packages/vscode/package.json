@@ -576,7 +576,7 @@
       "editor/title": [
         {
           "command": "vern.guide.openPreview",
-          "when": "resourceFilename =~ /\\.fw\\.md$/",
+          "when": "editorLangId == fwmd",
           "group": "navigation"
         }
       ],

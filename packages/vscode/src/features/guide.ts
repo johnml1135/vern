@@ -2,7 +2,14 @@
 // in the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
 import { SEARCHABLE_EXTENSIONS } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
-import { type Finding, isGuideExport, type Project, parse, parseGuideExport } from "@vern/fwmd";
+import {
+  type Finding,
+  GUIDE_EXTENSION,
+  type GuideRead,
+  isGuideExport,
+  type Project,
+  readGuide,
+} from "@vern/fwmd";
 import type { GuidePreview, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { openWebviewPanel } from "../webview-panel.ts";
@@ -10,7 +17,7 @@ import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-c
 import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
 import { insertLink } from "./guide-link-command.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
-import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps, queryKey } from "./guide-queries.ts";
+import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps } from "./guide-queries.ts";
 import { debounced, queryRefresher } from "./guide-query-refresh.ts";
 import { guideReferences } from "./guide-references.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
@@ -77,6 +84,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const ix = deps.index();
     return ix ? projectOf(ix) : FALLBACK_PROJECT;
   };
+  /**
+   * The one way the editor and the preview read a Guide file: an ordinary document, or a whole-Guide export read
+   * under the open project's writing systems (#244).
+   */
+  const read = (text: string): GuideRead => readGuide(text, { ...PARSE, exportProject: project() });
   const nodes = (): GuideNode[] => {
     const g = guide();
     return g ? guideNodes(g, project().analysis) : [];
@@ -108,7 +120,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const uriFor = (n: GuideNode) =>
     vscode.Uri.from({
       scheme: SCHEME,
-      path: `/${slug(n.abbreviation || n.title)}.fw.md`,
+      path: `/${slug(n.abbreviation || n.title)}${GUIDE_EXTENSION}`,
       query: n.id,
     });
 
@@ -128,7 +140,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
     if (doc.languageId !== "fwmd") return;
-    const found = parse(doc.getText(), PARSE).findings;
+    const found = read(doc.getText()).document.findings;
     diagnostics.set(
       doc.uri,
       found.map((f) => {
@@ -154,8 +166,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const version = doc.version;
     const run = (problemRuns.get(key) ?? 0) + 1;
     problemRuns.set(key, run);
-    const text = doc.getText();
-    const document = parse(text, PARSE);
+    const { document, text, sourceLine } = read(doc.getText());
     const hasExamples = document.blocks.some((b) => b.kind === "interlinear");
     const hasQueries = document.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query");
     if (!hasExamples && !hasQueries) {
@@ -167,9 +178,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       hasExamples
         ? runGuideChecks(document, { ...deps.grammars(), isCurrent: current })
         : undefined,
-      hasQueries
-        ? queryRuns.run(queryKey(key, false), version, document, deps.queries())
-        : undefined,
+      hasQueries ? queryRuns.run(key, version, document, deps.queries()) : undefined,
     ]);
     if (checks?.state === "cancelled" || !current()) return;
     const found = [
@@ -181,9 +190,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       found.map((p) => {
         const d = new vscode.Diagnostic(
           new vscode.Range(
-            p.range.start.line,
+            sourceLine(p.range.start.line),
             p.range.start.character,
-            p.range.end.line,
+            sourceLine(p.range.end.line),
             p.range.end.character,
           ),
           p.message,
@@ -211,6 +220,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const formatter: vscode.DocumentFormattingEditProvider = {
     provideDocumentFormattingEdits(doc) {
       const text = doc.getText();
+      // An export is what Motif wrote: writing it back in canonical form would rewrite a file nobody edits by hand.
+      if (isGuideExport(text)) return [];
       // A document with errors is left for the user to fix.
       const out = formatGuide(text);
       if (out === undefined || out === text) return [];
@@ -234,12 +245,13 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const linesOf = (doc: vscode.TextDocument): number[] => {
     const key = doc.uri.toString();
     if (starts?.uri !== key || starts.version !== doc.version) {
-      const text = doc.getText();
-      starts = {
-        uri: key,
-        version: doc.version,
-        lines: blockStartLines(text, parse(text, PARSE).blocks),
-      };
+      const { document, text, sourceLine } = read(doc.getText());
+      // Non-decreasing even if an export lists a section's fields out of order.
+      let prev = 0;
+      const lines = blockStartLines(text, document.blocks).map(
+        (l) => (prev = Math.max(prev, sourceLine(l))),
+      );
+      starts = { uri: key, version: doc.version, lines };
     }
     return starts.lines;
   };
@@ -279,16 +291,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
           previewDoc ? { uri: previewDoc.uri.toString(), version: previewDoc.version } : undefined,
         queryRuns,
         deps.queries(),
-        queryKey(
-          previewDoc?.uri.toString() ?? "",
-          previewDoc ? isGuideExport(previewDoc.getText()) : false,
-        ),
+        previewDoc?.uri.toString() ?? "",
       ),
     "guide.current": () => {
       if (!previewDoc) return undefined;
-      // A whole-Guide export (record files) is shown as one document; its Problems squiggles are not mapped back.
-      const shown = previewDoc.getText();
-      const document = isGuideExport(shown) ? parseGuideExport(shown, PARSE) : parse(shown, PARSE);
+      const { document } = read(previewDoc.getText());
       const refs = guideReferences(document, deps.index());
       lastPreview = {
         document,
@@ -377,8 +384,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       diagnostics.delete(d.uri);
       problems.delete(d.uri);
       problemRuns.delete(d.uri.toString());
-      queryRuns.forget(queryKey(d.uri.toString(), false));
-      queryRuns.forget(queryKey(d.uri.toString(), true));
+      queryRuns.forget(d.uri.toString());
     }),
     // The files a query searches: a file on disk, another document's unsaved text, or the language settings changed.
     // The Guide's own edits are not a change (its words would only chase themselves); its save is.
