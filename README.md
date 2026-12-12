@@ -43,6 +43,18 @@ The same fields are settings `vern.vernacular.color`, `.bold`, `.italic`, `.unde
 
 The font is off by default, because a different font can move the caret and wrapping in a monospace editor and it has not yet been checked in a real window. Choose "the writing system's font" in the command (or set `vern.vernacular.font` to empty) to use the writing system's `font` from the file's front matter, else this config; a font you do not have falls back to the editor font.
 
+## Trying it, and other spell checkers
+
+- **Sample grammar.** `Vern: Download sample grammar…` fetches the pinned sample. When it finishes, **Use this grammar now** opens the sample's project and a few lines of its language in an untitled document (nothing is written inside the download). If the sample ships a `corpus/` folder, its first `.txt` file opens instead; if it has `guide/intro.fw.md`, the Guide introduction is offered.
+- **A project outside the default folder.** On macOS and native Linux there is no default FieldWorks folder. `Vern: Pick FieldWorks Project` then offers **Choose a .fwdata file or folder…** (also when the folder in `vern.projectsFolder` holds no projects) and remembers the folder. It is kept in the extension's own state, not in your settings.
+- **cSpell.** The Code Spell Checker extension flags every vernacular word as "Unknown word"; that is cSpell, not Vern. Run `Vern: Stop cSpell flagging vernacular words…` and, after you click **Write workspace setting**, Vern adds one regular expression for the open project's scripts to the workspace's `cSpell.ignoreRegExpList`. It shows the exact text first and never writes without that click. By hand, it is:
+
+```json
+{ "cSpell.ignoreRegExpList": ["/[\\p{Script=Tamil}\\p{M}\\u200C\\u200D]+/gu"] }
+```
+
+  For a Latin-script language this also skips English words. To turn cSpell off for a folder of vernacular files instead, add the folder to `cSpell.ignorePaths`.
+
 ## Off until PanGloss ships it
 
 These are built or planned on the Vern side and wait for PanGloss.

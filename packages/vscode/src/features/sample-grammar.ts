@@ -2,14 +2,36 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import { defaultProjectsFolder } from "../projects.ts";
 import { installSample, readSamplePin } from "../sample-grammar.ts";
+import { offerSample, type SampleUi } from "../sample-onboarding.ts";
 
 const DOWNLOAD = "vern.sample.download";
+
+const sampleUi: SampleUi = {
+  offer: (message, ...buttons) =>
+    Promise.resolve(vscode.window.showInformationMessage(message, ...buttons)),
+  // `{ path }` skips the QuickPick; a refused project has already said why.
+  pickProject: async (path) =>
+    (await vscode.commands.executeCommand<string | undefined>("vern.pickProject", { path })) ??
+    undefined,
+  openFile: async (path) => {
+    await vscode.window.showTextDocument(vscode.Uri.file(path), { preview: false });
+  },
+  openUntitled: async (content) => {
+    // plaintext is in the default `vern.analysis.documentSelector`, so the text gets Vern's checks.
+    const doc = await vscode.workspace.openTextDocument({ content, language: "plaintext" });
+    await vscode.window.showTextDocument(doc, { preview: false });
+  },
+  revealFolder: async (path) => {
+    await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(path));
+  },
+};
 
 /**
  * "Vern: Download sample grammar...": fetches the pinned sample from johnml1135/motif-sample-grammars into
  * extension storage or a folder the person picks (never a FieldWorks projects folder), checks its sha256, then
- * opens its LICENSE and SOURCES.yaml so the licence and provenance are seen. Offered from the Getting started
- * walkthrough. Nothing is bundled in the vsix.
+ * opens its LICENSE and SOURCES.yaml so the licence and provenance are seen, then offers to use the sample's
+ * project and open a text to try (`offerSample`). Offered from the Getting started walkthrough. Nothing is
+ * bundled in the vsix.
  */
 export function register(
   context: vscode.ExtensionContext,
@@ -86,14 +108,7 @@ export function register(
         preserveFocus: true,
       });
     }
-    const open = "Open folder";
-    const answer = await vscode.window.showInformationMessage(
-      `Vern: installed the ${pin.lang} sample grammar (${pin.tag}) at ${result.dir}. Its LICENSE and SOURCES.yaml are open.`,
-      open,
-    );
-    if (answer === open) {
-      void vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(result.dir));
-    }
+    await offerSample({ dir: result.dir, lang: pin.lang, tag: pin.tag }, sampleUi, deps.log);
   }
 
   // The walkthrough shows the download step only when this build pins a sample.

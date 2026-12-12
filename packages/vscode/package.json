@@ -166,6 +166,10 @@
         "title": "Vern: Download sample grammar…"
       },
       {
+        "command": "vern.cspell.ignoreVernacular",
+        "title": "Vern: Stop cSpell flagging vernacular words…"
+      },
+      {
         "command": "vern.spell.addDictionary",
         "title": "Vern: Add spelling dictionary files…"
       },
@@ -239,7 +243,7 @@
         "vern.projectsFolder": {
           "type": "string",
           "default": "",
-          "description": "Folder holding FieldWorks projects. Empty uses C:\\ProgramData\\SIL\\FieldWorks\\Projects on Windows and /mnt/c/ProgramData/SIL/FieldWorks/Projects under WSL."
+          "description": "Folder holding FieldWorks projects. Empty uses C:\\ProgramData\\SIL\\FieldWorks\\Projects on Windows and /mnt/c/ProgramData/SIL/FieldWorks/Projects under WSL; elsewhere, Pick FieldWorks Project offers to choose a .fwdata file or folder and remembers it."
         },
         "vern.spell.enabled": {
           "type": "boolean",

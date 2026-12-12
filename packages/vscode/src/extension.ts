@@ -18,6 +18,7 @@ import { locateBinary, resolveBinary } from "./binary.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
+import { register as registerCspell } from "./features/cspell.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
@@ -35,14 +36,17 @@ import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.t
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
+import { chooseProject } from "./project-choice.ts";
 import { ProjectSession } from "./project-session.ts";
-import { defaultProjectsFolder, listProjects } from "./projects.ts";
+import { defaultProjectsFolder } from "./projects.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
 import type { WordsView } from "./words-controller.ts";
 
 const PROJECT_KEY = "vern.project";
+/** The folder a person last browsed to when the projects folder had nothing (global state, never a setting). */
+const CHOSEN_FOLDER_KEY = "vern.chosenProjectsFolder";
 
 /** What the integration test can observe. */
 export interface VernApi {
@@ -469,6 +473,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     }),
   );
   registerSampleGrammar(context, { log: (line) => output.appendLine(line) });
+  registerCspell(context, {
+    vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),
+  });
   spellDictionaries = registerSpellDictionaries(context, {
     log: (line) => output.appendLine(line),
     onChange: dictionariesChanged,
@@ -552,23 +559,39 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   async function pickProject(arg?: { path?: string }): Promise<string | undefined> {
     if (arg?.path) return arg.path;
     const cfg = vscode.workspace.getConfiguration("vern");
-    const folder =
-      cfg.get<string>("projectsFolder") || defaultProjectsFolder(process.platform, process.env);
-    const projects = await listProjects(folder);
-    if (projects.length === 0) {
-      void vscode.window.showWarningMessage(`Vern: no .fwdata projects under "${folder}".`);
-      return undefined;
-    }
-    const cur = project();
-    const item = await vscode.window.showQuickPick(
-      projects.map((p) => ({
-        label: p.name,
-        description: p.path === cur ? "current" : undefined,
-        detail: p.path,
-      })),
-      { placeHolder: "Pick a FieldWorks project (read only)" },
-    );
-    return item?.detail;
+    return chooseProject({
+      configured: cfg.get<string>("projectsFolder") ?? "",
+      platformDefault: defaultProjectsFolder(process.platform, process.env),
+      remembered: context.globalState.get<string>(CHOSEN_FOLDER_KEY),
+      current: project(),
+      // Extension state, not a setting: the person's settings are never written without being asked.
+      remember: (folder) => context.globalState.update(CHOSEN_FOLDER_KEY, folder),
+      ui: {
+        warn: async (message, ...buttons) => vscode.window.showWarningMessage(message, ...buttons),
+        pick: async (projects, cur) =>
+          (
+            await vscode.window.showQuickPick(
+              projects.map((p) => ({
+                label: p.name,
+                description: p.path === cur ? "current" : undefined,
+                detail: p.path,
+              })),
+              { placeHolder: "Pick a FieldWorks project (read only)" },
+            )
+          )?.detail,
+        browse: async () =>
+          (
+            await vscode.window.showOpenDialog({
+              canSelectFiles: true,
+              canSelectFolders: true,
+              canSelectMany: false,
+              filters: { "FieldWorks project": ["fwdata"] },
+              openLabel: "Choose",
+              title: "Choose a FieldWorks .fwdata file, or a folder of projects (read only)",
+            })
+          )?.[0]?.fsPath,
+      },
+    });
   }
 
   const guide = registerGuide(context, {
