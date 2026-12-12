@@ -5,20 +5,26 @@ import { copyGrammars, extractBundleOptions } from "./build-grammars.mjs";
 const tests = process.argv.includes("--tests");
 
 if (tests) {
-  await build({
-    entryPoints: readdirSync("test/suite")
-      .filter((f) => f.endsWith(".test.ts"))
-      .map((f) => `test/suite/${f}`),
-    outdir: "dist/test",
-    outExtension: { ".js": ".cjs" },
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    target: "node22",
-    external: ["vscode"],
-    ...extractBundleOptions,
-    sourcemap: true,
-  });
+  // test/suite: the extension-host tests on test/workspace; test/integration: the real-sized suite (#218).
+  for (const [dir, outdir] of [
+    ["test/suite", "dist/test"],
+    ["test/integration", "dist/test-integration"],
+  ]) {
+    await build({
+      entryPoints: readdirSync(dir)
+        .filter((f) => f.endsWith(".test.ts"))
+        .map((f) => `${dir}/${f}`),
+      outdir,
+      outExtension: { ".js": ".cjs" },
+      bundle: true,
+      platform: "node",
+      format: "cjs",
+      target: "node22",
+      external: ["vscode"],
+      ...extractBundleOptions,
+      sourcemap: true,
+    });
+  }
 } else {
   // The extension reads the pin at runtime to know which binary to download.
   mkdirSync("dist", { recursive: true });

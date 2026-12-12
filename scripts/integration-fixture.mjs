@@ -1,0 +1,215 @@
+// The real-sized fixture of the integration suite (#218): the public tam sample grammar (pinned in
+// vern-sample.pin.json, sha256 checked, cached) and a generated workspace of thousands of files, tens of thousands of
+// words and one 56,000-line word list, with a few planted forms whose answers the suite knows.
+//   node scripts/integration-fixture.mjs <out dir> [cache dir]     (prints the manifest path)
+// Never a private project: the grammar is the public sample and every word is read from it or planted below.
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** Words that parse with the pinned tam sample grammar (checked with `pangloss parse --gloss`). Root செல் "go". */
+export const ROOT_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "சென்றாள்", "செல்வாள்"];
+/** The same grammar's words ending in the suffix ான் (3SG.M.RAT); the first three also use the root செல். */
+export const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "வருவான்", "பார்த்தான்", "நடந்தான்", "ஆடினான்"];
+/** Not a word of the grammar (checked: no parse). The spell check must flag it wherever it stands. */
+export const MISSPELLING = "தட்டச";
+/** The entries the Search asks for: the root செல் and the suffix ான் in tam.fwdata. */
+export const ENTRY_ROOT_SEL = "01a13b0d-e5dc-9486-ae4f-d0b444394d3e";
+export const ENTRY_SUFFIX_AN = "01a139db-85da-0b67-2989-eb114a86310e";
+
+/** A short passage in the sample's own words; its second line holds `MISSPELLING`. */
+export const STORY = {
+  file: "stories/story.txt",
+  lines: ["அவன் சென்றான்.", "அவள் தட்டச செல்வாள்.", "வருவான் பார்த்தான் நடந்தான்."],
+};
+
+export const SIZES = {
+  files: 3000,
+  filesPerFolder: 20,
+  wordListLines: 56_000,
+  distinctInList: 9000,
+};
+
+/** mulberry32: a small seeded generator, so the same seed gives the same workspace on every machine. */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const FOREIGN = [
+  "the",
+  "and",
+  "Bible",
+  "chapter",
+  "2026-12-12",
+  "http://example.org/a",
+  "user@example.org",
+  "42",
+  "3.14",
+  "naan",
+  "Paratext",
+  "FieldWorks",
+  "Mark",
+  "1,000",
+  "OK",
+];
+const SUFFIXES = ["ை", "ில்", "ின்"];
+
+/** The Tamil-only lexeme forms of the sample project (read only), the vocabulary of the generated text. */
+export function lemmasOf(fwdataText) {
+  const found = new Set();
+  for (const m of fwdataText.matchAll(/<AUni ws="ta">([^<\s-]+)<\/AUni>/g)) {
+    const w = m[1];
+    if (/^[\u0B80-\u0BFF]+$/.test(w) && w !== MISSPELLING) found.add(w);
+  }
+  return [...found].sort();
+}
+
+/**
+ * Writes the workspace under `dir` and returns its manifest: `files` text files in folders of `filesPerFolder`, a
+ * `wordlist/words-56k.txt` of `wordListLines` lines with `MISSPELLING` on the last one, and the planted forms with
+ * their places. Lines hold Tamil words with about one token in twelve not Tamil (English, numbers, dates, links).
+ */
+export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
+  if (lemmas.length < 100) throw new Error(`only ${lemmas.length} lemmas: not the tam sample?`);
+  const rand = rng(seed);
+  const pick = (n) => Math.floor(rand() * n);
+  // Zipf-like: low indexes are common, so the corpus has a head of repeated words and a long tail.
+  const common = () => lemmas[Math.floor(lemmas.length * rand() ** 2.5)];
+  const rm = (p) => rmSync(p, { recursive: true, force: true });
+  rm(dir);
+  mkdirSync(dir, { recursive: true });
+
+  const planted = [];
+  const plantAt = new Map();
+  let plantedAfter = 40; // first planted file index; spread through the corpus after that
+  const gap = Math.floor((sizes.files - plantedAfter) / (ROOT_FORMS.length + SUFFIX_FORMS.length));
+  for (const w of [...ROOT_FORMS, ...SUFFIX_FORMS]) {
+    const index = plantedAfter;
+    plantedAfter += gap;
+    plantAt.set(index, [...(plantAt.get(index) ?? []), w]);
+  }
+
+  const files = [];
+  let tokens = 0;
+  for (let i = 0; i < sizes.files; i++) {
+    const folder = `corpus/${String(Math.floor(i / sizes.filesPerFolder)).padStart(3, "0")}`;
+    const rel = `${folder}/text-${String(i).padStart(4, "0")}.${i % 50 === 0 ? "md" : "txt"}`;
+    const lines = [];
+    const nLines = 3 + pick(4);
+    for (let l = 0; l < nLines; l++) {
+      const words = [];
+      for (let k = 0, n = 2 + pick(4); k < n; k++) {
+        words.push(pick(12) === 0 ? FOREIGN[pick(FOREIGN.length)] : common());
+      }
+      lines.push(words);
+      tokens += words.length;
+    }
+    for (const w of plantAt.get(i) ?? []) {
+      // The planted word goes first on line 1 (index 1), so its place is exact and independent of the random words.
+      const line = 1;
+      lines[line].unshift(w);
+      tokens++;
+      planted.push({ word: w, file: rel, line, column: 0 });
+    }
+    const text = `${lines.map((w) => w.join(" ")).join("\n")}\n`;
+    mkdirSync(join(dir, folder), { recursive: true });
+    writeFileSync(join(dir, rel), text);
+    files.push(rel);
+  }
+
+  // The word list: one word per line. The grammar's own forms are the common ones, so the list has more distinct
+  // words than any per-document word cap ever set and a known misspelling on its very last line.
+  const vocabulary = [];
+  for (const l of lemmas) {
+    vocabulary.push(l);
+    for (const s of SUFFIXES) vocabulary.push(l + s);
+  }
+  const distinct = vocabulary.slice(0, sizes.distinctInList);
+  const list = [];
+  for (let i = 0; i < sizes.wordListLines - 1; i++) {
+    list.push(i < distinct.length ? distinct[i] : distinct[pick(distinct.length)]);
+  }
+  // A shuffle that keeps the generated order stable for a seed.
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = pick(i + 1);
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  list.push(MISSPELLING);
+  mkdirSync(join(dir, "wordlist"), { recursive: true });
+  writeFileSync(join(dir, "wordlist/words-56k.txt"), `${list.join("\n")}\n`);
+
+  // A short passage for the walkthrough pictures: grammar words (checked) and one misspelling, on line 2.
+  mkdirSync(join(dir, "stories"), { recursive: true });
+  writeFileSync(join(dir, STORY.file), `${STORY.lines.join("\n")}\n`);
+
+  return {
+    seed,
+    files: sizes.files + 2,
+    story: { ...STORY, misspellingLine: 1, misspellingColumn: STORY.lines[1].indexOf(MISSPELLING) },
+    corpusFiles: sizes.files,
+    corpusTokens: tokens,
+    wordList: {
+      file: "wordlist/words-56k.txt",
+      lines: list.length,
+      distinct: new Set(list).size,
+      misspelling: MISSPELLING,
+      misspellingLine: list.length - 1,
+    },
+    planted,
+  };
+}
+
+/**
+ * Installs the pinned sample with the shared helper (packages/vscode/test/fixtures/tam-sample.ts: sha256 checked,
+ * cached, installed by the extension's own installer), builds the workspace and writes `<out>/manifest.json`.
+ */
+export async function prepareFixture(out, cacheDir) {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+  const { ensureTamSample } = await import(
+    resolve(root, "packages/vscode/test/fixtures/tam-sample.ts")
+  );
+  const sample = await ensureTamSample(join(out, "sample"), { cacheDir });
+  const manifest = generateWorkspace(
+    join(out, "workspace"),
+    lemmasOf(readFileSync(sample.project, "utf8")),
+  );
+  const workspace = join(out, "workspace");
+  // The sample's own Guide as a Guide file in the workspace: the viewer reads `.fw.md`.
+  mkdirSync(join(workspace, "guide"), { recursive: true });
+  const lang = sample.pin.lang;
+  writeFileSync(join(workspace, "guide", `guide-${lang}.fw.md`), readFileSync(sample.guide));
+  const full = {
+    ...manifest,
+    sample: { tag: sample.pin.tag, sha256: sample.pin.sha256, zipFrom: sample.zipFrom },
+    project: sample.project,
+    workspace,
+    guide: `guide/guide-${lang}.fw.md`,
+    entries: { root: ENTRY_ROOT_SEL, suffix: ENTRY_SUFFIX_AN },
+  };
+  writeFileSync(join(out, "manifest.json"), `${JSON.stringify(full, null, 2)}\n`);
+  return full;
+}
+
+export const defaultCache = () =>
+  process.env.VERN_SAMPLE_CACHE ?? join(homedir(), ".cache", "vern-sample");
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [out, cache] = process.argv.slice(2);
+  if (!out) {
+    console.error("usage: integration-fixture.mjs <out dir> [cache dir]");
+    process.exit(2);
+  }
+  const m = await prepareFixture(resolve(out), cache ? resolve(cache) : defaultCache());
+  console.log(join(resolve(out), "manifest.json"));
+  console.error(
+    `${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines / ${m.wordList.distinct} distinct, sample ${m.sample.tag} from ${m.sample.zipFrom}`,
+  );
+}
