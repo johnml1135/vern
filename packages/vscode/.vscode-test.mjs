@@ -10,8 +10,6 @@ const cdpPort = 20_000 + Math.floor(Math.random() * 20_000);
 export default defineConfig({
   files: "dist/test/*.test.cjs",
   version: "stable",
-  // vern, and a stand-in for the live Guide editor (a custom editor with its viewType) for test/suite/shown.test.ts.
-  extensionDevelopmentPath: [".", "./test/shown-editor-ext"],
   workspaceFolder: "./test/workspace",
   // An empty user scope: the real ~/.pangloss must not change a result.
   env: {

@@ -7,9 +7,8 @@ problems in your Grammar Guide (the Guide checks, in the Problems panel). Until 
 only while a plain text editor showed it. Now any editor tab that shows the document counts: a text editor, a diff, or a
 custom editor tab that holds the Guide.
 
-No custom editor for Guides ships in this build, so a user cannot do step 1 yet. The pictures use a small stand-in editor
-that the test suite registers (it only prints "stand-in live Guide editor"), so the tab is a real custom editor and no text
-editor shows the file. The first real one is the live Guide editor (#259); it brings its own walkthrough. Everything else
+The custom editor in the pictures is the live Guide editor ([walkthrough](live-guide-editor.md)): open the Guide with **Reopen
+Editor With… > Vern: Live Guide editor (preview)**, so the tab is a real custom editor and no text editor shows the file. Everything else
 in the pictures is the real extension, the pinned PanGloss and the MIT conformance witness grammar (public data). The
 tests are in `packages/vscode/test/suite/shown.test.ts`; the real-sized one runs on the public tam sample and its
 1,647-line Guide.

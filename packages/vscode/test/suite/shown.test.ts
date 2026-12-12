@@ -10,8 +10,8 @@ import { LIVE_GUIDE_VIEW_TYPE } from "../../src/shown-documents.ts";
 import { setSetting } from "./settings.ts";
 import { guideWithMisalignedExamples, guideWithMisspelledWords } from "./shown-guide.ts";
 
-// A document shown only in a custom editor (no text editor) counts as shown. The stand-in editor is
-// test/shown-editor-ext, loaded beside vern with the live Guide editor's viewType. The Guides are generated, as long
+// A document shown only in a custom editor (no text editor) counts as shown. The custom editor is
+// the real live Guide editor (features/fwmd-editor.ts). The Guides are generated, as long
 // as the tam Guide (1,647 lines); the spell test runs only in the `live` job (the pinned PanGloss on the MIT witness).
 const bin = process.env.PANGLOSS_BIN;
 const witness = process.env.VERN_TEST_FWDATA;
@@ -36,7 +36,7 @@ const customTab = (uri: vscode.Uri) =>
 const textEditorsOf = (uri: vscode.Uri) =>
   vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString());
 
-/** Opens a Guide working copy in the stand-in editor only, and waits until nothing else shows it. */
+/** Opens a Guide working copy in the live Guide editor only, and waits until nothing else shows it. */
 async function openInCustomEditor(text: string): Promise<vscode.Uri> {
   const file = join(mkdtempSync(join(tmpdir(), "vern-shown-")), "example.fw.md");
   writeFileSync(file, text);

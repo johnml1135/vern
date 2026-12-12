@@ -1,4 +1,4 @@
-// The fwmd constructs a plain CommonMark parser lacks, as a @lezer/markdown extension (spike #237):
+// The fwmd constructs a plain CommonMark parser lacks, as a @lezer/markdown extension:
 // bracketed spans `[x]{.v}`, an attribute block after a link or image, fenced divs `::: {...}`, and front matter.
 
 import {
