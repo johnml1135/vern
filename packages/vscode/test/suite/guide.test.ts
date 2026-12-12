@@ -263,8 +263,8 @@ suite("vern guide", () => {
     assert.strictEqual(mis.length, 1, "only the example with the wrong gloss");
     assert.strictEqual(
       mis[0]?.range.start.line,
-      at("word: [bakhanhun]"),
-      "on the export's own word line",
+      at("morphemes: [ba-khan-hun]"),
+      "on the export's own morphemes line",
     );
     const q = found().find((d) => String(d.code).startsWith("vern.query-"));
     assert.strictEqual(
