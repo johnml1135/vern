@@ -2,6 +2,12 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
+## Unreleased
+
+### Fixed
+
+- **Reload Project** returns once the serve on the replaced copy has stopped (#278). Before, it stopped it in the background while the Words view and the others already started one on the new copy, so two serves of the same project could run side by side for a moment. A reload that raced them was also what made the "engine released on reload" check in the extension test fail under load.
+
 ## 0.3.1 (Preview)
 
 First Visual Studio Marketplace release. Changes since 0.2.0:

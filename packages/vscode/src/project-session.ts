@@ -17,14 +17,17 @@ export class ProjectSession implements vscode.Disposable {
   private readonly cacheDir: string;
   private readonly indexOpts: IndexOptions;
 
-  private readonly onReloaded: ((previousCachedPath: string) => void) | undefined;
+  private readonly onReloaded: ((previousCachedPath: string) => void | Promise<void>) | undefined;
   private readonly onProblems: ((name: string, problems: string[]) => void) | undefined;
 
-  /** `onReloaded` runs after a reload swaps in a new cached copy, with the path of the copy it replaced. */
+  /**
+   * `onReloaded` runs after a reload swaps in a new cached copy, with the path of the copy it replaced; `reload` waits
+   * for it, so what it releases is released when the reload command returns.
+   */
   constructor(
     cacheDir: string,
     indexOpts: IndexOptions,
-    onReloaded?: (previousCachedPath: string) => void,
+    onReloaded?: (previousCachedPath: string) => void | Promise<void>,
     onProblems?: (name: string, problems: string[]) => void,
   ) {
     this.onProblems = onProblems;
@@ -58,7 +61,7 @@ export class ProjectSession implements vscode.Disposable {
       this.index = await ProjectIndex.build(this.project.cachedPath, this.indexOpts);
       this.reloadPending = false;
       this.reportProblems(this.project, this.index);
-      this.onReloaded?.(previous);
+      await this.onReloaded?.(previous);
       return true;
     } catch (e) {
       void vscode.window.showErrorMessage(`Vern: reload failed: ${String(e)}`);
