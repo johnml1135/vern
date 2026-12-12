@@ -59,74 +59,81 @@ suite("vern extension", () => {
       `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\necho "$@" >> "${argsLog}"\nexec node "${fakePangloss}" "${transcript}"\n`,
     );
     chmodSync(bin, 0o755);
-    await setSetting("pangloss.path", bin);
+    try {
+      await setSetting("pangloss.path", bin);
 
-    assert.strictEqual(
-      await vscode.commands.executeCommand("vern.pickProject", { path: fwdata }),
-      fwdata,
-    );
-    assert.strictEqual(api.getProject(), fwdata);
-    assert.strictEqual(api.getIndex()?.counts().entries, 1);
-    assert.strictEqual(api.reloadPending, false);
-    assert.strictEqual(api.engineState().kind, "idle", "the engine starts lazily");
+      assert.strictEqual(
+        await vscode.commands.executeCommand("vern.pickProject", { path: fwdata }),
+        fwdata,
+      );
+      assert.strictEqual(api.getProject(), fwdata);
+      assert.strictEqual(api.getIndex()?.counts().entries, 1);
+      assert.strictEqual(api.reloadPending, false);
+      assert.strictEqual(api.engineState().kind, "idle", "the engine starts lazily");
 
-    const doc = await vscode.workspace.openTextDocument({ content: "membaca waefrathi" });
-    const editor = await vscode.window.showTextDocument(doc);
-    editor.selection = new vscode.Selection(0, 3, 0, 3);
-    // Two quick commands share one engine.
-    await Promise.all([
-      vscode.commands.executeCommand("vern.showAnalysis"),
-      vscode.commands.executeCommand("vern.showAnalysis"),
-    ]);
+      const doc = await vscode.workspace.openTextDocument({ content: "membaca waefrathi" });
+      const editor = await vscode.window.showTextDocument(doc);
+      editor.selection = new vscode.Selection(0, 3, 0, 3);
+      // Two quick commands share one engine.
+      await Promise.all([
+        vscode.commands.executeCommand("vern.showAnalysis"),
+        vscode.commands.executeCommand("vern.showAnalysis"),
+      ]);
 
-    await until(
-      () => api.rpcCalls.includes("analysis.current"),
-      "the webview to ask for the analysis",
-    );
-    const first = api.lastAnalysis();
-    assert.strictEqual(first?.word, "membaca");
-    assert.strictEqual(first?.status, "ok");
-    assert.deepStrictEqual(
-      first?.analyses[0]?.morphs.map((m) => m.gloss),
-      ["AV", "read"],
-    );
-    assert.strictEqual(api.engineState().kind, "ready");
+      await until(
+        () => api.rpcCalls.includes("analysis.current"),
+        "the webview to ask for the analysis",
+      );
+      const first = api.lastAnalysis();
+      assert.strictEqual(first?.word, "membaca");
+      assert.strictEqual(first?.status, "ok");
+      assert.deepStrictEqual(
+        first?.analyses[0]?.morphs.map((m) => m.gloss),
+        ["AV", "read"],
+      );
+      assert.strictEqual(api.engineState().kind, "ready");
 
-    // L17: the engine serves the cached copy, never the source.
-    const started = projectArgs(argsLog);
-    assert.strictEqual(started.length, 1, "one engine process for two commands");
-    const cachedBefore = started[0] as string;
-    assert.notStrictEqual(cachedBefore, fwdata);
-    assert.notStrictEqual(dirname(cachedBefore), dirname(fwdata));
-    assert.strictEqual(basename(cachedBefore), "Demo.fwdata");
-    assert.ok(existsSync(cachedBefore), "the cached copy exists");
+      // L17: the engine serves the cached copy, never the source.
+      const started = projectArgs(argsLog);
+      assert.strictEqual(started.length, 1, "one engine process for two commands");
+      const cachedBefore = started[0] as string;
+      assert.notStrictEqual(cachedBefore, fwdata);
+      assert.notStrictEqual(dirname(cachedBefore), dirname(fwdata));
+      assert.strictEqual(basename(cachedBefore), "Demo.fwdata");
+      assert.ok(existsSync(cachedBefore), "the cached copy exists");
 
-    // A second word reuses the engine.
-    // By argument: the panel opened beside may have moved the active editor on a slow host.
-    await vscode.commands.executeCommand("vern.showAnalysis", { word: "waefrathi" });
-    assert.strictEqual(api.lastAnalysis()?.word, "waefrathi");
-    assert.strictEqual(api.lastAnalysis()?.status, "no-parse");
-    assert.strictEqual(projectArgs(argsLog).length, 1);
+      // A second word reuses the engine.
+      // By argument: the panel opened beside may have moved the active editor on a slow host.
+      await vscode.commands.executeCommand("vern.showAnalysis", { word: "waefrathi" });
+      assert.strictEqual(api.lastAnalysis()?.word, "waefrathi");
+      assert.strictEqual(api.lastAnalysis()?.status, "no-parse");
+      assert.strictEqual(projectArgs(argsLog).length, 1);
 
-    // FieldWorks re-saves: the extension asks, it does not reload by itself.
-    writeFileSync(fwdata, project(2));
-    utimesSync(fwdata, new Date(), new Date(Date.now() + 10_000));
-    void api.checkForChanges(); // resolves only when the notification is answered
-    await until(() => api.reloadPending, "the reload prompt");
-    assert.strictEqual(api.getIndex()?.counts().entries, 1);
-    assert.strictEqual(api.engineState().kind, "ready", "the old engine runs until reload");
-    await vscode.commands.executeCommand("vern.reloadProject");
-    assert.strictEqual(api.reloadPending, false);
-    assert.strictEqual(api.getIndex()?.counts().entries, 2);
-    await until(() => api.engineState().kind === "idle", "the engine to be released on reload");
+      // FieldWorks re-saves: the extension asks, it does not reload by itself.
+      writeFileSync(fwdata, project(2));
+      utimesSync(fwdata, new Date(), new Date(Date.now() + 10_000));
+      void api.checkForChanges(); // resolves only when the notification is answered
+      await until(() => api.reloadPending, "the reload prompt");
+      assert.strictEqual(api.getIndex()?.counts().entries, 1);
+      assert.strictEqual(api.engineState().kind, "ready", "the old engine runs until reload");
+      await vscode.commands.executeCommand("vern.reloadProject");
+      assert.strictEqual(api.reloadPending, false);
+      assert.strictEqual(api.getIndex()?.counts().entries, 2);
+      await until(() => api.engineState().kind === "idle", "the engine to be released on reload");
 
-    // The next analysis restarts it on the new copy.
-    await vscode.commands.executeCommand("vern.showAnalysis", { word: "membaca" });
-    const after = projectArgs(argsLog);
-    assert.strictEqual(after.length, 2);
-    assert.notStrictEqual(after[1], cachedBefore);
-    assert.notStrictEqual(after[1], fwdata);
-    assert.ok(existsSync(after[1] as string));
+      // The next analysis restarts it on the new copy.
+      await vscode.commands.executeCommand("vern.showAnalysis", { word: "membaca" });
+      const after = projectArgs(argsLog);
+      assert.strictEqual(after.length, 2);
+      assert.notStrictEqual(after[1], cachedBefore);
+      assert.notStrictEqual(after[1], fwdata);
+      assert.ok(existsSync(after[1] as string));
+    } catch (e) {
+      console.log(
+        `--- Vern output ---\n${api.outputTrace().join("\n")}\n--- args.log ---\n${existsSync(argsLog) ? readFileSync(argsLog, "utf8") : ""}`,
+      );
+      throw e;
+    }
     console.log(`node ${process.versions.node}, vscode ${vscode.version}`);
   });
 
