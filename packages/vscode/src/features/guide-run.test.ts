@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { FakeEngine, noOmissions, type SourceFile, type WorkspaceDeps } from "@vern/engine";
-import { parse } from "@vern/fwmd";
+import { parse, readGuide } from "@vern/fwmd";
 import { describe, expect, test } from "vitest";
 import { runGuideChecks } from "./guide-checks.ts";
 import { runGuideQueries } from "./guide-queries.ts";
-import { guideLenses, runPlan, startEngines } from "./guide-run.ts";
+import { guideLenses, readGuideLenses, runPlan, startEngines } from "./guide-run.ts";
 
 const P = "/cache/ind.fwdata";
 const catalog = [{ project: P, vernacular: ["id"] }];
@@ -192,5 +193,24 @@ describe("guideLenses", () => {
   test("a Guide with nothing to run has no lens", () => {
     const t = guide(query(CORPUS));
     expect(guideLenses(t, parse(t))).toEqual([]);
+  });
+});
+
+describe("readGuideLenses on a whole-Guide export", () => {
+  test("the Run query lens sits on the fence's line in the file, not on a line of the converted text", () => {
+    const text = readFileSync(
+      new URL("../../../fwmd/test/guides/export-small.fw.md", import.meta.url),
+      "utf8",
+    );
+    const read = readGuide(text, {});
+    const fence = text.split("\n").findIndex((l) => l.startsWith("```motif-query"));
+    expect(fence).toBeGreaterThan(0);
+    const lenses = readGuideLenses(read);
+    const query = lenses.find((l) => l.kind === "query");
+    expect(query?.line).toBe(fence);
+    // The converted text puts the same fence on another line: mapping is what makes the lens land.
+    const unmapped = guideLenses(read.text, read.document).find((l) => l.kind === "query");
+    expect(unmapped?.line).not.toBe(fence);
+    expect(lenses.find((l) => l.kind === "checks")?.line).toBe(0);
   });
 });

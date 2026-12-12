@@ -8,7 +8,7 @@ Open the Guide. The **Outline** in the Explorer side bar lists the parts, the se
 
 ![The Outline lists the part, its headings and a query; the breadcrumbs name the section and heading under the cursor](img/working-in-a-guide-outline.png)
 
-What you should see: one top-level entry per part, sections inside their part, and the heading you are in highlighted. A Guide exported from Motif with one record per section gets the same Outline, each section under its part.
+What you should see: one top-level entry per part, sections inside their part, and the heading you are in highlighted. 
 
 ## 2. Fold what you are not reading
 
@@ -38,7 +38,7 @@ A Guide never starts the engine by itself: that choice is yours.
 
 ## Persona review
 
-- **Linguist (the one this is for).** Ana has the Tamil Guide of about 1,600 lines open next to Motif. Outline, Go to Symbol and folding answer "where is section 12" in seconds; before this she scrolled. Run checks gives her the example checks and query counts without hovering a word first. The walkthrough works for her: every step is a click or one keystroke. Gap: there is no Run checks button in the preview panel itself, only in the editor (filed as a follow-up).
+- **Linguist (the one this is for).** Ana has a Guide of about 1,600 lines open next to Motif. Outline, Go to Symbol and folding answer "where is section 12" in seconds; before this she scrolled. Run checks gives her the example checks and query counts without hovering a word first. The walkthrough works for her: every step is a click or one keystroke. Gap: there is no Run checks button in the preview panel itself, only in the editor (issue #270).
 - **Writer.** Does not use Guides; a Guide only reaches them if a linguist sends one. Nothing here changes their spell check.
 - **Translator.** Same as the Writer: no Guide in their workflow.
-- **Academic.** Reads Guide queries as measurements. The lens shows counts per query (confirmed, maybe, undecided); the full list and denominator are in the preview. Gap: the Problems note names how many corpus queries were not run but not which, so a reader should look at the blocks without a **Run query** lens.
+- **Academic.** Reads Guide queries as measurements. The lens shows counts per query (confirmed, maybe, undecided); the full list and denominator are in the preview. Gap: the Problems note names how many corpus queries were not run but not which (issue #271), so a reader should look at the blocks without a **Run query** lens.

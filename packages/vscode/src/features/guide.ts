@@ -21,7 +21,7 @@ import { guideProblems, queryProblems } from "./guide-problems.ts";
 import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps } from "./guide-queries.ts";
 import { debounced, queryRefresher } from "./guide-query-refresh.ts";
 import { guideReferences } from "./guide-references.ts";
-import { guideLenses, type RunOutcome, runPlan, startEngines } from "./guide-run.ts";
+import { type RunOutcome, readGuideLenses, runPlan, startEngines } from "./guide-run.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
 import { blockAtLine, lineOfBlock, readStartLines } from "./guide-sync.ts";
 import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
@@ -305,22 +305,19 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     onDidChangeCodeLenses: lensesChanged.event,
     provideCodeLenses(doc) {
       if (doc.uri.scheme !== "file") return [];
-      // An export's blocks are read from converted text, so a lens line is mapped back to the file's own line.
-      const r = read(doc.getText());
       const known = lastQueries.get(doc.uri.toString());
-      return guideLenses(
-        r.text,
-        r.document,
+      return readGuideLenses(
+        read(doc.getText()),
         known?.version === doc.version ? known.results : [],
-      ).map((l) => {
-        const line = l.kind === "query" ? r.sourceLine(l.line) : l.line;
-        return new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
-          title: l.title,
-          tooltip: l.tooltip,
-          command: "vern.guide.run",
-          arguments: [doc.uri],
-        });
-      });
+      ).map(
+        (l) =>
+          new vscode.CodeLens(new vscode.Range(l.line, 0, l.line, 0), {
+            title: l.title,
+            tooltip: l.tooltip,
+            command: "vern.guide.run",
+            arguments: [doc.uri],
+          }),
+      );
     },
   };
 

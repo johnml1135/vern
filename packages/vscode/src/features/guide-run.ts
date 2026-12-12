@@ -1,7 +1,7 @@
 // Running a Guide's checks and queries on the person's say-so (#250). A Guide never starts an engine by itself (no
 // surprise download or memory); the "Run checks" action does. Pure (no `vscode` import) so it is unit-tested.
 import { type CatalogProject, queryOfRunLine } from "@vern/engine";
-import { type FwmdDocument, fenceValues } from "@vern/fwmd";
+import { type FwmdDocument, fenceValues, type GuideRead } from "@vern/fwmd";
 import type { GuideQueryResult } from "@vern/ui/host";
 import { blockLanguages, projectFor } from "./guide-routing.ts";
 import { blockStartLines } from "./guide-sync.ts";
@@ -115,4 +115,17 @@ export function guideLenses(
     });
   }
   return out;
+}
+
+/**
+ * The lenses of a Guide as read from a file (`readGuide`): an export's blocks come from converted text, so each query
+ * lens is mapped back to the line of the fence in the file the editor shows.
+ */
+export function readGuideLenses(
+  read: GuideRead,
+  results: readonly GuideQueryResult[] = [],
+): GuideLens[] {
+  return guideLenses(read.text, read.document, results).map((l) =>
+    l.kind === "query" ? { ...l, line: read.sourceLine(l.line) } : l,
+  );
 }
