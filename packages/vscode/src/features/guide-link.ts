@@ -40,10 +40,16 @@ function pick(
 /** The most items one picker request returns; a large lexicon is searched, not listed. */
 export const LINK_LIMIT = 200;
 
-const cache = new WeakMap<ProjectIndex, LinkCandidate[]>();
+const cache = new WeakMap<ProjectIndex, { items: LinkCandidate[]; keys: string[] }>();
+
+/** What a query and a candidate are compared on: NFC, so FieldWorks' NFD and typed NFC match; case folded. */
+const searchKey = (s: string) => s.normalize("NFC").toLowerCase();
 
 /** Guide sections, texts and lexicon entries of an index, built once per index. Guide items link by GUID. */
-function allCandidates(index: ProjectIndex, project: Project): LinkCandidate[] {
+function allCandidates(
+  index: ProjectIndex,
+  project: Project,
+): { items: LinkCandidate[]; keys: string[] } {
   const hit = cache.get(index);
   if (hit) return hit;
   const prefer = [project.analysis, project.vernacular];
@@ -97,13 +103,15 @@ function allCandidates(index: ProjectIndex, project: Project): LinkCandidate[] {
       description: [KIND_LABEL.lexicon, g?.text].filter(Boolean).join(" "),
     });
   }
-  cache.set(index, out);
-  return out;
+  const built = { items: out, keys: out.map((c) => searchKey(`${c.name} ${c.description}`)) };
+  cache.set(index, built);
+  return built;
 }
 
 /**
- * What a working copy may link to that matches `query` (a case-insensitive substring of the name or description),
- * Guide sections first, then texts, then lexicon entries; at most `limit`.
+ * What a working copy may link to that matches `query` (a case-insensitive substring of the name or description,
+ * compared in NFC on both sides; names are returned as stored), Guide sections first, then texts, then lexicon
+ * entries; at most `limit`.
  */
 export function linkCandidates(
   index: ProjectIndex,
@@ -111,11 +119,12 @@ export function linkCandidates(
   query = "",
   limit = LINK_LIMIT,
 ): LinkCandidate[] {
-  const q = query.trim().toLowerCase();
+  const q = searchKey(query.trim());
   const out: LinkCandidate[] = [];
-  for (const c of allCandidates(index, project)) {
-    if (q && !`${c.name} ${c.description}`.toLowerCase().includes(q)) continue;
-    out.push(c);
+  const { items, keys } = allCandidates(index, project);
+  for (let i = 0; i < items.length; i++) {
+    if (q && !(keys[i] as string).includes(q)) continue;
+    out.push(items[i] as LinkCandidate);
     if (out.length >= limit) break;
   }
   return out;

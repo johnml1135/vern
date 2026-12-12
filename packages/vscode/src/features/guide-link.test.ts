@@ -85,7 +85,11 @@ describe("link text", () => {
 });
 
 // Only the four methods linkCandidates calls.
-function fakeIndex(texts: string[], entries: number): ProjectIndex {
+function fakeIndex(
+  texts: string[],
+  entries: number,
+  headword: (i: number) => string = (i) => `word${i}`,
+): ProjectIndex {
   return {
     guide: () => undefined,
     texts: () =>
@@ -97,7 +101,7 @@ function fakeIndex(texts: string[], entries: number): ProjectIndex {
     entryIds: () => Array.from({ length: entries }, (_, i) => `e${i}`),
     entry: (id: string) => ({
       id,
-      headword: { qaa: `word${id.slice(1)}` },
+      headword: { qaa: headword(Number(id.slice(1))) },
       lexemeForm: {},
       morphType: {},
       allomorphs: [],
@@ -123,5 +127,30 @@ describe("link picker search", () => {
     const hit = linkCandidates(ix, project, "word49999");
     expect(hit.map((i) => i.name)).toEqual(["word49999"]);
     expect(linkCandidates(ix, project, "word4999", 5)).toHaveLength(5);
+  });
+});
+
+describe("link picker normalisation (#248)", () => {
+  // FieldWorks stores NFD; a person types NFC, or the other way round. Tamil O is U+0BCA (NFC) / U+0BC6 U+0BBE (NFD).
+  const NFC = "\u0BAA\u0BCA\u0BA9\u0BCD";
+  const NFD = NFC.normalize("NFD");
+
+  test("a headword stored NFD is found by its NFC and NFD spellings, and shown as stored", () => {
+    expect(NFC).not.toBe(NFD);
+    const ix = fakeIndex([], 1, () => NFD);
+    for (const q of [NFC, NFD]) {
+      const hit = linkCandidates(ix, project, q);
+      expect(hit.map((i) => i.name)).toEqual([NFD]);
+    }
+  });
+
+  test("a headword stored NFC is found by its NFD spelling", () => {
+    const ix = fakeIndex([], 1, () => NFC);
+    expect(linkCandidates(ix, project, NFD).map((i) => i.name)).toEqual([NFC]);
+  });
+
+  test("case is still folded", () => {
+    const ix = fakeIndex([], 1, () => "Palit");
+    expect(linkCandidates(ix, project, "pALIT").map((i) => i.name)).toEqual(["Palit"]);
   });
 });
