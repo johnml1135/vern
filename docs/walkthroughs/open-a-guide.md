@@ -13,7 +13,7 @@ The pictures use the small public fixture `packages/fwmd/test/guides/export-smal
 
 Open `guide-export.fw.md`.
 
-**Before this change** (left): a red squiggle on line 3 and one error in the Problems list, "A record file is not read as a document." Nothing else worked.
+**Before this change:** a red squiggle on line 3 and one error in the Problems list, "A record file is not read as a document." Nothing else worked.
 
 ![Before: a red record-file error in the editor and the Problems list](img/open-a-guide-before-light-editor.png)
 
