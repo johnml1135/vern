@@ -1,7 +1,7 @@
 // Motif's `guide show --format fw-md` for a whole Guide: one record file per section, concatenated, each with its
 // own front matter (`record:` key) and its text inside `::: {field=...}` divs. `parse` refuses a record file,
 // so this reads the sections and returns one ordinary fwmd document for the viewer and the checks.
-import type { Block, Finding, FwmdDocument, HeadingBlock, ParseOptions } from "./model.ts";
+import type { Block, Finding, FwmdDocument, HeadingBlock, ParseOptions, Project } from "./model.ts";
 import { parse } from "./parse.ts";
 
 export interface GuideExportSection {
@@ -15,6 +15,12 @@ export interface GuideExportSection {
   discussion: string;
   /** True when a field was still open at the next record, so the rest of it was cut there. */
   unclosed: boolean;
+  /** Zero-based source line of the record's opening `---`. */
+  line: number;
+  /** The source line each line of `title` (its first), `description` and `discussion` came from. */
+  titleLine: number | undefined;
+  descriptionLines: number[];
+  discussionLines: number[];
 }
 
 const clean = (text: string) => text.replace(/^﻿/, "").split(/\r?\n/);
@@ -50,6 +56,45 @@ const closer = (l: string) => /^:{3,}[ \t]*$/.test(l);
 const codeFence = (l: string) => /^(```|~~~)/.test(l);
 const FIELD = /^:{3,}[ \t]*\{field=([A-Za-z]+)(?:[ \t]+ws=[^}\s]*)?\}[ \t]*$/;
 
+/** A custom-style div with no style: what older Motif exports wrapped a fenced block in. */
+const EMPTY_WRAPPER = /^:{3,}[ \t]*\{custom-style=(?:""|'')\}[ \t]*$/;
+
+/**
+ * Drops the lines of every empty custom-style wrapper (its opening line and its closing fence), keeping what is
+ * inside it. Without a style the wrapper carries nothing, and a styled div cannot hold a fenced block, so it
+ * would hide the block it was written around (#246).
+ */
+function unwrapEmptyStyle(lines: string[], at: number[]): { lines: string[]; at: number[] } {
+  const out: string[] = [];
+  const outAt: number[] = [];
+  const open: boolean[] = [];
+  let fenced = false;
+  lines.forEach((l, k) => {
+    if (codeFence(l)) fenced = !fenced;
+    else if (!fenced) {
+      if (EMPTY_WRAPPER.test(l)) {
+        open.push(true);
+        return;
+      }
+      if (opener(l)) open.push(false);
+      else if (closer(l) && open.length > 0 && open.pop()) return;
+    }
+    out.push(l);
+    outAt.push(at[k] as number);
+  });
+  return { lines: out, at: outAt };
+}
+
+/** The lines of a field between its blank edges, as one value, with the source line of each. */
+function fieldValue(lines: string[], at: number[]): { value: string; lines: number[] } {
+  const u = unwrapEmptyStyle(lines, at);
+  let a = 0;
+  let b = u.lines.length;
+  while (a < b && (u.lines[a] as string).trim() === "") a++;
+  while (b > a && (u.lines[b - 1] as string).trim() === "") b--;
+  return { value: u.lines.slice(a, b).join("\n").trim(), lines: u.at.slice(a, b) };
+}
+
 /** Splits an export into its sections. Text between sections' fields is ignored. */
 export function splitGuideExport(text: string): GuideExportSection[] {
   const lines = clean(text);
@@ -71,6 +116,10 @@ export function splitGuideExport(text: string): GuideExportSection[] {
       description: "",
       discussion: "",
       unclosed: false,
+      line: i,
+      titleLine: undefined,
+      descriptionLines: [],
+      discussionLines: [],
     };
     i = h.end + 1;
     // The next record's front matter ends this one.
@@ -85,6 +134,7 @@ export function splitGuideExport(text: string): GuideExportSection[] {
       let depth = 1;
       let fenced = false;
       const body: string[] = [];
+      const bodyAt: number[] = [];
       let closed = false;
       for (i++; i < lines.length; i++) {
         const l = lines[i] ?? "";
@@ -98,15 +148,23 @@ export function splitGuideExport(text: string): GuideExportSection[] {
           }
         }
         body.push(l);
+        bodyAt.push(i);
       }
       if (closed) i++;
       else s.unclosed = true;
       const key = f[1] as string;
-      const value = body.join("\n").trim();
+      const { value, lines: valueAt } = fieldValue(body, bodyAt);
       // The first field of a name wins: later ones are other writing systems' alternatives.
-      if (key === "title" && !s.title) s.title = value;
-      else if (key === "description" && !s.description) s.description = value;
-      else if (key === "discussion" && !s.discussion) s.discussion = value;
+      if (key === "title" && !s.title) {
+        s.title = value;
+        s.titleLine = valueAt[0];
+      } else if (key === "description" && !s.description) {
+        s.description = value;
+        s.descriptionLines = valueAt;
+      } else if (key === "discussion" && !s.discussion) {
+        s.discussion = value;
+        s.discussionLines = valueAt;
+      }
     }
     sections.push(s);
   }
@@ -116,20 +174,68 @@ export function splitGuideExport(text: string): GuideExportSection[] {
 const heading = (s: GuideExportSection) =>
   s.title.replace(/\s+/g, " ").trim() || s.record.split("/").pop() || s.record || "Section";
 
-function convert(text: string): {
+const q = (v: string) => `"${v.replace(/[\\"]/g, "\\$&")}"`;
+
+/** The front matter an export is read under: the project's writing systems, so `.v` runs get its vernacular and font. */
+function exportFrontMatter(project: Project | undefined): string[] {
+  if (!project) return ["---", "fwmd: 1", "---"];
+  const lines = [
+    "---",
+    "fwmd: 1",
+    `analysis: ${q(project.analysis)}`,
+    `vernacular: ${q(project.vernacular)}`,
+    "writingSystems:",
+  ];
+  for (const [id, ws] of Object.entries(project.writingSystems))
+    lines.push(
+      `  ${q(id)}:`,
+      `    lang: ${q(ws.lang)}`,
+      `    dir: ${q(ws.dir)}`,
+      `    font: ${q(ws.font)}`,
+    );
+  lines.push("---");
+  return lines;
+}
+
+interface Converted {
   text: string;
   sections: { offset: number; s: GuideExportSection }[];
-} {
-  let out = "---\nfwmd: 1\n---\n\n";
+  /** The source line of each line of `text`. */
+  lineMap: number[];
+}
+
+function convert(text: string, project?: Project): Converted {
+  const lines: string[] = [];
+  const lineMap: number[] = [];
+  let offset = 0;
+  const emit = (line: string, source: number) => {
+    lines.push(line);
+    lineMap.push(source);
+    offset += line.length + 1;
+  };
+  for (const l of exportFrontMatter(project)) emit(l, 0);
+  emit("", 0);
   const at: { offset: number; s: GuideExportSection }[] = [];
   for (const s of splitGuideExport(text)) {
-    at.push({ offset: out.length, s });
+    at.push({ offset, s });
+    const own = s.titleLine ?? s.line;
     // Level 1, so the discussion's own headings (levels 2 and 3) nest below it.
-    out += `# ${heading(s)}\n\n`;
-    if (s.description) out += `${s.description}\n\n`;
-    if (s.discussion) out += `${s.discussion}\n\n`;
+    emit(`# ${heading(s)}`, own);
+    emit("", own);
+    for (const [value, source] of [
+      [s.description, s.descriptionLines],
+      [s.discussion, s.discussionLines],
+    ] as const) {
+      if (!value) continue;
+      for (const [k, l] of value.split("\n").entries()) emit(l, source[k] ?? own);
+      emit("", source[source.length - 1] ?? own);
+    }
   }
-  return { text: `${out.trimEnd()}\n`, sections: at };
+  while (lines.length > 0 && lines[lines.length - 1] === "") {
+    lines.pop();
+    lineMap.pop();
+  }
+  return { text: `${lines.join("\n")}\n`, sections: at, lineMap };
 }
 
 /** One document text for the whole export: a level-1 heading per section, then its description and discussion. */
@@ -137,12 +243,11 @@ export function guideExportToDocument(text: string): string {
   return convert(text).text;
 }
 
-/**
- * Reads a whole export as one document. Each section's heading carries its `guid`, `parent` and `position`, so
- * `#guid-` links resolve; a field left open at the next record is a finding.
- */
-export function parseGuideExport(text: string, options: ParseOptions = {}): FwmdDocument {
-  const { text: body, sections } = convert(text);
+function readExport(
+  text: string,
+  options: ParseOptions,
+): { document: FwmdDocument; text: string; lineMap: number[] } {
+  const { text: body, sections, lineMap } = convert(text, options.project);
   const doc = parse(body, options);
   const findings: Finding[] = doc.findings;
   for (const { offset, s } of sections) {
@@ -164,5 +269,56 @@ export function parseGuideExport(text: string, options: ParseOptions = {}): Fwmd
       });
     }
   }
-  return doc;
+  return { document: doc, text: body, lineMap };
+}
+
+/**
+ * Reads a whole export as one document. Each section's heading carries its `guid`, `parent` and `position`, so
+ * `#guid-` links resolve; a field left open at the next record is a finding. Positions (findings, block ranges)
+ * are in the converted text; `readGuide` gives them back in the export's own lines.
+ */
+export function parseGuideExport(text: string, options: ParseOptions = {}): FwmdDocument {
+  return readExport(text, options).document;
+}
+
+export interface GuideRead {
+  document: FwmdDocument;
+  /** The text the document's block `range`s are offsets into: the input itself, or an export converted to one document. */
+  text: string;
+  /** True when the input was a whole-Guide export (record files), read through its conversion. */
+  isExport: boolean;
+  /** The zero-based line of the input a line of `text` came from; the same line for a document. */
+  sourceLine(line: number): number;
+}
+
+export interface ReadGuideOptions extends ParseOptions {
+  /**
+   * The writing systems an export is read under, since a record file has none of its own. Ignored for a
+   * document, whose own front matter and `project` decide.
+   */
+  exportProject?: Project;
+}
+
+/**
+ * The one way to read a Guide file, whatever form it is in: an ordinary document (a working copy) or a whole-Guide
+ * export (`record:` front matter, `::: {field=...}` divs). The editor's diagnostics, checks and formatter and the
+ * preview all call this, so what the preview shows is what the editor checks. Every finding's lines are the input's
+ * own lines.
+ */
+export function readGuide(text: string, options: ReadGuideOptions = {}): GuideRead {
+  const { exportProject, ...parseOptions } = options;
+  if (!isGuideExport(text)) {
+    return { document: parse(text, parseOptions), text, isExport: false, sourceLine: (l) => l };
+  }
+  const read = readExport(text, {
+    ...parseOptions,
+    ...(exportProject && { project: exportProject }),
+  });
+  const last = read.lineMap.length - 1;
+  const sourceLine = (line: number) => read.lineMap[Math.min(Math.max(line, 0), last)] ?? 0;
+  for (const f of read.document.findings) {
+    f.range.start.line = sourceLine(f.range.start.line);
+    f.range.end.line = sourceLine(f.range.end.line);
+  }
+  return { document: read.document, text: read.text, isExport: true, sourceLine };
 }

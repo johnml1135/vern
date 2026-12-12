@@ -11,11 +11,15 @@ export {
 export { parseFrontMatter } from "./frontmatter.ts";
 export {
   type GuideExportSection,
+  type GuideRead,
   guideExportToDocument,
   isGuideExport,
   parseGuideExport,
+  type ReadGuideOptions,
+  readGuide,
   splitGuideExport,
 } from "./guide-export.ts";
+export { GUIDE_EXTENSION, isGuideFile } from "./guide-file.ts";
 export {
   FRAME_KINDS,
   FRAME_PART_TITLE,

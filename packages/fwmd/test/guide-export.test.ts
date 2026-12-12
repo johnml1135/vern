@@ -5,6 +5,7 @@ import {
   isGuideExport,
   parse,
   parseGuideExport,
+  readGuide,
   splitGuideExport,
   unsupportedBlocks,
 } from "../src/index.ts";
@@ -82,7 +83,7 @@ describe("Guide export (record files, one per section)", () => {
     expect(checks.interlinears[0]?.findings).toEqual([]);
   });
 
-  it("treats an old export's empty custom-style div around a fence as an ordinary div, flagged not hidden", () => {
+  it("reads the fence inside an old export's empty custom-style wrapper instead of dropping it (#246)", () => {
     const wrapped = [
       '::: {custom-style=""}',
       "```motif-query",
@@ -92,9 +93,38 @@ describe("Guide export (record files, one per section)", () => {
       ":::",
     ].join("\n");
     const doc = parseGuideExport(section(1, `${wrapped}\n\nAfter.`));
-    expect(doc.blocks.some((b) => b.kind === "div")).toBe(true);
-    expect(doc.findings.map((f) => f.id)).toEqual(["fwmd.syntax.unsupported-markup"]);
+    expect(doc.findings).toEqual([]);
+    expect(doc.blocks.filter((b) => b.kind === "fence")).toHaveLength(1);
+    expect(doc.blocks.some((b) => b.kind === "div")).toBe(false);
     expect(JSON.stringify(doc.blocks)).toContain("After.");
+  });
+
+  it("unwraps nested and one-line-apart wrappers, but keeps a div that has a style", () => {
+    const discussion = [
+      '::::: {custom-style=""}',
+      "```motif-query",
+      "id: q1",
+      "run: x",
+      "```",
+      ":::::",
+      "",
+      '::: {custom-style="Note"}',
+      "A styled note.",
+      ":::",
+      "",
+      "::: {custom-style=''}",
+      "Plain words.",
+      ":::",
+    ].join("\n");
+    const doc = parseGuideExport(section(1, discussion));
+    expect(doc.findings).toEqual([]);
+    const kinds = doc.blocks.map((b) => (b.kind === "div" ? `div:${b.style}` : b.kind));
+    expect(kinds).toEqual(["heading", "fence", "div:Note", "paragraph"]);
+  });
+
+  it("leaves an empty wrapper written inside a code fence alone", () => {
+    const d = ["```", '::: {custom-style=""}', "```"].join("\n");
+    expect(splitGuideExport(section(1, d))[0]?.discussion).toBe(d);
   });
 
   it("keeps description text and collapses a title's whitespace", () => {
@@ -157,5 +187,64 @@ describe("Guide export (record files, one per section)", () => {
     expect(s.map((x) => x.title)).toEqual(["Section 1", "Section 2"]);
     expect(s[1]?.discussion).toBe("two");
     expect(parseGuideExport(t).findings.map((f) => f.id)).toContain("fwmd.export.unclosed-field");
+  });
+
+  it("gives each converted line the export line it came from", () => {
+    const t = [section(1, "Body one.\n\nSecond paragraph."), section(2, example)].join("\n");
+    const lines = t.split("\n");
+    const r = readGuide(t);
+    expect(r.isExport).toBe(true);
+    const converted = r.text.split("\n");
+    for (const [k, l] of converted.entries()) {
+      // Every line of the document text is a line of the export, except the headings (the title's line) and the front matter.
+      if (/^(# |---$|fwmd: 1$|$)/.test(l)) continue;
+      expect(lines[r.sourceLine(k)]).toBe(l);
+    }
+    const heading2 = converted.indexOf("# Section 2");
+    expect(lines[r.sourceLine(heading2)]).toBe("Section 2");
+  });
+
+  it("puts a finding on the export's own line, not the converted text's", () => {
+    // A styled div cannot hold a fence: the finding is about the fence line.
+    const styled = ['::: {custom-style="Note"}', "```motif-query", "id: q", "run: x", "```", ":::"];
+    const t = [section(1, "One."), section(2, `Intro.\n\n${styled.join("\n")}`)].join("\n");
+    const r = readGuide(t);
+    const lines = t.split("\n");
+    const found = r.document.findings.filter((f) => f.id === "fwmd.syntax.unsupported-markup");
+    expect(found).toHaveLength(1);
+    expect(lines[found[0]?.range.start.line ?? -1]).toBe("```motif-query");
+    // The same finding in the converted text is on another line.
+    expect(parseGuideExport(t).findings[0]?.range.start.line).not.toBe(found[0]?.range.start.line);
+  });
+
+  it("reads a document as itself, with no mapping", () => {
+    const doc = "---\nfwmd: 1\n---\n\nHello\n";
+    const r = readGuide(doc);
+    expect(r.isExport).toBe(false);
+    expect(r.text).toBe(doc);
+    expect(r.sourceLine(3)).toBe(3);
+    expect(r.document).toEqual(parse(doc));
+  });
+
+  it("reads an export under the project's writing systems, so .v runs carry its vernacular and font", () => {
+    const project = {
+      analysis: "en",
+      vernacular: "ta",
+      writingSystems: {
+        en: { lang: "en", dir: "ltr" as const, font: "Charis SIL" },
+        ta: { lang: "ta", dir: "ltr" as const, font: "Noto Sans Tamil" },
+      },
+    };
+    const t = section(1, "A word [மரம்]{.v} here.");
+    const withProject = readGuide(t, { exportProject: project }).document;
+    expect(withProject.findings).toEqual([]);
+    expect(withProject.frontMatter?.writingSystems.ta?.font).toBe("Noto Sans Tamil");
+    const runs = withProject.blocks.flatMap((b) => (b.kind === "paragraph" ? b.runs : []));
+    expect(runs.find((r) => r.text === "மரம்")?.ws).toBe("ta");
+    // With no project the run is the standard placeholder, as the preview showed before.
+    const bare = readGuide(t).document.blocks.flatMap((b) =>
+      b.kind === "paragraph" ? b.runs : [],
+    );
+    expect(bare.find((r) => r.text === "மரம்")?.ws).toBe("x-vernacular");
   });
 });
