@@ -43,9 +43,17 @@ export const SEARCHABLE_EXTENSIONS: readonly string[] = [
   ...new Set(FORMATS.flatMap((f) => f.extensions.map((e) => e.slice(e.lastIndexOf(".") + 1)))),
 ];
 
-/** The reader for a file: by the longest matching extension, else by language id. */
+/**
+ * File names that are never read although their extension has a reader. A Guide working copy's sidecar
+ * (`<name>.fw.md.json`, host-written bookkeeping: project path, GUIDs, hashes) is JSON, not the user's text (#252). It
+ * stays beside its working copy (decisions L14) and is skipped here, in the one table every reader goes through.
+ */
+const NOT_TEXT = [".fw.md.json"];
+
+/** The reader for a file: by the longest matching extension, else by language id; none for a name in `NOT_TEXT`. */
 export function formatFor(path: string, languageId?: string): Reader | undefined {
   const p = path.toLowerCase();
+  if (NOT_TEXT.some((n) => p.endsWith(n))) return undefined;
   let best: { len: number; reader: Reader } | undefined;
   for (const f of FORMATS)
     for (const e of f.extensions)

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatFor,
   fwmdExtractor,
+  isSearchable,
   markdownExtractor,
   plainTextExtractor,
   SEARCHABLE_EXTENSIONS,
@@ -407,5 +408,14 @@ describe("the format table", () => {
     expect(formatFor("a.bin")).toBeUndefined();
     expect(SEARCHABLE_EXTENSIONS).toContain("md");
     expect(SEARCHABLE_EXTENSIONS).not.toContain("fw.md");
+  });
+  it("never reads a Guide working copy's sidecar as text, whatever the language id (#252)", () => {
+    expect(formatFor("guide-working-copies/phonology.fw.md.json")).toBeUndefined();
+    expect(formatFor("C:\\w\\Phonology.FW.MD.JSON", "json")).toBeUndefined();
+    expect(isSearchable("a/b.fw.md.json")).toBe(false);
+    // Other JSON stays readable, including a name that only ends alike.
+    expect(formatFor("a.json")).toBeDefined();
+    expect(formatFor("fw.md.json.json")).toBeDefined();
+    expect(formatFor("a.fw.md")).toEqual({ extractor: fwmdExtractor });
   });
 });

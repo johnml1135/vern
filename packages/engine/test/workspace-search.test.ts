@@ -379,6 +379,7 @@ describe("findWordforms", () => {
     expect([...a.wordforms.keys()]).toEqual(["kitabu"]);
     expect(isSearchable("a.exe")).toBe(false);
     expect(isSearchable("A.TS")).toBe(true);
+    expect(isSearchable("w/phonology.fw.md.json")).toBe(false);
     expect(SEARCHABLE_EXTENSIONS).toEqual(expect.arrayContaining(["ts", "js", "py", "cs", "rs"]));
   });
 });

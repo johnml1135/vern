@@ -339,3 +339,19 @@ describe("searchFilesRouted limits", () => {
     expect(r.ok && r.value.truncated).toBe(0);
   });
 });
+
+describe("a Guide working copy's sidecar (#252)", () => {
+  it("is skipped by extraction, so its path, GUID and hashes are no words", async () => {
+    const sidecar = JSON.stringify({
+      vern: 1,
+      project: "/p/Tamil.fwdata",
+      items: [{ id: "GDR-1" }],
+    });
+    const rs = await extractFiles([
+      { path: "wc/phonology.fw.md.json", text: sidecar },
+      { path: "wc/phonology.fw.md.json", text: sidecar, languageId: "json" },
+    ]);
+    expect(rs).toHaveLength(2);
+    for (const r of rs) expect(r).toMatchObject({ skipped: true });
+  });
+});

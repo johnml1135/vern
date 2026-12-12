@@ -13,6 +13,9 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 ### Fixed
 
 - Chinese, Japanese, Korean and Cantonese projects no longer break script checks: their likely script (Hans, Hant, Jpan, Kore) is not a Unicode script name, so a `\p{Script=…}` pattern threw. One helper maps them (Han, Hiragana, Katakana, Hangul) for the Words view, search pre-screen, the invalid-letter message of spell check and the cSpell pattern.
+- Format Document and a new working copy keep the Unicode form your text was written in (#247). A Tamil working copy in NFC stays NFC; before, Format Document rewrote every precomposed vowel sign (U+0BCA, U+0BCB, U+0BCC) as two code points, a large diff for no change you made.
+- The Guide link picker finds an entry however the query is normalised (#248). FieldWorks stores NFD and you may type NFC; both sides are compared in NFC and the name is shown as stored.
+- The working-copy sidecar `<name>.fw.md.json` is no longer read as text (#252). The Words view, Search, Word Report and spell check skip it, so the project path, GUIDs and hashes in it are not counted as words of your language. It stays beside its working copy.
 
 ## 0.3.1 (Preview)
 
