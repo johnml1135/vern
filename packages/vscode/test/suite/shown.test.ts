@@ -64,7 +64,7 @@ async function coverWithTextEditor(): Promise<void> {
 }
 
 /** The spell findings once they have stopped changing for `quietMs` (a whole-document check has no end signal). */
-async function settledFindings(api: VernApi, uri: vscode.Uri, quietMs = 4000, ms = 150_000) {
+async function settledFindings(api: VernApi, uri: vscode.Uri, quietMs = 4000, ms = 90_000) {
   const deadline = Date.now() + ms;
   let last = -1;
   let since = Date.now();
@@ -76,7 +76,9 @@ async function settledFindings(api: VernApi, uri: vscode.Uri, quietMs = 4000, ms
     } else if (n > 0 && Date.now() - since >= quietMs) return api.spellFindings(uri);
     await sleep(250);
   }
-  return assert.fail(`spell findings never settled (last count ${last})`);
+  return assert.fail(
+    `spell findings never settled (last count ${last}); status ${api.statusText()}\n${api.outputTrace().slice(-15).join("\n")}`,
+  );
 }
 
 const vernProblems = (uri: vscode.Uri) =>
@@ -219,13 +221,32 @@ suite("vern shown documents", () => {
     await vscode.commands.executeCommand("vern.pickProject", {
       path: join(installed.dir, "project", "tam.fwdata"),
     });
-    const original = readFileSync(join(installed.dir, "guide", "guide-tam.fwmd"), "utf8");
-    assert.ok(original.split("\n").length >= 1600, "the real tam Guide");
-    // Every word the Guide's own examples use is one the grammar accepts, so plant 40 Tamil non-words at its end
-    // (the grammar rejects all four: PanGloss `check` says misspelled).
+    // The sample's Guide is an export of 30 records, each with its own front matter. A working copy has one: keep the
+    // bodies and declare the languages once, as a working copy does.
+    const exported = readFileSync(join(installed.dir, "guide", "guide-tam.fwmd"), "utf8");
+    assert.ok(exported.split("\n").length >= 1640, "the real 1,647-line tam Guide");
+    const original = `---\nfwmd: 1\nanalysis: "en"\nvernacular: "ta"\n---\n\n${exported.replace(/^---\nfwmd: 1\n[\s\S]*?\n---\n/gm, "")}`;
+    // Every word the Guide's own examples use is one the grammar accepts, so plant 40 Tamil non-words, half near the
+    // top and half at the end (the grammar rejects all four: PanGloss `check` says misspelled).
     const nonWords = ["ககககக", "ழழழழழ", "தததத", "கடகடகட"];
     const planted = Array.from({ length: 40 }, (_, i) => `[${nonWords[i % 4]}]{.v}`);
-    const guideText = `${original}\n\n${planted.join("\n\n")}\n`;
+    const front = original.indexOf("\n---\n", 4) + 5;
+    const guideText = `${original.slice(0, front)}\n${planted.slice(0, 20).join("\n\n")}\n${original.slice(front)}\n\n${planted.slice(20).join("\n\n")}\n`;
+    assert.ok(guideText.split("\n").length >= 1400, "a real-sized Guide");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    // Sanity first: a short Guide with one non-word is checked at all (tells a routing problem from a size problem).
+    const tiny = vscode.Uri.file(join(mkdtempSync(join(tmpdir(), "vern-tam-tiny-")), "tiny.fw.md"));
+    writeFileSync(
+      tiny.fsPath,
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "ta"\n---\n\nA word: [ககககக]{.v}\n',
+    );
+    await vscode.window.showTextDocument(tiny, { preview: false });
+    await until(
+      () => api.spellFindings(tiny).length === 1,
+      "a finding in a short tam Guide",
+      60_000,
+    );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
     // The same text in two working copies: once in a text editor, once only in the custom editor.
