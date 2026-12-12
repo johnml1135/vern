@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { bigGuide } from "./guide-fixture.ts";
 import { setSetting } from "./settings.ts";
 
 // Not a test: renders vern's real UI for the README (scripts/screenshots.mjs, the `screenshots` CI step). It runs
@@ -150,5 +151,99 @@ suite("vern screenshots", () => {
     await sleep(6000);
     console.log(`Information diagnostics at the Guide shot: ${JSON.stringify(held())}`);
     await shoot("guide");
+  });
+});
+
+suite("vern screenshots: working in a Guide", () => {
+  test("render the README screenshots of working in a Guide", async function () {
+    if (!outDir || !bin || !path) return this.skip();
+    this.timeout(300_000);
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext, "extension is installed in the test host");
+    const api = await ext.activate();
+    const cfg = vscode.workspace.getConfiguration();
+    const g = vscode.ConfigurationTarget.Global;
+    await setSetting("pangloss.path", bin);
+    await setSetting("spell.enabled", false);
+    await cfg.update(
+      "workbench.colorTheme",
+      process.env.VERN_SCREENSHOT_THEME ?? "Default Light Modern",
+      g,
+    );
+    await cfg.update("workbench.startupEditor", "none", g);
+    await cfg.update("editor.minimap.enabled", false, g);
+    await cfg.update("editor.fontSize", 15, g);
+    await cfg.update("workbench.tips.enabled", false, g);
+    await cfg.update("editor.stickyScroll.enabled", false, g);
+    await cfg.update("workbench.secondarySideBar.defaultVisibility", "hidden", g);
+    await cfg.update("workbench.layoutControl.enabled", false, g);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    await vscode.commands.executeCommand("vern.pickProject", { path });
+
+    // A made-up Guide of real size (public by construction); its queries ask for the witness's root ga.
+    const big = bigGuide(ROOT_GA, "en");
+    const dir = mkdtempSync(join(tmpdir(), "vern-shot-bigguide-"));
+    const file = join(dir, "grammar-guide.fw.md");
+    writeFileSync(file, big.text);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    const editor = await vscode.window.showTextDocument(doc);
+    const lineOf = (needle: string, from = 0) => {
+      const lines = doc.getText().split("\n");
+      for (let i = from; i < lines.length; i++) if (lines[i]?.startsWith(needle)) return i;
+      throw new Error(`no line starts with ${needle}`);
+    };
+    const reveal = async (line: number) => {
+      editor.selection = new vscode.Selection(line, 0, line, 0);
+      editor.revealRange(new vscode.Range(line, 0, line, 0), vscode.TextEditorRevealType.InCenter);
+      await sleep(1200);
+    };
+
+    // 1. Outline and breadcrumbs, the cursor in a heading of the third section.
+    const section = lineOf("## GDR-3 ");
+    const decisions = lineOf("### Decisions", section);
+    // The file tree is hidden so the Outline has the whole side bar.
+    await vscode.commands.executeCommand("workbench.view.explorer");
+    for (const id of [
+      "workbench.explorer.fileView.toggleVisibility",
+      "workbench.actions.treeView.workbench.explorer.fileView.toggleVisibility",
+    ])
+      if ((await vscode.commands.getCommands(true)).includes(id))
+        await vscode.commands.executeCommand(id);
+    await vscode.commands.executeCommand("outline.focus");
+    await reveal(decisions);
+    await sleep(2500);
+    await shoot("guide-outline");
+
+    // 2. Folding: everything inside a part is folded to its heading line, so the Guide reads as a table of contents.
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
+    await reveal(0);
+    await vscode.commands.executeCommand("editor.foldLevel2");
+    await sleep(1500);
+    await shoot("guide-folds");
+    await vscode.commands.executeCommand("editor.unfoldAll");
+
+    // 3. Before Run checks: the lens, and Problems saying what has not run and why.
+    const firstQuery = lineOf("```motif-query");
+    await vscode.commands.executeCommand("workbench.actions.view.problems");
+    await reveal(firstQuery);
+    await sleep(3000);
+    await shoot("guide-before-run");
+
+    // 4. After Run checks: the engine started on request, the query's result on its lens, one note in Problems.
+    const report = await vscode.commands.executeCommand<{ state: string }>(
+      "vern.guide.run",
+      doc.uri,
+    );
+    assert.strictEqual(report?.state, "ran");
+    await until(
+      () => vscode.languages.getDiagnostics(doc.uri).some((d) => d.code === "vern.query-done"),
+      "the queries' results",
+    );
+    await reveal(firstQuery);
+    await sleep(3000);
+    await shoot("guide-after-run");
   });
 });

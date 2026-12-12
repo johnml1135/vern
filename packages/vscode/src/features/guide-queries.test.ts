@@ -259,12 +259,72 @@ describe("queryProblems", () => {
     expect(p?.message).toContain("1 confirmed");
     expect(p?.severity).toBe("information");
     const bad = queryProblems(source, doc, [
-      { block: 0, state: "error", code: "unsupported_query", message: "vern cannot run --group" },
+      { block: 0, state: "error", code: "bad_request", message: "--where has no predicate" },
     ]);
     expect(bad[0]).toMatchObject({ severity: "warning", code: "vern.query-error" });
     expect(queryLine({ block: 0, state: "not-loaded", reason: "engine-not-loaded" })).toContain(
-      "never starts",
+      "Run checks",
     );
+  });
+
+  // A Guide made in Motif has Motif corpus queries; Vern runs none of them, which is not a fault in the Guide (#249).
+  const CORPUS =
+    "motif query corpus forms --corpus corpus/a.json forms --group-by parse.state --sum tokens";
+  const corpusGuide = (n: number, extra = "") => {
+    const text = `---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n${Array.from({ length: n }, (_, i) => query(CORPUS, `c${i}`)).join("\n\n")}${extra}\n`;
+    return { text, doc: parse(text) };
+  };
+  const unsupported = (block: number) =>
+    ({
+      block,
+      state: "error",
+      code: "unsupported_query",
+      message: "vern runs only `motif query words --where ...`; `corpus` is not supported",
+    }) as const;
+
+  test("12 Motif corpus queries are one information note, not 12 warnings", async () => {
+    const { text, doc } = corpusGuide(12);
+    const { d } = deps({ search: await loaded() });
+    const results = await runGuideQueries(doc, { ...d, signal: new AbortController().signal });
+    expect(results.every((r) => r.state === "error" && r.code === "unsupported_query")).toBe(true);
+    const found = queryProblems(text, doc, results);
+    expect(found.filter((p) => p.severity === "warning")).toEqual([]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({
+      severity: "information",
+      code: "vern.query-unsupported",
+      // On the first block's opening line.
+      range: { start: { line: 6 } },
+    });
+    expect(found[0]?.message).toContain("12 queries use Motif queries Vern does not run");
+    expect(found[0]?.message).toContain("`corpus` is not supported");
+  });
+
+  test("one such query says so in the singular, and real errors beside it stay warnings", () => {
+    const { text, doc } = corpusGuide(3);
+    const found = queryProblems(text, doc, [
+      unsupported(0),
+      { block: 1, state: "error", code: "bad_request", message: "--where has no predicate" },
+      { block: 2, state: "refused", code: "query_refused", message: "too broad" },
+    ]);
+    expect(found.map((p) => [p.code, p.severity])).toEqual([
+      ["vern.query-unsupported", "information"],
+      ["vern.query-error", "warning"],
+      ["vern.query-refused", "warning"],
+    ]);
+    expect(found[0]?.message).toContain("1 query uses Motif queries Vern does not run");
+  });
+
+  test("queries waiting for an engine are one note that names the way to start it (#250)", () => {
+    const { text, doc } = corpusGuide(3);
+    const waiting = (block: number) =>
+      ({ block, state: "not-loaded", reason: "engine-not-loaded", project: P }) as const;
+    const found = queryProblems(text, doc, [waiting(0), waiting(1), waiting(2)]);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ severity: "information", code: "vern.query-not-started" });
+    expect(found[0]?.message).toContain("3 queries not run yet");
+    expect(found[0]?.message).toContain("Run checks");
+    expect(found[0]?.message).not.toMatch(/never starts|hover/);
   });
 });
 

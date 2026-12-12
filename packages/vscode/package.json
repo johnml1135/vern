@@ -126,6 +126,11 @@
         "icon": "$(open-preview)"
       },
       {
+        "command": "vern.guide.run",
+        "title": "Vern: Run Guide Checks and Queries",
+        "icon": "$(play)"
+      },
+      {
         "command": "vern.guide.insertLink",
         "title": "Vern: Insert Link to a Project Item"
       },
@@ -577,6 +582,11 @@
         {
           "command": "vern.guide.openPreview",
           "when": "editorLangId == fwmd",
+          "group": "navigation"
+        },
+        {
+          "command": "vern.guide.run",
+          "when": "editorLangId == fwmd && resourceScheme == file",
           "group": "navigation"
         }
       ],

@@ -3,7 +3,6 @@
 // or a project, and an engine that is not already loaded is never started. No `vscode` import.
 import {
   type CatalogProject,
-  chooseGrammar,
   type FileOmissions,
   type LanguageSources,
   queryOfRunLine,
@@ -16,6 +15,7 @@ import {
 import type { CodeExtractors } from "@vern/extract";
 import { type FwmdDocument, fenceValues, isGuideFile } from "@vern/fwmd";
 import type { GuideQueryHit, GuideQueryOutcome, GuideQueryResult } from "@vern/ui/host";
+import { projectFor } from "./guide-routing.ts";
 
 /** Hits listed per block; the counts still cover them all. */
 export const MAX_QUERY_HITS = 20;
@@ -162,12 +162,11 @@ async function runBlocks(doc: FwmdDocument, deps: GuideQueryDeps): Promise<Guide
       out.push({ block, query: text.value, state: "not-loaded", reason: "no-project" });
       continue;
     }
-    const choice = chooseGrammar([doc.vernacular], deps.catalog, deps.defaultProject);
-    if (!choice) {
+    const project = projectFor([doc.vernacular], deps.catalog, deps.defaultProject);
+    if (!project) {
       out.push({ block, query: text.value, state: "not-loaded", reason: "no-grammar" });
       continue;
     }
-    const project = choice.project;
     const search = deps.loadedDeps(project);
     if (!search) {
       out.push({

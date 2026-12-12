@@ -227,7 +227,7 @@ function EngineCheck({ check }: { check: InterlinearCheck }) {
     state === "no-project"
       ? "Engine check: no project is open"
       : state === "engine-not-loaded"
-        ? "Engine check: engine not loaded"
+        ? "Engine check: not run yet (the engine is not started; use Run checks in the editor)"
         : state === "no-grammar"
           ? "Engine check: no project has the example's language"
           : `Engine check: ${agree} of ${total} word(s) agree${differ ? `, ${differ} differ` : ""}`;
@@ -298,7 +298,7 @@ const NOT_RUN: Record<Extract<GuideQueryResult, { state: "not-loaded" }>["reason
   "no-project": "No FieldWorks project is open.",
   "no-grammar": "No Vern project has this Guide's language.",
   "engine-not-loaded":
-    "The project's engine is not loaded. Open the project or run a hover first; a Guide never starts an engine.",
+    "The project's engine is not started yet. Use Run checks at the top of the Guide in the editor to start it.",
 };
 
 /** A `reason` code of a maybe or undecided answer, said plainly; an unknown code is shown as it is. */

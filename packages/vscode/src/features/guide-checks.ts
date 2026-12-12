@@ -1,6 +1,6 @@
 // Host side of the Guide's example checks (#14): wires the engine and the project index into the
 // pure checks of @vern/fwmd. Read only; nothing here writes a Guide or a project. No `vscode` import.
-import { type CatalogProject, chooseGrammar, type PanGlossEngine } from "@vern/engine";
+import type { CatalogProject, PanGlossEngine } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type AnalysisLike,
@@ -9,6 +9,7 @@ import {
   type FwmdDocument,
   type GuideChecks,
 } from "@vern/fwmd";
+import { projectFor } from "./guide-routing.ts";
 
 type IndexLike = Pick<ProjectIndex, "entryIds" | "entry">;
 
@@ -75,12 +76,12 @@ export function runGuideChecks(doc: FwmdDocument, deps: GuideCheckDeps): Promise
     unavailable: deps.catalog.length > 0 ? "engine-not-loaded" : "no-project",
     forExample: (languages): ExampleDeps => {
       if (deps.catalog.length === 0) return { unavailable: "no-project" };
-      const choice = chooseGrammar(languages, deps.catalog, deps.defaultProject);
-      if (!choice) return { unavailable: "no-grammar" };
-      const engine = deps.loadedEngine(choice.project);
-      const index = deps.indexOf(choice.project);
+      const project = projectFor(languages, deps.catalog, deps.defaultProject);
+      if (!project) return { unavailable: "no-grammar" };
+      const engine = deps.loadedEngine(project);
+      const index = deps.indexOf(project);
       return {
-        scope: choice.project,
+        scope: project,
         ...(engine
           ? { analyze: (w: string) => engine.analyze(w, { detail: "full" }) }
           : { unavailable: "engine-not-loaded" as const }),

@@ -142,7 +142,7 @@ export function guideProblems(text: string, doc: FwmdDocument, checks: GuideChec
 const WHY_NOT_RUN = {
   "no-project": "no FieldWorks project is open",
   "no-grammar": "no Vern project has the Guide's language",
-  "engine-not-loaded": "the project's engine is not loaded (Vern never starts one for a Guide)",
+  "engine-not-loaded": "the project's engine is not started yet (Run checks starts it)",
 } as const;
 
 /** One line of what a query block's result is, for the editor; the viewer shows the table. */
@@ -163,28 +163,72 @@ export function queryLine(q: GuideQueryResult): string {
   }
 }
 
-/** One problem per `motif-query` block, on the fence's opening line: its live result, or why it could not run. */
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * One problem per `motif-query` block, on the fence's opening line: its live result, or why it could not run.
+ * Two causes that hit every block alike are one note per Guide, on the first block they hit, not one row each:
+ * a run line Vern cannot compile (a Motif corpus query, which Vern does not run: information, not a fault in the
+ * Guide) and an engine that has not been started (the Run checks action starts it).
+ */
 export function queryProblems(
   text: string,
   doc: FwmdDocument,
   queries: readonly GuideQueryResult[],
 ): Problem[] {
   const out: Problem[] = [];
-  for (const q of queries) {
+  const at = (q: GuideQueryResult): ProblemRange | undefined => {
     const block = doc.blocks[q.block];
-    if (block?.kind !== "fence" || !block.range) continue;
+    if (block?.kind !== "fence" || !block.range) return undefined;
     const open = linesOf(text, block.range.start, block.range.start)[0];
-    if (!open) continue;
+    return open
+      ? {
+          start: { line: open.line, character: 0 },
+          end: { line: open.line, character: open.text.length },
+        }
+      : undefined;
+  };
+  const notStarted: { q: GuideQueryResult; range: ProblemRange }[] = [];
+  const unsupported: { q: Extract<GuideQueryResult, { state: "error" }>; range: ProblemRange }[] =
+    [];
+  for (const q of queries) {
+    const range = at(q);
+    if (!range) continue;
+    if (q.state === "error" && q.code === "unsupported_query") {
+      unsupported.push({ q, range });
+      continue;
+    }
+    if (q.state === "not-loaded" && q.reason === "engine-not-loaded") {
+      notStarted.push({ q, range });
+      continue;
+    }
     out.push({
-      range: {
-        start: { line: open.line, character: 0 },
-        end: { line: open.line, character: open.text.length },
-      },
+      range,
       message: `Query: ${queryLine(q)}`,
       code: `vern.query-${q.state}`,
       source: "vern",
       severity: q.state === "refused" || q.state === "error" ? "warning" : "information",
     });
   }
-  return out;
+  const [firstUnsupported] = unsupported;
+  if (firstUnsupported)
+    out.push({
+      range: firstUnsupported.range,
+      message: `${plural(unsupported.length, "query uses", "queries use")} Motif queries Vern does not run, so ${unsupported.length === 1 ? "it is" : "they are"} shown as written and not run (the first: ${firstUnsupported.q.message}).`,
+      code: "vern.query-unsupported",
+      source: "vern",
+      severity: "information",
+    });
+  const [firstWaiting] = notStarted;
+  if (firstWaiting)
+    out.push({
+      range: firstWaiting.range,
+      message: `${plural(notStarted.length, "query", "queries")} not run yet: the project's engine is not started. Use "Run checks" at the top of the Guide to start it.`,
+      code: "vern.query-not-started",
+      source: "vern",
+      severity: "information",
+    });
+  return out.sort(
+    (a, b) => a.range.start.line - b.range.start.line || a.code.localeCompare(b.code),
+  );
 }

@@ -170,7 +170,7 @@ expect: kind=plural
         unavailable: "engine-not-loaded",
       });
       render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
-      expect(screen.getByLabelText("Engine check").textContent).toContain("engine not loaded");
+      expect(screen.getByLabelText("Engine check").textContent).toContain("not run yet");
     });
   });
 
@@ -294,7 +294,7 @@ describe("GuideView live query results (#14)", () => {
   it.each([
     ["no-project", "No FieldWorks project is open"],
     ["no-grammar", "No Vern project has this Guide's language"],
-    ["engine-not-loaded", "never starts an engine"],
+    ["engine-not-loaded", "Run checks"],
   ] as const)("says why a %s query was not run", (reason, words) => {
     show({ block: 1, state: "not-loaded", reason });
     expect(screen.getByLabelText("Query result").textContent).toContain(words);

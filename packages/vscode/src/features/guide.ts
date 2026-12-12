@@ -10,16 +10,18 @@ import {
   type Project,
   readGuide,
 } from "@vern/fwmd";
-import type { GuidePreview, Handlers } from "@vern/ui/host";
+import type { GuidePreview, GuideQueryResult, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
 import { insertLink } from "./guide-link-command.ts";
+import { guideOutline, type OutlineSymbol, type SymbolKind } from "./guide-outline.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
 import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps } from "./guide-queries.ts";
 import { debounced, queryRefresher } from "./guide-query-refresh.ts";
 import { guideReferences } from "./guide-references.ts";
+import { guideLenses, type RunOutcome, runPlan, startEngines } from "./guide-run.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
 import { blockAtLine, lineOfBlock, readStartLines } from "./guide-sync.ts";
 import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
@@ -32,11 +34,22 @@ export interface GuideDeps {
   grammars(): Pick<GuideCheckDeps, "catalog" | "defaultProject" | "loadedEngine" | "indexOf">;
   /** What the live `motif-query` blocks run on (#14): the same already-loaded engines, and the workspace files a search reads. */
   queries(): QueryRunDeps;
+  /**
+   * Starts a project's engine on the person's say-so (the "Run checks" action; a Guide never starts one by itself).
+   * True when it is ready; the host has already told the person why when it is not.
+   */
+  startEngine(project: string): Promise<boolean>;
   /** Fires when a project's engine becomes ready, so the preview can check what it could not. */
   onEngineReady: vscode.Event<void>;
   /** Fires after a project is picked or reloaded. */
   onProjectChanged: vscode.Event<void>;
 }
+
+/** What `vern.guide.run` did, for the caller and the integration test. */
+export type GuideRunReport =
+  | ({ state: "ran" } & RunOutcome)
+  /** Nothing to run, no open project, or no project with the Guide's language; the person was told which. */
+  | { state: "nothing" | "no-project" | "no-grammar" };
 
 /** What the integration test can observe. */
 export interface GuideApi {
@@ -64,6 +77,25 @@ const FALLBACK_PROJECT: Project = {
     en: { lang: "en", dir: "ltr", font: "Charis SIL" },
     qaa: { lang: "qaa", dir: "ltr", font: "Charis SIL" },
   },
+};
+
+const SYMBOL_KINDS: Record<SymbolKind, vscode.SymbolKind> = {
+  part: vscode.SymbolKind.Module,
+  section: vscode.SymbolKind.Namespace,
+  heading: vscode.SymbolKind.String,
+  query: vscode.SymbolKind.Function,
+};
+
+const toSymbol = (s: OutlineSymbol): vscode.DocumentSymbol => {
+  const out = new vscode.DocumentSymbol(
+    s.name,
+    s.detail,
+    SYMBOL_KINDS[s.kind],
+    new vscode.Range(s.line, 0, s.endLine, s.endCharacter),
+    new vscode.Range(s.line, 0, s.line, s.lineLength),
+  );
+  out.children = s.children.map(toSymbol);
+  return out;
 };
 
 const severity = (f: Finding) =>
@@ -169,6 +201,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const problems = vscode.languages.createDiagnosticCollection("vern-guide-checks");
   const problemRuns = new Map<string, number>();
   const queryRuns = new GuideQueryRuns();
+  // The last query results of a shown working copy, for the "Run query" lenses; only used for the same revision.
+  const lastQueries = new Map<string, { version: number; results: readonly GuideQueryResult[] }>();
+  const lensesChanged = new vscode.EventEmitter<void>();
   async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
     // Working copies only: the vern-guide: views are read-only projections of the project.
     // A document VS Code keeps after its tab closed is not "open"; only shown working copies are checked.
@@ -193,6 +228,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       hasQueries ? queryRuns.run(key, version, document, deps.queries()) : undefined,
     ]);
     if (checks?.state === "cancelled" || !current()) return;
+    if (queries) lastQueries.set(key, { version, results: queries });
+    else lastQueries.delete(key);
+    lensesChanged.fire();
     const found = [
       ...(checks ? guideProblems(text, document, checks) : []),
       ...(queries ? queryProblems(text, document, queries) : []),
@@ -245,6 +283,96 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       ];
     },
   };
+
+  // ---- outline, folding and run lenses (#251, #250) ----
+  const outline = (doc: vscode.TextDocument) => guideOutline(doc.getText());
+  const symbols: vscode.DocumentSymbolProvider = {
+    provideDocumentSymbols: (doc) => outline(doc).symbols.map(toSymbol),
+  };
+  const folding: vscode.FoldingRangeProvider = {
+    provideFoldingRanges: (doc) =>
+      outline(doc).folds.map(
+        (f) =>
+          new vscode.FoldingRange(
+            f.start,
+            f.end,
+            f.region ? vscode.FoldingRangeKind.Region : undefined,
+          ),
+      ),
+  };
+  // Working copies only: a vern-guide: view is a read-only projection, nothing to run there.
+  const lenses: vscode.CodeLensProvider = {
+    onDidChangeCodeLenses: lensesChanged.event,
+    provideCodeLenses(doc) {
+      if (doc.uri.scheme !== "file") return [];
+      // An export's blocks are read from converted text, so a lens line is mapped back to the file's own line.
+      const r = read(doc.getText());
+      const known = lastQueries.get(doc.uri.toString());
+      return guideLenses(
+        r.text,
+        r.document,
+        known?.version === doc.version ? known.results : [],
+      ).map((l) => {
+        const line = l.kind === "query" ? r.sourceLine(l.line) : l.line;
+        return new vscode.CodeLens(new vscode.Range(line, 0, line, 0), {
+          title: l.title,
+          tooltip: l.tooltip,
+          command: "vern.guide.run",
+          arguments: [doc.uri],
+        });
+      });
+    },
+  };
+
+  const guideDocument = (arg: unknown): vscode.TextDocument | undefined => {
+    const uri =
+      arg instanceof vscode.Uri
+        ? arg
+        : typeof arg === "string"
+          ? vscode.Uri.parse(arg)
+          : vscode.window.activeTextEditor?.document.uri;
+    const doc =
+      uri && vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+    return doc?.languageId === "fwmd" && doc.uri.scheme === "file" ? doc : undefined;
+  };
+
+  /**
+   * "Run checks": starts the engine of each project the Guide's examples and queries need, if it is not running, then
+   * checks and queries again. The only thing in a Guide that starts an engine, and only when asked.
+   */
+  async function runGuide(arg?: unknown): Promise<GuideRunReport | undefined> {
+    const doc = guideDocument(arg);
+    if (!doc) {
+      void vscode.window.showInformationMessage(
+        `Vern: open a Guide working copy (*${GUIDE_EXTENSION}) first.`,
+      );
+      return undefined;
+    }
+    const { catalog, defaultProject } = deps.grammars();
+    const plan = runPlan(read(doc.getText()).document, catalog, defaultProject);
+    if (plan.state !== "ready") {
+      void vscode.window.showInformationMessage(
+        plan.state === "nothing"
+          ? "Vern: this Guide has no example or query that Vern runs."
+          : plan.state === "no-project"
+            ? "Vern: open a FieldWorks project first (Vern: Pick FieldWorks Project)."
+            : "Vern: no open project has this Guide's language.",
+      );
+      return { state: plan.state };
+    }
+    const outcome = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Window,
+        title: "Vern: starting the engine for this Guide",
+      },
+      () => startEngines(plan.projects, (p) => deps.startEngine(p)),
+    );
+    // The engine's ready event refreshes too; this makes the result certain when the command returns.
+    queryRuns.invalidate();
+    await refreshProblems(doc);
+    notify();
+    return { state: "ran", ...outcome };
+  }
 
   // ---- preview ----
   const notify = () => void panel?.webview.postMessage({ type: "guide.changed" });
@@ -373,6 +501,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       provideTextDocumentContent: (uri) => textOf(uri.query) ?? "",
     }),
     vscode.languages.registerDocumentFormattingEditProvider("fwmd", formatter),
+    lensesChanged,
+    vscode.languages.registerDocumentSymbolProvider("fwmd", symbols, { label: "Vern Guide" }),
+    vscode.languages.registerFoldingRangeProvider("fwmd", folding),
+    vscode.languages.registerCodeLensProvider("fwmd", lenses),
+    vscode.commands.registerCommand("vern.guide.run", runGuide),
     deps.onEngineReady(() => {
       queryRuns.invalidate();
       notify();
@@ -393,6 +526,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       diagnostics.delete(d.uri);
       problems.delete(d.uri);
       problemRuns.delete(d.uri.toString());
+      lastQueries.delete(d.uri.toString());
       queryRuns.forget(d.uri.toString());
     }),
     // The files a query searches: a file on disk, another document's unsaved text, or the language settings changed.

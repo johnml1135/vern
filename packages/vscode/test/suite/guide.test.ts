@@ -1,17 +1,30 @@
 import * as assert from "node:assert";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fwmdExtractor } from "@vern/extract";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import type { GuideRunReport } from "../../src/features/guide.ts";
+import { bigGuide } from "./guide-fixture.ts";
+import { fwdata, ID } from "./indonesian-fixture.ts";
 import { setSetting } from "./settings.ts";
 
 // dist/test/guide.test.cjs -> repo root
 const root = resolve(__dirname, "../../../..");
 const exportFixture = join(root, "packages/fwmd/test/guides/export-small.fw.md");
 const guideFixture = join(root, "packages/fieldworks/test/fixtures/guide/Guide.fwdata.xml");
+const fakePangloss = join(root, "packages/engine/src/fake-pangloss.ts");
+const transcript = join(root, "packages/engine/test/fixtures/indonesian.transcript.jsonl");
 
 async function until(cond: () => boolean, what: string): Promise<void> {
   const deadline = Date.now() + 15_000;
@@ -314,6 +327,234 @@ suite("vern guide", () => {
     assert.strictEqual(runs.find((r) => r.text === "moso")?.ws, "qaa");
     assert.strictEqual(preview?.frontMatter?.writingSystems.qaa?.font !== undefined, true);
     assert.ok(editor);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("a Guide has an outline, folds and lenses, and Run checks starts the engine its queries need (#251, #250, #249)", async () => {
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    const api = await ext.activate();
+    const dir = mkdtempSync(join(tmpdir(), "vern-guide-nav-"));
+    mkdirSync(join(dir, "Indo"));
+    const path = join(dir, "Indo", "Indo.fwdata");
+    writeFileSync(path, fwdata);
+    const bin = join(dir, "pangloss");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\nexec node "${fakePangloss}" "${transcript}"\n`,
+    );
+    chmodSync(bin, 0o755);
+    await setSetting("pangloss.path", bin);
+    await vscode.commands.executeCommand("vern.pickProject", { path });
+    // Spell check off: it would read the Guide's text through the engine. The Words view may still warm the engine
+    // in the background after the project is picked, so this test does not claim the engine is cold; that is the unit
+    // tests' claim (guide-run.test.ts) and the Problems rows below follow whichever state it is in.
+    await setSetting("spell.enabled", false);
+    try {
+      const file = join(dir, "nav.fw.md");
+      const run = `motif query words --where 'morph(entry:${ID.bacaEntry})'`;
+      const corpus = "motif query corpus forms --group-by parse.state";
+      writeFileSync(
+        file,
+        [
+          "---",
+          "fwmd: 1",
+          'analysis: "en"',
+          'vernacular: "id"',
+          "---",
+          "",
+          "# GDR-1 Verbs",
+          "",
+          "## GDR-2 Reading",
+          "",
+          "### How it works",
+          "",
+          `\`\`\`motif-query\nid: q1\nrun: ${run}\n\`\`\``,
+          "",
+          `\`\`\`motif-query\nid: q2\nrun: ${corpus}\n\`\`\``,
+          "",
+          "### Decisions",
+          "",
+          "- one",
+          "",
+        ].join("\n"),
+      );
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      await vscode.window.showTextDocument(doc);
+      assert.strictEqual(doc.languageId, "fwmd");
+
+      // Outline, breadcrumbs and Go to Symbol read this provider.
+      const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+        "vscode.executeDocumentSymbolProvider",
+        doc.uri,
+      );
+      const show = (list: readonly vscode.DocumentSymbol[], depth = 0): string[] =>
+        list.flatMap((x) => [`${"  ".repeat(depth)}${x.name}`, ...show(x.children, depth + 1)]);
+      assert.deepStrictEqual(show(symbols), [
+        "GDR-1 Verbs",
+        "  GDR-2 Reading",
+        "    How it works",
+        "      motif-query: q1",
+        "      motif-query: q2",
+        "    Decisions",
+      ]);
+
+      // Folding, where this VS Code has the command for it.
+      if (
+        (await vscode.commands.getCommands(true)).includes("vscode.executeFoldingRangeProvider")
+      ) {
+        const folds = await vscode.commands.executeCommand<vscode.FoldingRange[]>(
+          "vscode.executeFoldingRangeProvider",
+          doc.uri,
+        );
+        assert.ok(folds.some((f) => f.start === 0 && f.kind === vscode.FoldingRangeKind.Region));
+        assert.ok(
+          folds.some((f) => f.start === 10),
+          "the ### heading folds",
+        );
+      }
+
+      // A lens on the Guide and one on the query Vern runs; none on the Motif corpus query.
+      const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+        "vscode.executeCodeLensProvider",
+        doc.uri,
+      );
+      assert.deepStrictEqual(
+        lenses.map((l) => [l.range.start.line, l.command?.title]),
+        [
+          [0, "$(play) Run checks"],
+          [12, "$(play) Run query"],
+        ],
+      );
+
+      // The corpus query is one information note, never a warning, whatever the engine's state.
+      const vern = () =>
+        vscode.languages.getDiagnostics(doc.uri).filter((d) => d.source === "vern");
+      await until(() => vern().length > 0, "the query problems");
+      const seen = () =>
+        JSON.stringify(vern().map((d) => [d.code, d.severity, d.message.slice(0, 90)]));
+      const notes = vern().filter((d) => d.code === "vern.query-unsupported");
+      assert.strictEqual(notes.length, 1, `one note for the corpus query; Problems are ${seen()}`);
+      assert.strictEqual(notes[0]?.severity, vscode.DiagnosticSeverity.Information);
+
+      // Run checks starts the engine, then the query has a result and the "not started" note is gone.
+      const report = await vscode.commands.executeCommand<GuideRunReport>(
+        "vern.guide.run",
+        doc.uri,
+      );
+      assert.strictEqual(report?.state, "ran");
+      assert.strictEqual(report.state === "ran" && report.started.length, 1);
+      // The fixture's PanGloss lists no `screen` capability, so the query cannot finish here (`done` is proven with
+      // a fake engine in guide-run.test.ts). What this proves is that the engine is running and answered the query:
+      // the row is the engine's refusal, not "not run".
+      await until(
+        () =>
+          vern().some(
+            (d) => d.code === "vern.query-error" && /does not list screen/.test(d.message),
+          ),
+        "the engine's answer to the query",
+      );
+      assert.ok(
+        !vern().some((d) => d.code === "vern.query-not-started"),
+        `the query ran; Problems are ${seen()}`,
+      );
+    } finally {
+      await setSetting("spell.enabled", undefined);
+    }
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("a Guide of real size (about 1,600 lines, 30 sections, 12 queries) has its outline, folds, lenses and one note, and Run checks answers its queries (#251, #250, #249)", async () => {
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    const api = await ext.activate();
+    const dir = mkdtempSync(join(tmpdir(), "vern-guide-big-"));
+    mkdirSync(join(dir, "Indo"));
+    const path = join(dir, "Indo", "Indo.fwdata");
+    writeFileSync(path, fwdata);
+    const bin = join(dir, "pangloss");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\n[ "$1" = "--describe" ] && exit 0\nexec node "${fakePangloss}" "${transcript}"\n`,
+    );
+    chmodSync(bin, 0o755);
+    await setSetting("pangloss.path", bin);
+    await vscode.commands.executeCommand("vern.pickProject", { path });
+    await setSetting("spell.enabled", false);
+    try {
+      const big = bigGuide(ID.bacaEntry, "id");
+      assert.ok(big.lines > 1500, `a real-sized Guide, ${big.lines} lines`);
+      const file = join(dir, "big.fw.md");
+      writeFileSync(file, big.text);
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      await vscode.window.showTextDocument(doc);
+
+      const started = Date.now();
+      const symbols = await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+        "vscode.executeDocumentSymbolProvider",
+        doc.uri,
+      );
+      const asked = Date.now() - started;
+      const count = (l: readonly vscode.DocumentSymbol[]): number =>
+        l.reduce((n, x) => n + 1 + count(x.children), 0);
+      assert.strictEqual(symbols.length, big.parts, "one top-level symbol per part");
+      assert.strictEqual(count(symbols), big.headings + big.runnableQueries + big.corpusQueries);
+      const withSections = symbols.filter((p) =>
+        p.children.some((c) => c.kind === vscode.SymbolKind.Namespace),
+      );
+      assert.strictEqual(
+        withSections.reduce(
+          (n, p) => n + p.children.filter((c) => c.kind === vscode.SymbolKind.Namespace).length,
+          0,
+        ),
+        big.sections,
+        "sections sit under their parts",
+      );
+      assert.ok(asked < 2000, `the outline of ${big.lines} lines took ${asked} ms`);
+
+      if (
+        (await vscode.commands.getCommands(true)).includes("vscode.executeFoldingRangeProvider")
+      ) {
+        const folds = await vscode.commands.executeCommand<vscode.FoldingRange[]>(
+          "vscode.executeFoldingRangeProvider",
+          doc.uri,
+        );
+        assert.ok(folds.length >= big.headings, `${folds.length} folds`);
+      }
+
+      const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
+        "vscode.executeCodeLensProvider",
+        doc.uri,
+      );
+      assert.strictEqual(
+        lenses.length,
+        1 + big.runnableQueries,
+        "Run checks and one Run query each",
+      );
+
+      const vern = () =>
+        vscode.languages.getDiagnostics(doc.uri).filter((d) => d.source === "vern");
+      await until(() => vern().length > 0, "the Guide's problems");
+      const notes = vern().filter((d) => d.code === "vern.query-unsupported");
+      assert.strictEqual(notes.length, 1, "six Motif corpus queries are one note");
+      assert.ok(notes[0]?.message.startsWith(`${big.corpusQueries} queries use Motif queries`));
+
+      const report = await vscode.commands.executeCommand<GuideRunReport>(
+        "vern.guide.run",
+        doc.uri,
+      );
+      assert.strictEqual(report?.state, "ran");
+      // The fixture's PanGloss lists no `screen`, so each query ends as the engine's refusal (the real binary's results
+      // are in the README screenshots job); what matters here is that none is left "not run".
+      await until(
+        () => vern().filter((d) => d.code === "vern.query-error").length === big.runnableQueries,
+        `${big.runnableQueries} answered queries`,
+      );
+      assert.ok(!vern().some((d) => d.code === "vern.query-not-started"));
+      assert.strictEqual(vern().filter((d) => d.code === "vern.query-unsupported").length, 1);
+    } finally {
+      await setSetting("spell.enabled", undefined);
+    }
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 });

@@ -9,7 +9,7 @@ Vern checks the words in your VS Code workspace against a FieldWorks project's g
 - **Spell check from the grammar.** A word the grammar does not accept gets a squiggle. Severity, an ignore list, a word list and limits are settings. A span in a language with no grammar project can use that language's Hunspell dictionary, which Vern offers to download once per language with its licence shown first.
 - **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss rules words out first and a parse confirms the rest.
 - **Root Finder.** Proposes roots for words the grammar rejects, so you can accept, edit or reject them into a roots file. Nothing goes into FieldWorks.
-- **Grammar Guide.** View the project's Grammar Guide, start a working copy as a `*.fw.md` file, and edit it with diagnostics, a formatter and a live preview. `motif-query` blocks run against your workspace.
+- **Grammar Guide.** View the project's Grammar Guide, start a working copy as a `*.fw.md` file, and edit it with an outline, folding, diagnostics, a formatter and a live preview. `Run checks` (a lens above the Guide) starts the engine and checks the examples; `motif-query` blocks run against your workspace, and Motif corpus queries are listed as not run.
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens every parse.
 - **Words view and word report.** Lists the wordforms of your workspace per language as Unknown, Accepted, Other language or Ignored, and writes a Markdown report.
 

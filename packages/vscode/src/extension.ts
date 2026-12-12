@@ -619,6 +619,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       },
       corpus: (signal) => search.corpus(signal),
     }),
+    // "Run checks" in a Guide: the one place a Guide starts an engine, on the person's say-so.
+    startEngine: async (p) => (await ensureEngine(p)) !== undefined,
     projectPath: project,
     onProjectChanged: projectChanged.event,
     onEngineReady: engineReady.event,
