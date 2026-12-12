@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 
 import { cleanup, render, screen, within } from "@testing-library/react";
-import { checkInterlinears, parse, parseGuideExport } from "@vern/fwmd";
+import { checkInterlinears, parse, parseGuideExport, readGuide } from "@vern/fwmd";
 import { afterEach, describe, expect, it } from "vitest";
 import { GuideView } from "./GuideView.tsx";
 import type { GuideQueryResult } from "./protocol.ts";
@@ -338,5 +338,53 @@ describe("GuideView FieldWorks references", () => {
   it("shows nothing for a link that is not a FieldWorks text", () => {
     render(<GuideView document={doc} references={{}} />);
     expect(screen.queryByLabelText("FieldWorks text")).toBeNull();
+  });
+});
+
+describe("what the reader could not read (#246)", () => {
+  const section = (discussion: string) =>
+    [
+      "---",
+      "fwmd: 1",
+      'record: "/lists/GDR/GDR-1"',
+      "guid: 00000000-0000-0000-0000-000000000001",
+      'parent: ""',
+      "position: 1",
+      "---",
+      "",
+      "::: {field=title}",
+      "One",
+      ":::",
+      "",
+      "::: {field=discussion}",
+      discussion,
+      ":::",
+      "",
+    ].join("\n");
+  const fence = ["```motif-query", "id: q1", "title: Forms", "run: motif query words", "```"].join(
+    "\n",
+  );
+  const wrapped = (open: string) => `${open}\n${fence}\n:::`;
+
+  it("shows the query card of a block an old export wrapped in an empty custom-style div", () => {
+    render(<GuideView document={parseGuideExport(section(wrapped('::: {custom-style=""}')))} />);
+    expect(screen.getAllByLabelText("Query definition")).toHaveLength(1);
+    expect(screen.queryByLabelText("Could not be read")).toBeNull();
+  });
+
+  it("says so, with the first problem and its line, when the reader left something out", () => {
+    const text = section(wrapped('::: {custom-style="Note"}'));
+    render(<GuideView document={readGuide(text).document} />);
+    const note = screen.getByLabelText("Could not be read");
+    expect(note.textContent).toContain("1 problem in this Guide's text");
+    expect(note.textContent).toContain("A block marker inside a styled div must be escaped");
+    // The line is the export's own (1-based), not the converted text's.
+    const line = text.split("\n").indexOf("```motif-query") + 1;
+    expect(note.textContent).toContain(`(line ${line})`);
+  });
+
+  it("is not shown for a Guide the reader read whole", () => {
+    view();
+    expect(screen.queryByLabelText("Could not be read")).toBeNull();
   });
 });

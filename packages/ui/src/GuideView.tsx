@@ -578,6 +578,29 @@ function ReferenceView({ reference, systems }: { reference: GuideReference; syst
   );
 }
 
+/** A line above the Guide when the reader found errors, so nothing the reader left out goes unsaid (#246). */
+function UnreadNote({ findings }: { findings: FwmdDocument["findings"] }) {
+  const errors = findings.filter((f) => f.severity === "error");
+  const first = errors[0];
+  if (!first) return null;
+  return (
+    <aside
+      className="vern-guide-check"
+      aria-label="Could not be read"
+      data-source="reader"
+      role="status"
+    >
+      <strong>
+        {errors.length === 1
+          ? "1 problem in this Guide's text."
+          : `${errors.length} problems in this Guide's text.`}
+      </strong>{" "}
+      What the reader could not keep may be missing or shown as plain text below. First:{" "}
+      {first.message} (line {first.range.start.line + 1}). The editor marks each one.
+    </aside>
+  );
+}
+
 /**
  * Renders a Guide: the typed fwmd model with the language, direction and font of each writing system taken
  * from the front matter. Query, claim and show blocks are definition cards; nothing here runs a query. `checks` and `queries` add read-only engine verdicts and live results.
@@ -599,6 +622,7 @@ export function GuideView({
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
   return (
     <article className="vern-guide" aria-label="Guide">
+      <UnreadNote findings={document.findings} />
       {checks?.note ? (
         <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">
           {checks.note}

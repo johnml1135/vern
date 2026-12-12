@@ -224,4 +224,104 @@ suite("vern guide", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await until(() => vscode.languages.getDiagnostics(doc.uri).length === 0, "cleared on close");
   });
+
+  test("a whole-Guide export saved as .fw.md opens as a Guide: no record-file error, Problems on its own lines, the project's vernacular, no formatter rewrite (#244, #246)", async () => {
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    const api = await ext.activate();
+    const dir = mkdtempSync(join(tmpdir(), "vern-guide-export-"));
+    mkdirSync(join(dir, "Demo"));
+    const fwdata = join(dir, "Demo", "Demo.fwdata");
+    cpSync(guideFixture, fwdata);
+    await vscode.commands.executeCommand("vern.pickProject", { path: fwdata });
+
+    // Two sections as Motif writes them; the query is in an old export's empty custom-style wrapper.
+    const section = (n: number, discussion: string) =>
+      [
+        "---",
+        "fwmd: 1",
+        `record: "/lists/GDR/GDR-${n}"`,
+        `guid: 00000000-0000-0000-0000-00000000000${n}`,
+        'parent: ""',
+        `position: ${n}`,
+        "---",
+        "",
+        "::: {field=title}",
+        `Section ${n}`,
+        ":::",
+        "",
+        "::: {field=description}",
+        "",
+        ":::",
+        "",
+        "::: {field=discussion}",
+        discussion,
+        ":::",
+        "",
+      ].join("\n");
+    const query = [
+      '::: {custom-style=""}',
+      "```motif-query",
+      "id: q1",
+      "run: motif query words --where 'morph(entry:E1)'",
+      "```",
+      ":::",
+    ].join("\n");
+    const example = [
+      "::: {.interlinear}",
+      "word: [membaca buku]{.v}",
+      "morphemes: [mem-baca buku]{.v}",
+      "gloss: AV-read",
+      ":::",
+    ].join("\n");
+    const text = `${section(1, `A word [buku]{.v}.\n\n${query}`)}\n${section(2, example)}`;
+    const file = join(dir, "guide-export.fw.md");
+    writeFileSync(file, text);
+    const at = (prefix: string) => text.split("\n").findIndex((l) => l.startsWith(prefix));
+
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    assert.strictEqual(doc.languageId, "fwmd");
+    const editor = await vscode.window.showTextDocument(doc);
+    const found = () =>
+      vscode.languages.getDiagnostics(doc.uri).filter((d) => d.source?.startsWith("vern"));
+    await until(
+      () => found().some((d) => d.code === "guide.interlinear-misaligned"),
+      "the export's example to be checked",
+    );
+    assert.deepStrictEqual(
+      vscode.languages.getDiagnostics(doc.uri).filter((d) => d.severity === 0),
+      [],
+      "no record-file error and no unreadable wrapper",
+    );
+    const mis = found().find((d) => d.code === "guide.interlinear-misaligned");
+    assert.strictEqual(mis?.range.start.line, at("word:"), "on the export's own word line");
+    const q = found().find((d) => String(d.code).startsWith("vern.query-"));
+    assert.strictEqual(
+      q?.range.start.line,
+      at("```motif-query"),
+      "the query is read from its wrapper",
+    );
+
+    // The formatter does not rewrite what Motif wrote.
+    const edits = await vscode.commands.executeCommand<vscode.TextEdit[]>(
+      "vscode.executeFormatDocumentProvider",
+      doc.uri,
+    );
+    assert.deepStrictEqual(edits ?? [], []);
+
+    // The preview reads the same document: the query is a block, and `.v` runs have the project's vernacular.
+    await vscode.commands.executeCommand("vern.guide.openPreview");
+    await until(
+      () => api.guide.lastPreview()?.uri === doc.uri.toString(),
+      "the preview to read the export",
+    );
+    const preview = api.guide.lastPreview()?.document;
+    assert.ok(preview?.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query"));
+    assert.ok(preview?.blocks.some((b) => b.kind === "interlinear"));
+    const runs = preview?.blocks.flatMap((b) => (b.kind === "paragraph" ? b.runs : [])) ?? [];
+    assert.strictEqual(runs.find((r) => r.text === "buku")?.ws, "qaa");
+    assert.strictEqual(preview?.frontMatter?.writingSystems.qaa?.font !== undefined, true);
+    assert.ok(editor);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
 });
