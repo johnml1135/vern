@@ -3,13 +3,14 @@
 A walkthrough is the page a person reads to learn one thing Vern does: the steps they take, a picture of what they see at each step, and what to do when it does not go as planned. Every pull request that changes what a user sees or does ships one (see "Definition of done" in [AGENTS.md](../../AGENTS.md)). Write in the plain words of the person at the keyboard ([personas](../personas.md)), not the words of the code: a Writer has never heard of a "parse" or a "serve".
 
 - [Open a Guide that Motif exported](open-a-guide.md)
+- [Work in a Guide: outline, folding and Run checks](working-in-a-guide.md)
 - [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy
 
 ## How to write one
 
 1. Copy [the template](#template) to `docs/walkthroughs/<feature>.md`.
 2. Run the integration suite under a virtual display (below) or let CI run it, and take the pictures from its output. Add the shots for your feature to `packages/vscode/test/integration/integration.test.ts` with `takeScreenshot("<feature>-<step>", { theme: "both" })`. The helper is `packages/vscode/test/suite/screenshot.ts`.
-3. Crop each picture to the VS Code window and keep it small (see "Refreshing the pictures"). Commit it to `docs/walkthroughs/img/`.
+3. Crop each picture to the VS Code window, reduce it to a palette of 128 colours so it stays small (see "Refreshing the pictures"). Commit it to `docs/walkthroughs/img/`.
 4. Write each step as: what you do, the picture, **What you should see**, and what happens when it does not work (the file is skipped, the grammar says no, the engine is not ready).
 5. Add the persona section, and file an issue for every gap you find.
 
@@ -21,11 +22,8 @@ Every CI run uploads the pictures its integration suite took as the artifact `sc
 
 ```sh
 gh run download <run id> -n screens -D /tmp/screens
-python3 - <<'PY'   # crop to the VS Code window and shrink; the CI screen is 1440x900 and the window fills it
-from PIL import Image
-im = Image.open("/tmp/screens/spell-tamil-hover.png").convert("RGB")
-im.convert("P", palette=Image.ADAPTIVE, colors=128).save("docs/walkthroughs/img/spell-tamil-hover.png", optimize=True)
-PY
+# the 1440x900 CI screen is the window; a bigger local screen needs the crop (here +80+50 on a 1600x1000 one)
+magick /tmp/screens/spell-tamil-hover.png -crop 1440x900+80+50 +repage -colors 128 docs/walkthroughs/img/spell-tamil-hover.png
 ```
 
 Locally, the same pictures come from `xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration` after `node scripts/fetch-pangloss.mjs linux-x64`. Never run it on `DISPLAY=:0` (on WSL that opens windows on your desktop; the helper refuses). The helper needs ImageMagick's `import`, and the Tamil pictures need a Tamil font (`fonts-lohit-taml`), or they show boxes. CI installs both. A virtual display bigger than 1440x900 leaves black margins to crop.
