@@ -230,13 +230,13 @@ suite("vern integration on the tam sample", () => {
       }
     }
     for (const w of ["வருவான்", "பார்த்தான்"]) assert.ok(!confirmed.has(w), `${w} does not use செல்`);
-    // Show the results: the Search view takes the sidebar's height (it shares it with Words and Root finder).
+    // Show the results: the other Vern views give the Search view the sidebar's whole height, then come back.
+    const others = ["vern.words", "vern.rootFinder", "vern.guide"];
+    for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.searchView.focus");
-    for (let i = 0; i < 16; i++)
-      await vscode.commands.executeCommand("workbench.action.increaseViewSize");
     await takeScreenshot("search-root-sel", { theme: "light", settleMs: 3000 });
-    for (let i = 0; i < 16; i++)
-      await vscode.commands.executeCommand("workbench.action.decreaseViewSize");
+    for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
+    await vscode.commands.executeCommand("workbench.action.decreaseViewSize");
   });
 
   test("morpheme Search for the suffix ான் finds forms of several roots", async () => {
@@ -317,12 +317,14 @@ suite("vern integration on the tam sample", () => {
       findings.length < m.wordList.lines * 0.9,
       `${findings.length} of 56,000 lines marked`,
     );
-    // Cursor on the last line, so its squiggle is drawn and the status bar shows Spell: on beside it.
+    // Cursor inside the last word, hover open: the squiggle and the message are in the picture, with Spell: on.
     const editor = vscode.window.activeTextEditor;
     assert.ok(editor);
-    editor.selection = new vscode.Selection(last.range.start, last.range.start);
+    const inWord = last.range.start.translate(0, 2);
+    editor.selection = new vscode.Selection(inWord, inWord);
     editor.revealRange(last.range, vscode.TextEditorRevealType.InCenter);
-    await sleep(2000);
+    await sleep(1500);
+    await vscode.commands.executeCommand("editor.action.showHover");
     await takeScreenshot("spell-56k-last-line", { theme: "light", settleMs: 3500 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
