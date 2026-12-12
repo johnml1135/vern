@@ -1,0 +1,268 @@
+/* The live-preview editor's look. Host tokens only (--vscode-*, through the same names the Guide preview uses). */
+.cm-editor {
+  height: 100vh;
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editor-background);
+  font-family: var(--vscode-font-family, sans-serif);
+  font-size: calc(var(--vscode-editor-font-size, 14px) + 1px);
+}
+.cm-editor.cm-focused {
+  outline: none;
+}
+.cm-scroller {
+  font-family: inherit;
+  line-height: 1.55;
+}
+.cm-content {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 16px 24px 40vh;
+  caret-color: var(--vscode-editorCursor-foreground);
+}
+.cm-line {
+  padding: 0 2px;
+}
+.cm-cursor {
+  border-left-color: var(--vscode-editorCursor-foreground);
+}
+.cm-selectionBackground,
+.cm-editor .cm-selectionBackground,
+.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground {
+  background: var(--vscode-editor-selectionBackground, #264f78);
+}
+
+/* Markup that stays visible on the caret's line, dimmed. */
+.cm-fw-syntax {
+  color: var(--vscode-editorLineNumber-foreground, #858585);
+  font-weight: normal;
+  font-style: normal;
+}
+.cm-fw-span {
+  /* the writing system's own font and direction come inline from the span's attributes */
+  unicode-bidi: isolate;
+}
+.cm-fw-link {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+}
+.cm-fw-em {
+  font-style: italic;
+}
+.cm-fw-strong {
+  font-weight: bold;
+}
+.cm-fw-h1,
+.cm-fw-h2,
+.cm-fw-h3 {
+  font-weight: 600;
+  line-height: 1.3;
+  padding-top: 0.6em;
+}
+.cm-fw-h1 {
+  font-size: 1.8em;
+}
+.cm-fw-h2 {
+  font-size: 1.45em;
+}
+.cm-fw-h3 {
+  font-size: 1.2em;
+}
+
+/* Front matter and field cards. */
+/* CodeMirror measures a block widget without its margins, so a margin makes every click below it land on the wrong
+   line. The space round a card is a transparent border instead, and the visible edge an inset shadow. */
+.cm-fw-card {
+  padding: 6px 12px;
+  border: 0 solid transparent;
+  border-block-width: 8px;
+  box-shadow: inset 0 0 0 1px var(--vscode-panel-border, #444);
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+  font-size: 0.85em;
+  background-clip: padding-box;
+}
+.cm-fw-card-title {
+  font-weight: 600;
+}
+.cm-fw-card dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0 12px;
+  margin: 4px 0 0;
+  color: var(--vscode-descriptionForeground);
+}
+.cm-fw-card dt {
+  font-weight: 600;
+}
+.cm-fw-card dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cm-fw-frontmatter-src,
+.cm-fw-div-src {
+  color: var(--vscode-editorLineNumber-foreground, #858585);
+  font-size: 0.85em;
+}
+.cm-fw-field-edge.cm-fw-field-open {
+  border-top: 14px solid transparent;
+  padding: 2px 8px;
+  border-radius: 3px 3px 0 0;
+  background: var(--vscode-badge-background);
+  color: var(--vscode-badge-foreground);
+  font-size: 0.75em;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  width: max-content;
+  background-clip: padding-box;
+}
+.cm-fw-field-edge.cm-fw-field-close {
+  border-bottom: 1px solid var(--vscode-panel-border, #444);
+  padding-bottom: 6px;
+}
+.cm-fw-field-body {
+  border-inline-start: 3px solid var(--vscode-badge-background);
+  padding-inline-start: 12px !important;
+}
+.cm-fw-field-title {
+  font-size: 1.45em;
+  font-weight: 600;
+}
+.cm-fw-div-body {
+  border-inline-start: 3px solid var(--vscode-panel-border, #444);
+  padding-inline-start: 12px !important;
+}
+
+/* The Guide preview's own components, in a block widget. */
+.cm-fw-block .vern-guide {
+  max-width: none;
+  background: transparent;
+}
+.cm-fw-block {
+  cursor: text;
+  padding: 2px 0;
+}
+
+/* Diagnostics: the lint extension's squiggles, in the colours of the editor's own. */
+.cm-lintRange-error {
+  background-image: none;
+  text-decoration: underline wavy var(--vscode-editorError-foreground, #f14c4c);
+}
+.cm-lintRange-warning {
+  background-image: none;
+  text-decoration: underline wavy var(--vscode-editorWarning-foreground, #cca700);
+}
+.cm-lintRange-info {
+  background-image: none;
+  text-decoration: underline wavy var(--vscode-editorInfo-foreground, #3794ff);
+}
+.cm-lintRange-hint {
+  background-image: none;
+  text-decoration: underline dotted var(--vscode-editorHint-foreground, #75beff);
+}
+.cm-editor .cm-tooltip {
+  color: var(--vscode-editorHoverWidget-foreground);
+  background: var(--vscode-editorHoverWidget-background);
+  border: 1px solid var(--vscode-editorHoverWidget-border, #454545);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+.cm-fw-hover {
+  max-width: 36rem;
+  padding: 4px 8px;
+}
+.cm-fw-hover table {
+  border-collapse: collapse;
+}
+.cm-fw-hover td,
+.cm-fw-hover th {
+  padding: 0 6px;
+}
+.cm-fw-fixes {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  min-width: 12rem;
+  padding: 4px 0;
+  color: var(--vscode-menu-foreground, var(--vscode-foreground));
+  background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border, #454545));
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+.cm-fw-fixes button {
+  all: unset;
+  padding: 3px 12px;
+  cursor: pointer;
+}
+.cm-fw-fixes button:hover,
+.cm-fw-fixes button:focus-visible {
+  background: var(--vscode-menu-selectionBackground, var(--vscode-list-hoverBackground));
+  color: var(--vscode-menu-selectionForeground, inherit);
+}
+.cm-editor .cm-panels {
+  color: var(--vscode-foreground);
+  background: var(--vscode-editorWidget-background);
+  border-color: var(--vscode-panel-border, #454545);
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size, 13px);
+}
+.cm-editor .cm-panels input,
+.cm-editor .cm-panels button {
+  font: inherit;
+  color: var(--vscode-input-foreground, inherit);
+  background: var(--vscode-input-background, transparent);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border, #454545));
+}
+.cm-editor .cm-panels button {
+  color: var(--vscode-button-secondaryForeground, inherit);
+  background: var(--vscode-button-secondaryBackground, transparent);
+}
+.cm-editor .cm-panels label {
+  color: var(--vscode-foreground);
+}
+.cm-editor .cm-panels-top {
+  border-bottom: 1px solid var(--vscode-panel-border, #454545);
+}
+.cm-editor .cm-tooltip-lint {
+  max-width: 36rem;
+}
+.cm-editor .cm-diagnostic {
+  padding: 4px 8px;
+}
+.cm-editor .cm-diagnosticAction {
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  border: 0;
+  padding: 0 4px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+.cm-fw-entity-src {
+  unicode-bidi: isolate;
+  direction: ltr;
+  color: var(--vscode-editorLineNumber-foreground, #858585);
+}
+.cm-fw-entity-invisible {
+  color: var(--vscode-editorLineNumber-foreground, #858585);
+  opacity: 0.6;
+}
+.cm-searchMatch {
+  background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
+}
+.cm-searchMatch-selected {
+  background: var(--vscode-editor-findMatchBackground, #515c6a);
+}
+
+/* The Guide components inside a block widget have margins of their own: contain them, or CodeMirror does not count them. */
+.cm-fw-block {
+  display: flow-root;
+}
+
+.cm-fw-readonly {
+  padding: 6px 12px;
+  background: var(--vscode-inputValidation-warningBackground, #5a4a00);
+  border-bottom: 1px solid var(--vscode-inputValidation-warningBorder, #b89500);
+  color: var(--vscode-foreground);
+  font-size: 0.85em;
+}

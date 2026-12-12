@@ -67,6 +67,16 @@ export interface GuideApi {
   reveal(block: number): number | undefined;
   /** How many `guide.scroll` messages the editor's scrolling has sent to the preview. */
   scrollsPosted(): number;
+  /**
+   * The live results of a working copy's `motif-query` blocks, each with the zero-based line its fence starts on: the
+   * same run (and the same shared slot) the preview and the Problems panel use, so one search serves all three.
+   * `undefined` when the document changed during the run; `[]` when it has no query block.
+   */
+  queryResults(
+    doc: vscode.TextDocument,
+  ): Promise<{ line: number; result: GuideQueryResult }[] | undefined>;
+  /** Fires when query results may have changed under an unchanged Guide (the engine loaded, the project or the searched files changed). */
+  readonly onQueriesChanged: vscode.Event<void>;
 }
 
 const SCHEME = "vern-guide";
@@ -483,9 +493,13 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`,
   );
   // What the queries search changed: drop their results now, and show the new ones once the burst (a checkout) settles.
+  // Anything that shows query results (the live Guide editor) asks again when this fires: the engine loaded, the
+  // project changed, or the files the queries search changed.
+  const queriesChanged = new vscode.EventEmitter<void>();
   const queries = queryRefresher(queryRuns, () => {
     notify();
     refreshAllProblems();
+    queriesChanged.fire();
   });
   const workspaceChanged = queries.workspaceChanged;
   const onChange = new Map<string, () => void>();
@@ -506,15 +520,18 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.languages.registerFoldingRangeProvider("fwmd", folding),
     vscode.languages.registerCodeLensProvider("fwmd", lenses),
     vscode.commands.registerCommand("vern.guide.run", runGuide),
+    queriesChanged,
     deps.onEngineReady(() => {
       queryRuns.invalidate();
       notify();
       refreshAllProblems();
+      queriesChanged.fire();
     }),
     deps.onProjectChanged(() => {
       queryRuns.invalidate();
       refreshAllProblems();
       notify();
+      queriesChanged.fire();
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));
     }),
@@ -594,5 +611,22 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     blockLines: () => (previewDoc ? linesOf(previewDoc) : []),
     reveal: revealBlock,
     scrollsPosted: () => scrollsPosted,
+    onQueriesChanged: queriesChanged.event,
+    queryResults: async (doc) => {
+      const version = doc.version;
+      const { document, text, sourceLine } = read(doc.getText());
+      const isQuery = (b: GuideRead["document"]["blocks"][number]) =>
+        b.kind === "fence" && b.fence === "motif-query";
+      if (!document.blocks.some(isQuery)) return [];
+      const results = await queryRuns.run(doc.uri.toString(), version, document, deps.queries());
+      if (!results || doc.isClosed || doc.version !== version) return undefined;
+      return results.flatMap((result) => {
+        const range = document.blocks[result.block]?.range;
+        if (!range) return [];
+        // The block's offset is in the text that was parsed (an export is converted first); the editor wants its own line.
+        const line = text.slice(0, range.start).split("\n").length - 1;
+        return [{ line: sourceLine(line), result }];
+      });
+    },
   };
 }

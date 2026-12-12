@@ -7,12 +7,20 @@
     "jsx": "react-jsx",
     "types": ["node", "vscode", "mocha"]
   },
-  "include": ["src", "webview", "test", "vite.webview.config.ts", "vite.guide.config.ts"],
+  "include": [
+    "src",
+    "webview",
+    "test",
+    "vite.webview.config.ts",
+    "vite.guide.config.ts",
+    "vite.fwmd.config.ts"
+  ],
   "references": [
     { "path": "../engine" },
     { "path": "../extract" },
     { "path": "../fieldworks" },
     { "path": "../fwmd" },
+    { "path": "../fwmd-live" },
     { "path": "../ui" }
   ]
 }
