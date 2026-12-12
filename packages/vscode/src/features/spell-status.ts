@@ -32,6 +32,7 @@ export function register(
       vernDocument: deps.analysis()?.isVernDocument(doc) === true,
       outcome: deps.spell.outcomeOf(doc.uri),
       progress: deps.spell.progressOf(doc.uri),
+      window: { found: deps.spell.findings(doc.uri).length, marked: deps.spell.markedOf(doc.uri) },
       unrouted: deps.analysis()?.unroutedOf(doc),
       readFailed: deps.analysis()?.readFailed(doc) === true,
     };

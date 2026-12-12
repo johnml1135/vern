@@ -99,6 +99,8 @@ export interface VernApi {
   refreshSpell(): Promise<void>;
   /** The text of the spell status item (features/spell-status.ts), for the document in the active editor. For tests. */
   spellStatusText(): string;
+  /** How many findings VS Code holds as diagnostics for a document (a window of them for a large one, #283). */
+  spellMarked(uri: vscode.Uri): number;
   /** The Root finder's model (features/root-finder.ts): count, run and read its rows without a webview. For tests. */
   readonly rootFinder: Pick<
     RootFinderController,
@@ -688,6 +690,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     spellFindings: (uri) => spell.findings(uri),
     refreshSpell: () => spell.refreshAll(),
     spellStatusText: () => String(spellStatus.item.text),
+    spellMarked: (uri) => spell.markedOf(uri),
     rootFinder: rootFinder.controller,
     getProject: project,
     getIndex: () => session.index,

@@ -278,19 +278,20 @@ suite("vern integration on the tam sample", () => {
     ]);
   });
 
-  test("a 56,000-line word list is spell checked in full: the status says so and the misspelling on the last line is marked", async () => {
+  test("a 56,000-line word list is spell checked in full: every finding is counted, the squiggles follow the view and Next misspelling reaches the last line (#283)", async () => {
     const doc = await vscode.workspace.openTextDocument(file(m.wordList.file));
-    await vscode.window.showTextDocument(doc);
+    const editor = await vscode.window.showTextDocument(doc);
     const last = doc.lineAt(m.wordList.lines - 1);
     const lastStart = doc.offsetAt(last.range.start);
-    // Not before the last line is marked and the status says the check is over: the document was never opened
+    const lastLine = m.wordList.lines - 1;
+    // Not before the last line is found and the status says the check is over: the document was never opened
     // before this test, so this is the whole check, start to finish.
     await timed("spell", "56,000 lines, about 9,000 distinct words", async () => {
       await until(
         () =>
           api.spellFindings(doc.uri).some((f) => f.start >= lastStart) &&
-          api.spellStatusText() === "$(check) Spell: on",
-        "the last line marked and Spell: on for the whole list",
+          api.spellStatusText().startsWith("$(check) Spell: "),
+        "the last line found and the check over for the whole list",
         400_000,
       );
     });
@@ -317,23 +318,101 @@ suite("vern integration on the tam sample", () => {
       findings.length < m.wordList.lines * 0.9,
       `${findings.length} of 56,000 lines marked`,
     );
-    // VS Code holds a diagnostic for every finding, the last line's too (44,734 of them here). It draws only the first
-    // 500 of a file as squiggles, so the picture below cannot show one on line 56,000 (#283).
-    const diags = vscode.languages.getDiagnostics(doc.uri);
-    assert.strictEqual(diags.length, findings.length, "every finding is a VS Code diagnostic");
-    assert.ok(
-      diags.some((d) => d.range.start.line === m.wordList.lines - 1),
-      "the last line has its diagnostic",
+    assert.ok(findings.length > 5_000, `${findings.length} findings: more than VS Code can mark`);
+
+    // The status says the true total, whatever VS Code is given.
+    assert.strictEqual(
+      api.spellStatusText(),
+      `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognised`,
     );
-    // Cursor inside the last word, hover open: the squiggle and the message are in the picture, with Spell: on.
-    const editor = vscode.window.activeTextEditor;
-    assert.ok(editor);
+    // VS Code is given a window of at most 500 findings (it draws a bounded number per file), the one around what the
+    // editor shows: at the top there are marks for the top and none for line 56,000.
+    const marked = () => vscode.languages.getDiagnostics(doc.uri);
+    const onLine = (line: number) => marked().some((d) => d.range.start.line === line);
+    assert.ok(marked().length <= 500, `${marked().length} diagnostics, at most 500`);
+    assert.ok(marked().length >= 400, `${marked().length} diagnostics: the window is full`);
+    assert.ok(
+      marked().some((d) => d.range.start.line < 100),
+      "the top of the list is marked while the editor shows the top",
+    );
+    assert.ok(
+      !onLine(lastLine),
+      "the last line is outside the window while the editor shows the top",
+    );
+    assert.strictEqual(api.spellMarked(doc.uri), marked().length);
+
+    // Scroll to the end: the window follows and the last line gets its squiggle.
+    editor.revealRange(last.range, vscode.TextEditorRevealType.AtTop);
+    await until(() => onLine(lastLine), "a diagnostic on the last line after scrolling", 20_000);
+    assert.ok(marked().length <= 500, `${marked().length} diagnostics, at most 500`);
+    assert.ok(!marked().some((d) => d.range.start.line < 100), "the top left the window");
+    assert.strictEqual(api.spellFindings(doc.uri).length, findings.length, "no finding was lost");
+
+    // Cursor inside the last word, hover open: the squiggle and the message are in the picture, with the total in the status.
     const inWord = last.range.start.translate(0, 2);
     editor.selection = new vscode.Selection(inWord, inWord);
     editor.revealRange(last.range, vscode.TextEditorRevealType.InCenter);
     await sleep(3000);
     await vscode.commands.executeCommand("editor.action.showHover");
-    await takeScreenshot("spell-56k-last-line", { theme: "light", settleMs: 3500 });
+    await takeScreenshot("spell-56k-last-line", { theme: "both", settleMs: 3500 });
+
+    // Next misspelling steps past the window: from the top to the first finding, from the middle to the next one down,
+    // and from just above the end down to the last line.
+    const lineOf = (f: { start: number }) => doc.positionAt(f.start).line;
+    const at = (line: number) => {
+      const p = new vscode.Position(line, 0);
+      editor.selection = new vscode.Selection(p, p);
+    };
+    at(0);
+    const first = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.nextMisspelling",
+    );
+    assert.ok(first, "Next misspelling from the top finds a word");
+    assert.strictEqual(first.start, findings[0]?.start, "the first word not recognised");
+    assert.strictEqual(editor.selection.start.line, lineOf(first));
+
+    const middle = Math.floor(m.wordList.lines / 2);
+    at(middle);
+    const mid = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.nextMisspelling",
+    );
+    assert.ok(
+      mid && lineOf(mid) >= middle,
+      `Next from line ${middle} is at line ${mid && lineOf(mid)}`,
+    );
+    assert.strictEqual(editor.selection.start.line, lineOf(mid), "the cursor went there");
+    await until(() => onLine(lineOf(mid)), "the window to move to the word Next went to", 20_000);
+    assert.ok(marked().length <= 500);
+
+    at(lastLine - 200);
+    let line = -1;
+    for (let i = 0; i < 300 && line < lastLine; i++) {
+      const f = await vscode.commands.executeCommand<{ start: number } | undefined>(
+        "vern.spell.nextMisspelling",
+      );
+      assert.ok(f, "Next misspelling found a word");
+      line = lineOf(f);
+    }
+    assert.strictEqual(line, lastLine, "stepping with Next reaches line 56,000");
+    assert.strictEqual(editor.selection.start.line, lastLine);
+
+    // Past the last word it starts again at the first; Previous from the top comes to the last line.
+    const wrapped = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.nextMisspelling",
+    );
+    assert.strictEqual(
+      wrapped?.start,
+      findings[0]?.start,
+      "Next after the last word wraps to the first",
+    );
+    const back = await vscode.commands.executeCommand<{ start: number } | undefined>(
+      "vern.spell.previousMisspelling",
+    );
+    assert.strictEqual(
+      back && lineOf(back),
+      lastLine,
+      "Previous from the first word wraps to the last line",
+    );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
