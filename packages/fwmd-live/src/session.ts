@@ -21,6 +21,8 @@ export interface SessionDeps {
   /** A fresh, never-reused session number. */
   nextSession(): number;
   onResync?(): void;
+  /** The host refused the edit (a read-only document): called before the page is reset, so its new config can say so. */
+  onRejected?(): void;
   /** The page reported an uncaught error or a blocked resource. */
   report?(message: string): void;
 }
@@ -106,9 +108,11 @@ export class SyncSession {
       return;
     }
     this.#inflight = edits;
-    const ok = await d.port.applyEdits(edits);
+    // A throw from the workbench is a refusal like any other: one reset, never an unhandled rejection.
+    const ok = await d.port.applyEdits(edits).catch(() => false);
     if (!ok) {
       this.#inflight = undefined;
+      d.onRejected?.();
       this.resync();
       return;
     }

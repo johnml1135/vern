@@ -258,3 +258,11 @@
 .cm-fw-block {
   display: flow-root;
 }
+
+.cm-fw-readonly {
+  padding: 6px 12px;
+  background: var(--vscode-inputValidation-warningBackground, #5a4a00);
+  border-bottom: 1px solid var(--vscode-inputValidation-warningBorder, #b89500);
+  color: var(--vscode-foreground);
+  font-size: 0.85em;
+}

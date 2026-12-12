@@ -4,7 +4,7 @@ import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "@code
 import { defaultKeymap, indentWithTab } from "@codemirror/commands";
 import { type Diagnostic, linter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { ChangeSet, EditorState } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorState } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -15,6 +15,7 @@ import {
 } from "@codemirror/view";
 import { DEFAULT_CONFIG, type LiveConfig, liveConfig, setLiveConfig } from "./config.ts";
 import { focused, livePreview, liveStats, setFocused } from "./decorations.ts";
+import { safeHoverPosition, sanitizeHoverHtml } from "./hover-guard.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import type {
   HostToWeb,
@@ -49,28 +50,6 @@ const focusWithin = ViewPlugin.define((view) => {
   };
 });
 
-/**
- * CodeMirror's hover timer fires 300 ms after the pointer rests, and it can fire while the document view is still
- * catching up with a viewport change (a scroll lands on lines the view has not drawn yet, which a Guide's block
- * widgets make likely). `posAtCoords` then reads a line the view does not have and throws
- * "Cannot read properties of null (reading 'length')" from `scanTile`, inside the timer, so the tooltip never shows
- * and the page logs an error. "No position under the pointer" is the true answer for that instant, so the hover gets
- * null; the next pointer move asks again against the settled view. Selection drags pass `precise: false` and keep
- * the original behaviour (they need a number, and are never asked mid-scroll).
- */
-const safeHoverPosition = ViewPlugin.define((view) => {
-  const original = view.posAtCoords.bind(view) as EditorView["posAtCoords"];
-  view.posAtCoords = ((coords: { x: number; y: number }, precise?: boolean) => {
-    if (precise === false) return original(coords, false);
-    try {
-      return original(coords);
-    } catch {
-      return null;
-    }
-  }) as EditorView["posAtCoords"];
-  return {};
-});
-
 export interface FwmdEditor {
   receive(msg: HostToWeb): void;
   /** Decoration rebuild counts and times, for the harness. */
@@ -83,6 +62,18 @@ const SEVERITY = { 1: "error", 2: "warning", 3: "info", 4: "hint" } as const;
 
 export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => void): FwmdEditor {
   let view: EditorView | undefined;
+  // A document the host will not change: typing is blocked and the page says why, instead of resetting on every key.
+  const access = new Compartment();
+  const notice = document.createElement("div");
+  notice.className = "cm-fw-readonly";
+  notice.setAttribute("role", "status");
+  notice.textContent = "This file is read-only: it cannot be edited here.";
+  notice.hidden = true;
+  parent.prepend(notice);
+  const accessOf = (readOnly: boolean) => [
+    EditorState.readOnly.of(readOnly),
+    EditorView.editable.of(!readOnly),
+  ];
   let session = -1;
   let pushing = false;
   let nextId = 1;
@@ -228,7 +219,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
         const dom = document.createElement("div");
         dom.className = "cm-fw-hover";
         // The host renders its own hover markdown (the analysis hover); the page's CSP forbids script anyway.
-        dom.innerHTML = reply.html.join("<hr>");
+        dom.append(sanitizeHoverHtml(reply.html.join("<hr>")));
         return { dom };
       },
     };
@@ -239,6 +230,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
       doc: text,
       extensions: [
         fwmdMarkdown(),
+        access.of(accessOf(config.readOnly)),
         liveConfig.init(() => config),
         focused,
         focusWithin,
@@ -277,6 +269,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
         session = msg.session;
         pushing = false;
         const id = `web-${session}-${Math.random().toString(36).slice(2, 8)}`;
+        notice.hidden = !msg.config.readOnly;
         const state = stateFor(msg.text, msg.config, id);
         if (view) {
           const head = Math.min(view.state.selection.main.head, msg.text.length);
@@ -317,7 +310,13 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
         return;
       }
       case "config":
-        view?.dispatch({ effects: setLiveConfig.of(msg.config) });
+        notice.hidden = !msg.config.readOnly;
+        view?.dispatch({
+          effects: [
+            setLiveConfig.of(msg.config),
+            access.reconfigure(accessOf(msg.config.readOnly)),
+          ],
+        });
         return;
       case "diagnostics":
         last = msg.items;
@@ -342,6 +341,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
       return view;
     },
     destroy() {
+      notice.remove();
       clearTimeout(queryTimer);
       view?.destroy();
       view = undefined;
