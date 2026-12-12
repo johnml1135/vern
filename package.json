@@ -18,6 +18,7 @@
     "check": "node scripts/gen-usfm-markers.mjs --check && node scripts/gen-keyboard-layouts.mjs --check && node scripts/gen-spell-dictionaries.mjs --check && biome ci . && tsc -b && vitest run",
     "package": "node scripts/package-vsix.mjs",
     "test:vscode": "npm run test -w vern",
+    "test:integration": "node scripts/integration.mjs",
     "test:e2e": "npm run test:e2e -w @vern/web"
   },
   "devDependencies": {

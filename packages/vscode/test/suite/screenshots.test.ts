@@ -1,11 +1,11 @@
 import * as assert from "node:assert";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { bigGuide } from "./guide-fixture.ts";
+import { takeScreenshot } from "./screenshot.ts";
 import { setSetting } from "./settings.ts";
 
 // Not a test: renders vern's real UI for the README (scripts/screenshots.mjs, the `screenshots` CI step). It runs
@@ -27,10 +27,7 @@ async function until(cond: () => boolean, what: string, ms = 30_000): Promise<vo
 }
 
 async function shoot(name: string): Promise<void> {
-  await vscode.commands.executeCommand("notifications.clearAll");
-  await sleep(1500);
-  mkdirSync(outDir as string, { recursive: true });
-  execFileSync("import", ["-window", "root", join(outDir as string, `${name}.png`)]);
+  await takeScreenshot(name, { dir: outDir as string });
 }
 
 const GUIDE = `---

@@ -1,59 +1,96 @@
-// The public tam sample grammar for integration tests and walkthrough pictures: the release pinned in
-// vern-sample.pin.json, downloaded once, sha256-checked against the pin's PUBLISHED hash, unzipped into a cache and
-// reused. The one place tests get it (CI's live job, `scripts/fetch-sample.mjs`, local runs); never a FieldWorks
-// projects folder. Node only; no vscode import, so a vitest file may use it too.
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { installSample, type PinnedSample, parseSamplePin } from "../../src/sample-grammar.ts";
 
-interface SamplePin {
-  repo: string;
-  lang: string;
-  status: string;
-  tag: string;
-  asset: string;
-  sha256: string;
+// The public tam sample grammar for tests (pinned in vern-sample.pin.json): the one helper the integration suite
+// (#218) and the search tests share. The zip is downloaded once, sha256 and size checked against the pin, cached,
+// and installed with the extension's own installer (`installSample`: zip checks, the `<lang>/` rule), so a test
+// reads the same files a person gets from "Vern: Download Sample Grammar". Runs under Node (scripts) and in the
+// extension host (bundled by esbuild); it never writes inside a FieldWorks projects folder or the cache copy.
+
+const repoRoot = resolve(import.meta.dirname ?? __dirname, "../../../..");
+
+export interface TamSample {
+  pin: PinnedSample;
+  /** The installed `<lang>/` folder. */
+  dir: string;
+  /** `<dir>/project/<lang>.fwdata`: read only, tests open a copy through the extension. */
+  project: string;
+  /** `<dir>/guide/guide-<lang>.fwmd`. */
+  guide: string;
+  /** Where the zip came from on this call. */
+  zipFrom: "cache" | "download";
 }
 
-const root = resolve(import.meta.dirname, "..", "..", "..", "..");
+export interface TamSampleOptions {
+  /** Zip cache; default `$VERN_SAMPLE_CACHE`, else `~/.cache/vern-sample` (CI caches this folder). */
+  cacheDir?: string;
+  /** The network seam. */
+  fetch?: typeof fetch;
+}
 
-export function readSamplePin(): SamplePin {
-  const pin = JSON.parse(readFileSync(join(root, "vern-sample.pin.json"), "utf8")) as SamplePin;
-  if (pin.status !== "pinned") throw new Error(`vern-sample.pin.json is ${pin.status}, not pinned`);
+export const defaultSampleCache = (): string =>
+  process.env.VERN_SAMPLE_CACHE ?? join(homedir(), ".cache", "vern-sample");
+
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** The pin file of the repo this helper lives in. */
+export function readPin(): PinnedSample {
+  const pin = parseSamplePin(readFileSync(join(repoRoot, "vern-sample.pin.json"), "utf8"));
+  if (pin.status !== "pinned") throw new Error(`the sample is not pinned: ${pin.reason}`);
   return pin;
 }
 
-/**
- * The path of the sample's project `.fwdata` (a file inside the cache: copy it before a test writes anything).
- * `cacheDir` defaults to `$VERN_SAMPLE_CACHE`, else `~/.cache/vern/sample`; the archive is fetched only when the
- * unzipped copy for the pinned tag is missing.
- */
-export async function ensureTamSample(cacheDir?: string): Promise<string> {
-  const pin = readSamplePin();
-  const base =
-    cacheDir ?? process.env.VERN_SAMPLE_CACHE ?? join(homedir(), ".cache", "vern", "sample");
-  const dir = join(base, pin.tag);
-  const fwdata = join(dir, pin.lang, "project", `${pin.lang}.fwdata`);
-  if (existsSync(fwdata)) return fwdata;
+/** The pinned zip's bytes: the cached file when its sha256 is right, else downloaded, checked and cached. */
+export async function sampleZip(
+  pin: PinnedSample,
+  options: TamSampleOptions = {},
+): Promise<{ bytes: Uint8Array; from: "cache" | "download" }> {
+  const cacheDir = options.cacheDir ?? defaultSampleCache();
+  const cached = join(cacheDir, pin.asset);
+  if (existsSync(cached)) {
+    const bytes = readFileSync(cached);
+    if (sha256(bytes) === pin.sha256) return { bytes, from: "cache" };
+    rmSync(cached);
+  }
   const url = `https://github.com/${pin.repo}/releases/download/${pin.tag}/${pin.asset}`;
-  const res = await fetch(url);
+  const res = await (options.fetch ?? fetch)(url);
   if (!res.ok) throw new Error(`${url} answered HTTP ${res.status}`);
-  const body = Buffer.from(await res.arrayBuffer());
-  const actual = createHash("sha256").update(body).digest("hex");
-  if (actual !== pin.sha256)
-    throw new Error(`${pin.asset}: sha256 ${actual}, the pin expects ${pin.sha256}`);
-  const part = `${dir}.part`;
-  rmSync(part, { recursive: true, force: true });
-  mkdirSync(part, { recursive: true });
-  const zip = join(part, pin.asset);
-  writeFileSync(zip, body);
-  execFileSync("unzip", ["-q", "-o", zip, "-d", part]);
-  rmSync(zip);
-  rmSync(dir, { recursive: true, force: true });
-  renameSync(part, dir);
-  if (!existsSync(fwdata))
-    throw new Error(`${pin.asset} has no ${pin.lang}/project/${pin.lang}.fwdata`);
-  return fwdata;
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  const got = sha256(bytes);
+  if (got !== pin.sha256) {
+    throw new Error(`${pin.asset}: sha256 ${got}, the pin expects ${pin.sha256}`);
+  }
+  if (pin.size !== undefined && bytes.length !== pin.size) {
+    throw new Error(`${pin.asset}: ${bytes.length} bytes, the pin expects ${pin.size}`);
+  }
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(cached, bytes);
+  return { bytes, from: "download" };
+}
+
+/** Installs the pinned sample under `<destDir>/<tag>/<lang>/` (replacing a previous install) and says where its files are. */
+export async function ensureTamSample(
+  destDir: string,
+  options: TamSampleOptions = {},
+): Promise<TamSample> {
+  const pin = readPin();
+  const { bytes, from } = await sampleZip(pin, options);
+  const installed = await installSample({
+    pin,
+    destDir,
+    fetch: async () => new Response(bytes as BodyInit),
+  });
+  if (installed.kind !== "installed") {
+    throw new Error(`sample not installed: ${installed.message}`);
+  }
+  return {
+    pin,
+    dir: installed.dir,
+    project: join(installed.dir, "project", `${pin.lang}.fwdata`),
+    guide: join(installed.dir, "guide", `guide-${pin.lang}.fwmd`),
+    zipFrom: from,
+  };
 }

@@ -1,0 +1,340 @@
+import * as assert from "node:assert";
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import * as vscode from "vscode";
+import type { VernApi } from "../../src/extension.ts";
+import { takeScreenshot } from "../suite/screenshot.ts";
+import { setSetting } from "../suite/settings.ts";
+
+// The integration suite (#218, "definition of done" item 1): the real pinned PanGloss and the public tam sample
+// grammar on a generated real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word
+// list). scripts/integration.mjs makes the workspace and the manifest of what is planted where; each test asserts an
+// outcome the owner's real bugs would have broken (a whole document skipped, a root search that found nothing) and a
+// time budget, and takes the pictures of docs/walkthroughs (test-results/screens, the CI artifact).
+const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
+const bin = process.env.PANGLOSS_BIN;
+
+interface Planted {
+  word: string;
+  file: string;
+  line: number;
+  column: number;
+}
+interface Manifest {
+  workspace: string;
+  project: string;
+  guide: string;
+  corpusFiles: number;
+  corpusTokens: number;
+  wordList: { file: string; lines: number; distinct: number; misspelling: string };
+  story: { file: string; lines: string[]; misspellingLine: number; misspellingColumn: number };
+  planted: Planted[];
+  entries: { root: string; suffix: string };
+}
+const manifest: Manifest | undefined = manifestPath
+  ? JSON.parse(readFileSync(manifestPath, "utf8"))
+  : undefined;
+
+// The words the manifest was made for (scripts/integration-fixture.mjs checks them against `pangloss parse`).
+const ROOT_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "சென்றாள்", "செல்வாள்"];
+const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "வருவான்", "பார்த்தான்", "நடந்தான்", "ஆடினான்"];
+
+/** Seconds a step may take on a CI runner (2 cores); several times what it takes on a developer machine. */
+const BUDGET_S = {
+  open: 120,
+  hover: 60,
+  search: 240,
+  rootFinder: 240,
+  spell: 420,
+  guide: 120,
+};
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(cond: () => boolean, what: string, ms: number): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!cond() && Date.now() < deadline) await sleep(100);
+  assert.ok(cond(), `timed out after ${ms / 1000} s waiting for ${what}`);
+}
+
+const slashes = (p: string) => p.replace(/\\/g, "/");
+const timings: Record<string, number> = {};
+const resultsDir = resolve(__dirname, "../../../../test-results");
+
+/** Runs one step, records how long it took and fails when it took longer than its budget. */
+async function timed<T>(
+  step: keyof typeof BUDGET_S,
+  what: string,
+  run: () => PromiseLike<T>,
+): Promise<T> {
+  const t0 = Date.now();
+  const out = await run();
+  const s = (Date.now() - t0) / 1000;
+  timings[`${step}: ${what}`] = s;
+  mkdirSync(resultsDir, { recursive: true });
+  appendFileSync(
+    join(resultsDir, "integration-timings.txt"),
+    `${s.toFixed(1)} s\t${step}: ${what}\n`,
+  );
+  console.log(`[integration] ${step}: ${what} took ${s.toFixed(1)} s (budget ${BUDGET_S[step]} s)`);
+  assert.ok(
+    s <= BUDGET_S[step],
+    `${step}: ${what} took ${s.toFixed(1)} s, budget ${BUDGET_S[step]} s`,
+  );
+  return out;
+}
+
+const hoverText = (hovers: vscode.Hover[]) =>
+  hovers
+    .flatMap((h) => h.contents)
+    .map((c) => (typeof c === "string" ? c : c.value))
+    .join("\n");
+
+suite("vern integration on the tam sample", () => {
+  let api: VernApi;
+  const m = manifest as Manifest;
+  const file = (rel: string) => vscode.Uri.file(join(m.workspace, rel));
+
+  suiteSetup(async function () {
+    if (!manifest || !bin) return this.skip();
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext, "extension is installed in the test host");
+    api = await ext.activate();
+    const cfg = vscode.workspace.getConfiguration();
+    const g = vscode.ConfigurationTarget.Global;
+    await cfg.update("workbench.startupEditor", "none", g);
+    await cfg.update("workbench.tips.enabled", false, g);
+    await cfg.update("editor.minimap.enabled", false, g);
+    await cfg.update("editor.fontSize", 17, g);
+    await cfg.update("workbench.secondarySideBar.defaultVisibility", "hidden", g);
+    await cfg.update("workbench.layoutControl.enabled", false, g);
+    await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    await setSetting("pangloss.path", bin);
+    await timed("open", "pick the tam sample project", async () => {
+      await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+      assert.ok(api.getIndex(), "the sample project index is open");
+    });
+  });
+
+  suiteTeardown(async () => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    if (Object.keys(timings).length > 0)
+      console.log(`[integration] timings ${JSON.stringify(timings)}`);
+  });
+
+  test("spell check of a short Tamil passage: grammar words are quiet, the misspelling is marked and has a quick fix list", async () => {
+    const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+    const editor = await vscode.window.showTextDocument(doc);
+    await timed("spell", "the short passage", async () => {
+      await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    });
+    const marked = api.spellFindings(doc.uri).map((f) => f.word);
+    assert.deepStrictEqual(marked, [m.wordList.misspelling], "only the misspelling is marked");
+    const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
+    editor.selection = new vscode.Selection(at, at);
+    await vscode.commands.executeCommand("workbench.actions.view.problems");
+    await takeScreenshot("spell-tamil-problems", { theme: "both", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    await vscode.commands.executeCommand("editor.action.showHover");
+    await takeScreenshot("spell-tamil-hover", { theme: "light", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("the sample is the real size the personas work at, and the generated workspace is on disk", async () => {
+    // Facts about the fixture, so a smaller one cannot make the other tests pass by being easy.
+    assert.ok(
+      (api.getIndex()?.counts().entries ?? 0) > 2500,
+      "the tam sample has about 2,900 entries",
+    );
+    assert.ok(m.corpusFiles >= 3000, `${m.corpusFiles} corpus files`);
+    assert.ok(m.corpusTokens >= 40_000, `${m.corpusTokens} corpus tokens`);
+    assert.strictEqual(m.wordList.lines, 56_000);
+    assert.ok(m.wordList.distinct > 5000, `${m.wordList.distinct} distinct words in the list`);
+    // Read from disk: opening the list here would start its spell check before the test that times it.
+    const onDisk = readFileSync(join(m.workspace, m.wordList.file), "utf8").split("\n");
+    assert.strictEqual(onDisk.length, 56_001, "56,000 lines and the final newline");
+  });
+
+  test("hover and the analysis panel answer from a real parse of a corpus file", async () => {
+    const planted = m.planted.find((p) => p.word === "சென்றான்");
+    assert.ok(planted);
+    const doc = await vscode.workspace.openTextDocument(file(planted.file));
+    const editor = await vscode.window.showTextDocument(doc);
+    const at = new vscode.Position(planted.line, planted.column + 2);
+    editor.selection = new vscode.Selection(at, at);
+    const hovers = await timed("hover", "hover on சென்றான் in a corpus file", () =>
+      vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider", doc.uri, at),
+    );
+    const text = hoverText(hovers);
+    console.log(`[integration] hover text: ${text.replace(/\s+/g, " ").slice(0, 600)}`);
+    assert.match(text, /parsed \(\d+\)/, "the hover says the word parsed");
+    assert.match(text, /செல்/, "the headword of the root");
+    assert.match(text, /go/, "the gloss of the root");
+    assert.match(text, /PST/, "the tense gloss");
+
+    await vscode.commands.executeCommand("vern.showAnalysis", { word: "சென்றான்" });
+    await until(() => api.lastAnalysis()?.word === "சென்றான்", "the analysis panel", 60_000);
+    const analysis = api.lastAnalysis();
+    assert.ok((analysis?.analyses.length ?? 0) >= 1, "at least one analysis");
+    const morphs = analysis?.analyses[0]?.morphs ?? [];
+    assert.ok(morphs.length >= 3, `root, tense and person: ${JSON.stringify(morphs)}`);
+    // The picture for docs/walkthroughs: hover then the panel beside the text.
+    await vscode.commands.executeCommand("editor.action.showHover");
+    await takeScreenshot("hover-tamil-word", { theme: "both", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("morpheme Search for the root செல் finds its forms in the corpus, at the right places, and says what it covered", async () => {
+    const state = await timed("search", "root செல் over 3,000 files", async () =>
+      vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
+        query: `entry:${m.entries.root}`,
+      }),
+    );
+    assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
+    const o = state.outcome;
+    assert.ok(o, "an outcome");
+    assert.ok(o.files >= 3000, `${o.files} files read`);
+    assert.strictEqual(o.readErrors.length, 0, JSON.stringify(o.readErrors));
+    assert.strictEqual(o.truncated, 0, "nothing was cut off");
+    assert.deepStrictEqual(
+      o.omitted,
+      { files: 0, oversize: 0, overTotal: 0 },
+      "no file was left out",
+    );
+    assert.ok(o.wordforms > 5000, `${o.wordforms} distinct wordforms were screened`);
+    const confirmed = new Map(
+      o.hits.filter((h) => h.answer === "confirmed").map((h) => [h.wordform, h]),
+    );
+    for (const w of ROOT_FORMS) {
+      const hit = confirmed.get(w);
+      assert.ok(hit, `${w} is a confirmed use of செல்`);
+      assert.ok(
+        hit.analyses.some((a) => a.morphs.some((x) => x.entryId.toLowerCase() === m.entries.root)),
+        `an analysis of ${w} uses the root`,
+      );
+      for (const p of m.planted.filter((p) => p.word === w)) {
+        assert.ok(
+          hit.occurrences.some(
+            (occ) =>
+              slashes(occ.path).endsWith(p.file) && occ.line === p.line && occ.column === p.column,
+          ),
+          `${w} is found at ${p.file}:${p.line + 1}`,
+        );
+      }
+    }
+    for (const w of ["வருவான்", "பார்த்தான்"]) assert.ok(!confirmed.has(w), `${w} does not use செல்`);
+    await takeScreenshot("search-root-sel", { theme: "light", settleMs: 3000 });
+  });
+
+  test("morpheme Search for the suffix ான் finds forms of several roots", async () => {
+    const state = await timed("search", "suffix ான் over 3,000 files", async () =>
+      vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
+        query: `entry:${m.entries.suffix}`,
+      }),
+    );
+    assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
+    const confirmed = new Set(
+      (state.outcome?.hits ?? []).filter((h) => h.answer === "confirmed").map((h) => h.wordform),
+    );
+    for (const w of SUFFIX_FORMS) assert.ok(confirmed.has(w), `${w} ends in ான்`);
+    assert.ok(!confirmed.has("செல்வாள்"), "செல்வாள் ends in ாள், not ான்");
+    assert.ok(confirmed.size >= SUFFIX_FORMS.length, `${confirmed.size} forms use ான்`);
+  });
+
+  test("the Root finder counts and proposes from the corpus without freezing, and says what it did", async () => {
+    const rf = api.rootFinder;
+    await timed("rootFinder", "count and run", async () => {
+      await rf.open();
+      await rf.run();
+    });
+    const s = rf.state();
+    console.log(
+      `[integration] root finder: ${s.availability} ${s.status} matching=${s.matching} tokens=${s.tokens} rows=${s.rows.length} notes=${JSON.stringify(s.notes)} error=${s.error}`,
+    );
+    assert.strictEqual(s.error, undefined);
+    assert.notStrictEqual(s.availability, "no-project");
+    assert.ok((s.matching ?? 0) > 0, "it counted the unknown words of the corpus");
+    // The sample has no lexical pattern entry, so PanGloss proposes nothing: the view must say so, never stay blank.
+    assert.ok(s.rows.length > 0 || s.notes.length > 0, "rows, or a note saying why there are none");
+    if (s.availability === "ready") {
+      assert.strictEqual(s.status, "done");
+      assert.strictEqual(s.progress.done, s.progress.total, "every matching word was asked about");
+    }
+  });
+
+  test("a 56,000-line word list is spell checked in full: the status says so and the misspelling on the last line is marked", async () => {
+    const doc = await vscode.workspace.openTextDocument(file(m.wordList.file));
+    await vscode.window.showTextDocument(doc);
+    const last = doc.lineAt(m.wordList.lines - 1);
+    const lastStart = doc.offsetAt(last.range.start);
+    // Not before the last line is marked and the status says the check is over: the document was never opened
+    // before this test, so this is the whole check, start to finish.
+    await timed("spell", "56,000 lines, about 9,000 distinct words", async () => {
+      await until(
+        () =>
+          api.spellFindings(doc.uri).some((f) => f.start >= lastStart) &&
+          api.spellStatusText() === "$(check) Spell: on",
+        "the last line marked and Spell: on for the whole list",
+        400_000,
+      );
+    });
+    const findings = api.spellFindings(doc.uri);
+    assert.strictEqual(last.text, m.wordList.misspelling, "the sentinel is the last line");
+    const atEnd = findings.filter((f) => f.start >= doc.offsetAt(last.range.start));
+    assert.strictEqual(atEnd.length, 1, "exactly the last line is marked");
+    assert.strictEqual(atEnd[0]?.word, m.wordList.misspelling);
+    assert.strictEqual(atEnd[0]?.status, "misspelled");
+    // The grammar knows many of the list's words: marking everything would be as useless as marking nothing.
+    assert.ok(findings.length > 0, "some words of the list are not in the grammar");
+    const third = doc.offsetAt(new vscode.Position(Math.floor(m.wordList.lines / 3), 0));
+    for (const [from, to] of [
+      [0, third],
+      [third, 2 * third],
+      [2 * third, lastStart],
+    ] as const) {
+      assert.ok(
+        findings.some((f) => f.start >= from && f.start < to),
+        `a word is marked between offsets ${from} and ${to}: no part of the document was skipped`,
+      );
+    }
+    assert.ok(
+      findings.length < m.wordList.lines * 0.9,
+      `${findings.length} of 56,000 lines marked`,
+    );
+    const lastRange = new vscode.Range(last.range.start, last.range.end);
+    await vscode.window.activeTextEditor?.revealRange(
+      lastRange,
+      vscode.TextEditorRevealType.InCenter,
+    );
+    await takeScreenshot("spell-56k-last-line", { theme: "light", settleMs: 2500 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("the sample's Guide opens as a Guide, from the project and from a file, and the preview renders it", async () => {
+    await timed("guide", "list, open, preview", async () => {
+      const nodes = api.guide.nodes();
+      assert.ok(nodes.length > 0, "the project has Guide records");
+      const uri = await vscode.commands.executeCommand<string>("vern.guide.open", {
+        id: nodes[0]?.id,
+      });
+      assert.ok(uri?.startsWith("vern-guide:"), `got ${uri}`);
+
+      const doc = await vscode.workspace.openTextDocument(file(m.guide));
+      assert.strictEqual(doc.languageId, "fwmd");
+      assert.ok(doc.getText().startsWith("---\nfwmd: 1\n"));
+      assert.ok(doc.lineCount > 100, `${doc.lineCount} lines`);
+      await vscode.window.showTextDocument(doc);
+      await vscode.commands.executeCommand("vern.guide.openPreview");
+      await until(
+        () => api.guide.rpcCalls.includes("guide.current"),
+        "the preview to ask for the document",
+        60_000,
+      );
+      assert.ok(
+        api.guide.lastPreview()?.document.blocks.some((b) => b.kind === "heading"),
+        "the preview has headings",
+      );
+    });
+    await takeScreenshot("guide-preview", { theme: "light", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+});

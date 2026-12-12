@@ -683,7 +683,8 @@
   },
   "scripts": {
     "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.guide.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts",
-    "test": "npm run build && node build.mjs --tests && vscode-test"
+    "test": "npm run build && node build.mjs --tests && vscode-test",
+    "test:integration": "npm run build && node build.mjs --tests && vscode-test --config .vscode-test.integration.mjs"
   },
   "dependencies": {
     "@vern/engine": "*",

@@ -1,0 +1,47 @@
+// Runs the integration suite (#218): the pinned PanGloss and the public tam sample grammar on a generated
+// real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word list), in a VS Code
+// extension host. Locally only under xvfb (never DISPLAY=:0); CI runs it under `xvfb-run -a`.
+//   node scripts/fetch-pangloss.mjs linux-x64 && xvfb-run -a npm run test:integration
+// The workspace is made fresh under $VERN_INTEGRATION_DIR (default: a temp dir); the sample zip is cached in
+// $VERN_SAMPLE_CACHE (default ~/.cache/vern-sample) and always sha256-checked against the pin.
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
+
+if (!process.env.DISPLAY) {
+  console.error("DISPLAY is not set: run this under xvfb-run (never on a real desktop).");
+  process.exit(2);
+}
+const root = resolve(import.meta.dirname, "..");
+const key = `${process.platform}-${process.arch}`;
+const bin =
+  process.env.PANGLOSS_BIN ??
+  join(
+    root,
+    "packages/vscode/dist/bin",
+    `pangloss-${key}${process.platform === "win32" ? ".exe" : ""}`,
+  );
+if (!existsSync(bin)) {
+  console.error(`no PanGloss at ${bin}: run \`node scripts/fetch-pangloss.mjs ${key}\` first.`);
+  process.exit(2);
+}
+const out = process.env.VERN_INTEGRATION_DIR ?? mkdtempSync(join(tmpdir(), "vern-integration-"));
+const started = Date.now();
+const m = await prepareFixture(resolve(out), defaultCache());
+console.log(
+  `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
+);
+const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
+  cwd: root,
+  stdio: "inherit",
+  env: {
+    ...process.env,
+    PANGLOSS_BIN: bin,
+    VERN_INTEGRATION_WORKSPACE: m.workspace,
+    VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),
+    VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
+  },
+});
+process.exit(r.status ?? 1);

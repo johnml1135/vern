@@ -1,0 +1,23 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { defineConfig } from "@vscode/test-cli";
+
+// The integration suite (#218): a real-sized workspace the fixture script made, not test/workspace.
+// Run it with `npm run test:integration` from the repo root (scripts/integration.mjs prepares the workspace and the env).
+const workspace = process.env.VERN_INTEGRATION_WORKSPACE;
+if (!workspace) {
+  throw new Error(
+    "VERN_INTEGRATION_WORKSPACE is not set: run `npm run test:integration` at the repo root.",
+  );
+}
+
+export default defineConfig({
+  files: "dist/test-integration/*.test.cjs",
+  version: "stable",
+  workspaceFolder: workspace,
+  // An empty user scope: the real ~/.pangloss must not change a result.
+  env: { VERN_USER_CONFIG_ROOT: mkdtempSync(join(tmpdir(), "vern-user-")) },
+  launchArgs: ["--disable-extensions"],
+  mocha: { ui: "tdd", timeout: 600_000 },
+});

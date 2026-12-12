@@ -40,6 +40,7 @@ import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import { BROWSE, CHOOSE, chooseProject } from "./project-choice.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder } from "./projects.ts";
+import type { RootFinderController } from "./root-finder-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
@@ -96,6 +97,13 @@ export interface VernApi {
   spellFindings(uri: vscode.Uri): readonly SpellFinding[];
   /** Recheck every open vernacular document now. */
   refreshSpell(): Promise<void>;
+  /** The text of the spell status item (features/spell-status.ts), for the document in the active editor. For tests. */
+  spellStatusText(): string;
+  /** The Root finder's model (features/root-finder.ts): count, run and read its rows without a webview. For tests. */
+  readonly rootFinder: Pick<
+    RootFinderController,
+    "open" | "setFilter" | "run" | "cancel" | "state"
+  >;
 }
 
 export function activate(context: vscode.ExtensionContext): VernApi {
@@ -510,7 +518,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
   });
 
-  registerSpellStatus(context, {
+  const spellStatus = registerSpellStatus(context, {
     spell,
     analysis: () => analysis,
     hasProject: () => session.project !== undefined && session.index !== undefined,
@@ -651,7 +659,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   registerRoots(context, { index: () => session.index, projectPath: project });
 
-  registerRootFinder(context, {
+  const rootFinder = registerRootFinder(context, {
     words,
     catalog: currentCatalog,
     defaultProject: cachedPath,
@@ -679,6 +687,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     wordsView: () => words.controller.view(),
     spellFindings: (uri) => spell.findings(uri),
     refreshSpell: () => spell.refreshAll(),
+    spellStatusText: () => String(spellStatus.item.text),
+    rootFinder: rootFinder.controller,
     getProject: project,
     getIndex: () => session.index,
     get reloadPending() {
