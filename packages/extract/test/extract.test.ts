@@ -34,6 +34,14 @@ describe("plain text", () => {
 });
 
 describe("markdown", () => {
+  it("reads a paragraph of 300,000 characters (a word list with no blank line) (#238)", () => {
+    const raw = `${Array.from({ length: 40_000 }, (_, i) => `w${i}`).join("\n")}\n`;
+    const { spans, diagnostics } = markdownExtractor.extract(raw);
+    expect(diagnostics).toEqual([]);
+    expect(spans).toHaveLength(1);
+    expect(spans[0]?.text.length).toBeGreaterThan(raw.length - 10);
+  });
+
   it("joins inline markup into one span with a correct map", () => {
     const raw = "x **wo**rd y";
     const [s] = markdownExtractor.extract(raw).spans;

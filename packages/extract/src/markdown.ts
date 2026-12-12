@@ -105,7 +105,7 @@ class Collector {
           });
           return;
         }
-        out.push(...alignText(this.raw.slice(start, end), start, node.value));
+        for (const item of alignText(this.raw.slice(start, end), start, node.value)) out.push(item);
         return;
       }
       case "emphasis":
@@ -272,15 +272,14 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
       for (const items of c.blocks) {
         if (fwmd) {
           const r = applyFwmdSpans(items, lang);
-          spans.push(...toSpans(r.items, r.langs, r.groups));
+          for (const span of toSpans(r.items, r.langs, r.groups)) spans.push(span);
         } else {
-          spans.push(
-            ...toSpans(
-              items,
-              [],
-              items.map(() => 0),
-            ),
-          );
+          for (const span of toSpans(
+            items,
+            [],
+            items.map(() => 0),
+          ))
+            spans.push(span);
         }
       }
       return { spans, diagnostics: c.diagnostics };
