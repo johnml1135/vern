@@ -7,7 +7,7 @@ import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/sea
 import { ChangeSet, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, hoverTooltip, keymap, type Tooltip } from "@codemirror/view";
 import { DEFAULT_CONFIG, type LiveConfig, liveConfig, setLiveConfig } from "./config.ts";
-import { livePreview } from "./decorations.ts";
+import { focused, livePreview, liveStats, setFocused } from "./decorations.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import type {
   HostToWeb,
@@ -20,6 +20,8 @@ import type {
 
 export interface FwmdEditor {
   receive(msg: HostToWeb): void;
+  /** Decoration rebuild counts and times, for the harness. */
+  readonly stats: typeof liveStats;
   readonly view: EditorView | undefined;
   destroy(): void;
 }
@@ -154,6 +156,8 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
       extensions: [
         fwmdMarkdown(),
         liveConfig.init(() => config),
+        focused,
+        EditorView.focusChangeEffect.of((_s, on) => setFocused.of(on)),
         livePreview,
         collab({ startVersion: 0, clientID: id }),
         history(),
@@ -181,6 +185,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
   function receive(msg: HostToWeb): void {
     switch (msg.type) {
       case "init": {
+        performance.mark("fwmd:init:start");
         session = msg.session;
         pushing = false;
         const id = `web-${session}-${Math.random().toString(36).slice(2, 8)}`;
@@ -195,6 +200,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
           view = new EditorView({ state, parent });
         }
         if (last.length) view.dispatch(setDiagnostics(view.state, toDiagnostics(view, last)));
+        performance.mark("fwmd:init:end");
         return;
       }
       case "updates": {
@@ -242,6 +248,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
   send({ type: "ready" });
   return {
     receive,
+    stats: liveStats,
     get view() {
       return view;
     },

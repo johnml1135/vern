@@ -1,10 +1,11 @@
 // The live preview: one decoration set from the syntax tree, the selection and the host's config. Markup is hidden
 // where the caret is not (Obsidian's rule: the caret's line, or the caret's block, shows its source).
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   type EditorState,
   type Extension,
   type Range,
+  StateEffect,
   StateField,
   type Text,
   type Transaction,
@@ -17,8 +18,19 @@ import { FieldEdge, FrontMatterCard, GuideBlockWidget } from "./widgets.tsx";
 const hidden = Decoration.replace({});
 const syntax = Decoration.mark({ class: "cm-fw-syntax" });
 
-/** The line numbers each selection range touches, as inclusive [first, last] pairs. */
+/** Whether the editor has focus: a page nobody is typing in shows no source line at all. */
+export const setFocused = StateEffect.define<boolean>();
+export const focused = StateField.define<boolean>({
+  create: () => false,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setFocused)) return e.value;
+    return value;
+  },
+});
+
+/** The line numbers each selection range touches, as inclusive [first, last] pairs; none while unfocused. */
 function selectedLines(state: EditorState): [number, number][] {
+  if (!state.field(focused)) return [];
   return state.selection.ranges.map((r) => [
     state.doc.lineAt(r.from).number,
     state.doc.lineAt(r.to).number,
@@ -58,14 +70,20 @@ function pairFences(fences: Fence[]): { open: Fence; close: Fence | undefined }[
   return out;
 }
 
+/** Milliseconds a rebuild may spend finishing the parse: the whole 1,650-line sample parses in about 45 ms. */
+const PARSE_BUDGET_MS = 150;
+
 export function buildDecorations(state: EditorState): DecorationSet {
+  // The editor's own parse runs in idle time and stops at the viewport; a preview that hides markup must see every block.
+  const tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ?? syntaxTree(state);
   const cfg = state.field(liveConfig);
   const doc = state.doc;
   const lines = selectedLines(state);
   const out: Range<Decoration>[] = [];
   const fences: Fence[] = [];
   const covered: [number, number][] = [];
-  const isCovered = (from: number) => covered.some(([a, b]) => from >= a && from <= b);
+  /** A node a widget has already replaced (a node that merely starts there, like the document, is not). */
+  const isCovered = (from: number, to: number) => covered.some(([a, b]) => from >= a && to <= b);
   const lineDeco = (cls: string, from: number, to: number) => {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
       out.push(Decoration.line({ class: cls }).range(doc.line(n).from));
@@ -77,7 +95,7 @@ export function buildDecorations(state: EditorState): DecorationSet {
   };
 
   // Pass 1: block-level constructs whose widgets replace their source, and the div fences.
-  syntaxTree(state).iterate({
+  tree.iterate({
     enter(node) {
       switch (node.name) {
         case "FrontMatter": {
@@ -133,7 +151,7 @@ export function buildDecorations(state: EditorState): DecorationSet {
   });
 
   for (const { open, close } of pairFences(fences)) {
-    if (isCovered(open.from)) continue;
+    if (isCovered(open.from, open.to)) continue;
     const end = close?.to ?? open.to;
     const fieldMatch = /field=([A-Za-z-]+)/.exec(open.attrs);
     if (/\.interlinear\b/.test(open.attrs) && close) {
@@ -176,9 +194,9 @@ export function buildDecorations(state: EditorState): DecorationSet {
   }
 
   // Pass 2: inline constructs and headings, outside what a widget replaced.
-  syntaxTree(state).iterate({
+  tree.iterate({
     enter(node) {
-      if (isCovered(node.from)) return false;
+      if (isCovered(node.from, node.to)) return false;
       const onCaret = () => touches(doc, lines, node.from, node.to);
       switch (node.name) {
         case "ATXHeading1":
@@ -264,17 +282,33 @@ export function buildDecorations(state: EditorState): DecorationSet {
   return Decoration.set(out, true);
 }
 
+/** What the preview has spent rebuilding decorations; read by the browser harness. */
+export const liveStats = { rebuilds: 0, lastMs: 0, maxMs: 0, totalMs: 0 };
+
+function timedBuild(state: EditorState): DecorationSet {
+  const t0 = performance.now();
+  const set = buildDecorations(state);
+  const ms = performance.now() - t0;
+  liveStats.rebuilds++;
+  liveStats.lastMs = ms;
+  liveStats.totalMs += ms;
+  liveStats.maxMs = Math.max(liveStats.maxMs, ms);
+  return set;
+}
+
 /** Recompute only when the document, the config or the caret's lines change. Needs `liveConfig` before it. */
 export const livePreview: Extension = [
   StateField.define<{ set: DecorationSet; key: string }>({
     create(state) {
-      return { set: buildDecorations(state), key: keyOf(state) };
+      return { set: timedBuild(state), key: keyOf(state) };
     },
     update(value, tr) {
       const key = keyOf(tr.state);
-      const config = tr.startState.field(liveConfig) !== tr.state.field(liveConfig);
+      const config =
+        tr.startState.field(liveConfig) !== tr.state.field(liveConfig) ||
+        tr.startState.field(focused) !== tr.state.field(focused);
       if (!tr.docChanged && !config && key === value.key && !treeChanged(tr)) return value;
-      return { set: buildDecorations(tr.state), key };
+      return { set: timedBuild(tr.state), key };
     },
     provide: (f) => EditorView.decorations.from(f, (v) => v.set),
   }),
