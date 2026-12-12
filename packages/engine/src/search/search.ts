@@ -2,6 +2,7 @@ import type { PanGlossEngine } from "../engine.ts";
 import { fail } from "../internal/util.ts";
 import { BUILD_DEADLINE, joinScreens, screenCannotAnswer } from "../screen.ts";
 import {
+  type Analysis,
   type QueryStatus,
   type Result,
   type ScreenObject,
@@ -9,37 +10,19 @@ import {
   type ScreenRow,
   SETTLED_STATUSES,
   type SearchAnswer,
-  type SearchHit,
 } from "../types.ts";
-import { compileQuery, matchingAnalyses } from "./query.ts";
+import { compileQuery, matchingAnalyses, readingUses } from "./query.ts";
+import type { Lexicon } from "./resolve.ts";
 
 export interface SearchDeps {
-  /** Screens the wordforms, then confirms the survivors with `analyze`: one serve, one grammar. */
-  engine: Pick<PanGlossEngine, "analyze" | "screen">;
-}
-
-export interface SearchOptions {
-  /** Survivors confirmed with a parse at most; the rest keep the screen's answer, reason `confirm.limit`. */
-  maxConfirm?: number;
-  /** Checked before the screen, during it and between analyses; the result is `cancelled`. */
-  signal?: AbortSignal;
-  /** Entries whose matches count only through these MSAs (lowercase ids); see `resolveQuery`. */
-  restrict?: ReadonlyMap<string, ReadonlySet<string>>;
+  /**
+   * Screens the wordforms, then settles the survivors with `readings` (untraced) and traces the confirmed ones with
+   * `analyze`: one serve, one grammar.
+   */
+  engine: Pick<PanGlossEngine, "analyze" | "readings" | "screen">;
 }
 
 export type SearchCounts = Record<SearchAnswer, number>;
-
-export interface SearchOutcome {
-  /** Every wordform not answered `no`, in input order. */
-  hits: SearchHit[];
-  counts: SearchCounts;
-  /** Words left `undecided` (reason `deadline`) because even a one-word screen hit the serve deadline. */
-  deadlineSettled: number;
-  /** Parses (`analyze`) the confirmation spent, so a caller screening in batches can share one budget. */
-  parsed: number;
-}
-
-export const DEFAULT_MAX_CONFIRM = 500;
 
 /**
  * Screens `words`. A request the serve stopped with `deadline` is split in half and each half retried,
@@ -59,7 +42,7 @@ export const DEFAULT_MAX_CONFIRM = 500;
  * nothing then says how the query was taken, and a status is never invented.
  */
 async function screenSplitting(
-  engine: SearchDeps["engine"],
+  engine: Pick<PanGlossEngine, "screen">,
   objects: ScreenObject[],
   words: string[],
   signal: AbortSignal | undefined,
@@ -130,28 +113,33 @@ function refusal(status: QueryStatus, members: string): string {
     : `the screen cannot answer for this grammar (${named}${detail ? `: ${detail}` : ""}); no wordform was ruled out`;
 }
 
+/** The screen's rows for a query, once the status says the query was followed. */
+export interface Screened {
+  objects: ScreenObject[];
+  /** One row per word sent, in order. */
+  rows: ScreenRow[];
+  /** Words left `undecided` (reason `deadline`) because even a one-word screen hit the serve deadline. */
+  deadlineSettled: number;
+}
+
 /**
- * Morpheme search: screen the wordforms against the query, then parse each survivor and keep the
- * analyses that use a queried object. A `no` from the screen is final. A refused query (a stale id)
- * or one whose objects are all absent is an error, never `no`, and nothing is parsed. A survivor no
- * analysis uses becomes `no`, relative to the engine's analyze budget: a capped or failed parse
- * keeps the screen's answer with a `confirm.*` reason.
+ * The screen half of a morpheme search: every wordform against the query. A refused query (a stale id) or one
+ * whose objects are all absent is an error, never `no`. A `no` row is final; every other row is a survivor
+ * that only a parse (`confirmWord`) can settle.
  */
-export async function searchMorphemes(
-  deps: SearchDeps,
+export async function screenMorphemes(
+  deps: { engine: Pick<PanGlossEngine, "screen"> },
   query: unknown,
   wordforms: string[],
-  opts: SearchOptions = {},
-): Promise<Result<SearchOutcome>> {
+  signal?: AbortSignal,
+): Promise<Result<Screened>> {
   const compiled = compileQuery(query);
   if (!compiled.ok) return compiled;
   const objects = compiled.value;
-  const signal = opts.signal;
   const tally = { settled: 0 };
   const screened = await screenSplitting(deps.engine, objects, wordforms, signal, tally);
   if (!screened.ok) return screened;
   const { rows, status } = screened.value;
-
   if (status.state !== "followed") {
     const members = status.members
       .map((m) => `${m.kind} ${m.id ?? ""}: ${m.status}${m.code ? ` (${m.code})` : ""}`)
@@ -163,54 +151,61 @@ export async function searchMorphemes(
         : `no queried object is in the grammar: ${members}`,
     );
   }
-  const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
-  const hits: SearchHit[] = [];
-  const confirmBudget = opts.maxConfirm ?? DEFAULT_MAX_CONFIRM;
-  let budget = confirmBudget;
-  const keep = (wordform: string, answer: "maybe" | "undecided", reason: string | undefined) => {
-    counts[answer]++;
-    hits.push({ wordform, answer, ...(reason ? { reason } : {}), analyses: [] });
-  };
+  return { ok: true, value: { objects, rows, deadlineSettled: tally.settled } };
+}
 
-  for (const row of rows) {
-    if (signal?.aborted) return fail("cancelled", "search cancelled");
-    if (row.answer === "no") {
-      counts.no++;
-      continue;
-    }
-    const answer = row.answer;
-    if (budget <= 0) {
-      keep(row.wordform, answer, "confirm.limit");
-      continue;
-    }
-    budget--;
-    const parsed = await deps.engine.analyze(row.wordform, {
+/** What a parse of one survivor settled. */
+export type Confirmed =
+  /** A reading of the word uses a queried object; `analyses` are the traced ones that do (empty when the trace failed). */
+  | { kind: "used"; analyses: Analysis[] }
+  /** The parse finished and no reading uses it. */
+  | { kind: "no" }
+  /** The parse failed or did not finish: the screen's answer stands, with this reason. */
+  | { kind: "kept"; reason: string };
+
+export interface ConfirmOptions {
+  signal?: AbortSignal | undefined;
+  /** Entries whose matches count only through these MSAs (lowercase ids); see `resolveQuery`. */
+  restrict?: ReadonlyMap<string, ReadonlySet<string>> | undefined;
+}
+
+/**
+ * The confirming half (#221): an untraced parse of one survivor (`readings`, ids only, two orders of magnitude
+ * cheaper than a trace), matched against the queried objects. Only a word that uses them is then traced, for the
+ * headwords and glosses the results show. A capped, failed or unprojectable parse is `kept` with a `confirm.*`
+ * reason, never `no`. A cancel is the `cancelled` error.
+ */
+export async function confirmWord(
+  deps: SearchDeps & { lexicon: Pick<Lexicon, "entryOfForm"> },
+  objects: ScreenObject[],
+  wordform: string,
+  opts: ConfirmOptions = {},
+): Promise<Result<Confirmed>> {
+  const { signal } = opts;
+  const parsed = await deps.engine.readings(wordform, signal ? { signal } : {});
+  if (signal?.aborted) return fail("cancelled", "search cancelled");
+  if (!parsed.ok)
+    return { ok: true, value: { kind: "kept", reason: `confirm.${parsed.error.code}` } };
+  const used = parsed.value.readings.some((r) =>
+    readingUses(r, objects, (f) => deps.lexicon.entryOfForm(f), opts.restrict),
+  );
+  if (used) {
+    // The trace is for display; a failed one leaves the word confirmed with no morph line.
+    const traced = await deps.engine.analyze(wordform, {
       detail: "full",
       ...(signal ? { signal } : {}),
     });
-    if (!parsed.ok) {
-      if (signal?.aborted) return fail("cancelled", "search cancelled");
-      keep(row.wordform, answer, `confirm.${parsed.error.code}`);
-      continue;
-    }
-    const used = matchingAnalyses(parsed.value.analyses, objects, opts.restrict);
-    if (used.length > 0) {
-      counts.confirmed++;
-      hits.push({ wordform: row.wordform, answer: "confirmed", analyses: used });
-    } else if (parsed.value.capped || !SETTLED_STATUSES.includes(parsed.value.status)) {
-      keep(row.wordform, answer, "confirm.incomplete");
-    } else {
-      counts.no++;
-    }
+    if (signal?.aborted) return fail("cancelled", "search cancelled");
+    const analyses = traced.ok
+      ? matchingAnalyses(traced.value.analyses, objects, opts.restrict)
+      : [];
+    return { ok: true, value: { kind: "used", analyses } };
   }
-  if (signal?.aborted) return fail("cancelled", "search cancelled");
-  return {
-    ok: true,
-    value: {
-      hits,
-      counts,
-      deadlineSettled: tally.settled,
-      parsed: confirmBudget - Math.max(budget, 0),
-    },
-  };
+  if (
+    parsed.value.capped ||
+    parsed.value.unavailable > 0 ||
+    !SETTLED_STATUSES.includes(parsed.value.status)
+  )
+    return { ok: true, value: { kind: "kept", reason: "confirm.incomplete" } };
+  return { ok: true, value: { kind: "no" } };
 }

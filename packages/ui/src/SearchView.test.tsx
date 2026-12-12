@@ -24,6 +24,7 @@ const outcome: WorkspaceOutcome = {
       analyses: membaca.analyses,
       occurrences: [occ(0), occ(4)],
       occurrenceCount: 9,
+      perFile: { "notes/a.txt": 9 },
     },
     {
       wordform: "bacaan",
@@ -31,14 +32,16 @@ const outcome: WorkspaceOutcome = {
       analyses: [],
       occurrences: [occ(2)],
       occurrenceCount: 1,
+      perFile: { "notes/a.txt": 1 },
     },
     {
       wordform: "baca",
       answer: "undecided",
-      reason: "confirm.limit",
+      reason: "confirm.stopped",
       analyses: [],
       occurrences: [],
       occurrenceCount: 0,
+      perFile: {},
     },
   ],
   counts: { confirmed: 1, maybe: 1, undecided: 1, no: 4 },
@@ -51,6 +54,9 @@ const outcome: WorkspaceOutcome = {
   truncated: 0,
   resolved: [{ token: "read", kind: "gloss", entries: 1, msas: 2 }],
   omitted: { files: 0, oversize: 0, overTotal: 0 },
+  coverage: { words: { searched: 7, total: 7 }, files: { searched: 3, total: 4 } },
+  tokens: { confirmed: 9, maybe: 1, undecided: 0, no: 0 },
+  confirm: { survivors: 3, parsed: 3, stopped: false },
 };
 const view = (state: Partial<SearchState>, extra = {}) => {
   const props = {
@@ -58,6 +64,7 @@ const view = (state: Partial<SearchState>, extra = {}) => {
     onCancel: vi.fn(),
     onScope: vi.fn(),
     onOpen: vi.fn(),
+    onExport: vi.fn(),
     onEntries: vi.fn(async (): Promise<EntryChoice[] | null> => []),
     ...extra,
   };
@@ -88,17 +95,107 @@ describe("SearchView", () => {
     expect(screen.getByRole("status").textContent).toBe("Search cancelled.");
   });
 
-  it("says the counts in one line", () => {
+  it("leads the headline with what was searched of what there was, then the words and tokens of each answer", () => {
+    // The fixture read 3 of 4 files (one has no reader) and stopped one word before its parse.
     view({ status: "done", outcome });
-    // The fixture holds a word the parse limit left unconfirmed, so the line says it is incomplete.
     expect(screen.getByRole("status").textContent).toBe(
-      "Incomplete, see below: 1 confirmed · 1 maybe · 1 undecided in at least 1 file with hits",
+      "Partial: searched 7 of 7 words in 3 of 4 files. 1 confirmed (9 tokens) · 1 maybe (1 token) · 1 undecided (0 tokens) in at least 1 file with hits",
     );
     cleanup();
-    view({ status: "done", outcome: { ...outcome, counts: { ...outcome.counts, undecided: 0 } } });
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        counts: { ...outcome.counts, undecided: 0 },
+        hits: outcome.hits.filter((h) => h.answer !== "undecided"),
+        coverage: { words: { searched: 7, total: 7 }, files: { searched: 4, total: 4 } },
+        skipped: [],
+      },
+    });
     expect(screen.getByRole("status").textContent).toBe(
-      "Incomplete, see below: 1 confirmed · 1 maybe in at least 1 file with hits",
+      "Searched 7 of 7 words in 4 of 4 files. 1 confirmed (9 tokens) · 1 maybe (1 token) in at least 1 file with hits",
     );
+  });
+
+  it("a cut by the wordform limit is in the headline, not only in a note", () => {
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        truncated: 10_000,
+        coverage: {
+          words: { searched: 20_000, total: 30_188 },
+          files: { searched: 450, total: 450 },
+        },
+      },
+    });
+    expect(screen.getByRole("status").textContent).toMatch(
+      /^Partial: searched 20,000 of 30,188 words in 450 of 450 files\./,
+    );
+    expect(screen.getByText(/10188 words \(10000 occurrences\) were not searched/)).toBeTruthy();
+  });
+
+  it("shows how many survivors are parsed while it runs, and that Cancel keeps them", () => {
+    view({
+      status: "running",
+      query: "AV",
+      progress: {
+        files: 40,
+        wordforms: 900,
+        screened: 900,
+        confirmed: 3,
+        maybe: 400,
+        confirming: { done: 312, total: 700 },
+      },
+    });
+    expect(
+      screen.getByText(/Parsing the words the screen could not rule out: 312 of 700/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Cancel now keeps what is parsed/)).toBeTruthy();
+  });
+
+  it("says plainly which words were left unparsed by a stop", () => {
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        confirm: { survivors: 700, parsed: 312, stopped: true },
+        hits: [
+          { ...(outcome.hits[1] as (typeof outcome.hits)[number]), reason: "confirm.stopped" },
+        ],
+      },
+    });
+    expect(screen.getByRole("status").textContent).toContain(
+      "Stopped: 312 of 700 words were parsed",
+    );
+    expect(screen.getByText(/1 words were not parsed, so they stay Maybe/)).toBeTruthy();
+  });
+
+  it("while it runs, shows the hits so far and says the list is cut to the first ones (M1, S2)", () => {
+    view({
+      status: "running",
+      query: "AV",
+      outcome: {
+        ...outcome,
+        counts: { confirmed: 600, maybe: 100, undecided: 0, no: 5 },
+      },
+      partial: true,
+    });
+    expect(screen.getAllByText("membaca").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Listing the first 3 words while the search runs/)).toBeTruthy();
+    cleanup();
+    view({ status: "done", outcome });
+    expect(screen.queryByText(/Listing the first/)).toBeNull();
+  });
+
+  it("copies the hits as TSV and saves them as CSV", () => {
+    const p = view({ status: "done", outcome });
+    fireEvent.click(screen.getByRole("button", { name: "Copy as TSV" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save as CSV" }));
+    expect(p.onExport.mock.calls).toEqual([["copy-tsv"], ["save-csv"]]);
+    cleanup();
+    view({ status: "running", outcome, query: "AV" });
+    expect(screen.queryByRole("button", { name: "Copy as TSV" })).toBeNull();
   });
 
   it("filters hits with Confirmed, Maybe and Undecided chips that carry counts", () => {
@@ -159,7 +256,7 @@ describe("SearchView", () => {
 
   it("lists a hit with no place under its own heading and shows its reason", () => {
     view({ status: "done", outcome });
-    expect(screen.getByText("confirm.limit")).toBeTruthy();
+    expect(screen.getByText("not parsed: the search was stopped first")).toBeTruthy();
     expect(screen.getByRole("treeitem", { name: /No location/ })).toBeTruthy();
     expect(screen.getByRole("region", { name: "No" }).textContent).toContain("No (4)");
     expect(screen.getByText("gloss read: 2 analyses in 1 entry")).toBeTruthy();
@@ -183,8 +280,15 @@ describe("SearchView", () => {
   });
 
   it("notes skipped files and wordforms left out", () => {
-    view({ status: "done", outcome: { ...outcome, truncated: 12 } });
-    expect(screen.getByText(/12 occurrences of further wordforms were not searched/)).toBeTruthy();
+    view({
+      status: "done",
+      outcome: {
+        ...outcome,
+        truncated: 12,
+        coverage: { words: { searched: 7, total: 9 }, files: { searched: 3, total: 4 } },
+      },
+    });
+    expect(screen.getByText(/2 words \(12 occurrences\) were not searched/)).toBeTruthy();
     expect(screen.getByText(/1 files have no reader/)).toBeTruthy();
   });
 
@@ -206,31 +310,24 @@ describe("SearchView", () => {
   });
 
   it("names the setting to raise for every limit that cut the search", () => {
-    const limits = {
-      maxFiles: 50000,
-      maxFileBytes: 10_000_000,
-      maxWordforms: 500000,
-      maxConfirm: 1000,
-    };
+    const limits = { maxFiles: 50000, maxFileBytes: 10_000_000, maxWordforms: 500000 };
     view({
       status: "done",
       outcome: {
         ...outcome,
         truncated: 7,
         limits,
+        coverage: { words: { searched: 500000, total: 500003 }, files: { searched: 3, total: 17 } },
         omitted: { files: 12, oversize: 2, overTotal: 0 },
-        hits: [{ ...outcome.hits[0], reason: "confirm.limit" } as (typeof outcome.hits)[number]],
       },
     });
     expect(screen.getByText(/12 files were not read: more than 50000 files/)).toBeTruthy();
     expect(screen.getByText("vern.search.maxFiles")).toBeTruthy();
     expect(screen.getByText(/2 files were skipped: over 10 MB/)).toBeTruthy();
     expect(screen.getByText("vern.search.maxFileSizeMB")).toBeTruthy();
-    expect(screen.getByText(/7 occurrences of further wordforms were not searched/)).toBeTruthy();
+    expect(screen.getByText(/3 words \(7 occurrences\) were not searched/)).toBeTruthy();
     expect(screen.getByText("vern.search.maxWordforms")).toBeTruthy();
-    expect(screen.getByText(/1 words were not confirmed by a parse \(limit 1000\)/)).toBeTruthy();
-    expect(screen.getByText("vern.search.maxConfirm")).toBeTruthy();
-    expect(screen.getByRole("status").textContent).toMatch(/^Incomplete, see below/);
+    expect(screen.getByRole("status").textContent).toMatch(/^Partial: searched 500,000 of 500,003/);
   });
 
   it("asks for a folder scope and shows the one in force", () => {
@@ -314,6 +411,7 @@ describe("SearchView results", () => {
       analyses: [],
       occurrences: [occ(i)],
       occurrenceCount: 1,
+      perFile: { "notes/a.txt": 1 },
     })),
     counts: { confirmed: n, maybe: 0, undecided: 0, no: 0 },
     resolved: [],
@@ -353,9 +451,17 @@ describe("SearchView results", () => {
   });
 
   it("counts the files that have hits, not the files scanned", () => {
-    view({ status: "done", outcome: { ...many(3), files: 40 } });
+    view({
+      status: "done",
+      outcome: {
+        ...many(3),
+        files: 40,
+        coverage: { words: { searched: 7, total: 7 }, files: { searched: 40, total: 40 } },
+        tokens: { confirmed: 3, maybe: 0, undecided: 0, no: 0 },
+      },
+    });
     expect(screen.getByRole("status").textContent).toBe(
-      "3 confirmed · 0 maybe in 1 file with hits",
+      "Searched 7 of 7 words in 40 of 40 files. 3 confirmed (3 tokens) · 0 maybe (0 tokens) in 1 file with hits",
     );
     cleanup();
     const two = many(2);
@@ -527,6 +633,7 @@ describe("SearchView hits from several projects", () => {
       analyses: [],
       occurrences: [],
       occurrenceCount: 0,
+      perFile: {},
       project,
     });
     const errors: unknown[] = [];
@@ -556,6 +663,7 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
       onCancel={() => {}}
       onScope={() => {}}
       onOpen={() => {}}
+      onExport={() => {}}
       onEntries={async () => null}
     />
   );

@@ -63,6 +63,27 @@ export interface AnalyzeOptions extends RequestOptions {
   detail?: AnalysisDetail;
 }
 
+/** One morph of an untraced reading: the source form, MSA and (optional) inflection type ids, nothing the trace adds. */
+export interface ReadingMorph {
+  form: string;
+  msa: string;
+  inflType?: string;
+}
+
+/**
+ * What an untraced parse (`parse` with `analyses: true`) says of a word: each reading's ordered morph ids. No
+ * headwords or glosses (that is the trace); a parse this cheap can settle a search. `unavailable` readings could
+ * not be projected to ids, so a word whose only readings are unavailable is not a `no-parse`.
+ */
+export interface WordReadings {
+  word: string;
+  status: ParseStatus;
+  capped: boolean;
+  readings: ReadingMorph[][];
+  /** Readings that could not be projected to ids. */
+  unavailable: number;
+}
+
 export interface WordAnalysis {
   word: string;
   /** What was asked for. A `light` result has a signature and no analyses. */

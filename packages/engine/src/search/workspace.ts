@@ -10,7 +10,7 @@ import type { SearchCounts, SearchDeps } from "./search.ts";
 export interface WorkspaceDeps extends SearchDeps {
   lexicon: Lexicon;
   /** Also finds the words of the files (`segment`), with the grammar's own writing systems. */
-  engine: Pick<PanGlossEngine, "analyze" | "screen" | "state" | "segment">;
+  engine: Pick<PanGlossEngine, "analyze" | "readings" | "screen" | "state" | "segment">;
 }
 
 export interface WorkspaceHit extends SearchHit {
@@ -19,6 +19,8 @@ export interface WorkspaceHit extends SearchHit {
   occurrences: Occurrence[];
   /** Occurrences in all, of which `occurrences` keeps the first few. */
   occurrenceCount: number;
+  /** Tokens per file, exact whatever the cap on `occurrences` (one entry per file the word is in). */
+  perFile: Record<string, number>;
   /** `lowercase`: the word as written got `no`, and its lowercase form's answer stands for it. */
   via?: "lowercase";
 }
@@ -36,7 +38,9 @@ export interface WorkspaceOutcome {
   readErrors: ReadError[];
   /** Files whose extractor reported problems; the host narrows this to those it did not show itself. */
   problemFiles: string[];
+  /** Distinct wordforms searched. */
   wordforms: number;
+  /** Tokens of the wordforms the wordform limit left unsearched (`coverage.words` counts those words). */
   truncated: number;
   /** Files the limits left out; zero everywhere when none were. */
   omitted: FileOmissions;
@@ -46,6 +50,33 @@ export interface WorkspaceOutcome {
   prescreened?: number;
   /** Streaming search only: the limits in force, so a message can name the setting and its value. */
   limits?: SearchLimits;
+  /** What the run covered, as the headline says it: "searched N of M words in X of Y files" (#220). */
+  coverage: SearchCoverage;
+  /** Tokens (occurrences) of the listed wordforms per answer, the number a count is cited by (#227). */
+  tokens: SearchCounts;
+  /** How far the confirming parses got (#221). */
+  confirm: ConfirmOutcome;
+}
+
+/** Searched and total of one kind: both distinct words and files. A total that is more than searched means the answer is partial. */
+export interface CoverageShare {
+  searched: number;
+  total: number;
+}
+
+export interface SearchCoverage {
+  words: CoverageShare;
+  files: CoverageShare;
+}
+
+/** The survivors of the screen and how many a parse settled. */
+export interface ConfirmOutcome {
+  /** Words the screen did not rule out. */
+  survivors: number;
+  /** Parses spent on them. */
+  parsed: number;
+  /** The person cancelled while parsing: the words not yet parsed stay Maybe with the reason `confirm.stopped`. */
+  stopped: boolean;
 }
 
 /** The limits of a streaming search; each is a `vern.search.*` setting in the extension. */
@@ -53,7 +84,8 @@ export interface SearchLimits {
   maxFiles: number;
   maxFileBytes: number;
   maxWordforms: number;
-  maxConfirm: number;
+  /** Parses at most; the rest stay Maybe with reason `confirm.limit`. Absent: every survivor is parsed (#221). Only a caller that must stay short sets it (a Guide's live query). */
+  maxConfirm?: number;
 }
 
 /** Lowercase by the vernacular's own casing rules (Turkish İ and I), composed to NFC; a tag the runtime rejects means no locale. */

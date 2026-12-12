@@ -6,8 +6,10 @@ import type {
   Morph,
   MorphKind,
   ParseStatus,
+  ReadingMorph,
   Result,
   WordAnalysis,
+  WordReadings,
 } from "./types.ts";
 
 // Maps a serve `parse` reply to WordAnalysis. Shapes: docs/design/analysis.md F1 (trace-details
@@ -118,6 +120,36 @@ export function mapLight(word: string, reply: Json): Result<WordAnalysis> {
       workSteps: num(reply.workSteps),
       elapsedMs: 0,
     }),
+  };
+}
+
+/** `reply` is a serve `result` line for a parse with `analyses: true` (untraced): `analyses[].morphs[]` hold ids. */
+export function mapReadings(word: string, reply: Json): Result<WordReadings> {
+  const status = STATUS[str(reply.status)];
+  if (!status) return fail(`unknown parse status ${JSON.stringify(reply.status)}`) as Result<never>;
+  if (!Array.isArray(reply.analyses)) return fail("parse reply has no analyses") as Result<never>;
+  const readings: ReadingMorph[][] = [];
+  for (const a of reply.analyses) {
+    if (!isObj(a) || !Array.isArray(a.morphs))
+      return fail("a reading has no morphs") as Result<never>;
+    readings.push(
+      a.morphs.filter(isObj).map((m) => ({
+        form: str(m.form),
+        msa: str(m.msa),
+        ...(typeof m.inflType === "string" ? { inflType: m.inflType } : {}),
+      })),
+    );
+  }
+  const unavailable = Array.isArray(reply.unavailable) ? reply.unavailable.length : 0;
+  return {
+    ok: true,
+    value: {
+      word,
+      status: status === "ok" && readings.length === 0 && unavailable === 0 ? "no-parse" : status,
+      capped: status === "cap",
+      readings,
+      unavailable,
+    },
   };
 }
 

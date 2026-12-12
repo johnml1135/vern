@@ -22,6 +22,7 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordReadings,
 } from "./types.ts";
 
 /** Timers and time, injected so tests do not wait. */
@@ -344,6 +345,10 @@ class PooledEngine implements PanGlossEngine {
 
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>> {
     return this.#pool.use(this.#project, (e) => e.analyze(word, opts));
+  }
+
+  readings(word: string, opts?: RequestOptions): Promise<Result<WordReadings>> {
+    return this.#pool.use(this.#project, (e) => e.readings(word, opts));
   }
 
   screen(

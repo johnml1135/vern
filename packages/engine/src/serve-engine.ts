@@ -12,7 +12,7 @@ import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
-import { mapFull, mapLight } from "./trace-details.ts";
+import { mapFull, mapLight, mapReadings } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -33,6 +33,7 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordReadings,
 } from "./types.ts";
 import {
   COST_TABLE_CAPABILITY,
@@ -353,6 +354,28 @@ export class ServeEngine implements PanGlossEngine {
         return fail("cancelled", "analysis cancelled");
       }
       return detail === "full" ? mapFull(word, reply) : mapLight(word, reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async readings(word: string, opts: RequestOptions = {}): Promise<Result<WordReadings>> {
+    if (word === "" || /\s/.test(word)) {
+      return fail("bad_request", "readings takes one word without whitespace");
+    }
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "parse",
+        { word, analyses: true },
+        opts.signal ? { signal: opts.signal } : {},
+      );
+      if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
+        return fail("cancelled", "analysis cancelled");
+      }
+      return mapReadings(word, reply);
     } catch (e) {
       return this.#failed(client, e);
     }

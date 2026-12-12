@@ -17,6 +17,8 @@ export interface Lexicon {
   stemMsasByCategory(category: string): MsaMatch[];
   /** The other meaning a bare token has in Motif: a morph kind or an inflection class's name. */
   classToken(token: string): "kind" | "inflection-class" | undefined;
+  /** The entry that owns a source form (MoForm guid), as an untraced reading names its morphs; undefined when none does. */
+  entryOfForm(formId: string): string | undefined;
 }
 
 export interface ResolvedToken {

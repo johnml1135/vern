@@ -24,6 +24,8 @@ const noLexicon: Lexicon = {
   msasByGloss: () => [],
   stemMsasByCategory: () => [],
   classToken: () => undefined,
+  // The fixture names each entry's form `f-<entry>`.
+  entryOfForm: (f) => (f.startsWith("f-") ? f.slice(2) : undefined),
 };
 
 const morph = (entryId: string): Morph => ({
@@ -35,7 +37,7 @@ const morph = (entryId: string): Morph => ({
   kind: "stem",
   guessed: false,
   entryId,
-  formId: "f",
+  formId: `f-${entryId}`,
   msaId: "m",
 });
 const analysis = (word: string, entryId: string) => ({
@@ -370,6 +372,7 @@ describe("Motif predicates, ignored keys, corpus reuse, passthrough", () => {
       state: fake.engine.state,
       segment: fake.engine.segment.bind(fake.engine),
       analyze: async () => ({ ok: false as const, error: { code: "budget", message: "capped" } }),
+      readings: async () => ({ ok: false as const, error: { code: "budget", message: "capped" } }),
       screen: async (_o: unknown, ws: string[]) => ({
         ok: true as const,
         value: {

@@ -81,8 +81,13 @@ export interface Api {
   "search.run": { params: { query: string }; result: null };
   /** Where the next search looks: the whole workspace, the folder of the active editor's file, or a folder the person picks. */
   "search.scope": { params: { kind: "workspace" | "current" | "pick" }; result: null };
-  /** Stop the running search; the state becomes `cancelled`. */
+  /**
+   * Stop the running search. Before the parses begin the state becomes `cancelled`; while the survivors are being
+   * parsed it ends with what was parsed (`outcome.confirm.stopped`).
+   */
   "search.cancel": { params: undefined; result: null };
+  /** Every listed hit of the finished search: copied to the clipboard as TSV, or saved as CSV through a file dialog (#227). */
+  "search.export": { params: { action: "copy-tsv" | "save-csv" }; result: null };
   /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it). `null` when no project lexicon is loaded (the view says so); `[]` when nothing matches. */
   "search.entries": {
     params: { text: string } | { id: string };
@@ -152,6 +157,8 @@ export interface SearchProgress {
   screened: number;
   confirmed: number;
   maybe: number;
+  /** Once every file is read and screened: survivors parsed so far of all of them. */
+  confirming?: { done: number; total: number };
 }
 
 /** One row to accept: its key, and what the person changed in the Edit form (absent fields keep the proposal's). */

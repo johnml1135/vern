@@ -19,6 +19,9 @@ import { projectFor } from "./guide-routing.ts";
 
 /** Hits listed per block; the counts still cover them all. */
 export const MAX_QUERY_HITS = 20;
+/** Parses a Guide's live query spends at most; the search view parses every survivor (#221). */
+export const GUIDE_MAX_CONFIRM = 500;
+
 /** Queries run per Guide; a long Guide must not start a search per block on every edit. */
 export const MAX_QUERIES = 8;
 
@@ -207,7 +210,13 @@ async function runBlocks(doc: FwmdDocument, deps: GuideQueryDeps): Promise<Guide
       },
       query.value,
       searched(c.files, parsed.value.paths),
-      { signal: deps.signal, omitted: c.omitted, ...(c.code ? { code: c.code } : {}) },
+      {
+        signal: deps.signal,
+        omitted: c.omitted,
+        // A Guide runs its queries on every edit: the parses are capped here, and the rest stay Maybe.
+        limits: { maxConfirm: GUIDE_MAX_CONFIRM },
+        ...(c.code ? { code: c.code } : {}),
+      },
     );
     if (!r.ok) {
       if (r.error.code === "cancelled") return out;

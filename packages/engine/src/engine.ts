@@ -18,6 +18,7 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordReadings,
 } from "./types.ts";
 
 /** The one interface every view uses. Backends: `pangloss serve` now, WASM later. */
@@ -29,6 +30,12 @@ export interface PanGlossEngine {
   loadProject(path: string): Promise<Result<void>>;
   /** Analyze one word. `full` (default) returns morphs; `light` returns status and signature. */
   analyze(word: string, opts?: AnalyzeOptions): Promise<Result<WordAnalysis>>;
+  /**
+   * The untraced parse (`parse` with `analyses: true`): each reading's morph ids and no trace, one to two orders of
+   * magnitude cheaper than `analyze(full)`. A search settles its survivors with this and traces only the words it
+   * confirmed. An aborted `opts.signal` returns the error code `cancelled`.
+   */
+  readings(word: string, opts?: RequestOptions): Promise<Result<WordReadings>>;
   /**
    * PanGloss's `screen` op with one query: for each wordform, whether some analysis could use one of the
    * ORed `objects` (`maybe`), provably cannot (`no`) or the FST cannot tell (`undecided`), and how the query

@@ -18,6 +18,7 @@ import {
   searchFiles,
   vernacularFilter,
 } from "../src/index.ts";
+import { entryOfForm, readingsFrom } from "./readings.ts";
 import { segmenter } from "./segmenter.ts";
 
 /** A vernacular filter where every span with no declared language is the one given. */
@@ -45,6 +46,7 @@ const lexicon: Lexicon = {
       : t.toLowerCase() === "cl1"
         ? "inflection-class"
         : undefined,
+  entryOfForm,
 };
 
 describe("parseQueryText", () => {
@@ -424,6 +426,7 @@ describe("searchFiles", () => {
       return e.state;
     },
     analyze: e.analyze.bind(e),
+    ...readingsFrom(e),
     segment: e.segment.bind(e),
     screen,
   });

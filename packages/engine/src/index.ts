@@ -33,7 +33,7 @@ export {
 export { ServeEngine, type ServeEngineOptions } from "./serve-engine.ts";
 export * from "./spell/index.ts";
 export { describeHasStemsBatch } from "./stems.ts";
-export { mapFull, mapLight } from "./trace-details.ts";
+export { mapFull, mapLight, mapReadings } from "./trace-details.ts";
 export * from "./types.ts";
 export * from "./words/index.ts";
 export {

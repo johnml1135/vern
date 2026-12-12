@@ -126,6 +126,7 @@ const lexicon: Lexicon = {
   msasByGloss: () => [{ entryId: "e1", msaIds: ["m1"] }],
   stemMsasByCategory: () => [],
   classToken: () => undefined,
+  entryOfForm: () => undefined,
 };
 const query = { version: "motif.query.v2", from: "wordforms", where: { morph: "gloss" } };
 const file = (path: string, body: string): SourceFile => ({ path, text: `<r>${body}</r>` });
@@ -141,6 +142,7 @@ const pooled = (e: PanGlossEngine, asked: (words: string[]) => void) => ({
   },
   segment: e.segment.bind(e),
   analyze: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
+  readings: async () => ({ ok: false as const, error: { code: "stub", message: "no parse here" } }),
   screen: async (_objects: ScreenObject[], words: string[]) => {
     asked(words);
     return {

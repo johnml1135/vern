@@ -1,4 +1,13 @@
 export { isSearchable, SEARCHABLE_EXTENSIONS } from "@vern/extract";
+export { coverageComplete, coverageText, scanCoverage } from "./coverage.ts";
+export {
+  EXPORT_COLUMNS,
+  type ExportFormat,
+  exportNote,
+  exportRow,
+  exportSearch,
+  morphLine,
+} from "./export.ts";
 export {
   collectFiles,
   DEFAULT_FILE_LIMITS,
@@ -31,16 +40,20 @@ export {
 } from "./resolve.ts";
 export { queryOfRunLine } from "./run-line.ts";
 export {
-  DEFAULT_MAX_CONFIRM,
+  type Confirmed,
+  type ConfirmOptions,
+  confirmWord,
+  type Screened,
   type SearchCounts,
   type SearchDeps,
-  type SearchOptions,
-  type SearchOutcome,
-  searchMorphemes,
+  screenMorphemes,
 } from "./search.ts";
 export {
+  type ConfirmOutcome,
+  type CoverageShare,
   DEFAULT_MAX_WORDFORMS,
   type RoutedSearchDeps,
+  type SearchCoverage,
   type SearchLimits,
   type WorkspaceDeps,
   type WorkspaceHit,

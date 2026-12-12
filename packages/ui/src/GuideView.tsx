@@ -14,6 +14,7 @@ import {
 } from "@vern/fwmd";
 import { type CSSProperties, Fragment, type ReactNode } from "react";
 import type { GuideQueryResult, GuideReference } from "./protocol.ts";
+import { reasonText } from "./reasons.ts";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
@@ -301,12 +302,6 @@ const NOT_RUN: Record<Extract<GuideQueryResult, { state: "not-loaded" }>["reason
     "The project's engine is not started yet. Use Run checks at the top of the Guide in the editor to start it.",
 };
 
-/** A `reason` code of a maybe or undecided answer, said plainly; an unknown code is shown as it is. */
-const REASONS: Record<string, string> = {
-  "confirm.limit": "not parsed: over the confirming limit",
-  "confirm.incomplete": "the parse did not finish",
-};
-
 /**
  * The live result of a `motif-query` block (#14): read only, drawn apart from the Guide text, with the counts of
  * every answer the search gave and the first few words. A query vern cannot run says why; nothing is hidden.
@@ -349,7 +344,7 @@ function QueryResultView({ result }: { result: GuideQueryResult }) {
                     <td>{h.wordform}</td>
                     <td>
                       {ANSWER_LABEL[h.answer]}
-                      {h.reason ? ` (${REASONS[h.reason] ?? h.reason})` : ""}
+                      {h.reason ? ` (${reasonText(h.reason)})` : ""}
                     </td>
                     <td>
                       {h.occurrences}

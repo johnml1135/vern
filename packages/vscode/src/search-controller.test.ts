@@ -15,6 +15,9 @@ const outcome = (n: number): WorkspaceOutcome => ({
   truncated: 0,
   resolved: [],
   omitted: { files: 0, oversize: 0, overTotal: 0 },
+  coverage: { words: { searched: 0, total: 0 }, files: { searched: 1, total: 1 } },
+  tokens: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
+  confirm: { survivors: 0, parsed: 0, stopped: false },
 });
 
 /** A run the test settles by hand; it records its signal and rejects like the real one on abort. */
@@ -75,6 +78,87 @@ describe("SearchController", () => {
     calls[0]?.settle({ ok: true, value: outcome(9) });
     await p;
     expect(c.state.status).toBe("cancelled");
+  });
+
+  it("a cancel while the survivors are parsed keeps the run's own result, marked stopped (#221)", async () => {
+    let report: Parameters<SearchRun>[2] = () => {};
+    const { run, calls } = manual();
+    const c = new SearchController(
+      (q, s, r) => {
+        report = r;
+        return run(q, s, r);
+      },
+      () => {},
+    );
+    const p = c.start("AV");
+    report({
+      progress: {
+        files: 9,
+        wordforms: 90,
+        screened: 90,
+        confirmed: 2,
+        maybe: 40,
+        confirming: { done: 3, total: 42 },
+      },
+    });
+    c.cancel();
+    expect(calls[0]?.signal.aborted).toBe(true);
+    // Not cancelled yet: the engine is stopping its parse and will answer with what it has.
+    expect(c.state.status).toBe("running");
+    const stopped = { ...outcome(2), confirm: { survivors: 42, parsed: 3, stopped: true } };
+    calls[0]?.settle({ ok: true, value: stopped });
+    await p;
+    expect(c.state).toMatchObject({ status: "done", outcome: stopped });
+  });
+
+  it("hits reach the page while survivors are parsed: progress every parse, a partial every 750 ms, a notify every 400 ms (M1)", async () => {
+    vi.useFakeTimers();
+    try {
+      let report: Parameters<SearchRun>[2] = () => {};
+      let finish: (r: Result<WorkspaceOutcome>) => void = () => {};
+      const seen: { outcome: boolean; confirmed: number | undefined }[] = [];
+      const c = new SearchController(
+        (_q, _s, r) =>
+          new Promise((resolve) => {
+            report = r;
+            finish = resolve;
+          }),
+        () =>
+          seen.push({
+            outcome: c.state.outcome !== undefined,
+            confirmed: c.state.outcome?.counts.confirmed,
+          }),
+      );
+      const p = c.start("AV");
+      seen.length = 0;
+      // 30 ms a parse; a progress report after each, a partial every 750 ms (what workspace-stream does).
+      let lastPartial = 0;
+      for (let parsed = 1; parsed <= 100; parsed++) {
+        vi.setSystemTime(parsed * 30);
+        const progress = {
+          files: 9,
+          wordforms: 90,
+          screened: 90,
+          confirmed: parsed,
+          maybe: 0,
+          confirming: { done: parsed, total: 100 },
+        };
+        if (parsed * 30 - lastPartial >= 750) {
+          lastPartial = parsed * 30;
+          report({ progress, partial: outcome(parsed) });
+        } else report({ progress });
+      }
+      // Nearly every notification after the first partial carries hits; none that came after it lost them.
+      const firstPartial = seen.findIndex((s) => s.outcome);
+      expect(seen.length).toBeGreaterThan(3);
+      expect(firstPartial).toBeGreaterThanOrEqual(0);
+      expect(seen.slice(firstPartial).every((s) => s.outcome)).toBe(true);
+      expect(seen.at(-1)?.confirmed).toBeGreaterThan(0);
+      finish({ ok: true, value: outcome(100) });
+      await p;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("maps a cancelled error from the run to cancelled", async () => {

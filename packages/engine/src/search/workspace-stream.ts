@@ -1,7 +1,7 @@
 import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import { fail } from "../internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "../language/index.ts";
-import type { Result, SearchHit } from "../types.ts";
+import type { Result, ScreenObject } from "../types.ts";
 import {
   extractFiles,
   type ReadError,
@@ -12,7 +12,7 @@ import {
 import { type FileCandidate, type FileOmissions, noOmissions } from "./files.ts";
 import { findWordformsIn, type Occurrence, routeSpans } from "./occurrences.ts";
 import { type Lexicon, type ResolvedQuery, type ResolvedToken, resolveQuery } from "./resolve.ts";
-import { type SearchCounts, searchMorphemes } from "./search.ts";
+import { confirmWord, type SearchCounts, screenMorphemes } from "./search.ts";
 import {
   lowerCase,
   ORDER,
@@ -26,6 +26,10 @@ import {
 /** Distinct new wordforms collected before they are screened together. */
 export const STREAM_BATCH = 2000;
 
+/** Hits a partial outcome lists (the final one lists all), and the places each keeps. */
+export const PARTIAL_MAX_HITS = 500;
+const PARTIAL_PLACES = 3;
+
 /** Occurrences kept per wordform; the rest are counted. Per-word bounded, so memory does not grow with the corpus. */
 export const STREAM_MAX_OCCURRENCES = 100;
 
@@ -33,7 +37,6 @@ export const DEFAULT_SEARCH_LIMITS: SearchLimits = {
   maxFiles: 50_000,
   maxFileBytes: 10_000_000,
   maxWordforms: 500_000,
-  maxConfirm: 1000,
 };
 
 /** Where a streaming run stands, for a progress notification. */
@@ -48,6 +51,8 @@ export interface StreamProgress {
   maybe: number;
   /** Word tokens dropped before the screen for having no letter in the project's scripts. */
   prescreened: number;
+  /** Once every file is read and screened: the survivors parsed so far of all of them (#221). */
+  confirming?: { done: number; total: number };
 }
 
 export interface StreamOptions {
@@ -80,10 +85,23 @@ interface Lane {
   /** Every distinct wordform given to this lane (screened or pending), so a later file's copy is only counted. */
   seen: Set<string>;
   /** Wordforms waiting for the next batch, with their places. */
-  pending: Map<string, { occurrences: Occurrence[]; count: number }>;
+  pending: Map<string, { occurrences: Occurrence[]; count: number; perFile: Map<string, number> }>;
   /** What the screen did not rule out: the only wordforms that keep their places. */
   hits: Map<string, WorkspaceHit>;
+  /** The hits no parse has settled yet, with what the screen said of the word as written and of its lowercase form. */
+  survivors: Map<string, Survivor>;
+  /** The screen's objects for this lane's query, once a batch was screened. */
+  objects?: ScreenObject[];
+  /** Distinct wordforms the wordform limit left out of this lane (to say how many words, not only tokens). */
+  omitted: Set<string>;
   counts: SearchCounts;
+}
+
+interface Survivor {
+  /** The word as written survived the screen. */
+  own: boolean;
+  /** Its lowercase form (a different word) did. */
+  lower: boolean;
 }
 
 interface Source {
@@ -118,26 +136,51 @@ async function runStream(
   let truncated = 0;
   let prescreened = 0;
   let deadlineSettled = 0;
-  let confirmLeft = limits.maxConfirm;
   let screened = 0;
   let lastPartial = 0;
+  /** Survivors and parses of the confirming phase; `undefined` until every file is read and screened. */
+  let confirming: { done: number; total: number } | undefined;
+  let stopped = false;
 
   const addError = (e: ReadError) => {
     if (!readErrors.some((x) => x.path === e.path && x.message === e.message)) readErrors.push(e);
   };
 
-  const outcome = (): WorkspaceOutcome => {
+  /**
+   * The outcome so far. A `partial` one (pushed to the page while the run goes on) lists at most
+   * `PARTIAL_MAX_HITS` hits, confirmed first, each with a few places and no per-file counts; its counts, tokens and
+   * coverage are exact. The final outcome lists every hit.
+   */
+  const outcome = (partialView = false): WorkspaceOutcome => {
     const counts: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
+    const tokens: SearchCounts = { confirmed: 0, maybe: 0, no: 0, undecided: 0 };
     const hits: WorkspaceHit[] = [];
+    let omittedWords = 0;
     for (const lane of lanes.values()) {
       for (const k of Object.keys(counts) as (keyof SearchCounts)[]) counts[k] += lane.counts[k];
-      for (const h of lane.hits.values())
+      omittedWords += lane.omitted.size;
+      for (const h of lane.hits.values()) {
+        tokens[h.answer] += h.occurrenceCount;
         hits.push(lane.project === undefined ? h : { ...h, project: lane.project });
+      }
     }
     hits.sort((a, b) => ORDER[a.answer] - ORDER[b.answer]);
+    const listed = partialView
+      ? hits
+          .slice(0, PARTIAL_MAX_HITS)
+          .map((h) => ({ ...h, occurrences: h.occurrences.slice(0, PARTIAL_PLACES), perFile: {} }))
+      : hits;
+    const readErrorFiles = new Set(readErrors.map((e) => e.path)).size;
+    const filesTotal =
+      files +
+      skipped.length +
+      readErrorFiles +
+      omitted.files +
+      omitted.oversize +
+      omitted.overTotal;
     const first = lanes.values().next().value as Lane | undefined;
     return {
-      hits,
+      hits: listed,
       counts,
       deadlineSettled,
       files,
@@ -150,7 +193,23 @@ async function runStream(
       resolved: first?.resolved.resolved ?? ([] as ResolvedToken[]),
       prescreened,
       limits,
+      coverage: {
+        words: { searched: distinct, total: distinct + omittedWords },
+        files: { searched: files, total: filesTotal },
+      },
+      tokens,
+      confirm: {
+        survivors: confirming?.total ?? survivorCount(),
+        parsed: confirming?.done ?? 0,
+        stopped,
+      },
     };
+  };
+
+  const survivorCount = () => {
+    let n = 0;
+    for (const l of lanes.values()) n += l.survivors.size;
+    return n;
   };
 
   const progress = (path?: string) => {
@@ -168,6 +227,7 @@ async function runStream(
       confirmed,
       maybe,
       prescreened,
+      ...(confirming ? { confirming: { ...confirming } } : {}),
     });
   };
 
@@ -178,39 +238,130 @@ async function runStream(
     // Spell-checker case policy: a capitalised word is also screened in lowercase, and the lowercase
     // answer stands for it when its own is `no`. The extra forms are screened, never reported.
     const sent = [...new Set([...words, ...words.map(lower)])];
-    const r = await searchMorphemes(lane.deps, lane.resolved.query, sent, {
-      ...(signal ? { signal } : {}),
-      maxConfirm: confirmLeft,
-      restrict: lane.resolved.restrict,
-    });
+    const r = await screenMorphemes(lane.deps, lane.resolved.query, sent, signal);
     if (!r.ok) return r;
-    confirmLeft = Math.max(0, confirmLeft - r.value.parsed);
+    lane.objects = r.value.objects;
     deadlineSettled += r.value.deadlineSettled;
-    const answered = new Map<string, SearchHit>(r.value.hits.map((h) => [h.wordform, h]));
+    const rows = new Map(r.value.rows.map((row) => [row.wordform, row]));
     for (const w of words) {
-      const own = answered.get(w);
-      const viaLower = own ? undefined : answered.get(lower(w));
-      const hit = own ?? viaLower;
-      if (!hit) {
+      const own = rows.get(w);
+      const low = rows.get(lower(w));
+      const ownLives = own !== undefined && own.answer !== "no";
+      const lowLives = low !== undefined && low.answer !== "no" && lower(w) !== w;
+      // The word as written stands for itself; its lowercase form stands in only when the word's own answer is no.
+      const stand = ownLives ? own : lowLives ? low : undefined;
+      if (!stand || stand.answer === "no") {
         lane.counts.no++;
         continue;
       }
       const f = lane.pending.get(w);
-      lane.counts[hit.answer]++;
+      lane.counts[stand.answer]++;
+      lane.survivors.set(w, { own: ownLives, lower: lowLives });
       lane.hits.set(w, {
-        ...hit,
         wordform: w,
-        ...(viaLower ? { via: "lowercase" as const } : {}),
+        answer: stand.answer,
+        analyses: [],
+        ...(ownLives ? {} : { via: "lowercase" as const }),
         occurrences: f?.occurrences ?? [],
         occurrenceCount: f?.count ?? 0,
+        perFile: Object.fromEntries(f?.perFile ?? []),
       });
     }
     screened += words.length;
     lane.pending.clear();
+    partial();
+    return { ok: true, value: undefined };
+  }
+
+  function partial(): void {
     const now = Date.now();
     if (opts.onPartial && now - lastPartial >= (opts.partialMs ?? 750)) {
       lastPartial = now;
-      opts.onPartial(outcome());
+      opts.onPartial(outcome(true));
+    }
+  }
+
+  /**
+   * Parses the survivors, most frequent first (#221), so what a cancel or a limit leaves unparsed is the least
+   * used. A cancel here is not a failure: the run ends with what was parsed, the rest stay Maybe with the reason
+   * `confirm.stopped`, and the outcome says so.
+   */
+  async function confirmSurvivors(): Promise<Result<void>> {
+    const queue: { lane: Lane; word: string }[] = [];
+    for (const lane of lanes.values())
+      for (const word of lane.survivors.keys()) queue.push({ lane, word });
+    const count = (item: { lane: Lane; word: string }) =>
+      item.lane.hits.get(item.word)?.occurrenceCount ?? 0;
+    queue.sort((x, y) => count(y) - count(x));
+    confirming = { done: 0, total: queue.length };
+    let budget = limits.maxConfirm ?? Number.POSITIVE_INFINITY;
+    progress();
+    for (const [at, { lane, word }] of queue.entries()) {
+      const hit = lane.hits.get(word);
+      const surv = lane.survivors.get(word);
+      if (!hit || !surv || !lane.objects) continue;
+      if (signal?.aborted || budget <= 0) {
+        // Everything from here on is unparsed.
+        const why = signal?.aborted ? "confirm.stopped" : "confirm.limit";
+        if (signal?.aborted) stopped = true;
+        for (const rest of queue.slice(at)) {
+          const h = rest.lane.hits.get(rest.word);
+          if (h) h.reason = why;
+        }
+        break;
+      }
+      const tries = [
+        ...(surv.own ? [word] : []),
+        ...(surv.lower ? [lowerCase(word, lane.tag)] : []),
+      ];
+      let settled = false;
+      let cutShort = false;
+      for (const form of tries) {
+        if (budget <= 0) {
+          cutShort = true;
+          break;
+        }
+        budget--;
+        const c = await confirmWord(lane.deps, lane.objects, form, {
+          ...(signal ? { signal } : {}),
+          restrict: lane.resolved.restrict,
+        });
+        if (!c.ok) {
+          // A cancel in flight: this word stays unparsed with the rest.
+          if (c.error.code !== "cancelled") return c;
+          stopped = true;
+          for (const rest of queue.slice(at)) {
+            const h = rest.lane.hits.get(rest.word);
+            if (h) h.reason = "confirm.stopped";
+          }
+          return { ok: true, value: undefined };
+        }
+        if (c.value.kind === "no") continue; // the lowercase form, if it survived, is tried next
+        if (form === word) delete hit.via;
+        else hit.via = "lowercase";
+        settled = true;
+        if (c.value.kind === "used") {
+          lane.counts[hit.answer]--;
+          lane.counts.confirmed++;
+          hit.answer = "confirmed";
+          hit.analyses = c.value.analyses;
+          delete hit.reason;
+        } else hit.reason = c.value.reason;
+        break;
+      }
+      if (!settled) {
+        if (cutShort) hit.reason = "confirm.limit";
+        else {
+          // Every form was parsed and none uses the queried object: not a hit.
+          lane.counts[hit.answer]--;
+          lane.counts.no++;
+          lane.hits.delete(word);
+        }
+      }
+      lane.survivors.delete(word);
+      confirming.done++;
+      progress();
+      partial();
     }
     return { ok: true, value: undefined };
   }
@@ -221,6 +372,7 @@ async function runStream(
       const hit = lane.hits.get(w);
       if (hit) {
         hit.occurrenceCount += f.count;
+        for (const [path, n] of f.perFile) hit.perFile[path] = (hit.perFile[path] ?? 0) + n;
         for (const o of f.occurrences) {
           if (hit.occurrences.length >= STREAM_MAX_OCCURRENCES) break;
           hit.occurrences.push(o);
@@ -230,6 +382,8 @@ async function runStream(
       const wait = lane.pending.get(w);
       if (wait) {
         wait.count += f.count;
+        for (const [path, n] of f.perFile)
+          wait.perFile.set(path, (wait.perFile.get(path) ?? 0) + n);
         for (const o of f.occurrences) {
           if (wait.occurrences.length >= STREAM_MAX_OCCURRENCES) break;
           wait.occurrences.push(o);
@@ -240,11 +394,16 @@ async function runStream(
       if (lane.seen.has(w)) continue;
       if (distinct >= limits.maxWordforms) {
         truncated += f.count;
+        lane.omitted.add(w);
         continue;
       }
       distinct++;
       lane.seen.add(w);
-      lane.pending.set(w, { occurrences: [...f.occurrences], count: f.count });
+      lane.pending.set(w, {
+        occurrences: [...f.occurrences],
+        count: f.count,
+        perFile: new Map(f.perFile),
+      });
     }
   }
 
@@ -318,6 +477,10 @@ async function runStream(
     if (!done.ok) return done;
   }
   progress();
+  if (signal?.aborted) return cancelled();
+  const confirmed = await confirmSurvivors();
+  if (!confirmed.ok) return confirmed;
+  progress();
   return { ok: true, value: outcome() };
 }
 
@@ -336,6 +499,8 @@ const newLane = (
   seen: new Set(),
   pending: new Map(),
   hits: new Map(),
+  survivors: new Map(),
+  omitted: new Set(),
   counts: { confirmed: 0, maybe: 0, no: 0, undecided: 0 },
 });
 

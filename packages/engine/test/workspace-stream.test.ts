@@ -15,6 +15,7 @@ const lexicon = {
   msasByGloss: () => [],
   stemMsasByCategory: () => [],
   classToken: () => undefined,
+  entryOfForm: () => undefined,
 };
 
 /** A screen that keeps every word holding the root, and records each request: a stand-in for the tam grammar. */
@@ -55,6 +56,7 @@ function fakeEngine(hooks: { onScreen?: (call: number) => void } = {}) {
     },
     segment: segmenter.segment.bind(segmenter),
     analyze: async () => ({ ok: false as const, error: { code: "unavailable", message: "stub" } }),
+    readings: async () => ({ ok: false as const, error: { code: "unavailable", message: "stub" } }),
     screen,
   };
   return { engine, requests, track };

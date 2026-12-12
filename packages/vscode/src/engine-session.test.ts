@@ -311,6 +311,7 @@ describe("EngineSession", () => {
         stemPreview: (w, s, c, o) => inner.stemPreview(w, s, c, o),
         inventory: (o) => inner.inventory(o),
         lexicon: (d, o) => inner.lexicon(d, o),
+        readings: () => new Promise(() => {}),
         analyze: () =>
           new Promise((resolve) => {
             finish = () => resolve({ ok: false, error: { code: "cancelled", message: "stopped" } });

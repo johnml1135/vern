@@ -20,6 +20,7 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordReadings,
 } from "./types.ts";
 
 /** A parse that says something about the word; an error, a cap or an unfinished parse is asked again. */
@@ -191,6 +192,11 @@ export class CachingEngine implements PanGlossEngine {
       this.#grammar = id;
     }
     return id;
+  }
+
+  /** Untraced readings are as cheap as a lookup, so they are not memoised. */
+  readings(word: string, opts?: RequestOptions): Promise<Result<WordReadings>> {
+    return this.#inner.readings(word, opts);
   }
 
   async analyze(word: string, opts: AnalyzeOptions = {}): Promise<Result<WordAnalysis>> {

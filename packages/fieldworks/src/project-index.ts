@@ -355,6 +355,23 @@ export class ProjectIndex {
     return own.find((s) => s.msa?.toLowerCase() === msaId.toLowerCase()) ?? own[0];
   }
 
+  #formOwners: Map<string, string> | undefined;
+
+  /**
+   * The entry whose lexeme form or an alternate form is this MoForm (case-insensitive guid), as an untraced parse
+   * names a morph by its form; undefined when no entry owns it.
+   */
+  entryOfForm(formId: string): string | undefined {
+    if (!this.#formOwners) {
+      const owners = new Map<string, string>();
+      for (const e of this.entries.values())
+        for (const f of [e.lexemeForm, ...e.alternateForms])
+          if (f) owners.set(f.toLowerCase(), e.id);
+      this.#formOwners = owners;
+    }
+    return this.#formOwners.get(formId.toLowerCase());
+  }
+
   /**
    * The analyses (MSAs) whose gloss equals `gloss` (NFC, ignoring case), as Motif's class token does:
    * the gloss of the sense linked to the MSA, in the first analysis writing system that has one.

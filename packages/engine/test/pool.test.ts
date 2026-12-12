@@ -301,6 +301,9 @@ class StubEngine implements PanGlossEngine {
   analyze(): never {
     throw new Error("not used");
   }
+  readings(): never {
+    throw new Error("not used");
+  }
   screen(): never {
     throw new Error("not used");
   }

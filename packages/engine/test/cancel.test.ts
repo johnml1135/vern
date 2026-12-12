@@ -340,10 +340,12 @@ describe("ServeEngine and search with an abort signal", () => {
       msasByGloss: () => [],
       stemMsasByCategory: () => [],
       classToken: () => undefined,
+      entryOfForm: () => undefined,
     };
     const refuses = {
       state: e.state,
       analyze: e.analyze.bind(e),
+      readings: e.readings.bind(e),
       segment: e.segment.bind(e),
       screen: async () => {
         throw new Error("a cancelled search must not screen");

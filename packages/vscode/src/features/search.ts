@@ -3,6 +3,7 @@ import {
   collectFiles,
   DEFAULT_FILE_LIMITS,
   DEFAULT_SEARCH_LIMITS,
+  exportSearch,
   type FileCandidate,
   type FileOmissions,
   isSearchable,
@@ -102,7 +103,6 @@ export function searchLimits(): SearchLimits {
     maxFiles: n("maxFiles", DEFAULT_SEARCH_LIMITS.maxFiles),
     maxFileBytes: Math.round(n("maxFileSizeMB", DEFAULT_SEARCH_LIMITS.maxFileBytes / 1e6) * 1e6),
     maxWordforms: n("maxWordforms", DEFAULT_SEARCH_LIMITS.maxWordforms),
-    maxConfirm: n("maxConfirm", DEFAULT_SEARCH_LIMITS.maxConfirm),
   };
 }
 
@@ -360,6 +360,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
               screened: p.screened,
               confirmed: p.confirmed,
               maybe: p.maybe,
+              ...(p.confirming ? { confirming: p.confirming } : {}),
             },
           }),
         onPartial: (partial: WorkspaceOutcome) => report({ partial }),
@@ -446,12 +447,45 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       controller.cancel();
       return null;
     },
+    "search.export": async ({ action }) => {
+      await exportResults(action);
+      return null;
+    },
     "search.entries": (q) => entryChoices(deps.session.index, q),
     "occurrence.open": async ({ occurrence }) => {
       await open(occurrence);
       return null;
     },
   };
+  /** Copies the listed hits as TSV, or saves them as CSV (#227). Only a finished search has an answer to export. */
+  async function exportResults(action: "copy-tsv" | "save-csv"): Promise<void> {
+    const { status, outcome } = controller.state;
+    if (status !== "done" || !outcome) {
+      void vscode.window.showInformationMessage("Vern: finish a search before exporting its hits.");
+      return;
+    }
+    const rows = outcome.hits.filter((h) => h.answer !== "no").length;
+    if (action === "copy-tsv") {
+      await vscode.env.clipboard.writeText(exportSearch(outcome, "tsv"));
+      void vscode.window.showInformationMessage(`Vern: copied ${rows} words as TSV.`);
+      return;
+    }
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const target = await vscode.window.showSaveDialog({
+      title: "Vern: save the search hits as CSV",
+      filters: { CSV: ["csv"] },
+      ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, "vern-search.csv") } : {}),
+    });
+    if (!target) return;
+    await vscode.workspace.fs.writeFile(
+      target,
+      new TextEncoder().encode(exportSearch(outcome, "csv")),
+    );
+    void vscode.window.showInformationMessage(
+      `Vern: saved ${rows} words to ${vscode.workspace.asRelativePath(target)}.`,
+    );
+  }
+
   /** Sets the folder the next search reads: all of the workspace, the active file's folder, or a chosen one. */
   async function chooseScope(kind: "workspace" | "current" | "pick"): Promise<boolean> {
     let next: vscode.Uri | undefined;
@@ -522,7 +556,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         try {
           await controller.start(query, (p) =>
             progress.report({
-              message: `${p.files} files, ${p.wordforms} words, ${p.screened} screened`,
+              message: p.confirming
+                ? `parsing ${p.confirming.done} of ${p.confirming.total} words`
+                : `${p.files} files, ${p.wordforms} words, ${p.screened} screened`,
             }),
           );
         } finally {

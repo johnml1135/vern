@@ -26,6 +26,7 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordReadings,
 } from "./types.ts";
 import { STEMS_BATCH_CAPABILITY, STEMS_DEFAULT_LIMIT, STEMS_MAX_WORDS } from "./types.ts";
 
@@ -135,6 +136,30 @@ export class FakeEngine implements PanGlossEngine {
         guessed: false,
         workSteps: 0,
         elapsedMs: 0,
+      },
+    };
+  }
+
+  /** The recorded analyses' morph ids; a word with none recorded is a no-parse. */
+  async readings(word: string, opts: RequestOptions = {}): Promise<Result<WordReadings>> {
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    const known = this.#data.analyses[word];
+    const readings = (known?.analyses ?? []).map((a) =>
+      a.morphs.map((m) => ({
+        form: m.formId,
+        msa: m.msaId,
+        ...(m.inflTypeId ? { inflType: m.inflTypeId } : {}),
+      })),
+    );
+    return {
+      ok: true,
+      value: {
+        word,
+        status: known?.status ?? "no-parse",
+        capped: known?.capped ?? false,
+        readings,
+        unavailable: 0,
       },
     };
   }

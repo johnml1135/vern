@@ -9,11 +9,12 @@ import { describe, expect, it } from "vitest";
 import { addSpellingMarks } from "../../../../scripts/witness-copy.mjs";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
 import {
+  confirmWord,
   describeHasStemClasses,
   ServeClient,
   ServeEngine,
   type ServeError,
-  searchMorphemes,
+  screenMorphemes,
 } from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
@@ -92,12 +93,26 @@ describe.skipIf(!bin || !fwdata)("live screen and search", () => {
       expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
       const s = await engine.screen([{ kind: "root", id: ROOT_GA }], ["ga", "taga", "tada", "da"]);
       expect(s.ok && s.value.rows.map((r) => r.answer)).toEqual(["maybe", "maybe", "no", "no"]);
-      const found = await searchMorphemes({ engine }, query(ROOT_GA), ["ga", "taga", "tada", "da"]);
-      expect(found.ok && found.value.hits.map((h) => [h.wordform, h.answer])).toEqual([
-        ["ga", "confirmed"],
-        ["taga", "confirmed"],
+      const screened = await screenMorphemes({ engine }, query(ROOT_GA), [
+        "ga",
+        "taga",
+        "tada",
+        "da",
       ]);
-      const stale = await searchMorphemes(
+      if (!screened.ok) throw new Error(screened.error.message);
+      // The untraced parse names forms; the lexicon says which entry owns them (here: from one trace).
+      const traced = await engine.analyze("ga");
+      const owner = traced.ok
+        ? traced.value.analyses[0]?.morphs.find((m) => m.entryId === ROOT_GA)
+        : undefined;
+      const lexicon = { entryOfForm: (f: string) => (f === owner?.formId ? ROOT_GA : undefined) };
+      const used: string[] = [];
+      for (const row of screened.value.rows.filter((r) => r.answer !== "no")) {
+        const c = await confirmWord({ engine, lexicon }, screened.value.objects, row.wordform);
+        if (c.ok && c.value.kind === "used") used.push(row.wordform);
+      }
+      expect(used).toEqual(["ga", "taga"]);
+      const stale = await screenMorphemes(
         { engine },
         query("00000000-0000-0000-0000-000000000001"),
         ["ga"],

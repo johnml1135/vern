@@ -1,5 +1,5 @@
 import { isObj } from "../internal/util.ts";
-import type { Analysis, Morph, Result, ScreenObject } from "../types.ts";
+import type { Analysis, Morph, ReadingMorph, Result, ScreenObject } from "../types.ts";
 
 const unsupported = <T>(message: string): Result<T> => ({
   ok: false,
@@ -62,6 +62,29 @@ export function morphMatches(
   }
   if (o.kind === "affix") return same(m.msaId, o.id) || same(m.inflTypeId, o.id);
   return false;
+}
+
+/**
+ * Whether a reading's morph ids use a queried object: the untraced twin of `morphMatches`. A root is the entry that
+ * owns the morph's form (`entryOfForm`); an affix is its MSA or inflection type.
+ */
+export function readingUses(
+  reading: readonly ReadingMorph[],
+  objects: ScreenObject[],
+  entryOfForm: (formId: string) => string | undefined,
+  restrict?: ReadonlyMap<string, ReadonlySet<string>>,
+): boolean {
+  return reading.some((m) =>
+    objects.some((o) => {
+      if (o.kind === "root") {
+        if (!same(entryOfForm(m.form), o.id)) return false;
+        const only = restrict?.get((o.id as string).toLowerCase());
+        return only === undefined || only.has(m.msa.toLowerCase());
+      }
+      if (o.kind === "affix") return same(m.msa, o.id) || same(m.inflType, o.id);
+      return false;
+    }),
+  );
 }
 
 export const matchingAnalyses = (

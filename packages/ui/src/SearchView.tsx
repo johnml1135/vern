@@ -29,6 +29,7 @@ import {
 import "./primitives/theme.css";
 import "./SearchView.css";
 import type { EntryChoice, SearchState } from "./protocol.ts";
+import { reasonText } from "./reasons.ts";
 
 export interface SearchViewProps {
   state: SearchState;
@@ -37,6 +38,8 @@ export interface SearchViewProps {
   /** Where the next search looks (`search.scope`). */
   onScope: (kind: "workspace" | "current" | "pick") => void;
   onOpen: (occurrence: Occurrence) => void;
+  /** Copy the listed hits as TSV, or save them as CSV (`search.export`). */
+  onExport: (action: "copy-tsv" | "save-csv") => void;
   /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
   onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[] | null>;
 }
@@ -54,7 +57,11 @@ const HEADLINES: Record<string, string> = {
 
 const GROUPS: { answer: Exclude<SearchAnswer, "no">; title: string; hint: string }[] = [
   { answer: "confirmed", title: "Confirmed", hint: "a parse of the word uses it" },
-  { answer: "maybe", title: "Maybe", hint: "the screen cannot rule it out; no parse settled it" },
+  {
+    answer: "maybe",
+    title: "Maybe",
+    hint: "the screen cannot rule it out and a parse did not settle it; the reason says why",
+  },
   { answer: "undecided", title: "Undecided", hint: "the screen could not decide" },
 ];
 
@@ -108,6 +115,18 @@ function byFile(hits: WorkspaceHit[]): FileGroup[] {
   return none.length > 0 ? [...groups, { path: undefined, rows: none }] : groups;
 }
 
+/** "Searched 20,000 of 30,188 words in 450 of 450 files", with `Partial: ` in front when anything was left out. */
+function coverageSentence(c: NonNullable<WorkspaceOutcome["coverage"]>, partial: boolean): string {
+  const n = (x: number) => x.toLocaleString("en-US");
+  const body = `searched ${n(c.words.searched)} of ${n(c.words.total)} words in ${n(c.files.searched)} of ${n(c.files.total)} files`;
+  return partial ? `Partial: ${body}` : `${body[0]?.toUpperCase()}${body.slice(1)}`;
+}
+
+/** "12 confirmed (340 tokens)": words and the tokens they stand for. */
+function answerCount(words: number, tokens: number, answer: string): string {
+  return `${words} ${answer} (${tokens} ${tokens === 1 ? "token" : "tokens"})`;
+}
+
 /** The wordform with the first picked morpheme form found in it marked, else the whole word. */
 function Marked({ word, needles }: { word: string; needles: string[] }) {
   const lower = word.toLowerCase();
@@ -149,7 +168,7 @@ const HitRow = memo(function HitRow({
     hit.wordform + (place ? ` :${place.line + 1}` : ""),
     hit.answer !== "confirmed" ? ANSWER_WORD[hit.answer] : "",
     hit.project ? projectName(hit.project) : "",
-    hit.reason ?? "",
+    hit.reason ? reasonText(hit.reason) : "",
     hit.via === "lowercase" ? "found as lowercase" : "",
     more > 0 ? `+${more} more` : "",
     ...hit.analyses.map(morphLine),
@@ -173,7 +192,7 @@ const HitRow = memo(function HitRow({
             <span className="vern-hit-part">{ANSWER_WORD[hit.answer]}</span>
           ) : null}
           {hit.project ? <span className="vern-hit-part">{projectName(hit.project)}</span> : null}
-          {hit.reason ? <span className="vern-hit-part">{hit.reason}</span> : null}
+          {hit.reason ? <span className="vern-hit-part">{reasonText(hit.reason)}</span> : null}
           {hit.via === "lowercase" ? (
             <span className="vern-hit-part">found as lowercase</span>
           ) : null}
@@ -334,6 +353,7 @@ export function SearchView({
   onCancel,
   onScope,
   onOpen,
+  onExport,
   onEntries,
 }: SearchViewProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -430,10 +450,19 @@ export function SearchView({
     [allGroups, shown],
   );
   const filesWithHits = allGroups.filter((g) => g.path !== undefined).length;
-  const unconfirmed = (o?.hits ?? []).filter((h) => h.reason === "confirm.limit").length;
-  const incomplete =
+  const unparsed = (o?.hits ?? []).filter(
+    (h) => h.reason === "confirm.stopped" || h.reason === "confirm.limit",
+  ).length;
+  const cover = o?.coverage;
+  const partial =
     o !== undefined &&
-    (o.truncated > 0 || o.omitted.files > 0 || o.omitted.oversize > 0 || unconfirmed > 0);
+    (o.truncated > 0 ||
+      o.omitted.files > 0 ||
+      o.omitted.oversize > 0 ||
+      o.omitted.overTotal > 0 ||
+      unparsed > 0 ||
+      (cover !== undefined &&
+        (cover.words.searched < cover.words.total || cover.files.searched < cover.files.total)));
   const placesComplete = (o?.hits ?? []).every((h) => h.occurrenceCount <= h.occurrences.length);
   return (
     <div className="vern-search" ref={root}>
@@ -502,10 +531,13 @@ export function SearchView({
       </div>
       {running ? (
         <Alert>
-          Searching
-          {state.progress
-            ? `: ${state.progress.files} files read, ${state.progress.wordforms} words found, ${state.progress.screened} screened`
-            : "..."}
+          {state.progress?.confirming
+            ? `Parsing the words the screen could not rule out: ${state.progress.confirming.done} of ${state.progress.confirming.total}. Cancel now keeps what is parsed.`
+            : `Searching${
+                state.progress
+                  ? `: ${state.progress.files} files read, ${state.progress.wordforms} words found, ${state.progress.screened} screened`
+                  : "..."
+              }`}
         </Alert>
       ) : null}
       {state.status === "cancelled" ? <Alert>Search cancelled.</Alert> : null}
@@ -519,16 +551,42 @@ export function SearchView({
       {(state.status === "done" || running) && o ? (
         <div className="vern-search-results">
           <p role="status">
-            {running ? "Partial result so far: " : incomplete ? "Incomplete, see below: " : ""}
+            {running ? "Partial result so far. " : ""}
+            {cover ? <strong>{coverageSentence(cover, partial)}. </strong> : null}
             {[
-              `${o.counts.confirmed} confirmed`,
-              `${o.counts.maybe} maybe`,
-              ...(o.counts.undecided > 0 ? [`${o.counts.undecided} undecided`] : []),
+              answerCount(o.counts.confirmed, o.tokens.confirmed, "confirmed"),
+              answerCount(o.counts.maybe, o.tokens.maybe, "maybe"),
+              ...(o.counts.undecided > 0
+                ? [answerCount(o.counts.undecided, o.tokens.undecided, "undecided")]
+                : []),
             ].join(" · ")}
             {filesWithHits > 0
               ? ` in ${placesComplete ? "" : "at least "}${filesWithHits} ${filesWithHits === 1 ? "file" : "files"} with hits`
               : ""}
+            {o.confirm.stopped
+              ? `. Stopped: ${o.confirm.parsed} of ${o.confirm.survivors} words were parsed`
+              : ""}
           </p>
+          {running && o.hits.length < o.counts.confirmed + o.counts.maybe + o.counts.undecided ? (
+            <p className="vern-muted" role="note">
+              Listing the first {o.hits.length} words while the search runs; the counts above are
+              exact, and every word is listed when it ends.
+            </p>
+          ) : null}
+          {!running ? (
+            <div className="vern-search-export">
+              <Button variant="secondary" onClick={() => onExport("copy-tsv")}>
+                Copy as TSV
+              </Button>
+              <Button variant="secondary" onClick={() => onExport("save-csv")}>
+                Save as CSV
+              </Button>
+              <span className="vern-muted">
+                form, answer, tokens, files, analysis, tokens per file, reason; a first line says
+                what was covered
+              </span>
+            </div>
+          ) : null}
           <div className="vern-chips">
             {GROUPS.map((g) => (
               <ToggleChip
@@ -555,9 +613,9 @@ export function SearchView({
           ) : null}
           {o.truncated > 0 ? (
             <p role="note">
-              {o.truncated} occurrences of further wordforms were not searched: more than{" "}
-              {o.limits?.maxWordforms ?? "the limit of"} distinct words. Raise{" "}
-              <code>vern.search.maxWordforms</code> to search them.
+              {o.coverage.words.total - o.coverage.words.searched} words ({o.truncated} occurrences)
+              were not searched: more than {o.limits?.maxWordforms ?? "the limit of"} distinct
+              words. Raise <code>vern.search.maxWordforms</code> to search them.
             </p>
           ) : null}
           {o.omitted.files > 0 ? (
@@ -574,11 +632,9 @@ export function SearchView({
               <code>vern.search.maxFileSizeMB</code> to read them.
             </p>
           ) : null}
-          {unconfirmed > 0 ? (
+          {unparsed > 0 ? (
             <p role="note">
-              {unconfirmed} words were not confirmed by a parse (limit{" "}
-              {o.limits?.maxConfirm ?? "reached"}); they stay Maybe. Raise{" "}
-              <code>vern.search.maxConfirm</code> to parse more of them.
+              {unparsed} words were not parsed, so they stay Maybe. Search again to parse them.
             </p>
           ) : null}
           {o.prescreened ? (

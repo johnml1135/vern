@@ -81,14 +81,20 @@ export class SearchController {
     let last = 0;
     const report = (rep: SearchReport) => {
       if (this.#running !== mine) return;
-      const { project, scope } = this.state;
+      const { project, scope, outcome: kept } = this.state;
+      // A progress-only report (every parse sends one) must not drop the hits the last partial brought.
+      const outcome = rep.partial ?? kept;
       this.state = {
         query,
         status: "running",
         ...(project ? { project } : {}),
         ...(scope ? { scope } : {}),
-        ...(rep.progress ? { progress: rep.progress } : {}),
-        ...(rep.partial ? { outcome: rep.partial, partial: true as const } : {}),
+        ...(rep.progress
+          ? { progress: rep.progress }
+          : this.state.progress
+            ? { progress: this.state.progress }
+            : {}),
+        ...(outcome ? { outcome, partial: true as const } : {}),
       };
       const now = Date.now();
       if (now - last < REPORT_EVERY_MS) return;
@@ -118,8 +124,11 @@ export class SearchController {
   cancel(): void {
     const running = this.#running;
     if (!running) return;
-    this.#running = undefined;
     running.abort.abort();
+    // While the survivors are being parsed a cancel ends the run with what it parsed (#221): the run's own
+    // outcome, marked stopped, becomes the state, so it is not dropped here.
+    if (this.state.progress?.confirming) return;
+    this.#running = undefined;
     const { project, scope } = this.state;
     this.state = {
       query: this.state.query,
