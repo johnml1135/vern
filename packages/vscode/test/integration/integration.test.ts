@@ -317,13 +317,21 @@ suite("vern integration on the tam sample", () => {
       findings.length < m.wordList.lines * 0.9,
       `${findings.length} of 56,000 lines marked`,
     );
+    // VS Code holds a diagnostic for every finding, the last line's too (44,734 of them here). It draws only the first
+    // 500 of a file as squiggles, so the picture below cannot show one on line 56,000 (#283).
+    const diags = vscode.languages.getDiagnostics(doc.uri);
+    assert.strictEqual(diags.length, findings.length, "every finding is a VS Code diagnostic");
+    assert.ok(
+      diags.some((d) => d.range.start.line === m.wordList.lines - 1),
+      "the last line has its diagnostic",
+    );
     // Cursor inside the last word, hover open: the squiggle and the message are in the picture, with Spell: on.
     const editor = vscode.window.activeTextEditor;
     assert.ok(editor);
     const inWord = last.range.start.translate(0, 2);
     editor.selection = new vscode.Selection(inWord, inWord);
     editor.revealRange(last.range, vscode.TextEditorRevealType.InCenter);
-    await sleep(1500);
+    await sleep(3000);
     await vscode.commands.executeCommand("editor.action.showHover");
     await takeScreenshot("spell-56k-last-line", { theme: "light", settleMs: 3500 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
