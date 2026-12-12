@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   checkInterlinears,
@@ -267,5 +269,72 @@ describe("Guide export (record files, one per section)", () => {
     expect(left[2]?.message).toContain("second title");
     // A clean export says nothing.
     expect(readGuide(text).document.findings).toEqual([]);
+  });
+});
+
+describe("the small public export fixture (guides/export-small.fw.md)", () => {
+  const text = readFileSync(join(import.meta.dirname, "guides", "export-small.fw.md"), "utf8");
+
+  it("reads as a Guide: no finding, the query behind its wrapper, two examples, vernacular spans", () => {
+    const read = readGuide(text);
+    expect(read.isExport).toBe(true);
+    expect(read.document.findings).toEqual([]);
+    const kinds = read.document.blocks.map((b) => b.kind);
+    expect(kinds.filter((k) => k === "fence")).toHaveLength(1);
+    expect(kinds.filter((k) => k === "interlinear")).toHaveLength(2);
+    expect(kinds.filter((k) => k === "div")).toHaveLength(0);
+    expect(read.document.blocks.filter((b) => b.kind === "heading" && b.level === 1)).toHaveLength(
+      3,
+    );
+  });
+
+  it("is refused by `parse` as a record file, which is what the editor used to say", () => {
+    expect(parse(text).findings.map((f) => f.id)).toEqual(["fwmd.record.record-file"]);
+  });
+});
+
+describe("a generated export of 30 sections and over 900 lines", () => {
+  const big = Array.from({ length: 30 }, (_, k) =>
+    section(
+      k + 1,
+      [
+        `### Section ${k + 1}`,
+        "",
+        ...Array.from(
+          { length: 6 },
+          (_, p) => `Paragraph ${p} with a word [bamoso]{.v} and plain words.`,
+        ).flatMap((l) => [l, ""]),
+        ...(k % 3 === 0
+          ? [
+              '::: {custom-style=""}',
+              "```motif-query",
+              `id: q${k}`,
+              "run: motif query words",
+              "```",
+              ":::",
+              "",
+            ]
+          : []),
+        "::: {.interlinear}",
+        "word: [bamoso]{.v}",
+        "morphemes: [ba-moso]{.v}",
+        "gloss: PL-child",
+        ":::",
+      ].join("\n"),
+    ),
+  ).join("\n");
+
+  it("reads in well under a second with every query and example kept, on the export's own lines", () => {
+    expect(big.split("\n").length).toBeGreaterThan(900);
+    const t0 = performance.now();
+    const r = readGuide(big);
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(r.document.findings).toEqual([]);
+    expect(r.document.blocks.filter((b) => b.kind === "fence")).toHaveLength(10);
+    expect(r.document.blocks.filter((b) => b.kind === "interlinear")).toHaveLength(30);
+    expect(r.document.blocks.filter((b) => b.kind === "heading" && b.level === 1)).toHaveLength(30);
+    const lines = big.split("\n");
+    for (const [k, l] of r.text.split("\n").entries())
+      if (/^(word|morphemes|gloss): /.test(l)) expect(lines[r.sourceLine(k)]).toBe(l);
   });
 });

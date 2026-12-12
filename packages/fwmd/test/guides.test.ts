@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   alignInterlinear,
   canonicalize,
+  isGuideExport,
   type Project,
   parse,
   serialize,
@@ -34,7 +35,10 @@ const project: Project = {
   ],
 };
 const options = { tableStyles, project };
-const files = readdirSync(dir).filter((f) => f.endsWith(".fw.md"));
+// A whole-Guide export is not a document: `guide-export.test.ts` reads `export-small.fw.md`.
+const files = readdirSync(dir).filter(
+  (f) => f.endsWith(".fw.md") && !isGuideExport(readFileSync(join(dir, f), "utf8")),
+);
 
 describe("Guide samples", () => {
   it("has samples", () => expect(files.length).toBeGreaterThanOrEqual(3));
