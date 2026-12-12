@@ -639,6 +639,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const fwmdEditor = registerFwmdEditor(context, {
     project: () => (session.index ? projectOf(session.index) : undefined),
     queryResults: (doc) => guide.queryResults(doc),
+    onQueriesChanged: guide.onQueriesChanged,
   });
 
   const words = registerWords(context, {

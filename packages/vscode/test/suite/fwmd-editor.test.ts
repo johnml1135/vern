@@ -17,6 +17,35 @@ async function until(cond: () => boolean | Promise<boolean>, what: string, ms = 
   while (!(await cond()) && Date.now() < deadline) await sleep(40);
   assert.ok(await cond(), `timed out waiting for ${what}`);
 }
+/** Resolves on the first document event after which `cond` holds (checked once up front): no polling. */
+function whenDocument(doc: vscode.TextDocument, cond: () => boolean, what: string, ms = 15_000) {
+  return new Promise<void>((resolve, reject) => {
+    const subs: vscode.Disposable[] = [];
+    const done = (e?: Error) => {
+      clearTimeout(timer);
+      for (const d of subs) d.dispose();
+      if (e) reject(e);
+      else resolve();
+    };
+    const check = () => cond() && done();
+    const timer = setTimeout(() => done(new Error(`timed out waiting for ${what}`)), ms);
+    subs.push(
+      vscode.workspace.onDidChangeTextDocument((e) => e.document === doc && check()),
+      vscode.workspace.onDidSaveTextDocument((d) => d === doc && check()),
+    );
+    check();
+  });
+}
+
+/** Resolves when the page's text satisfies `needle` (a substring that must be there, or must not be). */
+const pageShows = (live: OpenLive, needle: string, present = true, ms = 15_000) =>
+  live.frame.waitForFunction(
+    (a: { n: string; p: boolean }) =>
+      (document.querySelector(".cm-content")?.textContent?.includes(a.n) ?? false) === a.p,
+    { n: needle, p: present },
+    { timeout: ms, polling: "raf" },
+  );
+
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] ?? 0;
 const p95 = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length * 0.95)] ?? 0;
 
@@ -70,6 +99,17 @@ async function installLatencyProbe(live: OpenLive): Promise<void> {
   });
 }
 
+/** A picture of the editor area of the workbench (for the text editor, which has no webview to clip to). */
+async function shotWindow(path: string): Promise<void> {
+  const d = await WebviewDriver.connect();
+  try {
+    const box = await d.page.locator(".editor-group-container").first().boundingBox();
+    await d.page.screenshot({ path, ...(box ? { clip: box } : {}) });
+  } finally {
+    await d.close();
+  }
+}
+
 suite("vern live Guide editor, in real VS Code (#237)", () => {
   let api: VernApi;
   let driver: WebviewDriver;
@@ -97,11 +137,15 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await live.focusEditor();
     await driver.page.keyboard.press("Control+Home");
     await driver.page.keyboard.type("ZQ");
-    await until(() => doc.getText().startsWith("ZQ---"), "the typing to reach the document");
+    await whenDocument(
+      doc,
+      () => doc.getText().startsWith("ZQ---"),
+      "the typing to reach the document",
+    );
     assert.ok(doc.isDirty, "typing makes the document dirty");
 
     await driver.page.keyboard.press("Control+S");
-    await until(() => !doc.isDirty, "Ctrl+S to save");
+    await whenDocument(doc, () => !doc.isDirty, "Ctrl+S to save");
     assert.ok(
       readFileSync(uri.fsPath, "utf8").startsWith("ZQ---"),
       "the file on disk has the typing",
@@ -110,13 +154,11 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     // Undo belongs to the workbench: the page keeps no history of its own, so one stack serves Edit > Undo, the
     // keyboard and the text editor beside it.
     await driver.page.keyboard.press("Control+Z");
-    await until(() => !doc.getText().startsWith("ZQ"), "Ctrl+Z to reach the document");
-    await until(
-      () => live.contentText().then((t) => !t.includes("ZQ")),
-      "the page to follow the undo",
-    );
+    await whenDocument(doc, () => !doc.getText().startsWith("ZQ"), "Ctrl+Z to reach the document");
+    await pageShows(live, "ZQ", false);
     await driver.page.keyboard.press("Control+Shift+Z");
-    await until(() => doc.getText().startsWith("Z"), "Ctrl+Shift+Z to redo");
+    await whenDocument(doc, () => doc.getText().startsWith("Z"), "Ctrl+Shift+Z to redo");
+    await pageShows(live, "ZQ");
 
     // Let the page and the host agree on the redo before the next edit: two edits in one breath are the sync's
     // known race (a line moved under an edit in flight), which a person cannot cause.
@@ -128,14 +170,11 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const edit = new vscode.WorkspaceEdit();
     edit.insert(uri, doc.positionAt(doc.getText().indexOf("The prefix")), "SAVED-ELSEWHERE ");
     await vscode.workspace.applyEdit(edit);
-    await until(
-      async () => (await live.contentText()).includes("SAVED-ELSEWHERE"),
-      "the outside edit in the page",
-    );
+    await pageShows(live, "SAVED-ELSEWHERE");
 
     // Ctrl+F is the page's own find, not the workbench's.
     await driver.page.keyboard.press("Control+F");
-    await until(async () => (await live.frame.locator(".cm-search").count()) > 0, "the find panel");
+    await live.frame.locator(".cm-search").first().waitFor({ timeout: 15_000 });
 
     assert.deepStrictEqual(
       api.fwmdEditor.pageErrors(),
@@ -150,29 +189,31 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const live = await openLive(driver, scratch("mixed.fw.md", read("mixed-scripts.fw.md")));
     await sleep(600);
     // Cards and widgets above the paragraph used to be measured without their margins, so a click landed one line low.
-    for (const [clicked, marked] of [
-      ["borrowed", "{.v}"],
-      ["numbers 1234", "{ws=ar}"],
+    for (const [clicked, start, marked] of [
+      ["borrowed", "The word [", "{.v}"],
+      ["numbers 1234", "[", "{ws=ar}"],
     ] as const) {
       await live.frame.locator(".cm-line", { hasText: clicked }).first().click();
       await driver.page.keyboard.type("Q");
-      await until(() => live.doc.getText().includes("Q"), "the typed letter in the document");
+      await whenDocument(live.doc, () => live.doc.getText().includes("Q"), "the typed letter");
       const line =
         live.doc
           .getText()
           .split("\n")
           .find((l) => l.includes("Q")) ?? "";
+      // Exactly the clicked paragraph (red before the fix: the blank line after it, or the paragraph next to it).
       assert.ok(
-        line.includes(marked) || line.includes(clicked.split(" ")[0] ?? ""),
-        `typed into ${JSON.stringify(line.slice(0, 50))}, not the line clicked (${clicked})`,
+        line.startsWith(start) && line.includes(marked) && line.length > 40,
+        `typed into ${JSON.stringify(line.slice(0, 60))}, not the line clicked (${clicked})`,
       );
-      assert.ok(line.length > 20, "not a blank line");
-      await until(
-        async () => (await live.contentText()).includes(marked),
-        `the markup ${marked} shown on the caret's line`,
-      );
+      assert.ok(line.includes(clicked) || clicked === "numbers 1234", "the clicked paragraph");
+      await pageShows(live, marked);
       await driver.page.keyboard.press("Backspace");
-      await until(() => !live.doc.getText().includes("Q"), "the letter to go again");
+      await whenDocument(
+        live.doc,
+        () => !live.doc.getText().includes("Q"),
+        "the letter to go again",
+      );
     }
   });
 
@@ -297,6 +338,12 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       await config.update("workbench.colorTheme", theme, vscode.ConfigurationTarget.Global);
       await sleep(1500);
       await vscode.commands.executeCommand("notifications.clearAll");
+      // Before: the same file in the plain text editor.
+      const plain = scratch("mixed.fw.md", read("mixed-scripts.fw.md"));
+      await vscode.commands.executeCommand("vscode.openWith", plain, "default");
+      await sleep(1200);
+      await shotWindow(join(dir, `mixed-scripts-text-${name}.png`));
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       const mixed = await openLive(driver, scratch("mixed.fw.md", read("mixed-scripts.fw.md")));
       await sleep(800);
       await mixed.shot(join(dir, `mixed-scripts-${name}.png`));

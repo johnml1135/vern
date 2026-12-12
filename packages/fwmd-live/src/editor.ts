@@ -309,6 +309,9 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
         push();
         return;
       }
+      case "queriesChanged":
+        scheduleQueries(300);
+        return;
       case "config":
         notice.hidden = !msg.config.readOnly;
         view?.dispatch({

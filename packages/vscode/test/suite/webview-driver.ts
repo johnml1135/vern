@@ -74,7 +74,14 @@ export async function openLive(driver: WebviewDriver, uri: vscode.Uri): Promise<
     },
     contentText: () => frame.locator(".cm-content").innerText(),
     shot: async (path) => {
-      const box = await driver.page.locator("iframe.webview").first().boundingBox();
+      // The editor's webview is the biggest one on screen (the sidebar's views are webviews too).
+      const boxes = await driver.page.locator("iframe.webview").evaluateAll((els) =>
+        els.map((e) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        }),
+      );
+      const box = boxes.sort((a, b) => b.width * b.height - a.width * a.height)[0];
       await driver.page.screenshot({ path, ...(box ? { clip: box } : {}) });
     },
   };

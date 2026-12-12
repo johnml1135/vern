@@ -75,6 +75,8 @@ export interface GuideApi {
   queryResults(
     doc: vscode.TextDocument,
   ): Promise<{ line: number; result: GuideQueryResult }[] | undefined>;
+  /** Fires when query results may have changed under an unchanged Guide (the engine loaded, the project or the searched files changed). */
+  readonly onQueriesChanged: vscode.Event<void>;
 }
 
 const SCHEME = "vern-guide";
@@ -491,9 +493,13 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     `**/*.{${SEARCHABLE_EXTENSIONS.join(",")}}`,
   );
   // What the queries search changed: drop their results now, and show the new ones once the burst (a checkout) settles.
+  // Anything that shows query results (the live Guide editor) asks again when this fires: the engine loaded, the
+  // project changed, or the files the queries search changed.
+  const queriesChanged = new vscode.EventEmitter<void>();
   const queries = queryRefresher(queryRuns, () => {
     notify();
     refreshAllProblems();
+    queriesChanged.fire();
   });
   const workspaceChanged = queries.workspaceChanged;
   const onChange = new Map<string, () => void>();
@@ -514,15 +520,18 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.languages.registerFoldingRangeProvider("fwmd", folding),
     vscode.languages.registerCodeLensProvider("fwmd", lenses),
     vscode.commands.registerCommand("vern.guide.run", runGuide),
+    queriesChanged,
     deps.onEngineReady(() => {
       queryRuns.invalidate();
       notify();
       refreshAllProblems();
+      queriesChanged.fire();
     }),
     deps.onProjectChanged(() => {
       queryRuns.invalidate();
       refreshAllProblems();
       notify();
+      queriesChanged.fire();
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));
     }),
@@ -602,6 +611,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     blockLines: () => (previewDoc ? linesOf(previewDoc) : []),
     reveal: revealBlock,
     scrollsPosted: () => scrollsPosted,
+    onQueriesChanged: queriesChanged.event,
     queryResults: async (doc) => {
       const version = doc.version;
       const { document, text, sourceLine } = read(doc.getText());
