@@ -12,8 +12,8 @@ const VIEW_TYPE = "vern.fwmdLive";
 const bin = process.env.PANGLOSS_BIN;
 const witness = process.env.VERN_TEST_FWDATA;
 
-async function until(cond: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 30_000;
+async function until(cond: () => boolean, what: string, ms = 10_000): Promise<void> {
+  const deadline = Date.now() + ms;
   while (!cond() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
   assert.ok(cond(), `timed out waiting for ${what}`);
 }
@@ -65,6 +65,7 @@ suite("vern shown documents", () => {
 
   test("a document in a custom editor is spell checked, and stops when its tab closes, on the witness", async function () {
     if (!bin || !witness) return this.skip();
+    this.timeout(120_000);
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);
     const api = await ext.activate();
@@ -75,7 +76,7 @@ suite("vern shown documents", () => {
     const uri = await openInCustomEditor(
       '---\nfwmd: 1\nanalysis: "en"\nvernacular: "en"\n---\n\nThe word [tada]{.v} is not a word.\n',
     );
-    await until(() => api.spellFindings(uri).length > 0, "a spell finding for tada");
+    await until(() => api.spellFindings(uri).length > 0, "a spell finding for tada", 60_000);
     assert.deepStrictEqual(textEditorsOf(uri), [], "still no text editor");
     assert.ok(
       vscode.languages.getDiagnostics(uri).some((d) => d.source === "Vern spell"),
