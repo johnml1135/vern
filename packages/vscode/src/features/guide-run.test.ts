@@ -117,6 +117,7 @@ describe("starting from the Guide", () => {
                 msasByGloss: () => [],
                 stemMsasByCategory: () => [],
                 classToken: () => undefined,
+                entryOfForm: () => undefined,
               },
             }
           : undefined;
