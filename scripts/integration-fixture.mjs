@@ -192,6 +192,7 @@ export async function prepareFixture(out, cacheDir) {
     project: sample.project,
     workspace,
     guide: `guide/guide-${lang}.fw.md`,
+    guideLines: readFileSync(sample.guide, "utf8").split("\n").length,
     entries: { root: ENTRY_ROOT_SEL, suffix: ENTRY_SUFFIX_AN },
   };
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(full, null, 2)}\n`);

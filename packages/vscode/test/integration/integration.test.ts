@@ -26,6 +26,7 @@ interface Manifest {
   guide: string;
   corpusFiles: number;
   corpusTokens: number;
+  guideLines: number;
   wordList: { file: string; lines: number; distinct: number; misspelling: string };
   story: { file: string; lines: string[]; misspellingLine: number; misspellingColumn: number };
   planted: Planted[];
@@ -40,13 +41,15 @@ const ROOT_FORMS = ["சென்றான்", "செல்வான்", "ச
 const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "வருவான்", "பார்த்தான்", "நடந்தான்", "ஆடினான்"];
 
 /** Seconds a step may take on a CI runner (2 cores); several times what it takes on a developer machine. */
+// About five times what a CI runner takes (spell 9.5 s, Search 16 s and 12.6 s, Root finder 4.2 s, hover 0.1 s warm and
+// 4 s on a cold engine locally): a tenfold slowdown, the kind of bug #218 is about, fails; a loaded runner does not.
 const BUDGET_S = {
-  open: 120,
-  hover: 60,
-  search: 240,
-  rootFinder: 240,
-  spell: 420,
-  guide: 120,
+  open: 20,
+  hover: 15,
+  search: 90,
+  rootFinder: 40,
+  spell: 60,
+  guide: 30,
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -95,7 +98,10 @@ suite("vern integration on the tam sample", () => {
   const file = (rel: string) => vscode.Uri.file(join(m.workspace, rel));
 
   suiteSetup(async function () {
-    if (!manifest || !bin) return this.skip();
+    if (!manifest || !bin) {
+      if (process.env.CI) assert.fail("VERN_INTEGRATION_MANIFEST and PANGLOSS_BIN are not set");
+      return this.skip();
+    }
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext, "extension is installed in the test host");
     api = await ext.activate();
@@ -224,7 +230,13 @@ suite("vern integration on the tam sample", () => {
       }
     }
     for (const w of ["வருவான்", "பார்த்தான்"]) assert.ok(!confirmed.has(w), `${w} does not use செல்`);
+    // Show the results: the Search view takes the sidebar's height (it shares it with Words and Root finder).
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    for (let i = 0; i < 16; i++)
+      await vscode.commands.executeCommand("workbench.action.increaseViewSize");
     await takeScreenshot("search-root-sel", { theme: "light", settleMs: 3000 });
+    for (let i = 0; i < 16; i++)
+      await vscode.commands.executeCommand("workbench.action.decreaseViewSize");
   });
 
   test("morpheme Search for the suffix ான் finds forms of several roots", async () => {
@@ -255,12 +267,15 @@ suite("vern integration on the tam sample", () => {
     assert.strictEqual(s.error, undefined);
     assert.notStrictEqual(s.availability, "no-project");
     assert.ok((s.matching ?? 0) > 0, "it counted the unknown words of the corpus");
-    // The sample has no lexical pattern entry, so PanGloss proposes nothing: the view must say so, never stay blank.
-    assert.ok(s.rows.length > 0 || s.notes.length > 0, "rows, or a note saying why there are none");
-    if (s.availability === "ready") {
-      assert.strictEqual(s.status, "done");
-      assert.strictEqual(s.progress.done, s.progress.total, "every matching word was asked about");
-    }
+    // The sample has no lexical pattern entry, so PanGloss proposes nothing and the view says exactly why (#281:
+    // proposals, Accept and the re-check stay untested until a public grammar has one).
+    assert.strictEqual(s.availability, "ready");
+    assert.strictEqual(s.status, "done");
+    assert.strictEqual(s.progress.done, s.progress.total, "every matching word was asked about");
+    assert.deepStrictEqual(s.rows, [], "no proposals on a grammar without a lexical pattern entry");
+    assert.deepStrictEqual(s.notes, [
+      "This grammar can't propose roots (no lexical pattern entry).",
+    ]);
   });
 
   test("a 56,000-line word list is spell checked in full: the status says so and the misspelling on the last line is marked", async () => {
@@ -302,12 +317,13 @@ suite("vern integration on the tam sample", () => {
       findings.length < m.wordList.lines * 0.9,
       `${findings.length} of 56,000 lines marked`,
     );
-    const lastRange = new vscode.Range(last.range.start, last.range.end);
-    await vscode.window.activeTextEditor?.revealRange(
-      lastRange,
-      vscode.TextEditorRevealType.InCenter,
-    );
-    await takeScreenshot("spell-56k-last-line", { theme: "light", settleMs: 2500 });
+    // Cursor on the last line, so its squiggle is drawn and the status bar shows Spell: on beside it.
+    const editor = vscode.window.activeTextEditor;
+    assert.ok(editor);
+    editor.selection = new vscode.Selection(last.range.start, last.range.start);
+    editor.revealRange(last.range, vscode.TextEditorRevealType.InCenter);
+    await sleep(2000);
+    await takeScreenshot("spell-56k-last-line", { theme: "light", settleMs: 3500 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
@@ -323,7 +339,9 @@ suite("vern integration on the tam sample", () => {
       const doc = await vscode.workspace.openTextDocument(file(m.guide));
       assert.strictEqual(doc.languageId, "fwmd");
       assert.ok(doc.getText().startsWith("---\nfwmd: 1\n"));
-      assert.ok(doc.lineCount > 100, `${doc.lineCount} lines`);
+      // The pinned sample's Guide is 1,647 lines: a truncated read cannot pass.
+      assert.ok(m.guideLines >= 1648, `the fixture Guide has ${m.guideLines} lines`);
+      assert.strictEqual(doc.lineCount, m.guideLines, "the whole Guide file was read");
       await vscode.window.showTextDocument(doc);
       await vscode.commands.executeCommand("vern.guide.openPreview");
       await until(
@@ -331,9 +349,11 @@ suite("vern integration on the tam sample", () => {
         "the preview to ask for the document",
         60_000,
       );
+      const headings = api.guide.lastPreview()?.document.blocks.filter((b) => b.kind === "heading");
+      console.log(`[integration] guide preview headings: ${headings?.length}`);
       assert.ok(
-        api.guide.lastPreview()?.document.blocks.some((b) => b.kind === "heading"),
-        "the preview has headings",
+        (headings?.length ?? 0) >= 100,
+        `${headings?.length} headings rendered of about 128`,
       );
     });
     await takeScreenshot("guide-preview", { theme: "light", settleMs: 3000 });
