@@ -1,4 +1,6 @@
 import { languageBreakdown, wordCharacters } from "../language/breakdown.ts";
+import { coverageText } from "../search/coverage.ts";
+import type { SearchCoverage } from "../search/workspace.ts";
 import type { WordClass } from "./word-filter.ts";
 
 /** One wordform of one language as the report reads it: its class, token count and where it was found. */
@@ -34,6 +36,20 @@ export interface MorphemeWord {
   label?: string;
 }
 
+/** Where the report's verdicts came from: enough to reproduce it, or to tell a consultant what it was made with (#223). */
+export interface ReportProvenance {
+  /** One per language grammar that checked words. */
+  grammars: readonly {
+    name: string;
+    grammarId?: string;
+    configHash?: string;
+    /** PanGloss's version and build, as the serve reports them. */
+    engine?: string;
+  }[];
+  /** The settings and word lists in force, one line each. */
+  settings: readonly string[];
+}
+
 /** Everything the report reads, already gathered and classified by the host. The builder only formats it. */
 export interface ReportInput {
   /** Names the scope in the title: "workspace", a folder or a file path. */
@@ -45,6 +61,14 @@ export interface ReportInput {
   /** ISO time the files were read, shown under the title: the scan may be older than the report. */
   scanned?: string;
   languages: readonly ReportLanguage[];
+  /** What the scan covered: shown as the headline, so no total reads as the whole corpus when it is not (#220). */
+  coverage?: SearchCoverage;
+  /**
+   * The words total is an upper bound: the wordform limit left words out of a scan of the whole workspace, and
+   * some may belong to this folder or file. The headline then says "of up to N".
+   */
+  coverageWordsAtMost?: boolean;
+  provenance?: ReportProvenance;
   /** Distinct wordforms the wordform cap left out; the cap is the workspace's, so a folder or file may be missing some. */
   truncated?: number;
   /** Files with no extractor, files that failed (with the reason) and what the file limits left out. */
@@ -163,6 +187,29 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     out.push("> Files changed while the report ran; it shows them as they were when read.", "");
   if (input.incomplete) out.push(`> Incomplete: ${input.incomplete}`, "");
 
+  if (input.coverage) {
+    const said = coverageText(input.coverage, { wordsAtMost: input.coverageWordsAtMost === true });
+    out.push(`**${said}.**`);
+    const partial = said.startsWith("Partial");
+    out.push(
+      partial
+        ? "Every total below covers only those words and files; the notes at the end say which limits cut it."
+        : "Every total below covers all of them.",
+      "",
+    );
+  }
+  if (input.provenance) {
+    out.push("## Provenance", "");
+    for (const g of input.provenance.grammars)
+      out.push(
+        `- Grammar ${code(g.name)}${g.grammarId ? `, id ${code(g.grammarId)}` : ""}${
+          g.configHash ? `, config ${code(g.configHash)}` : ""
+        }${g.engine ? `, PanGloss ${g.engine}` : ""}.`,
+      );
+    for (const line of input.provenance.settings) out.push(`- ${line}`);
+    out.push("");
+  }
+
   const all = input.languages.flatMap((l) => l.words);
   out.push("## Summary", "");
   const p = primaryLanguage(input.languages);
@@ -224,7 +271,9 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
       out.push(`- ${code(w.word)} (${w.count})${places ? `: ${places}${more}` : ""}`);
     }
     if (unknown.length > maxUnknown)
-      out.push(`- ... ${unknown.length - maxUnknown} more not listed.`);
+      out.push(
+        `- ... ${unknown.length - maxUnknown} more not listed (the counts TSV has every word).`,
+      );
     out.push("");
   }
 
@@ -283,4 +332,18 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
   for (const e of input.readErrors ?? []) notes.push(`Could not read ${e.path}: ${e.message}`);
   if (notes.length > 0) out.push("## Notes", "", ...notes.map((n) => `- ${n}`), "");
   return `${out.join("\n").trimEnd()}\n`;
+}
+
+const tsvCell = (v: string | number) => String(v).replace(/[\t\r\n]+/g, " ");
+
+/**
+ * Every word of every language with its status, tokens and files, one row each (#223): the full counts the
+ * Markdown cuts to a few lines. Language by language, most frequent first.
+ */
+export function buildWordCountsTsv(input: Pick<ReportInput, "languages">): string {
+  const rows: (string | number)[][] = [["language", "word", "status", "tokens", "files"]];
+  for (const l of input.languages)
+    for (const w of [...l.words].sort(byCountThenWord))
+      rows.push([l.label, w.word, w.cls, w.count, w.files.size]);
+  return `${rows.map((r) => r.map(tsvCell).join("\t")).join("\n")}\n`;
 }

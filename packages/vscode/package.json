@@ -216,6 +216,10 @@
         "icon": "$(output)"
       },
       {
+        "command": "vern.wordReport.saveCounts",
+        "title": "Vern: Save Word Report Counts as TSV"
+      },
+      {
         "command": "vern.vernacular.configure",
         "title": "Vern: Configure Vernacular Font"
       }
@@ -352,11 +356,11 @@
           "minimum": 1,
           "markdownDescription": "Most distinct vernacular words a morpheme search screens. Only words with a letter in the project's script count; English, code and numbers use none of it. Words past the limit are counted in the results."
         },
-        "vern.search.maxConfirm": {
+        "vern.words.maxWordforms": {
           "type": "number",
-          "default": 1000,
-          "minimum": 0,
-          "markdownDescription": "Most words a morpheme search confirms by parsing after the screen. The rest stay *Maybe*, and the results say how many."
+          "default": 20000,
+          "minimum": 1,
+          "markdownDescription": "Most distinct words the Words view and the Word Report check. When a project has more, the most frequent are kept and the view and the report say how many were left out. Each kept word is checked by PanGloss, so a high limit costs time."
         },
         "vern.spell.keyboard": {
           "type": "object",

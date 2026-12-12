@@ -22,7 +22,18 @@ export interface WordReportDeps {
  * What the command takes from a caller (tests, other commands): a scope and a morpheme (an empty one skips the
  * section), or a Uri from the Explorer menu. Anything missing is asked.
  */
-export type WordReportArgs = vscode.Uri | { scope?: ReportScope; morpheme?: string } | undefined;
+export type WordReportArgs =
+  | vscode.Uri
+  | {
+      scope?: ReportScope;
+      morpheme?: string;
+    }
+  | undefined;
+
+export const SAVE_COUNTS_COMMAND = "vern.wordReport.saveCounts";
+
+/** The saved counts start with a byte-order mark: Excel on Windows reads a TSV without one as ANSI and garbles Tamil. */
+const withBom = (text: string): string => `\uFEFF${text}`;
 
 const isUri = (a: unknown): a is vscode.Uri => a instanceof vscode.Uri;
 
@@ -64,7 +75,30 @@ async function askScope(): Promise<ReportScope | undefined> {
 
 /** `vern.wordReport` (#25): the Words pipeline over a scope, written as an untitled Markdown document. */
 export function register(context: vscode.ExtensionContext, deps: WordReportDeps): void {
+  /** The full counts of the last report, for the Save command. */
+  let lastCounts: string | undefined;
+
+  /** Asks where to save the counts and writes them; undefined when dismissed. */
+  async function saveCounts(counts: string): Promise<vscode.Uri | undefined> {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
+    const target = await vscode.window.showSaveDialog({
+      title: "Vern: save the word report's full counts as TSV",
+      filters: { TSV: ["tsv"] },
+      ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, "vern-word-counts.tsv") } : {}),
+    });
+    if (!target) return undefined;
+    await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(withBom(counts)));
+    return target;
+  }
+
   context.subscriptions.push(
+    vscode.commands.registerCommand(SAVE_COUNTS_COMMAND, async () => {
+      if (lastCounts === undefined) {
+        void vscode.window.showInformationMessage("Vern: make a word report first.");
+        return undefined;
+      }
+      return saveCounts(lastCounts);
+    }),
     vscode.commands.registerCommand(
       WORD_REPORT_COMMAND,
       async (arg?: WordReportArgs): Promise<string | undefined> => {
@@ -120,6 +154,7 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
               stamp,
               stale: (st) => deps.words.scanStale(st),
               controllerFor: (changed) => deps.words.reportController(scope, changed, stamp),
+              provenance: () => deps.words.provenance(),
               ...(section ? { morpheme: section } : {}),
               onProgress(view) {
                 if (view.status === "scanning") {
@@ -143,12 +178,21 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
           void vscode.window.showErrorMessage(`Vern word report: ${result.error.message}`);
           return undefined;
         }
+        const { markdown, countsTsv } = result.value;
+        lastCounts = countsTsv;
         const doc = await vscode.workspace.openTextDocument({
           language: "markdown",
-          content: result.value,
+          content: markdown,
         });
         await vscode.window.showTextDocument(doc, { preview: false });
-        return result.value;
+        // Offered, never awaited: the report is already open and the command is done.
+        void vscode.window
+          .showInformationMessage(
+            "Vern word report: the report lists the first words of its long lists; the full counts of every word can be saved as TSV.",
+            "Save counts as TSV",
+          )
+          .then((choice) => (choice ? saveCounts(countsTsv) : undefined));
+        return markdown;
       },
     ),
   );

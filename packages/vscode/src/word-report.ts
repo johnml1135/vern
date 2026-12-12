@@ -1,15 +1,66 @@
 import { isAbsolute, relative, sep } from "node:path";
 import {
+  buildWordCountsTsv,
   buildWordReport,
   type EngineError,
+  type EngineState,
   type MorphemeWord,
   type ReportInput,
   type ReportLanguage,
+  type ReportProvenance,
   type Result,
   type WorkspaceOutcome,
   type WorkspaceWords,
 } from "@vern/engine";
 import type { SharedScan, WordsController, WordsDeps, WordsView } from "./words-controller.ts";
+
+/** What `provenanceOf` reads of one loaded project: its engine's ready state and the lists that change its verdicts. */
+export interface ProvenanceProject {
+  name: string;
+  /** The engine's state; only a ready engine has checked words. */
+  state: EngineState | undefined;
+  /** Per workspace folder: the ignored and accepted words, and the Added stems, of the project's default language. */
+  lists: { folder: string; lang: string; listed: number; stems: number | undefined }[];
+}
+
+/**
+ * The report's Provenance section from what the host read (#223): only projects whose engine is ready are listed
+ * (a project that was never loaded, or was evicted, checked no word), each with its grammar id, config hash and
+ * PanGloss version; a ready engine that reports no grammar id says so rather than leaving it out.
+ */
+export function provenanceOf(input: {
+  projects: readonly ProvenanceProject[];
+  limits: { wordforms: number; files: number; fileSizeMB: number };
+}): ReportProvenance {
+  const grammars: ReportProvenance["grammars"][number][] = [];
+  const settings = [
+    `Limits in force: vern.words.maxWordforms ${input.limits.wordforms}, vern.search.maxFiles ${input.limits.files}, vern.search.maxFileSizeMB ${input.limits.fileSizeMB}.`,
+  ];
+  for (const p of input.projects) {
+    if (p.state?.kind !== "ready") continue;
+    const engine = [
+      p.state.engine?.version,
+      p.state.engine?.build ? `build ${p.state.engine.build}` : undefined,
+    ]
+      .filter(Boolean)
+      .join(" ");
+    grammars.push({
+      name: p.name,
+      grammarId: p.state.grammar?.grammarId ?? "not reported by this PanGloss",
+      ...(p.state.grammar?.configHash ? { configHash: p.state.grammar.configHash } : {}),
+      ...(engine ? { engine } : {}),
+    });
+    for (const l of p.lists)
+      settings.push(
+        `${p.name} (${l.lang}) in ${l.folder}: ${l.listed} ignored or accepted ${l.listed === 1 ? "word" : "words"} (.pangloss ignore and words lists), ${
+          l.stems === undefined
+            ? "Added stems unreadable"
+            : `${l.stems} Added ${l.stems === 1 ? "stem" : "stems"}`
+        }.`,
+      );
+  }
+  return { grammars, settings };
+}
 
 /** The scan a report used: when its files were read, and the shared generation it belongs to. */
 export interface ScanStamp {
@@ -54,6 +105,8 @@ export interface WordReportOptions {
   /** True when the shared scan changed since `stamp` (files were edited while the report ran). */
   stale?(stamp: ScanStamp): boolean;
   morpheme?: MorphemeSection;
+  /** The grammars and settings the verdicts came from, read when the report is made (#223). */
+  provenance?(): Promise<ReportProvenance>;
   /** Called as the scan and the checks advance. */
   onProgress?(view: WordsView): void;
 }
@@ -72,6 +125,7 @@ export function scopeWords(scan: WorkspaceWords, keep: (path: string) => boolean
     skipped: scan.skipped.filter(keep),
     readErrors: scan.readErrors.filter((e) => keep(e.path)),
     unrouted: new Map([...scan.unrouted].filter(([p]) => keep(p))),
+    filesRead: new Set([...scan.filesRead].filter(keep)),
     groups: scan.groups.map((g) => {
       const wordforms: WorkspaceWords["groups"][number]["wordforms"] = new Map();
       for (const [word, occ] of g.wordforms) {
@@ -150,13 +204,24 @@ export function reportInputOf(controller: WordsController, scope: string): Repor
   return {
     scope,
     languages,
+    ...(view.coverage ? { coverage: view.coverage } : {}),
+    // A scoped report's words total includes the workspace's cut words, which may be in other folders.
+    ...(view.coverage && scope !== "workspace" && view.truncated > 0
+      ? { coverageWordsAtMost: true }
+      : {}),
     truncated: view.truncated,
     skippedFiles: scanned?.skipped ?? [],
     readErrors: scanned?.readErrors ?? [],
   };
 }
 
-const fail = (error: EngineError): Result<string> => ({ ok: false, error });
+/** The report as Markdown, and every word's counts as TSV (the Markdown lists only the first of the long lists). */
+export interface GeneratedReport {
+  markdown: string;
+  countsTsv: string;
+}
+
+const fail = (error: EngineError): Result<GeneratedReport> => ({ ok: false, error });
 
 /**
  * Runs the Words pipeline over a scope and formats the Markdown. A cancel during the checks gives a report of
@@ -164,7 +229,9 @@ const fail = (error: EngineError): Result<string> => ({ ok: false, error });
  * reading files gives `cancelled`. A
  * morpheme search that cannot run (no `screen`, a refused query) becomes a skipped section, not a failure.
  */
-export async function generateWordReport(opts: WordReportOptions): Promise<Result<string>> {
+export async function generateWordReport(
+  opts: WordReportOptions,
+): Promise<Result<GeneratedReport>> {
   const controller = opts.controllerFor(() => opts.onProgress?.(controller.view()));
   const stop = () => controller.dispose();
   opts.signal.addEventListener("abort", stop, { once: true });
@@ -183,8 +250,10 @@ export async function generateWordReport(opts: WordReportOptions): Promise<Resul
   const scanned = controller.scanned !== undefined;
   if (opts.signal.aborted && !scanned)
     return fail({ code: "cancelled", message: "word report cancelled" });
+  const provenance = await opts.provenance?.();
   const input: ReportInput = {
     ...reportInputOf(controller, opts.scope),
+    ...(provenance ? { provenance } : {}),
     ...(opts.generated ? { generated: opts.generated } : {}),
     ...(opts.stamp?.at ? { scanned: opts.stamp.at.toISOString() } : {}),
     ...(opts.stamp && opts.stale?.(opts.stamp) ? { filesChanged: true } : {}),
@@ -205,5 +274,8 @@ export async function generateWordReport(opts: WordReportOptions): Promise<Resul
       ? { query: opts.morpheme.query, confirmed: r.value.confirmed, maybe: r.value.maybe }
       : { query: opts.morpheme.query, skipped: r.error.message };
   }
-  return { ok: true, value: buildWordReport(input) };
+  return {
+    ok: true,
+    value: { markdown: buildWordReport(input), countsTsv: buildWordCountsTsv(input) },
+  };
 }

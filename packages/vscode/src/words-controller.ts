@@ -1,7 +1,10 @@
 import {
+  type CoverageShare,
   compileWordPattern,
+  coverageText,
   type EngineError,
   type Result,
+  scanCoverage,
   type WordClass,
   type WordformOccurrences,
   type WordPattern,
@@ -157,6 +160,17 @@ export function visibleLanguages(
   return current === ALL_LANGUAGES || one.length === 0 ? [...languages] : one;
 }
 
+/** The view's message line: what the scan covered, with the setting to raise for each limit that cut it (#220). */
+export function coverageMessage(c: NonNullable<WordsView["coverage"]>, truncated: number): string {
+  const raise = [
+    ...(truncated > 0 ? ["raise vern.words.maxWordforms to check more words"] : []),
+    ...(c.files.searched < c.files.total
+      ? ["raise vern.search.maxFiles or vern.search.maxFileSizeMB to read more files"]
+      : []),
+  ];
+  return `${coverageText(c)}${raise.length > 0 ? `; ${raise.join("; ")}` : ""}.`;
+}
+
 export interface WordsView {
   status: WordsStatus;
   /** Why the filter or the run failed, shown in the view; never thrown. */
@@ -167,6 +181,8 @@ export interface WordsView {
   languages: LanguageView[];
   /** Distinct wordforms the cap left out. */
   truncated: number;
+  /** The scan's coverage, the denominator of every count in the view and the report (#220); absent before a scan. */
+  coverage?: { words: CoverageShare; files: CoverageShare };
   /** Words classified so far of those the filter keeps, for a progress line. */
   checked: number;
   toCheck: number;
@@ -578,6 +594,7 @@ export class WordsController {
       filter: this.#filter,
       languages,
       truncated: this.#scan?.truncated ?? 0,
+      ...(this.#scan ? { coverage: scanCoverage(this.#scan) } : {}),
       checked: this.#checked,
       toCheck: this.#toCheck,
     };

@@ -29,14 +29,23 @@ export interface WorkspaceWords {
   truncated: number;
   /** Spans no project covers, per file (also in the `project: undefined` group as words, when a segmenter could read them). */
   unrouted: Map<string, number>;
+  /** The files this scan read (paths), whether or not they held words. */
+  filesRead: ReadonlySet<string>;
+  /** Files the file limits left out before the scan (they are not in `filesRead`). */
+  filesOmitted: number;
 }
 
 export interface WorkspaceWordsOptions {
   routing: Omit<WordRouting, "sources"> & { sources(file: SourceFile): LanguageSources };
   code?: CodeExtractors;
   signal?: AbortSignal;
-  /** Distinct wordforms kept in all groups together; default `DEFAULT_MAX_WORDFORMS`. */
+  /**
+   * Distinct wordforms kept in all groups together; default `DEFAULT_MAX_WORDFORMS`. When more are found, the
+   * most frequent are kept (first seen breaks a tie), never just the first in file order (#220).
+   */
   maxWordforms?: number;
+  /** Files the file limits left out before this scan, carried on the result so a count can name its denominator. */
+  omittedFiles?: number;
   maxOccurrences?: number;
 }
 
@@ -95,7 +104,10 @@ export async function workspaceWordforms(
   // The cap is shared fairly: one word from each group in turn, so an early project cannot starve a later one.
   let budget = opts.maxWordforms ?? DEFAULT_MAX_WORDFORMS;
   const kept = groups.map((): FoundWordforms["wordforms"] => new Map());
-  const iters = groups.map((g) => g.wordforms.entries());
+  // Most frequent first (a stable sort keeps first-seen order among equals), so a cut drops the rarest words.
+  const iters = groups.map((g) =>
+    [...g.wordforms.entries()].sort((a, b) => b[1].count - a[1].count)[Symbol.iterator](),
+  );
   for (let live = groups.length; live > 0 && budget > 0; ) {
     live = 0;
     for (const [i, it] of iters.entries()) {
@@ -111,7 +123,18 @@ export async function workspaceWordforms(
     truncated += g.wordforms.size - (kept[i]?.size ?? 0);
     g.wordforms = kept[i] ?? new Map();
   }
-  return { ok: true, value: { groups, skipped, readErrors, truncated, unrouted: spans.unrouted } };
+  return {
+    ok: true,
+    value: {
+      groups,
+      skipped,
+      readErrors,
+      truncated,
+      unrouted: spans.unrouted,
+      filesRead: new Set(files.map((f) => f.path)),
+      filesOmitted: opts.omittedFiles ?? 0,
+    },
+  };
 }
 
 /**
@@ -188,5 +211,7 @@ export function patchWorkspaceWords(
     readErrors: [...base.readErrors.filter((e) => !changed.has(e.path)), ...fresh.readErrors],
     truncated,
     unrouted: new Map([...[...base.unrouted].filter(([p]) => !changed.has(p)), ...fresh.unrouted]),
+    filesRead: new Set([...[...base.filesRead].filter((p) => !changed.has(p)), ...fresh.filesRead]),
+    filesOmitted: base.filesOmitted,
   };
 }

@@ -4,12 +4,16 @@ import {
   type CheckVerdict,
   classifyOwnWords,
   compileWordPattern,
+  DEFAULT_MAX_WORDFORMS,
+  DEFAULT_SEARCH_LIMITS,
   folderNeedsRescan,
   type Occurrence,
   type PanGlossEngine,
   patchExceedsLimits,
   patchWorkspaceWords,
+  type ReportProvenance,
   type Result,
+  readRoots,
   type SourceFile,
   type SpellEngine,
   scanIsLimited,
@@ -21,9 +25,17 @@ import {
 import * as vscode from "vscode";
 import { plural } from "../format.ts";
 import type { LanguageHost } from "../language-host.ts";
-import { inScope, type ReportScope, type ScanStamp, scopedScan } from "../word-report.ts";
+import {
+  inScope,
+  type ProvenanceProject,
+  provenanceOf,
+  type ReportScope,
+  type ScanStamp,
+  scopedScan,
+} from "../word-report.ts";
 import {
   ALL_LANGUAGES,
+  coverageMessage,
   filterLabel,
   filterPattern,
   GROUP_ICON,
@@ -88,6 +100,11 @@ export interface WordsFeature {
   filesIn(scope: ReportScope, signal: AbortSignal): Promise<ScopedFiles | undefined>;
   /** True when files changed since the report took its scan (`reportController`'s stamp). */
   scanStale(stamp: ScanStamp): boolean;
+  /**
+   * The grammars (id, config hash, PanGloss version) of the loaded projects and the settings and word lists in
+   * force, for the word report's header (#223).
+   */
+  provenance(): Promise<ReportProvenance>;
   /** A saved, renamed, deleted or new file made the shared scan stale and it was dropped. */
   onScanInvalidated: vscode.Event<void>;
 }
@@ -162,6 +179,14 @@ export function askFilter(current: WordsFilter): Promise<WordsFilter | undefined
   });
 }
 
+/** The `vern.words.maxWordforms` setting: the most distinct words a scan keeps. */
+export function wordsLimit(): number {
+  const v = vscode.workspace.getConfiguration("vern").get<number>("words.maxWordforms");
+  return typeof v === "number" && Number.isFinite(v) && v >= 1
+    ? Math.floor(v)
+    : DEFAULT_MAX_WORDFORMS;
+}
+
 /** The Words view (#135): workspace wordforms per language, grouped by where they stand, with a regex filter. */
 export function register(context: vscode.ExtensionContext, deps: WordsDeps): WordsFeature {
   /** Where each file of the last scan was read from, so a click can open it. */
@@ -211,6 +236,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       },
       code: ws.code,
       signal,
+      maxWordforms: wordsLimit(),
+      omittedFiles: ws.omitted.files + ws.omitted.oversize + ws.omitted.overTotal,
     });
     if (!r.ok) return r;
     if (signal.aborted)
@@ -456,10 +483,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
           ? "Checking words..."
           : v.status === "idle"
             ? "Not read yet."
-            : v.truncated > 0
-              ? `${plural(v.truncated, "distinct word")} left out (the wordform limit).`
-              : v.languages.length === 0
-                ? "No words found."
+            : v.languages.length === 0 && !v.coverage?.words.total
+              ? "No words found."
+              : v.coverage
+                ? coverageMessage(v.coverage, v.truncated)
                 : undefined;
     void vscode.commands.executeCommand("setContext", "vern.words.filtered", filter.text !== "");
   }
@@ -598,6 +625,37 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   return {
     controller,
     scanStale: (stamp) => stamp.generation !== shared.generation,
+    async provenance() {
+      const cfg = vscode.workspace.getConfiguration("vern");
+      const projects: ProvenanceProject[] = [];
+      for (const c of await deps.catalog()) {
+        const engine = deps.loadedEngine(c.project);
+        // Only a loaded project has checked words; the others are left out.
+        if (!engine) continue;
+        const lists: ProvenanceProject["lists"] = [];
+        const lang = c.vernacular[0];
+        if (lang)
+          for (const folder of vscode.workspace.workspaceFolders ?? []) {
+            const roots = readRoots(folder.uri.fsPath, lang);
+            lists.push({
+              folder: folder.name,
+              lang,
+              listed: (await deps.spell.ignoredWords(folder.uri.fsPath, lang)).size,
+              stems: roots.ok ? (roots.value?.entries.length ?? 0) : undefined,
+            });
+          }
+        projects.push({ name: deps.nameOf(c.project), state: engine.state, lists });
+      }
+      return provenanceOf({
+        projects,
+        limits: {
+          wordforms: wordsLimit(),
+          files: cfg.get<number>("search.maxFiles") ?? DEFAULT_SEARCH_LIMITS.maxFiles,
+          fileSizeMB:
+            cfg.get<number>("search.maxFileSizeMB") ?? DEFAULT_SEARCH_LIMITS.maxFileBytes / 1e6,
+        },
+      });
+    },
     onScanInvalidated: invalidated.event,
     createController: (changed) => new WordsController({ ...reading, changed }),
     reportController(scope, changed, stamp) {

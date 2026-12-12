@@ -4,6 +4,7 @@ import {
   generateWordReport,
   inScope,
   morphemeSectionOf,
+  provenanceOf,
   REPORT_PLACES,
   type ReportScope,
   type ScanStamp,
@@ -32,6 +33,8 @@ const scan: WorkspaceWords = {
   readErrors: [],
   truncated: 0,
   unrouted: new Map(),
+  filesRead: new Set(),
+  filesOmitted: 0,
 };
 
 function controllerFor(over: Partial<WordsDeps> = {}) {
@@ -75,7 +78,7 @@ describe("generateWordReport", () => {
 
   it("writes the report over the Words pipeline: classes, places, skipped files", async () => {
     const r = await generateWordReport({ ...base, controllerFor: controllerFor() });
-    const text = r.ok ? r.value : "";
+    const text = r.ok ? r.value.markdown : "";
     expect(text).toContain("Primary language: Swahili (100% of accepted word characters)");
     expect(text).toContain("| a.md | 3 | 3 | 0 | 0 | 0 | 0 |");
     expect(text).toContain("- `kitbau` (1): b.md:5");
@@ -125,7 +128,9 @@ describe("generateWordReport", () => {
         },
       }),
     });
-    expect(r.ok && r.value).toContain("> Incomplete: cancelled after 0 of 2 words were checked");
+    expect(r.ok && r.value.markdown).toContain(
+      "> Incomplete: cancelled after 0 of 2 words were checked",
+    );
   });
 
   it("is cancellable while reading files: the result is a cancelled error, not a report", async () => {
@@ -152,7 +157,7 @@ describe("generateWordReport", () => {
   it("adds the morpheme section only when a morpheme is given, and never runs the search otherwise", async () => {
     let ran = 0;
     const without = await generateWordReport({ ...base, controllerFor: controllerFor() });
-    expect(without.ok && without.value).not.toContain("morpheme");
+    expect(without.ok && without.value.markdown).not.toContain("morpheme");
     const withM = await generateWordReport({
       ...base,
       controllerFor: controllerFor(),
@@ -165,7 +170,7 @@ describe("generateWordReport", () => {
       },
     });
     expect(ran).toBe(1);
-    expect(withM.ok && withM.value).toContain("- `vitabu` (2)");
+    expect(withM.ok && withM.value.markdown).toContain("- `vitabu` (2)");
   });
 
   it("turns a morpheme search that cannot run into a skipped section and keeps the rest", async () => {
@@ -182,7 +187,7 @@ describe("generateWordReport", () => {
         },
       },
     });
-    const text = r.ok ? r.value : "";
+    const text = r.ok ? r.value.markdown : "";
     expect(text).toContain("Skipped: this PanGloss has no screen");
     expect(text).toContain("## Unknown words");
   });
@@ -281,7 +286,7 @@ describe("scope filtering over the shared scan", () => {
         scan: scopedScan(shared, async () => ({ ok: true, value: capped }), inTexts, stamp),
       }),
     });
-    const text = r.ok ? r.value : "";
+    const text = r.ok ? r.value.markdown : "";
     expect(text).toContain(
       "Generated 2026-12-09T09:00:00.000Z. Files read 2026-12-09T08:00:00.000Z.",
     );
@@ -311,7 +316,7 @@ describe("scope filtering over the shared scan", () => {
         },
       }),
     });
-    const text = r.ok ? r.value : "";
+    const text = r.ok ? r.value.markdown : "";
     expect(text).toContain("Files read 2026-12-09T08:00:00.000Z.");
     expect(text).toContain("> Files changed while the report ran");
   });
@@ -356,7 +361,7 @@ describe("scope filtering over the shared scan", () => {
         ),
       }),
     });
-    const text = r.ok ? r.value : "";
+    const text = r.ok ? r.value.markdown : "";
     expect(text).toContain("| texts/a.md | 995 | 995 |");
     expect(text).not.toContain("x/b.md");
     expect(REPORT_PLACES).toBeLessThan(100);
@@ -399,9 +404,63 @@ describe("morpheme section and cancel", () => {
         },
       },
     });
-    const text = r.ok ? r.value : "";
+    const text = r.ok ? r.value.markdown : "";
     expect(text).toContain("> Incomplete: cancelled during the morpheme search");
     expect(text).toContain("Skipped: search cancelled");
     expect(text).toContain("| a.md | 3 |");
+  });
+});
+
+describe("provenanceOf (S5, S6)", () => {
+  const ready = (grammarId: string | undefined) =>
+    ({
+      kind: "ready",
+      project: "/c/tam.fwdata",
+      loadMs: 1,
+      ...(grammarId ? { grammar: { grammarId, configHash: "c0ffee", cacheable: true } } : {}),
+      engine: { version: "0.39.31", build: "abc" },
+    }) as const;
+  const limits = { wordforms: 20000, files: 50000, fileSizeMB: 10 };
+
+  it("lists only the projects whose engine is ready, each with its grammar id, config and PanGloss version", () => {
+    const p = provenanceOf({
+      limits,
+      projects: [
+        {
+          name: "tam",
+          state: ready("tam-7f3a"),
+          lists: [{ folder: "corpus", lang: "ta", listed: 12, stems: 3 }],
+        },
+        {
+          name: "swh",
+          state: { kind: "idle" },
+          lists: [{ folder: "corpus", lang: "sw", listed: 9, stems: 1 }],
+        },
+        { name: "evicted", state: undefined, lists: [] },
+      ],
+    });
+    expect(p.grammars).toEqual([
+      { name: "tam", grammarId: "tam-7f3a", configHash: "c0ffee", engine: "0.39.31 build abc" },
+    ]);
+    expect(p.settings).toEqual([
+      "Limits in force: vern.words.maxWordforms 20000, vern.search.maxFiles 50000, vern.search.maxFileSizeMB 10.",
+      "tam (ta) in corpus: 12 ignored or accepted words (.pangloss ignore and words lists), 3 Added stems.",
+    ]);
+  });
+
+  it("says when a ready engine reports no grammar id, and when the Added stems cannot be read", () => {
+    const p = provenanceOf({
+      limits,
+      projects: [
+        {
+          name: "tam",
+          state: ready(undefined),
+          lists: [{ folder: "c", lang: "ta", listed: 1, stems: undefined }],
+        },
+      ],
+    });
+    expect(p.grammars[0]?.grammarId).toBe("not reported by this PanGloss");
+    expect(p.settings[1]).toContain("1 ignored or accepted word (");
+    expect(p.settings[1]).toContain("Added stems unreadable");
   });
 });

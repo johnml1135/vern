@@ -3,6 +3,7 @@ import {
   type CatalogProject,
   FakeEngine,
   patchWorkspaceWords,
+  scanCoverage,
   type WorkspaceWords,
   workspaceWordforms,
 } from "../src/index.ts";
@@ -83,6 +84,36 @@ describe("workspaceWordforms", () => {
     expect(r.value.truncated).toBe(4);
   });
 
+  it("keeps the most frequent words when the cap cuts, whatever the file order, and says N of M (#220)", async () => {
+    // 30 rare words first in file order, then one file whose root's forms are the frequent ones.
+    const rare = Array.from({ length: 30 }, (_, i) => `r${i}x`).join(" ");
+    const files = [
+      { path: "a.txt", text: rare },
+      { path: "b.txt", text: "kitabu ".repeat(50) + "mpya ".repeat(20) },
+    ];
+    const seg = new FakeEngine({ analyses: {}, known: [] });
+    await seg.loadProject("x");
+    const r = await workspaceWordforms(files, {
+      routing: {
+        catalog: [{ project: SWH, vernacular: ["swh"] }],
+        defaultProject: SWH,
+        sources: () => ({ default: "swh" }),
+        segmenterOf: async () => ({ ok: true, value: seg }),
+      },
+      maxWordforms: 5,
+      omittedFiles: 2,
+    });
+    if (!r.ok) throw new Error("unexpected");
+    const kept = [...(r.value.groups[0]?.wordforms.keys() ?? [])];
+    expect(kept.slice(0, 2).sort()).toEqual(["kitabu", "mpya"]);
+    expect(kept).toHaveLength(5);
+    expect(r.value.truncated).toBe(27);
+    expect(scanCoverage(r.value)).toEqual({
+      words: { searched: 5, total: 32 },
+      files: { searched: 2, total: 4 },
+    });
+  });
+
   it("is cancelled by its signal", async () => {
     const c = new AbortController();
     c.abort();
@@ -130,6 +161,8 @@ describe("patchWorkspaceWords", () => {
       ["a.md", 4],
       ["b.md", 1],
     ]),
+    filesRead: new Set(["a.md", "b.md"]),
+    filesOmitted: 0,
   };
 
   it("drops what the changed files had and merges what they have now, keeping counts exact", () => {
@@ -147,6 +180,8 @@ describe("patchWorkspaceWords", () => {
       readErrors: [],
       truncated: 0,
       unrouted: new Map(),
+      filesRead: new Set(),
+      filesOmitted: 0,
     };
     const out = patchWorkspaceWords(base, fresh, new Set(["a.md", "a.png"]));
     if (!out) throw new Error("unexpected");
@@ -179,6 +214,8 @@ describe("patchWorkspaceWords", () => {
       readErrors: [],
       truncated: 0,
       unrouted: new Map(),
+      filesRead: new Set(),
+      filesOmitted: 0,
     };
     const out = patchWorkspaceWords(base, fresh, new Set(["a.md"]), { maxWordforms: 2 });
     expect(out?.groups[0]?.wordforms.size).toBe(2);
@@ -193,6 +230,8 @@ describe("patchWorkspaceWords", () => {
       readErrors: [],
       truncated: 0,
       unrouted: new Map(),
+      filesRead: new Set(),
+      filesOmitted: 0,
     };
     expect(patchWorkspaceWords(capped, fresh, new Set(["a.md"]))).toBeUndefined();
   });
@@ -207,6 +246,8 @@ describe("patchWorkspaceWords", () => {
       readErrors: [],
       truncated: 0,
       unrouted: new Map(),
+      filesRead: new Set(),
+      filesOmitted: 0,
     };
     const fresh: WorkspaceWords = {
       groups: [{ project: "q", wordforms: new Map([["kitabu", occ("a.md", 2)]]) }],
@@ -214,6 +255,8 @@ describe("patchWorkspaceWords", () => {
       readErrors: [],
       truncated: 0,
       unrouted: new Map(),
+      filesRead: new Set(),
+      filesOmitted: 0,
     };
     const out = patchWorkspaceWords(two, fresh, new Set(["a.md"]));
     expect(out?.groups.map((g) => [g.project, [...g.wordforms.keys()]])).toEqual([
@@ -228,6 +271,8 @@ describe("patchWorkspaceWords", () => {
       readErrors: [],
       truncated: 0,
       unrouted: new Map(),
+      filesRead: new Set(),
+      filesOmitted: 0,
     };
     const out = patchWorkspaceWords(base, fresh, new Set(["a.md"]));
     const g = out?.groups[0]?.wordforms;

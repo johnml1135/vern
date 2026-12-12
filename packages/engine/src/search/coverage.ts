@@ -1,0 +1,28 @@
+import type { SearchCoverage } from "./workspace.ts";
+import type { WorkspaceWords } from "./workspace-words.ts";
+
+/** What a word scan covered: distinct words kept of those found, files read of files listed. */
+export function scanCoverage(
+  scan: Pick<WorkspaceWords, "groups" | "truncated" | "filesRead" | "filesOmitted">,
+): SearchCoverage {
+  const kept = scan.groups.reduce((n, g) => n + g.wordforms.size, 0);
+  return {
+    words: { searched: kept, total: kept + scan.truncated },
+    files: { searched: scan.filesRead.size, total: scan.filesRead.size + scan.filesOmitted },
+  };
+}
+
+/** True when nothing was left out: every word and every file found was covered. */
+export const coverageComplete = (c: SearchCoverage): boolean =>
+  c.words.searched >= c.words.total && c.files.searched >= c.files.total;
+
+const n = (x: number) => x.toLocaleString("en-US");
+
+/**
+ * The coverage as the headline of Search, Words and the Word Report says it: the denominator beside the count,
+ * never a footnote (#220). `Partial: ` leads when anything was left out.
+ */
+export function coverageText(c: SearchCoverage, opts: { wordsAtMost?: boolean } = {}): string {
+  const body = `searched ${n(c.words.searched)} of ${opts.wordsAtMost ? "up to " : ""}${n(c.words.total)} words in ${n(c.files.searched)} of ${n(c.files.total)} files`;
+  return coverageComplete(c) ? `${body[0]?.toUpperCase()}${body.slice(1)}` : `Partial: ${body}`;
+}

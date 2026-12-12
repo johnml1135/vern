@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  buildWordCountsTsv,
   buildWordReport,
   primaryLanguage,
   type ReportInput,
@@ -201,7 +202,93 @@ describe("buildWordReport (#25)", () => {
       { scope: "workspace", languages: [lang("L", words)] },
       { maxUnknown: 2, topWords: 3 },
     );
-    expect(r).toContain("- ... 3 more not listed.");
+    expect(r).toContain("- ... 3 more not listed (the counts TSV has every word).");
     expect(r.split("\n").filter((l) => l.startsWith("| `u")).length).toBe(3);
+  });
+});
+
+describe("word report provenance, coverage and counts (#220, #223)", () => {
+  const provenance = {
+    grammars: [
+      {
+        name: "tam",
+        grammarId: "tam-7f3a+pg0.39.31",
+        configHash: "c0ffee",
+        engine: "0.39.31 build abc123",
+      },
+    ],
+    settings: [
+      "Limits in force: vern.words.maxWordforms 20000.",
+      "tam (ta) in corpus: 12 ignored or accepted words, 3 Added stems.",
+    ],
+  };
+
+  it("leads with what was searched of what there was, then names the grammar, engine and settings", () => {
+    const md = buildWordReport({
+      ...input,
+      coverage: {
+        words: { searched: 20_000, total: 30_188 },
+        files: { searched: 450, total: 450 },
+      },
+      provenance,
+    });
+    const lines = md.split("\n");
+    expect(lines[2]).toBe("**Partial: searched 20,000 of 30,188 words in 450 of 450 files.**");
+    // The headline comes before any total.
+    expect(md.indexOf("Partial: searched")).toBeLessThan(md.indexOf("## Summary"));
+    expect(md).toContain(
+      "- Grammar `tam`, id `tam-7f3a+pg0.39.31`, config `c0ffee`, PanGloss 0.39.31 build abc123.",
+    );
+    expect(md).toContain("- Limits in force: vern.words.maxWordforms 20000.");
+    expect(md).toContain("- tam (ta) in corpus: 12 ignored or accepted words, 3 Added stems.");
+  });
+
+  it("says 'of up to' when the words total may include other folders' words", () => {
+    const md = buildWordReport({
+      ...input,
+      coverage: { words: { searched: 3000, total: 10076 }, files: { searched: 30, total: 30 } },
+      coverageWordsAtMost: true,
+    });
+    expect(md).toContain("**Partial: searched 3,000 of up to 10,076 words in 30 of 30 files.**");
+  });
+
+  it("calls a complete scan complete", () => {
+    const md = buildWordReport({
+      ...input,
+      coverage: { words: { searched: 9, total: 9 }, files: { searched: 2, total: 2 } },
+    });
+    expect(md).toContain("**Searched 9 of 9 words in 2 of 2 files.**");
+    expect(md).toContain("Every total below covers all of them.");
+  });
+
+  it("saves every unknown word of a 5,000-unknown corpus where the Markdown lists 200", () => {
+    const unknown = Array.from({ length: 5000 }, (_, i) =>
+      w(`u${String(i).padStart(4, "0")}`, "unknown", [[`f${i % 7}.txt`, i]], 1 + (i % 3)),
+    );
+    const big: ReportInput = {
+      scope: "workspace",
+      languages: [lang("Tamil", [...unknown, w("ok", "accepted", [["f0.txt", 1]])])],
+      provenance,
+    };
+    const md = buildWordReport(big);
+    expect(md).toContain("- ... 4800 more not listed (the counts TSV has every word).");
+    expect(md).toContain("- Grammar `tam`");
+    const rows = buildWordCountsTsv(big)
+      .trimEnd()
+      .split("\n")
+      .map((l) => l.split("\t"));
+    expect(rows[0]).toEqual(["language", "word", "status", "tokens", "files"]);
+    expect(rows.filter((r) => r[2] === "unknown")).toHaveLength(5000);
+    expect(new Set(rows.filter((r) => r[2] === "unknown").map((r) => r[1])).size).toBe(5000);
+    // Most frequent first: tokens are 1..3 per word.
+    expect(rows[1]?.[3]).toBe("3");
+    expect(rows.at(-1)?.[3]).toBe("1");
+  });
+
+  it("keeps a tab or newline in a word from breaking a row", () => {
+    const tsv = buildWordCountsTsv({
+      languages: [lang("L", [w("a\tb\nc", "unknown", [["f", 0]])])],
+    });
+    expect(tsv.trimEnd().split("\n")).toHaveLength(2);
   });
 });

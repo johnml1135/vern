@@ -1,6 +1,7 @@
 export { type Acceptor, type ClassifyDeps, classifyOwnWords } from "./classify.ts";
 export { type Extracted, extractFiles, type ReadError } from "./extract.ts";
 export {
+  buildWordCountsTsv,
   buildWordReport,
   type MorphemeWord,
   primaryLanguage,
@@ -8,6 +9,7 @@ export {
   type ReportLanguage,
   type ReportMorpheme,
   type ReportOptions,
+  type ReportProvenance,
   type ReportWord,
 } from "./report.ts";
 export {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ALL_LANGUAGES,
   CLASSIFY_CHUNK,
+  coverageMessage,
   filterLabel,
   filterPattern,
   GROUP_ICON,
@@ -33,6 +34,8 @@ const scan: WorkspaceWords = {
   readErrors: [],
   truncated: 0,
   unrouted: new Map(),
+  filesRead: new Set(),
+  filesOmitted: 0,
 };
 
 function setup(over: Partial<WordsDeps> = {}) {
@@ -81,6 +84,30 @@ describe("WordsController", () => {
     // Words no grammar covers are another language without a check.
     expect(words(c, undefined, "other-language")).toEqual(["bonjour"]);
     expect(c.view().status).toBe("done");
+  });
+
+  it("says what the scan covered, as words and files, from the scan and not from the filter (#220)", async () => {
+    const { c } = setup({
+      scan: async () => ({
+        ok: true,
+        value: { ...scan, truncated: 4, filesRead: new Set(["a", "b"]), filesOmitted: 3 },
+      }),
+    });
+    await c.refresh();
+    const view = c.view();
+    // The fixture's groups hold 5 words; 4 more were cut; 2 of 5 files were read.
+    expect(view.coverage).toEqual({
+      words: { searched: 5, total: 9 },
+      files: { searched: 2, total: 5 },
+    });
+    expect(
+      coverageMessage(view.coverage as NonNullable<typeof view.coverage>, view.truncated),
+    ).toBe(
+      "Partial: searched 5 of 9 words in 2 of 5 files; raise vern.words.maxWordforms to check more words; raise vern.search.maxFiles or vern.search.maxFileSizeMB to read more files.",
+    );
+    // A narrow filter leaves the denominator alone.
+    await c.setFilter({ pattern: "^k" });
+    expect(c.view().coverage).toEqual(view.coverage);
   });
 
   it("classifies only the words the regex keeps, and does not read the workspace again for a new filter", async () => {
