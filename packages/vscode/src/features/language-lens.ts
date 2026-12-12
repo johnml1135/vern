@@ -418,9 +418,9 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
       const d = e.textEditor.document;
       painter.scrolled(d, e.textEditor, controller.state(d.uri.toString()));
     }),
-    deps.shown.onDidChange(() => {
-      for (const [key, d] of docs) draw(d, controller.state(key));
-    }),
+    // A tab switch or a text editor appearing: redraw from the spans already read.
+    deps.shown.onDidChangeShown(redrawAll),
+    deps.shown.onDidChangeEditors(redrawAll),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerProviders();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();

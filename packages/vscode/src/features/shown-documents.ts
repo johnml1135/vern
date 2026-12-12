@@ -25,29 +25,32 @@ const groupsNow = (): TabGroupView[] =>
  * ranges to read first and decorations to paint (`textEditors`); a document shown without one is read whole.
  */
 export class ShownDocuments implements vscode.Disposable {
-  readonly #changed = new vscode.EventEmitter<void>();
+  readonly #shownChanged = new vscode.EventEmitter<void>();
+  readonly #editorsChanged = new vscode.EventEmitter<void>();
   readonly #subscriptions: vscode.Disposable[];
-  #key = "";
+  #key: string;
 
-  /** Fires when the shown documents or the visible text editors change. */
-  readonly onDidChange: vscode.Event<void> = this.#changed.event;
+  /** Fires once when the set of shown documents changes (a tab switch is one change, not one per source event). */
+  readonly onDidChangeShown: vscode.Event<void> = this.#shownChanged.event;
+  /** Fires when the visible text editors change: a text editor appears after its tab does, and the lens paints on it. */
+  readonly onDidChangeEditors: vscode.Event<void> = this.#editorsChanged.event;
 
   constructor() {
     this.#key = this.#snapshot();
-    const tabs = () => {
+    const check = () => {
       const key = this.#snapshot();
       if (key === this.#key) return;
       this.#key = key;
-      this.#changed.fire();
+      this.#shownChanged.fire();
     };
     this.#subscriptions = [
-      this.#changed,
-      vscode.window.tabGroups.onDidChangeTabs(tabs),
-      vscode.window.tabGroups.onDidChangeTabGroups(tabs),
-      // A text editor appears after its tab does: the lens needs it to paint.
+      this.#shownChanged,
+      this.#editorsChanged,
+      vscode.window.tabGroups.onDidChangeTabs(check),
+      vscode.window.tabGroups.onDidChangeTabGroups(check),
       vscode.window.onDidChangeVisibleTextEditors(() => {
-        this.#key = this.#snapshot();
-        this.#changed.fire();
+        check();
+        this.#editorsChanged.fire();
       }),
     ];
   }

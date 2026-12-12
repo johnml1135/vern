@@ -7,7 +7,10 @@
 /** The live Guide editor's `customEditors` viewType (the only custom editor that shows a document as vern reads it). */
 export const LIVE_GUIDE_VIEW_TYPE = "vern.fwmdLive";
 
-/** What a tab holds, reduced to what decides whether a document is shown. */
+/**
+ * What a tab holds, reduced to what decides whether a document is shown. Left out on purpose: notebook, multi-diff and
+ * webview tabs (a Guide is none of them; notebook cell editors still reach the lens and spell as visible text editors).
+ */
 export type TabInputView =
   | { readonly kind: "text"; readonly uri: string }
   | { readonly kind: "diff"; readonly original: string; readonly modified: string }

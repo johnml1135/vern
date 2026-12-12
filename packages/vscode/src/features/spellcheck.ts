@@ -48,7 +48,7 @@ import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SpellDeps {
   /** Which documents are shown, and by which text editors (a document in the live Guide editor has none). */
-  shown: ShownDocuments;
+  shown: Pick<ShownDocuments, "textEditors">;
   analysis(): AnalysisFeature | undefined;
   /** A project's engine for work nobody asked for: failures are logged, never shown. */
   quietEngine(project?: string): Promise<PanGlossEngine | undefined>;
@@ -160,7 +160,10 @@ const docLength = (doc: vscode.TextDocument): number =>
 const VISIBLE_MARGIN_LINES = 40;
 
 /** What the text editors showing `doc` can see, with a margin; the whole document when none does, as for a live Guide editor (#103). */
-function visibleOffsets(doc: vscode.TextDocument, shown: ShownDocuments): Span[] {
+function visibleOffsets(
+  doc: vscode.TextDocument,
+  shown: Pick<ShownDocuments, "textEditors">,
+): Span[] {
   const editors = shown.textEditors(doc);
   if (editors.length === 0) return [[0, docLength(doc)]];
   return mergeSpans(
@@ -195,7 +198,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   // Open documents whose file was deleted or renamed away, until they are opened again.
   const deleted = new Set<string>();
   // Uris with diagnostics in the collection, so a delete of anything else is a no-op.
-  const shown = new Set<string>();
+  const published = new Set<string>();
   const lists = new IgnoreLists("ignore");
   const wordLists = new IgnoreLists("words");
   const rootOf = (uri: vscode.Uri): string | undefined =>
@@ -314,7 +317,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       return root ? ignoredWords(root, lang) : new Set();
     },
     publish: (doc, findings) => {
-      shown.add(doc.uri.toString());
+      published.add(doc.uri.toString());
       deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
       collection.set(
         doc.uri,
@@ -331,7 +334,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       );
     },
     clear: (doc) => {
-      shown.delete(doc.uri.toString());
+      published.delete(doc.uri.toString());
       collection.delete(doc.uri);
     },
     accepted: (document, share) => acceptedShares.fire({ document, share }),
@@ -641,14 +644,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const forgetUri = (uri: vscode.Uri) => {
     const key = uri.toString();
     const under = (k: string) => k === key || k.startsWith(`${key}/`);
-    const gone = new Set([...docs.keys(), ...shown].filter(under));
+    const gone = new Set([...docs.keys(), ...published].filter(under));
     // Early exit: a file never opened or checked has nothing to clear.
     for (const k of gone) {
       controller.forget(k);
       const d = docs.get(k);
       collection.delete(d ? d.uri : vscode.Uri.parse(k));
       if (d) deleted.add(k);
-      shown.delete(k);
+      published.delete(k);
       docs.delete(k);
     }
   };
@@ -689,7 +692,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.workspace.onDidCloseTextDocument((d) => {
       controller.close(track(d));
       docs.delete(d.uri.toString());
-      shown.delete(d.uri.toString());
+      published.delete(d.uri.toString());
       deleted.delete(d.uri.toString());
       collection.delete(d.uri);
     }),

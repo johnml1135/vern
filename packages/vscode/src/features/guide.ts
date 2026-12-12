@@ -555,7 +555,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       }
       run();
     }),
-    deps.shown.onDidChange(refreshAllProblems),
+    deps.shown.onDidChangeShown(refreshAllProblems),
     vscode.window.onDidChangeActiveTextEditor((ed) => {
       if (ed?.document.languageId === "fwmd" && panel) {
         previewDoc = ed.document;

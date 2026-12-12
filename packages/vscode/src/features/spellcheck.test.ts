@@ -138,6 +138,7 @@ vi.mock("../spell-ignore.ts", () => ({
   },
 }));
 
+import type { ShownDocuments } from "./shown-documents.ts";
 import { register } from "./spellcheck.ts";
 
 const mkDoc = (name: string, version = 1, text = "bad ok") => ({
@@ -207,7 +208,7 @@ function setup(
   };
   const deps = {
     // No text editor shows any document: the whole of each is read, as for a document in the live Guide editor.
-    shown: { textEditors: () => [] } as never,
+    shown: { textEditors: () => [] } satisfies Pick<ShownDocuments, "textEditors">,
     analysis: () => ({ isVernDocument: () => true, quietWords: async () => words }) as never,
     quietEngine: async () => engine,
     hasProject: () => true,
