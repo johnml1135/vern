@@ -33,6 +33,12 @@ describe("scanLive (spike #237, prototype A)", () => {
     expect(m.heading[0].map((i) => i.line)).toEqual([3]);
   });
 
+  it("dims the front matter of each section of a whole-Guide export", () => {
+    const m = scanLive("---\nfwmd: 1\n---\ntext\n---\nfwmd: 1\n---\n");
+    expect(m.dim.map((i) => i.line)).toEqual([0, 1, 2, 4, 5, 6]);
+    expect(m.dim.map((i) => i.first)).toEqual([0, 0, 0, 4, 4, 4]);
+  });
+
   it("hides a heading marker and sizes the text", () => {
     const text = "### How it works";
     const m = scanLive(text);

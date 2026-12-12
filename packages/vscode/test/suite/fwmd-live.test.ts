@@ -88,7 +88,7 @@ suite("vern fwmd live preview, prototype A", () => {
     };
 
     const headLine = lineOf(text, "### How it works"); // first heading
-    const firstVern = lineOf(text, "[அலைகளைஉயர]{.v}");
+    const firstVern = lineOf(text, "Other forms:");
     const interl = lineOf(text, "::: {.interlinear}");
     const interl2 = lineOf(text, "::: {.interlinear}", interl + 2);
     const queryLine = lineOf(text, "```motif-query");

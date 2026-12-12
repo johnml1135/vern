@@ -179,23 +179,20 @@ export function scanLive(text: string): LiveMarks {
   const out = emptyMarks();
   const lines = text.split(/\r\n|\n|\r/);
   let n = 0;
-  if (lines[0]?.trim() === "---") {
-    let close = -1;
-    for (let i = 1; i < lines.length; i++) {
-      if (lines[i]?.trim() === "---") {
-        close = i;
-        break;
-      }
-    }
-    if (close > 0) {
-      for (let i = 0; i <= close; i++)
-        out.dim.push({ line: i, start: 0, end: (lines[i] ?? "").length, ...unit(0, close) });
-      n = close + 1;
-    }
-  }
   /** Open `:::` divs; a field fence is drawn as a label, other divs dim their fence lines. */
   for (; n < lines.length; n++) {
     const line = lines[n] ?? "";
+    // Front matter opens a file and each section of a whole-Guide export: `---` then `fwmd:`.
+    if (line.trim() === "---" && /^fwmd:/.test(lines[n + 1] ?? "")) {
+      let close = n + 1;
+      while (close < lines.length && (lines[close] ?? "").trim() !== "---") close++;
+      if (close < lines.length) {
+        for (let i = n; i <= close; i++)
+          out.dim.push({ line: i, start: 0, end: (lines[i] ?? "").length, ...unit(n, close) });
+        n = close;
+        continue;
+      }
+    }
     const code = /^```\s*(motif-query|motif-claim|motif-show)\s*$/.exec(line);
     if (code) {
       let close = n + 1;
