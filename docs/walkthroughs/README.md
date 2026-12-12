@@ -1,0 +1,70 @@
+# Walkthroughs
+
+A walkthrough is the page a person reads to learn one thing Vern does: the steps they take, a picture of what they see at each step, and what to do when it does not go as planned. Every pull request that changes what a user sees or does ships one (see "Definition of done" in [AGENTS.md](../../AGENTS.md)). Write in the plain words of the person at the keyboard ([personas](../personas.md)), not the words of the code: a Writer has never heard of a "parse" or a "serve".
+
+- [Open a Guide that Motif exported](open-a-guide.md)
+- [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy
+
+## How to write one
+
+1. Copy [the template](#template) to `docs/walkthroughs/<feature>.md`.
+2. Run the integration suite under a virtual display (below) or let CI run it, and take the pictures from its output. Add the shots for your feature to `packages/vscode/test/integration/integration.test.ts` with `takeScreenshot("<feature>-<step>", { theme: "both" })`. The helper is `packages/vscode/test/suite/screenshot.ts`.
+3. Crop each picture to the VS Code window and keep it small (see "Refreshing the pictures"). Commit it to `docs/walkthroughs/img/`.
+4. Write each step as: what you do, the picture, **What you should see**, and what happens when it does not work (the file is skipped, the grammar says no, the engine is not ready).
+5. Add the persona section, and file an issue for every gap you find.
+
+Pictures use public data only: the pinned tam sample grammar (`vern-sample.pin.json`), the words of the generated test workspace, or the fixtures under `packages/*/test`. A picture of anything else (a real FieldWorks project, the owner's Guide) stays in `vern-notes/`.
+
+## Refreshing the pictures from CI
+
+Every CI run uploads the pictures its integration suite took as the artifact `screens` (`test-results/screens/`, light and dark where a test asks for both). To refresh a walkthrough:
+
+```sh
+gh run download <run id> -n screens -D /tmp/screens
+python3 - <<'PY'   # crop to the VS Code window and shrink; the CI screen is 1440x900 and the window fills it
+from PIL import Image
+im = Image.open("/tmp/screens/spell-tamil-hover.png").convert("RGB")
+im.convert("P", palette=Image.ADAPTIVE, colors=128).save("docs/walkthroughs/img/spell-tamil-hover.png", optimize=True)
+PY
+```
+
+Locally, the same pictures come from `xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration` after `node scripts/fetch-pangloss.mjs linux-x64`. Never run it on `DISPLAY=:0` (on WSL that opens windows on your desktop; the helper refuses). The helper needs ImageMagick's `import`, and the Tamil pictures need a Tamil font (`fonts-lohit-taml`), or they show boxes. CI installs both. A virtual display bigger than 1440x900 leaves black margins to crop.
+
+## Template
+
+```markdown
+# <What the person wants to do>
+
+<One or two lines: who this is for and what they will have at the end. Name the data the pictures use.>
+
+## Before you start
+
+- <what must be open or picked>
+
+## 1. <First step, as the person says it>
+
+<What they do.>
+
+![<what the picture shows>](img/<feature>-<step>.png)
+
+**What you should see**
+
+- <the result, in their words>
+- <what the status bar or the list says>
+
+**If it does not work**
+
+- <the skip or failure case and what to do>
+
+## In the dark theme
+
+![...](img/<feature>-<step>.dark.png)
+
+## Who this is for
+
+### Linguist
+### Writer
+### Translator
+### Academic
+<only the personas the feature touches: who is at the keyboard, the size of their data, whether the steps above work for them, and the issues filed for the gaps>
+```
