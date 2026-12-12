@@ -61,6 +61,42 @@ jobs:
       - run: npm ci
       - run: xvfb-run -a npm run test:vscode
 
+  integration:
+    # The definition of done's integration test (#218): the pinned PanGloss and the public tam sample on a generated
+    # real-sized workspace (3,000 files, ~47,000 words, a 56,000-line word list), asserting outcomes and time
+    # budgets (packages/vscode/test/integration). PR-blocking: it runs in about 2-3 minutes. It also takes the
+    # walkthrough pictures; they are the `screens` artifact of every run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vern-sample
+          key: vern-sample-${{ hashFiles('vern-sample.pin.json') }}
+      - run: node scripts/fetch-pangloss.mjs linux-x64
+      - name: ImageMagick for the pictures and a Tamil font so they show Tamil, not boxes
+        run: sudo apt-get install -y imagemagick fonts-lohit-taml
+      - name: integration suite
+        env:
+          VERN_REQUIRE_SCREENSHOTS: "1"
+        run: xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration
+      - name: timings
+        if: always()
+        run: |
+          [ -f test-results/integration-timings.txt ] && { echo '### Integration suite timings'; echo '```'; cat test-results/integration-timings.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: test-results/screens
+          if-no-files-found: warn
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 18
