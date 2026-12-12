@@ -1,0 +1,78 @@
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+// @ts-expect-error plain .mjs script without types
+import {
+  generateWorkspace,
+  MISSPELLING,
+  ROOT_FORMS,
+  SUFFIX_FORMS,
+} from "./integration-fixture.mjs";
+
+// The integration suite's fixture must be the same on every machine and put the planted forms where the
+// manifest says (#218); a smaller size here keeps the test fast, the logic is the one CI runs at full size.
+const lemmas = Array.from(
+  { length: 300 },
+  (_, i) => `ல${"ா".repeat(i % 3)}${String.fromCodePoint(0x0b85 + (i % 12))}${i}`,
+);
+const sizes = { files: 120, filesPerFolder: 20, wordListLines: 600, distinctInList: 400 };
+
+describe("integration fixture", () => {
+  const make = (seed: number) => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-fixture-"));
+    const manifest = generateWorkspace(dir, lemmas, seed, sizes);
+    return { dir, manifest };
+  };
+
+  it("is deterministic for a seed and differs for another", () => {
+    const a = make(1);
+    const b = make(1);
+    const c = make(2);
+    try {
+      expect(readFileSync(join(a.dir, a.manifest.wordList.file), "utf8")).toBe(
+        readFileSync(join(b.dir, b.manifest.wordList.file), "utf8"),
+      );
+      expect(a.manifest.planted).toEqual(b.manifest.planted);
+      expect(readFileSync(join(c.dir, c.manifest.wordList.file), "utf8")).not.toBe(
+        readFileSync(join(a.dir, a.manifest.wordList.file), "utf8"),
+      );
+    } finally {
+      for (const x of [a, b, c]) rmSync(x.dir, { recursive: true, force: true });
+    }
+  });
+
+  it("plants every form at the place the manifest names and ends the word list with the misspelling", () => {
+    const { dir, manifest } = make(3);
+    try {
+      expect(manifest.planted.map((p: { word: string }) => p.word).sort()).toEqual(
+        [...ROOT_FORMS, ...SUFFIX_FORMS].sort(),
+      );
+      for (const p of manifest.planted as {
+        word: string;
+        file: string;
+        line: number;
+        column: number;
+      }[]) {
+        const line = readFileSync(join(dir, p.file), "utf8").split("\n")[p.line] ?? "";
+        expect(line.slice(p.column).startsWith(p.word)).toBe(true);
+      }
+      const list = readFileSync(join(dir, manifest.wordList.file), "utf8").split("\n");
+      expect(list.length).toBe(sizes.wordListLines + 1);
+      expect(list[sizes.wordListLines - 1]).toBe(MISSPELLING);
+      expect(list.filter((w) => w === MISSPELLING)).toHaveLength(1);
+      const story = readFileSync(join(dir, manifest.story.file), "utf8").split("\n");
+      expect(
+        story[manifest.story.misspellingLine]?.slice(manifest.story.misspellingColumn),
+      ).toMatch(new RegExp(`^${MISSPELLING}`));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a vocabulary that is not the sample's", () => {
+    expect(() =>
+      generateWorkspace(mkdtempSync(join(tmpdir(), "vern-fixture-")), ["a"], 1, sizes),
+    ).toThrow(/lemmas/);
+  });
+});
