@@ -505,7 +505,7 @@
               }
             }
           },
-          "description": "Documents whose words are vernacular, as VS Code document filters. The analysis panel, hover and cursor tracking work on these. In .fw.md files only [text]{.v} (and ws=) spans count. A {.v} span in a file whose front matter has no `vernacular:` is in the language the `languageMap` of pangloss.config gives its folder, else the config's `languages`, else the open project's default vernacular; a `vernacular:` in the front matter wins over all of them."
+          "description": "Documents whose words are vernacular, as VS Code document filters. The analysis panel, hover and cursor tracking work on these. In .fw.md files only [text]{.v} (and ws=) spans count. A {.v} span in a file whose front matter has no `vernacular:` is in the language the `languageMap` of pangloss.config gives its folder, else the config's `languages` (the ones the open project's vernacular covers), else the open project's default vernacular; a `vernacular:` in the front matter wins over all of them."
         }
       }
     },
