@@ -206,6 +206,8 @@ function setup(
     },
   };
   const deps = {
+    // No text editor shows any document: the whole of each is read, as for a document in the live Guide editor.
+    shown: { textEditors: () => [] } as never,
     analysis: () => ({ isVernDocument: () => true, quietWords: async () => words }) as never,
     quietEngine: async () => engine,
     hasProject: () => true,

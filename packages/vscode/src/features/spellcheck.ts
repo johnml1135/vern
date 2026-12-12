@@ -43,9 +43,12 @@ import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
 import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SpellDeps {
+  /** Which documents are shown, and by which text editors (a document in the live Guide editor has none). */
+  shown: ShownDocuments;
   analysis(): AnalysisFeature | undefined;
   /** A project's engine for work nobody asked for: failures are logged, never shown. */
   quietEngine(project?: string): Promise<PanGlossEngine | undefined>;
@@ -156,14 +159,12 @@ const docLength = (doc: vscode.TextDocument): number =>
 /** Lines read beyond the screen each way, so a short scroll finds its lines checked. */
 const VISIBLE_MARGIN_LINES = 40;
 
-/** What the editors showing `doc` can see, with a margin; the whole document when no editor shows it (#103). */
-function visibleOffsets(doc: vscode.TextDocument): Span[] {
-  const shown = vscode.window.visibleTextEditors.filter(
-    (e) => e.document.uri.toString() === doc.uri.toString(),
-  );
-  if (shown.length === 0) return [[0, docLength(doc)]];
+/** What the text editors showing `doc` can see, with a margin; the whole document when none does, as for a live Guide editor (#103). */
+function visibleOffsets(doc: vscode.TextDocument, shown: ShownDocuments): Span[] {
+  const editors = shown.textEditors(doc);
+  if (editors.length === 0) return [[0, docLength(doc)]];
   return mergeSpans(
-    shown.flatMap((e) =>
+    editors.flatMap((e) =>
       e.visibleRanges.map((r): Span => {
         const first = Math.max(0, r.start.line - VISIBLE_MARGIN_LINES);
         const last = Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES);
@@ -301,7 +302,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       deps.analysis()?.isVernDocument(doc) === true,
     words: async (doc, signal, range) =>
       (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
-    visible: (doc) => visibleOffsets(doc),
+    visible: (doc) => visibleOffsets(doc, deps.shown),
     isActive: (doc) => vscode.window.activeTextEditor?.document === doc,
     length: (doc) => docLength(doc),
     markup: (doc, e) => touchesMarkup(doc, e),

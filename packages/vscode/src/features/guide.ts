@@ -25,8 +25,11 @@ import { type RunOutcome, readGuideLenses, runPlan, startEngines } from "./guide
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
 import { blockAtLine, lineOfBlock, readStartLines } from "./guide-sync.ts";
 import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
+import type { ShownDocuments } from "./shown-documents.ts";
 
 export interface GuideDeps {
+  /** Which documents are shown: a working copy is checked while a tab shows it, in a text editor or the live editor. */
+  shown: ShownDocuments;
   index(): ProjectIndex | undefined;
   /** The source `.fwdata` path of the open project (kept in the working copy sidecar, never written to). */
   projectPath(): string | undefined;
@@ -208,7 +211,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     // Working copies only: the vern-guide: views are read-only projections of the project.
     // A document VS Code keeps after its tab closed is not "open"; only shown working copies are checked.
     if (doc.languageId !== "fwmd" || doc.uri.scheme !== "file") return;
-    if (!vscode.window.visibleTextEditors.some((e) => e.document === doc)) return;
+    if (!deps.shown.isShown(doc)) return;
     const key = doc.uri.toString();
     const version = doc.version;
     const run = (problemRuns.get(key) ?? 0) + 1;
@@ -257,7 +260,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     );
   }
   const refreshAllProblems = () => {
-    const shown = new Set(vscode.window.visibleTextEditors.map((e) => e.document));
+    const shown = new Set(deps.shown.documents());
     // A hidden working copy's verdicts may be out of date now; it is checked again when shown.
     for (const d of vscode.workspace.textDocuments)
       if (!shown.has(d)) {
@@ -552,7 +555,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       }
       run();
     }),
-    vscode.window.onDidChangeVisibleTextEditors(refreshAllProblems),
+    deps.shown.onDidChange(refreshAllProblems),
     vscode.window.onDidChangeActiveTextEditor((ed) => {
       if (ed?.document.languageId === "fwmd" && panel) {
         previewDoc = ed.document;

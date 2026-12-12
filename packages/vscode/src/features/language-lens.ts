@@ -38,8 +38,11 @@ import {
   type VernacularMarks,
 } from "../vernacular-style.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import type { ShownDocuments } from "./shown-documents.ts";
 
 export interface LanguageLensDeps {
+  /** Which documents are shown: the lens is painted on their text editors, and a live Guide editor has none to paint. */
+  shown: ShownDocuments;
   analysis(): AnalysisFeature | undefined;
   languages: LanguageHost;
   hasProject(): boolean;
@@ -231,8 +234,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
   function draw(doc: vscode.TextDocument, state: LensState | undefined): void {
     const shown = settings().enabled ? state : undefined;
     for (const [i, share] of (shown?.breakdown.shares ?? []).entries()) typeOf(share.language, i);
-    for (const editor of vscode.window.visibleTextEditors) {
-      if (editor.document.uri.toString() !== doc.uri.toString()) continue;
+    for (const editor of deps.shown.textEditors(doc)) {
       painter.paint(doc, editor, state);
       for (const [language, type] of types) {
         const spans = (shown?.spans ?? []).filter((s) => s.language === language);
@@ -416,7 +418,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
       const d = e.textEditor.document;
       painter.scrolled(d, e.textEditor, controller.state(d.uri.toString()));
     }),
-    vscode.window.onDidChangeVisibleTextEditors(() => {
+    deps.shown.onDidChange(() => {
       for (const [key, d] of docs) draw(d, controller.state(key));
     }),
     vscode.workspace.onDidChangeConfiguration((e) => {

@@ -25,6 +25,7 @@ import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
 import { register as registerSampleGrammar } from "./features/sample-grammar.ts";
 import { register as registerSearch, type SearchFeature } from "./features/search.ts";
+import { ShownDocuments } from "./features/shown-documents.ts";
 import { register as registerSpellDictionaries } from "./features/spell-dictionaries.ts";
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
 import { register as registerSpellStatus } from "./features/spell-status.ts";
@@ -481,7 +482,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onChange: dictionariesChanged,
   });
   const dictionaryFeature = spellDictionaries;
+  const shown = new ShownDocuments();
+  context.subscriptions.push(shown);
   const spell = registerSpell(context, {
+    shown,
     keyboard: spellKeyboard,
     dictionaries: spellDictionaries.dictionaries,
     offerDictionary: (tag) => dictionaryFeature.offer(tag),
@@ -513,6 +517,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
 
   registerLanguageLens(context, {
+    shown,
     analysis: () => analysis,
     languages,
     hasProject: () => session.project !== undefined && session.index !== undefined,
@@ -600,6 +605,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   }
 
   const guide = registerGuide(context, {
+    shown,
     index: () => session.index,
     grammars: () => ({
       // Only what is already open: a Guide check never opens a project or starts a serve.
