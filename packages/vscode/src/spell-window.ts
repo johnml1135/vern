@@ -2,13 +2,14 @@
 import type { Span } from "./spell-ranges.ts";
 
 /**
- * Findings handed to VS Code per document. The editor draws a bounded number of markers per file
- * (`MarkerDecorations.MAX_MARKER_DECORATIONS_LIMIT` in vs/editor/common/services/markerDecorationsService.ts, read with
- * `take: LIMIT + 1` at `_updateDecorations`: the first ones in the marker service's order, so a long list is marked only
- * near its top), and the Problems panel truncates too. Vern keeps every finding itself and gives VS Code the ones nearest
- * what the user is looking at, so the words on screen are always marked.
+ * Findings handed to VS Code per document. The editor draws at most 5,000 markers per file
+ * (`MarkerDecorations.MAX_MARKER_DECORATIONS_LIMIT` at markerDecorationsService.ts:148, read with `take: LIMIT + 1` at
+ * :122, so a long list is marked only near its top; the bundled 1.150.0 has `MAX_MARKER_DECORATIONS_LIMIT=5e3`), and the
+ * Problems panel is a list of every marker. Vern keeps every finding itself and gives VS Code the ones nearest what the user is
+ * looking at, so the words on screen are always marked. 2,000 is well under the limit, far more than a screen holds, and
+ * cheap to republish on a scroll.
  */
-export const MARKER_WINDOW = 500;
+export const MARKER_WINDOW = 2000;
 
 /** A finding's place in the document. */
 export interface Placed {
