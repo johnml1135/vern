@@ -1,0 +1,150 @@
+// Block widgets of the live preview. The interlinear, table and query cards are the Guide preview's own React
+// components (packages/ui GuideView) rendered from a one-block document, so the two views cannot drift.
+
+import { type EditorView, WidgetType } from "@codemirror/view";
+import { GDR_TABLE_STYLES, parse } from "@vern/fwmd";
+import { GuideView } from "@vern/ui/guide-view";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import type { LiveConfig } from "./config.ts";
+
+const roots = new WeakMap<HTMLElement, Root>();
+
+/** An interlinear, a pipe table or a `motif-*` fence drawn by the Guide preview's components. */
+export class GuideBlockWidget extends WidgetType {
+  readonly source: string;
+  readonly config: LiveConfig;
+  readonly kind: string;
+  constructor(source: string, config: LiveConfig, kind: string) {
+    super();
+    this.source = source;
+    this.config = config;
+    this.kind = kind;
+  }
+
+  eq(other: GuideBlockWidget): boolean {
+    return other.source === this.source && other.config === this.config;
+  }
+
+  toDOM(): HTMLElement {
+    const dom = document.createElement("div");
+    dom.className = `cm-fw-block cm-fw-block-${this.kind}`;
+    const parsed = parse(this.source, {
+      tableStyles: GDR_TABLE_STYLES,
+      vernacular: this.config.vernacular,
+      analysis: this.config.analysis,
+    });
+    const root = createRoot(dom);
+    roots.set(dom, root);
+    // Synchronous: CodeMirror measures the widget right after toDOM, and an async React render would be 0 px high.
+    flushSync(() =>
+      root.render(
+        <GuideView
+          document={{
+            ...parsed,
+            frontMatter: { fwmd: 1, writingSystems: this.config.writingSystems },
+          }}
+        />,
+      ),
+    );
+    return dom;
+  }
+
+  destroy(dom: HTMLElement): void {
+    roots.get(dom)?.unmount();
+    roots.delete(dom);
+  }
+
+  get estimatedHeight(): number {
+    return this.kind === "interlinear" ? 110 : this.kind === "table" ? 90 : 70;
+  }
+
+  /** Let the editor place the caret from a click: the block then shows its source. */
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/** The key/value lines of a front matter block, as a small card. Plain DOM: it is only a summary. */
+export class FrontMatterCard extends WidgetType {
+  readonly source: string;
+  constructor(source: string) {
+    super();
+    this.source = source;
+  }
+  eq(other: FrontMatterCard): boolean {
+    return other.source === this.source;
+  }
+  toDOM(): HTMLElement {
+    const dom = document.createElement("div");
+    dom.className = "cm-fw-card cm-fw-frontmatter-card";
+    const rows = this.source
+      .split("\n")
+      .slice(1, -1)
+      .filter((l) => /^[A-Za-z_][\w-]*:/.test(l))
+      .map((l) => {
+        const i = l.indexOf(":");
+        return [
+          l.slice(0, i),
+          l
+            .slice(i + 1)
+            .trim()
+            .replace(/^"|"$/g, ""),
+        ] as const;
+      });
+    const record = rows.find(([k]) => k === "record")?.[1];
+    const head = document.createElement("div");
+    head.className = "cm-fw-card-title";
+    head.textContent = record ? `Guide record ${record.split("/").pop()}` : "File properties";
+    dom.append(head);
+    const dl = document.createElement("dl");
+    for (const [k, v] of rows) {
+      if (k === "record" || v === "") continue;
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    dom.append(dl);
+    return dom;
+  }
+  get estimatedHeight(): number {
+    return 70;
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/** The opening or closing line of a `::: {field=...}` card. */
+export class FieldEdge extends WidgetType {
+  readonly edge: "open" | "close";
+  readonly field: string;
+  constructor(edge: "open" | "close", field: string) {
+    super();
+    this.edge = edge;
+    this.field = field;
+  }
+  eq(other: FieldEdge): boolean {
+    return other.edge === this.edge && other.field === this.field;
+  }
+  toDOM(): HTMLElement {
+    const dom = document.createElement("div");
+    dom.className = `cm-fw-field-edge cm-fw-field-${this.edge}`;
+    if (this.edge === "open") dom.textContent = this.field;
+    return dom;
+  }
+  get estimatedHeight(): number {
+    return this.edge === "open" ? 26 : 6;
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/** Puts the caret at the widget's start so a click on a card opens its source. */
+export function focusSource(view: EditorView, dom: HTMLElement): void {
+  view.dispatch({ selection: { anchor: view.posAtDOM(dom) }, scrollIntoView: true });
+  view.focus();
+}
