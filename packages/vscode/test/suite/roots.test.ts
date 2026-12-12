@@ -19,7 +19,7 @@ suite("vern roots", () => {
     assert.ok(wsFolder, "the test host opens a workspace folder");
     const pangloss = join(wsFolder, ".pangloss");
     const file = join(pangloss, "roots.xx.json");
-    rmSync(pangloss, { recursive: true, force: true });
+    rmSync(file, { force: true });
 
     try {
       const dir = mkdtempSync(join(tmpdir(), "vern-roots-it-"));
@@ -72,7 +72,8 @@ suite("vern roots", () => {
       );
       assert.strictEqual(readFileSync(file, "utf8"), "not json");
     } finally {
-      rmSync(pangloss, { recursive: true, force: true });
+      // Only the file this test wrote: `.pangloss/pangloss.config.json` beside it is tracked (#269).
+      rmSync(file, { force: true });
     }
   });
 });
