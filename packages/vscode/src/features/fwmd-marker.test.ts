@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { shouldBeFwmd } from "./fwmd-markdown.ts";
+import { shouldBeFwmd } from "./fwmd-marker.ts";
 
 const doc = (languageId: string, text: string) => ({ languageId, getText: () => text });
 
