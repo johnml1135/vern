@@ -8,7 +8,9 @@ Ask for the quick fixes of a marked word (`Ctrl+.`). If PanGloss refuses the req
 
 > Vern spell: PanGloss refused the suggest request: *PanGloss's own words*
 
-For example `... refused the suggest request: "costTable": missing field `schemaVersion``. The lightbulb then lists no "Change to" words, as it does when PanGloss has no close word, but now you are told why.
+For example `... refused the suggest request: "costTable": missing field `schemaVersion``. ![The Quick Fix menu has no "Change to" lines, and the warning is at the bottom right](img/suggest-refused.png)
+
+**What you should see:** the warning (a yellow triangle, `Vern spell: PanGloss refused the suggest request: ...`, cut short by the narrow toast; hover it to read it all), and a menu with Other..., Ignore word, Add to the word list, Edit added words and Show the analysis. The lightbulb then lists no "Change to" words, as it does when PanGloss has no close word, but now you are told why.
 
 ## What to do
 
@@ -16,9 +18,9 @@ For example `... refused the suggest request: "costTable": missing field `schema
 - Copy the message and file an issue on johnml1135/vern with it, with your Vern and PanGloss versions (`Vern: Show Output`). It means Vern sent something PanGloss does not accept, which is a Vern bug.
 - To stop the suggestions being weighed by typing slips while it is fixed, leave `vern.spell.keyboard` unset for the language: with no keyboard named Vern sends no cost table at all.
 
-## Why there is no picture
+## How the picture is made
 
-The warning needs a PanGloss that refuses `suggest`. The pinned binary accepts every request Vern builds (the live test sends the generated cost table to PanGloss v0.39.32 and gets no `bad_request`), so the integration suite cannot provoke it without a fake server, and a picture of a staged message would show nothing real. The behaviour is covered by the unit test "surfaces a bad_request from suggest once" in `packages/vscode/src/spell-controller.test.ts`.
+`packages/vscode/test/integration/integration.test.ts` (test "suggest refused") sets `vern.pangloss.path` to `packages/vscode/test/fixtures/refusing-suggest-pangloss.mjs`, which runs the real pinned PanGloss and answers only `suggest` with `bad_request`. The warning cannot come from the pinned binary itself, which accepts every request Vern builds. Run it alone, headless: `VERN_INTEGRATION_GREP="suggest refused"` with `npm run test:integration` under a virtual display (never `DISPLAY=:0`). Light theme only: the warning does not depend on colour. The unit test "surfaces a bad_request from suggest once" in `packages/vscode/src/spell-controller.test.ts` covers the once-only rule.
 
 ## Persona review
 

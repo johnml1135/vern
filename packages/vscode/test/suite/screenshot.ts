@@ -20,6 +20,8 @@ export interface ScreenshotOptions {
   dir?: string;
   /** Wait before the shot so a hover, a squiggle or a panel has drawn. Default 1500 ms. */
   settleMs?: number;
+  /** Leave notification toasts on screen: for a picture of a warning. Default: cleared before the shot. */
+  keepNotifications?: boolean;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -54,8 +56,10 @@ export async function takeScreenshot(
   const shoot = async (file: string) => {
     // Settle first, then clear: a toast that appeared while the view drew ("preparing PanGloss") must not be in the picture.
     await sleep(settle);
-    await vscode.commands.executeCommand("notifications.clearAll");
-    await vscode.commands.executeCommand("notifications.hideToasts");
+    if (!options.keepNotifications) {
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("notifications.hideToasts");
+    }
     await sleep(400);
     const r = spawnSync("import", ["-window", "root", file]);
     if (r.status !== 0) throw new Error(`import failed for ${file}: ${r.stderr?.toString()}`);

@@ -19,5 +19,10 @@ export default defineConfig({
   // An empty user scope: the real ~/.pangloss must not change a result.
   env: { VERN_USER_CONFIG_ROOT: mkdtempSync(join(tmpdir(), "vern-user-")) },
   launchArgs: ["--disable-extensions"],
-  mocha: { ui: "tdd", timeout: 600_000 },
+  mocha: {
+    ui: "tdd",
+    timeout: 600_000,
+    // A local run of one test: VERN_INTEGRATION_GREP="suggest refused". CI runs them all.
+    ...(process.env.VERN_INTEGRATION_GREP ? { grep: process.env.VERN_INTEGRATION_GREP } : {}),
+  },
 });

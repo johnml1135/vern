@@ -461,4 +461,31 @@ suite("vern integration on the tam sample", () => {
     await takeScreenshot("guide-preview", { theme: "light", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
+
+  test("suggest refused: PanGloss answers bad_request, the lightbulb is empty and one warning says why (#301)", async function () {
+    if (process.platform === "win32") return this.skip(); // the stand-in PanGloss is a node script with a shebang
+    const proxy = resolve(__dirname, "../../test/fixtures/refusing-suggest-pangloss.mjs");
+    process.env.VERN_REAL_PANGLOSS = bin;
+    await setSetting("pangloss.path", proxy);
+    try {
+      const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+      const editor = await vscode.window.showTextDocument(doc);
+      await until(
+        () => api.spellFindings(doc.uri).some((f) => f.word === m.wordList.misspelling),
+        "the misspelling to be marked by the stand-in PanGloss",
+        120_000,
+      );
+      const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
+      editor.selection = new vscode.Selection(at, at);
+      await vscode.commands.executeCommand("editor.action.quickFix");
+      await takeScreenshot("suggest-refused", {
+        theme: "light",
+        settleMs: 3000,
+        keepNotifications: true,
+      });
+    } finally {
+      await setSetting("pangloss.path", bin as string);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
 });
