@@ -37,7 +37,7 @@ if (!magick) {
 }
 
 // Share of pixels (after the 2% colour fuzz) that may differ before a picture counts as changed.
-const NOISE = 0.002;
+const NOISE = 0.01;
 const work = mkdtempSync(join(tmpdir(), "vern-readme-shots-"));
 const raw = join(work, "raw");
 try {

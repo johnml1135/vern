@@ -106,9 +106,14 @@ suite("README screenshots", () => {
     const gdoc = await vscode.workspace.openTextDocument(
       vscode.Uri.file(join(m.workspace, m.guide)),
     );
-    await vscode.window.showTextDocument(gdoc);
+    const gEditor = await vscode.window.showTextDocument(gdoc);
     await vscode.commands.executeCommand("vern.guide.openPreview");
     await until(() => api.guide.rpcCalls.includes("guide.current"), "the Guide preview", 60_000);
+    // The preview follows the editor's scroll position, and that races with the first draw: pin both to the top so
+    // two runs give the same picture.
+    gEditor.selection = new vscode.Selection(0, 0, 0, 0);
+    gEditor.revealRange(new vscode.Range(0, 0, 0, 0), vscode.TextEditorRevealType.AtTop);
+    await sleep(2000);
     await shoot("guide", "light");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
