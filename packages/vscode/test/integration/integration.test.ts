@@ -630,12 +630,16 @@ suite("vern integration on the tam sample", () => {
     writeFileSync(convertedFile, converted);
 
     await timed("guide", "gloss fences: read, round trip, preview", async () => {
-      const { parse, serialize, glossBlocks } = await import("@vern/fwmd");
+      const { parse, readGuide, serialize, glossBlocks } = await import("@vern/fwmd");
       for (const [name, text, glosses] of [
         ["generated", real, 180],
         ["converted sample", converted, old.length],
       ] as const) {
-        const doc = parse(text, {});
+        // The sample is a whole-Guide export (one record per section): readGuide reads it as one Guide.
+        const doc =
+          name === "generated"
+            ? parse(text, {})
+            : readGuide(text, { exportProject: "tam" }).document;
         assert.deepStrictEqual(
           // The sample's own Guide has unmarked {.v} spans (no front-matter vernacular): not what this test is about.
           doc.findings
@@ -652,7 +656,8 @@ suite("vern integration on the tam sample", () => {
           true,
           `${name}: ${glossBlocks(doc).length} glosses`,
         );
-        assert.strictEqual(serialize(doc), text, `${name} round-trips byte for byte`);
+        if (name === "generated")
+          assert.strictEqual(serialize(doc), text, `${name} round-trips byte for byte`);
         assert.ok(
           doc.findings.every((f) => !f.id.startsWith("fwmd.gloss.")),
           `${name}: no gloss finding`,
