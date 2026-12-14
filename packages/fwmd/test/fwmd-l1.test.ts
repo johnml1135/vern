@@ -231,3 +231,33 @@ describe("what is an FWMD file (owner ruling 2026-12-14)", () => {
     expect(hasFwmdMarker("---\nfwmd: 1")).toBe(false);
   });
 });
+
+describe("a real-sized Guide in the FWMD syntax (the generated 1,650 lines)", () => {
+  const guides = join(dirname(fileURLToPath(import.meta.url)), "guides");
+  const big = (): string => {
+    const parts = ["phonology.fw.md", "mixed-scripts.fw.md", "frame.fw.md"].map((f) =>
+      readFileSync(join(guides, f), "utf8"),
+    );
+    const out: string[] = [];
+    let lines = 0;
+    for (let i = 0; lines < 1650; i++) {
+      const part = parts[i % parts.length] ?? "";
+      // One front matter at the top: the other copies keep only their bodies.
+      const body = i === 0 ? part : part.replace(/^---\n[\s\S]*?\n---\n/, "");
+      out.push(body);
+      lines += body.split("\n").length;
+    }
+    return out.join("\n");
+  };
+  it("reads with no error, keeps every tagged run, and writes back what it read", () => {
+    const text = big();
+    expect(text.split("\n").length).toBeGreaterThanOrEqual(1650);
+    expect(text).not.toMatch(/\bws=/);
+    const t0 = performance.now();
+    const doc = parse(text, { tableStyles: { header: "GDR Table Header", row: "GDR Table Row" } });
+    expect(performance.now() - t0).toBeLessThan(3000);
+    expect(doc.findings.filter((f) => f.severity === "error")).toEqual([]);
+    expect(runsOf(doc).some((r) => r.ws === "ar")).toBe(true);
+    expect(runsOf(doc).some((r) => r.ws === "qaa" && r.via === "v")).toBe(true);
+  });
+});

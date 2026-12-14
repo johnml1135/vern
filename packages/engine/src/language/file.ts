@@ -35,7 +35,7 @@ function keyTags(block: string, key: string): string[] {
 /**
  * File-level languages (L21, O18, spellcheck-multilingual D2): the per-file setting where the format
  * has one. An fwmd file (`.fw.md`) treats unmarked text as its ANALYSIS language (the vernacular is
- * only what `.v` / `ws=` mark, and the extractor already reads that as markup), so its file level is
+ * only what `.v` / `lang=` mark, and the extractor already reads that as markup), so its file level is
  * the front matter's `analysis` writing system, mapped to its language tag; absent when it names none.
  * Plain Markdown front matter may carry `languages:` (ordered, inline or block list) or `lang:`.
  * Other formats declare theirs as markup (xml:lang, USFM `\id`). Absent means "not declared".

@@ -31,6 +31,23 @@ describe("GuideView", () => {
     expect(v.style.fontFamily).toContain("Doulos SIL");
   });
 
+  it("draws a lang div with its language and direction, and an explicit dir beats the front matter (FWMD R-L1-1, R-L1-9)", () => {
+    const text = `---\nfwmd: 1\nvernacular: "qaa"\nwriting-systems:\n  ar:\n    font: "Scheherazade New"\n    direction: ltr\n---\n\n::: {lang=ar dir=rtl}\n\nنص\n\n:::\n\n[x]{lang=ar}\n`;
+    const { container } = view(text);
+    const div = container.querySelector(".vern-guide-div") as HTMLElement;
+    expect(div.getAttribute("lang")).toBe("ar");
+    expect(div.getAttribute("dir")).toBe("rtl");
+    // A span with no dir takes the front matter's direction.
+    const spans = [...container.querySelectorAll('[data-ws="ar"]')] as HTMLElement[];
+    expect(spans.at(-1)?.getAttribute("dir")).toBe("ltr");
+  });
+
+  it("gives unmarked text no language: no lang attribute (FWMD L1)", () => {
+    const { container } = view("---\nfwmd: 1\n---\n\nplain words\n");
+    const run = container.querySelector(".vern-guide-run") as HTMLElement;
+    expect(run.hasAttribute("lang")).toBe(false);
+  });
+
   it("renders the interlinear as aligned columns with the translation", () => {
     view();
     const il = screen.getByLabelText("Interlinear gloss");

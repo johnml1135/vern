@@ -248,7 +248,7 @@ describe("findWordforms", () => {
     });
 
     it("does not join a hyphen between two spans", async () => {
-      const w = await found("[aa]{ws=x}-[bb]{ws=x}", "a.fw.md");
+      const w = await found("[aa]{lang=x}-[bb]{lang=x}", "a.fw.md");
       expect([...w.keys()]).toEqual(["aa", "bb"]);
     });
 
@@ -267,7 +267,7 @@ describe("findWordforms", () => {
 
     it("does not join a hyphen across two pieces of one request", async () => {
       // The second span has "-" where the first span's last word ends and its word starts one later (".." keeps the extractor from trimming it).
-      const w = await found("[ab]{ws=x} [..-c]{ws=x}", "a.fw.md");
+      const w = await found("[ab]{lang=x} [..-c]{lang=x}", "a.fw.md");
       expect([...w.keys()]).toEqual(["ab", "c"]);
     });
 
@@ -296,7 +296,7 @@ describe("findWordforms", () => {
   });
 
   it("skips spans whose language set excludes the vernacular and counts spans with none", async () => {
-    const text = "The [kitabu]{ws=qaa} and [كتاب]{ws=ar}\n";
+    const text = "The [kitabu]{lang=qaa} and [كتاب]{lang=ar}\n";
     const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], {
       segmenter,
       vernacular: vern("qaa"),
@@ -307,7 +307,7 @@ describe("findWordforms", () => {
   });
 
   it("matches a language tag by its primary subtag", async () => {
-    const text = "[kitabu]{ws=id-ID} [buku]{ws=en}\n";
+    const text = "[kitabu]{lang=id-ID} [buku]{lang=en}\n";
     const { wordforms } = await findWordforms([{ path: "a.fw.md", text }], {
       segmenter,
       vernacular: vern("id"),
@@ -374,7 +374,7 @@ describe("findWordforms", () => {
   });
 
   it("chooses the extractor by the longest known extension", async () => {
-    const a = await findWordforms([{ path: "Notes.FW.MD", text: "[kitabu]{ws=qaa}" }], {
+    const a = await findWordforms([{ path: "Notes.FW.MD", text: "[kitabu]{lang=qaa}" }], {
       segmenter,
       vernacular: vern("qaa"),
     });
