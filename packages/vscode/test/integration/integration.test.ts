@@ -529,7 +529,14 @@ suite("vern integration on the tam sample", () => {
     // The examples the page shows come from this grammar's own entries.
     const ix = api.getIndex();
     assert.ok(ix);
+    // Give Search the room, as the search walkthrough does: its view moves to the panel, which is made large.
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: ["vern.searchView"],
+      destinationId: "workbench.panel.markers",
+    });
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("vern.searchView.focus");
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await sleep(2500);
     await takeScreenshot("search-nothing-matches", { theme: "light", settleMs: 2500 });
   });
