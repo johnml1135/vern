@@ -229,7 +229,10 @@ describe("ServeClient dispose", () => {
   it("force-kills a server that ignores SIGTERM and shutdown, so dispose cannot hang", async () => {
     const c = new ServeClient({
       command: process.execPath,
-      args: ["-e", `${READY};process.on("SIGTERM",()=>{});process.stdin.resume();setInterval(()=>{},1000)`],
+      args: [
+        "-e",
+        `${READY};process.on("SIGTERM",()=>{});process.stdin.resume();setInterval(()=>{},1000)`,
+      ],
       readyTimeoutMs: 5_000,
       requestTimeoutMs: 60_000,
     });
