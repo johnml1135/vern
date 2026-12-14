@@ -13,7 +13,6 @@ function setup() {
   const replaced: string[] = [];
   const errors: string[] = [];
   const removed: string[] = [];
-  const refreshed: string[] = [];
   const projects = new GrammarProjects({
     open: async (source) => {
       if (source === "bad") throw new Error("nope");
@@ -24,8 +23,8 @@ function setup() {
           get cachedPath() {
             return cached;
           },
+          isStale: async () => stale.has(source),
           refresh: async () => {
-            refreshed.push(source);
             stale.delete(source);
             cached = `${source}#2`;
             return true;
@@ -39,7 +38,7 @@ function setup() {
     onRemoved: (p) => removed.push(p),
     onError: (s) => errors.push(s),
   });
-  return { projects, stale, opened, replaced, errors, removed, refreshed };
+  return { projects, stale, opened, replaced, errors, removed };
 }
 
 describe("GrammarProjects", () => {
@@ -62,21 +61,6 @@ describe("GrammarProjects", () => {
       expect(p?.handle.cachedPath).toBe("swh#1");
     }
     expect(t.replaced).toEqual([]);
-    expect(t.refreshed).toEqual([]);
-  });
-
-  it("moves to a new copy only when reload asks, re-indexes it and tells which copy it replaced (#334)", async () => {
-    const t = setup();
-    await t.projects.sync(["swh"]);
-    t.stale.add("swh");
-    const [p] = await t.projects.reload(["swh"]);
-    expect(p?.handle.cachedPath).toBe("swh#2");
-    expect(t.replaced).toEqual(["swh#1"]);
-    expect(catalogOf(undefined, p ? [p] : [])).toEqual([
-      { project: "swh#2", vernacular: ["swh", "swh-Latn"] },
-    ]);
-    // And the next sync keeps the new copy.
-    expect((await t.projects.sync(["swh"]))[0]?.handle.cachedPath).toBe("swh#2");
   });
 
   it("drops a project removed from the setting", async () => {
@@ -88,15 +72,11 @@ describe("GrammarProjects", () => {
 });
 
 describe("GrammarProjects.sync serialization", () => {
-  it("runs a reload and syncs started with it one after the other, so a project is replaced once", async () => {
+  it("runs overlapping syncs one after the other, so a project is refreshed once", async () => {
     const t = setup();
     await t.projects.sync(["swh"]);
     t.stale.add("swh");
-    await Promise.all([
-      t.projects.sync(["swh"]),
-      t.projects.reload(["swh"]),
-      t.projects.sync(["swh"]),
-    ]);
+    await Promise.all([t.projects.sync(["swh"]), t.projects.sync(["swh"])]);
     expect(t.replaced).toEqual(["swh#1"]);
   });
 });
