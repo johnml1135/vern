@@ -632,7 +632,7 @@ suite("vern integration on the tam sample", () => {
     await takeScreenshot("search-nothing-matches", { theme: "light", settleMs: 2500 });
   });
 
-  test("the Words view's Unknown group lists every unrecognised word of the folder with its tokens and files, and its quick fixes work (#280)", async () => {
+  test("the Words view's Unknown group lists every unrecognized word of the folder with its tokens and files, and its quick fixes work (#280)", async () => {
     // The folder read directly, without the Words view: the same extractor and the same PanGloss word splitter vern
     // uses, applied to every file under the workspace (dot folders such as .pangloss are not read), tokens and files
     // per word.

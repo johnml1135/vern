@@ -1,4 +1,4 @@
-# Every unrecognised word of a folder
+# Every unrecognized word of a folder
 
 For a Translator or a Writer who has a whole book (27 to 66 files) or a folder of drafts and wants one list of every word the grammar does not recognise, with where each one is. At the end you have gone through the list, fixed the typos in the files, and told Vern which words are fine. The pictures use the public Tamil sample grammar and a generated folder of 3,000 files.
 
