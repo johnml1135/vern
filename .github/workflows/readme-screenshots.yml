@@ -1,0 +1,52 @@
+name: readme-screenshots
+
+# Recollects docs/images/ with `npm run screenshots` (the integration suite's takeScreenshot on the public tam sample
+# and the pinned PanGloss, under xvfb) and opens a pull request when a picture differs. Never pushes to main.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/vern-sample
+          key: vern-sample-${{ hashFiles('vern-sample.pin.json') }}
+      - run: node scripts/fetch-pangloss.mjs linux-x64
+      - name: ImageMagick and a complete Tamil font (no boxes in the pictures)
+        run: sudo apt-get update && sudo apt-get install -y imagemagick fonts-noto-core fonts-lohit-taml
+      - name: render the pictures
+        run: xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots
+      - uses: actions/upload-artifact@v4
+        with:
+          name: readme-images
+          path: docs/images
+      - name: open a pull request when a picture changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- docs/images; then echo "pictures unchanged"; exit 0; fi
+          branch="readme-images-${GITHUB_RUN_ID}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$branch"
+          git add docs/images
+          git commit -m "The README pictures are recollected by npm run screenshots"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "Recollected README pictures" \
+            --body "Rendered by the readme-screenshots workflow (run ${GITHUB_RUN_ID}) with \`npm run screenshots\` on the public tam sample and the pinned PanGloss."

@@ -4,31 +4,51 @@
 
 Meet Vern the Fern.
 
-vern is a tech demo. It lets people try [PanGloss](https://github.com/sillsdev/PanGloss) on a local FieldWorks grammar, especially one they built with [Motif](https://github.com/sillsdev/motif). It is also the testbed for deploying PanGloss into editors and the web.
+vern is an example app: it shows how to put [PanGloss](https://github.com/sillsdev/PanGloss) into an app of your own. The app is a VS Code extension (Preview) that checks spelling, shows word analyses and searches morphemes in your files, using a FieldWorks grammar, especially one built with [Motif](https://github.com/sillsdev/motif). Read "How vern uses PanGloss" to see what an integration looks like, and the code it points to to copy it. It is also the testbed for deploying PanGloss into editors and the web.
 
-To try it, see [Getting started](docs/getting-started.md). Vern is a VS Code extension (Preview): install `johnml1135.vern` from the Visual Studio Marketplace, or download the `.vsix` for your platform from a [GitHub release](https://github.com/johnml1135/vern/releases) and install it with `Extensions: Install from VSIX...`. Other extensions can read the PanGloss path and version: see the [extension API](docs/extension-api.md). Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
+To try it, see [Getting started](docs/getting-started.md): install `johnml1135.vern` from the Visual Studio Marketplace, or download the `.vsix` for your platform from a [GitHub release](https://github.com/johnml1135/vern/releases) and install it with `Extensions: Install from VSIX...`. Work is tracked in [issues](https://github.com/johnml1135/vern/issues).
+
+## How vern uses PanGloss
+
+PanGloss is a command-line program; vern runs it as a child process and talks to it in lines of JSON. You can do the same from any language that can start a process.
+
+1. **Get the binary.** `pangloss.pin.json` names one PanGloss release and the sha256 and size of its build for each platform. `scripts/fetch-pangloss.mjs <platform>` downloads and checks it for the `.vsix`. At run time `resolvePangloss` ([pangloss-resolve.ts](packages/vscode/src/pangloss-resolve.ts)) uses `vern.pangloss.path` if set, else the bundled binary, else a checked download into the extension's storage. [pangloss-locator.ts](packages/vscode/src/pangloss-locator.ts) reads `pangloss --version` to confirm it is the one expected. Nothing runs an unpinned binary.
+2. **Start a serve.** `pangloss serve --project <file.fwdata>` loads the grammar once and then answers requests on stdin and stdout, one JSON object per line. The first line it writes is `ready`, with the grammar id, the config hash and the capabilities of this build. [serve-client.ts](packages/engine/src/serve-client.ts) starts it, sends each request with an `id` and `op`, matches the replies by `id`, keeps requests in order, and sends `cancel` when a caller aborts.
+3. **Ask.** The ops vern calls, all in [serve-engine.ts](packages/engine/src/serve-engine.ts): `parse` (the readings and, with a trace, the morphs and glosses of a word), `check` (is this word in the language: spell check), `suggest` (fixes for a word), `screen` (rule words out before parsing: morpheme search), `segment` (split text into words), `stems` and `inventory` (adding a root), `lexicon` (entries for names and glosses). PanGloss also has `effects`, `generate` and `match`, which vern does not call. Ask a build what it has with `pangloss --describe`; an op the build lacks comes back as `unsupported_op`, and vern turns that feature off and says so.
+4. **Put one interface in front.** Every view calls `PanGlossEngine` ([engine.ts](packages/engine/src/engine.ts)), never the process. The one backend today is the native serve ([ServeEngine](packages/engine/src/serve-engine.ts)); a WASM backend can implement the same interface later. [pool.ts](packages/engine/src/pool.ts) keeps a few projects loaded and stops idle ones, and [CachingEngine](packages/engine/src/caching-engine.ts) remembers analyses by grammar id and config hash.
+5. **Use the answers.** The spell checker ([spell-controller.ts](packages/vscode/src/spell-controller.ts), with the `check` and `suggest` calls in [spell/](packages/engine/src/spell)) and the morpheme search ([search/](packages/engine/src/search)) show the pattern: collect the words, batch them to one op, show the verdict next to the word.
+
+Other VS Code extensions can ask vern which PanGloss it runs: see the [extension API](docs/extension-api.md). The design notes are in [docs/design](docs/design) and the decisions in [decisions.md](docs/design/decisions.md).
 
 ## What works now
 
-All of it reads your FieldWorks project and never writes to it.
+All of it reads your FieldWorks project and never writes to it. The pictures are taken by a script on the public Tamil sample grammar (see "The pictures" below).
 
+- **Spell check.** Words the grammar does not accept get a squiggle, a Problems entry, and a status bar item that says whether the document is checked. Fixes come from PanGloss's `suggest`.
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens a panel with every parse.
-- **Vern sidebar.** An activity-bar container with Search, Words and the Grammar Guide. Words lists the wordforms of your workspace per language as Unknown, Accepted, Other language or Ignored, with a regular-expression filter; a click shows where the word occurs. **Word report** (`Vern: Word Report`) writes the same classification over a workspace, folder or file as Markdown, with its coverage and provenance first and every word's counts saved as TSV on request. See [docs/design/sidebar.md](docs/design/sidebar.md).
-- **Morpheme search.** (In the sidebar.) Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss's `screen` rules words out and a parse confirms every word it could not rule out. The headline says how many words and files were searched of how many there were, and the hits copy or save as TSV or CSV.
-- **Spell check.** Words the grammar does not accept get a squiggle, through PanGloss `check`. A word with a letter the language does not use (an English `x` in a Tamil word) gets its own squiggle, "has a letter Tamil does not use: x", at the same level as a misspelled word; set `vern.spell.severity.invalidShape` to change it. A word the grammar ran out of time or work on is `incomplete`, off by default (`vern.spell.severity.incomplete`). Every open document is checked in full, the lines you can see first and the rest in the background, and a status bar item says whether the document is checked and why not. Severity and the ignore list are settings. A span in a language with no grammar project is offered that language's Hunspell dictionary, once per language, with its licence shown first (or add dictionary files yourself). Dictionary checking needs a PanGloss that lists `serve --dictionary` (v0.39.25 and later). Suggestions weigh typing slips by a keyboard cost table (bundled CLDR layouts, or a Keyman keyboard you import).
-- **Grammar Guide.** View a project's Guide, start a working copy as a `*.fw.md` file, and edit it with diagnostics, a formatter and a live preview. `motif-query` blocks run against your workspace in the preview. A whole-Guide export from Motif (`guide show --format fw-md`) saved as `*.fw.md` opens the same way: checks and Problems on its own lines, its `{.v}` text in the open project's vernacular, and a note above the preview if anything could not be read. [Walkthrough with pictures](docs/walkthroughs/open-a-guide.md). `[text]{.v}` spans in any `.fw.md` are spell checked and hovered as the project's vernacular when the file names none. An opt-in live Guide editor (Preview, `vern.fwmdLive`) draws the file as it reads with the markup hidden off the caret's line: [walkthrough](docs/walkthroughs/live-guide-editor.md).
+- **Vern sidebar.** Search, Words and the Grammar Guide. Words lists the workspace's wordforms as Unknown, Accepted, Other language or Ignored; `Vern: Word Report` writes the same as Markdown ([walkthrough](docs/walkthroughs/search-and-word-report.md)).
+- **Morpheme search.** Find every word in your files that uses a root, a gloss, a category or an entry. The headline says how many words and files were searched of how many there were.
+- **Grammar Guide.** View and edit a Guide as a `*.fw.md` file, with a live preview ([walkthrough](docs/walkthroughs/open-a-guide.md)). An opt-in live editor (Preview, `vern.fwmdLive`) hides the markup off the caret's line ([walkthrough](docs/walkthroughs/live-guide-editor.md)).
 
-![Hover on the word taga: two parses, each with morphs, glosses and entries](docs/images/hover.png)
+![Spell check on a Tamil story: the word the grammar does not accept is underlined, listed in Problems, and the status bar says Spell: on](docs/images/spellcheck.png)
 
-![The analysis panel for taga, beside the text](docs/images/analysis.png)
+![The same in the dark theme](docs/images/spellcheck-dark.png)
 
-![Morpheme search for the root ga: taga is confirmed, 26 other words are ruled out](docs/images/search.png)
+![Hover on a Tamil word: its parse, morphs and glosses](docs/images/hover.png)
 
-![A squiggle under a word the grammar does not accept, and the Problems list](docs/images/spellcheck.png)
+![The analysis panel for the word, beside the text](docs/images/analysis.png)
 
-![The Guide preview, with a motif-query block that ran against the workspace](docs/images/guide.png)
+![Morpheme search for a root: the headline says how many words and files were searched, and the forms found are listed](docs/images/search.png)
 
-The screenshots are real output on the MIT conformance witness grammar. A CI step renders them (`scripts/screenshots.mjs`).
+![The Words view, listing the workspace's wordforms by what the grammar says about them](docs/images/words.png)
+
+![The Guide preview of the sample grammar's Guide](docs/images/guide.png)
+
+More in the user-facing pages: [spell check a Tamil file](docs/walkthroughs/spell-check-tamil.md), [search and the word report](docs/walkthroughs/search-and-word-report.md), [work in a Guide](docs/walkthroughs/working-in-a-guide.md). The settings are in the extension's Settings page and [getting-started.md](docs/getting-started.md).
+
+### The pictures
+
+`npm run screenshots` recollects every picture above into `docs/images/`: it starts VS Code under a virtual display on the pinned PanGloss and the public tam sample grammar and renders them (`scripts/screenshots.mjs`, the list in `scripts/readme-shots.json`). Run it as `xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots` (never on a real desktop) with ImageMagick and a complete Tamil font (`fonts-noto-core`) installed. The `readme-screenshots` workflow does it on a manual run and when a release tag is pushed, and opens a pull request when a picture changed. A unit test checks that every picture in this README is in the list and committed.
 
 ## Vernacular text
 
@@ -55,22 +75,11 @@ The font is off by default, because a different font can move the caret and wrap
 
   For a Latin-script language this also skips English words. To turn cSpell off for a folder of vernacular files instead, add the folder to `cSpell.ignorePaths`.
 
-## Off until PanGloss ships it
+## Waiting and parked
 
-These are built or planned on the Vern side and wait for PanGloss.
-
-- Suggestions for vernacular words (PanGloss #912). Today a flagged word has only "Ignore word".
-- Dictionary checking (#914, #1070). Dictionaries can be downloaded; checking with them starts when PanGloss advertises support.
-- Live checks of added roots (#915).
-- Sentence language (#916).
-
-Not planned for 0.2.0: input switching in the editor (the Guide preview shows fonts and direction per writing system; per-span input waits for Paratext 10), a WASM backend and a web demo (parked until after Speller 1.0), and Paratext 10.
-
-The Guide viewer and editor are meant to become the basis for Paratext 10 apps later.
-
-## Targets
-
-- VS Code: the v0 target, using the PanGloss CLI only.
+- Sentence-level language detection waits for PanGloss ([#916](https://github.com/sillsdev/PanGloss/issues/916)); today only a span that declares its language is routed.
+- The Root finder's proposals are not tested on a public grammar, because the sample has no lexical pattern entry ([#281](https://github.com/johnml1135/vern/issues/281)).
+- Parked: a WASM backend and a web demo (until after Speller 1.0), input switching per span, and Paratext 10. The Guide viewer and editor are meant to become the basis for Paratext 10 apps later.
 
 ## Architecture
 
@@ -88,10 +97,10 @@ TypeScript and React. The views never talk to PanGloss directly; they use one en
 
 Decisions:
 
-- D1: one TypeScript interface, `PanGlossEngine`: `loadProject`, `analyze(word|text)`, `screen(words)`, `search(query)`.
-- D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` (parse, check, screen, segment). The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, which needs PanGloss `import_bytes` and `fromFwdata` to load `.fwdata`). That is future work.
+- D1: one TypeScript interface, `PanGlossEngine` ([engine.ts](packages/engine/src/engine.ts)): `loadProject`, `analyze`, `readings`, `screen`, `check`, `suggest`, `stems` and a few more, each returning a `Result`. Morpheme search and the Words view are built on top of it in `packages/engine`.
+- D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` (`parse`, `check`, `suggest`, `screen`, `segment`, `stems` and more). The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, loading PanGloss packs made by `pangloss pack`, never a `.fwdata`). That is future work.
 - D3: the VS Code extension is Node-hosted, because a web extension cannot read `ProgramData`. Views are React webviews in host-agnostic React packages.
-- D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension), `apps/web` (Vite demo page, later). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
+- D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension), `apps/web` (a Vite harness for UI iteration and the Playwright smoke test). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
 - D6: the demo never writes to the FieldWorks project. Guide editing edits exported `*.fw.md` files. Writing back to FieldWorks is out of scope for v0; Motif owns that path.
 
 ## Development setup
