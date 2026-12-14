@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  MARKER_WINDOW,
-  nextFinding,
-  previousFinding,
-  windowIndexes,
-  windowLimit,
-} from "./spell-window.ts";
+import { MARKER_WINDOW, nextFinding, previousFinding, windowIndexes } from "./spell-window.ts";
 
 // #283: VS Code draws a bounded number of markers per file, so Vern gives it the findings nearest the visible ranges.
 
@@ -100,20 +94,10 @@ describe("nextFinding and previousFinding", () => {
   });
 });
 
-// The extension host keeps at most 1,000 diagnostics per file and stops a sync batch past 1,100 markers across the
-// uris changed in one tick (extHostDiagnostics.ts: _maxDiagnosticsPerFile, _maxDiagnosticsTotal), so what Vern gives
-// VS Code must stay under both, whatever the number of big documents.
+// The extension host keeps at most 1,000 diagnostics per file (extHostDiagnostics.ts, _maxDiagnosticsPerFile), so what
+// Vern gives VS Code for one document must stay under that.
 describe("what the extension host keeps (#283)", () => {
   it("a window is well under the 1,000 per file", () => {
     expect(MARKER_WINDOW).toBeLessThanOrEqual(900);
-    expect(windowLimit(1)).toBeLessThanOrEqual(900);
-  });
-
-  it("the big documents together stay under 1,100 markers per batch, and each keeps a useful window", () => {
-    for (let n = 1; n <= 20; n++) {
-      expect(windowLimit(n) * n).toBeLessThanOrEqual(1000);
-      expect(windowLimit(n)).toBeGreaterThanOrEqual(50);
-    }
-    expect(windowLimit(2)).toBe(500);
   });
 });

@@ -42,13 +42,7 @@ import { importFieldWorksWords } from "../spell-import.ts";
 import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
 import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
-import {
-  MARKER_WINDOW,
-  nextFinding,
-  previousFinding,
-  windowIndexes,
-  windowLimit,
-} from "../spell-window.ts";
+import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
@@ -314,10 +308,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     if (!m) return;
     // Findings of an older version have stale offsets: leave what VS Code holds until the recheck publishes.
     if (m.doc.version !== m.version) return;
-    // Big documents share what the extension host keeps per sync batch (extHostDiagnostics.ts: 1,100 markers).
-    const big = [...marked.values()].filter((x) => x.findings.length > MARKER_WINDOW).length;
-    const limit = m.findings.length > MARKER_WINDOW ? windowLimit(big) : MARKER_WINDOW;
-    const indexes = windowIndexes(m.findings, viewOffsets(m.doc, deps.shown), limit);
+    const indexes = windowIndexes(m.findings, viewOffsets(m.doc, deps.shown));
     const same =
       !force && indexes.length === m.indexes.length && indexes.every((v, i) => v === m.indexes[i]);
     if (same) return;
@@ -404,8 +395,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
       marked.set(doc.uri.toString(), { doc, findings, indexes: [], version: doc.version });
       showWindow(doc.uri.toString(), true);
-      // Another big document's share changed with this one: its window follows.
-      for (const m of marked.values()) if (m.doc !== doc) followView(m.doc);
+    },
+    settled: (doc) => {
+      // A run ended and the findings are still those of older text: it could not recheck (no engine, over the cap, not
+      // shown), so the squiggles are for text that is gone and must not stay, nor stop following the view.
+      const m = marked.get(doc.uri.toString());
+      if (m && m.doc.version !== m.version) {
+        marked.delete(doc.uri.toString());
+        published.delete(doc.uri.toString());
+        collection.delete(doc.uri);
+      }
     },
     clear: (doc) => {
       published.delete(doc.uri.toString());
@@ -817,8 +816,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       marked.delete(d.uri.toString());
       clearTimeout(follow.get(d.uri.toString()));
       follow.delete(d.uri.toString());
-      // The others share the budget without it.
-      for (const m of marked.values()) followView(m.doc);
       docs.delete(d.uri.toString());
       published.delete(d.uri.toString());
       deleted.delete(d.uri.toString());

@@ -16,6 +16,8 @@ const h = vi.hoisted(() => {
     commands: new Map<string, (...a: never[]) => unknown>(),
     root: undefined as string | undefined,
     active: undefined as unknown,
+    noEngine: false,
+    maxSet: 0,
     messages: [] as string[],
   };
   return { listeners, on, state };
@@ -91,8 +93,10 @@ vi.mock("vscode", () => ({
   },
   languages: {
     createDiagnosticCollection: () => ({
-      set: (uri: { toString(): string }, d: unknown[]) =>
-        h.state.diagnostics.set(uri.toString(), d),
+      set: (uri: { toString(): string }, d: unknown[]) => {
+        h.state.maxSet = Math.max(h.state.maxSet, d.length);
+        h.state.diagnostics.set(uri.toString(), d);
+      },
       delete: (uri: { toString(): string }) => h.state.diagnostics.delete(uri.toString()),
       dispose: () => {},
     }),
@@ -236,7 +240,7 @@ function setup(
         isVernDocument: () => true,
         quietWords: async (doc: never) => (wordsFor ? wordsFor(doc) : words),
       }) as never,
-    quietEngine: async () => engine,
+    quietEngine: async () => (h.state.noEngine ? undefined : engine),
     hasProject: () => true,
     suppliedRoots: () => false,
     onEngineChange: (fn: () => void) => {
@@ -571,6 +575,7 @@ describe("features/spellcheck window for big documents (#283)", () => {
     h.state.root = undefined;
     h.state.active = undefined;
     h.state.messages = [];
+    h.state.noEngine = false;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -581,7 +586,7 @@ describe("features/spellcheck window for big documents (#283)", () => {
     expect(count(a)).toBe(900);
   });
 
-  it("two and three big documents each get their share, together at most 1,000, and a small one is whole", async () => {
+  it("every big document gets its own window of 900 (the host syncs one document per call), and a small one is whole", async () => {
     setup(undefined, undefined, undefined, (d) => bigWords(sizes(d.uri.toString().slice(8))));
     const a = bigDoc("a.txt");
     const b = bigDoc("b.txt");
@@ -589,20 +594,12 @@ describe("features/spellcheck window for big documents (#283)", () => {
     await open(a);
     await open(b);
     await open(small);
-    expect(count(a)).toBe(500);
-    expect(count(b)).toBe(500);
-    // A small document is not starved by the big ones: it has all its findings.
+    await open(bigDoc("c.txt"));
+    expect(count(a)).toBe(900);
+    expect(count(b)).toBe(900);
     expect(count(small)).toBe(300);
-    const c = bigDoc("c.txt");
-    await open(c);
-    expect(count(a)).toBe(333);
-    expect(count(b)).toBe(333);
-    expect(count(c)).toBe(333);
-    expect(count(a) + count(b) + count(c)).toBeLessThanOrEqual(1000);
-    // Closing one gives the others their larger shares back.
-    fire("close", c);
-    await vi.advanceTimersByTimeAsync(300);
-    expect(count(a)).toBe(500);
+    // No set call ever gave the host 1,000 or more for one file (it keeps the first 1,000 by severity).
+    expect(h.state.maxSet).toBeLessThan(1000);
   });
 
   it("an edit keeps the old window until the recheck lands, and Next/Previous say so", async () => {
@@ -611,10 +608,13 @@ describe("features/spellcheck window for big documents (#283)", () => {
     await open(a);
     const before = h.state.diagnostics.get("file:///a.txt");
     expect(before).toHaveLength(900);
-    // The text changed (version 2) but the recheck has not landed: a second big document would shrink a's window,
-    // but the findings' offsets are stale, so nothing is republished.
+    // The text changed (version 2) but the recheck has not landed: the findings' offsets are stale, so a scroll
+    // republishes nothing.
     a.version = 2;
-    await open(bigDoc("b.txt"));
+    fire("shown");
+    await vi.advanceTimersByTimeAsync(300);
+    const b = bigDoc("b.txt");
+    await open(b);
     expect(h.state.diagnostics.get("file:///a.txt")).toBe(before);
     // Next and Previous do not step to shifted places.
     const sel = { start: 0, end: 0, active: 0 };
@@ -630,10 +630,39 @@ describe("features/spellcheck window for big documents (#283)", () => {
       contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
     });
     await vi.advanceTimersByTimeAsync(1500);
-    expect(count(a)).toBe(500);
+    expect(count(a)).toBe(900);
+    expect(h.state.diagnostics.get("file:///a.txt")).not.toBe(before);
     const next = await (
       h.state.commands.get("vern.spell.nextMisspelling") as () => Promise<unknown>
     )();
     expect(next).toMatchObject({ start: 4 });
+  });
+  it("a run that ends with no result does not leave the window stuck on stale findings", async () => {
+    // The text changes while the recheck runs, so its result is dropped (the newer text is the next run's), and
+    // nothing asks for that next run: the old squiggles are for text that is gone.
+    let editDuringRun: ReturnType<typeof mkDoc> | undefined;
+    setup(undefined, undefined, undefined, (d) => {
+      if (editDuringRun) editDuringRun.version += 1;
+      return bigWords(sizes(d.uri.toString().slice(8)));
+    });
+    const a = bigDoc("a.txt");
+    await open(a);
+    expect(count(a)).toBe(900);
+    editDuringRun = a;
+    fire("change", {
+      document: a,
+      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
+    });
+    a.version += 1;
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(h.state.diagnostics.has("file:///a.txt")).toBe(false);
+    // The next change checks again and publishes a window that follows the view.
+    editDuringRun = undefined;
+    fire("change", {
+      document: a,
+      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "y" }],
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(count(a)).toBe(900);
   });
 });

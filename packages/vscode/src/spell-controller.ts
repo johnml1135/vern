@@ -178,6 +178,8 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   covers?(doc: D): boolean;
   /** The outcome of `key` changed (or was forgotten): ask `outcomeOf`. For the per-document status item. */
   outcomeChanged?(key: string): void;
+  /** A run of `doc` ended without being aborted, with or without a result: `doc.version` may be newer than its findings. */
+  settled?(doc: D): void;
   /** A line for the output channel (never a popup). */
   log(line: string): void;
 }
@@ -501,7 +503,10 @@ export class SpellController<D extends SpellDoc> {
       await this.#checkRun(doc, signal);
     } finally {
       // An aborted run is followed by the run that aborted it, which asks again.
-      if (!signal.aborted) this.#activeRuns.delete(doc.key);
+      if (!signal.aborted) {
+        this.#activeRuns.delete(doc.key);
+        this.#deps.settled?.(doc);
+      }
     }
   }
 
