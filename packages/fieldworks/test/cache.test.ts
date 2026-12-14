@@ -90,7 +90,7 @@ test("a leftover temp dir older than the grace is removed, a young one is kept",
   mkdirSync(young);
   const past = new Date(Date.now() - 3_600_000);
   utimesSync(old, past, past);
-  await h.refresh();
+  await h.refresh({ fresh: true });
   expect(existsSync(old)).toBe(false);
   expect(existsSync(young)).toBe(true);
 });

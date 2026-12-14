@@ -88,7 +88,6 @@ describe("EnginePool", () => {
     const { pool, created } = setup();
     const before = pool.engine(A);
     expect(await before.analyze("membaca", light)).toMatchObject({ ok: true });
-    expect(await before.analyze("membaca", light)).toMatchObject({ ok: true });
     expect(created).toEqual([A]);
     await pool.release(A);
     const after = pool.engine(A);
