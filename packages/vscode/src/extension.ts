@@ -39,9 +39,15 @@ import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.t
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
-import { BROWSE, CHOOSE, chooseProject } from "./project-choice.ts";
+import {
+  BROWSE,
+  CHOOSE,
+  type ChoiceInput,
+  type ChoiceUi,
+  chooseProject,
+} from "./project-choice.ts";
 import { ProjectSession } from "./project-session.ts";
-import { defaultProjectsFolder } from "./projects.ts";
+import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import type { SpellFinding } from "./spell-checker.ts";
@@ -94,6 +100,10 @@ export interface VernApi {
   readonly fwmdEditor: FwmdEditorApi;
   /** The one language-per-span resolution (language-host.ts); later features reuse it. */
   readonly languages: LanguageHost;
+  /** The rows "Vern: Pick FieldWorks Project" lists now (the QuickPick is not shown). For tests (#296). */
+  projectChoices(): Promise<ProjectEntry[]>;
+  /** The extension's global storage folder; a downloaded sample lands under `samples/` in it. For tests (#296). */
+  readonly globalStorage: string;
   /** The morpheme search page's state (features/search.ts). */
   searchState(): SearchState;
   /** The Words view's current groups, filter and error (features/words.ts). */
@@ -588,8 +598,28 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   async function pickProject(arg?: { path?: string }): Promise<string | undefined> {
     if (arg?.path) return arg.path;
+    return chooseProject(await projectChoiceInput(quickPickUi));
+  }
+
+  /** The rows "Vern: Pick FieldWorks Project" lists now, without showing the QuickPick. For tests. */
+  async function projectChoices(): Promise<ProjectEntry[]> {
+    let listed: ProjectEntry[] = [];
+    await chooseProject(
+      await projectChoiceInput({
+        warn: async () => undefined,
+        pick: async (projects) => {
+          listed = [...projects];
+          return undefined;
+        },
+        browse: async () => undefined,
+      }),
+    );
+    return listed;
+  }
+
+  async function projectChoiceInput(ui: ChoiceUi): Promise<ChoiceInput> {
     const cfg = vscode.workspace.getConfiguration("vern");
-    return chooseProject({
+    return {
       configured: cfg.get<string>("projectsFolder") ?? "",
       platformDefault: defaultProjectsFolder(process.platform, process.env),
       remembered: context.globalState.get<string>(CHOSEN_FOLDER_KEY),
@@ -597,38 +627,40 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       current: project(),
       // Extension state, not a setting: the person's settings are never written without being asked.
       remember: (folder) => context.globalState.update(CHOSEN_FOLDER_KEY, folder),
-      ui: {
-        warn: async (message, ...buttons) => vscode.window.showWarningMessage(message, ...buttons),
-        pick: async (projects, cur) => {
-          const choose = { label: CHOOSE, description: undefined, detail: undefined };
-          const item = await vscode.window.showQuickPick(
-            [
-              ...projects.map((p) => ({
-                label: p.name,
-                description: p.path === cur ? "current" : p.sample ? "sample grammar" : undefined,
-                detail: p.path,
-              })),
-              choose,
-            ],
-            { placeHolder: "Pick a FieldWorks project (read only)" },
-          );
-          if (!item) return undefined;
-          return item === choose ? BROWSE : projects.find((p) => p.path === item.detail);
-        },
-        browse: async () =>
-          (
-            await vscode.window.showOpenDialog({
-              canSelectFiles: true,
-              canSelectFolders: false,
-              canSelectMany: false,
-              filters: { "FieldWorks project": ["fwdata"] },
-              openLabel: "Choose",
-              title: "Choose a FieldWorks project (.fwdata file, read only)",
-            })
-          )?.[0]?.fsPath,
-      },
-    });
+      ui,
+    };
   }
+
+  const quickPickUi: ChoiceUi = {
+    warn: async (message, ...buttons) => vscode.window.showWarningMessage(message, ...buttons),
+    pick: async (projects, cur) => {
+      const choose = { label: CHOOSE, description: undefined, detail: undefined };
+      const item = await vscode.window.showQuickPick(
+        [
+          ...projects.map((p) => ({
+            label: p.name,
+            description: p.path === cur ? "current" : p.sample ? "sample grammar" : undefined,
+            detail: p.path,
+          })),
+          choose,
+        ],
+        { placeHolder: "Pick a FieldWorks project (read only)" },
+      );
+      if (!item) return undefined;
+      return item === choose ? BROWSE : projects.find((p) => p.path === item.detail);
+    },
+    browse: async () =>
+      (
+        await vscode.window.showOpenDialog({
+          canSelectFiles: true,
+          canSelectFolders: false,
+          canSelectMany: false,
+          filters: { "FieldWorks project": ["fwdata"] },
+          openLabel: "Choose",
+          title: "Choose a FieldWorks project (.fwdata file, read only)",
+        })
+      )?.[0]?.fsPath,
+  };
 
   const guide = registerGuide(context, {
     shown,
@@ -708,6 +740,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     guide,
     fwmdEditor,
     languages,
+    projectChoices,
+    globalStorage: context.globalStorageUri.fsPath,
     searchState: () => search.state(),
     wordsView: () => words.controller.view(),
     spellFindings: (uri) => spell.findings(uri),

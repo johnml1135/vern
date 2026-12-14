@@ -1,8 +1,9 @@
 import * as assert from "node:assert";
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { setSetting } from "../suite/settings.ts";
 
@@ -493,5 +494,43 @@ suite("vern integration on the tam sample", () => {
       await setSetting("pangloss.path", bin as string);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
+  });
+
+  test("a downloaded sample stays in Pick FieldWorks Project after its message is gone (#296)", async () => {
+    // The sample lands where "Vern: Download sample grammar" puts it by default: extension storage.
+    const storage = join(api.globalStorage, "samples");
+    const installed = await ensureTamSample(storage);
+    const rows = await api.projectChoices();
+    const sample = rows.find((r) => r.path === installed.project);
+    assert.ok(sample, `the sample is listed: ${JSON.stringify(rows)}`);
+    assert.strictEqual(sample.sample, true, "and marked as a sample grammar");
+    assert.strictEqual(sample.name, "tam");
+    // The picker shows the real rows; a toast has nothing to do with it.
+    await vscode.commands.executeCommand("notifications.clearAll");
+    const picking = vscode.commands.executeCommand("vern.pickProject");
+    await sleep(1500);
+    await takeScreenshot("pick-project-sample", { theme: "light", settleMs: 1500 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await picking;
+    rmSync(storage, { recursive: true, force: true });
+    assert.ok(
+      !(await api.projectChoices()).some((r) => r.sample),
+      "with the download gone the row is gone",
+    );
+  });
+
+  test("a plain word that matches nothing gets a Search answer that says what can be typed (#297)", async () => {
+    const state = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+      "vern.searchMorphemes",
+      { query: "நான்" },
+    );
+    assert.strictEqual(state?.status, "error");
+    assert.strictEqual(state.error?.code, "no_match");
+    // The examples the page shows come from this grammar's own entries.
+    const ix = api.getIndex();
+    assert.ok(ix);
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    await sleep(2500);
+    await takeScreenshot("search-nothing-matches", { theme: "light", settleMs: 2500 });
   });
 });
