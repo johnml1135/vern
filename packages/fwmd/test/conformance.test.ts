@@ -27,6 +27,21 @@ const OLD_PROFILE = /ws=|writingSystems|\.v\b|x-vernacular/;
 const NOW_PASSED_THROUGH =
   "FWMD owner ruling 2026-12-14: attributes FWMD does not define are kept and never reported under fwmd.*";
 const KNOWN_GAPS = new Map<string, string>();
+const RECORD_KEY =
+  "FWMD R-L1-12 (spec 59e02a4): `record:` is an unknown front matter key, kept and never reported under fwmd.*";
+for (const name of [
+  "a record file is not read as FieldWorks Markdown: one finding on its record line, and nothing else (owner decision R-9)",
+  "a record file whose record key is quoted is a record file",
+  "a record file whose record key is followed by a tab is a record file",
+  "a record file whose front matter is one flow mapping is a record file",
+]) {
+  KNOWN_GAPS.set(`06-front-matter.json | ${name}`, RECORD_KEY);
+}
+KNOWN_GAPS.set(
+  "02-attributes.json | a value that does not fit its key is malformed",
+  "Motif's value check is reported as vern.attribute.malformed, outside fwmd.* (FWMD owner ruling 2026-12-14); the attribute is kept",
+);
+
 for (const c of loadCases()) {
   const text = JSON.stringify(c);
   const analysis = (projectOf(c) ?? projects.standard)?.analysis;

@@ -178,15 +178,13 @@ export function interpretAttributes(
       continue;
     }
     if (!chk.ok) {
+      // A Motif extension with a value Motif does not read: kept as written, reported by Motif's layer (not `fwmd.*`).
+      out.extra.push(src.slice(it.start, it.end));
       report(
-        chk.reason === "unknown"
-          ? "fwmd.syntax.unknown-attribute"
-          : "fwmd.syntax.malformed-attribute",
+        "vern.attribute.malformed",
         it.start,
         it.end,
-        chk.reason === "unknown"
-          ? `Unknown attribute \`${it.name}\`.`
-          : `\`${raw}\` is not a value of \`${it.name}\`.`,
+        `\`${raw}\` is not a value of \`${it.name}\`.`,
       );
       continue;
     }

@@ -17,6 +17,11 @@ export interface AttrBlock {
   /** Offset after "}" (or the end of the scanned stretch when unclosed). */
   end: number;
   closed: boolean;
+  /**
+   * Whether every item is `#id`, `.class` or `key=value` with a non-empty value (FWMD R-L1-14); a block that is not
+   * stays literal text.
+   */
+  wellFormed: boolean;
   items: AttrItem[];
 }
 
@@ -40,6 +45,15 @@ export function decodeRefs(s: string): string {
   });
 }
 
+function itemsWellFormed(items: AttrItem[]): boolean {
+  return items.every((it) => {
+    if (it.kind === "bare") return false;
+    if (it.kind === "pair") return it.quoted === true || (it.value ?? "") !== "";
+    if (it.kind === "class") return it.name !== "";
+    return it.name.length > 1;
+  });
+}
+
 /**
  * Scans an attribute block that starts at `text[pos] === "{"`. `limit` bounds the scan (the end of the
  * paragraph). The block may continue on the next line, which counts as a space.
@@ -51,7 +65,9 @@ export function scanAttributes(text: string, pos: number, limit: number): AttrBl
   while (i < limit) {
     while (i < limit && isSpace(text[i])) i++;
     if (i >= limit) break;
-    if (text[i] === "}") return { start: pos, end: i + 1, closed: true, items };
+    if (text[i] === "}") {
+      return { start: pos, end: i + 1, closed: true, wellFormed: itemsWellFormed(items), items };
+    }
     const start = i;
     const c = text[i];
     if (c === ".") {
@@ -105,7 +121,7 @@ export function scanAttributes(text: string, pos: number, limit: number): AttrBl
     while (i < limit && !isSpace(text[i]) && text[i] !== "}") i++;
     items.push({ kind: "bare", name: text.slice(start, i), start, end: i });
   }
-  return { start: pos, end: limit, closed: false, items };
+  return { start: pos, end: limit, closed: false, wellFormed: false, items };
 }
 
 export const CLASSES = [

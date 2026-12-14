@@ -39,6 +39,9 @@ const sameProps = (a: Props | undefined, b: Props | undefined) => {
   return ka.length === kb.length && ka.every((k) => a?.[k] === b?.[k]);
 };
 
+const sameList = (a: string[] | undefined, b: string[] | undefined) =>
+  (a ?? []).join("\u0000") === (b ?? []).join("\u0000");
+
 function mergeRuns(runs: Run[]): Run[] {
   const out: Run[] = [];
   for (const r of runs) {
@@ -46,6 +49,9 @@ function mergeRuns(runs: Run[]): Run[] {
     if (
       last &&
       last.ws === r.ws &&
+      last.via === r.via &&
+      last.dir === r.dir &&
+      sameList(last.extraAttrs, r.extraAttrs) &&
       sameProps(last.props, r.props) &&
       !last.link &&
       !r.link &&
@@ -649,7 +655,7 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
       const inner: Ctx = { ...c, implicit: b.lang ?? c.implicit };
       const head = divAttrs(b, c);
       // A blank line before and after every `:::` of a language div (FWMD R-L0-2, the portable subset).
-      const gap = b.lang !== undefined || b.dir !== undefined ? "\n" : "";
+      const gap = b.lang !== undefined || b.dir !== undefined || b.extraAttrs ? "\n" : "";
       return `::: ${head}\n${gap}${b.paragraphs.map((p) => itemText(p, inner, { start: "line" })).join("\n\n")}\n${gap}:::`;
     }
     case "table": {

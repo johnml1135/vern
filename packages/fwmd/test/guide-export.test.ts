@@ -307,8 +307,8 @@ describe("the small public export fixture (guides/export-small.fw.md)", () => {
     );
   });
 
-  it("is refused by `parse` as a record file, which is what the editor used to say", () => {
-    expect(parse(text).findings.map((f) => f.id)).toEqual(["fwmd.record.record-file"]);
+  it("is not reported by `parse` for its record: keys (FWMD R-L1-12: an unknown key is kept, never reported under fwmd.*)", () => {
+    expect(parse(text).findings.filter((f) => /record/.test(f.id))).toEqual([]);
   });
 });
 

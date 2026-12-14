@@ -6,7 +6,7 @@ import type { FrontMatter, WritingSystem } from "./model.ts";
 export const CURRENT_VERSION = 1;
 
 export interface FrontMatterProblem {
-  id: "fwmd.syntax.malformed-attribute" | "fwmd.version.unsupported" | "fwmd.record.record-file";
+  id: "fwmd.syntax.malformed-attribute" | "fwmd.version.unsupported";
   message: string;
   start: number;
   end: number;
@@ -23,7 +23,7 @@ export interface FrontMatterResult {
     analysis?: { start: number; end: number };
     vernacular?: { start: number; end: number };
   };
-  /** True when a newer version or a record file means nothing is read. */
+  /** True when a newer version means nothing is read. */
   refused: boolean;
 }
 
@@ -74,7 +74,6 @@ export function parseFrontMatter(text: string): FrontMatterResult {
   const writingSystems: Record<string, WritingSystem> = {};
   let hasFwmd = false;
   let hasWritingSystems = false;
-  let record = false;
   const keyLines: FrontMatterResult["keyLines"] = {};
   let section: string | null = null;
   let currentWs: string | null = null;
@@ -89,18 +88,6 @@ export function parseFrontMatter(text: string): FrontMatterResult {
     }
     if (/^\t/.test(line) || /^ *\t/.test(line)) {
       problem("fwmd.syntax.malformed-attribute", n, "A tab in the front matter's indentation.");
-      continue;
-    }
-    const flow = /^\{.*[{,]\s*(record\s*:[^,]*)/.exec(line);
-    if (flow) {
-      const at = line.indexOf(flow[1] ?? "");
-      problems.push({
-        id: "fwmd.record.record-file",
-        message: "A record file is not read as a document.",
-        start: lineStart(n) + at,
-        end: lineStart(n) + at + (flow[1] ?? "").trimEnd().length,
-      });
-      record = true;
       continue;
     }
     const top = /^(?:"(record)"|'(record)'|([A-Za-z_][\w-]*)):(.*)$/.exec(line);
@@ -129,9 +116,6 @@ export function parseFrontMatter(text: string): FrontMatterResult {
       } else if (key === "writing-systems") {
         section = key;
         hasWritingSystems = true;
-      } else if (key === "record") {
-        record = true;
-        problem("fwmd.record.record-file", n, "A record file is not read as a document.");
       } else {
         inExtra = true;
         extra.push(line);
@@ -165,7 +149,6 @@ export function parseFrontMatter(text: string): FrontMatterResult {
     }
   }
 
-  if (record) return { bodyStart, frontMatter: null, problems, keyLines, refused: true };
   if (!hasFwmd) return { bodyStart, frontMatter: null, problems: [], keyLines, refused: false };
   if (version !== null && version > CURRENT_VERSION) {
     const n = lines.findIndex((l, i) => i > 0 && i < close && /^fwmd:/.test(l));

@@ -24,13 +24,19 @@ export function styleNames(tableStyles?: { header: string; row: string }): Style
 }
 
 const isPlain = (r: Run) =>
-  !r.props && !r.link && r.objData === undefined && r.picture === undefined;
+  !r.props &&
+  !r.link &&
+  r.objData === undefined &&
+  r.picture === undefined &&
+  !r.extraAttrs &&
+  !r.dir;
 
 function mergeRuns(runs: Run[]): Run[] {
   const out: Run[] = [];
   for (const r of runs) {
     const last = out.at(-1);
-    if (last && isPlain(last) && isPlain(r) && last.ws === r.ws) last.text += r.text;
+    if (last && isPlain(last) && isPlain(r) && last.ws === r.ws && last.via === r.via)
+      last.text += r.text;
     else out.push({ ...r });
   }
   return out;

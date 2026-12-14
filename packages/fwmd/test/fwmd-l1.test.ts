@@ -40,11 +40,16 @@ describe("FWMD check fixtures: the same code on the same line", () => {
         code: string;
         line: number;
       }[];
-      const got = parse(input(name)).findings.map((f) => ({
-        severity: f.severity,
-        code: f.id,
-        line: f.range.start.line + 1,
-      }));
+      // A gloss fence is read by #317; until then vern says it is unsupported markup, which FWMD does not.
+      const gloss = /^```\{\.gloss/m.test(input(name));
+      const got = parse(input(name))
+        .findings.filter((f) => !f.id.startsWith("vern.")) // Motif's layer, not FWMD's checker
+        .filter((f) => !(gloss && f.id === "fwmd.syntax.unsupported-markup"))
+        .map((f) => ({
+          severity: f.severity,
+          code: f.id,
+          line: f.range.start.line + 1,
+        }));
       // FWMD reports an unsupported version on line 1, vern on the `fwmd:` line (VENDORED.md).
       const norm = (xs: { severity: string; code: string; line: number }[]) =>
         xs.map((x) => (x.code === "fwmd.version.unsupported" ? { ...x, line: 0 } : x));
@@ -176,24 +181,95 @@ describe("what FWMD does not define survives a rewrite byte for byte (owner ruli
     ":::",
     "",
   ].join("\n");
-  it("an unknown span attribute and an unknown front-matter key come back unchanged, with no finding", () => {
-    const doc = parse(text);
-    expect(doc.findings.filter((f) => f.id.startsWith("fwmd."))).toEqual([]);
-    const out = serialize(doc);
-    for (const piece of [
-      "x-review:\n  status: draft # keep this comment\n  owners: [a, b]\ntags: [one, two]\n---",
-      "{lang=seh data-x=1 .mine #anchor}",
-      "{lang=ar dir=rtl data-note=keep}",
-      "{.extra}",
-    ]) {
-      expect(out, piece).toContain(piece);
-    }
-    // Reading the output gives the same document, and writing that gives the same bytes.
-    expect(serialize(parse(out))).toBe(out);
+  const FM = ["---", "fwmd: 1", 'vernacular: "seh"', 'analysis: "en"', "---", ""].join("\n");
+  const body = (b: string) => `${FM}\n${b}\n`;
+  const cases: [string, string][] = [
+    ["an unknown key=value on an unmarked span", "x [a]{zzz=1} y"],
+    ["an unknown class on an unmarked span", "x [a]{.extra} y"],
+    ["an id on an unmarked span", "x [a]{#id} y"],
+    ["ws= in the middle of a line", "x [a]{ws=ar} y"],
+    ["ws= at the start of a line", "[a]{ws=ar} x"],
+    ["ws= at the end of a line", "x [a]{ws=ar}"],
+    ["unknown at the start", "[a]{zzz=1} x"],
+    ["unknown at the end", "x [a]{.extra}"],
+    ["known then unknown", "[a]{lang=seh} y [a]{zzz=1}"],
+    ["mixed known and unknown on one span", "x [a]{lang=seh data-x=1 .mine #anchor} y"],
+    ["a vernacular span with an unknown class", "x [a]{.v .mine} y"],
+    ["two neighbouring spans with different unknown attributes", "[a]{zzz=1}[b]{zzz=2} c"],
+    ["two neighbouring spans with the same unknown attribute", "[a]{zzz=1} [b]{zzz=1}"],
+    ["a Motif run attribute beside an unknown one", "x [a]{bold=on zzz=1} y"],
+    ["a span inside a list item", "- x [a]{zzz=1}\n- y [b]{.extra}"],
+    ["a span in a heading", "## Head [a]{zzz=1}"],
+    ["a span inside a lang div", "::: {lang=ar}\n\nx [a]{zzz=1} y\n\n:::"],
+    ["a div with unknown attributes", "::: {zzz=1 .extra}\n\nA paragraph.\n\n:::"],
+    [
+      "a div with a known and an unknown attribute",
+      "::: {lang=ar dir=rtl data-note=keep}\n\nx\n\n:::",
+    ],
+  ];
+  for (const [name, b] of cases) {
+    it(`${name}: the rewrite is byte for byte`, () => {
+      const t = body(b);
+      const doc = parse(t);
+      expect(doc.findings.filter((f) => f.id.startsWith("fwmd."))).toEqual([]);
+      expect(serialize(doc)).toEqual(t);
+    });
+  }
+  it("a span with ws= says what to write, and keeps the block", () => {
+    const doc = parse(body("x [a]{ws=ar} y"));
+    expect(doc.findings.map((f) => f.id)).toEqual(["vern.lang.ws-removed"]);
+  });
+  it("unknown front-matter keys, including nested and flow values, come back unchanged", () => {
+    const t = `${[
+      "---",
+      "fwmd: 1",
+      'vernacular: "seh"',
+      "record: motif-1234",
+      "x-review:",
+      "  status: draft # keep this comment",
+      "  owners: [a, b]",
+      "tags: [one, two]",
+      "---",
+    ].join("\n")}\n\nText.\n`;
+    const doc = parse(t);
+    expect(doc.findings).toEqual([]);
+    expect(serialize(doc)).toEqual(t);
+  });
+  it("a whole document with unknown attributes everywhere round-trips and rewriting it twice changes nothing", () => {
+    const out = serialize(parse(text));
+    expect(out).toEqual(text);
+    expect(serialize(parse(out))).toEqual(out);
   });
   it("is silent about them when rendering: the language is still read", () => {
     const runs = runsOf(parse(text));
     expect(runs.find((r) => r.text === "span")?.ws).toBe("seh");
+  });
+});
+
+describe("a malformed attribute block stays literal text, with no finding (R-L1-14)", () => {
+  const FM = "---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\n";
+  for (const b of [
+    "[d]{lang=q q}",
+    "[e]{x=}",
+    "[e]{lang=seh x=}",
+    "[f]{.v lang}",
+    "[h]{lang=seh bold}",
+  ]) {
+    it(b, () => {
+      const doc = parse(`${FM}${b}\n`);
+      expect(doc.findings).toEqual([]);
+      expect(
+        runsOf(doc)
+          .map((r) => r.text)
+          .join(""),
+      ).toBe(b);
+      expect(runsOf(doc).every((r) => r.ws === "" && !r.extraAttrs)).toBe(true);
+    });
+  }
+  it("l1-malformed-attributes: the fixture's four examples are literal and unreported", () => {
+    const doc = parse(input("l1-malformed-attributes"));
+    expect(doc.findings).toEqual([]);
+    expect(runsOf(doc).every((r) => r.ws === "")).toBe(true);
   });
 });
 

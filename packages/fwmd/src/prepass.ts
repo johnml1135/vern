@@ -468,6 +468,11 @@ export function prepass(src: string): Prepass {
       const j = i + 1;
       if (text[j] === "{" && op) {
         const attrs = scanAttributes(text, j, pEnd);
+        // A block that is not well formed stays literal text, with no finding (FWMD R-L1-14).
+        if (attrs.closed && !attrs.wellFormed) {
+          i++;
+          continue;
+        }
         if (attrs.closed) {
           const inTable = inTableAt(i);
           const open = alloc({ kind: "open", start: op.pos, end: op.pos + 1, inTable });
@@ -493,7 +498,7 @@ export function prepass(src: string): Prepass {
         if (dEnd > 0) {
           if (text[dEnd] === "{") {
             const attrs = scanAttributes(text, dEnd, pEnd);
-            if (attrs.closed) {
+            if (attrs.closed && attrs.wellFormed) {
               const ch = alloc({
                 kind: "link",
                 start: dEnd,
