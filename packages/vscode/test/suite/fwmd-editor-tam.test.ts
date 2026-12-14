@@ -5,6 +5,7 @@ import { join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
+import { tracedHit } from "./search-traced.ts";
 import { setSetting } from "./settings.ts";
 import { openLive, WebviewDriver } from "./webview-driver.ts";
 
@@ -61,7 +62,8 @@ suite("vern live Guide editor on the tam sample", () => {
           "vern.searchMorphemes",
           { query: `entry:${id}` },
         );
-        const hit = state?.outcome?.hits.find((h) => h.answer === "confirmed");
+        const first = state?.outcome?.hits.find((h) => h.answer === "confirmed");
+        const hit = first ? await tracedHit(api, first.wordform) : undefined;
         const morph = hit?.analyses[0]?.morphs[0];
         if (hit && morph) {
           entry = {

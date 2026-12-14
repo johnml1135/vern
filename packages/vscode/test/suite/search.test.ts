@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { tracedHit } from "./search-traced.ts";
 import { setSetting } from "./settings.ts";
 
 // Runs only in the `live` CI job (or by hand): the real pinned PanGloss on a COPY of the MIT conformance
@@ -45,6 +46,7 @@ suite("vern morpheme search on the witness", () => {
     // The answers are PanGloss's own: taga contains ga, tada and da do not.
     const taga = state.outcome?.hits.find((h) => h.wordform === "taga");
     assert.strictEqual(taga?.answer, "confirmed");
+    await tracedHit(api, "taga");
     assert.ok(
       taga?.analyses[0]?.morphs.some((m) => m.entryId.toLowerCase() === ROOT_GA),
       "an analysis of taga uses the root ga",
