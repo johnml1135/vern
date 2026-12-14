@@ -42,7 +42,7 @@ if (tests) {
     format: "cjs",
     target: "node22",
     // playwright-core drives the live editor's webview over CDP (test/suite/webview-driver.ts); it cannot be bundled.
-      external: ["vscode", "playwright-core"],
+    external: ["vscode", "playwright-core"],
     ...extractBundleOptions,
     sourcemap: true,
   });
