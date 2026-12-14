@@ -235,6 +235,10 @@ suite("vern guide", () => {
     // A change clears the old findings at once, then the new revision's findings arrive.
     await editor.edit((b) => b.replace(new vscode.Range(9, 0, 9, 200), "\\ge-en   AV-read book"));
     await until(() => found().length === 0, "the findings of a fixed example to go");
+    await until(
+      () => vscode.languages.getDiagnostics(doc.uri).length === 0,
+      `the fixed example's reader findings to go (left: ${JSON.stringify(vscode.languages.getDiagnostics(doc.uri).map((d) => [d.code, d.message]))})`,
+    );
 
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await until(() => vscode.languages.getDiagnostics(doc.uri).length === 0, "cleared on close");
@@ -266,18 +270,19 @@ suite("vern guide", () => {
       "the export's example to be checked",
     );
     const all = vscode.languages.getDiagnostics(doc.uri);
+    // FWMD calls a gloss that does not line up an error (R-L2-4); the fixture's second example is that one.
     assert.deepStrictEqual(
-      all.filter((d) => d.severity === vscode.DiagnosticSeverity.Error),
-      [],
-      "no error at all",
+      all.filter((d) => d.severity === vscode.DiagnosticSeverity.Error).map((d) => d.code),
+      ["fwmd.gloss.misaligned"],
+      "no error but the example with the wrong gloss",
     );
     assert.ok(!all.some((d) => d.code === "fwmd.record.record-file"), "no record-file error");
     const mis = found().filter((d) => d.code === "guide.interlinear-misaligned");
     assert.strictEqual(mis.length, 1, "only the example with the wrong gloss");
     assert.strictEqual(
       mis[0]?.range.start.line,
-      at("morphemes: [ba-khan-hun]"),
-      "on the export's own morphemes line",
+      at("\\tx-qaa  bakhanhun"),
+      "on the export's own word line",
     );
     const q = found().find((d) => String(d.code).startsWith("vern.query-"));
     assert.strictEqual(

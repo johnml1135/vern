@@ -120,7 +120,7 @@ suite("vern shown documents", () => {
     // Typing in the custom-editor document: fixing one example's gloss drops exactly that problem.
     const fixLine = guide.planted[0] as number;
     const edit = new vscode.WorkspaceEdit();
-    edit.replace(uri, new vscode.Range(fixLine + 2, 0, fixLine + 2, 200), "gloss: AV-read book");
+    edit.replace(uri, new vscode.Range(fixLine + 2, 0, fixLine + 2, 200), "\\ge-en  AV-read book");
     assert.ok(await vscode.workspace.applyEdit(edit));
     await until(
       () => misaligned().length === guide.planted.length - 1,
