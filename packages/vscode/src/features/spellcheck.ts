@@ -42,7 +42,13 @@ import { importFieldWorksWords } from "../spell-import.ts";
 import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
 import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
-import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
+import {
+  MARKER_WINDOW,
+  nextFinding,
+  previousFinding,
+  windowIndexes,
+  windowLimit,
+} from "../spell-window.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
@@ -221,7 +227,13 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   // What VS Code holds per document: the findings of the last run and the indexes of those given as diagnostics (#283).
   const marked = new Map<
     string,
-    { doc: vscode.TextDocument; findings: readonly SpellFinding[]; indexes: number[] }
+    {
+      doc: vscode.TextDocument;
+      findings: readonly SpellFinding[];
+      indexes: number[];
+      /** The document version the findings were made for: after an edit their offsets are stale until the next publish. */
+      version: number;
+    }
   >();
   const follow = new Map<string, ReturnType<typeof setTimeout>>();
   const lists = new IgnoreLists("ignore");
@@ -300,7 +312,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   function showWindow(key: string, force = false): void {
     const m = marked.get(key);
     if (!m) return;
-    const indexes = windowIndexes(m.findings, viewOffsets(m.doc, deps.shown));
+    // Findings of an older version have stale offsets: leave what VS Code holds until the recheck publishes.
+    if (m.doc.version !== m.version) return;
+    // Big documents share what the extension host keeps per sync batch (extHostDiagnostics.ts: 1,100 markers).
+    const big = [...marked.values()].filter((x) => x.findings.length > MARKER_WINDOW).length;
+    const limit = m.findings.length > MARKER_WINDOW ? windowLimit(big) : MARKER_WINDOW;
+    const indexes = windowIndexes(m.findings, viewOffsets(m.doc, deps.shown), limit);
     const same =
       !force && indexes.length === m.indexes.length && indexes.every((v, i) => v === m.indexes[i]);
     if (same) return;
@@ -385,8 +402,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     publish: (doc, findings) => {
       published.add(doc.uri.toString());
       deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
-      marked.set(doc.uri.toString(), { doc, findings, indexes: [] });
+      marked.set(doc.uri.toString(), { doc, findings, indexes: [], version: doc.version });
       showWindow(doc.uri.toString(), true);
+      // Another big document's share changed with this one: its window follows.
+      for (const m of marked.values()) if (m.doc !== doc) followView(m.doc);
     },
     clear: (doc) => {
       published.delete(doc.uri.toString());
@@ -683,6 +702,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     if (findings.length === 0) {
       void vscode.window.showInformationMessage(
         "Vern: no words not recognised in this document (yet).",
+      );
+      return undefined;
+    }
+    // After an edit the findings are those of the older text until the recheck lands: do not step to shifted places.
+    const m = marked.get(editor.document.uri.toString());
+    if (m && m.doc.version !== m.version) {
+      void vscode.window.showInformationMessage(
+        "Vern: checking the edited text, try again in a moment.",
       );
       return undefined;
     }

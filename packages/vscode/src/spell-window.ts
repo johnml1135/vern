@@ -2,14 +2,23 @@
 import type { Span } from "./spell-ranges.ts";
 
 /**
- * Findings handed to VS Code per document. The editor draws at most 5,000 markers per file
- * (`MarkerDecorations.MAX_MARKER_DECORATIONS_LIMIT` at markerDecorationsService.ts:148, read with `take: LIMIT + 1` at
- * :122, so a long list is marked only near its top; the bundled 1.150.0 has `MAX_MARKER_DECORATIONS_LIMIT=5e3`), and the
- * Problems panel is a list of every marker. Vern keeps every finding itself and gives VS Code the ones nearest what the user is
- * looking at, so the words on screen are always marked. 2,000 is well under the limit, far more than a screen holds, and
- * cheap to republish on a scroll.
+ * Findings handed to VS Code for one document. The extension host truncates every DiagnosticCollection to 1,000
+ * diagnostics per file (`_maxDiagnosticsPerFile`, extHostDiagnostics.ts, keeping the first 1,000 in array order and adding
+ * a "Not showing N further diagnostics" marker) and stops syncing a batch once it passes 1,100 markers across the uris
+ * changed in one tick (`_maxDiagnosticsTotal`); the editor's own 5,000-per-file limit is downstream and never reached. So
+ * a long list is marked only near its top unless Vern gives VS Code just the findings nearest what the user is looking at,
+ * and gives it fewer than 1,000. 900 leaves room for the host's "further diagnostics" marker and is far more than a
+ * screen holds.
  */
-export const MARKER_WINDOW = 2000;
+export const MARKER_WINDOW = 900;
+
+/** Markers Vern gives VS Code across all its big documents in one batch: under the host's 1,100 per sync. */
+export const BATCH_BUDGET = 1000;
+
+/** The window of each of `docs` big documents (more findings than fit), so together they stay within `BATCH_BUDGET`. */
+export function windowLimit(docs: number): number {
+  return Math.max(50, Math.min(MARKER_WINDOW, Math.floor(BATCH_BUDGET / Math.max(1, docs))));
+}
 
 /** A finding's place in the document. */
 export interface Placed {

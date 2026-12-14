@@ -62,13 +62,15 @@ Press `Ctrl+.` (or click **Quick Fix…**) with the cursor on the word.
 
 ## A very long list
 
-Open a 56,000-line word list. Vern checks every word, and the status bar at the bottom says the true total, for example "Spell: 44,734 words not recognised". VS Code draws only so many squiggles per file, so Vern gives it the 2,000 nearest to what you are looking at and moves them as you scroll: the words on screen are always marked, and the Problems panel shows the same window (the status tooltip says so).
+Open a 56,000-line word list. Vern checks every word, and the status bar at the bottom says the true total, for example "Spell: 44,734 words not recognised". VS Code draws only so many squiggles per file, so Vern gives it the 900 nearest to what you are looking at and moves them as you scroll: the words on screen are always marked, and the Problems panel shows the same window (the status tooltip says so).
 
 ![The last line of the 56,000-line list, its word marked, hover open and the total in the status bar](img/spell-56k-last-line.light.png)
 
 ![The same in the dark theme](img/spell-56k-last-line.dark.png)
 
-To walk through all of them, not only the ones near you, run **Vern: Next Misspelling** (or click the status item) and **Vern: Previous Misspelling**. They go past the 2,000, wrap at the ends, and the view follows the cursor.
+The little circles in the Tamil are the picture machine's font, not your text. The "1K" next to the problems icon at the bottom counts only the window VS Code was given (at most 900 words around where you look), not the 44,734 in the status item.
+
+To walk through all of them, not only the ones near you, run **Vern: Next Misspelling** (or click the status item) and **Vern: Previous Misspelling**. They go past the window, wrap at the ends, and the view follows the cursor.
 
 **If it does not work**
 

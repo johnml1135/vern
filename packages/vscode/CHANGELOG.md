@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Squiggles follow the view in a big file.** A document with more than 2,000 words not recognised is still checked in full, but VS Code is given the 2,000 nearest to what the editor shows, so the words on screen are always marked, wherever you scroll. The status item says the true total ("Spell: 44,734 words not recognised"), and `Vern: Next Misspelling` and `Vern: Previous Misspelling` step through all of them (#283).
+- **Squiggles follow the view in a big file.** A document with more than 900 words not recognised is still checked in full, but VS Code is given the 900 nearest to what the editor shows, so the words on screen are always marked, wherever you scroll. The status item says the true total ("Spell: 44,734 words not recognised"), and `Vern: Next Misspelling` and `Vern: Previous Misspelling` step through all of them (#283).
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 

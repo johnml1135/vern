@@ -320,7 +320,7 @@ suite("vern integration on the tam sample", () => {
     );
     assert.ok(
       findings.length > 5_000,
-      `${findings.length} findings: more than the 2,000 Vern gives VS Code`,
+      `${findings.length} findings: more than the 900 Vern gives VS Code`,
     );
 
     // The status says the true total, whatever VS Code is given.
@@ -328,12 +328,12 @@ suite("vern integration on the tam sample", () => {
       api.spellStatusText(),
       `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognised`,
     );
-    // VS Code is given a window of at most 2,000 findings (it draws a bounded number per file), the one around what the
+    // VS Code is given a window of at most 900 findings (the extension host keeps only the first 1,000 per file, extHostDiagnostics.ts, and getDiagnostics is the untruncated host side, so the published count is what must stay under that), the one around what the
     // editor shows: at the top there are marks for the top and none for line 56,000.
     const marked = () => vscode.languages.getDiagnostics(doc.uri);
     const onLine = (line: number) => marked().some((d) => d.range.start.line === line);
-    assert.ok(marked().length <= 2000, `${marked().length} diagnostics, at most 2,000`);
-    assert.ok(marked().length > 1900, `${marked().length} diagnostics: the window is full`);
+    assert.ok(marked().length <= 900, `${marked().length} diagnostics, at most 900`);
+    assert.ok(marked().length > 800, `${marked().length} diagnostics: the window is full`);
     assert.ok(
       marked().some((d) => d.range.start.line < 100),
       "the top of the list is marked while the editor shows the top",
@@ -343,11 +343,15 @@ suite("vern integration on the tam sample", () => {
       "the last line is outside the window while the editor shows the top",
     );
     assert.strictEqual(api.spellMarked(doc.uri), marked().length);
+    assert.ok(
+      api.spellMarked(doc.uri) < 1000,
+      "fewer than the 1,000 per file the extension host keeps",
+    );
 
     // Scroll to the end: the window follows and the last line gets its squiggle.
     editor.revealRange(last.range, vscode.TextEditorRevealType.AtTop);
     await until(() => onLine(lastLine), "a diagnostic on the last line after scrolling", 20_000);
-    assert.ok(marked().length <= 2000, `${marked().length} diagnostics, at most 2,000`);
+    assert.ok(marked().length <= 900, `${marked().length} diagnostics, at most 900`);
     assert.ok(!marked().some((d) => d.range.start.line < 100), "the top left the window");
     assert.strictEqual(api.spellFindings(doc.uri).length, findings.length, "no finding was lost");
 
@@ -391,7 +395,7 @@ suite("vern integration on the tam sample", () => {
     );
     assert.strictEqual(editor.selection.start.line, lineOf(mid), "the cursor went there");
     await until(() => onLine(lineOf(mid)), "the window to move to the word Next went to", 20_000);
-    assert.ok(marked().length <= 2000);
+    assert.ok(marked().length <= 900);
 
     at(lastLine - 200);
     let line = -1;
