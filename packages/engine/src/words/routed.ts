@@ -92,10 +92,9 @@ function plan(
   for (const span of extraction.spans) {
     if (window && !overlaps(span, window)) continue;
     const blind = !sources && routing.catalog.length > 1;
-    const p = blind
-      ? undefined
-      : choose(sources ? resolveSpanLanguages(span, sources).languages : []);
     const languages = !blind && sources ? resolveSpanLanguages(span, sources).languages : [];
+    // Text no source gives a language (an fwmd file's unmarked text) is not sent to any grammar.
+    const p = blind || (sources && languages.length === 0) ? undefined : choose(languages);
     const tag = p || languages.length === 0 ? undefined : dictionaries?.tagOf(languages);
     if (p) projects.add(p);
     else if (tag) dictionaryTags.add(tag);

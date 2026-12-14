@@ -28,7 +28,7 @@ describe("touchesMarkup", () => {
 
   it("is true for an edit on a line with language markup", () => {
     expect(edit("a [b]{lang=ar} c\nplain\n", 2, 1)).toBe(true);
-    expect(edit("a [b]{lang=ar} c\nplain\n", 16, 1)).toBe(false);
+    expect(edit("a [b]{lang=ar} c\nplain\n", 17, 1)).toBe(false);
   });
 
   it("is true for an edit inside the front matter, false after it", () => {

@@ -293,17 +293,18 @@ suite("vern guide", () => {
     );
     assert.strictEqual(hint?.range.start.line, 0);
 
-    // The vernacular spans are the project's language: every `{.v}` span of the export resolves to it.
-    const spans = fwmdExtractor.extract(text).spans;
-    const vernacular = spans.filter((sp) => sp.vernacular);
+    // The export's front matter names no vernacular, so its `{.v}` spans are in no language (FWMD R-L1-4): the
+    // extractor says so, and the host does not guess the open project's.
+    const extracted = fwmdExtractor.extract(text);
+    const bare = text.split("]{.v}").length - 1;
     assert.strictEqual(
-      vernacular.length,
-      text.split("]{.v}").length - 1,
-      "every {.v} span is marked",
+      extracted.diagnostics.filter((d) => d.code === "fwmd.lang.no-vernacular").length,
+      bare,
+      "every bare {.v} span is reported",
     );
-    for (const sp of vernacular) {
+    for (const sp of extracted.spans) {
       const r = await api.languages.resolve({ path: file, text }, sp);
-      assert.deepStrictEqual(r?.languages, ["qaa"], "routed to the open project's vernacular");
+      assert.deepStrictEqual(r?.languages, [], "no language is guessed for it");
     }
 
     // The formatter does not rewrite what Motif wrote.

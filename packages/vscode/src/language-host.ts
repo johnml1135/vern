@@ -48,7 +48,7 @@ export interface LanguageHost {
   invalidate(): void;
   resolve(
     file: HostFile,
-    span: Pick<Span, "languages" | "vernacular">,
+    span: Pick<Span, "languages">,
   ): Promise<ResolvedLanguages | undefined>;
   /**
    * The project file layer of how vernacular text looks for `file`: the `vernacular` object and each writing

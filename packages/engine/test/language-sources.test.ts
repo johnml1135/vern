@@ -202,7 +202,6 @@ describe("the search's vernacular filter uses every source", () => {
     expect(await find("a.fw.md", fw, settings({ config: mapped }))).toEqual(["kitabu", "unmarked"]);
   });
 });
-});
 
 describe("the language map stays with the host", () => {
   it("is not part of the document sent to PanGloss", async () => {
