@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
+import { changeLimit, maskArgs } from "./readme-compare.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const { dir, shots } = JSON.parse(readFileSync(join(root, "scripts/readme-shots.json"), "utf8"));
@@ -36,10 +37,9 @@ if (!magick) {
   process.exit(2);
 }
 
-// Share of pixels (after the 2% colour fuzz) that may differ before a picture counts as changed. About 3x the largest
-// run-to-run noise measured in the workflow (see the "AE" lines in its log). Known noisy zones are masked per picture
-// (`mask` in readme-shots.json) instead of widening this.
-const NOISE = 0.0005;
+// Pixels (after the 2% colour fuzz) that may differ before a picture counts as changed: the smaller of a share of the
+// picture and an absolute count, so one missing squiggle fails (scripts/readme-compare.mjs, #300). Known noisy zones are
+// masked per picture (`mask` in readme-shots.json) instead of widening the limit.
 const work = mkdtempSync(join(tmpdir(), "vern-readme-shots-"));
 const raw = join(work, "raw");
 try {
@@ -99,12 +99,7 @@ try {
     if (existsSync(old)) {
       // Compare copies with the noisy zones painted black. compare prints the number of differing pixels on stderr;
       // a different size is an error and counts as changed.
-      const paint = ["-fill", "black"];
-      for (const r of mask) {
-        const [size, x, y] = r.split("+");
-        const [mw, mh] = size.split("x").map(Number);
-        paint.push("-draw", `rectangle ${x},${y} ${Number(x) + mw - 1},${Number(y) + mh - 1}`);
-      }
+      const paint = maskArgs(mask);
       const a = join(work, `a-${f}`);
       const b = join(work, `b-${f}`);
       tool("convert", [old, ...paint, a]);
@@ -114,7 +109,7 @@ try {
       });
       const [w, h] = crop.split("+")[0].split("x").map(Number);
       const differing = Number.parseInt(d.stderr ?? "", 10);
-      const limit = Math.floor(NOISE * w * h);
+      const limit = changeLimit(w, h);
       console.log(`AE ${name}: ${Number.isFinite(differing) ? differing : "unreadable"}/${limit}`);
       if (Number.isFinite(differing) && differing <= limit) {
         kept++;

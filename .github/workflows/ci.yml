@@ -82,8 +82,8 @@ jobs:
           path: ~/.cache/vern-sample
           key: vern-sample-${{ hashFiles('vern-sample.pin.json') }}
       - run: node scripts/fetch-pangloss.mjs linux-x64
-      - name: ImageMagick for the pictures and a Tamil font so they show Tamil, not boxes
-        run: sudo apt-get update && sudo apt-get install -y imagemagick fonts-lohit-taml
+      - name: ImageMagick and a complete Tamil font set (fonts-noto-core: Noto Sans Tamil and Supplement), not boxes
+        run: sudo apt-get update && sudo apt-get install -y imagemagick fonts-noto-core
       - name: integration suite
         env:
           VERN_REQUIRE_SCREENSHOTS: "1"
