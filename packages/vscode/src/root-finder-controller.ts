@@ -446,7 +446,8 @@ export class RootFinderController {
           key: r.key,
           stem: r.stem,
           classId: (r.classes[0] as ClassSignature).id,
-          classLabel: labels.get((r.classes[0] as ClassSignature).id) ?? (r.classes[0] as ClassSignature).id,
+          classLabel:
+            labels.get((r.classes[0] as ClassSignature).id) ?? (r.classes[0] as ClassSignature).id,
           classes: r.classes.map((k) => ({ id: k.id, label: labels.get(k.id) ?? k.id })),
           wordCount: r.wordCount,
           tokens: r.tokens,

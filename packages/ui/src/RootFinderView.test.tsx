@@ -14,10 +14,7 @@ const row = (i: number): RootRowState => ({
   stem: `stem${i}`,
   classId: "sig_n",
   classLabel: "noun",
-  classes: [
-    { id: "sig_n", label: "noun" },
-    ...(i === 0 ? [{ id: "sig_v", label: "verb" }] : []),
-  ],
+  classes: [{ id: "sig_n", label: "noun" }, ...(i === 0 ? [{ id: "sig_v", label: "verb" }] : [])],
   wordCount: 3,
   tokens: 9,
   words: [

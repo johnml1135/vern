@@ -215,7 +215,10 @@ export class FakeEngine implements PanGlossEngine {
     const gone = this.#data.inactiveStems ?? [];
     return (this.#data.stems?.[word] ?? []).some((c) =>
       doc?.entries.some(
-        (e) => e.stem === c.stem && c.classes.some((k) => e.signatures.includes(k.id)) && !gone.includes(e.stem),
+        (e) =>
+          e.stem === c.stem &&
+          c.classes.some((k) => e.signatures.includes(k.id)) &&
+          !gone.includes(e.stem),
       ),
     );
   }

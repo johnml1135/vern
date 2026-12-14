@@ -35,10 +35,7 @@ import type {
   WordAnalysis,
   WordReadings,
 } from "./types.ts";
-import {
-  STEMS_BATCH_CAPABILITY,
-  STEMS_MAX_WORDS,
-} from "./types.ts";
+import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
 
 export interface ServeEngineOptions {
   /** Path to the pangloss binary. */
@@ -527,7 +524,8 @@ export class ServeEngine implements PanGlossEngine {
         {
           words,
           ...(limit !== undefined ? { limit } : {}),
-          ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}) },
+          ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+        },
         opts.signal ? { signal: opts.signal } : {},
       );
       return mapStems(reply, words);

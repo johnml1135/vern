@@ -440,7 +440,7 @@ suite("vern integration on the tam sample", () => {
     assert.strictEqual(s.error, undefined);
     assert.notStrictEqual(s.availability, "no-project");
     assert.ok((s.matching ?? 0) > 0, "it counted the unknown words of the corpus");
-    // PanGloss v0.39.32 (#1080) proposes from one wildcard root per class, so the sample, which has no lexical
+    // PanGloss since v0.39.32 (#1080) proposes from one wildcard root per class, so the sample, which has no lexical
     // pattern entry, now gets proposals: the Root finder asks about every unknown word and shows rows.
     assert.strictEqual(s.availability, "ready");
     assert.strictEqual(s.status, "done");
@@ -450,10 +450,26 @@ suite("vern integration on the tam sample", () => {
       s.rows.every((r) => r.stem !== "" && r.wordCount > 0),
       "every row has a stem and the words it explains",
     );
+    // v0.40.0 (#1269): one row per stem with the classes that fit it, best first; the row's own class is the first.
+    assert.ok(
+      s.rows.every((r) => r.classes.length > 0 && r.classes[0]?.id === r.classId),
+      "every row lists its ranked classes, the first being its class",
+    );
+    assert.ok(
+      s.rows.every((r) => new Set(r.classes.map((c) => c.id)).size === r.classes.length),
+      "a row lists each class once",
+    );
+    console.log(
+      `[integration] root finder rows with more than one class: ${s.rows.filter((r) => r.classes.length > 1).length} of ${s.rows.length}`,
+    );
     assert.ok(
       !s.notes.some((n) => n.includes("can't propose roots")),
       `a grammar with no lexical pattern entry can propose now: ${JSON.stringify(s.notes)}`,
     );
+    // The rows in the sidebar: each stem with its best class and "also ..." for the other classes PanGloss ranked.
+    await vscode.commands.executeCommand("vern.rootFinder.focus");
+    await sleep(2500);
+    await takeScreenshot("root-finder-classes", { theme: "both", settleMs: 3000 });
   });
 
   test("spell check reads Markdown and USFM files like plain text, with the markup left alone (#224)", async () => {

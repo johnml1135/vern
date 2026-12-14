@@ -272,7 +272,9 @@ describe("mapStems", () => {
       reply({
         results: [
           raw("a", {
-            choices: [{ stem: "s", classes: [NOUN], parse: { morphemes: ["s", ""], rootIndex: 0 } }],
+            choices: [
+              { stem: "s", classes: [NOUN], parse: { morphemes: ["s", ""], rootIndex: 0 } },
+            ],
           }),
         ],
         complete: true,
@@ -290,7 +292,9 @@ describe("mapStems", () => {
       reply({
         results: [
           raw("a", {
-            choices: [{ stem: "s", classes: [NOUN], parse: { morphemes: ["", "PL"], rootIndex: 0 } }],
+            choices: [
+              { stem: "s", classes: [NOUN], parse: { morphemes: ["", "PL"], rootIndex: 0 } },
+            ],
           }),
         ],
         complete: true,

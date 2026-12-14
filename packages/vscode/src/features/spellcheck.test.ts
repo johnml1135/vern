@@ -450,7 +450,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     };
     const choices = ["s1", "s2", "s3", "s4"].map((stem) => ({
       stem,
-      class: noun,
+      classes: [noun],
       parse: { morphs: [] },
     }));
     setup(undefined, undefined, { suggestions: ["a", "b", "c", "d", "e", "f"], choices });

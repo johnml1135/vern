@@ -66,9 +66,15 @@ try {
     results.push(...(r.results ?? []));
   }
   const singlesMs = performance.now() - t1;
-  console.log(`stems timing on the tam sample (${ready.engine?.build ?? bin}), words from the generated word list`);
-  console.log(`  40 words, one request: ${(batchMs / 1000).toFixed(1)} s, complete=${b.complete}; ${tally(b.results ?? [])}`);
-  console.log(`  20 words, one request each: ${(singlesMs / 1000).toFixed(1)} s; ${tally(results)}`);
+  console.log(
+    `stems timing on the tam sample (${ready.engine?.build ?? bin}), words from the generated word list`,
+  );
+  console.log(
+    `  40 words, one request: ${(batchMs / 1000).toFixed(1)} s, complete=${b.complete}; ${tally(b.results ?? [])}`,
+  );
+  console.log(
+    `  20 words, one request each: ${(singlesMs / 1000).toFixed(1)} s; ${tally(results)}`,
+  );
 } finally {
   await client.dispose();
 }

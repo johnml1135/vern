@@ -250,7 +250,7 @@ describe("ServeEngine lifecycle", () => {
 });
 
 describe("ServeEngine.stemPreview (the Other... form)", () => {
-  // Recorded on PanGloss v0.39.32 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
+  // Recorded on PanGloss v0.40.0 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
   // only a request that matches the recorded body key for key, so a parse here proves what went on the wire.
   const cls = {
     id: "sig_d076fd483498f32f374dfdf06ca6f4c854acc1c4d45e32ca9bff09db2ffb63b0",
@@ -273,16 +273,17 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
     });
   });
 
-  it("reads a recorded proposal (three choices, each with its parse) and a none", async () => {
+  it("reads a recorded proposal (one choice per stem, the whole word first, each with its ranked classes and parse) and a none", async () => {
     const e = await loaded("stems");
-    const r = await e.stems(["dad", "zzzq", "ga"]);
-    expect(r.ok && r.value.results[0]?.choices.map((c) => [c.stem, c.parse.morphemes])).toEqual([
-      ["dad", ["dad"]],
-      ["dad", ["dad"]],
-      ["da", ["da", "PAST"]],
+    const r = await e.stems(["dad", "zzzq", "ga"], { limit: 3 });
+    expect(
+      r.ok && r.value.results[0]?.choices.map((c) => [c.stem, c.classes.length, c.parse.morphemes]),
+    ).toEqual([
+      ["dad", 2, ["dad"]],
+      ["da", 1, ["da", "PAST"]],
     ]);
     expect(r.ok && r.value.results.map((x) => [x.word, x.status, x.choices.length])).toEqual([
-      ["dad", "choices", 3],
+      ["dad", "choices", 2],
       ["zzzq", "none", 0],
       ["ga", "accepted", 0],
     ]);
