@@ -16,6 +16,8 @@ export function defaultProjectsFolder(
 export interface ProjectEntry {
   name: string;
   path: string;
+  /** A downloaded sample grammar, not one of the person's own FieldWorks projects. */
+  sample?: boolean;
 }
 
 /** Lists `*.fwdata` directly in the folder and one level down (`<name>/<name>.fwdata`). Read only. */

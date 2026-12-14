@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { KeyboardImportError, openZip, type ZipEntry, type ZipLimits } from "@vern/engine";
 
@@ -328,4 +328,37 @@ function checkEntries(entries: ZipEntry[], lang: string): Checked {
     }
   }
   return { kind: "ok", files };
+}
+
+/** Extension state holding the folders a person chose for a download (the default one is always looked in). */
+export const SAMPLE_ROOTS_KEY = "vern.sampleRoots";
+
+/**
+ * The `project/` folders of the samples installed under `roots`: each sample lands in `<root>/<tag>/<lang>/`, so
+ * the project folder is `<root>/*` + `/*` + `/project`. Unreadable and missing roots count as empty (#296).
+ */
+export async function installedSampleProjects(roots: readonly string[]): Promise<string[]> {
+  const found: string[] = [];
+  for (const root of new Set(roots)) {
+    let tags: string[];
+    try {
+      tags = (await readdir(root, { withFileTypes: true }))
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name);
+    } catch {
+      continue;
+    }
+    for (const tag of tags.sort()) {
+      let langs: string[] = [];
+      try {
+        langs = (await readdir(join(root, tag), { withFileTypes: true }))
+          .filter((e) => e.isDirectory())
+          .map((e) => e.name);
+      } catch {
+        // Unreadable folder: skip it.
+      }
+      for (const lang of langs.sort()) found.push(join(root, tag, lang, "project"));
+    }
+  }
+  return found;
 }

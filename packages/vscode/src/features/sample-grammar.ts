@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import * as vscode from "vscode";
 import { defaultProjectsFolder } from "../projects.ts";
-import { installSample, readSamplePin } from "../sample-grammar.ts";
+import { installSample, readSamplePin, SAMPLE_ROOTS_KEY } from "../sample-grammar.ts";
 import { offerSample, type SampleUi } from "../sample-onboarding.ts";
 
 const DOWNLOAD = "vern.sample.download";
@@ -99,6 +99,12 @@ export function register(
       deps.log(`Vern sample: not installed: ${result.message}`);
       void vscode.window.showErrorMessage(`Vern: sample grammar not installed: ${result.message}`);
       return;
+    }
+    if (destDir !== storage) {
+      // Extension state: a sample put in a folder of the person's choice stays in Pick FieldWorks Project (#296).
+      const known = context.globalState.get<string[]>(SAMPLE_ROOTS_KEY) ?? [];
+      if (!known.includes(destDir))
+        await context.globalState.update(SAMPLE_ROOTS_KEY, [...known, destDir]);
     }
     deps.log(`Vern sample: installed ${pin.tag} at ${result.dir}.`);
     // The licence and where the material came from are shown after the download, in tabs the person can read.

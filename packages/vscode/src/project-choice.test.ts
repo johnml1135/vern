@@ -63,6 +63,7 @@ const input = (
   configured: "",
   platformDefault: "",
   remembered: undefined,
+  samples: [],
   current: undefined,
   remember: h.remember,
   ui: h.ui,
@@ -165,6 +166,27 @@ describe("choosing a project (#226)", () => {
       input(h, { configured: dir, platformDefault: "/nowhere", remembered: "/elsewhere" }),
     );
     expect(out).toBe(file);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it("a downloaded sample is listed with the FieldWorks projects and marked as a sample (#296)", async () => {
+    const dir = tmp();
+    const mine = touch(join(dir, "mine", "mine.fwdata"));
+    const samples = tmp();
+    const tam = touch(join(samples, "tam", "tam.fwdata"));
+    const h = harness({ pick: 1 });
+    expect(await chooseProject(input(h, { configured: dir, samples: [samples] }))).toBe(tam);
+    expect(h.listed[0]?.map((p) => [p.name, p.path, p.sample === true])).toEqual([
+      ["mine", mine, false],
+      ["tam", tam, true],
+    ]);
+  });
+
+  it("with no FieldWorks project at all, a downloaded sample is still offered, with no warning (#296)", async () => {
+    const samples = tmp();
+    const tam = touch(join(samples, "tam", "tam.fwdata"));
+    const h = harness();
+    expect(await chooseProject(input(h, { samples: [samples] }))).toBe(tam);
     expect(h.warnings).toEqual([]);
   });
 });

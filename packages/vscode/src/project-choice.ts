@@ -32,6 +32,8 @@ export interface ChoiceInput {
   platformDefault: string;
   /** The folder a person chose last time (extension state, never a setting). */
   remembered: string | undefined;
+  /** `project/` folders of downloaded sample grammars; listed after the person's own projects (#296). */
+  samples: readonly string[];
   current: string | undefined;
   remember(folder: string): void | PromiseLike<void>;
   ui: ChoiceUi;
@@ -42,18 +44,28 @@ export async function chooseProject(input: ChoiceInput): Promise<string | undefi
   const folders = [...new Set([input.configured, input.platformDefault, input.remembered])].filter(
     (f): f is string => !!f?.trim(),
   );
+  const samples: ProjectEntry[] = [];
+  for (const dir of new Set(input.samples)) {
+    for (const p of await listProjects(dir)) samples.push({ ...p, sample: true });
+  }
   for (const folder of folders) {
     const projects = await listProjects(folder);
-    if (projects.length > 0) {
-      const picked = await input.ui.pick(projects, input.current);
-      return picked === BROWSE ? browse(input) : picked?.path;
-    }
+    if (projects.length > 0) return chosen(input, [...projects, ...samples]);
   }
+  if (samples.length > 0) return chosen(input, samples);
   const message = folders[0]
     ? `Vern: no .fwdata projects under "${folders[0]}".`
     : "Vern: no FieldWorks projects folder is set.";
   if ((await input.ui.warn(message, CHOOSE)) !== CHOOSE) return undefined;
   return browse(input);
+}
+
+async function chosen(
+  input: ChoiceInput,
+  projects: readonly ProjectEntry[],
+): Promise<string | undefined> {
+  const picked = await input.ui.pick(projects, input.current);
+  return picked === BROWSE ? browse(input) : picked?.path;
 }
 
 /**

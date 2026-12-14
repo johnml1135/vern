@@ -43,6 +43,7 @@ import { BROWSE, CHOOSE, chooseProject } from "./project-choice.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
+import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
@@ -577,6 +578,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return true;
   }
 
+  /** `project/` folders of downloaded samples: extension storage plus any folder a download was sent to (#296). */
+  async function sampleProjectFolders(): Promise<string[]> {
+    return installedSampleProjects([
+      join(context.globalStorageUri.fsPath, "samples"),
+      ...(context.globalState.get<string[]>(SAMPLE_ROOTS_KEY) ?? []),
+    ]);
+  }
+
   async function pickProject(arg?: { path?: string }): Promise<string | undefined> {
     if (arg?.path) return arg.path;
     const cfg = vscode.workspace.getConfiguration("vern");
@@ -584,6 +593,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       configured: cfg.get<string>("projectsFolder") ?? "",
       platformDefault: defaultProjectsFolder(process.platform, process.env),
       remembered: context.globalState.get<string>(CHOSEN_FOLDER_KEY),
+      samples: await sampleProjectFolders(),
       current: project(),
       // Extension state, not a setting: the person's settings are never written without being asked.
       remember: (folder) => context.globalState.update(CHOSEN_FOLDER_KEY, folder),
@@ -595,7 +605,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
             [
               ...projects.map((p) => ({
                 label: p.name,
-                description: p.path === cur ? "current" : undefined,
+                description: p.path === cur ? "current" : p.sample ? "sample grammar" : undefined,
                 detail: p.path,
               })),
               choose,

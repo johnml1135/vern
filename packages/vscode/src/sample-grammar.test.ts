@@ -484,3 +484,20 @@ describe.skipIf(!REAL_ZIP)("the real tam sample release", () => {
     }
   });
 });
+
+describe("installedSampleProjects (#296)", () => {
+  it("finds <root>/<tag>/<lang>/project in every root, and skips a root that is gone", async () => {
+    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { installedSampleProjects } = await import("./sample-grammar.ts");
+    const a = mkdtempSync(join(tmpdir(), "vern-roots-"));
+    const b = mkdtempSync(join(tmpdir(), "vern-roots-"));
+    mkdirSync(join(a, "tam-v0.1.0", "tam", "project"), { recursive: true });
+    mkdirSync(join(b, "swh-v0.2.0", "swh", "project"), { recursive: true });
+    expect(await installedSampleProjects([a, b, join(a, "gone"), a])).toEqual([
+      join(a, "tam-v0.1.0", "tam", "project"),
+      join(b, "swh-v0.2.0", "swh", "project"),
+    ]);
+  });
+});
