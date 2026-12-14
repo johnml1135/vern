@@ -76,7 +76,10 @@ suite("README screenshots", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
     // Spell check: the squiggle, the Problems list and the status item, light and dark.
-    await vscode.window.showTextDocument(doc);
+    const spellEditor = await vscode.window.showTextDocument(doc);
+    // The cursor on the empty last line: a word under it gets a highlight that comes and goes between runs.
+    const end = new vscode.Position(doc.lineCount - 1, 0);
+    spellEditor.selection = new vscode.Selection(end, end);
     await until(() => api.spellFindings(doc.uri).length > 0, "a spell finding", 60_000);
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await shoot("spellcheck", "light");
