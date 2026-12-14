@@ -5,7 +5,7 @@ import type { ProjectHandle, ProjectIndex } from "@vern/fieldworks";
 export interface GrammarProject {
   /** Source `.fwdata` path as configured. */
   source: string;
-  handle: Pick<ProjectHandle, "cachedPath" | "isStale" | "refresh">;
+  handle: Pick<ProjectHandle, "cachedPath" | "refresh">;
   index: ProjectIndex;
 }
 
@@ -23,7 +23,7 @@ export interface GrammarProjectsDeps {
 
 /**
  * The extra projects (`vern.grammarProjects`) a span can be routed to besides the open one (#21).
- * Each is opened once (a cached copy, L17, never the source) and kept in step with its source by mtime.
+ * Each is opened once (a cached copy, L17, never the source) and kept on the copy it opened until the reload command makes a new one (#334).
  */
 export class GrammarProjects {
   readonly #deps: GrammarProjectsDeps;
@@ -34,7 +34,7 @@ export class GrammarProjects {
     this.#deps = deps;
   }
 
-  /** Makes the open set equal `sources` (in order), opening new ones and refreshing changed ones. */
+  /** Makes the open set equal `sources` (in order), opening new ones; an open one keeps its copy. */
   sync(sources: readonly string[]): Promise<GrammarProject[]> {
     // One at a time: an older run must not refresh a project or start a serve under a newer one.
     const run = this.#chain.then(() => this.#sync(sources));
@@ -43,6 +43,35 @@ export class GrammarProjects {
       () => undefined,
     );
     return run;
+  }
+
+  /**
+   * The reload command: every open project moves to a new copy of its source (#334). Nothing else does; `sync`
+   * keeps the copy it opened, so a changed file loads only when the person asks.
+   */
+  reload(sources: readonly string[]): Promise<GrammarProject[]> {
+    const run = this.#chain.then(() => this.#reload(sources));
+    this.#chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
+
+  async #reload(sources: readonly string[]): Promise<GrammarProject[]> {
+    const out = await this.#sync(sources);
+    for (const p of out) {
+      try {
+        const previous = p.handle.cachedPath;
+        if (await p.handle.refresh({ fresh: true })) {
+          p.index = await this.#deps.reindex(p.handle.cachedPath);
+          this.#deps.onReplaced?.(previous);
+        }
+      } catch (e) {
+        this.#deps.onError?.(p.source, e);
+      }
+    }
+    return out;
   }
 
   async #sync(sources: readonly string[]): Promise<GrammarProject[]> {
@@ -59,12 +88,6 @@ export class GrammarProjects {
         if (!p) {
           p = { source, ...(await this.#deps.open(source)) };
           this.#open.set(source, p);
-        } else if (await p.handle.isStale()) {
-          const previous = p.handle.cachedPath;
-          if (await p.handle.refresh()) {
-            p.index = await this.#deps.reindex(p.handle.cachedPath);
-            this.#deps.onReplaced?.(previous);
-          }
         }
         out.push(p);
       } catch (e) {

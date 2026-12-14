@@ -1132,7 +1132,14 @@ suite("vern integration on the tam sample", () => {
     assert.match(status?.tooltip ?? "", /builds the grammar again/);
     assert.strictEqual(api.reloadPending, true);
     // Reading is manual only: the old answer is still what Vern gives until the click.
-    assert.ok(glossesOf().includes("go"), "nothing reloaded by itself");
+    // Ask for the word again and read that word's analysis: lastAnalysis() alone can hold another word (#334).
+    await showAnalysis((g) => g.length > 0, "the analysis of the word, still from the old file");
+    assert.ok(
+      api.lastAnalysis()?.word === word &&
+        glossesOf().includes("go") &&
+        !glossesOf().includes("travel"),
+      `nothing reloaded by itself: ${api.lastAnalysis()?.word} ${glossesOf()}`,
+    );
     await takeScreenshot("grammar-changed-after", { theme: "both", settleMs: 2000 });
 
     // The click on the status item is this command.

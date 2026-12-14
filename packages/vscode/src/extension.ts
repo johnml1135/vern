@@ -450,7 +450,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         void vscode.window.showWarningMessage("Vern: no project is open. Run Pick Project first.");
         return;
       }
-      if (await session.reload()) notifyUnsaved((m) => vscode.window.showInformationMessage(m));
+      if (await session.reload()) {
+        const configured =
+          vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+        if (configured.length > 0 || extraProjects.length > 0)
+          extraProjects = await grammarProjects.reload(configured);
+        notifyUnsaved((m) => vscode.window.showInformationMessage(m));
+      }
     }),
   );
 
