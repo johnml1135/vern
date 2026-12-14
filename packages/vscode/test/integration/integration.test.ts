@@ -241,6 +241,22 @@ suite("vern integration on the tam sample", () => {
     const confirmed = new Map(
       o.hits.filter((h) => h.answer === "confirmed").map((h) => [h.wordform, h]),
     );
+    // A search settles every word untraced; a row is traced when the page shows it (#284). Open the page, and the
+    // rows it lists get their morph lines.
+    assert.ok(
+      o.hits.filter((h) => h.answer === "confirmed").every((h) => h.untraced),
+      "no hit was traced during the search",
+    );
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    await until(
+      () =>
+        ROOT_FORMS.every(
+          (w) =>
+            api.searchState().outcome?.hits.find((h) => h.wordform === w)?.untraced === undefined,
+        ),
+      `the shown rows to be traced (${api.rpcCalls.filter((c) => c === "search.trace").length} trace calls)`,
+      120_000,
+    );
     for (const w of ROOT_FORMS) {
       const hit = confirmed.get(w);
       assert.ok(hit, `${w} is a confirmed use of செல்`);
@@ -281,6 +297,26 @@ suite("vern integration on the tam sample", () => {
     for (const w of SUFFIX_FORMS) assert.ok(confirmed.has(w), `${w} ends in ான்`);
     assert.ok(!confirmed.has("செல்வாள்"), "செல்வாள் ends in ாள், not ான்");
     assert.ok(confirmed.size >= SUFFIX_FORMS.length, `${confirmed.size} forms use ான்`);
+    // Only the rows the page shows are traced (the first 200 of a list of many hundred), the rest wait (#284).
+    const hits = state.outcome?.hits.filter((h) => h.answer === "confirmed") ?? [];
+    assert.ok(hits.length > 400, `${hits.length} hits: more than the rows shown`);
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    await until(
+      () =>
+        api.searchState().outcome?.hits.some((h) => h.answer === "confirmed" && !h.untraced) ===
+        true,
+      "the first rows to be traced",
+      120_000,
+    );
+    await sleep(3000);
+    const after = api.searchState().outcome?.hits.filter((h) => h.answer === "confirmed") ?? [];
+    const traced = after.filter((h) => !h.untraced).length;
+    assert.ok(traced > 0 && traced < after.length, `${traced} of ${after.length} hits traced`);
+    assert.ok(
+      after.filter((h) => !h.untraced).every((h) => h.analyses.length > 0),
+      "a traced hit has its morph line",
+    );
+    await takeScreenshot("search-suffix-rows", { theme: "both", settleMs: 3000 });
   });
 
   test("the Root finder counts and proposes from the corpus without freezing, and says what it did", async () => {
