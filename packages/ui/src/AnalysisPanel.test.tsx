@@ -39,7 +39,7 @@ describe("AnalysisPanel header and status", () => {
   });
 
   it.each([
-    [waefrathi, "not recognised"],
+    [waefrathi, "not recognized"],
     [xqzvk, "has a letter this language does not use"],
     [capword, "too many possible readings; stopped"],
     [membacaz, "guessed (1)"],

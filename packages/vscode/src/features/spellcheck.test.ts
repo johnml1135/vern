@@ -163,6 +163,7 @@ vi.mock("../spell-ignore.ts", () => ({
   },
 }));
 
+import { jargonIn } from "../spell-wording.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import { register } from "./spellcheck.ts";
 
@@ -420,6 +421,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       edit?: { edits: [unknown, string][] };
     }[];
     const titles = acts.map((a) => a.title);
+    expect(titles.flatMap(jargonIn)).toEqual([]);
     expect(titles[0]).toContain('Change to "kitabu"');
     expect(titles.some((t) => t.startsWith('Ignore "kit\u0430bu"'))).toBe(true);
     const ignore = acts.find((a) => a.command);
@@ -454,6 +456,8 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       { diagnostics: diags, only: undefined },
       { onCancellationRequested: () => {} },
     )) as { title: string; command?: { command: string } }[];
+    // Every title the provider builds, inline ones included, passes the jargon check (#279).
+    expect(acts.map((a) => a.title).flatMap(jargonIn)).toEqual([]);
     const kinds = acts.map((a) =>
       a.title.startsWith("Change to")
         ? "fix"

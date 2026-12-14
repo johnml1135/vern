@@ -8,6 +8,7 @@ import {
   EDIT_ADDED_TITLE,
   FOR_LINGUISTS,
   ignoreTitle,
+  jargonIn,
   LINGUIST_TERMS,
   showDetailsTitle,
 } from "./spell-wording.ts";
@@ -36,14 +37,14 @@ const guessed = statusView({
 const parsed = statusView({ ...base, status: "ok", analyses: [{}, {}] } as unknown as WordAnalysis);
 
 const usesTerm = (text: string) =>
-  LINGUIST_TERMS.filter((t) => new RegExp(`\\b${t}\\b`, "i").test(text));
+  LINGUIST_TERMS.filter((t) => new RegExp(`\\b${t}(e?s)?\\b`, "i").test(text));
 
 describe("spell Quick Fix titles for a Writer (#279)", () => {
   it("are these exact titles", () => {
     expect(titles).toMatchInlineSnapshot(`
       {
         "addStem": "Add "kitabu" as a new word: noun",
-        "addStemParses": "Add "kitab" as a new word: noun (so "kitabu" is recognised)",
+        "addStemParses": "Add "kitab" as a new word: noun (so "kitabu" is recognized)",
         "editAdded": "Edit the words added to the grammar (for linguists)...",
         "ignore": "Ignore "kitabu" (stop marking it; kept in .pangloss/ignore.sw.txt)",
         "other": "Add "kitabu" with details (for linguists)...",
@@ -51,6 +52,13 @@ describe("spell Quick Fix titles for a Writer (#279)", () => {
         "wordList": "Add "kitabu" to the word list (.pangloss/words.sw.txt)",
       }
     `);
+  });
+
+  it("jargonIn flags a planted linguist word and allows a marked entry", () => {
+    expect(jargonIn('Add "x" as a new stem')).toEqual(["stem"]);
+    expect(jargonIn("Show the analysis")).toEqual(["analysis"]);
+    expect(jargonIn('Add "x" as a new stem (for linguists)')).toEqual([]);
+    expect(Object.values(titles).flatMap(jargonIn)).toEqual([]);
   });
 
   it("use a linguist term only on an entry marked for linguists", () => {
@@ -88,7 +96,7 @@ describe("status chips for a Writer (#228)", () => {
           "tooltip": "Stopped at the memory limit (memcap): the grammar needed too much memory for this word. Check the spelling.",
         },
         {
-          "label": "not recognised",
+          "label": "not recognized",
           "tone": "none",
           "tooltip": "Unparsed (no-parse): the grammar knows no way to build this word. Check the spelling, or add it with Quick Fix.",
         },

@@ -149,7 +149,7 @@ suite("vern integration on the tam sample", () => {
         at,
       ),
     );
-    assert.match(hover, /not recognised/, "the hover says it in a Writer's words");
+    assert.match(hover, /not recognized/, "the hover says it in a Writer's words");
     assert.doesNotMatch(hover, /unparsed|stopped \(cap\)/, "no linguist code in the hover text");
     await takeScreenshot("spell-tamil-hover", { theme: "both", settleMs: 3000 });
     // The Quick Fix list of an unknown word: plain entries first, the linguist ones below, marked (#279).
@@ -409,7 +409,7 @@ suite("vern integration on the tam sample", () => {
     assert.strictEqual(
       first.start,
       expectedFirst?.start,
-      "the first word not recognised after the cursor",
+      "the first word not recognized after the cursor",
     );
     assert.strictEqual(editor.selection.start.line, lineOf(first));
 

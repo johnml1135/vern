@@ -74,7 +74,7 @@ suite("vern analysis", () => {
       doc.uri,
       new vscode.Position(0, 12),
     );
-    assert.match(hoverText(none), /not recognised/);
+    assert.match(hoverText(none), /not recognized/);
 
     // Hover takes search's whole word: an apostrophe and a single hyphen stay inside it.
     for (const word of ["ng'ombe", "rata-rata"]) {

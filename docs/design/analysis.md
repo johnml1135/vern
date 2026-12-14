@@ -141,7 +141,7 @@ Triggers, cheapest first:
 4. **Editor hover** on a word: same as trigger 1, with "open in panel".
 
 Views:
-- **Analysis panel** (React webview): a header with the word in the vernacular font and a status chip (`parsed (2)`, `not recognised`, `guessed`, `has a letter this language does not use` for SKIPPED, `too many possible readings; stopped`; the technical status is in the chip tooltip). Below it, one interlinear block per analysis as tabs: lines form (vernacular) / gloss (analysis) / category, one column per morph, `∅` shown, slot in a tooltip, guessed morphs dashed.
+- **Analysis panel** (React webview): a header with the word in the vernacular font and a status chip (`parsed (2)`, `not recognized`, `guessed`, `has a letter this language does not use` for SKIPPED, `too many possible readings; stopped`; the technical status is in the chip tooltip). Below it, one interlinear block per analysis as tabs: lines form (vernacular) / gloss (analysis) / category, one column per morph, `∅` shown, slot in a tooltip, guessed morphs dashed.
 - **Entry card** (hover, pinnable): headword with markers, morph type chip, senses (gloss, definition, POS, with the parse-chosen sense highlighted), allomorphs (matched one bold), copy `silfw:` link. No write actions. Empty rows hidden.
 
 Data flow:

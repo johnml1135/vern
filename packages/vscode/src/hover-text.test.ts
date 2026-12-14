@@ -62,7 +62,7 @@ describe("hoverHtml", () => {
 
   it("says unparsed with no table", () => {
     const html = hoverHtml(waefrathi, ws, open);
-    expect(html).toContain("<b>waefrathi</b> · not recognised");
+    expect(html).toContain("<b>waefrathi</b> · not recognized");
     expect(html).not.toContain("<table>");
   });
 

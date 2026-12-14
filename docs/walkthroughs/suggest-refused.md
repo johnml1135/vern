@@ -10,7 +10,7 @@ Ask for the quick fixes of a marked word (`Ctrl+.`). If PanGloss refuses the req
 
 For example `... refused the suggest request: "costTable": missing field `schemaVersion``. ![The Quick Fix menu has no "Change to" lines, and the warning is at the bottom right](img/suggest-refused.png)
 
-**What you should see:** the warning (a yellow triangle, `Vern spell: PanGloss refused the suggest request: ...`, cut short by the narrow toast; hover it to read it all), and a menu with Other..., Ignore word, Add to the word list, Edit added words and Show the analysis. The lightbulb then lists no "Change to" words, as it does when PanGloss has no close word, but now you are told why.
+**What you should see:** the warning (a yellow triangle, `Vern spell: PanGloss refused the suggest request: ...`, cut short by the narrow toast; hover it to read it all), and a menu with Ignore "x", Add "x" to the word list and the three entries marked "(for linguists)" (add with details, edit the words added to the grammar, show the grammar's reading). The lightbulb then lists no "Change to" words, as it does when PanGloss has no close word, but now you are told why.
 
 ## What to do
 

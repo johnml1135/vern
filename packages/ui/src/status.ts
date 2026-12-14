@@ -43,7 +43,7 @@ export function statusView(a: WordAnalysis): StatusView {
       };
     case "no-parse":
       return {
-        label: "not recognised",
+        label: "not recognized",
         tone: "none",
         tooltip:
           "Unparsed (no-parse): the grammar knows no way to build this word. Check the spelling, or add it with Quick Fix.",

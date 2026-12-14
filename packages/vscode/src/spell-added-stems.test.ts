@@ -217,7 +217,7 @@ describe("Add stem menu", () => {
     const t = await setup({ stems: { bad: [choice("bad", PROPER, true), choice("ba", NOUN)] } });
     const r = await t.c.fixesFor(doc, 0, "bad");
     expect(r?.stems[0]?.title).toBe('Add "bad" as a new word: proper noun');
-    expect(r?.stems[1]?.title).toBe('Add "ba" as a new word: noun (so "bad" is recognised)');
+    expect(r?.stems[1]?.title).toBe('Add "ba" as a new word: noun (so "bad" is recognized)');
     // A name's gloss is the name; a common noun's is blank.
     expect(r?.stems.map((s) => s.gloss)).toEqual(["bad", ""]);
   });

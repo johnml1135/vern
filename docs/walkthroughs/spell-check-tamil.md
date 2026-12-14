@@ -31,13 +31,13 @@ Open the text file. After a moment the status bar on the right says **Spell: on*
 
 Hover over the underlined word.
 
-![The hover over the word: "is not recognized by the grammar", "not recognised" and the way to the quick fixes](img/spell-tamil-hover.light.png)
+![The hover over the word: "is not recognized by the grammar", "not recognized" and the way to the quick fixes](img/spell-tamil-hover.light.png)
 
 ![The same hover in the dark theme](img/spell-tamil-hover.dark.png)
 
 **What you should see**
 
-- The same sentence as the Problems list, and under it `தட்டச · not recognised`, which means the grammar found no way to build the word. Point at those words to see the technical status (here `no-parse`) and what to try next. Other words in that place say what went wrong in plain words: "has a letter this language does not use", "too many possible readings; stopped", "took too long; stopped", "needed too much memory; stopped".
+- The same sentence as the Problems list, and under it `தட்டச · not recognized`, which means the grammar found no way to build the word. Point at those words to see the technical status (here `no-parse`) and what to try next. Other words in that place say what went wrong in plain words: "has a letter this language does not use", "too many possible readings; stopped", "took too long; stopped", "needed too much memory; stopped".
 - Three links: View Problem, **Quick Fix…** and **Fix**.
 
 "Not recognized" is not "wrong Tamil": a word the grammar does not know yet, such as a new name, looks the same. The next step is where you decide.
@@ -88,7 +88,7 @@ Run on the real sample: the whole check of a 56,000-line word list with about 9,
 
 ### Writer
 
-Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her, and in the long list the squiggles are where she looks and the status item gives her the count she asked for, with Next Misspelling to go through them, without a setting or a morphology term; the only word she has to learn is "recognized". The menu now keeps the words she needs ("Ignore", "word list", "as a new word") above the entries marked "(for linguists)", so she can see which ones to skip; the hover says "not recognised" and the tooltip tells her what to try next. No gap left here.
+Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her, and in the long list the squiggles are where she looks and the status item gives her the count she asked for, with Next Misspelling to go through them, without a setting or a morphology term; the only word she has to learn is "recognized". The menu now keeps the words she needs ("Ignore", "word list", "as a new word") above the entries marked "(for linguists)", so she can see which ones to skip; the hover says "not recognized" and the tooltip tells her what to try next. No gap left here.
 
 ### Translator
 

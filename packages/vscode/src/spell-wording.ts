@@ -15,9 +15,18 @@ export const LINGUIST_TERMS = [
   "class",
 ] as const;
 
-/** `Add "kitabu" as a new word: noun`, with `(so "vitabu" is recognised)` when the stem differs from the word. */
+/**
+ * The linguist terms a Writer-facing string uses without being marked `FOR_LINGUISTS` (plurals count). Every Quick
+ * Fix title, built here or in spellcheck.ts, must give an empty list.
+ */
+export function jargonIn(text: string): string[] {
+  if (text.includes(FOR_LINGUISTS)) return [];
+  return LINGUIST_TERMS.filter((t) => new RegExp(`\\b${t}(e?s)?\\b`, "i").test(text));
+}
+
+/** `Add "kitabu" as a new word: noun`, with `(so "vitabu" is recognized)` when the stem differs from the word. */
 export function addStemTitle(stem: string, label: string, word: string): string {
-  const parse = stem !== word ? ` (so "${word}" is recognised)` : "";
+  const parse = stem !== word ? ` (so "${word}" is recognized)` : "";
   return `Add "${stem}" as a new word: ${label}${parse}`;
 }
 
