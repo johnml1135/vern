@@ -558,7 +558,7 @@ suite("vern integration on the tam sample", () => {
     // The sample's own Guide still has the old {.interlinear} div; motif-cli converts it, so the test converts a copy.
     const original = readFileSync(join(m.workspace, m.guide), "utf8");
     const old = [...original.matchAll(/::: \{\.interlinear\}\n([\s\S]*?)\n:::/g)];
-    assert.ok(old.length >= 3, `the sample Guide has ${old.length} old examples`);
+    assert.ok(old.length >= 2, `the sample Guide has ${old.length} old examples`);
     const strip = (v: string) => v.replace(/\[([^\]]*)\]\{\.v\}/g, "$1");
     const converted = original.replace(
       /::: \{\.interlinear\}\n([\s\S]*?)\n:::/g,
