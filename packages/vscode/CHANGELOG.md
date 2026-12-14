@@ -2,6 +2,10 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
+## Unreleased
+
+- Release and test pipeline only, no change to the extension: the publish job checks that every platform can be downloaded from the Marketplace; CI pictures draw Tamil with the full Noto font; the README picture check catches a single missing squiggle.
+
 ## 0.4.0 (Preview)
 
 The first release on the Visual Studio Marketplace. Earlier versions (0.1.0 to 0.3.1) were never published; their notes stay below for the record.

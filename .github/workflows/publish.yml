@@ -20,6 +20,9 @@ name: publish
 #           release is visible to a read-only token.
 # The workflow's own ref supplies the action and the checker (ci/); the tag supplies pangloss.pin.json (tag/).
 # A change to this file takes effect for workflow_dispatch only once it is on the default branch.
+# The last step of publish polls the Marketplace (scripts/check-marketplace.mjs, every 60 s for 15 min) until every
+# platform downloads, and fails naming the missing ones: on 2026-12-14 the log said Published for 9 platforms but only
+# one was downloadable until a re-run with dry_run=false. The verify job never runs it.
 # Open VSX is not published yet.
 on:
   release:
@@ -74,7 +77,7 @@ jobs:
   publish:
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && !inputs.dry_run)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
       id-token: write
@@ -107,3 +110,8 @@ jobs:
             npx --yes "@vscode/vsce@${VSCE_VERSION}" publish --oidc --skip-duplicate --packagePath "$f"
             echo "::endgroup::"
           done
+      - name: Every platform is downloadable (the log saying Published is not proof)
+        working-directory: tag
+        env:
+          CHECKER: ${{ github.workspace }}/ci/scripts/check-marketplace.mjs
+        run: node "$CHECKER" "${TAG#v}" 60 15
