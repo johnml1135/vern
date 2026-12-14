@@ -4,6 +4,16 @@ import { LexiconNotices } from "./lexicon-notices.ts";
 afterEach(() => vi.useRealTimers());
 
 describe("LexiconNotices", () => {
+  it("forgets a project's refusal at once and tells the listeners (#327)", () => {
+    const n = new LexiconNotices();
+    n.set("old", "fingerprint mismatch");
+    let changes = 0;
+    n.onChange(() => changes++);
+    n.forget("old");
+    expect(n.get("old")).toBeUndefined();
+    expect(changes).toBe(1);
+  });
+
   it("does not flicker when PanGloss shuts down and the roots are refused again", () => {
     vi.useFakeTimers();
     const n = new LexiconNotices();

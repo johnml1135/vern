@@ -149,3 +149,42 @@ test("pruning ignores a copy that vanished but records any other error without f
   vi.doUnmock("node:fs/promises");
   vi.resetModules();
 });
+
+const touch = (path: string, secondsAhead = 5) =>
+  utimesSync(path, new Date(), new Date(Date.now() + secondsAhead * 1000));
+
+test("a changed writing-system file alone makes the copy stale, and refresh copies the new store (#327)", async () => {
+  const { fwdata, dir, cache } = makeProject();
+  const h = await openProject(fwdata, { cacheDir: cache });
+  const first = h.cachedPath;
+  const ldml = join(dir, "WritingSystemStore", "xx.ldml");
+  writeFileSync(ldml, `${readFileSync(ldml, "utf8")}<!-- direction changed -->\n`);
+  touch(ldml);
+  expect(await h.isStale()).toBe(true);
+  expect(await h.refresh()).toBe(true);
+  expect(h.cachedPath).not.toBe(first);
+  expect(readFileSync(join(h.cachedPath, "..", "WritingSystemStore", "xx.ldml"), "utf8")).toContain(
+    "direction changed",
+  );
+  expect(await h.isStale()).toBe(false);
+});
+
+test("a fresh refresh makes a new copy at a new path even when nothing changed (#327)", async () => {
+  const { fwdata, cache } = makeProject();
+  const h = await openProject(fwdata, { cacheDir: cache });
+  const first = h.cachedPath;
+  expect(await h.refresh({ fresh: true })).toBe(true);
+  expect(h.cachedPath).not.toBe(first);
+  expect(sha(h.cachedPath)).toBe(sha(first));
+  expect(await h.isStale()).toBe(false);
+});
+
+test("settled is true for files that stay put and false for a project still being written (#327)", async () => {
+  const { fwdata, cache } = makeProject();
+  const h = await openProject(fwdata, { cacheDir: cache });
+  expect(await h.settled(30)).toBe(true);
+  const writing = h.settled(80);
+  await new Promise((r) => setTimeout(r, 20));
+  writeFileSync(fwdata, `${readFileSync(fwdata, "utf8")}<!-- still writing -->\n`);
+  expect(await writing).toBe(false);
+});

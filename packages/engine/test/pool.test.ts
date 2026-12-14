@@ -84,6 +84,19 @@ afterEach(() => Promise.all(pools.splice(0).map((p) => p.dispose())));
 const light = { detail: "light" } as const;
 
 describe("EnginePool", () => {
+  it("a released project keeps no memo: the next handle asks the serve again (#327 reload)", async () => {
+    const { pool, created } = setup();
+    const before = pool.engine(A);
+    expect(await before.analyze("membaca", light)).toMatchObject({ ok: true });
+    expect(await before.analyze("membaca", light)).toMatchObject({ ok: true });
+    expect(created).toEqual([A]);
+    await pool.release(A);
+    const after = pool.engine(A);
+    expect(after).not.toBe(before);
+    expect(await after.analyze("membaca", light)).toMatchObject({ ok: true });
+    expect(created).toEqual([A, A]);
+  });
+
   it("starts nothing until the first request, then reports the grammarId from ready", async () => {
     const { pool, created } = setup();
     const e = pool.engine(B);

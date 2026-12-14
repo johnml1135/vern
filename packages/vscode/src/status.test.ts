@@ -1,6 +1,6 @@
 import { languageBreakdown } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { languageStatus, statusView } from "./status.ts";
+import { grammarChangeStatus, languageStatus, statusView } from "./status.ts";
 
 describe("statusView lexicon notices", () => {
   it("marks the status bar and names the refusal in the tooltip", () => {
@@ -117,5 +117,26 @@ describe("languageStatus basis (O30)", () => {
   it("keeps the declared wording before any check", () => {
     expect(languageStatus(b, { basis: "declared" })?.tooltip).not.toContain("accepted");
     expect(languageStatus(b)?.tooltip).not.toContain("accepted");
+  });
+});
+
+describe("grammarChangeStatus (#327)", () => {
+  it("is hidden while the project is as Vern read it", () => {
+    expect(grammarChangeStatus("/p/tam/tam.fwdata", { kind: "current" }, "10:00")).toBeUndefined();
+  });
+
+  it("says in plain words that the project changed in FieldWorks, and what a reload does", () => {
+    const v = grammarChangeStatus("/p/tam/tam.fwdata", { kind: "changed", since: 1 }, "10:05");
+    expect(v?.text).toBe("$(warning) tam: changed in FieldWorks, click to reload");
+    expect(v?.tooltip).toContain("seen at 10:05");
+    expect(v?.tooltip).toContain("builds the grammar again");
+    expect(v?.tooltip).toContain("never reloads by itself");
+    expect(`${v?.text}${v?.tooltip}`).not.toMatch(/fwdata|LCM/i);
+  });
+
+  it("says FieldWorks is still saving when a reload was refused", () => {
+    const v = grammarChangeStatus("/p/tam/tam.fwdata", { kind: "writing", since: 1 }, "10:06");
+    expect(v?.text).toBe("$(sync) tam: FieldWorks is still saving, click to try again");
+    expect(v?.tooltip).toContain("nothing was loaded");
   });
 });

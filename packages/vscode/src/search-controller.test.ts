@@ -35,6 +35,23 @@ function manual() {
 }
 
 describe("SearchController", () => {
+  it("reset drops the results of the old grammar and stops a running search, keeping the query and project (#327)", async () => {
+    const { run, calls } = manual();
+    const c = new SearchController(run, () => {}, "Indo");
+    const p = c.start("AV");
+    calls[0]?.settle({ ok: true, value: outcome(1) });
+    await p;
+    expect(c.state.outcome).toBeDefined();
+    c.reset();
+    expect(c.state).toEqual({ query: "AV", status: "idle", project: "Indo" });
+    const q = c.start("AV");
+    c.reset();
+    expect(calls[1]?.signal.aborted).toBe(true);
+    calls[1]?.settle({ ok: true, value: outcome(2) });
+    await q;
+    expect(c.state).toEqual({ query: "AV", status: "idle", project: "Indo" });
+  });
+
   it("goes idle, running, done and tells the view each time", async () => {
     const { run, calls } = manual();
     const onChange = vi.fn();
