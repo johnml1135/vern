@@ -11,12 +11,12 @@ For a writer who has no FieldWorks project yet and is trying Vern on the public 
 
 Run **Vern: Pick FieldWorks Project**.
 
-![The list of projects: tam, marked "sample grammar", above the row "Choose a .fwdata file…"](img/pick-project-sample.png)
+![The list of projects: tam, marked "sample grammar", above the rows "Browse for a project…" and "Open a FieldWorks backup…" (the picture is from before those rows)](img/pick-project-sample.png)
 
 **What you should see**
 
 - Your own FieldWorks projects first (the picture was taken on a machine with none), then the sample as **tam** with the words "sample grammar" beside it.
-- The row **Choose a .fwdata file…** is still last.
+- The rows **Browse for a project…** and **Open a FieldWorks backup…** are last (see [open-project-or-backup](open-project-or-backup.md)).
 
 Pick **tam**. Vern opens the sample grammar read only.
 
