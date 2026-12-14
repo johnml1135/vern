@@ -222,13 +222,15 @@ describe("choosing a project (#226)", () => {
           { name: "mine", path: "/p/mine.fwdata" },
           { name: "tam", path: "/s/tam.fwdata", sample: true },
           { name: "P", path: "/b/P.fwdata", backup: "P 2026.fwbackup" },
+          { name: "Q", path: "/b/Q.fwdata", backup: "Q.fwbackup" },
         ],
-        "/p/mine.fwdata",
+        "/b/Q.fwdata",
       );
       expect(rows.map((r) => [r.label, r.description])).toEqual([
-        ["mine", "current"],
+        ["mine", undefined],
         ["tam", "sample grammar"],
         ["P", "from backup P 2026.fwbackup"],
+        ["Q", "current, from backup Q.fwbackup"],
         ["Browse for a project…", undefined],
         ["Open a FieldWorks backup…", undefined],
       ]);

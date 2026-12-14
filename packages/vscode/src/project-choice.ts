@@ -32,6 +32,17 @@ export interface ChoiceUi {
   browseBackup(): Promise<string | undefined>;
 }
 
+/** "current", "sample grammar" and "from backup <file>", joined: a sample or a backup copy can also be the open project. */
+function rowNotes(p: ProjectEntry, current: string | undefined): string {
+  return [
+    p.path === current ? "current" : "",
+    p.sample ? "sample grammar" : "",
+    p.backup ? `from backup ${p.backup}` : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 export interface PickerRow {
   label: string;
   description?: string;
@@ -48,14 +59,7 @@ export function pickerRows(
   return [
     ...projects.map((p) => ({
       label: p.name,
-      description:
-        p.path === current
-          ? "current"
-          : p.sample
-            ? "sample grammar"
-            : p.backup
-              ? `from backup ${p.backup}`
-              : undefined,
+      description: rowNotes(p, current) || undefined,
       detail: p.path,
       value: p,
     })),

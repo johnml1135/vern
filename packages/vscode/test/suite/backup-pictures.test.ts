@@ -56,6 +56,7 @@ suite("vern backup pictures", () => {
     await vscode.commands.executeCommand("vern.pickProject", { backup });
     await vscode.commands.executeCommand("notifications.clearAll");
 
+    await vscode.commands.executeCommand("vern.pickProject", { path: sample.project });
     // 1. The picker with the two new rows and a "from backup" row.
     const picking = vscode.commands.executeCommand("vern.pickProject");
     await sleep(2500);
