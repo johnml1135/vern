@@ -37,8 +37,8 @@ Text with no mark has no language. Vern does not guess that it is English or Tam
 
 **What you should see**
 
-- A squiggle under `தட்டச` and nowhere else. The unmarked words (`qzxv`), the English span and the Arabic block are quiet.
-- The status bar says **Spell: on**, with a note that some text was skipped because it has no language or no grammar.
+- A squiggle under `தட்டச` and nowhere else; the Tamil span `அவன் சென்றான்` is checked and quiet. The unmarked words (`qzxv`), the English span and the Arabic block are quiet (the Arabic lines sit just below the cropped picture).
+- The status bar says **Spell: on (some text skipped: no grammar for Arabic)**. It names the Arabic because there is no Arabic grammar; when the only text left out is unmarked text it says "no language" instead.
 
 **If it does not work**
 
@@ -52,7 +52,7 @@ Run on the real sample: the integration suite writes this Guide into its workspa
 
 ### Writer
 
-Writes a draft with a few Tamil quotes in English prose. She marks the quotes once and then trusts the squiggles; the cost is the marking. A quiet page now means the marked words are right, and the status bar says text was skipped, so quiet is not mistaken for checked. Gap: nothing yet offers to mark a run of Tamil for her (filed as a follow-up idea, not needed to read this).
+Writes a draft with a few Tamil quotes in English prose. She marks the quotes once and then trusts the squiggles; the cost is the marking. A quiet page now means the marked words are right, and the status bar says text was skipped, so quiet is not mistaken for checked. Gap: when Arabic and unmarked text are both skipped, the status names only the language; the unmarked part is not mentioned (to file).
 
 ### Translator
 
