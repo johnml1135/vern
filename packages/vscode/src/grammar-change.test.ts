@@ -83,4 +83,17 @@ describe("GrammarChangeTracker (#327)", () => {
     expect(t.state).toEqual({ kind: "current" });
     expect(calls.changes.at(-1)).toEqual({ kind: "current" });
   });
+
+  it("two clicks while a reload runs start one reload (#327)", async () => {
+    const { t } = setup({ stale: true });
+    await t.check();
+    let release: (ok: boolean) => void = () => {};
+    const reload = vi.fn(() => new Promise<boolean>((r) => (release = r)));
+    const first = t.reload(reload);
+    const second = t.reload(reload);
+    await new Promise((r) => setTimeout(r, 0));
+    release(true);
+    expect(await Promise.all([first, second])).toEqual(["reloaded", "reloaded"]);
+    expect(reload).toHaveBeenCalledOnce();
+  });
 });

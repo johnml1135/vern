@@ -1,0 +1,97 @@
+import type { Result, WorkspaceOutcome } from "@vern/engine";
+import { describe, expect, it } from "vitest";
+import { reloadGrammar } from "./grammar-reload.ts";
+import { clearOnProjectChange, GuideQueryMemo } from "./guide-query-memo.ts";
+import { LexiconNotices } from "./lexicon-notices.ts";
+import { SearchController } from "./search-controller.ts";
+
+// Every memo the PR body lists (#327), filled, then a reload, then empty. A new cache goes in this table.
+const outcome = {
+  hits: [],
+  counts: { confirmed: 1, maybe: 0, no: 0, undecided: 0 },
+} as unknown as WorkspaceOutcome;
+
+function world() {
+  const old = "/cache/old/tam.fwdata";
+  const notices = new LexiconNotices();
+  notices.set(old, "fingerprint mismatch");
+  const spellCaches = new Map<string, { verdicts: number }>([[old, { verdicts: 3 }]]);
+  const search = new SearchController(
+    async (): Promise<Result<WorkspaceOutcome>> => ({ ok: true, value: outcome }),
+    () => {},
+    "tam",
+  );
+  const guide = new GuideQueryMemo<string[]>();
+  guide.set("file:///guide.fwmd", 7, ["3 hits"]);
+  const listeners: (() => void)[] = [];
+  clearOnProjectChange(guide, (l) => {
+    listeners.push(l);
+    return { dispose() {} };
+  });
+  const released: string[] = [];
+  let analysisKept = true;
+  return {
+    old,
+    notices,
+    spellCaches,
+    search,
+    guide,
+    released,
+    analysisKept: () => analysisKept,
+    run: () =>
+      reloadGrammar(
+        {
+          engine: { release: async (p) => void released.push(p) },
+          lexiconNotices: notices,
+          spell: { clearCaches: () => spellCaches.clear() },
+          search,
+          analysis: {
+            invalidate: () => {
+              analysisKept = false;
+            },
+          },
+          announce: () => {
+            for (const l of listeners) l();
+          },
+        },
+        old,
+      ),
+  };
+}
+
+describe("a reload leaves no answer of the old grammar (#327)", () => {
+  const rows: [string, (w: ReturnType<typeof world>) => unknown][] = [
+    ["the old serve (and its CachingEngine memo) is released", (w) => w.released],
+    ["lexicon notices of the old copy", (w) => w.notices.get(w.old)],
+    ["spell verdict caches", (w) => w.spellCaches.size],
+    ["Search results", (w) => w.search.state.outcome],
+    ["the analysis panel", (w) => w.analysisKept()],
+    ["the Guide's last query results (lens counts)", (w) => w.guide.size],
+  ];
+  const empty: Record<string, unknown> = {
+    "the old serve (and its CachingEngine memo) is released": ["/cache/old/tam.fwdata"],
+    "lexicon notices of the old copy": undefined,
+    "spell verdict caches": 0,
+    "Search results": undefined,
+    "the analysis panel": false,
+    "the Guide's last query results (lens counts)": 0,
+  };
+
+  it("fills every cache first, so the table proves something", async () => {
+    const w = world();
+    await w.search.start("x");
+    expect(w.notices.get(w.old)).toBe("fingerprint mismatch");
+    expect(w.spellCaches.size).toBe(1);
+    expect(w.search.state.outcome).toBeDefined();
+    expect(w.guide.size).toBe(1);
+  });
+
+  for (const [name, read] of rows) {
+    it(`empties ${name}`, async () => {
+      const w = world();
+      await w.search.start("x");
+      await w.run();
+      expect(read(w)).toEqual(empty[name]);
+    });
+  }
+});
