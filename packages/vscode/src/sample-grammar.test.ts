@@ -500,4 +500,19 @@ describe("installedSampleProjects (#296)", () => {
       join(b, "swh-v0.2.0", "swh", "project"),
     ]);
   });
+
+  it("lists only the newest tag of a language, so a pin bump leaves one row", async () => {
+    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { installedSampleProjects } = await import("./sample-grammar.ts");
+    const a = mkdtempSync(join(tmpdir(), "vern-roots-"));
+    mkdirSync(join(a, "tam-v0.9.0", "tam", "project"), { recursive: true });
+    mkdirSync(join(a, "tam-v0.10.0", "tam", "project"), { recursive: true });
+    mkdirSync(join(a, "swh-v0.1.0", "swh", "project"), { recursive: true });
+    expect((await installedSampleProjects([a])).sort()).toEqual([
+      join(a, "swh-v0.1.0", "swh", "project"),
+      join(a, "tam-v0.10.0", "tam", "project"),
+    ]);
+  });
 });

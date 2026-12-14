@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { basename, dirname } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { listProjects, type ProjectEntry } from "./projects.ts";
 
 // "Vern: Pick FieldWorks Project" without a projects folder to look in (macOS and native Linux have no default),
@@ -50,7 +50,11 @@ export async function chooseProject(input: ChoiceInput): Promise<string | undefi
   }
   for (const folder of folders) {
     const projects = await listProjects(folder);
-    if (projects.length > 0) return chosen(input, [...projects, ...samples]);
+    if (projects.length > 0) {
+      // A sample that a folder already lists (the person once chose it by hand) is one row, not two.
+      const listed = new Set(projects.map((p) => resolve(p.path)));
+      return chosen(input, [...projects, ...samples.filter((s) => !listed.has(resolve(s.path)))]);
+    }
   }
   if (samples.length > 0) return chosen(input, samples);
   const message = folders[0]

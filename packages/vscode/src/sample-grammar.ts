@@ -338,7 +338,7 @@ export const SAMPLE_ROOTS_KEY = "vern.sampleRoots";
  * the project folder is `<root>/*` + `/*` + `/project`. Unreadable and missing roots count as empty (#296).
  */
 export async function installedSampleProjects(roots: readonly string[]): Promise<string[]> {
-  const found: string[] = [];
+  const newest = new Map<string, { version: number[]; path: string }>();
   for (const root of new Set(roots)) {
     let tags: string[];
     try {
@@ -357,8 +357,21 @@ export async function installedSampleProjects(roots: readonly string[]): Promise
       } catch {
         // Unreadable folder: skip it.
       }
-      for (const lang of langs.sort()) found.push(join(root, tag, lang, "project"));
+      // A pin bump leaves the old tag's folder behind: only the newest tag of each language is listed.
+      const version = (/-v(\d+)\.(\d+)\.(\d+)/.exec(tag)?.slice(1) ?? []).map(Number);
+      for (const lang of langs.sort()) {
+        const have = newest.get(lang);
+        if (!have || newerThan(version, have.version))
+          newest.set(lang, { version, path: join(root, tag, lang, "project") });
+      }
     }
   }
-  return found;
+  return [...newest.values()].map((v) => v.path);
+}
+
+function newerThan(a: number[], b: number[]): boolean {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  }
+  return false;
 }

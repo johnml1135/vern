@@ -189,4 +189,12 @@ describe("choosing a project (#226)", () => {
     expect(await chooseProject(input(h, { samples: [samples] }))).toBe(tam);
     expect(h.warnings).toEqual([]);
   });
+
+  it("a sample already listed by the remembered folder is one row (#296)", async () => {
+    const samples = tmp();
+    const tam = touch(join(samples, "tam", "tam.fwdata"));
+    const h = harness();
+    await chooseProject(input(h, { remembered: samples, samples: [samples] }));
+    expect(h.listed[0]?.map((p) => p.path)).toEqual([tam]);
+  });
 });
