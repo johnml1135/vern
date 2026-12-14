@@ -1,5 +1,12 @@
 import * as assert from "node:assert";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import {
   extractFiles,
@@ -537,6 +544,48 @@ suite("vern integration on the tam sample", () => {
       );
     });
     await takeScreenshot("guide-preview", { theme: "light", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("spell check of a Guide with lang= spans: only the Tamil spans are checked, unmarked text and other languages are left alone (#316)", async () => {
+    const dir = join(m.workspace, "guide-lang");
+    mkdirSync(dir, { recursive: true });
+    const guide = join(dir, "mixed.fw.md");
+    const [first, second, third] = m.story.lines as [string, string, string];
+    writeFileSync(
+      guide,
+      [
+        "---",
+        "fwmd: 1",
+        "vernacular: ta",
+        "analysis: en",
+        "writing-systems:",
+        "  ta:",
+        "    font: Noto Sans Tamil",
+        "  en:",
+        "    font: Charis SIL",
+        "---",
+        "",
+        "# A mixed page",
+        "",
+        `This English note has [${first.replace(".", "")}]{lang=ta}, a typo [${m.wordList.misspelling}]{.v} and unmarked words like qzxv.`,
+        "",
+        "::: {lang=ar dir=rtl}",
+        "",
+        "مرحبا بالعالم",
+        "",
+        ":::",
+        "",
+        `[${third.replace(".", "")}]{lang=ta} and [a plain English span]{lang=en} and [${second.split(" ")[0]}]{.a}.`,
+        "",
+      ].join("\n"),
+    );
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(guide));
+    await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText().includes("Spell: on"), "Spell: on", 120_000);
+    const words = api.spellFindings(doc.uri).map((f) => f.word);
+    assert.deepStrictEqual(words, [m.wordList.misspelling], "only the Tamil typo is marked");
+    await takeScreenshot("spell-fwmd-lang", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
