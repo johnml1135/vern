@@ -17,11 +17,11 @@ Builds on spellcheck.md (read first; its F1-F7, D1-D5 stand unless said). Framin
 ### F2. How a language is known per span (evidence from files)
 | source | signal | evidence |
 |---|---|---|
-| `.fw.md` Guide | span `[..]{.v}` = vernacular, `[..]{ws=<id>}` explicit, unmarked = analysis language; front matter `vernacular:` and `writingSystems.<id>.lang` give tags | spellcheck.md D3 (fieldworks-markdown.md:60-62, 75-88, 341-342) |
+| `.fw.md` Guide | span `[..]{lang=<tag>}` explicit, `{.v}` / `{.a}` = front matter `vernacular:` / `analysis:` tag, a `::: {lang=..}` div marks its blocks; unmarked text is in no language (FWMD, #316) and falls to the other sources | spellcheck.md D3 (fieldworks-markdown.md:60-62, 75-88, 341-342) |
 | FieldWorks Text | each `<Run ws="id">` inside `StTxtPara/Contents/Str` carries the ws, so code-switching is explicit. [obs] Motif-J5-Indonesian: 2,219 StTxtPara; runs are `en` 2,435 and `id` 172, because StTxtPara is also used for notes/comments (paragraph at fwdata:1317-1322 is an `en` analysis note). Only paragraphs reachable from a `Text` (Contents -> StText) are corpus; filter by owner, not by class. ws ids are BCP-47 incl. private use (`seh-fonipa-x-etic`) | `grep -o 'Run ws="..."'` on the .fwdata; CurVernWss `<Uni>id</Uni>` |
 | USFM | `\id` gives only the book code; `\ide` the encoding; **no language marker in the file** [inf from USFM spec, unv]. Paratext keeps the language in the project's `Settings.xml` beside the books (`LanguageIsoCode`, `Name`) [unv: none on disk here] | no USFM fixtures read |
 | Plain text | nothing in the file. Script detection separates scripts only: swh/id/en are all Latin, so it cannot pick the language; PanGloss `detection` needs >=5 explained Occurrences and is untuned (F1) | text-analysis-format.md "Language detection" |
-Verdict: language comes from **declared** sources in this order: explicit span (`ws=`, `.v`, FW run ws) > file-level (front matter, Paratext Settings.xml, per-file setting) > folder/glob setting > project default (first CurVernWss). Character evidence is only a **check**: a word containing a character outside every active language's exemplar set is "unknown-language" (skipped, not flagged). PanGloss `detection` is shown as a prompt ("this file looks like it contains English: enable?"), never applied silently.
+Verdict: language comes from **declared** sources in this order: explicit span (`lang=`, `.v`, `.a`, a `lang=` div, FW run ws) > file-level (front matter, Paratext Settings.xml, per-file setting) > folder/glob setting > project default (first CurVernWss). Character evidence is only a **check**: a word containing a character outside every active language's exemplar set is "unknown-language" (skipped, not flagged). PanGloss `detection` is shown as a prompt ("this file looks like it contains English: enable?"), never applied silently.
 
 ### F3. FieldWorks' own spelling data
 - [obs] FieldWorks does not use the parser for spelling: it uses Enchant + Hunspell. Installed `C:\Program Files\SIL\FieldWorks 9\` has `Enchant.Net.dll`, `WeCantSpell.Hunspell.dll`, `aspell-15.dll`; Build/PackageRestore.targets:218-222 pins `Enchant.Net 1.4.3-beta0010`. The dictionary lookup code is in liblcm (`SpellingHelper`, `SIL.LCModel.Core.SpellChecking`), which is not in the FieldWorks checkout [unv: its source not read].
@@ -102,11 +102,11 @@ interface ProjectEngine { key: ProjectKey; vernWss: string[]; state: 'cold' | 's
 
 ### D2. Language per span (resolver, in order)
 1. Source adapters emit `LangSpan[]` with `source`:
-   - `.fw.md`: `.v` -> front-matter `vernacular` (a file's unmarked text is the analysis language, so the file-level source is front-matter `analysis`, never `vernacular`); `{ws=id}` -> id; analysis text -> `skip` unless the span has `ws=` mapping to an active language; fenced `motif-*` and code -> `skip`.
+   - `.fw.md`: `.v` -> front-matter `vernacular`, `.a` -> `analysis`, `{lang=tag}` -> tag, a `lang=` div gives its blocks the tag; unmarked text has no language and takes the folder, config and default sources (no file-level source, #316); fenced `motif-*` and code -> `skip`.
    - FW Text: walk `Text -> StText -> StTxtPara -> Contents -> Str/Run`, one span per `Run ws`; paragraphs not owned by a Text are not read.
    - USFM: `\id` book (for display only); WS from `Settings.xml` next to the book if present (LanguageIsoCode), else `vern.spell.languageMap`; skip markers, `\v` numbers, `\f..\f*` notes (opt-in `\f`/`\x` use a `noteLang` setting, default project analysis language); `\w x|lemma\w*` check `x`.
    - plain text: `languageMap` folder prefix (globs later) -> tag, kept in `pangloss.config` as `languageMap` (decisions.md L21a); Markdown front matter `languages:` (ordered) or `lang:` sets a file's languages, no `language:` key; no map => project vernacular (flag shown once in the status bar: "assuming <ws>").
-2. Intra-line switching in plain text and USFM uses an opt-in inline tag, in this order of preference: (a) Markdown-style `[text]{ws=en}` accepted in plain text, (b) a magic comment line `vern-lang: en` (block until next one), else the file language. No guessing.
+2. Intra-line switching in plain text and USFM uses an opt-in inline tag, in this order of preference: (a) Markdown-style `[text]{lang=en}` accepted in plain text, (b) a magic comment line `vern-lang: en` (block until next one), else the file language. No guessing.
 3. Route: `lang` in the project's `vernWss` -> vernacular (project chosen by file/folder setting, else the only open project that lists the ws; if several, quick pick once, remembered per folder); `lang` with a dictionary -> dictionary; `fonipa`/`-x-etic` variants -> skip; no dictionary and not vernacular -> skip, counted in the status bar ("n words in languages without a dictionary").
 4. Tag fallback chain for dictionaries: `fil-Latn-PH` -> `fil-PH` -> `fil`; FW `SpellCheckingId` form `fil_Latn_PH` normalised with `_`->`-`.
 
@@ -130,7 +130,7 @@ interface ProjectEngine { key: ProjectKey; vernWss: string[]; state: 'cold' | 's
 
 ### D6. UX deltas to spellcheck.md D4
 - Diagnostic source `vern`; severity `Warning` for `misspelled` of any language; message names the language(s) checked ("Not in swh grammar or en dictionary"); `undecided` off by default. Status bar: `vern: swh+en | 14 misspelled | 3 skipped (lang?)`.
-- Code actions: Replace with suggestion (vernacular suggestions from the wordform pack + parse check, dictionary suggestions labelled with language), Add to dictionary/root (D5), Ignore in this file, Switch language of this span (inserts `{ws=}`), Show analysis, Why not?.
+- Code actions: Replace with suggestion (vernacular suggestions from the wordform pack + parse check, dictionary suggestions labelled with language), Add to dictionary/root (D5), Ignore in this file, Switch language of this span (inserts `{lang=}`), Show analysis, Why not?.
 
 ## Open questions for the owner (ranked)
 1. Non-vernacular engine: A (nspell in TS for v0, switch to PanGloss `analyze-text`/serve dictionary later) or B (PanGloss `analyze-text` batch from day one, no TS Hunspell), I'd choose A because analyze-text is batch-only and experimental (reloads dictionaries per spawn), while nspell is MIT, native-free and instant per word; but if the owner wants one engine only, B and file a PanGloss serve op first.
@@ -145,7 +145,7 @@ interface ProjectEngine { key: ProjectKey; vernWss: string[]; state: 'cold' | 's
 10. Hyphen/apostrophe rule: A (follow PanGloss dual-role alternatives) or B (Motif ADR 0026: apostrophe joins, hyphen splits), I'd choose A so vern and `analyze-text` agree.
 
 ## Proposed issues
-- vern: `LangSpan` resolvers per source (`.fw.md`, FW run ws, plain-text map, USFM). Inline `{ws=}`/`vern-lang:` markers, fixtures for code-switching.
+- vern: `LangSpan` resolvers per source (`.fw.md`, FW run ws, plain-text map, USFM). Inline `{lang=}`/`vern-lang:` markers, fixtures for code-switching.
 - vern: `@vern/words` tokenizer mirrors PanGloss `SegmentationProfile` (dual-role readings, apostrophe variants). Golden test against `analyze-text` utf16 spans.
 - vern: `LangChecker` interface plus nspell backend and dictionary download manager (licence display, personal word files, FieldWorks `%APPDATA%\hunspell` read-only seed).
 - vern: `ProjectRegistry` (lazy start, idle stop, max resident, restart on fwdata change). Measure RSS for tam/ceb/sme as well.
