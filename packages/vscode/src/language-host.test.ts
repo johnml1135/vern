@@ -120,12 +120,19 @@ describe("LanguageHost", () => {
     });
   });
 
-  it("an fwmd file's unmarked text is the project's analysis language", async () => {
+  it("an fwmd file's unmarked text is in no language: neither analysis nor the project's default (#316)", async () => {
     const dir = folder({});
     const host = createLanguageHost({ index, folders: () => [dir], userRoot: empty() });
     expect(await host.resolve({ path: join(dir, "g.fw.md"), text: "x" }, none)).toEqual({
-      languages: ["en"],
-      source: "file",
+      languages: [],
+      source: "none",
+    });
+    // The folder map still applies to it.
+    const mapped = folder({ ".": ["fr"] });
+    const h2 = createLanguageHost({ index, folders: () => [mapped], userRoot: empty() });
+    expect(await h2.resolve({ path: join(mapped, "g.fw.md"), text: "x" }, none)).toEqual({
+      languages: ["fr"],
+      source: "folder",
     });
   });
 

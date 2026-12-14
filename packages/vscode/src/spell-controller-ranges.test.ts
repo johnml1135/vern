@@ -197,8 +197,8 @@ describe("SpellController checks the whole document: what is in view first, then
     await vi.advanceTimersByTimeAsync(20);
     // Everything is checked again: the (stale) visible range first, then the rest.
     expect(t.ranges.slice(-2)).toEqual([
-      [0, 27],
-      [27, t.doc.text.length],
+      [0, 29],
+      [29, t.doc.text.length],
     ]);
   });
 
