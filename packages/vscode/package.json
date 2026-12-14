@@ -220,7 +220,17 @@
       },
       {
         "command": "vern.words.open",
-        "title": "Vern: Show Occurrences of a Word"
+        "title": "Vern: Open a Word's Place"
+      },
+      {
+        "command": "vern.words.addWord",
+        "title": "Add to Word List",
+        "icon": "$(add)"
+      },
+      {
+        "command": "vern.words.ignoreWord",
+        "title": "Ignore Word",
+        "icon": "$(circle-slash)"
       },
       {
         "command": "vern.wordReport",
@@ -606,6 +616,26 @@
           "command": "vern.guide.startWorkingCopy",
           "when": "view == vern.guide",
           "group": "inline"
+        },
+        {
+          "command": "vern.words.addWord",
+          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "group": "inline@1"
+        },
+        {
+          "command": "vern.words.ignoreWord",
+          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "group": "inline@2"
+        },
+        {
+          "command": "vern.words.addWord",
+          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "group": "1_decide@1"
+        },
+        {
+          "command": "vern.words.ignoreWord",
+          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "group": "1_decide@2"
         }
       ],
       "editor/title": [
@@ -664,6 +694,14 @@
         },
         {
           "command": "vern.words.open",
+          "when": "false"
+        },
+        {
+          "command": "vern.words.addWord",
+          "when": "false"
+        },
+        {
+          "command": "vern.words.ignoreWord",
           "when": "false"
         }
       ],

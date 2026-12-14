@@ -61,6 +61,8 @@ describe("the Vern sidebar contribution (#135)", () => {
       "vern.words.language",
       "vern.words.refresh",
       "vern.words.open",
+      "vern.words.addWord",
+      "vern.words.ignoreWord",
     ])
       expect(declared.has(id), id).toBe(true);
     const words = readFileSync(join(here, "features", "words.ts"), "utf8");

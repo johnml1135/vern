@@ -44,6 +44,8 @@ import {
   type LanguageView,
   languageChoices,
   NO_FILTER,
+  type PlaceRow,
+  placesOf,
   ScanInvalidator,
   SharedScan,
   visibleLanguages,
@@ -117,7 +119,8 @@ export interface ScopedFiles {
 type Node =
   | { kind: "language"; view: LanguageView }
   | { kind: "group"; project: string | undefined; group: GroupView }
-  | { kind: "word"; project: string | undefined; group: WordGroupKey; row: WordRow };
+  | { kind: "word"; project: string | undefined; group: WordGroupKey; row: WordRow }
+  | { kind: "place"; project: string | undefined; word: string; place: PlaceRow };
 
 const GROUP_LABEL: Record<WordGroupKey, string> = {
   unknown: "Unknown",
@@ -423,9 +426,33 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         return n.group.words.map(
           (row): Node => ({ kind: "word", project: n.project, group: n.group.key, row }),
         );
+      if (n.kind === "word") {
+        const found = controller.wordform(n.project, n.row.word);
+        return found
+          ? placesOf(found).map(
+              (place): Node => ({ kind: "place", project: n.project, word: n.row.word, place }),
+            )
+          : [];
+      }
       return [];
     },
     getTreeItem(n) {
+      if (n.kind === "place") {
+        const p = n.place;
+        const item = new vscode.TreeItem(
+          p.line === undefined ? p.path : `${p.path}:${p.line + 1}`,
+          vscode.TreeItemCollapsibleState.None,
+        );
+        item.id = `place:${n.project ?? ""}:${n.word}:${p.path}`;
+        item.iconPath = new vscode.ThemeIcon("file");
+        item.description = plural(p.count, "token");
+        item.command = {
+          command: "vern.words.open",
+          title: "Open",
+          arguments: [{ path: p.path, occurrence: p.occurrence }],
+        };
+        return item;
+      }
       if (n.kind === "language") {
         const item = new vscode.TreeItem(n.view.label, vscode.TreeItemCollapsibleState.Expanded);
         item.id = `lang:${n.view.project ?? ""}`;
@@ -450,15 +477,12 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         item.description = groupDescription(n.group);
         return item;
       }
-      const item = new vscode.TreeItem(n.row.word, vscode.TreeItemCollapsibleState.None);
+      const item = new vscode.TreeItem(n.row.word, vscode.TreeItemCollapsibleState.Collapsed);
       item.id = `word:${n.project ?? ""}:${n.group}:${n.row.word}`;
-      item.description = String(n.row.count);
-      item.tooltip = `${n.row.word}: ${plural(n.row.count, "occurrence")}`;
-      item.command = {
-        command: "vern.words.open",
-        title: "Show occurrences",
-        arguments: [{ project: n.project, word: n.row.word }],
-      };
+      item.description = `${n.row.count} in ${plural(n.row.files, "file")}`;
+      item.tooltip = `${n.row.word}: ${plural(n.row.count, "occurrence")} in ${plural(n.row.files, "file")}`;
+      // The quick fixes (add to the word list, ignore) are offered on a word the grammar does not know.
+      item.contextValue = n.group === "unknown" && n.project ? "vern.unknownWord" : "vern.word";
       return item;
     },
   };
@@ -493,34 +517,28 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
 
   const apply = () => controller.setFilter(filterPattern(filter));
 
-  async function showOccurrences(arg: { project?: string; word: string }): Promise<void> {
-    const found = controller.wordform(arg.project, arg.word);
-    if (!found || found.occurrences.length === 0) return;
-    const pick =
-      found.occurrences.length === 1
-        ? found.occurrences[0]
-        : (
-            await vscode.window.showQuickPick(
-              found.occurrences.map((o) => ({
-                label: `${o.path}:${o.line + 1}`,
-                description: `column ${o.column + 1}`,
-                o,
-              })),
-              {
-                title: `${arg.word}: ${found.count} occurrences${found.count > found.occurrences.length ? ` (first ${found.occurrences.length} listed)` : ""}`,
-              },
-            )
-          )?.o;
-    if (pick) await open(pick);
-  }
-
-  async function open(o: Occurrence): Promise<void> {
-    const uri = uris.get(o.path);
+  /** Opens a place of the tree: the word's own span when the scan kept it, else the file's start. */
+  async function open(arg: { path: string; occurrence?: Occurrence }): Promise<void> {
+    const uri = uris.get(arg.path);
     if (!uri) return;
+    const o = arg.occurrence;
     await vscode.window.showTextDocument(uri, {
-      selection: new vscode.Range(o.line, o.column, o.line, o.column + (o.end - o.start)),
+      ...(o
+        ? { selection: new vscode.Range(o.line, o.column, o.line, o.column + (o.end - o.start)) }
+        : {}),
       viewColumn: vscode.ViewColumn.One,
     });
+  }
+
+  /** A quick fix from the tree: the same commands the squiggle's lightbulb runs, on one of the word's files. */
+  async function decide(node: Node | undefined, command: string): Promise<void> {
+    if (node?.kind !== "word" || !node.project) return;
+    const found = controller.wordform(node.project, node.row.word);
+    const path = found ? [...found.perFile.keys()][0] : undefined;
+    const uri = path ? uris.get(path) : undefined;
+    if (!uri) return;
+    const lang = (await deps.catalog()).find((c) => c.project === node.project)?.vernacular[0];
+    await vscode.commands.executeCommand(command, uri, lang, node.row.word);
   }
 
   let started = false;
@@ -619,7 +637,13 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       render();
       treeChanged.fire(undefined);
     }),
-    vscode.commands.registerCommand("vern.words.open", showOccurrences),
+    vscode.commands.registerCommand("vern.words.open", open),
+    vscode.commands.registerCommand("vern.words.addWord", (n?: Node) =>
+      decide(n, "vern.spell.addWord"),
+    ),
+    vscode.commands.registerCommand("vern.words.ignoreWord", (n?: Node) =>
+      decide(n, "vern.spell.ignoreWord"),
+    ),
   );
   render();
   return {
