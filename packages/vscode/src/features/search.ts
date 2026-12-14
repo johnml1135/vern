@@ -34,6 +34,7 @@ import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
 import { entryChoices, SearchController } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
+import { TraceQueue } from "../trace-queue.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
 import type { QueryCorpus } from "./guide-queries.ts";
 
@@ -332,6 +333,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
 
   const controller = new SearchController(
     async (text, signal, report) => {
+      // The last search's row traces must not queue ahead of this search's parses in the serve (#284).
+      traces.cancel();
       // The collection is this search's output: start empty so nothing stale outlives its search.
       problems.clear();
       shown.clear();
@@ -469,15 +472,15 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     if (routing && project) return routing.depsFor(project);
     return deps.ensureSearch();
   };
-  /** Traces go one after another: the serve answers one request at a time, and a row waits only for its own. */
-  let tracing: Promise<unknown> = Promise.resolve();
+  /** Traces go one after another, and a new search or a closed view cancels them (#284). */
+  const traces = new TraceQueue();
 
   /**
    * Traces the finished search's hits that are named (their rows are shown), or all of them for an export (#284).
    * A new search, a cancel or a failed trace leaves the rest untraced; a hit never traced is shown without its morph line.
    */
   function traceShown(named?: readonly { wordform: string; project?: string }[]): Promise<void> {
-    const run = async (): Promise<void> => {
+    return traces.run(async (signal) => {
       const { status, outcome, query } = controller.state;
       if (status !== "done" || !outcome) return;
       const want = named
@@ -489,13 +492,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       if (hits.length === 0) return;
       const q = parseQueryText(query);
       if (!q.ok) return;
-      await traceHits(depsOfProject, q.value, hits);
+      await traceHits(depsOfProject, q.value, hits, signal);
       // Only the state the traces were made for is told of them.
       if (controller.state.outcome === outcome) controller.changed();
-    };
-    const next = tracing.then(run, run);
-    tracing = next.catch(() => undefined);
-    return next;
+    });
   }
 
   /** Copies the listed hits as TSV, or saves them as CSV (#227). Only a finished search has an answer to export. */
@@ -514,6 +514,13 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         },
         () => traceShown(),
       );
+      // A new search cancelled the traces: an export now would lack morph lines.
+      if (outcome.hits.some(needsTrace)) {
+        void vscode.window.showInformationMessage(
+          "Vern: the search changed before the export; export again.",
+        );
+        return;
+      }
     }
     const rows = outcome.hits.filter((h) => h.answer !== "no").length;
     if (action === "copy-tsv") {
@@ -584,7 +591,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       wirePage(context, v.webview, page);
       v.onDidDispose(
         () => {
-          if (view === v) view = undefined;
+          if (view === v) {
+            view = undefined;
+            traces.cancel();
+          }
         },
         undefined,
         context.subscriptions,
