@@ -279,7 +279,7 @@ suite("vern integration on the tam sample", () => {
     const others = ["vern.words", "vern.rootFinder", "vern.guide"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.searchView.focus");
-    await takeScreenshot("search-root-sel", { theme: "light", settleMs: 3000 });
+    await takeScreenshot("search-root-sel", { theme: "both", settleMs: 3000 });
     for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
     await vscode.commands.executeCommand("workbench.action.decreaseViewSize");
   });
@@ -321,7 +321,6 @@ suite("vern integration on the tam sample", () => {
         .every((h) => h.analyses.length > 0),
       "a traced hit has its morph line",
     );
-    await takeScreenshot("search-suffix-rows", { theme: "both", settleMs: 3000 });
   });
 
   test("the Root finder counts and proposes from the corpus without freezing, and says what it did", async () => {
