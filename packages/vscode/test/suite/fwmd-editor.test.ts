@@ -357,6 +357,9 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       const mixed = await openLive(driver, scratch("mixed.fw.md", read("mixed-scripts.fw.md")));
       await sleep(800);
       await mixed.shot(join(dir, `mixed-scripts-${name}.png`));
+      // The {lang=ar dir=rtl} block: its lines are Arabic, right to left, in the Arabic font.
+      const arabic = mixed.frame.locator('.cm-line[lang="ar"][dir="rtl"]').first();
+      assert.ok((await arabic.count()) > 0, "the lang div's line carries lang and dir");
       // The caret on a line shows that line's markup, dimmed; the rest stays rendered.
       await mixed.frame.locator(".cm-line", { hasText: "borrowed" }).first().click();
       await sleep(500);

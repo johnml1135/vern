@@ -1,7 +1,7 @@
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, effectiveConfig, liveConfig, setLiveConfig } from "./config.ts";
-import { spanLook } from "./spans.ts";
+import { divLook, spanLook } from "./spans.ts";
 
 const stateOf = (doc: string, host = DEFAULT_CONFIG) =>
   EditorState.create({ doc, extensions: [liveConfig.init(() => host)] });
@@ -56,6 +56,23 @@ describe("the document's own front matter", () => {
   it("keeps a family from the file ahead of nothing, and the stack ends in the editor font", () => {
     const look = spanLook("{lang=ar}", effectiveConfig(stateOf(FRONT)));
     expect(look.style).toContain('"Scheherazade New",var(--vscode-editor-font-family),monospace');
+  });
+
+  it("draws a lang div's lines in its language, an explicit dir beating the front matter (FWMD R-L1-1, R-L1-9)", () => {
+    const cfg = effectiveConfig(stateOf(FRONT));
+    const rtl = divLook("{lang=ar dir=rtl}", cfg);
+    expect(rtl.lang).toBe("ar");
+    expect(rtl.dir).toBe("rtl");
+    expect(rtl.style).toContain("Scheherazade New");
+    // The front matter says ar is rtl; the div says ltr and wins.
+    expect(divLook("{lang=ar dir=ltr}", cfg).dir).toBe("ltr");
+    // A tag is matched without regard to case (R-L1-11).
+    expect(divLook("{lang=AR}", cfg).dir).toBe("rtl");
+  });
+
+  it("reads .a as the front matter's analysis tag", () => {
+    const cfg = effectiveConfig(stateOf('---\nfwmd: 1\nanalysis: "en"\n---\n\n[x]{.a}\n'));
+    expect(spanLook("{.a}", cfg).lang).toBe("en");
   });
 
   it("follows a settings change from the host", () => {
