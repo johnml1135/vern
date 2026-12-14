@@ -6,6 +6,7 @@ import {
   type Result,
   scanCoverage,
   type WordClass,
+  type Occurrence,
   type WordformOccurrences,
   type WordPattern,
   type WorkspaceWords,
@@ -56,6 +57,32 @@ export interface WordRow {
   word: string;
   /** Tokens in the workspace. */
   count: number;
+  /** Files the word is in (exact, from the scan's per-file counts). */
+  files: number;
+}
+
+/** One file a word is in: its tokens there and, when the scan kept one, the first place (line, 0-based). */
+export interface PlaceRow {
+  path: string;
+  count: number;
+  line?: number;
+  occurrence?: Occurrence;
+}
+
+/** A word's places, one row per file (exact), most tokens first; the line is that of the first kept occurrence. */
+export function placesOf(found: WordformOccurrences): PlaceRow[] {
+  const first = new Map<string, Occurrence>();
+  for (const o of found.occurrences) if (!first.has(o.path)) first.set(o.path, o);
+  return [...found.perFile]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
+    .map(([path, count]) => {
+      const occurrence = first.get(path);
+      return {
+        path,
+        count,
+        ...(occurrence ? { line: occurrence.line, occurrence } : {}),
+      };
+    });
 }
 
 export interface GroupView {
@@ -575,7 +602,7 @@ export class WordsController {
         const c = known?.get(word);
         if (!c || (test.ok && !test.value(word))) continue;
         const group = by.get(c) as GroupView;
-        group.words.push({ word, count: occ.count });
+        group.words.push({ word, count: occ.count, files: occ.perFile.size });
         group.tokens += occ.count;
       }
       for (const grp of by.values())

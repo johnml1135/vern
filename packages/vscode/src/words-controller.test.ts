@@ -9,6 +9,7 @@ import {
   GROUP_ICON,
   groupDescription,
   languageChoices,
+  placesOf,
   ScanInvalidator,
   SharedScan,
   visibleLanguages,
@@ -537,5 +538,48 @@ describe("Words language picker", () => {
     expect(visibleLanguages(langs, "swh").map((l) => l.label)).toEqual(["Swahili"]);
     // A language that is gone shows everything rather than nothing.
     expect(visibleLanguages(langs, "xx")).toHaveLength(2);
+  });
+});
+
+describe("folder unknown words (#280)", () => {
+  const o = (path: string, line: number) => ({ path, line, column: 2, start: 0, end: 3 });
+
+  it("gives each word its tokens and the number of files it is in", async () => {
+    const wordforms = new Map([
+      [
+        "kitabu",
+        {
+          occurrences: [o("a.md", 4)],
+          count: 5,
+          perFile: new Map([
+            ["a.md", 3],
+            ["b.md", 2],
+          ]),
+        },
+      ],
+    ]);
+    const { c } = setup({
+      scan: async () => ({ ok: true, value: { ...scan, groups: [{ project: "swh", wordforms }] } }),
+    });
+    await c.refresh();
+    const row = c.view().languages[0]?.groups.find((g) => g.key === "unknown")?.words[0];
+    expect(row).toEqual({ word: "kitabu", count: 5, files: 2 });
+  });
+
+  it("lists a word's places one file at a time, most tokens first, with file:line where kept", () => {
+    const places = placesOf({
+      occurrences: [o("b.md", 9), o("b.md", 12), o("a.md", 0)],
+      count: 6,
+      perFile: new Map([
+        ["a.md", 1],
+        ["b.md", 3],
+        ["c.md", 2],
+      ]),
+    });
+    expect(places.map((p) => [p.path, p.line, p.count])).toEqual([
+      ["b.md", 9, 3],
+      ["c.md", undefined, 2],
+      ["a.md", 0, 1],
+    ]);
   });
 });
