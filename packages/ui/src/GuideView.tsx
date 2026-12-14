@@ -5,6 +5,7 @@ import {
   type Cell,
   type FenceBlock,
   type FwmdDocument,
+  findWritingSystem,
   type GuideChecks,
   type InterlinearBlock,
   type InterlinearCheck,
@@ -18,16 +19,26 @@ import { reasonText } from "./reasons.ts";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
-/** What a Guide view needs of a writing system when the file's front matter does not list it. */
-const FALLBACK_WS: WritingSystem = { lang: "und", dir: "ltr", font: "" };
-
 type Systems = Record<string, WritingSystem>;
 
-function systemOf(systems: Systems, id: string): WritingSystem {
-  return systems[id] ?? { ...FALLBACK_WS, lang: id.split("-x-")[0] ?? id };
+/** What a view paints for a tag: the language, the direction and the font the front matter gives it. */
+interface SystemLook {
+  lang?: string;
+  dir?: "ltr" | "rtl";
+  font: string;
 }
 
-function runStyle(ws: WritingSystem, run: Run): CSSProperties {
+/** An empty tag is text in no declared language (FWMD L1); an explicit `dir` beats the front matter (R-L1-9). */
+function systemOf(systems: Systems, tag: string, dir?: "ltr" | "rtl"): SystemLook {
+  const entry = findWritingSystem(systems, tag);
+  const look: SystemLook = { font: entry?.font ?? "" };
+  if (tag !== "") look.lang = tag;
+  const direction = dir ?? entry?.direction;
+  if (direction) look.dir = direction;
+  return look;
+}
+
+function runStyle(ws: SystemLook, run: Run): CSSProperties {
   const style: CSSProperties = {};
   // A quote or backslash in a font name would end the CSS string early.
   const font = ws.font.replace(/["\\\p{Cc}]/gu, "");
@@ -50,7 +61,7 @@ function withBreaks(text: string): ReactNode {
 }
 
 function RunView({ run, systems }: { run: Run; systems: Systems }) {
-  const ws = systemOf(systems, run.ws);
+  const ws = systemOf(systems, run.ws, run.dir);
   let node: ReactNode = withBreaks(run.text);
   if (run.props?.superscript === "super") node = <sup>{node}</sup>;
   else if (run.props?.superscript === "sub") node = <sub>{node}</sub>;
@@ -479,7 +490,14 @@ function BlockView({
       );
     case "div":
       return (
-        <div className="vern-guide-div" data-style={block.style}>
+        <div
+          className="vern-guide-div"
+          data-style={block.style}
+          {...(block.lang !== undefined ? { lang: block.lang } : {})}
+          {...(systemOf(systems, block.lang ?? "", block.dir).dir
+            ? { dir: systemOf(systems, block.lang ?? "", block.dir).dir }
+            : {})}
+        >
           {block.paragraphs.map((p, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs are positional
             <Paragraph key={i} runs={p.runs} systems={systems} />

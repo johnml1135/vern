@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   type FwmdDocument,
   fromParagraphs,
+  type Paragraph,
   type ParseOptions,
   parse,
   serialize,
@@ -13,10 +14,49 @@ import { type Case, loadCases, projectOf, projects, wholeFile } from "./fixtures
 
 const cases = loadCases();
 
-/** Cases the library does not yet pass, with the reason. Empty: every vendored case passes. */
+/**
+ * Motif's fixtures encode the profile before FWMD: runs carry writing-system ids (`"ws": "en"` for unmarked text,
+ * `x-vernacular`), `ws=` marks a language and the front matter has `writingSystems`. FWMD L1 replaced all of that
+ * (unmarked text is in no language, `lang=` takes a BCP 47 tag, `ws=` has no alias). Until Motif re-records them
+ * (sillsdev/motif#1597-1600) these cases test a profile this reader no longer has. The FWMD fixtures that replace
+ * them are in fwmd-l1.test.ts.
+ */
+const OLD_PROFILE = /ws=|writingSystems|\.v\b|x-vernacular/;
+
+/** Other cases the reader no longer passes by design, with the reason. */
+const NOW_PASSED_THROUGH =
+  "FWMD owner ruling 2026-12-14: attributes FWMD does not define are kept and never reported under fwmd.*";
 const KNOWN_GAPS = new Map<string, string>();
+for (const c of loadCases()) {
+  const text = JSON.stringify(c);
+  const analysis = (projectOf(c) ?? projects.standard)?.analysis;
+  // A run in any language but the analysis one names a writing-system id, which FWMD replaced with a tag.
+  const otherWs = [...text.matchAll(/"(?:ws|typingWs)":"([^"]*)"/g)].some((m) => m[1] !== analysis);
+  if (OLD_PROFILE.test(text) || otherWs)
+    KNOWN_GAPS.set(`${c.file} | ${c.name}`, "pre-FWMD profile");
+}
+
+/**
+ * The fixtures spell unmarked text with the project's analysis id; FWMD says unmarked text is in no language, so the
+ * reader's "" is that id here and the other way round.
+ */
+const mapWs = (paras: Paragraph[], from: string, to: string): Paragraph[] =>
+  paras.map((p) => ({
+    ...p,
+    ...(p.runs ? { runs: p.runs.map((r) => ({ ...r, ws: r.ws === from ? to : r.ws })) } : {}),
+    ...(p.typingWs === from ? { typingWs: to } : {}),
+  }));
 
 const key = (c: Case) => `${c.file} | ${c.name}`;
+for (const name of [
+  "an unknown key is an error with a hint",
+  "an unknown class is an error",
+  "a bare word of the old spelling is an error that names the class",
+  "a key written as a class is an error",
+  "an identifier is not part of the notation",
+]) {
+  KNOWN_GAPS.set(`02-attributes.json | ${name}`, NOW_PASSED_THROUGH);
+}
 const clean = (v: unknown) =>
   JSON.parse(
     JSON.stringify(v, (k, x) =>
@@ -53,7 +93,9 @@ describe("conformance: read", () => {
       const { text, lineShift } = wholeFile(c, c.markdown as string);
       const doc = parse(text, options);
       if (c.paragraphs) {
-        expect(clean(toParagraphs(doc.blocks, doc.analysis, styles))).toEqual(clean(c.paragraphs));
+        expect(clean(mapWs(toParagraphs(doc.blocks, "", styles), "", project.analysis))).toEqual(
+          clean(c.paragraphs),
+        );
       }
       const got = doc.findings.map((f) => ({
         id: f.id,
@@ -100,7 +142,7 @@ describe("conformance: canonical text, read back, written again", () => {
           frontMatter: null,
           analysis: project.analysis,
           vernacular: project.vernacular,
-          blocks: fromParagraphs(c.paragraphs ?? [], project.analysis, styles),
+          blocks: fromParagraphs(mapWs(c.paragraphs ?? [], project.analysis, ""), "", styles),
           findings: [],
         };
         want = c.canonical as string;
@@ -111,8 +153,8 @@ describe("conformance: canonical text, read back, written again", () => {
       const got = serialize(doc, wo);
       expect(got).toBe(want);
       const again = parse(whole ? got : wholeFile(c, got).text, options);
-      expect(clean(toParagraphs(again.blocks, again.analysis, styles))).toEqual(
-        clean(toParagraphs(doc.blocks, doc.analysis, styles)),
+      expect(clean(toParagraphs(again.blocks, "", styles))).toEqual(
+        clean(toParagraphs(doc.blocks, "", styles)),
       );
       expect(serialize(again, wo)).toBe(got);
       const hard = again.findings.filter(

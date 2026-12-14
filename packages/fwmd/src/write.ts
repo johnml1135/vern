@@ -155,7 +155,10 @@ function markLanguage(ws: string, c: Ctx, a: Attrs): void {
 }
 
 /** Paragraph properties and language (a div's attributes). */
-function divAttrs(b: { style: string; props: Props; lang?: string; dir?: string; extraAttrs?: string[] }, c: Ctx): string {
+function divAttrs(
+  b: { style: string; props: Props; lang?: string; dir?: string; extraAttrs?: string[] },
+  c: Ctx,
+): string {
   const a: Attrs = { classes: new Set(), props: { ...b.props } };
   if (b.style !== "Normal") a.customStyle = b.style;
   if (b.lang !== undefined) markLanguage(b.lang, { ...c, implicit: "" }, a);
@@ -514,13 +517,7 @@ function writeInline(
   runs.forEach((r, i) => {
     if (forms[i] !== "bare") return;
     if (eligible[i] && !touching) forms[i] = "star";
-    else if (
-      r.props ||
-      r.ws !== c.implicit ||
-      r.dir ||
-      r.extraAttrs ||
-      r.objData !== undefined
-    )
+    else if (r.props || r.ws !== c.implicit || r.dir || r.extraAttrs || r.objData !== undefined)
       forms[i] = "span";
   });
 
@@ -640,13 +637,14 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
           return `${marker} ${itemText(it, c, { start: "line" }).split("\n").join(`\n${pad}`)}`;
         })
         .join("\n");
-    case "div":
-      {
-        // Unmarked text inside a language div is in the div's language (FWMD R-L1-1).
-        const inner: Ctx = { ...c, implicit: b.lang ?? c.implicit };
-        const head = divAttrs(b, c);
-        return `::: ${head}\n\n${b.paragraphs.map((p) => itemText(p, inner, { start: "line" })).join("\n\n")}\n\n:::`;
-      }
+    case "div": {
+      // Unmarked text inside a language div is in the div's language (FWMD R-L1-1).
+      const inner: Ctx = { ...c, implicit: b.lang ?? c.implicit };
+      const head = divAttrs(b, c);
+      // A blank line before and after every `:::` of a language div (FWMD R-L0-2, the portable subset).
+      const gap = b.lang !== undefined || b.dir !== undefined ? "\n" : "";
+      return `::: ${head}\n${gap}${b.paragraphs.map((p) => itemText(p, inner, { start: "line" })).join("\n\n")}\n${gap}:::`;
+    }
     case "table": {
       const row = (cells: Cell[]) => `| ${cells.map((x) => cellText(x, c)).join(" | ")} |`;
       const lines = [row(b.header), `|${b.header.map(() => "---").join("|")}|`, ...b.rows.map(row)];

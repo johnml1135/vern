@@ -118,11 +118,7 @@ export function parseFrontMatter(text: string): FrontMatterResult {
       } else if (key === "analysis" || key === "vernacular") {
         const v = unquote(raw);
         if (v === null || v === "") {
-          problem(
-            "fwmd.syntax.malformed-attribute",
-            n,
-            `\`${key}\` must be one BCP 47 tag.`,
-          );
+          problem("fwmd.syntax.malformed-attribute", n, `\`${key}\` must be one BCP 47 tag.`);
         } else if (key === "analysis") {
           analysis = v;
           keyLines.analysis = { start: lineStart(n), end: lineEnd(n) };
@@ -133,8 +129,7 @@ export function parseFrontMatter(text: string): FrontMatterResult {
       } else if (key === "writing-systems") {
         section = key;
         hasWritingSystems = true;
-      }
-      else if (key === "record") {
+      } else if (key === "record") {
         record = true;
         problem("fwmd.record.record-file", n, "A record file is not read as a document.");
       } else {

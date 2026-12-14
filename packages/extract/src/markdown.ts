@@ -272,11 +272,8 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
       let lang: Lang = { ws: (id) => id };
       if (fwmd) {
         const fm = parseFrontMatter(raw.replace(/\r\n/g, "\n")).frontMatter;
-        const ws = fm?.writingSystems ?? {};
-        lang = {
-          ws: (id) => ws[id]?.lang ?? id,
-          vernacular: fm?.vernacular ? (ws[fm.vernacular]?.lang ?? fm.vernacular) : undefined,
-        };
+        // The front matter's keys and `vernacular` are BCP 47 tags now, so a name is its own language.
+        lang = { ws: (id) => id, vernacular: fm?.vernacular };
       }
       const spans: Span[] = [];
       for (const items of c.blocks) {

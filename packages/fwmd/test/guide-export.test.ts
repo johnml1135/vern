@@ -37,6 +37,16 @@ const section = (n: number, discussion: string, title = `Section ${n}`, desc = "
     "",
   ].join("\n");
 
+// What the host knows: Motif's export carries `.v` spans but no front matter, so the reader is given the tags (FWMD R-L1-4).
+const PROJECT = {
+  analysis: "en",
+  vernacular: "qaa",
+  writingSystems: {
+    en: { lang: "en", dir: "ltr" as const, font: "Charis SIL" },
+    qaa: { lang: "qaa", dir: "ltr" as const, font: "Doulos SIL" },
+  },
+};
+
 const query = [
   "### Queries",
   "",
@@ -76,7 +86,7 @@ describe("Guide export (record files, one per section)", () => {
 
   it("reads as one document with no error, headings per section, fences and interlinears kept", async () => {
     const conv = guideExportToDocument(text);
-    const doc = parse(conv);
+    const doc = parse(conv, { project: PROJECT });
     expect(doc.findings.filter((f) => f.severity === "error")).toEqual([]);
     expect(doc.blocks.filter((b) => b.kind === "heading").length).toBe(4);
     expect(doc.blocks.filter((b) => b.kind === "interlinear").length).toBe(1);
@@ -94,7 +104,7 @@ describe("Guide export (record files, one per section)", () => {
       "```",
       ":::",
     ].join("\n");
-    const doc = parseGuideExport(section(1, `${wrapped}\n\nAfter.`));
+    const doc = parseGuideExport(section(1, `${wrapped}\n\nAfter.`), { project: PROJECT });
     expect(doc.findings).toEqual([]);
     expect(doc.blocks.filter((b) => b.kind === "fence")).toHaveLength(1);
     expect(doc.blocks.some((b) => b.kind === "div")).toBe(false);
@@ -118,7 +128,7 @@ describe("Guide export (record files, one per section)", () => {
       "Plain words.",
       ":::",
     ].join("\n");
-    const doc = parseGuideExport(section(1, discussion));
+    const doc = parseGuideExport(section(1, discussion), { project: PROJECT });
     expect(doc.findings).toEqual([]);
     const kinds = doc.blocks.map((b) => (b.kind === "div" ? `div:${b.style}` : b.kind));
     expect(kinds).toEqual(["heading", "fence", "div:Note", "paragraph"]);
@@ -153,7 +163,7 @@ describe("Guide export (record files, one per section)", () => {
   });
 
   it("anchors each section heading on its guid, with parent and position", () => {
-    const doc = parseGuideExport(text);
+    const doc = parseGuideExport(text, { project: PROJECT });
     const h = doc.blocks.filter((b) => b.kind === "heading" && b.level === 1);
     expect(h.map((b) => b.kind === "heading" && b.guid)).toEqual([
       "00000000-0000-0000-0000-000000000001",
@@ -188,18 +198,25 @@ describe("Guide export (record files, one per section)", () => {
     const s = splitGuideExport(t);
     expect(s.map((x) => x.title)).toEqual(["Section 1", "Section 2"]);
     expect(s[1]?.discussion).toBe("two");
-    expect(parseGuideExport(t).findings.map((f) => f.id)).toContain("fwmd.export.unclosed-field");
+    expect(parseGuideExport(t, { project: PROJECT }).findings.map((f) => f.id)).toContain(
+      "fwmd.export.unclosed-field",
+    );
   });
 
   it("gives each converted line the export line it came from", () => {
     const t = [section(1, "Body one.\n\nSecond paragraph."), section(2, example)].join("\n");
     const lines = t.split("\n");
-    const r = readGuide(t);
+    const r = readGuide(t, { exportProject: PROJECT });
     expect(r.isExport).toBe(true);
     const converted = r.text.split("\n");
     for (const [k, l] of converted.entries()) {
       // Every line of the document text is a line of the export, except the headings (the title's line) and the front matter.
-      if (/^(# |---$|fwmd: 1$|$)/.test(l)) continue;
+      if (
+        /^(# |---$|fwmd: 1$|vernacular: |analysis: |writing-systems:| {2}\S+:$| {4}(font|direction): |$)/.test(
+          l,
+        )
+      )
+        continue;
       expect(lines[r.sourceLine(k)]).toBe(l);
     }
     const heading2 = converted.indexOf("# Section 2");
@@ -210,18 +227,20 @@ describe("Guide export (record files, one per section)", () => {
     // A styled div cannot hold a fence: the finding is about the fence line.
     const styled = ['::: {custom-style="Note"}', "```motif-query", "id: q", "run: x", "```", ":::"];
     const t = [section(1, "One."), section(2, `Intro.\n\n${styled.join("\n")}`)].join("\n");
-    const r = readGuide(t);
+    const r = readGuide(t, { exportProject: PROJECT });
     const lines = t.split("\n");
     const found = r.document.findings.filter((f) => f.id === "fwmd.syntax.unsupported-markup");
     expect(found).toHaveLength(1);
     expect(lines[found[0]?.range.start.line ?? -1]).toBe("```motif-query");
     // The same finding in the converted text is on another line.
-    expect(parseGuideExport(t).findings[0]?.range.start.line).not.toBe(found[0]?.range.start.line);
+    expect(parseGuideExport(t, { project: PROJECT }).findings[0]?.range.start.line).not.toBe(
+      found[0]?.range.start.line,
+    );
   });
 
   it("reads a document as itself, with no mapping", () => {
     const doc = "---\nfwmd: 1\n---\n\nHello\n";
-    const r = readGuide(doc);
+    const r = readGuide(doc, { exportProject: PROJECT });
     expect(r.isExport).toBe(false);
     expect(r.text).toBe(doc);
     expect(r.sourceLine(3)).toBe(3);
@@ -240,14 +259,14 @@ describe("Guide export (record files, one per section)", () => {
     const t = section(1, "A word [மரம்]{.v} here.");
     const withProject = readGuide(t, { exportProject: project }).document;
     expect(withProject.findings).toEqual([]);
-    expect(withProject.frontMatter?.writingSystems.ta?.font).toBe("Noto Sans Tamil");
+    expect(withProject.frontMatter?.writingSystems?.ta?.font).toBe("Noto Sans Tamil");
     const runs = withProject.blocks.flatMap((b) => (b.kind === "paragraph" ? b.runs : []));
     expect(runs.find((r) => r.text === "மரம்")?.ws).toBe("ta");
-    // With no project the run is the standard placeholder, as the preview showed before.
-    const bare = readGuide(t).document.blocks.flatMap((b) =>
-      b.kind === "paragraph" ? b.runs : [],
-    );
-    expect(bare.find((r) => r.text === "மரம்")?.ws).toBe("x-vernacular");
+    // With no project and no front matter `.v` names no language: FWMD R-L1-4, the run stays in none.
+    const bare = readGuide(t);
+    expect(bare.document.findings.map((f) => f.id)).toContain("fwmd.lang.no-vernacular");
+    const runs2 = bare.document.blocks.flatMap((b) => (b.kind === "paragraph" ? b.runs : []));
+    expect(runs2.map((r) => r.ws)).toEqual([""]);
   });
 
   it("reports what it leaves out: stray text, fields it does not read, a second title", () => {
@@ -257,7 +276,7 @@ describe("Guide export (record files, one per section)", () => {
       "::: {field=notes}\nA note.\n:::\n\n::: {field=title ws=ta}\nAnother title\n:::\n\n::: {field=discussion}",
     );
     const t = `${stray}\n${extra}`;
-    const r = readGuide(t);
+    const r = readGuide(t, { exportProject: PROJECT });
     const lines = t.split("\n");
     const left = r.document.findings.filter((f) => f.id.startsWith("fwmd.export."));
     expect(left.map((f) => [f.id, f.severity, lines[f.range.start.line]])).toEqual([
@@ -268,7 +287,7 @@ describe("Guide export (record files, one per section)", () => {
     expect(left[1]?.message).toContain("notes field");
     expect(left[2]?.message).toContain("second title");
     // A clean export says nothing.
-    expect(readGuide(text).document.findings).toEqual([]);
+    expect(readGuide(text, { exportProject: PROJECT }).document.findings).toEqual([]);
   });
 });
 
@@ -276,7 +295,7 @@ describe("the small public export fixture (guides/export-small.fw.md)", () => {
   const text = readFileSync(join(import.meta.dirname, "guides", "export-small.fw.md"), "utf8");
 
   it("reads as a Guide: no finding, the query behind its wrapper, two examples, vernacular spans", () => {
-    const read = readGuide(text);
+    const read = readGuide(text, { exportProject: PROJECT });
     expect(read.isExport).toBe(true);
     expect(read.document.findings).toEqual([]);
     const kinds = read.document.blocks.map((b) => b.kind);
@@ -327,7 +346,7 @@ describe("a generated export of 30 sections and over 900 lines", () => {
   it("reads in well under a second with every query and example kept, on the export's own lines", () => {
     expect(big.split("\n").length).toBeGreaterThan(900);
     const t0 = performance.now();
-    const r = readGuide(big);
+    const r = readGuide(big, { exportProject: PROJECT });
     expect(performance.now() - t0).toBeLessThan(2000);
     expect(r.document.findings).toEqual([]);
     expect(r.document.blocks.filter((b) => b.kind === "fence")).toHaveLength(10);

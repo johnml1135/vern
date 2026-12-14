@@ -22,13 +22,12 @@ const runsOf = (b: Block) => (b.kind === "paragraph" ? b.runs : []);
 describe("front matter", () => {
   it("reads the defaults and the writing systems", () => {
     const doc = parse(
-      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "ceb"\nwritingSystems:\n  ar:\n    lang: "ar"\n    dir: "rtl"\n    font: "Scheherazade New"\n---\n\nx\n',
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "ceb"\nwriting-systems:\n  ar:\n    font: "Scheherazade New"\n    direction: rtl\n---\n\nx\n',
     );
     expect(doc.analysis).toBe("en");
     expect(doc.vernacular).toBe("ceb");
-    expect(doc.frontMatter?.writingSystems.ar).toEqual({
-      lang: "ar",
-      dir: "rtl",
+    expect(doc.frontMatter?.writingSystems?.ar).toEqual({
+      direction: "rtl",
       font: "Scheherazade New",
     });
   });
@@ -49,13 +48,15 @@ describe("front matter", () => {
 });
 
 describe("runs and writing systems", () => {
-  it("resolves ws per run: the analysis by default, .v for the vernacular, ws= for any other", () => {
-    const runs = runsOf(first("a [b]{.v} [c]{ws=ar}\n"));
+  it("resolves ws per run: no language when unmarked, .v and .a for the declared tags, lang= for any other (FWMD R-L1-3)", () => {
+    const runs = runsOf(first("a [b]{.v} [c]{lang=ar} [d]{.a}\n"));
     expect(runs.map((r) => [r.text, r.ws])).toEqual([
-      ["a ", "en"],
+      ["a ", ""],
       ["b", "ceb"],
-      [" ", "en"],
+      [" ", ""],
       ["c", "ar"],
+      [" ", ""],
+      ["d", "en"],
     ]);
   });
   it("reads bold and italic marks as properties", () => {
@@ -174,25 +175,19 @@ describe("findings", () => {
     expect(f[0]?.range.end.line).toBe(8);
     expect(f[0]?.range.end.character).toBeGreaterThan(f[0]?.range.start.character ?? 0);
   });
-  it("suggests the nearest writing system", () => {
-    const project = {
-      analysis: "en",
-      vernacular: "ceb",
-      writingSystems: {
-        en: { lang: "en", dir: "ltr" as const, font: "" },
-        ceb: { lang: "ceb", dir: "ltr" as const, font: "" },
-      },
-    };
-    const f = validate(`${FM}[x]{ws=cebb}\n`, { project });
-    expect(f[0]?.id).toBe("fwmd.ws.unknown");
-    expect(f[0]?.nearest).toContain("ceb");
+  it("answers ws= with a vern-layer warning and keeps the attribute, no alias (FWMD L1)", () => {
+    const doc = parse(`${FM}[x]{ws=ceb}\n`);
+    expect(doc.findings.map((f) => [f.id, f.severity])).toEqual([
+      ["vern.lang.ws-removed", "warning"],
+    ]);
+    expect(runsOf(doc.blocks[0] as Block)[0]).toMatchObject({ ws: "", extraAttrs: ["ws=ceb"] });
   });
 });
 
 describe("writer", () => {
   const w = (md: string) => canonicalize(FM + md, { writeFrontMatter: false });
   it("writes attributes in canonical order", () => {
-    expect(w("[x]{italic=on bold=off ws=ar}\n")).toBe("[x]{ws=ar bold=off italic=on}\n");
+    expect(w("[x]{italic=on bold=off lang=ar}\n")).toBe("[x]{lang=ar bold=off italic=on}\n");
   });
   it("uses stars only where the star rule allows", () => {
     expect(w("[a]{bold=on} [ b]{bold=on}\n")).toBe("**a** [&#x20;b]{bold=on}\n");
@@ -201,12 +196,14 @@ describe("writer", () => {
     expect(w("a\\*b 1 < 2 x@y\n")).toBe("a\\*b 1 < 2 x@y\n");
     expect(w("\\# not a heading\n")).toBe("\\# not a heading\n");
   });
-  it("writes the front matter with the defaults first", () => {
-    const out = serialize(parse(`${FM}[x]{ws=ar}\n`));
+  it("writes the front matter with the declared tags first (FWMD L1)", () => {
+    const fm =
+      '---\nfwmd: 1\nvernacular: "ceb"\nanalysis: "en"\nwriting-systems:\n  ar:\n    font: "Scheherazade New"\n    direction: rtl\n---\n\n';
+    const out = serialize(parse(`${fm}[x]{lang=ar}\n`));
     expect(
-      out.startsWith('---\nfwmd: 1\nanalysis: "en"\nvernacular: "ceb"\nwritingSystems:\n  en:'),
+      out.startsWith('---\nfwmd: 1\nvernacular: "ceb"\nanalysis: "en"\nwriting-systems:\n  ar:\n'),
     ).toBe(true);
-    expect(out).toContain('  ar:\n    lang: "ar"');
+    expect(out).toContain('    font: "Scheherazade New"\n    direction: rtl');
   });
   it("writes an empty paragraph as a marker", () => {
     expect(w("[]{.v .empty}\n")).toBe("[]{.v .empty}\n");

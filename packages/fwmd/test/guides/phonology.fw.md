@@ -1,16 +1,14 @@
 ---
 fwmd: 1
-analysis: "en"
 vernacular: "qaa"
-writingSystems:
+analysis: "en"
+writing-systems:
   en:
-    lang: "en"
-    dir: "ltr"
     font: "Charis SIL"
+    direction: ltr
   qaa:
-    lang: "qaa"
-    dir: "ltr"
     font: "Doulos SIL"
+    direction: ltr
 ---
 
 # Phonology

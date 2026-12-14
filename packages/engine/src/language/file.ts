@@ -45,7 +45,7 @@ export function fileLanguages(path: string, text: string): readonly string[] | u
   if (isGuideFile(path)) {
     const fm = parseFrontMatter(text.replace(/\r\n/g, "\n")).frontMatter;
     if (!fm?.analysis) return undefined;
-    return [fm.writingSystems[fm.analysis]?.lang ?? fm.analysis];
+    return [fm.analysis];
   }
   if (!lower.endsWith(".md") && !lower.endsWith(".markdown")) return undefined;
   const block = FRONT_MATTER.exec(text)?.[1];
@@ -65,10 +65,8 @@ export function frontMatterFonts(path: string, text: string): Record<string, str
   const out: Record<string, string> = Object.create(null);
   if (!isGuideFile(path)) return out;
   const fm = parseFrontMatter(text.replace(/\r\n/g, "\n")).frontMatter;
-  for (const [id, ws] of Object.entries(fm?.writingSystems ?? {})) {
-    if (!ws.font) continue;
-    out[id] = ws.font;
-    out[ws.lang] ??= ws.font;
+  for (const [tag, ws] of Object.entries(fm?.writingSystems ?? {})) {
+    if (ws.font) out[tag] = ws.font;
   }
   return out;
 }

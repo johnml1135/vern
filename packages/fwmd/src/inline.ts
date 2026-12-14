@@ -209,7 +209,12 @@ export function interpretAttributes(
           out.lang = chk.value;
           const t = opts.tags;
           const same = (x: string) => x.toLowerCase() === chk.value.toLowerCase();
-          if (t?.writingSystems && !findWritingSystem(t.writingSystems, chk.value) && !same(t.vernacular) && !same(t.analysis)) {
+          if (
+            t?.writingSystems &&
+            !findWritingSystem(t.writingSystems, chk.value) &&
+            !same(t.vernacular) &&
+            !same(t.analysis)
+          ) {
             report(
               "fwmd.ws.undeclared",
               it.start,
@@ -231,12 +236,7 @@ export function interpretAttributes(
       case "dir": {
         if (chk.value === "ltr" || chk.value === "rtl") out.dir = chk.value;
         else
-          report(
-            "vern.lang.bad-dir",
-            it.start,
-            it.end,
-            `\`dir=${chk.value}\` must be ltr or rtl.`,
-          );
+          report("vern.lang.bad-dir", it.start, it.end, `\`dir=${chk.value}\` must be ltr or rtl.`);
         break;
       }
       case "custom-style": {
@@ -282,7 +282,12 @@ export function interpretAttributes(
   }
   // FWMD R-L1-4: the element is left unchanged when the front matter declares no such tag.
   if (opts.tags && vItem && out.vernacular && !opts.tags.vernacular) {
-    report("fwmd.lang.no-vernacular", vItem.start, vItem.end, "The front matter has no `vernacular:`.");
+    report(
+      "fwmd.lang.no-vernacular",
+      vItem.start,
+      vItem.end,
+      "The front matter has no `vernacular:`.",
+    );
     out.vernacular = false;
   }
   if (opts.tags && aItem && out.analysisClass && !opts.tags.analysis) {
@@ -293,7 +298,12 @@ export function interpretAttributes(
   const named = [vItem, aItem, langItem].filter((x): x is AttrItem => x !== undefined);
   if (named.length > 1) {
     const second = named[1] as AttrItem;
-    report("fwmd.lang.duplicate", second.start, second.end, "This element names its language twice.");
+    report(
+      "fwmd.lang.duplicate",
+      second.start,
+      second.end,
+      "This element names its language twice.",
+    );
     out.vernacular = false;
     out.analysisClass = false;
     delete out.lang;
@@ -488,11 +498,7 @@ export class InlineConverter {
   }
 
   private applyTo(piece: Piece, at: Interpreted, depth: number): void {
-    const ws = at.vernacular
-      ? this.ctx.vernacular
-      : at.analysisClass
-        ? this.ctx.analysis
-        : at.lang;
+    const ws = at.vernacular ? this.ctx.vernacular : at.analysisClass ? this.ctx.analysis : at.lang;
     if (ws !== undefined && piece.wsLevel < depth) {
       piece.ws = ws;
       piece.wsLevel = depth;

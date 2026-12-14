@@ -1,27 +1,24 @@
 ---
 fwmd: 1
-analysis: "en"
 vernacular: "qaa"
-writingSystems:
+analysis: "en"
+writing-systems:
   en:
-    lang: "en"
-    dir: "ltr"
     font: "Charis SIL"
+    direction: ltr
   qaa:
-    lang: "qaa"
-    dir: "ltr"
     font: "Doulos SIL"
+    direction: ltr
   ar:
-    lang: "ar"
-    dir: "rtl"
     font: "Scheherazade New"
+    direction: rtl
 ---
 
 ## GDR-30 Loanwords from Arabic
 
-The word [كتاب]{ws=ar} is borrowed as [kitabu]{.v}, which means **book** in the analysis language.
+The word [كتاب]{lang=ar} is borrowed as [kitabu]{.v}, which means **book** in the analysis language.
 
-[هذه كلمة&#x20;]{ws=ar}and then English[&#x20;و&#x20;]{ws=ar}numbers 1234[&#x20;أرقام.]{ws=ar}
+[هذه كلمة&#x20;]{lang=ar}and then English[&#x20;و&#x20;]{lang=ar}numbers 1234[&#x20;أرقام.]{lang=ar}
 
 See [kitabu](/objects/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa){tool=lexiconEdit} and [the notes](https://example.org/notes).
 

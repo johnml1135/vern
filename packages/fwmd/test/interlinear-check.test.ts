@@ -227,7 +227,7 @@ describe("live parse (vern codes)", () => {
   });
 
   it("reads a line marked with a writing system", async () => {
-    const md = SWAHILI.replace("[nilisoma kitabu]{.v}", "[nilisoma kitabu]{ws=swh}");
+    const md = SWAHILI.replace("[nilisoma kitabu]{.v}", "[nilisoma kitabu]{lang=swh}");
     const r = await run(md, { nilisoma: NILISOMA, kitabu: KITABU });
     expect(r.interlinears[0]?.columns.map((c) => c.status)).toEqual(["agrees", "agrees"]);
   });
@@ -342,13 +342,13 @@ describe("exampleLanguages and per-example deps (#95)", () => {
       `---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: ${w}\nmorphemes: x\ngloss: y\n:::\n`,
     );
   it("is the word line's writing systems, else the Guide's vernacular", () => {
-    const [own, dflt] = [ex("[kitabu]{ws=swh}"), ex("[buku]{.v}")];
+    const [own, dflt] = [ex("[kitabu]{lang=swh}"), ex("[buku]{.v}")];
     expect(exampleLanguages(own, own.blocks[0] as never)).toEqual(["swh"]);
     expect(exampleLanguages(dflt, dflt.blocks[0] as never)).toEqual(["id"]);
   });
   it("forExample picks the deps of each example and an example no project covers is no-grammar", async () => {
     const seen: string[][] = [];
-    const r = await checkInterlinears(ex("[kitabu]{ws=swh}"), {
+    const r = await checkInterlinears(ex("[kitabu]{lang=swh}"), {
       forExample: (l) => {
         seen.push([...l]);
         return { unavailable: "no-grammar" };

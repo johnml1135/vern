@@ -264,7 +264,8 @@ export function findWritingSystem(
 }
 
 /** FWMD R-L1-2: a language of 2-3 letters or `x`, then subtags of 1-8 letters or digits. */
-export const isLangTag = (tag: string): boolean => /^(?:[A-Za-z]{2,3}|[xX])(?:-[A-Za-z0-9]{1,8})*$/.test(tag);
+export const isLangTag = (tag: string): boolean =>
+  /^(?:[A-Za-z]{2,3}|[xX])(?:-[A-Za-z0-9]{1,8})*$/.test(tag);
 
 /** The BCP 47 tag of one of a project's writing systems (its id when the host lists no entry). */
 export const projectTag = (project: Project | undefined, id: string | undefined): string =>

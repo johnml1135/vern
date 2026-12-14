@@ -14,9 +14,11 @@ export interface VernacularMarks {
 
 /** What the host knows and the file may not say: the project's writing systems and the marks setting. */
 export interface LiveConfig {
-  /** The `.v` writing system. */
+  /** The BCP 47 tag `.v` stands for. */
   vernacular: string;
+  /** The BCP 47 tag `.a` stands for. */
   analysis: string;
+  /** Keyed by tag; look one up with `findWritingSystem` (tags match case-insensitively). */
   writingSystems: Record<string, WritingSystem>;
   marks: VernacularMarks;
   /** The document cannot be changed (a read-only file system or file, or the host refused an edit): the page does not take typing. */
@@ -64,7 +66,7 @@ export function effectiveConfig(state: EditorState): LiveConfig {
       ...base,
       vernacular: fm.vernacular ?? base.vernacular,
       analysis: fm.analysis ?? base.analysis,
-      writingSystems: { ...base.writingSystems, ...fm.writingSystems },
+      writingSystems: { ...base.writingSystems, ...(fm.writingSystems ?? {}) },
     };
   }
   merged.set(base, { head, config });

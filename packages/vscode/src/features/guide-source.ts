@@ -2,7 +2,12 @@
 // No `vscode` import, so it is unit-tested directly.
 import { createHash } from "node:crypto";
 import type { Guide, GuideItem, MultiStr, ProjectIndex, WsInfo } from "@vern/fieldworks";
-import { type GuideSectionSource, guideText, type Project, type WritingSystem } from "@vern/fwmd";
+import {
+  type GuideSectionSource,
+  guideText,
+  type Project,
+  type ProjectWritingSystem,
+} from "@vern/fwmd";
 
 export function titleOf(name: MultiStr, analysis: string): string {
   return name[analysis] ?? Object.values(name)[0] ?? "";
@@ -13,12 +18,12 @@ export function projectOf(index: ProjectIndex): Project {
   const all = index.ws();
   const analysis = all.find((w) => w.kind === "analysis" && w.isDefault)?.id ?? "en";
   const vernacular = all.find((w) => w.kind === "vern" && w.isDefault)?.id ?? "qaa";
-  const writingSystems: Record<string, WritingSystem> = {};
+  const writingSystems: Record<string, ProjectWritingSystem> = {};
   for (const w of all) writingSystems[w.id] = wsOf(w);
   return { analysis, vernacular, writingSystems };
 }
 
-function wsOf(w: WsInfo): WritingSystem {
+function wsOf(w: WsInfo): ProjectWritingSystem {
   return {
     lang: w.id.split("-x-")[0] ?? w.id,
     dir: w.rtl ? "rtl" : "ltr",

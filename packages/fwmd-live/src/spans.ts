@@ -1,5 +1,5 @@
 // What a bracketed span's attribute block means for painting: pure, so it is tested without a view.
-import { decodeRefs, scanAttributes, type WritingSystem } from "@vern/fwmd";
+import { decodeRefs, findWritingSystem, scanAttributes, type WritingSystem } from "@vern/fwmd";
 import type { LiveConfig } from "./config.ts";
 
 export interface SpanLook {
@@ -25,12 +25,21 @@ export function spanLook(attrs: string, cfg: LiveConfig): SpanLook {
   const css: string[] = [];
   let ws: string | undefined;
   let vernacular = false;
+  let dir: "ltr" | "rtl" | undefined;
   for (const it of block.items) {
     if (it.kind === "class" && it.name === "v") {
       vernacular = true;
       ws ??= cfg.vernacular;
-    } else if (it.kind === "pair" && it.name === "ws" && it.value !== undefined) {
+    } else if (it.kind === "class" && it.name === "a") {
+      ws ??= cfg.analysis;
+    } else if (it.kind === "pair" && it.name === "lang" && it.value !== undefined) {
       ws = decodeRefs(it.value);
+    } else if (
+      it.kind === "pair" &&
+      it.name === "dir" &&
+      (it.value === "ltr" || it.value === "rtl")
+    ) {
+      dir = it.value;
     } else if (it.kind === "pair" && it.value === "on") {
       if (it.name === "bold") css.push("font-weight:bold");
       else if (it.name === "italic") css.push("font-style:italic");
@@ -39,7 +48,7 @@ export function spanLook(attrs: string, cfg: LiveConfig): SpanLook {
       css.push(`vertical-align:${it.value === "sub" ? "sub" : "super"};font-size:0.8em`);
     }
   }
-  const sys: WritingSystem | undefined = ws ? cfg.writingSystems[ws] : undefined;
+  const sys: WritingSystem | undefined = ws ? findWritingSystem(cfg.writingSystems, ws) : undefined;
   // A webview paints a font per span reliably, so "off" (the text editor's workaround setting) still shows the writing
   // system's own font; only a named family replaces it.
   const named = cfg.marks.font !== "off" && cfg.marks.font !== "" ? cfg.marks.font : undefined;
@@ -57,9 +66,8 @@ export function spanLook(attrs: string, cfg: LiveConfig): SpanLook {
   }
   if (used) css.push(`font-family:"${safeFont(used)}",var(--vscode-editor-font-family),monospace`);
   const look: SpanLook = { classes, style: css.join(";") };
-  if (sys) {
-    look.lang = sys.lang;
-    look.dir = sys.dir;
-  }
+  if (ws) look.lang = ws;
+  const direction = dir ?? sys?.direction;
+  if (direction) look.dir = direction;
   return look;
 }

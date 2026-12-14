@@ -72,7 +72,11 @@ export interface ExampleDeps {
 /** The languages an example is written in: the writing systems of its word line, else the Guide's vernacular. */
 export function exampleLanguages(doc: FwmdDocument, b: InterlinearBlock): string[] {
   const word = b.lines.find((l) => l.label.toLowerCase() === "word");
-  const own = [...new Set((word?.runs ?? []).filter((r) => r.text.trim() !== "").map((r) => r.ws))];
+  const own = [
+    ...new Set(
+      (word?.runs ?? []).filter((r) => r.text.trim() !== "" && r.ws !== "").map((r) => r.ws),
+    ),
+  ];
   return own.length > 0 ? own : doc.vernacular ? [doc.vernacular] : [];
 }
 

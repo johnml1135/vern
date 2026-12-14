@@ -104,9 +104,13 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     : parseFrontMatter(text);
   for (const p of fm.problems) report(p.id, p.start, p.end, p.message);
   const analysis =
-    fm.frontMatter?.analysis ?? options.analysis ?? projectTag(options.project, options.project?.analysis);
+    fm.frontMatter?.analysis ??
+    options.analysis ??
+    projectTag(options.project, options.project?.analysis);
   const vernacular =
-    fm.frontMatter?.vernacular ?? options.vernacular ?? projectTag(options.project, options.project?.vernacular);
+    fm.frontMatter?.vernacular ??
+    options.vernacular ??
+    projectTag(options.project, options.project?.vernacular);
   const empty: FwmdDocument = {
     frontMatter: fm.frontMatter,
     analysis,
@@ -138,7 +142,12 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     const tag = fm.frontMatter?.[key];
     const line = fm.keyLines[key];
     if (tag && line && !isLangTag(tag)) {
-      report("fwmd.lang.invalid-tag", line.start, line.end, `\`${tag}\` is not a BCP 47 language tag.`);
+      report(
+        "fwmd.lang.invalid-tag",
+        line.start,
+        line.end,
+        `\`${tag}\` is not a BCP 47 language tag.`,
+      );
     }
   }
   const pre = prepass(body);
