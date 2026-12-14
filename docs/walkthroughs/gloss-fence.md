@@ -22,14 +22,14 @@ Type three backticks and `{.gloss #my-id}`, then one tier per line, then three b
 
 Split words with spaces and morphemes with `-` or `=`. Every word needs the same number of morphemes in the word line, the morpheme line and the gloss line.
 
-![A gloss in the live editor, with the tier markers dimmed and each tier in its own language](img/gloss-fence-live-editor.light.png)
+![A gloss in the live editor, drawn as a card of aligned columns with its free translation under it](img/gloss-fence-live-editor.light.png)
 
 **What you should see**
 
 - The live editor draws the gloss as a card of aligned columns, with your free translation under it. Put the cursor in it and the lines you typed show, with the `\tx`, `\mb` and `\ge` markers dimmed.
 - In the Guide view the example has a number, `(1)`, and the words sit in columns.
 
-![The Guide view with numbered examples](img/gloss-fence-guide-view.light.png)
+![The Guide view: the first example numbered (1), the group's members lettered a, b under (2), and the engine check under each](img/gloss-fence-guide-view.light.png)
 
 **If it does not work**
 
@@ -53,6 +53,8 @@ Run checks (see [Work in a Guide](working-in-a-guide.md)) parses each word of th
 ## In the dark theme
 
 ![The same gloss in the dark theme](img/gloss-fence-live-editor.dark.png)
+
+![The Guide view in the dark theme](img/gloss-fence-guide-view.dark.png)
 
 ## Who this is for
 
