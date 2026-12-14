@@ -102,12 +102,12 @@ describe("the per-document spell status item (#225)", () => {
     const some = textOf(
       facts({
         outcome: "on",
-        window: { found: 600, marked: 2000 },
+        window: { found: 5000, marked: 2000 },
         unrouted: { languages: ["ta"] },
       }),
     );
     expect(some?.text).toBe(
-      "$(check) Spell: 2,600 words not recognised (some text skipped: no grammar for Tamil)",
+      "$(check) Spell: 5,000 words not recognised (some text skipped: no grammar for Tamil)",
     );
     // Every finding is marked: nothing to explain, the item is as before.
     expect(textOf(facts({ outcome: "on", window: { found: 40, marked: 40 } }))?.text).toBe(

@@ -91,6 +91,7 @@ vi.mock("vscode", () => ({
   window: {
     visibleTextEditors: [],
     onDidChangeTextEditorVisibleRanges: h.on("visible"),
+    onDidChangeVisibleTextEditors: h.on("shown"),
   },
   workspace: {
     getConfiguration: () => ({ get: (k: string) => h.state.config[k] }),

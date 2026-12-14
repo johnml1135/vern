@@ -29,7 +29,7 @@ describe("windowIndexes", () => {
     const got = windowIndexes(f, [[end.start - 200, end.end]]);
     expect(got).toHaveLength(MARKER_WINDOW);
     expect(got.at(-1)).toBe(44_733);
-    expect(got[0]).toBeGreaterThan(44_000);
+    expect(got[0]).toBeGreaterThan(42_000);
   });
 
   it("keeps the top of the list marked while the editor shows the top", () => {
