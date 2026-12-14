@@ -188,8 +188,9 @@ export function entryChoices(
       if (c.form && c.category && c.gloss) found.push(c);
       if (found.length >= ENTRY_CHOICE_LIMIT) break;
     }
-    // A meaning spelled out ("plural") reads better to a Writer than a bare abbreviation ("PL"): those first.
-    return found.sort((a, b) => Number(b.gloss.length > 3) - Number(a.gloss.length > 3));
+    // A meaning in plain lower-case words ("go", "picture") reads better to a Writer than a grammar label ("PL", "EUPH"): those first.
+    const plain = (c: EntryChoice) => /^[a-z][a-z' -]+$/.test(c.gloss);
+    return found.sort((a, b) => Number(plain(b)) - Number(plain(a)));
   }
   if ("id" in q) {
     const e = index.entry(q.id);

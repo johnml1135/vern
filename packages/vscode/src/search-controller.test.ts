@@ -262,7 +262,17 @@ describe("entryChoices", () => {
   });
 
   it("samples entries that have a category and a meaning, for the 'nothing found' hint (#297)", () => {
-    expect(entryChoices(index, { sample: true })?.map((c) => c.id)).toEqual(["g2", "g4", "g1"]);
+    expect(entryChoices(index, { sample: true })?.map((c) => c.id)).toEqual(["g1", "g2", "g4"]);
+  });
+
+  it("puts plain-word meanings before grammar labels such as PL in the sample", () => {
+    const labelled = [entry("p1", "kal", "PL", "n"), ...entries];
+    const idx = {
+      ...index,
+      entryIds: () => labelled.map((e) => e.id),
+      entry: (id: string) => labelled.find((e) => e.id === id),
+    };
+    expect(entryChoices(idx, { sample: true })?.map((c) => c.id)).toEqual(["g1", "g2", "g4", "p1"]);
   });
 
   it("finds one entry by id, and none for an unknown id", () => {
