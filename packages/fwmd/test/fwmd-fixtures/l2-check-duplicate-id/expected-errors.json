@@ -1,0 +1,9 @@
+[
+  {
+    "severity": "error",
+    "code": "fwmd.gloss.duplicate-id",
+    "line": 14,
+    "column": 12,
+    "endColumn": 21
+  }
+]

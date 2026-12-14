@@ -1,0 +1,9 @@
+[
+  {
+    "severity": "error",
+    "code": "fwmd.gloss.unknown-tier",
+    "line": 11,
+    "column": 3,
+    "endColumn": 6
+  }
+]

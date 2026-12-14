@@ -1,0 +1,9 @@
+[
+  {
+    "severity": "error",
+    "code": "fwmd.ref.unknown",
+    "line": 14,
+    "column": 11,
+    "endColumn": 22
+  }
+]

@@ -35,7 +35,7 @@ describe("serialize(parse(x)) is x", () => {
   it("the vendored FWMD fixtures (every input.md)", () => {
     const dir = join(here, "fwmd-fixtures");
     const names = readdirSync(dir).filter((n) => existsSync(join(dir, n, "input.md")));
-    expect(names.length).toBeGreaterThanOrEqual(18);
+    expect(names.length).toBeGreaterThanOrEqual(40);
     for (const n of names) {
       const text = readFileSync(join(dir, n, "input.md"), "utf8");
       expect(roundTrip(text), n).toBe(text);
@@ -155,7 +155,64 @@ function line(r: () => number): string {
     r() < 0.55 ? span(r) : (WORDS[Math.floor(r() * WORDS.length)] as string),
   ).join(r() < 0.3 ? "" : " ");
 }
+const GLOSS_LINES = [
+  "\\tx-seh  a b",
+  "\\mb-seh  a- b",
+  "\\ge-en   X- Y",
+  "\\ps-en   N V",
+  "\\ft-en   'x'",
+  "\\lt   z",
+  "\\nt-en  n",
+  "\\xx-en  unknown",
+  "not a marker",
+  "",
+  "\\tx-seh_x  q",
+  "\\tx",
+  "\\ft-EN  Q",
+  "  \\tx-seh  indented",
+  "\\tx-seh\ttab",
+  "\\ft-en   trailing  ",
+];
+const OPENS = [
+  "```{.gloss}",
+  "```{.gloss #g1}",
+  "~~~{.gloss #g2}",
+  "````{.gloss}",
+  "```{.gloss .extra #g3 zzz=1}",
+  "``` {.gloss}",
+  "```gloss",
+  "```{.gloss",
+  "```{.gloss #g1}",
+];
+function gloss(r: () => number): string {
+  const open = OPENS[Math.floor(r() * OPENS.length)] as string;
+  const fence = /^(`+|~+)/.exec(open)?.[1] ?? "```";
+  const n = Math.floor(r() * 6);
+  const body = Array.from({ length: n }, () => GLOSS_LINES[Math.floor(r() * GLOSS_LINES.length)]);
+  return `${[open, ...body, ...(r() < 0.9 ? [fence] : [])].join("\n")}`;
+}
+function fenceBlock(r: () => number): string {
+  const k = r();
+  const g = gloss(r);
+  if (k < 0.3) return g;
+  if (k < 0.45)
+    return `::: {.example #ex${Math.floor(r() * 3)}}\n\n${g}\n\n${line(r)}\n\n${gloss(r)}\n\n:::`;
+  if (k < 0.55) return `::: {.example}\n\n${line(r)}\n\n:::`;
+  if (k < 0.7)
+    return g
+      .split("\n")
+      .map((l) => `> ${l}`)
+      .join("\n");
+  if (k < 0.8)
+    return `- item\n\n${g
+      .split("\n")
+      .map((l) => `  ${l}`)
+      .join("\n")}`;
+  if (k < 0.9) return `::: {.interlinear}\nword: a b\nmorphemes: a b\ngloss: X Y\n:::`;
+  return `\`\`\`motif-query\nid: q\nrun: x\n\`\`\``;
+}
 function block(r: () => number): string {
+  if (r() < 0.2) return fenceBlock(r);
   const k = r();
   if (k < 0.35) return line(r);
   if (k < 0.5)
