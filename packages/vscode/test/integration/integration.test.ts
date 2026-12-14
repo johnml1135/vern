@@ -1,5 +1,5 @@
 import * as assert from "node:assert";
-import { appendFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
@@ -31,6 +31,7 @@ interface Manifest {
   wordList: { file: string; lines: number; distinct: number; misspelling: string };
   story: { file: string; lines: string[]; misspellingLine: number; misspellingColumn: number };
   planted: Planted[];
+  unknown: { word: string; tokens: number; files: { file: string; count: number }[] }[];
   entries: { root: string; suffix: string };
 }
 const manifest: Manifest | undefined = manifestPath
@@ -51,6 +52,7 @@ const BUDGET_S = {
   rootFinder: 40,
   spell: 60,
   guide: 30,
+  words: 150,
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -621,5 +623,90 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await sleep(2500);
     await takeScreenshot("search-nothing-matches", { theme: "light", settleMs: 2500 });
+  });
+
+  test("the Words view's Unknown group lists every unrecognised word of the folder with its tokens and files, and its quick fixes work (#280)", async () => {
+    // The folder read directly, with no PanGloss and no extension code: Tamil words, tokens and files per word.
+    const direct = new Map<string, Map<string, number>>();
+    const walk = (dir: string, rel: string) => {
+      for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
+        const r = `${rel}/${e.name}`;
+        if (e.isDirectory()) walk(dir, r);
+        else
+          for (const w of readFileSync(join(dir, r), "utf8").match(/[\u0B80-\u0BFF]+/g) ?? []) {
+            const files = direct.get(w) ?? new Map<string, number>();
+            files.set(r, (files.get(r) ?? 0) + 1);
+            direct.set(w, files);
+          }
+      }
+    };
+    walk(m.workspace, "corpus");
+
+    await vscode.commands.executeCommand("vern.words.focus");
+    await timed("words", "the Words view reads and checks the folder", async () => {
+      await until(() => api.wordsView().status === "done", "the Words view", 300_000);
+    });
+    const unknownOf = () =>
+      api
+        .wordsView()
+        .languages.flatMap((l) =>
+          l.groups.filter((g) => g.key === "unknown").map((g) => ({ l, g })),
+        )
+        .find(({ g }) => g.words.some((w) => w.word === m.unknown[0]?.word));
+    const found = unknownOf();
+    assert.ok(found, "the planted unknown words are in an Unknown group");
+    const project = found.l.project;
+    assert.ok(project, "the unknown words belong to the tam project");
+
+    // Every row of the group is a word of the folder, with the tokens and files a direct read counts.
+    assert.ok(found.g.words.length >= m.unknown.length);
+    for (const row of found.g.words) {
+      const files = direct.get(row.word);
+      assert.ok(files, `${row.word} is in the folder`);
+      const tokens = [...files.values()].reduce((a, b) => a + b, 0);
+      assert.deepStrictEqual(
+        [row.count, row.files],
+        [tokens, files.size],
+        `${row.word}: tokens and files`,
+      );
+    }
+    // The planted words: exactly their planted counts, files and file:line places.
+    for (const u of m.unknown) {
+      const row = found.g.words.find((w) => w.word === u.word);
+      assert.deepStrictEqual([row?.count, row?.files], [u.tokens, u.files.length], u.word);
+      const places = api.wordPlaces(project, u.word);
+      assert.deepStrictEqual(
+        places.map((p) => [p.path, p.count]).sort(),
+        u.files.map((f) => [f.file, f.count]).sort(),
+        `${u.word}: one place per file`,
+      );
+      for (const p of places) assert.strictEqual(p.line, 0, `${u.word} in ${p.path}: line`);
+    }
+
+    await takeScreenshot("folder-unknown-words", { theme: "both", settleMs: 2500 });
+
+    // Quick fixes from the group: Ignore word and Add to Word List take a word out of Unknown.
+    const nodeOf = (word: string) => ({
+      kind: "word",
+      project,
+      group: "unknown",
+      row: found.g.words.find((w) => w.word === word),
+    });
+    const [, toIgnore, toAdd] = m.unknown;
+    assert.ok(toIgnore && toAdd);
+    await vscode.commands.executeCommand("vern.words.ignoreWord", nodeOf(toIgnore.word));
+    await vscode.commands.executeCommand("vern.words.addWord", nodeOf(toAdd.word));
+    await until(
+      () => {
+        const now = unknownOf()?.g.words.map((w) => w.word) ?? [];
+        return !now.includes(toIgnore.word) && !now.includes(toAdd.word);
+      },
+      "the decided words to leave Unknown",
+      60_000,
+    );
+    assert.ok(
+      unknownOf()?.g.words.some((w) => w.word === m.unknown[0]?.word),
+      "the undecided word stays",
+    );
   });
 });

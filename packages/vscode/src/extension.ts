@@ -55,7 +55,7 @@ import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
-import type { WordsView } from "./words-controller.ts";
+import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
 
 const PROJECT_KEY = "vern.project";
 /** The folder a person last browsed to when the projects folder had nothing (global state, never a setting). */
@@ -112,6 +112,8 @@ export interface VernApi {
   searchState(): SearchState;
   /** The Words view's current groups, filter and error (features/words.ts). */
   wordsView(): WordsView;
+  /** One word's places in the Words view, one row per file (what the tree lists under the word). */
+  wordPlaces(project: string | undefined, word: string): PlaceRow[];
   /** The spell findings of the last run for a document (features/spellcheck.ts). */
   spellFindings(uri: vscode.Uri): readonly SpellFinding[];
   /** Recheck every open vernacular document now. */
@@ -808,6 +810,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     searchExamples: () => entryChoices(session.index, { sample: true }),
     searchState: () => search.state(),
     wordsView: () => words.controller.view(),
+    wordPlaces: (project, word) => {
+      const found = words.controller.wordform(project, word);
+      return found ? placesOf(found) : [];
+    },
     spellFindings: (uri) => spell.findings(uri),
     refreshSpell: () => spell.refreshAll(),
     spellStatusText: () => String(spellStatus.item.text),
