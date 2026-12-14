@@ -53,6 +53,7 @@ Choose **Open a FieldWorks backup…** and pick the `.fwbackup` file. Vern unpac
 
 - "holds no .fwdata project file": the zip is not a FieldWorks backup. Check that you chose the `.fwbackup` and not another archive.
 - "holds an unsafe entry": a path inside the zip points outside the copy (an absolute path or `..`). Vern unpacks nothing. Ask for a fresh backup from FieldWorks.
+- "would unpack to about N MB, over the limit of M MB", "has N entries, over the limit" or "needs about N MB of free space": the backup is bigger than Vern allows or than the disk has room for. Nothing is unpacked. To allow more, raise `vern.backup.maxUnpackedMB` (4096 by default) or free some disk.
 - "is not a FieldWorks backup (it is not a readable zip file…)": the file is damaged or is not a backup.
 
 ## For the Linguist

@@ -69,7 +69,12 @@ suite("vern backup pictures", () => {
     const none = writeZip(join(keep, "notes 2026-12-14.fwbackup"), [{ name: "a.txt", data: "x" }]);
     await vscode.commands.executeCommand("notifications.clearAll");
     await vscode.commands.executeCommand("vern.pickProject", { backup: none });
-    await sleep(2500);
+    await sleep(2000);
+    // The toast shows one line; the notification list can be expanded to the whole message.
+    await vscode.commands.executeCommand("notifications.showList");
+    await sleep(500);
+    await vscode.commands.executeCommand("notification.expand");
+    await sleep(1000);
     await shoot("refused");
     await vscode.commands.executeCommand("notifications.clearAll");
 
