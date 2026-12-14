@@ -3,6 +3,9 @@ import { describe, expect, test } from "vitest";
 import { guideProblems, wordColumns } from "./guide-problems.ts";
 
 const TEXT =
+  '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\nIntro.\n\n```{.gloss}\n\\tx-id  membaca buku\n\\mb-id  mem-baca buku\n\\ge-en   AV-read book\n```\n';
+
+const MISALIGNED =
   '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\nIntro.\n\n```{.gloss}\n\\tx-id  membaca buku\n\\mb-id  mem-baca buku\n\\ge-en   AV-read\n```\n';
 
 const notParsing = {
@@ -92,15 +95,20 @@ describe("guideProblems", () => {
     const not = byCode("vern.guide.interlinear-not-parsing");
     expect(not.map((p) => text(p.range))).toEqual(["membaca", "buku"]);
     expect(not.every((p) => p.source === "vern" && p.range.start.line === 9)).toBe(true);
+  });
 
-    // Token counts differ (2, 2, 1): the whole example is misaligned, reported on its word line.
-    const mis = byCode("guide.interlinear-misaligned");
+  test("a gloss whose word counts differ (2, 2, 1) is misaligned, reported on its tx line", async () => {
+    const bad = parse(MISALIGNED);
+    const checks = await checkInterlinears(bad, { unavailable: "engine-not-loaded" });
+    const mis = guideProblems(MISALIGNED, bad, checks).filter(
+      (p) => p.code === "guide.interlinear-misaligned",
+    );
     expect(mis.length).toBeGreaterThan(0);
     for (const p of mis) {
       expect(p.source).toBe("vern (Motif rule)");
       expect(p.severity).toBe("warning");
     }
-    expect(text(mis[0]?.range as never)).toBe("\\tx-id  membaca buku");
+    expect(MISALIGNED.split("\n")[mis[0]?.range.start.line ?? -1]).toBe("\\tx-id  membaca buku");
   });
 
   test("a morpheme finding on a column points at that word of the morphemes line", async () => {

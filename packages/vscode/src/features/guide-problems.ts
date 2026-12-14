@@ -87,8 +87,8 @@ export function guideProblems(text: string, doc: FwmdDocument, checks: GuideChec
       const target: SourceLine = byMarker(marker) ?? byMarker("tx") ?? open;
       let from = 0;
       let to = target.text.length;
-      if (f.column !== undefined && target !== open && marker === "tx") {
-        const w = wordColumns(target.text, "tx")[f.column];
+      if (f.column !== undefined && target !== open) {
+        const w = wordColumns(target.text, marker)[f.column];
         if (w) [from, to] = [w.start, w.end];
       }
       out.push({

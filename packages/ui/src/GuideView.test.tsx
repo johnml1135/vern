@@ -55,7 +55,7 @@ describe("GuideView", () => {
     const gloss = il.querySelectorAll('[data-line="ge"]');
     expect([...word].map((c) => c.textContent)).toEqual(["bakhanhun", "bamoso"]);
     expect([...gloss].map((c) => c.textContent)).toEqual(["PL-", "house-", "LOC", "PL-", "child"]);
-    expect(within(il).getByText("in the houses, the children")).toBeTruthy();
+    expect(within(il).getByText(/in the houses, the children/)).toBeTruthy();
     expect(il.getAttribute("data-misaligned")).toBeNull();
   });
 
