@@ -74,6 +74,8 @@ For the curious: the full notes of the three entries above, with issue numbers.
 
 - **Reload Project** returns once the serve on the replaced copy has stopped (#278). Before, it stopped it in the background while the Words view and the others already started one on the new copy, so two serves of the same project could run side by side for a moment. If an analysis is running, the reload can wait a few seconds while it is cancelled; a serve that ignores shutdown is force-killed after 2 s. A reload that raced them was also what made the "engine released on reload" check in the extension test fail under load.
 
+- **PanGloss v0.39.32 is bundled** (was v0.39.31). A word that is wrong only because it uses letters of another script that look like the language's own now gets the script fix as the first suggestion (PanGloss #1051), and every suggestion carries a cost (#1058). The Root finder now proposes roots on a grammar with no lexical pattern entry, such as the tam sample, and reads a proposal whose parse ends in a null (empty) affix; before, it refused the whole answer as a bad reply.
+
 ## 0.3.1 (Preview)
 
 Never published: 0.4.0 is the first Marketplace release. Changes since 0.2.0:
@@ -116,7 +118,7 @@ Never published: 0.4.0 is the first Marketplace release. Changes since 0.2.0:
 - Suggest answers of kind phonetic, with a numeric cost field, map to quick fixes in PanGloss order (#203).
 - Webviews share one VS Code-native control kit with codicons.
 - New fern-frond activity-bar icon.
-- Bundled PanGloss is v0.39.31 (was v0.39.24 at 0.2.0) (#209). Roots files are schema version 2 with camelCase keys; a version 1 file is refused with a message to recreate it.
+- Bundled PanGloss is v0.39.32 (was v0.39.24 at 0.2.0) (#209). Roots files are schema version 2 with camelCase keys; a version 1 file is refused with a message to recreate it.
 - The Search editor panel is gone; Search lives in the Vern sidebar.
 
 ### Fixed
