@@ -169,8 +169,8 @@ suite("vern live Guide editor on the tam sample", () => {
         await menu.first().waitFor({ timeout: 30_000 });
         const titles = await menu.allInnerTexts();
         console.log("FIXES", JSON.stringify(titles));
-        // The exact menu for a word the grammar rejects, in order: add it as a stem, ignore it, accept it as a word,
-        // edit the added words, show its analysis, then the lightbulb's own "Modify".
+        // The exact menu for a word the grammar rejects, in order: add it as a stem (for linguists), accept it as a word, edit the added words,
+        // show its analysis, then the lightbulb's own "Modify".
         assert.deepStrictEqual(
           titles.map((t) => t.trim()),
           [
