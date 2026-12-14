@@ -77,7 +77,7 @@ describe("GuideView", () => {
   });
 
   it("strips quotes from a font name taken from the front matter", () => {
-    const text = `---\nfwmd: 1\nanalysis: "en"\nvernacular: "qaa"\nwritingSystems:\n  en:\n    lang: "en"\n    dir: "ltr"\n    font: 'Bad"; color: red'\n---\n\nhi\n`;
+    const text = `---\nfwmd: 1\nvernacular: "qaa"\nanalysis: "en"\nwriting-systems:\n  en:\n    font: 'Bad"; color: red'\n---\n\n[hi]{.a}\n`;
     const { container } = view(text);
     const run = container.querySelector('[data-ws="en"]') as HTMLElement;
     expect(run.style.color).toBe("");

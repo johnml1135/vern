@@ -1,7 +1,7 @@
 // The link picker's items and the link text it inserts. No `vscode` import, so it is unit-tested directly.
 // Read only: the items come from the project index and nothing is written to FieldWorks.
 import type { ProjectIndex } from "@vern/fieldworks";
-import { type FwmdDocument, type Project, serialize } from "@vern/fwmd";
+import { type FwmdDocument, type Project, projectTag, runLanguage, serialize } from "@vern/fwmd";
 import { guideNodes } from "./guide-source.ts";
 
 export type LinkKind = "guide" | "lexicon" | "text";
@@ -134,13 +134,20 @@ export function linkCandidates(
 export function linkMarkup(c: LinkCandidate, project: Project): string {
   const doc: FwmdDocument = {
     frontMatter: null,
-    analysis: project.analysis,
-    vernacular: project.vernacular,
+    analysis: projectTag(project, project.analysis),
+    vernacular: projectTag(project, project.vernacular),
     findings: [],
     blocks: [
       {
         kind: "paragraph",
-        runs: [{ text: c.name, ws: c.ws, props: { s133: "Hyperlink" }, link: { guid: c.guid } }],
+        runs: [
+          {
+            text: c.name,
+            ...runLanguage(project, c.ws),
+            props: { s133: "Hyperlink" },
+            link: { guid: c.guid },
+          },
+        ],
       },
     ],
   };

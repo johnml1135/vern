@@ -245,7 +245,7 @@ describe("an example is checked against the project for its language (#95)", () 
   test("one Guide with both languages checks each example under its own project, not sharing a word", async () => {
     const asked: string[] = [];
     const both = parse(
-      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n\n::: {.interlinear}\nword: [membaca]{ws=swh}\nmorphemes: [mem-baca]{ws=swh}\ngloss: AV-read\n:::\n',
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n\n::: {.interlinear}\nword: [membaca]{lang=swh}\nmorphemes: [mem-baca]{lang=swh}\ngloss: AV-read\n:::\n',
     );
     await runGuideChecks(both, two(asked));
     expect(asked.sort()).toEqual([`${IND}:membaca`, `${SWH}:membaca`]);
@@ -253,7 +253,7 @@ describe("an example is checked against the project for its language (#95)", () 
 
   test("each example carries its own state in a mixed Guide", async () => {
     const mixed = parse(
-      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n\n::: {.interlinear}\nword: [livre]{ws=fr}\nmorphemes: [livre]{ws=fr}\ngloss: book\n:::\n\n::: {.interlinear}\nword: [kitabu]{ws=swh}\nmorphemes: [kitabu]{ws=swh}\ngloss: book\n:::\n',
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n\n::: {.interlinear}\nword: [livre]{lang=fr}\nmorphemes: [livre]{lang=fr}\ngloss: book\n:::\n\n::: {.interlinear}\nword: [kitabu]{lang=swh}\nmorphemes: [kitabu]{lang=swh}\ngloss: book\n:::\n',
     );
     const r = await runGuideChecks(mixed, two([], [IND]));
     expect(r.state).toBe("checked");

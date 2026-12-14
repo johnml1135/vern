@@ -131,7 +131,7 @@ describe("fwmd", () => {
     expect(find("The word")?.languages).toBeUndefined();
     expect(find("kitabu changu")?.languages).toEqual(["qaa"]);
     for (const s of spans) {
-      expect(s.text).not.toMatch(/[{}[\]]|ws=|:::|fwmd:/);
+      expect(s.text).not.toMatch(/[{}[\]]|lang=|:::|fwmd:/);
       expect(s.raw[0]).toBeLessThan(s.raw[1]);
     }
     const ar = find("كتاب");
@@ -143,11 +143,11 @@ describe("fwmd", () => {
   });
 
   it("does not treat escaped brackets as markup", () => {
-    const [a] = fwmdExtractor.extract("[\\[x\\]]{ws=ar}").spans;
+    const [a] = fwmdExtractor.extract("[\\[x\\]]{lang=ar}").spans;
     expect(a?.text).toBe("[x]");
     expect(a?.languages).toEqual(["ar"]);
-    const [b] = fwmdExtractor.extract("\\[a\\]\\{ws=x\\} done").spans;
-    expect(b?.text).toBe("[a]{ws=x} done");
+    const [b] = fwmdExtractor.extract("\\[a\\]\\{lang=x\\} done").spans;
+    expect(b?.text).toBe("[a]{lang=x} done");
     expect(b?.languages).toBeUndefined();
   });
 });
@@ -414,8 +414,8 @@ describe("a {.v} span in a file that names no vernacular (#245)", () => {
     ]);
   });
 
-  it("still takes the language the front matter names, and an explicit ws=", () => {
-    const named = `${fm('vernacular: "ta"\nwritingSystems:\n  ta:\n    lang: "ta-IN"\n')}x [மரம்]{.v} [a]{ws=ar}\n`;
+  it("still takes the language the front matter names, and an explicit lang=", () => {
+    const named = `${fm('vernacular: "ta-IN"\nwriting-systems:\n  ta-IN:\n    font: "Noto Sans Tamil"\n')}x [மரம்]{.v} [a]{lang=ar}\n`;
     expect(spans(named)).toEqual([
       ["x", undefined, undefined],
       ["மரம்", ["ta-IN"], undefined],

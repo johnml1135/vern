@@ -231,13 +231,12 @@ describe("vernacular appearance", () => {
 
 describe("front-matter fonts", () => {
   const FM =
-    '---\nfwmd: 1\nanalysis: en\nvernacular: ta\nwritingSystems:\n  ta:\n    lang: ta-Taml\n    font: Noto Sans Tamil\n  en:\n    lang: en\n    font: ""\n---\n\nx\n';
-  it("maps a writing system's font by its id and its lang; an empty font is none; other formats have none", () => {
-    expect(frontMatterFonts("a.fw.md", FM)).toEqual({
-      ta: "Noto Sans Tamil",
-      "ta-Taml": "Noto Sans Tamil",
-    });
-    expect(frontMatterFonts("a.md", FM)).toEqual({});
+    '---\nfwmd: 1\nanalysis: en\nvernacular: ta-Taml\nwriting-systems:\n  ta-Taml:\n    font: Noto Sans Tamil\n  en:\n    font: ""\n---\n\nx\n';
+  it("maps a writing system's font by its tag; an empty font is none; other formats have none", () => {
+    expect(frontMatterFonts("a.fw.md", FM)).toEqual({ "ta-Taml": "Noto Sans Tamil" });
+    // A plain .md file is FWMD when its front matter says `fwmd: 1`, and has no writing systems otherwise.
+    expect(frontMatterFonts("a.md", FM)).toEqual({ "ta-Taml": "Noto Sans Tamil" });
+    expect(frontMatterFonts("a.md", FM.replace("fwmd: 1\n", ""))).toEqual({});
     expect(frontMatterFonts("a.fw.md", "no front matter")).toEqual({});
   });
 });

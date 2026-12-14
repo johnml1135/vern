@@ -47,7 +47,7 @@ describe("guideProblems edge cases", () => {
   ) => t.split(/\r?\n/)[p.range.start.line]?.slice(p.range.start.character, p.range.end.character);
 
   test("ws-marked words map to the marked word", async () => {
-    const t = `${head}::: {.interlinear}\nword: [mem]{ws=id} buku\nmorphemes: [mem]{ws=id} [buku]{ws=id}\ngloss: AV book\n:::\n`;
+    const t = `${head}::: {.interlinear}\nword: [mem]{lang=id} buku\nmorphemes: [mem]{lang=id} [buku]{lang=id}\ngloss: AV book\n:::\n`;
     const [p, ...rest] = await unknown(t, "buku");
     expect(rest).toEqual([]);
     expect(p?.range.start.line).toBe(8);

@@ -56,11 +56,11 @@ describe("fwmd grammar", () => {
     expect(scopesOf(l, " Title")).toContain("markup.heading.fwmd");
   });
 
-  test("a bracketed span and its class and ws attributes", () => {
-    const l = tokenize("The prefix [mang-]{.v} and [x]{ws=ar bold=on}.");
+  test("a bracketed span and its class and lang attributes", () => {
+    const l = tokenize("The prefix [mang-]{.v} and [x]{lang=ar bold=on}.");
     expect(scopesOf(l, "mang-")).toContain("markup.span.text.fwmd");
     expect(scopesOf(l, ".v")).toContain("entity.other.attribute-class.fwmd");
-    expect(scopesOf(l, "ws")).toContain("entity.other.attribute-name.fwmd");
+    expect(scopesOf(l, "lang")).toContain("entity.other.attribute-name.fwmd");
     expect(scopesOf(l, "ar")).toContain("string.unquoted.attribute-value.fwmd");
   });
 

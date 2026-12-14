@@ -13,7 +13,7 @@ import {
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { effectiveConfig, type LiveConfig, liveConfig } from "./config.ts";
 import { queryResults } from "./queries.ts";
-import { spanLook } from "./spans.ts";
+import { divLook, spanLook } from "./spans.ts";
 import { EntityWidget, FieldEdge, FrontMatterCard, GuideBlockWidget } from "./widgets.tsx";
 
 const hidden = Decoration.replace({});
@@ -217,6 +217,16 @@ export function buildDecorations(state: EditorState): DecorationSet {
       lineDeco("cm-fw-div-src", open.from, open.to);
       if (close) lineDeco("cm-fw-div-src", close.from, close.to);
       bodyLines("cm-fw-div-body", open, close);
+      // A language div (FWMD R-L1-1): its lines carry the language, the direction and the font.
+      const look = divLook(open.attrs, cfg);
+      if ((look.lang || look.dir) && close && close.from > open.to + 1) {
+        const attributes: Record<string, string> = {};
+        if (look.lang) attributes.lang = look.lang;
+        if (look.dir) attributes.dir = look.dir;
+        if (look.style) attributes.style = look.style;
+        for (let n = doc.lineAt(open.to + 1).number; n <= doc.lineAt(close.from - 1).number; n++)
+          out.push(Decoration.line({ attributes }).range(doc.line(n).from));
+      }
     }
   }
 

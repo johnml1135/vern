@@ -17,13 +17,13 @@ import { segmenter } from "./segmenter.ts";
 
 const FWMD = `---
 fwmd: 1
-vernacular: v
-analysis: a
-writingSystems:
-  v:
-    lang: swh
-  a:
-    lang: en
+vernacular: swh
+analysis: en
+writing-systems:
+  swh:
+    font: Charis SIL
+  en:
+    font: Charis SIL
 ---
 
 Kitabu kizuri.
@@ -249,7 +249,7 @@ describe("the search's vernacular filter uses every source", () => {
     expect(await find("a.txt", "kitabu", settings({ projectDefault: "id" }))).toEqual([]);
   });
   it("markup beats the file level, and unmarked fwmd text is analysis, not vernacular", async () => {
-    const fw = `${FWMD.replace("Kitabu kizuri.\n", "")}[kitabu]{.v} [book]{ws=en} unmarked\n`;
+    const fw = `${FWMD.replace("Kitabu kizuri.\n", "")}[kitabu]{.v} [book]{lang=en} unmarked\n`;
     expect(await find("a.fw.md", fw, settings({ projectDefault: "swh" }))).toEqual(["kitabu"]);
   });
 });

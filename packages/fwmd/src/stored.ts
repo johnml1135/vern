@@ -1,7 +1,14 @@
 // FieldWorks' stored paragraphs (as the .fwdata spells them) -> fwmd blocks and Guide text.
 import { fenceBlockFromLines } from "./fences.ts";
 import { classifyDestination } from "./links.ts";
-import type { Block, Paragraph, Project, Props, Run } from "./model.ts";
+import {
+  type Block,
+  type Paragraph,
+  type Project,
+  type Props,
+  projectTag,
+  type Run,
+} from "./model.ts";
 import { fromParagraphs, styleNames } from "./paragraphs.ts";
 import { serialize } from "./write.ts";
 
@@ -20,8 +27,18 @@ export interface StoredParagraph {
 /** The FieldWorks standard table styles Motif writes the Guide's tables. */
 export const GDR_TABLE_STYLES = { header: "Table Header", row: "Table Row" } as const;
 
-function runFromStored(r: StoredRun): Run {
-  const out: Run = { text: r.text, ws: r.ws };
+/**
+ * A stored run's writing-system id as FWMD spells it: the analysis language of a Guide is its unmarked text, the
+ * vernacular is `.v`, any other id is its tag. FieldWorks ids are the project's; the tag is what the file says.
+ */
+export function runLanguage(project: Project, id: string): Pick<Run, "ws" | "via"> {
+  if (id === project.analysis) return { ws: "" };
+  const ws = projectTag(project, id);
+  return id === project.vernacular ? { ws, via: "v" } : { ws };
+}
+
+function runFromStored(r: StoredRun, project: Project): Run {
+  const out: Run = { text: r.text, ...runLanguage(project, r.ws) };
   const props: Props = {};
   for (const [k, v] of Object.entries(r.attrs ?? {})) {
     if (k === "externalLink") continue;
@@ -43,10 +60,10 @@ function runFromStored(r: StoredRun): Run {
   return out;
 }
 
-export function fromStored(p: StoredParagraph): Paragraph {
+export function fromStored(p: StoredParagraph, project: Project): Paragraph {
   const out: Paragraph = { style: p.style ?? "Normal" };
   if (p.props && Object.keys(p.props).length > 0) out.props = { ...p.props };
-  const runs = p.runs.map(runFromStored);
+  const runs = p.runs.map((r) => runFromStored(r, project));
   if (runs.length > 0) out.runs = runs;
   return out;
 }
@@ -60,13 +77,13 @@ const FENCE_OPEN = /^```(motif-query|motif-claim|motif-show)\s*$/;
  */
 export function blocksFromStored(
   paragraphs: StoredParagraph[],
-  analysis: string,
+  project: Project,
   tableStyles = GDR_TABLE_STYLES,
 ): Block[] {
   const blocks: Block[] = [];
   let pending: Paragraph[] = [];
   const flush = () => {
-    blocks.push(...fromParagraphs(pending, analysis, styleNames(tableStyles)));
+    blocks.push(...fromParagraphs(pending, "", styleNames(tableStyles)));
     pending = [];
   };
   for (let i = 0; i < paragraphs.length; i++) {
@@ -88,7 +105,7 @@ export function blocksFromStored(
         continue;
       }
     }
-    pending.push(fromStored(p));
+    pending.push(fromStored(p, project));
   }
   flush();
   return blocks;
@@ -113,15 +130,15 @@ export function guideText(items: GuideSectionSource[], project: Project): string
     blocks.push({
       kind: "heading",
       level: it.level,
-      runs: [{ text: guideHeading(it), ws: project.analysis }],
+      runs: [{ text: guideHeading(it), ws: "" }],
     });
-    blocks.push(...blocksFromStored(it.paragraphs, project.analysis));
+    blocks.push(...blocksFromStored(it.paragraphs, project));
   }
   return serialize(
     {
       frontMatter: null,
-      analysis: project.analysis,
-      vernacular: project.vernacular,
+      analysis: projectTag(project, project.analysis),
+      vernacular: projectTag(project, project.vernacular),
       blocks,
       findings: [],
     },

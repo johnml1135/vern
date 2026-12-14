@@ -1,28 +1,25 @@
 /** An original sample Guide section in fwmd, for tests and the harness. Not taken from any real project. */
 export const sampleGuide = `---
 fwmd: 1
-analysis: "en"
 vernacular: "qaa"
-writingSystems:
+analysis: "en"
+writing-systems:
   en:
-    lang: "en"
-    dir: "ltr"
     font: "Charis SIL"
+    direction: ltr
   qaa:
-    lang: "qaa"
-    dir: "ltr"
     font: "Doulos SIL"
+    direction: ltr
   ar:
-    lang: "ar"
-    dir: "rtl"
     font: "Scheherazade New"
+    direction: rtl
 ---
 
 ## GDR-7 Plural prefix
 
 ### How it works
 
-The prefix [ba-]{.v} marks the plural. A loan such as [كتاب]{ws=ar} takes it too.
+The prefix [ba-]{.v} marks the plural. A loan such as [كتاب]{lang=ar} takes it too.
 
 ### Examples
 

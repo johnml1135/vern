@@ -20,7 +20,7 @@ export {
   readGuide,
   splitGuideExport,
 } from "./guide-export.ts";
-export { GUIDE_EXTENSION, isGuideFile } from "./guide-file.ts";
+export { GUIDE_EXTENSION, hasFwmdMarker, isFwmdFile, isGuideFile } from "./guide-file.ts";
 export {
   FRAME_KINDS,
   FRAME_PART_TITLE,
@@ -48,6 +48,7 @@ export {
   type GuideSectionSource,
   guideHeading,
   guideText,
+  runLanguage,
   type StoredParagraph,
   type StoredRun,
 } from "./stored.ts";

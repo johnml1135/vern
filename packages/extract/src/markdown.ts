@@ -156,7 +156,7 @@ const UNNAMED_VERNACULAR = Symbol("unnamed vernacular");
 type SpanLang = string | typeof UNNAMED_VERNACULAR | undefined;
 
 function attrLanguage(attrs: string, lang: Lang): SpanLang {
-  const ws = /(?:^|\s)ws=(?:"([^"]*)"|'([^']*)'|([^\s}]+))/.exec(attrs);
+  const ws = /(?:^|\s)lang=(?:"([^"]*)"|'([^']*)'|([^\s}]+))/.exec(attrs);
   if (ws) {
     const id = (ws[1] ?? ws[2] ?? ws[3]) as string;
     return lang.ws(id);
@@ -165,7 +165,7 @@ function attrLanguage(attrs: string, lang: Lang): SpanLang {
   return undefined;
 }
 
-/** Applies fwmd bracketed spans `[x]{ws=ar}` and trailing link attributes: removes the markup, tags languages. */
+/** Applies fwmd bracketed spans `[x]{lang=ar}` and trailing link attributes: removes the markup, tags languages. */
 function applyFwmdSpans(
   items: Item[],
   lang: Lang,

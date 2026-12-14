@@ -9,6 +9,8 @@ import {
   type DivBlock,
   type FwmdDocument,
   findWritingSystem,
+  hasFwmdMarker,
+  isFwmdFile,
   isLangTag,
   parse,
   type Run,
@@ -208,5 +210,24 @@ describe("the writer writes the FWMD forms", () => {
     const out = serialize(parse("[x]{lang=ar}\n"), { writeFrontMatter: false });
     expect(out).toBe("[x]{lang=ar}\n");
     expect(out).not.toContain("ws=");
+  });
+});
+
+describe("what is an FWMD file (owner ruling 2026-12-14)", () => {
+  const fm = "---\nfwmd: 1\nvernacular: seh\n---\n\nText\n";
+  it("`.fw.md` is FWMD by its name, and a plain `.md` file by `fwmd: 1` in its front matter", () => {
+    expect(isFwmdFile("/g/intro.fw.md")).toBe(true);
+    expect(isFwmdFile("/g/INTRO.FW.MD")).toBe(true);
+    expect(isFwmdFile("/g/notes.md", fm)).toBe(true);
+    expect(isFwmdFile("/g/notes.markdown", fm)).toBe(true);
+    expect(isFwmdFile("/g/notes.md", `﻿${fm.replace(/\n/g, "\r\n")}`)).toBe(true);
+  });
+  it("a plain .md file with no marker, another version, or the marker in the body is not FWMD", () => {
+    expect(isFwmdFile("/g/notes.md", "# Notes\n")).toBe(false);
+    expect(isFwmdFile("/g/notes.md")).toBe(false);
+    expect(isFwmdFile("/g/notes.md", "---\nfwmd: 2\n---\n")).toBe(false);
+    expect(isFwmdFile("/g/notes.md", "---\ntitle: x\n---\n\nfwmd: 1\n")).toBe(false);
+    expect(isFwmdFile("/g/guide.fwmd", fm)).toBe(false);
+    expect(hasFwmdMarker("---\nfwmd: 1")).toBe(false);
   });
 });

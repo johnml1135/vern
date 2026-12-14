@@ -18,6 +18,22 @@ const FERN = "var(--vscode-vern-vernacularForeground, #4f7942)";
 const THEME =
   "var(--vscode-vern-vernacularThemeForeground, var(--vscode-gitDecoration-addedResourceForeground, #4f7942))";
 
+/**
+ * What a fenced div's attributes (`::: {lang=ar dir=rtl}`) mean for the lines inside it: the language, the direction
+ * (an explicit `dir` beats the front matter's) and the writing system's font; none of a span's vernacular marks.
+ */
+export function divLook(
+  attrs: string,
+  cfg: LiveConfig,
+): { lang?: string; dir?: "ltr" | "rtl"; style: string } {
+  const look = spanLook(attrs, cfg);
+  const font = /font-family:[^;]*/.exec(look.style)?.[0];
+  const out: { lang?: string; dir?: "ltr" | "rtl"; style: string } = { style: font ?? "" };
+  if (look.lang) out.lang = look.lang;
+  if (look.dir) out.dir = look.dir;
+  return out;
+}
+
 /** The look of `{...}` after a span: the writing system's font and direction, the vernacular marks, run properties. */
 export function spanLook(attrs: string, cfg: LiveConfig): SpanLook {
   const block = scanAttributes(attrs, 0, attrs.length);
