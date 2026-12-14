@@ -75,4 +75,16 @@ describe("sanitizeHoverHtml", () => {
     const a = box.querySelector("a");
     expect(a?.getAttribute("rel")).toBe("noreferrer noopener");
   });
+
+  it("unwraps a tag the hover does not render and keeps its text", () => {
+    const box = text(
+      "<marquee>a</marquee><details open><summary>b</summary>c</details><x$y>d</x$y><p>e</p>",
+    );
+    expect(box.innerHTML).toBe("abcd<p>e</p>");
+  });
+
+  it("does not let a foreign hover name the page's own CSS classes", () => {
+    const box = text('<p class="cm-tooltip cm-lintRange">a</p><code class="language-x">b</code>');
+    expect(box.innerHTML).toBe("<p>a</p><code>b</code>");
+  });
 });
