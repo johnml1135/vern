@@ -55,6 +55,8 @@ suite("README screenshots", () => {
     await setSetting("pangloss.path", bin);
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
     assert.ok(api.getIndex(), "the sample project index is open");
+    // The first-use "preparing PanGloss" progress is over before any picture.
+    await api.getPanGloss();
 
     // The story: its second line has the one word the grammar does not accept.
     const doc = await vscode.workspace.openTextDocument(

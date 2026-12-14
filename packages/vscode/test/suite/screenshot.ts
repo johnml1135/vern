@@ -52,8 +52,11 @@ export async function takeScreenshot(
   const cfg = vscode.workspace.getConfiguration();
   const settle = options.settleMs ?? 1500;
   const shoot = async (file: string) => {
-    await vscode.commands.executeCommand("notifications.clearAll");
+    // Settle first, then clear: a toast that appeared while the view drew ("preparing PanGloss") must not be in the picture.
     await sleep(settle);
+    await vscode.commands.executeCommand("notifications.clearAll");
+    await vscode.commands.executeCommand("notifications.hideToasts");
+    await sleep(400);
     const r = spawnSync("import", ["-window", "root", file]);
     if (r.status !== 0) throw new Error(`import failed for ${file}: ${r.stderr?.toString()}`);
     return file;

@@ -26,7 +26,7 @@ gh run download <run id> -n screens -D /tmp/screens
 magick /tmp/screens/spell-tamil-hover.png -crop 1440x900+80+50 +repage -colors 128 docs/walkthroughs/img/spell-tamil-hover.png
 ```
 
-Locally, the same pictures come from `xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration` after `node scripts/fetch-pangloss.mjs linux-x64`. Never run it on `DISPLAY=:0` (on WSL that opens windows on your desktop; the helper refuses). The helper needs ImageMagick's `import`, and the Tamil pictures need a Tamil font (`fonts-lohit-taml`), or they show boxes. CI installs both. A virtual display bigger than 1440x900 leaves black margins to crop.
+Locally, the same pictures come from `xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration` after `node scripts/fetch-pangloss.mjs linux-x64`. Never run it on `DISPLAY=:0` (on WSL that opens windows on your desktop; the helper refuses). The helper needs ImageMagick's `import`, and the Tamil pictures need a Tamil font (`fonts-noto-core`), or they show boxes. CI installs both. A virtual display bigger than 1440x900 leaves black margins to crop.
 
 ## Template
 
