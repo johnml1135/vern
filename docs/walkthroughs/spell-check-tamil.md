@@ -31,11 +31,13 @@ Open the text file. After a moment the status bar on the right says **Spell: on*
 
 Hover over the underlined word.
 
-![The hover over the word: "is not recognized by the grammar", "unparsed" and the way to the quick fixes](img/spell-tamil-hover.png)
+![The hover over the word: "is not recognized by the grammar", "not recognised" and the way to the quick fixes](img/spell-tamil-hover.light.png)
+
+![The same hover in the dark theme](img/spell-tamil-hover.dark.png)
 
 **What you should see**
 
-- The same sentence as the Problems list, and under it `தட்டச · unparsed`, which means the grammar found no way to build the word from the stems and endings it knows.
+- The same sentence as the Problems list, and under it `தட்டச · not recognised`, which means the grammar found no way to build the word. Point at those words to see the technical status (here `no-parse`) and what to try next. Other words in that place say what went wrong in plain words: "has a letter this language does not use", "too many possible readings; stopped", "took too long; stopped", "needed too much memory; stopped".
 - Three links: View Problem, **Quick Fix…** and **Fix**.
 
 "Not recognized" is not "wrong Tamil": a word the grammar does not know yet, such as a new name, looks the same. The next step is where you decide.
@@ -44,13 +46,16 @@ Hover over the underlined word.
 
 Press `Ctrl+.` (or click **Quick Fix…**) with the cursor on the word.
 
-![The Quick Fix menu: five suggested words, Other…, Ignore word, Add to the word list, Edit added words, Show the analysis](img/spell-tamil-quickfix.png)
+![The Quick Fix menu: suggested words, then Ignore, Add to the word list, and three entries marked "for linguists"](img/spell-tamil-quickfix.light.png)
+
+![The same menu in the dark theme](img/spell-tamil-quickfix.dark.png)
 
 **What you should see**
 
 - **Change to …**: up to five close words the grammar does accept. Pick one and the word is replaced.
-- **Ignore word** and **Add … to the word list** keep the word in the file but stop the underline; they write `.pangloss/ignore.ta.txt` or `.pangloss/words.ta.txt` in your folder, one word per line, which you can edit or share. The grammar itself does not change.
-- **Other…** adds the word as a new stem with a class and a gloss, for a linguist to hand on; **Show the analysis** opens the panel for the word.
+- **Ignore "…"** and **Add "…" to the word list** keep the word in the file but stop the underline; they write `.pangloss/ignore.ta.txt` or `.pangloss/words.ta.txt` in your folder, one word per line, which you can edit or share. The grammar itself does not change.
+- If the grammar can propose it, **Add "…" as a new word: noun** adds the word to the grammar in that category.
+- The last three entries say **(for linguists)** and you can skip them: **Add "…" with details** adds the word with a category of your choice and a meaning, **Edit the words added to the grammar** opens the list of those additions, and **Show the grammar's reading of "…"** opens the panel for the word.
 
 **If it does not work**
 
@@ -83,7 +88,7 @@ Run on the real sample: the whole check of a 56,000-line word list with about 9,
 
 ### Writer
 
-Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her, and in the long list the squiggles are where she looks and the status item gives her the count she asked for, with Next Misspelling to go through them, without a setting or a morphology term; the only word she has to learn is "recognized". Gap: the menu offers **Other…** and **Show the analysis**, which use words ("stem", "class", "gloss", "analysis") she does not know. Filed as an issue (see the PR).
+Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her, and in the long list the squiggles are where she looks and the status item gives her the count she asked for, with Next Misspelling to go through them, without a setting or a morphology term; the only word she has to learn is "recognized". The menu now keeps the words she needs ("Ignore", "word list", "as a new word") above the entries marked "(for linguists)", so she can see which ones to skip; the hover says "not recognised" and the tooltip tells her what to try next. No gap left here.
 
 ### Translator
 
@@ -91,7 +96,7 @@ A book is 27 to 66 files. The steps are per file; the walkthrough does not yet s
 
 ### Linguist
 
-Uses the same menu to find what the grammar misses. The hover's "unparsed" and **Show the analysis** are what she wants; she needs the Words view for scale. Works.
+Uses the same menu to find what the grammar misses. The hover's technical status (in its tooltip, for example `no-parse`) and **Show the grammar's reading of "…" (for linguists)** are what she wants; she needs the Words view for scale. Works, and the extra words in the menu cost her nothing.
 
 ### Academic
 
