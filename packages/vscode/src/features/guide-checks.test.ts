@@ -211,7 +211,7 @@ describe("an example is checked against the project for its language (#95)", () 
   };
   const example = (lang: string) =>
     parse(
-      `---\nfwmd: 1\nanalysis: "en"\nvernacular: "${lang}"\n---\n\n```{.gloss}\n\\tx-id  membaca\n\\mb-id  mem-baca\n\\ge-en   AV-read\n```\n`,
+      `---\nfwmd: 1\nanalysis: "en"\nvernacular: "${lang}"\n---\n\n\`\`\`{.gloss}\n\\tx-${lang}  membaca\n\\mb-${lang}  mem-baca\n\\ge-en   AV-read\n\`\`\`\n`,
     );
 
   test("an Indonesian example goes to the Indonesian project and a Swahili one to the Swahili project", async () => {
