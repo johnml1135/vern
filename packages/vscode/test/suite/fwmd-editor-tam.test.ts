@@ -167,14 +167,19 @@ suite("vern live Guide editor on the tam sample", () => {
         await menu.first().waitFor({ timeout: 30_000 });
         const titles = await menu.allInnerTexts();
         console.log("FIXES", JSON.stringify(titles));
-        const trimmed = titles.map((t) => t.trim());
-        assert.ok(trimmed.includes("Ignore word"), `Ignore word: ${JSON.stringify(trimmed)}`);
-        assert.ok(
-          trimmed.some((t) => /^Add .*to the word list/.test(t)),
-          `Add ... to the word list: ${JSON.stringify(trimmed)}`,
+        // The exact menu for a word the grammar rejects, in order: add it as a stem, ignore it, accept it as a word,
+        // edit the added words, show its analysis, then the lightbulb's own "Modify".
+        assert.deepStrictEqual(
+          titles.map((t) => t.trim()),
+          [
+            `Other... (add "${nonWord}" with another stem, class or gloss)`,
+            `Ignore word "${nonWord}" (.pangloss/ignore.ta.txt)`,
+            `Add "${nonWord}" to the word list (.pangloss/words.ta.txt)`,
+            "Edit added words...",
+            `Show the analysis of "${nonWord}"`,
+            "Modify",
+          ],
         );
-        assert.ok(trimmed.includes("Edit added words..."), JSON.stringify(trimmed));
-        assert.ok(trimmed.includes("Show the analysis"), JSON.stringify(trimmed));
         if (shots) {
           await sleep(400);
           await live.shot(join(shots, `tam-quick-fixes-${theme}.png`));
