@@ -188,7 +188,8 @@ export function entryChoices(
       if (c.form && c.category && c.gloss) found.push(c);
       if (found.length >= ENTRY_CHOICE_LIMIT) break;
     }
-    return found;
+    // A meaning spelled out ("plural") reads better to a Writer than a bare abbreviation ("PL"): those first.
+    return found.sort((a, b) => Number(b.gloss.length > 3) - Number(a.gloss.length > 3));
   }
   if ("id" in q) {
     const e = index.entry(q.id);

@@ -358,7 +358,9 @@ export async function installedSampleProjects(roots: readonly string[]): Promise
         // Unreadable folder: skip it.
       }
       // A pin bump leaves the old tag's folder behind: only the newest tag of each language is listed.
-      const version = (/-v(\d+)\.(\d+)\.(\d+)/.exec(tag)?.slice(1) ?? []).map(Number);
+      const m = /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*-v(\d+)\.(\d+)\.(\d+)/.exec(tag);
+      if (!m) continue; // not a `<lang>-v<semver>` folder: not one of ours
+      const version = m.slice(1).map(Number);
       for (const lang of langs.sort()) {
         const have = newest.get(lang);
         if (!have || newerThan(version, have.version))

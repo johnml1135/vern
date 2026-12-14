@@ -515,4 +515,16 @@ describe("installedSampleProjects (#296)", () => {
       join(a, "tam-v0.10.0", "tam", "project"),
     ]);
   });
+
+  it("ignores a folder whose name is not <lang>-v<semver>", async () => {
+    const { mkdtempSync, mkdirSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { installedSampleProjects } = await import("./sample-grammar.ts");
+    const a = mkdtempSync(join(tmpdir(), "vern-roots-"));
+    mkdirSync(join(a, "backup", "tam", "project"), { recursive: true });
+    mkdirSync(join(a, "tam-vnext", "tam", "project"), { recursive: true });
+    mkdirSync(join(a, "tam-v0.1.0", "tam", "project"), { recursive: true });
+    expect(await installedSampleProjects([a])).toEqual([join(a, "tam-v0.1.0", "tam", "project")]);
+  });
 });
