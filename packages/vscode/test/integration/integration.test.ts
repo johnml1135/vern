@@ -552,6 +552,140 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
+  test("gloss fences in a real-sized Guide: the sample's Guide converted, 60 more glosses, read with no error, round-tripped, drawn in the Guide view and the live editor (#317)", async () => {
+    const dir = join(m.workspace, "guide-gloss");
+    mkdirSync(dir, { recursive: true });
+    // The sample's own Guide still has the old {.interlinear} div; motif-cli converts it, so the test converts a copy.
+    const original = readFileSync(join(m.workspace, m.guide), "utf8");
+    const old = [...original.matchAll(/::: \{\.interlinear\}\n([\s\S]*?)\n:::/g)];
+    assert.ok(old.length >= 3, `the sample Guide has ${old.length} old examples`);
+    const strip = (v: string) => v.replace(/\[([^\]]*)\]\{\.v\}/g, "$1");
+    const converted = original.replace(
+      /::: \{\.interlinear\}\n([\s\S]*?)\n:::/g,
+      (_all, body: string) => {
+        const d = new Map(
+          body
+            .split("\n")
+            .map((l) => [l.split(":")[0]?.trim(), strip(l.slice(l.indexOf(":") + 1).trim())]),
+        );
+        return [
+          "```{.gloss}",
+          `\\tx-ta  ${d.get("word")}`,
+          `\\mb-ta  ${d.get("morphemes")}`,
+          `\\ge-en  ${d.get("gloss")}`,
+          `\\ft-en  ${d.get("translation")}`,
+          "```",
+        ].join("\n");
+      },
+    );
+    assert.ok(!converted.includes("{.interlinear}"), "every old example is converted");
+    // Dozens of glosses: 60 sections, each with a gloss and an example group of two, on tam words that parse.
+    const front = [
+      "---",
+      "fwmd: 1",
+      "vernacular: ta",
+      "analysis: en",
+      "writing-systems:",
+      "  ta:",
+      "    font: Noto Sans Tamil",
+      "  en:",
+      "    font: Charis SIL",
+      "---",
+      "",
+    ];
+    const sections = Array.from({ length: 60 }, (_, i) => {
+      const w = ROOT_FORMS[i % ROOT_FORMS.length] as string;
+      const gloss = (id: string, tail: string) =>
+        [
+          "```{.gloss #" + id + "}",
+          `\\tx-ta  ${w} ${w}`,
+          `\\mb-ta  ${w} ${w}`,
+          `\\ge-en  go.${tail} go.${tail}`,
+          `\\ft-en  he went (${tail})`,
+          "```",
+        ].join("\n");
+      return [
+        `## Section ${i + 1}`,
+        "",
+        `Example ${i + 1} is in the list below.`,
+        "",
+        gloss(`ex-${i + 1}`, "PST"),
+        "",
+        "::: {.example #grp-" + (i + 1) + "}",
+        "",
+        gloss(`ex-${i + 1}a`, "FUT"),
+        "",
+        gloss(`ex-${i + 1}b`, "PRS"),
+        "",
+        ":::",
+        "",
+        `See [(${2 * i + 1})](#ex-${i + 1}).`,
+        "",
+      ].join("\n");
+    });
+    const real = [...front, ...sections].join("\n");
+    const realFile = join(dir, "glosses.fw.md");
+    writeFileSync(realFile, real);
+    const convertedFile = join(dir, "sample-converted.fw.md");
+    writeFileSync(convertedFile, converted);
+
+    await timed("guide", "gloss fences: read, round trip, preview", async () => {
+      const { parse, serialize, glossBlocks } = await import("@vern/fwmd");
+      for (const [name, text, glosses] of [
+        ["generated", real, 180],
+        ["converted sample", converted, old.length],
+      ] as const) {
+        const doc = parse(text, {});
+        assert.deepStrictEqual(
+          doc.findings.filter((f) => f.severity === "error").map((f) => f.id),
+          [],
+          `${name} reads with no error`,
+        );
+        assert.strictEqual(
+          glossBlocks(doc).length >= glosses,
+          true,
+          `${name}: ${glossBlocks(doc).length} glosses`,
+        );
+        assert.strictEqual(serialize(doc), text, `${name} round-trips byte for byte`);
+        assert.ok(
+          doc.findings.every((f) => !f.id.startsWith("fwmd.gloss.")),
+          `${name}: no gloss finding`,
+        );
+      }
+      assert.ok(real.split("\n").length > 900, "the generated Guide is hundreds of lines");
+
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(realFile));
+      assert.strictEqual(doc.languageId, "fwmd");
+      await vscode.window.showTextDocument(doc);
+      await vscode.commands.executeCommand("vern.guide.openPreview");
+      await until(
+        () =>
+          (api.guide.lastPreview()?.document.blocks.filter((b) => b.kind === "gloss").length ?? 0) >
+          0,
+        "the preview to hold the gloss blocks",
+        60_000,
+      );
+      const blocks = api.guide.lastPreview()?.document.blocks ?? [];
+      assert.strictEqual(blocks.filter((b) => b.kind === "gloss").length, 60);
+      assert.strictEqual(blocks.filter((b) => b.kind === "example").length, 60);
+    });
+    await takeScreenshot("gloss-guide-view", { theme: "both", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    await vscode.commands.executeCommand(
+      "vscode.openWith",
+      vscode.Uri.file(realFile),
+      "vern.fwmdLive",
+    );
+    await takeScreenshot("gloss-live-editor", { theme: "both", settleMs: 4000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+    const text = await vscode.workspace.openTextDocument(vscode.Uri.file(convertedFile));
+    await vscode.window.showTextDocument(text);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   test("spell check of a Guide with lang= spans: only the Tamil spans are checked, unmarked text and other languages are left alone (#316)", async () => {
     const dir = join(m.workspace, "guide-lang");
     mkdirSync(dir, { recursive: true });
