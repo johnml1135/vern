@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { installSample, readSamplePin } from "../../src/sample-grammar.ts";
+import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { setSetting } from "./settings.ts";
 import { openLive, WebviewDriver } from "./webview-driver.ts";
 
@@ -21,13 +21,7 @@ suite("vern live Guide editor on the tam sample", () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);
     const api = await ext.activate();
-    const pin = readSamplePin(join(__dirname, "../../../.."));
-    assert.ok(pin.kind === "ok", JSON.stringify(pin));
-    const installed = await installSample({
-      pin: pin.pin,
-      destDir: mkdtempSync(join(tmpdir(), "vern-tam-live-")),
-    });
-    assert.ok(installed.kind === "installed", JSON.stringify(installed));
+    const installed = await ensureTamSample(mkdtempSync(join(tmpdir(), "vern-tam-live-")));
     await setSetting("pangloss.path", bin);
     if (shots) {
       await vscode.workspace
@@ -41,7 +35,7 @@ suite("vern live Guide editor on the tam sample", () => {
       await vscode.commands.executeCommand("workbench.action.closePanel");
     }
     await vscode.commands.executeCommand("vern.pickProject", {
-      path: join(installed.dir, "project", "tam.fwdata"),
+      path: installed.project,
     });
     const ix = api.getIndex();
     assert.ok(ix, "the tam project is indexed");

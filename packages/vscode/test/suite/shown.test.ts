@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { installSample, readSamplePin } from "../../src/sample-grammar.ts";
 import { LIVE_GUIDE_VIEW_TYPE } from "../../src/shown-documents.ts";
+import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { setSetting } from "./settings.ts";
 import { guideWithMisalignedExamples, guideWithMisspelledWords } from "./shown-guide.ts";
 
@@ -210,13 +210,7 @@ suite("vern shown documents", () => {
     assert.ok(ext);
     const api = await ext.activate();
     // The public tam sample (vern-sample.pin.json, sha256 checked) and its 1,647-line Guide.
-    const pin = readSamplePin(join(__dirname, "../../../.."));
-    assert.ok(pin.kind === "ok", JSON.stringify(pin));
-    const installed = await installSample({
-      pin: pin.pin,
-      destDir: mkdtempSync(join(tmpdir(), "vern-tam-sample-")),
-    });
-    assert.ok(installed.kind === "installed", JSON.stringify(installed));
+    const installed = await ensureTamSample(mkdtempSync(join(tmpdir(), "vern-tam-sample-")));
     await setSetting("pangloss.path", bin);
     await vscode.commands.executeCommand("vern.pickProject", {
       path: join(installed.dir, "project", "tam.fwdata"),
