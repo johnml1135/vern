@@ -17,7 +17,7 @@ const schema = JSON.parse(
 // `format: double|uint32` are rustfmt hints, not checkable formats.
 const validate = new Ajv({ strict: false, validateFormats: false }).compile(schema);
 
-/** The rules cost-table.md adds to the schema: lowercase NFC letter keys, costs 0..100, short id and version. */
+/** The rules cost-table.md adds to the schema: one-grapheme lowercase NFC keys, costs 0..100, short id and version. */
 function extraProblems(t: ReturnType<typeof buildCostTable>): string[] {
   const out: string[] = [];
   const key = (k: string, where: string) => {
@@ -85,21 +85,25 @@ describe("generated cost table against PanGloss's schema", () => {
     expect(extraProblems(t)).toEqual([]);
     for (const k of [...Object.keys(t.ins), ...Object.keys(t.sub)]) {
       expect(k).toBe(k.normalize("NFC").toLowerCase());
-      expect(k).toMatch(/^\p{L}\p{M}*$/u);
+      expect([
+        ...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(k),
+      ]).toHaveLength(1);
     }
-    expect(t.ins["1"]).toBeUndefined();
-    expect(t.ins["!"]).toBeUndefined();
+    expect(t.ins["1"]).toBe(0.6); // symbols and digits are valid keys and are kept
+    expect(t.ins["!"]).toBe(0.6);
     expect(t.ins.e).toBe(0.6);
     expect(t.ins["é"]).toBe(0.6); // e + combining acute, NFC
     // q-W layer switch (0.6) and q-w neighbour (0.5) are one entry; the cheaper wins.
     expect(t.sub.q?.w).toBe(0.5);
   });
 
-  it("tableKey accepts only one lowercase NFC letter with marks", () => {
+  it("tableKey keeps symbols, modifier letters and dotted i, and drops what is not one grapheme", () => {
     expect(tableKey("A")).toBe("a");
     expect(tableKey("é")).toBe("é");
-    expect(tableKey("1")).toBeUndefined();
-    expect(tableKey("'")).toBeUndefined();
+    expect(tableKey("1")).toBe("1");
+    expect(tableKey("'")).toBe("'");
+    expect(tableKey("\u02bb")).toBe("\u02bb");
+    expect(tableKey("\u0130")).toBe("i\u0307");
     expect(tableKey("ab")).toBeUndefined();
   });
 });

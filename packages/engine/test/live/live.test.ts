@@ -9,12 +9,16 @@ import { describe, expect, it } from "vitest";
 import { addSpellingMarks } from "../../../../scripts/witness-copy.mjs";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
 import {
+  buildCostTable,
+  bundledLayout,
+  COST_TABLE_CAPABILITY,
   confirmWord,
   describeHasStemClasses,
   ServeClient,
   ServeEngine,
   type ServeError,
   screenMorphemes,
+  supportsOp,
 } from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
@@ -74,6 +78,31 @@ describe.skipIf(!bin || !fwdata)("live ServeEngine", () => {
       await engine.dispose();
     }
   }, 120_000);
+});
+
+describe.skipIf(!bin || !fwdata)("live suggest with a cost table (#301)", () => {
+  // The table is sent only to a PanGloss that lists `suggest.costTable` (first in v0.39.32); on an older pin
+  // the test says so and stops, so the pin bump to v0.39.32 or later is what turns it on.
+  it("gets no bad_request for the table vern generates", async (ctx) => {
+    const engine = new ServeEngine({
+      command: bin as string,
+      readyTimeoutMs: 60_000,
+      guess: false,
+    });
+    try {
+      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      if (!supportsOp(engine, COST_TABLE_CAPABILITY)) return ctx.skip();
+      const layout = bundledLayout("fr-windows");
+      if (!layout) throw new Error("no fr-windows layout");
+      const r = await engine.suggest("taga", {
+        costTable: buildCostTable(layout),
+        maxSuggestions: 5,
+      });
+      expect(r.ok ? "ok" : r.error).toBe("ok");
+    } finally {
+      await engine.dispose();
+    }
+  });
 });
 
 describe.skipIf(!bin || !fwdata)("live screen and search", () => {

@@ -9,34 +9,22 @@
         "del": {
           "description": "A grapheme meant and not typed; absent is 1.0.",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         },
         "ins": {
           "description": "A grapheme typed that was not meant; absent is 1.0.",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         },
         "sub": {
           "description": "Substituting one grapheme for another; absent is 1.0.",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         },
         "trans": {
           "description": "Two adjacent graphemes typed in the wrong order; absent is 0.8.",
           "format": "double",
-          "type": [
-            "number",
-            "null"
-          ]
+          "type": ["number", "null"]
         }
       },
       "type": "object"
@@ -118,13 +106,7 @@
       "type": "string"
     }
   },
-  "required": [
-    "schema",
-    "schemaVersion",
-    "id",
-    "version",
-    "source"
-  ],
+  "required": ["schema", "schemaVersion", "id", "version", "source"],
   "title": "pangloss.costTable/1",
   "type": "object"
 }

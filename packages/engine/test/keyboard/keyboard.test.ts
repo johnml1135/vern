@@ -38,20 +38,20 @@ describe("cost table from a layout", () => {
     expect(fr.defaultCosts).toEqual({ sub: 1, ins: 1, del: 1, trans: 0.8 });
   });
 
-  it("matches the spike's AZERTY neighbours of e: z and r adjacent, d, s farther", () => {
+  it("matches the spike's AZERTY neighbours of e: z and r adjacent, d, quote marks, s farther", () => {
     const e = fr.sub.e ?? {};
     expect(e.z).toBe(0.5);
     expect(e.r).toBe(0.5);
     expect(e.d).toBeCloseTo(0.515, 3); // 1.03 key widths
     expect(e.s).toBeCloseTo(0.625, 3); // 1.25
-    expect(e['"']).toBeUndefined(); // quote marks are not letters, so they have no key in the table
-    expect(e["'"]).toBeUndefined();
+    expect(e['"']).toBeCloseTo(0.559, 3); // 1.12
+    expect(e["'"]).toBeCloseTo(0.559, 3);
     expect(e.p).toBeUndefined();
   });
 
-  it("matches the spike's AZERTY neighbours of a: z, q, e-acute (ampersand is not a letter)", () => {
+  it("matches the spike's AZERTY neighbours of a: z, q, ampersand, e-acute", () => {
     const a = fr.sub.a ?? {};
-    expect(Object.keys(a)).toEqual(expect.arrayContaining(["z", "q", "é"]));
+    expect(Object.keys(a)).toEqual(expect.arrayContaining(["z", "q", "&", "é"]));
     expect(a.z).toBe(0.5);
     expect(a.q).toBeCloseTo(0.515, 3);
   });

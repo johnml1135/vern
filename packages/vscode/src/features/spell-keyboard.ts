@@ -5,7 +5,7 @@ import { SpellKeyboard } from "../spell-keyboard.ts";
 
 export interface SpellKeyboardFeature {
   /** The cost table of a project's language; the engine sends it only to a PanGloss that advertises support. */
-  costTable(project: string, lang: string | undefined): CostTable;
+  costTable(project: string, lang: string | undefined): CostTable | undefined;
   /** Show the keyboard resolved for a language in the status bar (undefined hides it). */
   show(lang: string | undefined): void;
 }

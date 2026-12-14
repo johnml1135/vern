@@ -56,6 +56,8 @@ function setup(
     guessing?: boolean;
     /** The run covers only part of the document (the #103 shape). */
     covers?: boolean;
+    /** `suggest` answers this error. */
+    suggestError?: { code: string; message: string };
   } = {},
 ) {
   const caps = opts.caps ?? ["check", "suggest"];
@@ -63,6 +65,7 @@ function setup(
   const suggestLanguages: (string[] | undefined)[] = [];
   const checkLanguages: (string[] | undefined)[] = [];
   const banners: string[] = [];
+  const refused: string[] = [];
   const signals: AbortSignal[] = [];
   const published: [string, SpellFinding[]][] = [];
   const cleared: string[] = [];
@@ -97,6 +100,7 @@ function setup(
       suggestLanguages.push(o?.languages);
       if (!caps.includes("suggest"))
         return { ok: false, error: { code: "unsupported_op", message: "no" } };
+      if (opts.suggestError) return { ok: false, error: opts.suggestError };
       const v: SuggestOutcome = {
         status: "suggestions",
         complete: true,
@@ -131,6 +135,7 @@ function setup(
       ? { guessing: () => opts.guessing === true, banner: (m: string) => banners.push(m) }
       : {}),
     dictionaryFlag: async () => opts.flag === true,
+    suggestRefused: (m: string) => refused.push(m),
     spellOf: async () => spell,
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f) => published.push([d.key, [...f]]),
@@ -151,6 +156,7 @@ function setup(
     suggestLanguages,
     checkLanguages,
     banners,
+    refused,
   };
 }
 
@@ -261,6 +267,19 @@ describe("SpellController lifecycle", () => {
     t.c.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
+  });
+
+  it("surfaces a bad_request from suggest once, as well as logging it (#301)", async () => {
+    const t = setup({
+      suggestError: { code: "bad_request", message: '"costTable.schemaVersion" is required' },
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
+    await t.c.fixesFor(doc, 0, "bad");
+    expect(t.refused).toHaveLength(1);
+    expect(t.refused[0]).toContain("costTable.schemaVersion");
+    expect(t.logs.filter((l) => l.includes("refused the suggest request"))).toHaveLength(1);
   });
 
   it("does not allocate a runner for a document that is not eligible", async () => {

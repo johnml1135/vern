@@ -38,10 +38,15 @@ export class SpellKeyboard {
     });
   }
 
-  /** The cost table for a project and language: cached per project by source sha256 or layout id and version. */
-  costTable(project: string, lang: string | undefined): CostTable {
+  /**
+   * The cost table for a project and language: cached per project by source sha256 or layout id and version.
+   * None when no keyboard is named for the language (the English fallback would weigh the wrong slips); the
+   * fallback layout is used only where the user picked it with `vern.spell.keyboard`.
+   */
+  costTable(project: string, lang: string | undefined): CostTable | undefined {
     const r = this.resolve(lang);
     if (r.note) this.#deps.log(`keyboard: ${r.note}`);
+    if (r.origin === "default") return undefined;
     const key = createHash("sha256").update(project).digest("hex").slice(0, 16);
     let store = this.#projects.get(key);
     if (!store) {
@@ -59,7 +64,7 @@ export class SpellKeyboard {
       "layouts.json": r.uncertain
         ? "chosen for the language (unconfirmed)"
         : "chosen for the language",
-      default: "default (nothing known for the language)",
+      default: "none named for the language, so suggestions are not weighted by typing slips",
     }[r.origin];
     return {
       text: `$(keyboard) ${r.layout.name}`,

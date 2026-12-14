@@ -14,12 +14,13 @@ export function keyGrapheme(typed: string): string | undefined {
 }
 
 /**
- * The key PanGloss accepts for a typed grapheme: one lowercase letter with its marks, NFC (`pangloss.costTable/1`
- * refuses anything else). Digits, punctuation and symbols have no key, so they are dropped.
+ * The key PanGloss accepts for a typed grapheme (cost_table.rs `grapheme()`): one grapheme, NFC, equal to its own
+ * lowercase. Symbols, apostrophes and tone letters are valid keys; a key still not one grapheme after lowercasing
+ * and NFC (a space, several letters) is dropped.
  */
 export function tableKey(g: string): string | undefined {
   const k = g.normalize("NFC").toLowerCase().normalize("NFC");
-  if (!/^\p{L}[\p{L}\p{M}]*$/u.test(k)) return undefined;
+  if (k === "" || k !== k.toLowerCase()) return undefined;
   return [...segmenter.segment(k)].length === 1 ? k : undefined;
 }
 

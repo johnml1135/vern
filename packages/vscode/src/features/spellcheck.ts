@@ -355,6 +355,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     ...(deps.dictionaryFlag ? { dictionaryFlag: deps.dictionaryFlag } : {}),
     guessing: () =>
       vscode.workspace.getConfiguration("vern").get<boolean>("pangloss.guess") === true,
+    suggestRefused: (message) => {
+      void vscode.window.showWarningMessage(message);
+    },
     banner: (message) => {
       deps.log(message);
       void noticeGuessOnce(context.workspaceState, () => {

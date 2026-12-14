@@ -156,6 +156,12 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   guessing?(): boolean;
   /** Shown to the person once per guessing state (the host makes it a visible banner). */
   banner?(message: string): void;
+  /**
+   * Shown to the person once per distinct message when PanGloss refuses a `suggest` request as `bad_request`
+   * (vern sent something it does not accept), so a refused cost table cannot silently leave the lightbulb empty (#301).
+   * The line is also logged.
+   */
+  suggestRefused?(message: string): void;
   /** The Added stem entries; absent: none are offered. */
   addedStems?: AddedStemsPort;
   /** Milliseconds a typed stem waits before its preview is asked (default 200). */
@@ -785,6 +791,11 @@ export class SpellController<D extends SpellDoc> {
       port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
     ]);
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
+    if (lookup.kind === "error" && lookup.error.code === "bad_request") {
+      const line = `Vern spell: PanGloss refused the suggest request: ${lookup.error.message}`;
+      if (!this.#logged.has(line)) this.#deps.suggestRefused?.(line);
+      this.#logOnce(line);
+    }
     if (!port) return { finding: f, fixes, ...none };
     if (stems?.kind === "error")
       this.#logOnce(`Vern spell: stem proposals failed: ${stems.error.message}`);
