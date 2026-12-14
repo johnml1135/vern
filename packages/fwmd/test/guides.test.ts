@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
-  alignInterlinear,
+  alignGloss,
   canonicalize,
   isGuideExport,
   type Project,
@@ -59,15 +59,14 @@ describe("Guide samples", () => {
   it("keeps the Guide blocks in order", () => {
     const doc = parse(readFileSync(join(dir, "phonology.fw.md"), "utf8"), options);
     const kinds = doc.blocks.map((b) => b.kind);
-    expect(kinds).toContain("interlinear");
+    expect(kinds).toContain("gloss");
     expect(kinds.filter((k) => k === "fence")).toHaveLength(3);
     expect(kinds).toContain("table");
-    const il = doc.blocks.find((b) => b.kind === "interlinear");
-    if (il?.kind !== "interlinear") throw new Error("no interlinear");
-    expect(il.lines.map((l) => l.label)).toEqual(["word", "morphemes", "gloss", "translation"]);
-    const aligned = alignInterlinear(il.lines);
-    expect(aligned.misaligned).toBe(false);
-    expect(aligned.columns.map((c) => c.word)).toEqual(["mpala", "tonu"]);
-    expect(aligned.translation).toBe("two hands");
+    const il = doc.blocks.find((b) => b.kind === "gloss");
+    if (il?.kind !== "gloss") throw new Error("no gloss");
+    expect(il.lines.map((l) => l.marker)).toEqual(["tx", "mb", "ge", "ft"]);
+    const aligned = alignGloss(il);
+    expect(aligned?.words.map((w) => w.text)).toEqual(["mpala", "tonu"]);
+    expect(il.lines.find((l) => l.marker === "ft")?.text).toBe("two hands");
   });
 });

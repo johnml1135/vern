@@ -51,21 +51,21 @@ The plural prefix, with two examples.
 
 A correct example:
 
-::: {.interlinear}
-word: [bamoso]{.v}
-morphemes: [ba-moso]{.v}
-gloss: PL-child
-translation: children
-:::
+```{.gloss}
+\tx-qaa  bamoso
+\mb-qaa  ba-moso
+\ge-en   PL-child
+\ft-en   children
+```
 
 An example whose gloss has the wrong number of parts:
 
-::: {.interlinear}
-word: [bakhanhun]{.v}
-morphemes: [ba-khan-hun]{.v}
-gloss: PL-house
-translation: in the houses
-:::
+```{.gloss}
+\tx-qaa  bakhanhun
+\mb-qaa  ba-khan-hun
+\ge-en   PL-house
+\ft-en   in the houses
+```
 :::
 
 ---

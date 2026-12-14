@@ -28,9 +28,9 @@ The word [كتاب]{lang=ar} is borrowed as [kitabu]{.v}, which means **book** i
 
 See [kitabu](/objects/aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa){tool=lexiconEdit} and [the notes](https://example.org/notes).
 
-::: {.interlinear}
-word: [kitabu changu]{.v}
-morphemes: [kitab-u chang-u]{.v}
-gloss: book-NOM mine-NOM
-translation: my book
-:::
+```{.gloss}
+\tx-qaa  kitabu changu
+\mb-qaa  kitab-u chang-u
+\ge-en   book-NOM mine-NOM
+\ft-en   my book
+```

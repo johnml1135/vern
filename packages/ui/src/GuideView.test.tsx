@@ -51,8 +51,8 @@ describe("GuideView", () => {
   it("renders the interlinear as aligned columns with the translation", () => {
     view();
     const il = screen.getByLabelText("Interlinear gloss");
-    const word = il.querySelectorAll('[data-line="word"]');
-    const gloss = il.querySelectorAll('[data-line="gloss"]');
+    const word = il.querySelectorAll('[data-line="tx"]');
+    const gloss = il.querySelectorAll('[data-line="ge"]');
     expect([...word].map((c) => c.textContent)).toEqual(["bakhanhun", "bamoso"]);
     expect([...gloss].map((c) => c.textContent)).toEqual(["PL-house-LOC", "PL-child"]);
     expect(within(il).getByText("in the houses, the children")).toBeTruthy();
@@ -81,9 +81,9 @@ describe("GuideView", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
   });
 
-  it("marks a misaligned interlinear", () => {
-    view("::: {.interlinear}\nword: a b\nmorphemes: a\ngloss: x y\n:::\n");
-    expect(screen.getByLabelText("Interlinear gloss").getAttribute("data-misaligned")).toBe("true");
+  it("shows a misaligned gloss as written, invalid", () => {
+    view("```{.gloss}\n\\tx-qaa  a b\n\\mb-qaa  a\n\\ge-en   x y\n```\n");
+    expect(screen.getByLabelText("Interlinear gloss").getAttribute("data-invalid")).toBe("true");
   });
 
   it("renders a javascript: link as text with no href, and keeps an https link", () => {
@@ -101,11 +101,11 @@ describe("GuideView", () => {
   });
 
   describe("engine checks", () => {
-    const text = `::: {.interlinear}
-word: [bakhanhun bamoso]{.v}
-morphemes: [ba-khanhu-n ba-moso]{.v}
-gloss: PL-house-LOC PL-child
-:::
+    const text = `\`\`\`{.gloss}
+\\tx-qaa  bakhanhun bamoso
+\\mb-qaa  ba-khanhu-n ba-moso
+\\ge-en   PL-house-LOC PL-child
+\`\`\`
 
 \`\`\`motif-query
 id: q
@@ -191,12 +191,12 @@ expect: kind=plural
     });
   });
 
-  it("renders an interlinear whose labels are capitalised", () => {
-    const text =
-      "---\nfwmd: 1\n---\n\n::: {.interlinear}\nWord: ab cd\nMorphemes: a-b c-d\nGloss: x-y z-w\n:::\n";
-    view(text);
+  it("renders a tier with no tag in the Guide's vernacular", () => {
+    view(
+      "---\nfwmd: 1\nvernacular: qaa\nanalysis: en\n---\n\n```{.gloss}\n\\tx  ab cd\n\\mb  a-b c-d\n\\ge  x-y z-w\n```\n",
+    );
     const il = screen.getByLabelText("Interlinear gloss");
-    expect([...il.querySelectorAll('[data-line="word"]')].map((c) => c.textContent)).toEqual([
+    expect([...il.querySelectorAll('[data-line="tx"]')].map((c) => c.textContent)).toEqual([
       "ab",
       "cd",
     ]);

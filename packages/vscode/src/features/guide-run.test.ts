@@ -8,8 +8,7 @@ import { guideLenses, readGuideLenses, runPlan, startEngines } from "./guide-run
 
 const P = "/cache/ind.fwdata";
 const catalog = [{ project: P, vernacular: ["id"] }];
-const EXAMPLE =
-  "::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::";
+const EXAMPLE = "```{.gloss}\n\\tx-id  membaca\n\\mb-id  mem-baca\n\\ge-en   AV-read\n```";
 const query = (run: string, id = "q") => `\`\`\`motif-query\nid: ${id}\nrun: ${run}\n\`\`\``;
 const WORDS = "motif query words --where 'morph(entry:E1)'";
 const CORPUS = "motif query corpus forms --group-by parse.state";

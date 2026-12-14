@@ -1,4 +1,4 @@
-// Checks of `{.interlinear}` examples. The two Motif codes keep Motif's triggers (ADR 0005 D10); the live-parse
+// Checks of gloss-fence examples. The two Motif codes keep Motif's triggers (ADR 0005 D10); the live-parse
 // checks carry vern codes. The Swahili and Tamil blocks and the mismatch cases are Motif's GuideInterlinearTests.
 import { describe, expect, it } from "vitest";
 import {
@@ -17,20 +17,20 @@ const doc = (md: string) => parse(FM + md);
 
 const SWAHILI = `Intro.
 
-::: {.interlinear}
-word: [nilisoma kitabu]{.v}
-morphemes: [ni-li-som-a kitabu]{.v}
-gloss: 1SG-PST-read-FV book
-translation: I read a book.
-:::
+\`\`\`{.gloss}
+\\tx-swh  nilisoma kitabu
+\\mb-swh  ni-li-som-a kitabu
+\\ge-en   1SG-PST-read-FV book
+\\ft-en   I read a book.
+\`\`\`
 `;
 
-const TAMIL = `::: {.interlinear}
-word: [நான் புத்தகம் படித்தேன்]{.v}
-morphemes: [நான் புத்தகம் படி-த்த்-ஏன்]{.v}
-gloss: 1SG book read-PST-1SG
-translation: I read the book.
-:::
+const TAMIL = `\`\`\`{.gloss}
+\\tx-swh  நான் புத்தகம் படித்தேன்
+\\mb-swh  நான் புத்தகம் படி-த்த்-ஏன்
+\\ge-en   1SG book read-PST-1SG
+\\ft-en   I read the book.
+\`\`\`
 `;
 
 // A tiny lexicon: each form resolves to the entry (and allomorph) ids it belongs to.
@@ -133,8 +133,7 @@ describe("live parse (vern codes)", () => {
   });
 
   it("matches a cited allomorph to its owning entry (mem- agrees with the engine's meⁿ)", async () => {
-    const md =
-      "::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n";
+    const md = "```{.gloss}\n\\tx-swh  membaca\n\\mb-swh  mem-baca\n\\ge-en   AV-read\n```\n";
     const engine = parsed([
       morph("meⁿ", "AV", "e-men", { formId: "a-men" }),
       morph("baca", "read", "e-baca"),
@@ -148,8 +147,7 @@ describe("live parse (vern codes)", () => {
   });
 
   it("matches an engine morph by its formId or msaId alone, and tolerates an empty engine gloss", async () => {
-    const md =
-      "::: {.interlinear}\nword: [membaca]{.v}\nmorphemes: [mem-baca]{.v}\ngloss: AV-read\n:::\n";
+    const md = "```{.gloss}\n\\tx-swh  membaca\n\\mb-swh  mem-baca\n\\ge-en   AV-read\n```\n";
     const byForm = parsed([
       { form: "x", headword: "x", gloss: "AV", formId: "a-mem" },
       morph("baca", "", "e-baca"),
@@ -206,7 +204,7 @@ describe("live parse (vern codes)", () => {
   });
 
   it("trims punctuation before analyzing and shows the word as written", async () => {
-    const md = SWAHILI.replace("[nilisoma kitabu]", "[(nilisoma, kitabu.]");
+    const md = SWAHILI.replace("nilisoma kitabu", "(nilisoma, kitabu.");
     const { d, asked } = deps({ nilisoma: NILISOMA, kitabu: KITABU });
     const r = await checkInterlinears(doc(md), d);
     expect(asked).toEqual(["nilisoma", "kitabu"]);
@@ -226,8 +224,8 @@ describe("live parse (vern codes)", () => {
     ]);
   });
 
-  it("reads a line marked with a writing system", async () => {
-    const md = SWAHILI.replace("[nilisoma kitabu]{.v}", "[nilisoma kitabu]{lang=swh}");
+  it("reads a tier with no tag in the Guide's vernacular", async () => {
+    const md = SWAHILI.replace("\\tx-swh  ", "\\tx      ");
     const r = await run(md, { nilisoma: NILISOMA, kitabu: KITABU });
     expect(r.interlinears[0]?.columns.map((c) => c.status)).toEqual(["agrees", "agrees"]);
   });
@@ -247,8 +245,8 @@ describe("live parse (vern codes)", () => {
     expect(one.asked).toHaveLength(1);
     expect(r.note).toContain("1");
     expect(r.interlinears[0]?.columns[1]?.status).toBe("unchecked");
-    const second = SWAHILI.replace("[nilisoma kitabu]", "[kitabu nilisoma]")
-      .replace("[ni-li-som-a kitabu]", "[kitabu ni-li-som-a]")
+    const second = SWAHILI.replace("nilisoma kitabu", "kitabu nilisoma")
+      .replace("ni-li-som-a kitabu", "kitabu ni-li-som-a")
       .replace("1SG-PST-read-FV book", "book 1SG-PST-read-FV");
     const two = deps({});
     await checkInterlinears(doc(`${SWAHILI}\n${second}\n`), two.d);
@@ -267,7 +265,7 @@ describe("live parse (vern codes)", () => {
 
 describe("Motif checks", () => {
   it("reports guide.interlinear-unknown-morpheme for a form no entry has, and nothing more for that column", async () => {
-    const md = SWAHILI.replace("[ni-li-som-a kitabu]", "[Ni-li-SOM-a kitabo]");
+    const md = SWAHILI.replace("ni-li-som-a kitabu", "Ni-li-SOM-a kitabo");
     const r = await run(md, { nilisoma: NILISOMA, kitabu: KITABU });
     const f = r.interlinears[0]?.findings;
     expect(f?.map((x) => [x.code, x.column, x.source])).toEqual([
@@ -279,49 +277,42 @@ describe("Motif checks", () => {
 
   it("reports guide.interlinear-misaligned for token counts (Motif's a b / a / x y)", async () => {
     const r = await run(
-      "::: {.interlinear}\nword: a b\nmorphemes: a\ngloss: x y\n:::\n",
+      "```{.gloss}\n\\tx-swh  a b\n\\mb-swh  a\n\\ge-en   x y\n```\n",
       {},
       { analyze: undefined },
     );
     expect(codes(r)).toContain(INTERLINEAR_CODES.misaligned);
   });
 
-  it("reports guide.interlinear-misaligned for a morpheme-gloss count in one column", async () => {
+  it("reports guide.interlinear-misaligned for a morpheme-gloss count in one word, and checks no column of an invalid gloss", async () => {
     const r = await run(SWAHILI.replace("1SG-PST-read-FV book", "1SG-PST-read book"), {
       nilisoma: NILISOMA,
       kitabu: KITABU,
     });
     const mis = r.interlinears[0]?.findings.find((f) => f.code === INTERLINEAR_CODES.misaligned);
-    expect(mis?.column).toBe(0);
-    expect(mis?.message).toContain("4 morpheme(s)");
-    expect(r.interlinears[0]?.columns[0]?.status).toBe("agrees");
+    expect(mis?.message).toContain("3 morphemes");
+    expect(r.interlinears[0]?.columns).toEqual([]);
   });
 
-  it("reports a missing, duplicate and unknown line under the same code", async () => {
-    const missing = await run(
-      "::: {.interlinear}\nword: a\nmorphemes: a\n:::\n",
-      {},
-      { analyze: undefined },
+  it("reports a missing tx, a repeated tier and an unknown tier under the same code", async () => {
+    const msgs = async (md: string) =>
+      (await run(md, {}, { analyze: undefined })).interlinears[0]?.findings.map((f) => f.message);
+    expect(await msgs("```{.gloss}\n\\ft-en   x\n```\n")).toContain("A gloss needs a \\tx tier.");
+    expect(await msgs("```{.gloss}\n\\tx-swh  a\n\\tx-swh  b\n```\n")).toContain(
+      "\\tx appears twice.",
     );
-    expect(missing.interlinears[0]?.findings.map((f) => f.message)).toContain(
-      "An example needs a gloss line.",
+    expect(await msgs("```{.gloss}\n\\tx-swh  a\n\\xx-en   x\n```\n")).toContain(
+      "\\xx is not a tier marker.",
     );
-    const dup = await run(
-      "::: {.interlinear}\nword: a\nword: b\nmorphemes: a\ngloss: x\n:::\n",
-      {},
-      { analyze: undefined },
-    );
-    expect(dup.interlinears[0]?.findings.map((f) => f.message)).toContain(
-      'The label "word" appears twice.',
-    );
-    const unk = await run(
-      "::: {.interlinear}\nword: a\nmorphemes: a\ngloss: x\nnote: hi\n:::\n",
-      {},
-      { analyze: undefined },
-    );
-    expect(unk.interlinears[0]?.findings.map((f) => f.code)).toContain(
-      INTERLINEAR_CODES.misaligned,
-    );
+  });
+
+  it("checks a gloss inside an example group, and says which member it is", async () => {
+    const md = `\`\`\`{.gloss}\n\\tx-swh  kitabu\n\`\`\`\n\n::: {.example #g}\n\n\`\`\`{.gloss}\n\\tx-swh  kitabu\n\`\`\`\n\n:::\n`;
+    const r = await run(md, { kitabu: KITABU });
+    expect(r.interlinears.map((i) => [i.block, i.member])).toEqual([
+      [0, undefined],
+      [1, 0],
+    ]);
   });
 });
 
@@ -337,18 +328,18 @@ describe("unsupportedBlocks", () => {
 });
 
 describe("exampleLanguages and per-example deps (#95)", () => {
-  const ex = (w: string) =>
+  const ex = (tx: string) =>
     parse(
-      `---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: ${w}\nmorphemes: x\ngloss: y\n:::\n`,
+      `---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n\`\`\`{.gloss}\n${tx}  kitabu\n\\mb-swh  x\n\\ge-en   y\n\`\`\`\n`,
     );
-  it("is the word line's writing systems, else the Guide's vernacular", () => {
-    const [own, dflt] = [ex("[kitabu]{lang=swh}"), ex("[buku]{.v}")];
+  it("is the tx tier's tag, else the Guide's vernacular", () => {
+    const [own, dflt] = [ex("\\tx-swh"), ex("\\tx")];
     expect(exampleLanguages(own, own.blocks[0] as never)).toEqual(["swh"]);
     expect(exampleLanguages(dflt, dflt.blocks[0] as never)).toEqual(["id"]);
   });
   it("forExample picks the deps of each example and an example no project covers is no-grammar", async () => {
     const seen: string[][] = [];
-    const r = await checkInterlinears(ex("[kitabu]{lang=swh}"), {
+    const r = await checkInterlinears(ex("\\tx-swh"), {
       forExample: (l) => {
         seen.push([...l]);
         return { unavailable: "no-grammar" };

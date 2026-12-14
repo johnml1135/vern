@@ -27,7 +27,7 @@ describe.skipIf(!present)("local real Guide export", () => {
 
   it("keeps its examples and query blocks, and the pure interlinear checks find nothing", async () => {
     const d = doc();
-    expect(d.blocks.filter((b) => b.kind === "interlinear").length).toBeGreaterThan(0);
+    expect(d.blocks.filter((b) => b.kind === "gloss").length).toBeGreaterThan(0);
     expect(d.blocks.filter((b) => b.kind === "fence").length).toBeGreaterThan(0);
     const checks = await checkInterlinears(d, { unavailable: "no-project" });
     expect(checks.interlinears.flatMap((i) => i.findings)).toEqual([]);

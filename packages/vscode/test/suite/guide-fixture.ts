@@ -93,12 +93,12 @@ export function bigGuide(rootId: string, vernacular = "en"): BigGuide {
     heading(3, "Examples");
     if (id <= 2)
       out.push(
-        "::: {.interlinear}",
-        `word: [taga]{.v}`,
-        `morphemes: [ta-ga]{.v}`,
-        "gloss: PL-root",
-        "translation: roots with a prefix",
-        ":::",
+        "```{.gloss}",
+        `\\tx-${vernacular}  taga`,
+        `\\mb-${vernacular}  ta-ga`,
+        "\\ge-en   PL-root",
+        "\\ft-en   roots with a prefix",
+        "```",
         "",
       );
     for (let i = 0; i < 4; i++) out.push(paragraph(id * 5 + 10 + i), "");

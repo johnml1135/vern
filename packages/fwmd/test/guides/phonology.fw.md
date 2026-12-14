@@ -21,12 +21,12 @@ The prefix [N-]{.v} takes the place of articulation of the consonant after it. B
 
 ### Examples
 
-::: {.interlinear}
-word: [mpala tonu]{.v}
-morphemes: [N-pala tonu]{.v}
-gloss: PL-hand two
-translation: two hands
-:::
+```{.gloss}
+\tx-qaa  mpala tonu
+\mb-qaa  N-pala tonu
+\ge-en   PL-hand two
+\ft-en   two hands
+```
 
 [(1)](/texts/Kuwento/3.2){.example guid=5b6c0e2a-1d3f-4c8e-9a71-0f2b3c4d5e6f}
 

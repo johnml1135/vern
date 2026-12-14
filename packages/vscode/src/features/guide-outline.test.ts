@@ -133,9 +133,9 @@ describe("guideOutline of a working copy", () => {
     "",
     "### Examples", // 22
     "",
-    "::: {.interlinear}", // 24
-    "word: [x]{.v}",
-    ":::", // 26
+    "```{.gloss}", // 24
+    "\\tx-id  x",
+    "```", // 26
     "",
   ].join("\n");
   const { symbols, folds } = guideOutline(COPY);
@@ -149,7 +149,7 @@ describe("guideOutline of a working copy", () => {
     ]);
   });
 
-  test("front matter, the fence and the interlinear div fold", () => {
+  test("front matter, the query fence and the gloss fence fold", () => {
     expect(spans(folds)).toEqual(["0-4", "6-26", "10-26", "12-20", "14-16", "22-26", "24-26"]);
     expect(folds[0]?.region).toBe(true);
   });

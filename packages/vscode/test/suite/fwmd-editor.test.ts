@@ -381,9 +381,9 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
 
       const phon = await openLive(driver, scratch("phonology.fw.md", read("phonology.fw.md")));
       await sleep(1200);
-      await phon.frame.locator(".cm-fw-block-interlinear").first().scrollIntoViewIfNeeded();
+      await phon.frame.locator(".cm-fw-block-gloss").first().scrollIntoViewIfNeeded();
       await sleep(500);
-      await phon.shot(join(dir, `interlinear-${name}.png`));
+      await phon.shot(join(dir, `gloss-${name}.png`));
       await phon.frame.locator(".cm-fw-block-fence").first().scrollIntoViewIfNeeded();
       await sleep(600);
       await phon.shot(join(dir, `query-card-${name}.png`));

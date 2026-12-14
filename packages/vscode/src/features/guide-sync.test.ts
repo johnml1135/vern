@@ -24,9 +24,9 @@ const text = [
   "",
   "Hello *there*.",
   "",
-  "::: {.interlinear}",
-  "word: a b",
-  ":::",
+  "```{.gloss}",
+  "\\tx-id  a b",
+  "```",
   "",
   "```motif-query",
   "id: x",
@@ -50,7 +50,7 @@ describe("line mapping", () => {
     expect(doc.blocks.map((b) => b.kind)).toEqual([
       "heading",
       "paragraph",
-      "interlinear",
+      "gloss",
       "fence",
       "list",
     ]);

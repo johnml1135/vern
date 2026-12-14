@@ -207,7 +207,7 @@ suite("vern guide", () => {
     // Open working copies are checked when an engine becomes ready; later tests must not find this one open.
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
-  test("interlinear findings reach the Problems panel without starting the engine, and clear on change and close", async () => {
+  test("gloss findings reach the Problems panel without starting the engine, and clear on change and close", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);
     await ext.activate();
@@ -215,7 +215,7 @@ suite("vern guide", () => {
     const file = join(dir, "example.fw.md");
     writeFileSync(
       file,
-      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: [membaca buku]{.v}\nmorphemes: [mem-baca buku]{.v}\ngloss: AV-read\n:::\n',
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n```{.gloss}\n\\tx-id  membaca buku\n\\mb-id  mem-baca buku\n\\ge-en   AV-read\n```\n',
     );
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
     const editor = await vscode.window.showTextDocument(doc);
@@ -233,7 +233,7 @@ suite("vern guide", () => {
     );
 
     // A change clears the old findings at once, then the new revision's findings arrive.
-    await editor.edit((b) => b.replace(new vscode.Range(9, 0, 9, 200), "gloss: AV-read book"));
+    await editor.edit((b) => b.replace(new vscode.Range(9, 0, 9, 200), "\\ge-en   AV-read book"));
     await until(() => found().length === 0, "the findings of a fixed example to go");
 
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -322,7 +322,7 @@ suite("vern guide", () => {
     );
     const preview = api.guide.lastPreview()?.document;
     assert.ok(preview?.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query"));
-    assert.strictEqual(preview?.blocks.filter((b) => b.kind === "interlinear").length, 2);
+    assert.strictEqual(preview?.blocks.filter((b) => b.kind === "gloss").length, 2);
     assert.strictEqual(preview?.findings.length, 0);
     const runs = preview?.blocks.flatMap((b) => (b.kind === "paragraph" ? b.runs : [])) ?? [];
     assert.strictEqual(runs.find((r) => r.text === "moso")?.ws, "qaa");

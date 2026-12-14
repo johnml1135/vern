@@ -14,17 +14,17 @@ analysis: "en"
 vernacular: "id"
 ---
 
-::: {.interlinear}
-word: [membaca xyzzy]{.v}
-morphemes: [meN-baca xyzzy]{.v}
-gloss: AV-read thing
-:::
+\`\`\`{.gloss}
+\\tx-id  membaca xyzzy
+\\mb-id  meN-baca xyzzy
+\\ge-en   AV-read thing
+\`\`\`
 
-::: {.interlinear}
-word: [membaca]{.v}
-morphemes: [mem-baca]{.v}
-gloss: AV-read
-:::
+\`\`\`{.gloss}
+\\tx-id  membaca
+\\mb-id  mem-baca
+\\ge-en   AV-read
+\`\`\`
 `;
 
 describe.skipIf(!bin || !fwdata)("live Guide example checks", () => {

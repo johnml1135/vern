@@ -73,11 +73,11 @@ describe("fwmd grammar", () => {
     expect(scopesOf(l, "guid")).toContain("entity.other.attribute-name.fwmd");
   });
 
-  test("a fenced div with interlinear labels", () => {
-    const l = tokenize("::: {.interlinear}\nword: [a b]{.v}\n:::");
-    expect(scopesOf(l, ":::")).toContain("punctuation.definition.div.fwmd");
-    expect(scopesOf(l, "word")).toContain("keyword.other.interlinear-label.fwmd");
-    expect(scopesOf(l, ".interlinear")).toContain("entity.other.attribute-class.fwmd");
+  test("a gloss fence tags its tier markers", () => {
+    const l = tokenize("```{.gloss #g}\n\\tx-seh  a b\n```\nafter");
+    expect(scopesOf(l, "tx")).toContain("keyword.other.gloss-tier.fwmd");
+    expect(scopesOf(l, "seh")).toContain("entity.name.tag.language.fwmd");
+    expect(scopesOf(l, "after")).not.toContain("meta.fence.gloss.fwmd");
   });
 
   test("a motif fence tags its keys", () => {

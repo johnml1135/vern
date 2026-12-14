@@ -222,8 +222,8 @@ try {
   });
   await page.waitForTimeout(300);
   await shot(page, "01-tam-top-unfocused");
-  const ilLine = lineOf(/^::: \{\.interlinear\}/);
-  await showWidget(page, ".cm-fw-block-interlinear", ilLine - 6);
+  const ilLine = lineOf(/^```\{\.gloss/);
+  await showWidget(page, ".cm-fw-block-gloss", ilLine - 6);
   await shot(page, "02-tam-interlinear-widget");
   await caretTo(page, ilLine + 1);
   await page.waitForTimeout(300);

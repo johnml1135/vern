@@ -241,12 +241,11 @@ describe("Guide fences", () => {
   });
 });
 
-describe("interlinear div", () => {
-  it("reads labelled lines and writes them back", () => {
-    const md =
-      "::: {.interlinear}\nword: [a b]{.v}\nmorphemes: [a b]{.v}\ngloss: X Y\ntranslation: t\n:::\n";
+describe("gloss fence", () => {
+  it("reads tier lines and writes them back", () => {
+    const md = "```{.gloss #g}\n\\tx-seh  a b\n\\mb-seh  a b\n\\ge-en   X Y\n\\ft-en   t\n```\n";
     const b = first(md);
-    expect(b.kind).toBe("interlinear");
+    expect(b.kind).toBe("gloss");
     expect(canonicalize(FM + md, { writeFrontMatter: false })).toBe(md);
   });
 });

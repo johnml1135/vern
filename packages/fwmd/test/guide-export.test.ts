@@ -59,12 +59,12 @@ const query = [
 const example = [
   "### Examples",
   "",
-  "::: {.interlinear}",
-  "word: [ab]{.v}",
-  "morphemes: [a-b]{.v}",
-  "gloss: x-y",
-  "translation: it",
-  ":::",
+  "```{.gloss #ex-ab}",
+  "\\tx-qaa  ab",
+  "\\mb-qaa  a-b",
+  "\\ge-en   x-y",
+  "\\ft-en   it",
+  "```",
 ].join("\n");
 const text = [section(1, `${query}\n\nText of one.`), section(2, example)].join("\n");
 
@@ -80,16 +80,16 @@ describe("Guide export (record files, one per section)", () => {
       ["/lists/GDR/GDR-1", "Section 1"],
       ["/lists/GDR/GDR-2", "Section 2"],
     ]);
-    expect(s[1]?.discussion).toContain("::: {.interlinear}");
-    expect(s[1]?.discussion.trimEnd().endsWith(":::")).toBe(true);
+    expect(s[1]?.discussion).toContain("```{.gloss #ex-ab}");
+    expect(s[1]?.discussion.trimEnd().endsWith("```")).toBe(true);
   });
 
-  it("reads as one document with no error, headings per section, fences and interlinears kept", async () => {
+  it("reads as one document with no error, headings per section, fences and glosses kept", async () => {
     const conv = guideExportToDocument(text);
     const doc = parse(conv, { project: PROJECT });
     expect(doc.findings.filter((f) => f.severity === "error")).toEqual([]);
     expect(doc.blocks.filter((b) => b.kind === "heading").length).toBe(4);
-    expect(doc.blocks.filter((b) => b.kind === "interlinear").length).toBe(1);
+    expect(doc.blocks.filter((b) => b.kind === "gloss").length).toBe(1);
     expect(unsupportedBlocks(doc)).toEqual([]);
     const checks = await checkInterlinears(doc, { unavailable: "no-project" });
     expect(checks.interlinears[0]?.findings).toEqual([]);
@@ -193,7 +193,7 @@ describe("Guide export (record files, one per section)", () => {
   });
 
   it("reports an unclosed div and does not swallow the next section", () => {
-    const bad = section(1, "::: {.interlinear}\nword: a").replace(/\n:::\n\n$/, "\n");
+    const bad = section(1, "::: {.example}\nword: a").replace(/\n:::\n\n$/, "\n");
     const t = `${bad}\n${section(2, "two")}`;
     const s = splitGuideExport(t);
     expect(s.map((x) => x.title)).toEqual(["Section 1", "Section 2"]);
@@ -297,10 +297,11 @@ describe("the small public export fixture (guides/export-small.fw.md)", () => {
   it("reads as a Guide: no finding, the query behind its wrapper, two examples, vernacular spans", () => {
     const read = readGuide(text, { exportProject: PROJECT });
     expect(read.isExport).toBe(true);
-    expect(read.document.findings).toEqual([]);
+    // The second example is the one with the wrong number of parts: FWMD calls it misaligned (R-L2-4).
+    expect(read.document.findings.map((f) => f.id)).toEqual(["fwmd.gloss.misaligned"]);
     const kinds = read.document.blocks.map((b) => b.kind);
     expect(kinds.filter((k) => k === "fence")).toHaveLength(1);
-    expect(kinds.filter((k) => k === "interlinear")).toHaveLength(2);
+    expect(kinds.filter((k) => k === "gloss")).toHaveLength(2);
     expect(kinds.filter((k) => k === "div")).toHaveLength(0);
     expect(read.document.blocks.filter((b) => b.kind === "heading" && b.level === 1)).toHaveLength(
       3,
@@ -334,11 +335,11 @@ describe("a generated export of 30 sections and over 900 lines", () => {
               "",
             ]
           : []),
-        "::: {.interlinear}",
-        "word: [bamoso]{.v}",
-        "morphemes: [ba-moso]{.v}",
-        "gloss: PL-child",
-        ":::",
+        "```{.gloss}",
+        "\\tx-qaa  bamoso",
+        "\\mb-qaa  ba-moso",
+        "\\ge-en   PL-child",
+        "```",
       ].join("\n"),
     ),
   ).join("\n");
@@ -350,10 +351,10 @@ describe("a generated export of 30 sections and over 900 lines", () => {
     expect(performance.now() - t0).toBeLessThan(2000);
     expect(r.document.findings).toEqual([]);
     expect(r.document.blocks.filter((b) => b.kind === "fence")).toHaveLength(10);
-    expect(r.document.blocks.filter((b) => b.kind === "interlinear")).toHaveLength(30);
+    expect(r.document.blocks.filter((b) => b.kind === "gloss")).toHaveLength(30);
     expect(r.document.blocks.filter((b) => b.kind === "heading" && b.level === 1)).toHaveLength(30);
     const lines = big.split("\n");
     for (const [k, l] of r.text.split("\n").entries())
-      if (/^(word|morphemes|gloss): /.test(l)) expect(lines[r.sourceLine(k)]).toBe(l);
+      if (/^\\(tx|mb|ge)-/.test(l)) expect(lines[r.sourceLine(k)]).toBe(l);
   });
 });
