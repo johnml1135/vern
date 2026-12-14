@@ -734,11 +734,13 @@
     "@vern/fieldworks": "*",
     "@vern/fwmd": "*",
     "@vern/fwmd-live": "*",
-    "@vern/ui": "*"
+    "@vern/ui": "*",
+    "yauzl": "^3.4.0"
   },
   "devDependencies": {
     "@types/mocha": "^10",
     "@types/vscode": "^1.100.0",
+    "@types/yauzl": "^3.4.0",
     "@vitejs/plugin-react": "^6.3.1",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",

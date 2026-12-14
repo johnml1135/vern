@@ -18,6 +18,8 @@ export interface ProjectEntry {
   path: string;
   /** A downloaded sample grammar, not one of the person's own FieldWorks projects. */
   sample?: boolean;
+  /** Unpacked from a FieldWorks backup: the backup's file name (#307). A copy in Vern's own storage. */
+  backup?: string;
 }
 
 /** Lists `*.fwdata` directly in the folder and one level down (`<name>/<name>.fwdata`). Read only. */
