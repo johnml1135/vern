@@ -41,9 +41,9 @@ const settings = (over: Partial<LanguageSettings> = {}): LanguageSettings => ({
 });
 
 describe("file-level language (front matter)", () => {
-  it("reads an fwmd file's analysis writing system as its language tag, never the vernacular", () => {
-    expect(fileLanguages("a/x.fw.md", FWMD)).toEqual(["en"]);
-    expect(fileLanguages("x.fw.md", "---\nfwmd: 1\nanalysis: qaa\n---\n\nx\n")).toEqual(["qaa"]);
+  it("gives an fwmd file no file-level language: unmarked FWMD text is in no language", () => {
+    expect(fileLanguages("a/x.fw.md", FWMD)).toBeUndefined();
+    expect(fileLanguages("x.fw.md", "---\nfwmd: 1\nanalysis: qaa\n---\n\nx\n")).toBeUndefined();
   });
   it("reads a block-style languages list", () => {
     expect(fileLanguages("x.md", "---\nlanguages:\n  - swh\n  - 'en'\n---\nx\n")).toEqual([
@@ -94,65 +94,8 @@ describe("languageSourcesFor and precedence", () => {
   });
   it("file front matter beats the folder map", () => {
     expect(at("notes/x.md", MD_LANGS)).toEqual({ languages: ["swh", "en"], source: "file" });
-    expect(at("notes/x.fw.md", FWMD)).toEqual({ languages: ["en"], source: "file" });
-  });
-  it("a {.v} span with no language of its own skips the file's analysis language (#245)", () => {
-    const v = { vernacular: true } as const;
-    const sources = (extra: object = {}) => ({ file: ["en"], default: "ta", ...extra });
-    // Nothing declared for the folder or the config: the project's default vernacular.
-    expect(resolveSpanLanguages(v, sources())).toEqual({ languages: ["ta"], source: "default" });
-    // The language map says which one it is, and beats the project default...
-    expect(resolveSpanLanguages(v, sources({ folder: ["sw"] }))).toEqual({
-      languages: ["sw"],
-      source: "folder",
-    });
-    // ...as the configured languages do, after the map.
-    expect(resolveSpanLanguages(v, sources({ config: ["id"] }))).toEqual({
-      languages: ["id"],
-      source: "config",
-    });
-    // A vernacular the file names is markup and beats both.
-    expect(
-      resolveSpanLanguages({ ...v, languages: ["ta-IN"] }, sources({ folder: ["sw"] })),
-    ).toEqual({ languages: ["ta-IN"], source: "markup" });
-    // Unmarked text keeps the file level.
-    expect(resolveSpanLanguages({}, sources())).toEqual({ languages: ["en"], source: "file" });
-  });
-  it("a {.v} span takes a vernacular from the config's languages, never the first entry blindly (#245)", () => {
-    const v = { vernacular: true } as const;
-    const sources = (config: string[], own = ["ta"]) => ({
-      file: ["en"],
-      config,
-      vernacular: own,
-      default: "ta",
-    });
-    expect(resolveSpanLanguages(v, sources(["en", "ta"]))).toEqual({
-      languages: ["ta"],
-      source: "config",
-    });
-    // The project's tag may carry a region or script the list does not.
-    expect(resolveSpanLanguages(v, sources(["en", "ta"], ["ta-Taml"])).languages).toEqual(["ta"]);
-    // A folder entry is filtered the same way and still beats the config.
-    expect(resolveSpanLanguages(v, { ...sources(["id"]), folder: ["en", "ta"] })).toEqual({
-      languages: ["ta"],
-      source: "folder",
-    });
-    // Another project's language is kept whole when no entry is the open project's.
-    expect(resolveSpanLanguages(v, sources(["sw", "en"]))).toEqual({
-      languages: ["sw", "en"],
-      source: "config",
-    });
-    // Unmarked text is not filtered.
-    expect(resolveSpanLanguages({}, sources(["en", "ta"], ["ta"]))).toEqual({
-      languages: ["en"],
-      source: "file",
-    });
-  });
-  it("languageSourcesFor carries the project's vernacular tags", () => {
-    expect(
-      languageSourcesFor(settings({ projectVernacular: ["ta"] }), { path: "x.txt", text: "x" })
-        .vernacular,
-    ).toEqual(["ta"]);
+    // An fwmd file declares no file level: unmarked text falls through to the folder map.
+    expect(at("notes/x.fw.md", FWMD)).toEqual({ languages: ["fr"], source: "folder" });
   });
   it("span markup beats everything", () => {
     const r = resolveFileSpanLanguages(
@@ -162,10 +105,10 @@ describe("languageSourcesFor and precedence", () => {
     );
     expect(r).toEqual({ languages: ["ar"], source: "markup" });
   });
-  it("an fwmd file without front matter analysis takes the project's analysis language", () => {
-    expect(
-      languageSourcesFor(settings({ projectAnalysis: "en" }), { path: "x.fw.md", text: "x" }),
-    ).toEqual({ file: ["en"], default: "id" });
+  it("an fwmd file declares no file level, whatever the project's analysis language is", () => {
+    expect(languageSourcesFor(settings(), { path: "x.fw.md", text: FWMD })).toEqual({
+      default: "id",
+    });
   });
   it("sources without a merged config are file and default only", () => {
     expect(languageSourcesFor(settings(), { path: "x.md", text: MD_LANG })).toEqual({
@@ -248,10 +191,15 @@ describe("the search's vernacular filter uses every source", () => {
     expect(await find("a.txt", "kitabu", settings({ projectDefault: "swh" }))).toEqual(["kitabu"]);
     expect(await find("a.txt", "kitabu", settings({ projectDefault: "id" }))).toEqual([]);
   });
-  it("markup beats the file level, and unmarked fwmd text is analysis, not vernacular", async () => {
+  it("markup beats the other sources; unmarked fwmd text is in no language and falls to them (#316)", async () => {
     const fw = `${FWMD.replace("Kitabu kizuri.\n", "")}[kitabu]{.v} [book]{lang=en} unmarked\n`;
-    expect(await find("a.fw.md", fw, settings({ projectDefault: "swh" }))).toEqual(["kitabu"]);
+    expect(await find("a.fw.md", fw, settings({ projectDefault: "id" }))).toEqual(["kitabu"]);
+    expect(await find("a.fw.md", fw, settings({ projectDefault: "swh" }))).toEqual([
+      "kitabu",
+      "unmarked",
+    ]);
   });
+});
 });
 
 describe("the language map stays with the host", () => {

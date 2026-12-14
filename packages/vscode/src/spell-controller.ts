@@ -129,7 +129,7 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   length?(doc: D): number;
   /**
    * `edit` (in the document as it is now) changes language markup whose effect can reach other lines: a span's
-   * `ws=`/`.v` mark or front matter. The whole document is then read again; no earlier verdict stays.
+   * `lang=`/`.v`/`.a` mark, a `:::` div or front matter. The whole document is then read again; no earlier verdict stays.
    */
   markup?(doc: D, edit: TextEdit): boolean;
   /** The text holds language markup (asked after each read): any later deletion then rereads the whole document. */

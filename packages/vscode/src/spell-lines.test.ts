@@ -27,8 +27,8 @@ describe("touchesMarkup", () => {
     touchesMarkup(lineDoc(d), { start, oldLength: 0, newLength });
 
   it("is true for an edit on a line with language markup", () => {
-    expect(edit("a [b]{ws=ar} c\nplain\n", 2, 1)).toBe(true);
-    expect(edit("a [b]{ws=ar} c\nplain\n", 16, 1)).toBe(false);
+    expect(edit("a [b]{lang=ar} c\nplain\n", 2, 1)).toBe(true);
+    expect(edit("a [b]{lang=ar} c\nplain\n", 16, 1)).toBe(false);
   });
 
   it("is true for an edit inside the front matter, false after it", () => {
@@ -39,9 +39,11 @@ describe("touchesMarkup", () => {
 });
 
 describe("hasMarkup", () => {
-  it("sees brackets, ws=, .v and front matter, and not plain text", () => {
-    expect(hasMarkup("a [b]{ws=ar}")).toBe(true);
+  it("sees brackets, lang=, .v, .a, div fences and front matter, and not plain text", () => {
+    expect(hasMarkup("a [b]{lang=ar}")).toBe(true);
     expect(hasMarkup("---\nlang: x\n---\ntext")).toBe(true);
+    expect(hasMarkup("::: x\n")).toBe(true);
+    expect(hasMarkup("a [b]{.a}")).toBe(true);
     expect(hasMarkup("plain words only\nand more\n")).toBe(false);
   });
 });

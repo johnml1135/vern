@@ -146,29 +146,83 @@ class Collector {
 }
 
 interface Lang {
-  /** Language set for ws ids and the vernacular marker. */
-  ws(id: string): string;
-  vernacular?: string;
+  /** The front matter's `vernacular` and `analysis` tags: what `.v` and `.a` stand for. */
+  vernacular?: string | undefined;
+  analysis?: string | undefined;
 }
 
-/** A `{.v}` span in a file that names no vernacular writing system; the host picks the language. */
-const UNNAMED_VERNACULAR = Symbol("unnamed vernacular");
-type SpanLang = string | typeof UNNAMED_VERNACULAR | undefined;
+type SpanLang = string | undefined;
 
-function attrLanguage(attrs: string, lang: Lang): SpanLang {
-  const ws = /(?:^|\s)lang=(?:"([^"]*)"|'([^']*)'|([^\s}]+))/.exec(attrs);
-  if (ws) {
-    const id = (ws[1] ?? ws[2] ?? ws[3]) as string;
-    return lang.ws(id);
+const LANG_ATTR = /(?:^|\s)lang=(?:"([^"]*)"|'([^']*)'|([^\s}]+))/;
+
+/** A `lang=` tag in an attribute group, as written; undefined when there is none. */
+function langAttr(attrs: string): string | undefined {
+  const m = LANG_ATTR.exec(attrs);
+  return m ? ((m[1] ?? m[2] ?? m[3]) as string) : undefined;
+}
+
+/**
+ * The language a bracketed span's attributes give: `lang=<tag>`, else `.v` / `.a` as the front matter's
+ * `vernacular` / `analysis`. A `.v` or `.a` the front matter has no tag for names no language and says why
+ * (FWMD R-L1-4); `ws=` is not FWMD and means nothing here.
+ */
+function attrLanguage(
+  attrs: string,
+  lang: Lang,
+): { lang: SpanLang; missing?: "vernacular" | "analysis" } {
+  const own = langAttr(attrs);
+  if (own !== undefined) return { lang: own };
+  if (/(?:^|\s)\.v(?=\s|$)/.test(attrs))
+    return lang.vernacular ? { lang: lang.vernacular } : { lang: undefined, missing: "vernacular" };
+  if (/(?:^|\s)\.a(?=\s|$)/.test(attrs))
+    return lang.analysis ? { lang: lang.analysis } : { lang: undefined, missing: "analysis" };
+  return { lang: undefined };
+}
+
+interface DivRegion {
+  start: number;
+  end: number;
+  lang: string | undefined;
+}
+
+/**
+ * The `:::` divs of an fwmd file with the language each gives its content (R-L1-1): its own `lang=`, else the
+ * enclosing div's. A fence with attributes opens a div, a bare one closes the innermost; an unclosed div runs to
+ * the end of the file.
+ */
+function divRegions(raw: string, lang: Lang): DivRegion[] {
+  const out: DivRegion[] = [];
+  const stack: DivRegion[] = [];
+  for (const m of raw.matchAll(/^[ \t]*:{3,}[ \t]*(.*?)[ \t]*$/gm)) {
+    const rest = m[1] as string;
+    const at = m.index;
+    if (rest === "") {
+      const top = stack.pop();
+      if (top) top.end = at;
+      continue;
+    }
+    const attrs = rest.startsWith("{") ? rest.replace(/^\{|\}$/g, "") : rest;
+    const own =
+      langAttr(attrs) ??
+      (/(?:^|\s)\.v(?=\s|$)/.test(attrs) ? lang.vernacular : undefined) ??
+      (/(?:^|\s)\.a(?=\s|$)/.test(attrs) ? lang.analysis : undefined);
+    const region = {
+      start: at + m[0].length,
+      end: raw.length,
+      lang: own ?? stack.at(-1)?.lang,
+    };
+    stack.push(region);
+    out.push(region);
   }
-  if (/(?:^|\s)\.v(?=\s|$)/.test(attrs)) return lang.vernacular ?? UNNAMED_VERNACULAR;
-  return undefined;
+  return out;
 }
 
 /** Applies fwmd bracketed spans `[x]{lang=ar}` and trailing link attributes: removes the markup, tags languages. */
 function applyFwmdSpans(
   items: Item[],
   lang: Lang,
+  base: SpanLang,
+  diagnostics: Diagnostic[],
 ): { items: Item[]; langs: SpanLang[]; groups: number[] } {
   const ch = items.map((it) =>
     it === BREAK
@@ -181,7 +235,7 @@ function applyFwmdSpans(
   );
   const s = ch.join("");
   const removed = new Array<boolean>(items.length).fill(false);
-  const langs = new Array<SpanLang>(items.length).fill(undefined);
+  const langs = new Array<SpanLang>(items.length).fill(base);
   const groups = new Array<number>(items.length).fill(0);
   const drop = (a: number, b: number) => {
     for (let k = a; k < b; k++) removed[k] = true;
@@ -194,11 +248,24 @@ function applyFwmdSpans(
     const inner = (m[1] as string).length;
     drop(open, open + 1);
     drop(open + 1 + inner, m.index + m[0].length);
-    const l = attrLanguage(m[2] as string, lang);
+    const r = attrLanguage(m[2] as string, lang);
+    if (r.missing) {
+      const first = items[open + 1 + inner + 1] as Unit;
+      const last = items[m.index + m[0].length - 1] as Unit;
+      diagnostics.push({
+        severity: "error",
+        code: r.missing === "vernacular" ? "fwmd.lang.no-vernacular" : "fwmd.lang.no-analysis",
+        message:
+          r.missing === "vernacular"
+            ? "This span says .v, but the front matter has no `vernacular:` tag, so it has no language."
+            : "This span says .a, but the front matter has no `analysis:` tag, so it has no language.",
+        raw: [first.raw, last.raw + last.rawLength],
+      });
+    }
     g++;
     for (let k = open + 1; k < open + 1 + inner; k++) {
       groups[k] = g;
-      langs[k] = l;
+      langs[k] = r.lang ?? (r.missing ? undefined : base);
     }
   }
   const keep: Item[] = [];
@@ -232,13 +299,7 @@ function toSpans(
     cur = [];
     if (units.length === 0) return;
     const { text, map, raw } = spanFromUnits(units);
-    spans.push(
-      curLang === UNNAMED_VERNACULAR
-        ? { text, raw, map, vernacular: true }
-        : curLang
-          ? { text, raw, map, languages: [curLang] }
-          : { text, raw, map },
-    );
+    spans.push(curLang ? { text, raw, map, languages: [curLang] } : { text, raw, map });
   };
   items.forEach((it, k) => {
     if (it === BREAK) {
@@ -269,16 +330,21 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
       });
       const c = new Collector(masked);
       c.walk(tree);
-      let lang: Lang = { ws: (id) => id };
+      const lang: Lang = {};
+      let divs: DivRegion[] = [];
       if (fwmd) {
         const fm = parseFrontMatter(raw.replace(/\r\n/g, "\n")).frontMatter;
-        // The front matter's keys and `vernacular` are BCP 47 tags now, so a name is its own language.
-        lang = { ws: (id) => id, vernacular: fm?.vernacular };
+        lang.vernacular = fm?.vernacular;
+        lang.analysis = fm?.analysis;
+        divs = divRegions(raw, lang);
       }
       const spans: Span[] = [];
       for (const items of c.blocks) {
         if (fwmd) {
-          const r = applyFwmdSpans(items, lang);
+          const at = (items.find((it) => typeof it === "object") as Unit | undefined)?.raw;
+          const div =
+            at === undefined ? undefined : divs.findLast((d) => d.start <= at && at < d.end);
+          const r = applyFwmdSpans(items, lang, div?.lang, c.diagnostics);
           for (const span of toSpans(r.items, r.langs, r.groups)) spans.push(span);
         } else {
           for (const span of toSpans(
@@ -297,5 +363,5 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
 /** CommonMark prose: skips code, HTML, URLs, link targets and front matter. */
 export const markdownExtractor: Extractor = makeExtractor("markdown", "markdown", false);
 
-/** FieldWorks markdown: markdown plus `[text]{ws=..}` / `{.v}` language spans. */
+/** FieldWorks markdown: markdown plus FWMD language: `[text]{lang=..}` / `{.v}` / `{.a}` spans and `::: {lang=..}` divs. Unmarked text has no language. */
 export const fwmdExtractor: Extractor = makeExtractor("fwmd", "fwmd", true);

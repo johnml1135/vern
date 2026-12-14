@@ -1,4 +1,3 @@
-import { isGuideFile } from "@vern/fwmd";
 import type { ResolvedConfig } from "../config/types.ts";
 import { fileLanguages } from "./file.ts";
 import { type LanguageSources, lookupFolderLanguages } from "./resolve.ts";
@@ -9,10 +8,6 @@ export interface LanguageSettings {
   config?: Pick<ResolvedConfig, "languages" | "languageMap">;
   /** The project default (L21): the FieldWorks project's default vernacular writing system. */
   projectDefault: string;
-  /** The project's default analysis writing system: what unmarked text in a `.fw.md` file is. */
-  projectAnalysis?: string;
-  /** The project's vernacular writing-system tags (see `LanguageSources.vernacular`). */
-  projectVernacular?: readonly string[];
 }
 
 /** A file as the host read it; `path` is relative to the workspace, `/` or `\` separated. */
@@ -35,11 +30,7 @@ export function languageSourcesFor(
   settings: LanguageSettings,
   file: LanguageFile,
 ): LanguageSources {
-  // Unmarked text in an fwmd file is analysis (fieldworks-markdown.md): without a front-matter
-  // `analysis`, the project's analysis language stands for it.
-  const analysis =
-    isGuideFile(file.path) && settings.projectAnalysis ? [settings.projectAnalysis] : undefined;
-  const file_ = fileLanguages(file.path, file.text) ?? analysis;
+  const file_ = fileLanguages(file.path, file.text);
   const folder = settings.config
     ? lookupFolderLanguages(settings.config.languageMap, file.path)
     : undefined;
@@ -47,7 +38,6 @@ export function languageSourcesFor(
     ...(file_ ? { file: file_ } : {}),
     ...(folder ? { folder } : {}),
     ...(settings.config?.languages.length ? { config: settings.config.languages } : {}),
-    ...(settings.projectVernacular?.length ? { vernacular: settings.projectVernacular } : {}),
     default: settings.projectDefault,
   };
 }

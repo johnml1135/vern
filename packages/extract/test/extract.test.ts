@@ -399,30 +399,63 @@ describe("usfm", () => {
   });
 });
 
-describe("a {.v} span in a file that names no vernacular (#245)", () => {
-  const spans = (raw: string) =>
-    fwmdExtractor.extract(raw).spans.map((s) => [s.text, s.languages, s.vernacular]);
-  const fm = (ws: string) => `---\nfwmd: 1\n${ws}---\n\n`;
+describe("FWMD language on spans and divs (#316)", () => {
+  const fm = (body: string) => `---\nfwmd: 1\n${body}---\n\n`;
+  const langs = (raw: string) =>
+    fwmdExtractor.extract(raw).spans.map((s) => [s.text, s.languages] as const);
 
-  it("is marked vernacular, not given a language and not left looking like the file's analysis text", () => {
-    expect(spans("A note: [மரம்]{.v} and [செல்]{.v} are words.")).toEqual([
-      ["A note:", undefined, undefined],
-      ["மரம்", undefined, true],
-      ["and", undefined, undefined],
-      ["செல்", undefined, true],
-      ["are words.", undefined, undefined],
+  it("leaves unmarked text without a language: it is neither analysis nor the host's vernacular", () => {
+    expect(langs(`${fm('analysis: "en"\nvernacular: "ta"\n')}Plain [மரம்]{lang=ta} text.\n`)).toEqual([
+      ["Plain", undefined],
+      ["மரம்", ["ta"]],
+      ["text.", undefined],
     ]);
   });
-
-  it("still takes the language the front matter names, and an explicit lang=", () => {
-    const named = `${fm('vernacular: "ta-IN"\nwriting-systems:\n  ta-IN:\n    font: "Noto Sans Tamil"\n')}x [மரம்]{.v} [a]{lang=ar}\n`;
-    expect(spans(named)).toEqual([
-      ["x", undefined, undefined],
-      ["மரம்", ["ta-IN"], undefined],
-      ["a", ["ar"], undefined],
+  it(".v takes the front matter's vernacular and .a its analysis", () => {
+    const raw = `${fm('vernacular: "ta-IN"\nanalysis: "en"\n')}[மரம்]{.v} and [tree]{.a}\n`;
+    expect(langs(raw)).toEqual([
+      ["மரம்", ["ta-IN"]],
+      ["and", undefined],
+      ["tree", ["en"]],
     ]);
-    // Front matter with no vernacular is the same as none.
-    expect(spans(`${fm('analysis: "en"\n')}[மரம்]{.v}\n`)).toEqual([["மரம்", undefined, true]]);
+  });
+  it(".v with no vernacular and .a with no analysis give the FWMD diagnostic and no language", () => {
+    const raw = `${fm("")}[மரம்]{.v} [tree]{.a}\n`;
+    const r = fwmdExtractor.extract(raw);
+    expect(r.spans.map((s) => [s.text, s.languages])).toEqual([
+      ["மரம்", undefined],
+      ["tree", undefined],
+    ]);
+    expect(r.diagnostics.map((d) => [d.severity, d.code, raw.slice(...d.raw)])).toEqual([
+      ["error", "fwmd.lang.no-vernacular", "{.v}"],
+      ["error", "fwmd.lang.no-analysis", "{.a}"],
+    ]);
+  });
+  it("a div with lang= gives its paragraphs and table cells that language; a span inside wins", () => {
+    const raw = `${fm("")}before\n\n::: {lang=ar dir=rtl}\n\nمرحبا [word]{lang=en}\n\n| a | b |\n|---|---|\n| x | y |\n\n:::\n\nafter\n`;
+    expect(langs(raw)).toEqual([
+      ["before", undefined],
+      ["مرحبا", ["ar"]],
+      ["word", ["en"]],
+      ["a", ["ar"]],
+      ["b", ["ar"]],
+      ["x", ["ar"]],
+      ["y", ["ar"]],
+      ["after", undefined],
+    ]);
+  });
+  it("nested divs: the inner lang wins, and a div without lang keeps the outer one", () => {
+    const raw = `::: {lang=ar}\n\nA\n\n::: {lang=ta}\n\nB\n\n:::\n\nC\n\n::: {.interlinear}\n\nD\n\n:::\n\n:::\n\nE\n`;
+    expect(langs(`${fm("")}${raw}`).map(([t, l]) => `${t}:${l?.[0]}`)).toEqual([
+      "A:ar",
+      "B:ta",
+      "C:ar",
+      "D:ar",
+      "E:undefined",
+    ]);
+  });
+  it("refuses ws=: the span has no language", () => {
+    expect(langs(`${fm("")}[x]{ws=ta}\n`)).toEqual([["x", undefined]]);
   });
 });
 

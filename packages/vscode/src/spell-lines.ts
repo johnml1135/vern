@@ -26,11 +26,11 @@ export function alignToLines(doc: LineDoc, [a, b]: Span): Span {
   ];
 }
 
-/** What marks a language: brackets and braces, `ws=`, `.v`, a front matter fence. */
-const MARKUP = /[{}[\]]|ws=|\.v\b|^---/;
+/** What marks a language: brackets and braces, `lang=`, `.v`, `.a`, a `:::` div fence, a front matter fence. */
+const MARKUP = /[{}[\]]|lang=|\.[va]\b|^:::|^---/;
 
 /** The text holds language markup (a deleted piece of it could have changed spans on other lines). */
-export const hasMarkup = (text: string): boolean => /[{}[\]]|ws=|\.v\b|^---/m.test(text);
+export const hasMarkup = (text: string): boolean => new RegExp(MARKUP.source, "m").test(text);
 
 /**
  * Whether an edit may change a language span's effect on other lines: its lines (in the text as it is now) hold

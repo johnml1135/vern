@@ -94,13 +94,7 @@ export function createLanguageHost(deps: LanguageHostDeps): LanguageHost {
     const ws = deps.index()?.ws() ?? [];
     const projectDefault = projectDefaultLanguage(ws);
     if (!projectDefault) return undefined;
-    const projectAnalysis = projectDefaultLanguage(ws, "analysis");
-    const projectVernacular = ws.filter((w) => w.kind === "vern").map((w) => w.id);
-    const base = {
-      projectDefault,
-      ...(projectAnalysis ? { projectAnalysis } : {}),
-      projectVernacular,
-    };
+    const base = { projectDefault };
     const folders = deps.folders().map((f) => resolve(f));
     const settings = new Map<string, LanguageSettings>();
     const looks = new Map<string, ProjectVernacular>();

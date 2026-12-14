@@ -191,7 +191,7 @@ describe("SpellController checks the whole document: what is in view first, then
     t.c.schedule(t.doc, undefined, [{ start: 26, oldLength: 0, newLength: 2 }]);
     await vi.advanceTimersByTimeAsync(20);
     expect(last(t.ranges)).toEqual([18, 29]);
-    t.doc.text = "bad1 [ok1]{ws=ar}\nbad2 ok2\nbad3 ok3 x\n";
+    t.doc.text = "bad1 [ok1]{lang=ar}\nbad2 ok2\nbad3 ok3 x\n";
     t.doc.version = 3;
     t.c.schedule(t.doc, undefined, [{ start: 5, oldLength: 0, newLength: 9 }]);
     await vi.advanceTimersByTimeAsync(20);
@@ -341,14 +341,14 @@ describe("SpellController checks the whole document: what is in view first, then
       return { ranges: last(t.ranges), length: t.doc.text.length };
     };
 
-    it("rereads the whole document after `]{ws=..}` is deleted", async () => {
-      const text = "bad1 [ok1]{ws=ar}\nbad2 ok2\nbad3 ok3\n";
-      const r = await deleted(text, text.indexOf("]{ws=ar}"), 8);
+    it("rereads the whole document after `]{lang=..}` is deleted", async () => {
+      const text = "bad1 [ok1]{lang=ar}\nbad2 ok2\nbad3 ok3\n";
+      const r = await deleted(text, text.indexOf("]{lang=ar}"), 8);
       expect(r.ranges).toEqual([0, r.length]);
     });
 
     it("rereads the whole document after `[` is deleted", async () => {
-      const text = "bad1 [ok1]{ws=ar}\nbad2 ok2\nbad3 ok3\n";
+      const text = "bad1 [ok1]{lang=ar}\nbad2 ok2\nbad3 ok3\n";
       const r = await deleted(text, 5, 1);
       expect(r.ranges).toEqual([0, r.length]);
     });
