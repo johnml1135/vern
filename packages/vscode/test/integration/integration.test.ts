@@ -672,8 +672,8 @@ suite("vern integration on the tam sample", () => {
     }
     // The planted words: exactly their planted counts, files and file:line places.
     for (const u of m.unknown) {
-      const row = found.g.words.find((w) => w.word === u.word);
-      assert.deepStrictEqual([row?.count, row?.files], [u.tokens, u.files.length], u.word);
+      const entry: { count: number; files: number } | undefined = found.g.words.find((w) => w.word === u.word);
+      assert.deepStrictEqual([entry?.count, entry?.files], [u.tokens, u.files.length], u.word);
       const places = api.wordPlaces(project, u.word);
       assert.deepStrictEqual(
         places.map((p) => [p.path, p.count]).sort(),
