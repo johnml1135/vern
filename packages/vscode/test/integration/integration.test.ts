@@ -556,211 +556,230 @@ suite("vern integration on the tam sample", () => {
   test("gloss fences in a real-sized Guide: the sample's Guide converted, 60 more glosses, read with no error, round-tripped, drawn in the Guide view and the live editor (#317)", async () => {
     const dir = join(m.workspace, "guide-gloss");
     mkdirSync(dir, { recursive: true });
-    // The sample's own Guide still has the old {.interlinear} div; motif-cli converts it, so the test converts a copy.
-    const original = readFileSync(join(m.workspace, m.guide), "utf8");
-    const old = [...original.matchAll(/::: \{\.interlinear\}\n([\s\S]*?)\n:::/g)];
-    assert.ok(old.length >= 2, `the sample Guide has ${old.length} old examples`);
-    const strip = (v: string) => v.replace(/\[([^\]]*)\]\{\.v\}/g, "$1");
-    const converted = original.replace(
-      /::: \{\.interlinear\}\n([\s\S]*?)\n:::/g,
-      (_all, body: string) => {
-        const d = new Map(
-          body
-            .split("\n")
-            .map((l) => [l.split(":")[0]?.trim(), strip(l.slice(l.indexOf(":") + 1).trim())]),
-        );
-        return [
-          "```{.gloss}",
-          `\\tx-ta  ${d.get("word")}`,
-          `\\mb-ta  ${d.get("morphemes")}`,
-          `\\ge-en  ${d.get("gloss")}`,
-          `\\ft-en  ${d.get("translation")}`,
-          "```",
-        ].join("\n");
-      },
-    );
-    assert.ok(!converted.includes("{.interlinear}"), "every old example is converted");
-    // Dozens of glosses: 60 sections, each with a gloss and an example group of two, on tam words that parse.
-    const front = [
-      "---",
-      "fwmd: 1",
-      "vernacular: ta",
-      "analysis: en",
-      "writing-systems:",
-      "  ta:",
-      "    font: Noto Sans Tamil",
-      "  en:",
-      "    font: Charis SIL",
-      "---",
-      "",
-    ];
-    // What the real engine says about two words, so the planted examples need no guessing: the root of சென்றான்
-    // (headword and gloss) and a morpheme that belongs to another word, வருவான்.
-    const analysisOf = async (word: string) => {
-      await vscode.commands.executeCommand("vern.showAnalysis", { word });
-      await until(() => api.lastAnalysis()?.word === word, `the analysis of ${word}`, 60_000);
-      return api.lastAnalysis()?.analyses[0]?.morphs ?? [];
-    };
-    const rootMorph = (await analysisOf("சென்றான்"))[0];
-    assert.ok(
-      rootMorph?.headword && rootMorph.gloss,
-      `a root with a gloss: ${JSON.stringify(rootMorph)}`,
-    );
-    const otherMorph = (await analysisOf("வருவான்")).find((x) => x.headword !== rootMorph.headword);
-    assert.ok(otherMorph?.headword && otherMorph.gloss, "a morpheme of another word");
-    // Planted, one of each: an unknown morpheme at the top gloss of section 10, an analysis that differs in member b
-    // of section 20's group, a word that does not parse in member a of section 40's group.
-    const plant: Record<string, { tx?: string; mb: string; ge: string }> = {
-      "ex-10": { mb: "xyzzy", ge: "thing" },
-      "ex-20b": { mb: otherMorph.headword, ge: otherMorph.gloss },
-      "ex-40a": { tx: m.wordList.misspelling, mb: rootMorph.headword, ge: rootMorph.gloss },
-    };
-    const sections = Array.from({ length: 60 }, (_, i) => {
-      const w = ROOT_FORMS[i % ROOT_FORMS.length] as string;
-      const gloss = (id: string) => {
-        const p = plant[id];
-        return [
-          `\`\`\`{.gloss #${id}}`,
-          `\\tx-ta  ${p?.tx ?? w}`,
-          `\\mb-ta  ${p?.mb ?? rootMorph.headword}`,
-          `\\ge-en  ${p?.ge ?? rootMorph.gloss}`,
-          `\\ft-en  he went`,
-          "```",
-        ].join("\n");
-      };
-      return [
-        `## Section ${i + 1}`,
-        "",
-        `Example ${i + 1} is in the list below.`,
-        "",
-        gloss(`ex-${i + 1}`),
-        "",
-        `::: {.example #grp-${i + 1}}`,
-        "",
-        gloss(`ex-${i + 1}a`),
-        "",
-        gloss(`ex-${i + 1}b`),
-        "",
-        ":::",
-        "",
-        `See [(${2 * i + 1})](#ex-${i + 1}).`,
-        "",
-      ].join("\n");
-    });
-    const real = [...front, ...sections].join("\n");
-    const realFile = join(dir, "glosses.fw.md");
-    writeFileSync(realFile, real);
-    const convertedFile = join(dir, "sample-converted.fw.md");
-    writeFileSync(convertedFile, converted);
-
-    await timed("guide", "gloss fences: read, round trip, preview", async () => {
-      const { parse, readGuide, serialize, glossBlocks } = await import("@vern/fwmd");
-      for (const [name, text, glosses] of [
-        ["generated", real, 180],
-        ["converted sample", converted, old.length],
-      ] as const) {
-        // The sample is a whole-Guide export (one record per section): readGuide reads it as one Guide.
-        const doc =
-          name === "generated"
-            ? parse(text, {})
-            : readGuide(text, {
-                exportProject: { analysis: "en", vernacular: "ta", writingSystems: {} },
-              }).document;
-        assert.deepStrictEqual(
-          // The sample's own Guide has unmarked {.v} spans (no front-matter vernacular): not what this test is about.
-          doc.findings
-            .filter(
-              (f) =>
-                f.severity === "error" && (name === "generated" || f.id.startsWith("fwmd.gloss.")),
-            )
-            .map((f) => f.id),
-          [],
-          `${name} reads with no error`,
-        );
-        assert.strictEqual(
-          glossBlocks(doc).length >= glosses,
-          true,
-          `${name}: ${glossBlocks(doc).length} glosses`,
-        );
-        if (name === "generated")
-          assert.strictEqual(serialize(doc), text, `${name} round-trips byte for byte`);
-        assert.ok(
-          doc.findings.every((f) => !f.id.startsWith("fwmd.gloss.")),
-          `${name}: no gloss finding`,
-        );
-      }
-      assert.ok(real.split("\n").length > 900, "the generated Guide is hundreds of lines");
-
-      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(realFile));
-      assert.strictEqual(doc.languageId, "fwmd");
-      await vscode.window.showTextDocument(doc);
-      await vscode.commands.executeCommand("vern.guide.openPreview");
-      await until(
-        () =>
-          (api.guide.lastPreview()?.document.blocks.filter((b) => b.kind === "gloss").length ?? 0) >
-          0,
-        "the preview to hold the gloss blocks",
-        60_000,
+    try {
+      // The sample's own Guide still has the old {.interlinear} div; motif-cli converts it, so the test converts a copy.
+      const original = readFileSync(join(m.workspace, m.guide), "utf8");
+      const old = [...original.matchAll(/::: \{\.interlinear\}\n([\s\S]*?)\n:::/g)];
+      assert.ok(old.length >= 2, `the sample Guide has ${old.length} old examples`);
+      const strip = (v: string) => v.replace(/\[([^\]]*)\]\{\.v\}/g, "$1");
+      const converted = original.replace(
+        /::: \{\.interlinear\}\n([\s\S]*?)\n:::/g,
+        (_all, body: string) => {
+          const d = new Map(
+            body
+              .split("\n")
+              .map((l) => [l.split(":")[0]?.trim(), strip(l.slice(l.indexOf(":") + 1).trim())]),
+          );
+          return [
+            "```{.gloss}",
+            `\\tx-ta  ${d.get("word")}`,
+            `\\mb-ta  ${d.get("morphemes")}`,
+            `\\ge-en  ${d.get("gloss")}`,
+            `\\ft-en  ${d.get("translation")}`,
+            "```",
+          ].join("\n");
+        },
       );
-      const blocks = api.guide.lastPreview()?.document.blocks ?? [];
-      assert.strictEqual(blocks.filter((b) => b.kind === "gloss").length, 60);
-      assert.strictEqual(blocks.filter((b) => b.kind === "example").length, 60);
-
-      // The Guide's engine checks on the real-sized Guide, against the pinned PanGloss: exactly the three planted
-      // findings, each on its line and word, and nothing from the other 177 glosses.
-      const report = await vscode.commands.executeCommand<GuideRunReport>(
-        "vern.guide.run",
-        doc.uri,
-      );
-      assert.strictEqual(report?.state, "ran");
-      const wanted = [
-        "vern.guide.interlinear-not-parsing",
-        "guide.interlinear-unknown-morpheme",
-        "vern.guide.interlinear-analysis-differs",
+      assert.ok(!converted.includes("{.interlinear}"), "every old example is converted");
+      // Dozens of glosses: 60 sections, each with a gloss and an example group of two, on tam words that parse.
+      const front = [
+        "---",
+        "fwmd: 1",
+        "vernacular: ta",
+        "analysis: en",
+        "writing-systems:",
+        "  ta:",
+        "    font: Noto Sans Tamil",
+        "  en:",
+        "    font: Charis SIL",
+        "---",
+        "",
       ];
-      const found = () =>
-        vscode.languages
-          .getDiagnostics(doc.uri)
-          .filter((d) => typeof d.code === "string" && /guide\.interlinear-/.test(d.code))
-          .map((d) => ({
-            code: d.code as string,
-            line: d.range.start.line,
-            word: doc.getText(d.range),
-          }))
-          .sort((x, y) => x.line - y.line);
-      await until(
-        () => wanted.every((c) => found().some((f) => f.code === c)),
-        "the three planted gloss findings",
-        120_000,
+      // What the real engine says about two words, so the planted examples need no guessing: the root of சென்றான்
+      // (headword and gloss) and a morpheme that belongs to another word, வருவான்.
+      const analysisOf = async (word: string) => {
+        await vscode.commands.executeCommand("vern.showAnalysis", { word });
+        await until(() => api.lastAnalysis()?.word === word, `the analysis of ${word}`, 60_000);
+        return api.lastAnalysis()?.analyses[0]?.morphs ?? [];
+      };
+      // One word each in mb and ge: no spaces or hyphens inside a morpheme or a gloss.
+      const plain = (v: string) =>
+        v
+          .trim()
+          .replace(/^[-=]+|[-=]+$/g, "")
+          .replace(/[\s\-=]+/g, ".");
+      const rawRoot = (await analysisOf("சென்றான்"))[0];
+      console.log(`[integration] gloss root morph: ${JSON.stringify(rawRoot)}`);
+      const rootMorph = rawRoot && {
+        headword: plain(rawRoot.headword),
+        gloss: plain(rawRoot.gloss),
+      };
+      assert.ok(
+        rootMorph?.headword && rootMorph.gloss,
+        `a root with a gloss: ${JSON.stringify(rootMorph)}`,
       );
-      const lines = real.split("\n");
-      const at = (id: string, tier: number) => lines.findIndex((l) => l.includes(`#${id}}`)) + tier;
-      assert.deepStrictEqual(found(), [
-        { code: "guide.interlinear-unknown-morpheme", line: at("ex-10", 2), word: "xyzzy" },
-        {
-          code: "vern.guide.interlinear-analysis-differs",
-          line: at("ex-20b", 1),
-          word: ROOT_FORMS[19 % ROOT_FORMS.length] as string,
-        },
-        {
-          code: "vern.guide.interlinear-not-parsing",
-          line: at("ex-40a", 1),
-          word: m.wordList.misspelling,
-        },
-      ]);
-    });
-    await takeScreenshot("gloss-guide-view", { theme: "both", settleMs: 3000 });
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      const other = (await analysisOf("வருவான்")).find(
+        (x) => plain(x.headword) !== rootMorph.headword,
+      );
+      console.log(`[integration] gloss other morph: ${JSON.stringify(other)}`);
+      assert.ok(other?.headword && other.gloss, "a morpheme of another word");
+      const otherMorph = { headword: plain(other.headword), gloss: plain(other.gloss) };
+      // Planted, one of each: an unknown morpheme at the top gloss of section 10, an analysis that differs in member b
+      // of section 20's group, a word that does not parse in member a of section 40's group.
+      const plant: Record<string, { tx?: string; mb: string; ge: string }> = {
+        "ex-10": { mb: "xyzzy", ge: "thing" },
+        "ex-20b": { mb: otherMorph.headword, ge: otherMorph.gloss },
+        "ex-40a": { tx: m.wordList.misspelling, mb: rootMorph.headword, ge: rootMorph.gloss },
+      };
+      const sections = Array.from({ length: 60 }, (_, i) => {
+        const w = ROOT_FORMS[i % ROOT_FORMS.length] as string;
+        const gloss = (id: string) => {
+          const p = plant[id];
+          return [
+            `\`\`\`{.gloss #${id}}`,
+            `\\tx-ta  ${p?.tx ?? w}`,
+            `\\mb-ta  ${p?.mb ?? rootMorph.headword}`,
+            `\\ge-en  ${p?.ge ?? rootMorph.gloss}`,
+            `\\ft-en  he went`,
+            "```",
+          ].join("\n");
+        };
+        return [
+          `## Section ${i + 1}`,
+          "",
+          `Example ${i + 1} is in the list below.`,
+          "",
+          gloss(`ex-${i + 1}`),
+          "",
+          `::: {.example #grp-${i + 1}}`,
+          "",
+          gloss(`ex-${i + 1}a`),
+          "",
+          gloss(`ex-${i + 1}b`),
+          "",
+          ":::",
+          "",
+          `See [(${2 * i + 1})](#ex-${i + 1}).`,
+          "",
+        ].join("\n");
+      });
+      const real = [...front, ...sections].join("\n");
+      const realFile = join(dir, "glosses.fw.md");
+      writeFileSync(realFile, real);
+      const convertedFile = join(dir, "sample-converted.fw.md");
+      writeFileSync(convertedFile, converted);
 
-    await vscode.commands.executeCommand(
-      "vscode.openWith",
-      vscode.Uri.file(realFile),
-      "vern.fwmdLive",
-    );
-    await takeScreenshot("gloss-live-editor", { theme: "both", settleMs: 4000 });
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await timed("guide", "gloss fences: read, round trip, preview", async () => {
+        const { parse, readGuide, serialize, glossBlocks } = await import("@vern/fwmd");
+        for (const [name, text, glosses] of [
+          ["generated", real, 180],
+          ["converted sample", converted, old.length],
+        ] as const) {
+          // The sample is a whole-Guide export (one record per section): readGuide reads it as one Guide.
+          const doc =
+            name === "generated"
+              ? parse(text, {})
+              : readGuide(text, {
+                  exportProject: { analysis: "en", vernacular: "ta", writingSystems: {} },
+                }).document;
+          assert.deepStrictEqual(
+            // The sample's own Guide has unmarked {.v} spans (no front-matter vernacular): not what this test is about.
+            doc.findings
+              .filter(
+                (f) =>
+                  f.severity === "error" &&
+                  (name === "generated" || f.id.startsWith("fwmd.gloss.")),
+              )
+              .map((f) => f.id),
+            [],
+            `${name} reads with no error`,
+          );
+          assert.strictEqual(
+            glossBlocks(doc).length >= glosses,
+            true,
+            `${name}: ${glossBlocks(doc).length} glosses`,
+          );
+          if (name === "generated")
+            assert.strictEqual(serialize(doc), text, `${name} round-trips byte for byte`);
+          assert.ok(
+            doc.findings.every((f) => !f.id.startsWith("fwmd.gloss.")),
+            `${name}: no gloss finding`,
+          );
+        }
+        assert.ok(real.split("\n").length > 900, "the generated Guide is hundreds of lines");
 
-    rmSync(dir, { recursive: true, force: true });
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(realFile));
+        assert.strictEqual(doc.languageId, "fwmd");
+        await vscode.window.showTextDocument(doc);
+        await vscode.commands.executeCommand("vern.guide.openPreview");
+        await until(
+          () =>
+            (api.guide.lastPreview()?.document.blocks.filter((b) => b.kind === "gloss").length ??
+              0) > 0,
+          "the preview to hold the gloss blocks",
+          60_000,
+        );
+        const blocks = api.guide.lastPreview()?.document.blocks ?? [];
+        assert.strictEqual(blocks.filter((b) => b.kind === "gloss").length, 60);
+        assert.strictEqual(blocks.filter((b) => b.kind === "example").length, 60);
+
+        // The Guide's engine checks on the real-sized Guide, against the pinned PanGloss: exactly the three planted
+        // findings, each on its line and word, and nothing from the other 177 glosses.
+        const report = await vscode.commands.executeCommand<GuideRunReport>(
+          "vern.guide.run",
+          doc.uri,
+        );
+        assert.strictEqual(report?.state, "ran");
+        const wanted = [
+          "vern.guide.interlinear-not-parsing",
+          "guide.interlinear-unknown-morpheme",
+          "vern.guide.interlinear-analysis-differs",
+        ];
+        const found = () =>
+          vscode.languages
+            .getDiagnostics(doc.uri)
+            .filter((d) => typeof d.code === "string" && /guide\.interlinear-/.test(d.code))
+            .map((d) => ({
+              code: d.code as string,
+              line: d.range.start.line,
+              word: doc.getText(d.range),
+            }))
+            .sort((x, y) => x.line - y.line);
+        await until(
+          () => wanted.every((c) => found().some((f) => f.code === c)),
+          "the three planted gloss findings",
+          120_000,
+        );
+        const lines = real.split("\n");
+        const at = (id: string, tier: number) =>
+          lines.findIndex((l) => l.includes(`#${id}}`)) + tier;
+        assert.deepStrictEqual(found(), [
+          { code: "guide.interlinear-unknown-morpheme", line: at("ex-10", 2), word: "xyzzy" },
+          {
+            code: "vern.guide.interlinear-analysis-differs",
+            line: at("ex-20b", 1),
+            word: ROOT_FORMS[19 % ROOT_FORMS.length] as string,
+          },
+          {
+            code: "vern.guide.interlinear-not-parsing",
+            line: at("ex-40a", 1),
+            word: m.wordList.misspelling,
+          },
+        ]);
+      });
+      await takeScreenshot("gloss-guide-view", { theme: "both", settleMs: 3000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+      await vscode.commands.executeCommand(
+        "vscode.openWith",
+        vscode.Uri.file(realFile),
+        "vern.fwmdLive",
+      );
+      await takeScreenshot("gloss-live-editor", { theme: "both", settleMs: 4000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("spell check of a Guide with lang= spans: only the Tamil spans are checked, unmarked text and other languages are left alone (#316)", async () => {
