@@ -107,7 +107,9 @@ describe("languageSourcesFor and precedence", () => {
   });
   it("an fwmd file declares no file level, whatever the project's analysis language is", () => {
     expect(languageSourcesFor(settings(), { path: "x.fw.md", text: FWMD })).toEqual({});
-    expect(resolveSpanLanguages({}, languageSourcesFor(settings(), { path: "x.fw.md", text: FWMD }))).toEqual({
+    expect(
+      resolveSpanLanguages({}, languageSourcesFor(settings(), { path: "x.fw.md", text: FWMD })),
+    ).toEqual({
       languages: [],
       source: "none",
     });

@@ -44,11 +44,10 @@ describe.skipIf(!bin || !tam)("FWMD language on the tam sample grammar (#316)", 
     const lines: string[] = [
       "---\nfwmd: 1\nvernacular: ta\nanalysis: en\nwriting-systems:\n  ta:\n    font: Noto Sans Tamil\n  en:\n    font: Charis SIL\n---\n",
     ];
-    const marked = new Set<string>();
     for (let i = 0; i < tamil.length; i += 3) {
-      const [a, b, c] = [tamil[i], tamil[i + 1], tamil[i + 2]] as string[];
-      marked.add(a);
-      if (b) marked.add(b);
+      const a = tamil[i] as string;
+      const b = tamil[i + 1];
+      const c = tamil[i + 2];
       lines.push(
         `Unmarked english note ${i} says [${a}]{lang=ta} and ${b ? `[${b}]{.v}` : ""} but [shelf${i}]{lang=en} ${c ?? ""}\n`,
       );

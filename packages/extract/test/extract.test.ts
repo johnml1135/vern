@@ -405,7 +405,9 @@ describe("FWMD language on spans and divs (#316)", () => {
     fwmdExtractor.extract(raw).spans.map((s) => [s.text, s.languages] as const);
 
   it("leaves unmarked text without a language: it is neither analysis nor the host's vernacular", () => {
-    expect(langs(`${fm('analysis: "en"\nvernacular: "ta"\n')}Plain [மரம்]{lang=ta} text.\n`)).toEqual([
+    expect(
+      langs(`${fm('analysis: "en"\nvernacular: "ta"\n')}Plain [மரம்]{lang=ta} text.\n`),
+    ).toEqual([
       ["Plain", undefined],
       ["மரம்", ["ta"]],
       ["text.", undefined],

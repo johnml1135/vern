@@ -121,7 +121,7 @@ const filterFor = (
     ? {
         tags: routing.catalog.find((c) => c.project === project)?.vernacular ?? [],
         sources: routing.sources,
-        accepts: (languages) => choose(languages) === project,
+        accepts: (languages) => languages.length > 0 && choose(languages) === project,
       }
     : undefined;
 

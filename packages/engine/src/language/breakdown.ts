@@ -61,6 +61,8 @@ export function lensSpans(
 /** How a source reads in a hover and the breakdown. `default` is a guess, so it says so (O25). */
 export function sourceLabel(source: LensSource): string {
   switch (source) {
+    case "none":
+      return "no language";
     case "markup":
       return "markup";
     case "file":

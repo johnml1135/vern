@@ -70,7 +70,8 @@ export function vernacularMatcher(
 ): (l: readonly string[]) => boolean {
   const only = "vernacular";
   const catalog = [{ project: only, vernacular }];
-  return (languages) => chooseGrammar(languages, catalog, only) !== undefined;
+  return (languages) =>
+    languages.length > 0 && chooseGrammar(languages, catalog, only) !== undefined;
 }
 
 /** The tag, among a project's vernacular writing systems, that stands for a span language: the exact tag, else the same language by primary subtag, never across scripts. */
