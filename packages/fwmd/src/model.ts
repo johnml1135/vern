@@ -20,8 +20,15 @@ export interface LinkData extends FwLink {
 /** Text in one writing system with one set of properties; the unit of FieldWorks rich text. */
 export interface Run {
   text: string;
-  /** The resolved writing-system id; never "default". */
+  /**
+   * The BCP 47 tag of the run, as the author wrote it (FWMD R-L1-11), or "" when the text is in no declared
+   * language (FWMD L1: unmarked text). `.v` and `.a` runs carry the front matter's `vernacular` / `analysis` tag.
+   */
   ws: string;
+  /** An explicit `dir=` on the span; it beats every other direction source (FWMD R-L1-9). */
+  dir?: "ltr" | "rtl";
+  /** Attributes FWMD and Motif do not define, kept verbatim (`key=value`, `.class`, `#id`) and written back as they were. */
+  extraAttrs?: string[];
   props?: Props;
   link?: LinkData;
   /** Picture GUID: the run is one U+FFFC. */
@@ -69,17 +76,22 @@ export interface Finding {
   nearest?: string[];
 }
 
+/** One `writing-systems:` entry (FWMD L1); the key is the BCP 47 tag, so the entry has no `lang`. */
 export interface WritingSystem {
-  lang: string;
-  dir: "ltr" | "rtl";
-  font: string;
+  name?: string;
+  font?: string;
+  keyboard?: string;
+  direction?: "ltr" | "rtl";
 }
 
 export interface FrontMatter {
   fwmd: number;
   analysis?: string;
   vernacular?: string;
-  writingSystems: Record<string, WritingSystem>;
+  /** Keyed by the tag as authored; look a tag up with `findWritingSystem` (keys match case-insensitively). */
+  writingSystems?: Record<string, WritingSystem>;
+  /** Front-matter keys FWMD does not define, as raw lines; they survive a rewrite byte for byte. */
+  extra?: string[];
 }
 
 export interface Item {
@@ -127,6 +139,12 @@ export interface DivBlock extends BlockBase {
   style: string;
   props: Props;
   paragraphs: DivParagraph[];
+  /** `lang=` (or the tag `.v` / `.a` stands for) on the div; its runs carry it as `ws` (FWMD R-L1-1, R-L1-3). */
+  lang?: string;
+  /** An explicit `dir=` on the div (FWMD R-L1-9). */
+  dir?: "ltr" | "rtl";
+  /** Attributes FWMD and Motif do not define, kept verbatim. */
+  extraAttrs?: string[];
 }
 export interface TableBlock extends BlockBase {
   kind: "table";
@@ -167,7 +185,7 @@ export type Block =
 
 export interface FwmdDocument {
   frontMatter: FrontMatter | null;
-  /** The defaults in force: the file's front matter wins over the host's. */
+  /** The tags `.a` and `.v` stand for: the file's front matter wins over the host's; "" when none is declared. */
   analysis: string;
   vernacular: string;
   blocks: Block[];
@@ -186,10 +204,18 @@ export interface ProjectObject {
   file?: string;
   caption?: string;
 }
+/** A FieldWorks project's writing system as the host reads it: keyed by the project's id, with the tag as `lang`. */
+export interface ProjectWritingSystem {
+  lang: string;
+  dir: "ltr" | "rtl";
+  font: string;
+}
+
 export interface Project {
+  /** Writing-system ids of the project (keys of `writingSystems`); a file's own front matter wins over them. */
   analysis: string;
   vernacular: string;
-  writingSystems: Record<string, WritingSystem>;
+  writingSystems: Record<string, ProjectWritingSystem>;
   tableStyles?: { header: string; row: string };
   styles?: { paragraph?: string[]; character?: string[] };
   objects?: ProjectObject[];
@@ -225,3 +251,21 @@ export interface WriteOptions {
   projectName?: string;
   mode?: "document" | "inline";
 }
+
+/** The entry of a tag in a `writing-systems` map; keys and tags match case-insensitively (FWMD R-L1-11). */
+export function findWritingSystem(
+  map: Record<string, WritingSystem> | undefined,
+  tag: string,
+): WritingSystem | undefined {
+  if (!map) return undefined;
+  const want = tag.toLowerCase();
+  for (const [k, v] of Object.entries(map)) if (k.toLowerCase() === want) return v;
+  return undefined;
+}
+
+/** FWMD R-L1-2: a language of 2-3 letters or `x`, then subtags of 1-8 letters or digits. */
+export const isLangTag = (tag: string): boolean => /^(?:[A-Za-z]{2,3}|[xX])(?:-[A-Za-z0-9]{1,8})*$/.test(tag);
+
+/** The BCP 47 tag of one of a project's writing systems (its id when the host lists no entry). */
+export const projectTag = (project: Project | undefined, id: string | undefined): string =>
+  id === undefined ? "" : (project?.writingSystems[id]?.lang ?? id);

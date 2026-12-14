@@ -1,4 +1,5 @@
-// YAML front matter of an fwmd file: `fwmd`, `analysis`, `vernacular` and `writingSystems` only.
+// YAML front matter of an fwmd file (FWMD spec L1): `fwmd`, `vernacular`, `analysis` and `writing-systems`. Keys match
+// case-insensitively; any other key is kept as raw lines and written back unchanged.
 import { LineIndex } from "./chars.ts";
 import type { FrontMatter, WritingSystem } from "./model.ts";
 
@@ -72,14 +73,20 @@ export function parseFrontMatter(text: string): FrontMatterResult {
   let vernacular: string | undefined;
   const writingSystems: Record<string, WritingSystem> = {};
   let hasFwmd = false;
+  let hasWritingSystems = false;
   let record = false;
   const keyLines: FrontMatterResult["keyLines"] = {};
   let section: string | null = null;
   let currentWs: string | null = null;
+  const extra: string[] = [];
+  let inExtra = false;
 
   for (let n = 1; n < close; n++) {
     const line = lines[n] ?? "";
-    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    if (line.trim() === "" || line.trimStart().startsWith("#")) {
+      if (inExtra) extra.push(line);
+      continue;
+    }
     if (/^\t/.test(line) || /^ *\t/.test(line)) {
       problem("fwmd.syntax.malformed-attribute", n, "A tab in the front matter's indentation.");
       continue;
@@ -98,10 +105,11 @@ export function parseFrontMatter(text: string): FrontMatterResult {
     }
     const top = /^(?:"(record)"|'(record)'|([A-Za-z_][\w-]*)):(.*)$/.exec(line);
     if (top) {
-      const key = top[1] ?? top[2] ?? top[3] ?? "";
+      const key = (top[1] ?? top[2] ?? top[3] ?? "").toLowerCase();
       const raw = top[4] ?? "";
       section = null;
       currentWs = null;
+      inExtra = false;
       if (key === "fwmd") {
         hasFwmd = true;
         const v = raw.trim();
@@ -113,7 +121,7 @@ export function parseFrontMatter(text: string): FrontMatterResult {
           problem(
             "fwmd.syntax.malformed-attribute",
             n,
-            `\`${key}\` must be one writing-system id.`,
+            `\`${key}\` must be one BCP 47 tag.`,
           );
         } else if (key === "analysis") {
           analysis = v;
@@ -122,27 +130,40 @@ export function parseFrontMatter(text: string): FrontMatterResult {
           vernacular = v;
           keyLines.vernacular = { start: lineStart(n), end: lineEnd(n) };
         }
-      } else if (key === "writingSystems") section = key;
+      } else if (key === "writing-systems") {
+        section = key;
+        hasWritingSystems = true;
+      }
       else if (key === "record") {
         record = true;
         problem("fwmd.record.record-file", n, "A record file is not read as a document.");
+      } else {
+        inExtra = true;
+        extra.push(line);
       }
       continue;
     }
-    if (section === "writingSystems") {
+    if (inExtra) {
+      extra.push(line);
+      continue;
+    }
+    if (section === "writing-systems") {
       const wsHead = /^ {1,4}([^\s:][^:]*):\s*$/.exec(line);
       if (wsHead && !/^ {5,}/.test(line)) {
         currentWs = (wsHead[1] ?? "").replace(/^["']|["']$/g, "");
-        writingSystems[currentWs] = { lang: currentWs, dir: "ltr", font: "" };
+        writingSystems[currentWs] = {};
         continue;
       }
-      const field = /^\s+(lang|dir|font):(.*)$/.exec(line);
+      const field = /^\s+(name|font|keyboard|direction):(.*)$/i.exec(line);
       if (field && currentWs) {
         const v = unquote(field[2] ?? "");
         const ws = writingSystems[currentWs];
         if (v !== null && ws) {
-          if (field[1] === "dir") ws.dir = v === "rtl" ? "rtl" : "ltr";
-          else if (field[1] === "lang") ws.lang = v;
+          const k = (field[1] ?? "").toLowerCase();
+          if (k === "direction") {
+            if (v === "rtl" || v === "ltr") ws.direction = v;
+          } else if (k === "name") ws.name = v;
+          else if (k === "keyboard") ws.keyboard = v;
           else ws.font = v;
         }
       }
@@ -161,7 +182,10 @@ export function parseFrontMatter(text: string): FrontMatterResult {
     );
     return { bodyStart, frontMatter: null, problems, keyLines, refused: true };
   }
-  const frontMatter: FrontMatter = { fwmd: version ?? CURRENT_VERSION, writingSystems };
+  while (extra.length > 0 && (extra.at(-1) ?? "").trim() === "") extra.pop();
+  const frontMatter: FrontMatter = { fwmd: version ?? CURRENT_VERSION };
+  if (hasWritingSystems) frontMatter.writingSystems = writingSystems;
+  if (extra.length > 0) frontMatter.extra = extra;
   if (analysis !== undefined) frontMatter.analysis = analysis;
   if (vernacular !== undefined) frontMatter.vernacular = vernacular;
   return { bodyStart, frontMatter, problems, keyLines, refused: false };

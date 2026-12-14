@@ -17,11 +17,16 @@ import type {
   Run,
   WriteOptions,
 } from "./model.ts";
+import { findWritingSystem, projectTag } from "./model.ts";
 import { fromParagraphs, type StyleNames, styleNames, toParagraphs } from "./paragraphs.ts";
 
 interface Ctx {
+  /** The tag `.a` stands for ("" when none is declared). */
   analysis: string;
+  /** The tag `.v` stands for ("" when none is declared). */
   vernacular: string;
+  /** The language of unmarked text here: "" at the top, the `lang` of the enclosing div inside one. */
+  implicit: string;
   project: Project | undefined;
   opts: WriteOptions;
 }
@@ -101,7 +106,10 @@ const value = (v: string, table = false) => (isBare(v) ? v : quoteValue(v, table
 
 interface Attrs {
   classes: Set<string>;
-  ws?: string;
+  lang?: string;
+  dir?: string;
+  /** Attributes nobody defines, written back as they were read. */
+  extra?: string[];
   customStyle?: string;
   guid?: string;
   tool?: string;
@@ -112,7 +120,8 @@ interface Attrs {
 function renderAttrs(a: Attrs, table = false): string {
   const parts: string[] = [];
   for (const c of CLASSES) if (a.classes.has(c)) parts.push(`.${c}`);
-  if (a.ws !== undefined) parts.push(`ws=${value(a.ws, table)}`);
+  if (a.lang !== undefined) parts.push(`lang=${value(a.lang, table)}`);
+  if (a.dir !== undefined) parts.push(`dir=${a.dir}`);
   if (a.customStyle !== undefined) parts.push(`custom-style=${value(a.customStyle, table)}`);
   if (a.guid !== undefined) parts.push(`guid=${a.guid}`);
   if (a.tool !== undefined) parts.push(`tool=${value(a.tool, table)}`);
@@ -131,13 +140,27 @@ function renderAttrs(a: Attrs, table = false): string {
     const v = a.props[k] ?? "";
     parts.push(NEEDS_HEX.test(v) ? `${k}x=${hexUnits(v)}` : `${k}=${value(v, table)}`);
   }
+  parts.push(...(a.extra ?? []));
   return parts.length === 0 ? "" : `{${parts.join(" ")}}`;
 }
 
-/** Paragraph properties (a div's attributes). */
-function divAttrs(style: string, props: Props): string {
-  const a: Attrs = { classes: new Set(), props: { ...props } };
-  if (style !== "Normal") a.customStyle = style;
+const sameTag = (a: string, b: string) => a !== "" && a.toLowerCase() === b.toLowerCase();
+
+/** How a language is written (FWMD R-L1-3): `.v` or `.a` when it is the declared one, else `lang=`; nothing when it is implicit. */
+function markLanguage(ws: string, c: Ctx, a: Attrs): void {
+  if (ws === "" || ws === c.implicit) return;
+  if (sameTag(ws, c.vernacular)) a.classes.add("v");
+  else if (sameTag(ws, c.analysis)) a.classes.add("a");
+  else a.lang = ws;
+}
+
+/** Paragraph properties and language (a div's attributes). */
+function divAttrs(b: { style: string; props: Props; lang?: string; dir?: string; extraAttrs?: string[] }, c: Ctx): string {
+  const a: Attrs = { classes: new Set(), props: { ...b.props } };
+  if (b.style !== "Normal") a.customStyle = b.style;
+  if (b.lang !== undefined) markLanguage(b.lang, { ...c, implicit: "" }, a);
+  if (b.dir) a.dir = b.dir;
+  if (b.extraAttrs) a.extra = b.extraAttrs;
   return renderAttrs(a);
 }
 
@@ -465,7 +488,14 @@ function writeInline(
   const linkOuts = runs.map((r, i) => (forms[i] === "link" ? writeLink(r, c) : undefined));
   for (const lo of linkOuts) if (lo) counts.dollar += [...lo.dest].filter((x) => x === "$").length;
   const starOk = (r: Run, i: number): boolean => {
-    if (forms[i] !== "bare" || r.objData !== undefined || r.ws !== c.analysis || !r.props)
+    if (
+      forms[i] !== "bare" ||
+      r.objData !== undefined ||
+      r.ws !== c.implicit ||
+      r.dir ||
+      r.extraAttrs ||
+      !r.props
+    )
       return false;
     const ks = Object.keys(r.props);
     if (
@@ -484,7 +514,14 @@ function writeInline(
   runs.forEach((r, i) => {
     if (forms[i] !== "bare") return;
     if (eligible[i] && !touching) forms[i] = "star";
-    else if (r.props || r.ws !== c.analysis || r.objData !== undefined) forms[i] = "span";
+    else if (
+      r.props ||
+      r.ws !== c.implicit ||
+      r.dir ||
+      r.extraAttrs ||
+      r.objData !== undefined
+    )
+      forms[i] = "span";
   });
 
   let out = "";
@@ -512,8 +549,9 @@ function writeInline(
     if (r.objData !== undefined && forms[i] !== "link") {
       attrs.props.s6 = r.objData;
     }
-    if (r.ws === c.vernacular && r.ws !== c.analysis) attrs.classes.add("v");
-    else if (r.ws !== c.analysis) attrs.ws = r.ws;
+    markLanguage(r.ws, c, attrs);
+    if (r.dir) attrs.dir = r.dir;
+    if (r.extraAttrs) attrs.extra = r.extraAttrs;
     switch (form) {
       case "star": {
         const t = esc(false);
@@ -559,10 +597,8 @@ function writeInline(
 }
 
 function emptyMarker(typingWs: string | undefined, c: Ctx): string {
-  const ws = typingWs || c.analysis;
   const a: Attrs = { classes: new Set(["empty"]), props: {} };
-  if (ws === c.vernacular && ws !== c.analysis) a.classes.add("v");
-  else if (ws !== c.analysis) a.ws = ws;
+  markLanguage(typingWs ?? "", c, a);
   return `[]${renderAttrs(a)}`;
 }
 
@@ -605,7 +641,12 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
         })
         .join("\n");
     case "div":
-      return `::: ${divAttrs(b.style, b.props)}\n${b.paragraphs.map((p) => itemText(p, c, { start: "line" })).join("\n\n")}\n:::`;
+      {
+        // Unmarked text inside a language div is in the div's language (FWMD R-L1-1).
+        const inner: Ctx = { ...c, implicit: b.lang ?? c.implicit };
+        const head = divAttrs(b, c);
+        return `::: ${head}\n\n${b.paragraphs.map((p) => itemText(p, inner, { start: "line" })).join("\n\n")}\n\n:::`;
+      }
     case "table": {
       const row = (cells: Cell[]) => `| ${cells.map((x) => cellText(x, c)).join(" | ")} |`;
       const lines = [row(b.header), `|${b.header.map(() => "---").join("|")}|`, ...b.rows.map(row)];
@@ -618,7 +659,11 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
   }
 }
 
-const isGuide = (b: Block) => b.kind === "interlinear" || b.kind === "fence";
+/** Blocks the paragraph round trip would flatten: Guide extensions and divs that carry a language or unknown attributes. */
+const isGuide = (b: Block) =>
+  b.kind === "interlinear" ||
+  b.kind === "fence" ||
+  (b.kind === "div" && (b.lang !== undefined || b.dir !== undefined || b.extraAttrs !== undefined));
 
 /** Regroups the standard blocks through FieldWorks paragraphs, so the fallbacks (a div for a row that cannot be a row) are the writer's. */
 function normalize(blocks: Block[], analysis: string, styles: StyleNames): Block[] {
@@ -644,7 +689,7 @@ function normalize(blocks: Block[], analysis: string, styles: StyleNames): Block
 function usedWritingSystems(blocks: Block[]): string[] {
   const seen: string[] = [];
   const add = (r: Run[] | undefined, typing?: string) => {
-    for (const x of r ?? []) if (!seen.includes(x.ws)) seen.push(x.ws);
+    for (const x of r ?? []) if (x.ws !== "" && !seen.includes(x.ws)) seen.push(x.ws);
     if (typing && !seen.includes(typing)) seen.push(typing);
   };
   for (const b of blocks) {
@@ -658,6 +703,7 @@ function usedWritingSystems(blocks: Block[]): string[] {
         for (const it of b.items) add(it.runs, it.runs.length === 0 ? it.typingWs : undefined);
         break;
       case "div":
+        if (b.lang && !seen.includes(b.lang)) seen.push(b.lang);
         for (const p of b.paragraphs) add(p.runs, p.runs.length === 0 ? p.typingWs : undefined);
         break;
       case "table":
@@ -676,26 +722,25 @@ function usedWritingSystems(blocks: Block[]): string[] {
 const q = (s: string) => `"${s.replace(/[\\"]/g, "\\$&")}"`;
 
 function frontMatterText(c: Ctx, blocks: Block[], fm: FrontMatter | null): string {
-  const ids = [c.analysis, c.vernacular];
-  for (const id of usedWritingSystems(blocks)) if (!ids.includes(id)) ids.push(id);
-  const lines = [
-    "---",
-    `fwmd: ${fm?.fwmd ?? 1}`,
-    `analysis: ${q(c.analysis)}`,
-    `vernacular: ${q(c.vernacular)}`,
-    "writingSystems:",
-  ];
-  for (const id of ids) {
-    const ws = c.project?.writingSystems[id] ??
-      fm?.writingSystems[id] ?? { lang: id.split("-x-")[0] ?? id, dir: "ltr", font: "Charis SIL" };
-    lines.push(
-      `  ${isBare(id) ? id : q(id)}:`,
-      `    lang: ${q(ws.lang)}`,
-      `    dir: ${q(ws.dir)}`,
-      `    font: ${q(ws.font)}`,
-    );
+  const lines = ["---", `fwmd: ${fm?.fwmd ?? 1}`];
+  if (c.vernacular) lines.push(`vernacular: ${q(c.vernacular)}`);
+  if (c.analysis) lines.push(`analysis: ${q(c.analysis)}`);
+  if (fm?.writingSystems !== undefined) {
+    // Tags are written as the file spelled them; an entry matches its tag case-insensitively.
+    const tags: string[] = Object.keys(fm?.writingSystems ?? {});
+    for (const t of [c.vernacular, c.analysis, ...usedWritingSystems(blocks)])
+      if (t && !tags.some((x) => x.toLowerCase() === t.toLowerCase())) tags.push(t);
+    lines.push("writing-systems:");
+    for (const tag of tags) {
+      const ws = findWritingSystem(fm?.writingSystems, tag) ?? {};
+      lines.push(`  ${isBare(tag) ? tag : q(tag)}:`);
+      if (ws.name !== undefined) lines.push(`    name: ${q(ws.name)}`);
+      if (ws.font !== undefined) lines.push(`    font: ${q(ws.font)}`);
+      if (ws.keyboard !== undefined) lines.push(`    keyboard: ${q(ws.keyboard)}`);
+      if (ws.direction !== undefined) lines.push(`    direction: ${ws.direction}`);
+    }
   }
-  lines.push("---");
+  lines.push(...(fm?.extra ?? []), "---");
   return lines.join("\n");
 }
 
@@ -704,13 +749,15 @@ function frontMatterText(c: Ctx, blocks: Block[], fm: FrontMatter | null): strin
 export function serialize(doc: FwmdDocument, options: WriteOptions = {}): string {
   const project = options.project;
   const c: Ctx = {
-    analysis: options.analysis ?? project?.analysis ?? doc.analysis,
-    vernacular: options.vernacular ?? project?.vernacular ?? doc.vernacular,
+    analysis: options.analysis ?? (project ? projectTag(project, project.analysis) : doc.analysis),
+    vernacular:
+      options.vernacular ?? (project ? projectTag(project, project.vernacular) : doc.vernacular),
+    implicit: "",
     project,
     opts: options,
   };
   const tableStyles = options.tableStyles ?? project?.tableStyles;
-  const blocks = normalize(doc.blocks, c.analysis, styleNames(tableStyles));
+  const blocks = normalize(doc.blocks, "", styleNames(tableStyles));
   const st: WriteState = { first: true };
   const body = blocks.map((b) => writeBlock(b, c, st)).join("\n\n");
   if (options.mode === "inline") return body;

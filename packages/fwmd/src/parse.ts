@@ -10,10 +10,15 @@ import type {
 } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { type AttrBlock, scanAttributes } from "./attributes.ts";
-import { LineIndex, nearest } from "./chars.ts";
+import { LineIndex } from "./chars.ts";
 import { isFenceKind, parseFenceBody } from "./fences.ts";
 import { type FrontMatterResult, parseFrontMatter } from "./frontmatter.ts";
-import { InlineConverter, type Interpreted, interpretAttributes } from "./inline.ts";
+import {
+  emptyInterpreted,
+  InlineConverter,
+  type Interpreted,
+  interpretAttributes,
+} from "./inline.ts";
 import type {
   Block,
   Cell,
@@ -28,10 +33,13 @@ import type {
   Run,
   Severity,
 } from "./model.ts";
+import { isLangTag, projectTag } from "./model.ts";
 import { type Prepass, prepass } from "./prepass.ts";
 
 const SEVERITY: Record<string, Severity> = {
   "fwmd.prop.unknown-number": "warning",
+  "fwmd.ws.undeclared": "warning",
+  "vern.lang.ws-removed": "warning",
   "fwmd.link.broken": "warning",
   "fwmd.text.unnormalizable": "warning",
   "fwmd.link.stale-path": "suggestion",
@@ -40,8 +48,6 @@ const SEVERITY: Record<string, Severity> = {
 };
 
 export const severityOf = (id: string): Severity => SEVERITY[id] ?? "error";
-
-export const STANDARD_DEFAULTS = { analysis: "en", vernacular: "x-vernacular" };
 
 interface Mutable {
   findings: Finding[];
@@ -98,16 +104,9 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     : parseFrontMatter(text);
   for (const p of fm.problems) report(p.id, p.start, p.end, p.message);
   const analysis =
-    fm.frontMatter?.analysis ??
-    options.analysis ??
-    options.project?.analysis ??
-    STANDARD_DEFAULTS.analysis;
+    fm.frontMatter?.analysis ?? options.analysis ?? projectTag(options.project, options.project?.analysis);
   const vernacular =
-    fm.frontMatter?.vernacular ??
-    options.vernacular ??
-    options.project?.vernacular ??
-    STANDARD_DEFAULTS.vernacular;
-  const project0 = options.project;
+    fm.frontMatter?.vernacular ?? options.vernacular ?? projectTag(options.project, options.project?.vernacular);
   const empty: FwmdDocument = {
     frontMatter: fm.frontMatter,
     analysis,
@@ -134,23 +133,12 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     }
   }
 
-  if (project0) {
-    for (const key of ["analysis", "vernacular"] as const) {
-      const id = fm.frontMatter?.[key];
-      const line = fm.keyLines[key];
-      if (id && line && !(id in project0.writingSystems)) {
-        const known = Object.keys(project0.writingSystems);
-        report(
-          "fwmd.ws.unknown",
-          line.start,
-          line.end,
-          `The project has no writing system \`${id}\`.`,
-          {
-            choices: known,
-            nearest: nearest(id, known),
-          },
-        );
-      }
+  // FWMD R-L1-2: the tags the front matter declares are tags too.
+  for (const key of ["analysis", "vernacular"] as const) {
+    const tag = fm.frontMatter?.[key];
+    const line = fm.keyLines[key];
+    if (tag && line && !isLangTag(tag)) {
+      report("fwmd.lang.invalid-tag", line.start, line.end, `\`${tag}\` is not a BCP 47 language tag.`);
     }
   }
   const pre = prepass(body);
@@ -163,12 +151,20 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     pre,
     analysis,
     vernacular,
+    tags: {
+      analysis,
+      vernacular,
+      ...(fm.frontMatter?.writingSystems ? { writingSystems: fm.frontMatter.writingSystems } : {}),
+    },
     options,
     ...(project ? { project } : {}),
     report,
     normalize: options.normalize !== false,
   };
   const conv = new InlineConverter(ictx);
+  /** The tag an element's `.v`, `.a` or `lang=` names (FWMD R-L1-3), if any. */
+  const langOf = (at: Interpreted): string | undefined =>
+    at.vernacular ? vernacular : at.analysisClass ? analysis : at.lang;
 
   // The text micromark parses: tables, interlinear content and deep lines are blanked.
   let micro = pre.masked.replace(/\t/g, " ");
@@ -211,9 +207,10 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     if (marker) {
       const at = interpretAttributes(marker.attrs, pre.work, report, {
         division: true,
+        tags: ictx.tags,
         ...(project ? { project } : {}),
       });
-      const ws = at.vernacular ? vernacular : (at.ws ?? analysis);
+      const ws = langOf(at) ?? conv.implicit;
       const item: Item & { marker?: Interpreted } = { runs: [], typingWs: ws, marker: at };
       return item;
     }
@@ -226,7 +223,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     for (const li of node.children) {
       const first = li.children[0];
       if (first?.type === "paragraph") items.push(makeParagraph(first, false));
-      else items.push({ runs: [], typingWs: analysis });
+      else items.push({ runs: [], typingWs: conv.implicit });
       for (const extra of li.children.slice(1)) {
         const r = range(extra);
         report(
@@ -352,9 +349,13 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
           ? interpretAttributes(attrs, body, report, {
               division: true,
               allow: ["interlinear"],
+              tags: ictx.tags,
               ...(project ? { project } : {}),
             })
-          : { vernacular: false, props: {}, classes: new Set(), paragraph: {} };
+          : emptyInterpreted();
+        const divLang = langOf(at);
+        const outerImplicit = conv.implicit;
+        conv.implicit = divLang ?? outerImplicit;
         const style = at.customStyle ?? (attrs ? "Normal" : d.head || "Normal");
         const props: Record<string, string> = { ...at.paragraph, ...at.props };
         const paragraphs: DivParagraph[] = [];
@@ -381,9 +382,18 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
             );
           }
         }
-        return [
-          { kind: "div", style, props, paragraphs, range: { start: d.open.start, end: endOff } },
-        ];
+        conv.implicit = outerImplicit;
+        const block: DivBlock = {
+          kind: "div",
+          style,
+          props,
+          paragraphs,
+          range: { start: d.open.start, end: endOff },
+        };
+        if (divLang !== undefined) block.lang = divLang;
+        if (at.dir) block.dir = at.dir;
+        if (at.extra.length > 0) block.extraAttrs = at.extra;
+        return [block];
       },
     });
   }
@@ -402,7 +412,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     if (t === "") return [];
     const root = fromMarkdown(t.replace(/\t/g, " "));
     const first = root.children[0];
-    if (first?.type !== "paragraph") return [{ text: t, ws: analysis }];
+    if (first?.type !== "paragraph") return [{ text: t, ws: conv.implicit }];
     return conv.convert(first.children as PhrasingContent[]);
   };
 
@@ -542,7 +552,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   for (const [a, b] of deepLines) {
     blocks.push({
       kind: "paragraph",
-      runs: [{ text: text.slice(a, b), ws: analysis }],
+      runs: [{ text: text.slice(a, b), ws: conv.implicit }],
       range: { start: a, end: b },
     });
   }

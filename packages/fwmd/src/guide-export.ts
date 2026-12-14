@@ -213,20 +213,16 @@ const q = (v: string) => `"${v.replace(/[\\"]/g, "\\$&")}"`;
 /** The front matter an export is read under: the project's writing systems, so `.v` runs get its vernacular and font. */
 function exportFrontMatter(project: Project | undefined): string[] {
   if (!project) return ["---", "fwmd: 1", "---"];
+  const tag = (id: string) => project.writingSystems[id]?.lang ?? id;
   const lines = [
     "---",
     "fwmd: 1",
-    `analysis: ${q(project.analysis)}`,
-    `vernacular: ${q(project.vernacular)}`,
-    "writingSystems:",
+    `vernacular: ${q(tag(project.vernacular))}`,
+    `analysis: ${q(tag(project.analysis))}`,
+    "writing-systems:",
   ];
-  for (const [id, ws] of Object.entries(project.writingSystems))
-    lines.push(
-      `  ${q(id)}:`,
-      `    lang: ${q(ws.lang)}`,
-      `    dir: ${q(ws.dir)}`,
-      `    font: ${q(ws.font)}`,
-    );
+  for (const ws of Object.values(project.writingSystems))
+    lines.push(`  ${q(ws.lang)}:`, `    font: ${q(ws.font)}`, `    direction: ${ws.dir}`);
   lines.push("---");
   return lines;
 }

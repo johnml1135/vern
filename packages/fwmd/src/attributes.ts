@@ -110,6 +110,7 @@ export function scanAttributes(text: string, pos: number, limit: number): AttrBl
 
 export const CLASSES = [
   "v",
+  "a",
   "name",
   "example",
   "broken",
@@ -241,7 +242,8 @@ export function checkPair(name: string, value: string): KeyCheck {
   }
   if (STRINGS.includes(key)) return { ok: true, key, value };
   if (
-    key === "ws" ||
+    key === "lang" ||
+    key === "dir" ||
     key === "custom-style" ||
     key === "guid" ||
     key === "tool" ||

@@ -3,7 +3,16 @@ import type { Nodes, PhrasingContent } from "mdast";
 import { type AttrBlock, type AttrItem, CLASSES, checkPair, PARAGRAPH_KEYS } from "./attributes.ts";
 import { nearest } from "./chars.ts";
 import { classifyDestination, findByGuid, findByPath, isGuid } from "./links.ts";
-import type { LinkData, ParseOptions, Project, Props, Run } from "./model.ts";
+import {
+  findWritingSystem,
+  isLangTag,
+  type LinkData,
+  type ParseOptions,
+  type Project,
+  type Props,
+  type Run,
+  type WritingSystem,
+} from "./model.ts";
 import type { Prepass, Token } from "./prepass.ts";
 
 export type FindingSink = (
@@ -16,8 +25,12 @@ export type FindingSink = (
 
 export interface InlineContext {
   pre: Prepass;
+  /** The tag `.a` stands for ("" when the file declares none). */
   analysis: string;
+  /** The tag `.v` stands for ("" when the file declares none). */
   vernacular: string;
+  /** What `interpretAttributes` needs to check a tag against the front matter. */
+  tags: { vernacular: string; analysis: string; writingSystems?: Record<string, WritingSystem> };
   options: ParseOptions;
   project?: Project;
   report: FindingSink;
@@ -28,6 +41,9 @@ interface Piece {
   text: string;
   ws?: string;
   wsLevel: number;
+  dir?: "ltr" | "rtl";
+  dirLevel: number;
+  extra: string[];
   props: Props;
   levels: Record<string, number>;
   link?: LinkData;
@@ -43,8 +59,14 @@ interface Frame {
 }
 
 export interface Interpreted {
-  ws?: string;
+  /** `lang=` as the author wrote it. */
+  lang?: string;
+  dir?: "ltr" | "rtl";
   vernacular: boolean;
+  /** `.a` (FWMD R-L1-3). */
+  analysisClass: boolean;
+  /** Attributes nobody here defines, verbatim; they are kept, never reported. */
+  extra: string[];
   props: Props;
   classes: Set<string>;
   guid?: string;
@@ -74,9 +96,16 @@ export function interpretAttributes(
     allow?: readonly string[];
     division?: boolean;
     project?: Project;
+    /** The tags the file declares, so `.v` / `.a` without one is reported (FWMD R-L1-4). */
+    tags?: {
+      vernacular: string;
+      analysis: string;
+      /** The front matter's `writing-systems`, when it has one (FWMD R-L1-6). */
+      writingSystems?: Record<string, WritingSystem>;
+    };
   } = {},
 ): Interpreted {
-  const out: Interpreted = { vernacular: false, props: {}, classes: new Set(), paragraph: {} };
+  const out: Interpreted = emptyInterpreted();
   const seen = new Map<string, AttrItem>();
   const fix = (v: string | undefined) => (opts.inTable && v ? v.replace(/\\\|/g, "|") : v);
   if (block.closed && block.items.length === 0) {
@@ -89,29 +118,18 @@ export function interpretAttributes(
     return out;
   }
   let vItem: AttrItem | undefined;
-  let wsItem: AttrItem | undefined;
+  let aItem: AttrItem | undefined;
+  let langItem: AttrItem | undefined;
   for (const it of block.items) {
-    if (it.kind === "hash") {
-      report(
-        "fwmd.syntax.malformed-attribute",
-        block.start,
-        block.start + 2,
-        "An identifier is not part of the notation.",
-      );
-      continue;
-    }
-    if (it.kind === "bare") {
-      report(
-        "fwmd.syntax.unknown-attribute",
-        it.start,
-        it.end,
-        `\`${it.name}\` is not an attribute; a class starts with a dot.`,
-      );
+    // FWMD defines `lang`, `dir`, `.v`, `.a`; what it does not define is kept verbatim and never reported
+    // under `fwmd.*` (owner ruling 2026-12-14).
+    if (it.kind === "hash" || it.kind === "bare") {
+      out.extra.push(src.slice(it.start, it.end));
       continue;
     }
     if (it.kind === "class") {
       if (!(CLASSES as readonly string[]).includes(it.name) && !opts.allow?.includes(it.name)) {
-        report("fwmd.syntax.unknown-attribute", it.start, it.end, `Unknown class \`.${it.name}\`.`);
+        out.extra.push(src.slice(it.start, it.end));
         continue;
       }
       if (seen.has(`.${it.name}`)) {
@@ -129,6 +147,10 @@ export function interpretAttributes(
         out.vernacular = true;
         vItem = it;
       }
+      if (it.name === "a") {
+        out.analysisClass = true;
+        aItem = it;
+      }
       continue;
     }
     const raw = fix(it.value) ?? "";
@@ -138,7 +160,22 @@ export function interpretAttributes(
       out.props.fontsizeUnit = "rel";
       continue;
     }
+    if (it.name === "ws") {
+      // `ws=` of earlier Motif drafts: not accepted, no alias (FWMD L1). The text stays in no language.
+      out.extra.push(src.slice(it.start, it.end));
+      report(
+        "vern.lang.ws-removed",
+        it.start,
+        it.end,
+        "`ws=` is not accepted any more; write `lang=` with a BCP 47 tag.",
+      );
+      continue;
+    }
     const chk = checkPair(it.name, raw);
+    if (!chk.ok && chk.reason === "unknown") {
+      out.extra.push(src.slice(it.start, it.end));
+      continue;
+    }
     if (!chk.ok) {
       report(
         chk.reason === "unknown"
@@ -166,22 +203,40 @@ export function interpretAttributes(
       );
     }
     switch (chk.key) {
-      case "ws": {
-        out.ws = chk.value;
-        wsItem = it;
-        const known = opts.project ? Object.keys(opts.project.writingSystems) : null;
-        if (known && !known.includes(chk.value)) {
+      case "lang": {
+        langItem = it;
+        if (isLangTag(chk.value)) {
+          out.lang = chk.value;
+          const t = opts.tags;
+          const same = (x: string) => x.toLowerCase() === chk.value.toLowerCase();
+          if (t?.writingSystems && !findWritingSystem(t.writingSystems, chk.value) && !same(t.vernacular) && !same(t.analysis)) {
+            report(
+              "fwmd.ws.undeclared",
+              it.start,
+              it.end,
+              `\`${chk.value}\` is not listed under \`writing-systems\`.`,
+            );
+          }
+        } else {
+          // FWMD R-L1-2: the element is left as it is.
           report(
-            "fwmd.ws.unknown",
+            "fwmd.lang.invalid-tag",
             it.start,
             it.end,
-            `The project has no writing system \`${chk.value}\`.`,
-            {
-              choices: known,
-              nearest: nearest(chk.value, known),
-            },
+            `\`${chk.value}\` is not a BCP 47 language tag.`,
           );
         }
+        break;
+      }
+      case "dir": {
+        if (chk.value === "ltr" || chk.value === "rtl") out.dir = chk.value;
+        else
+          report(
+            "vern.lang.bad-dir",
+            it.start,
+            it.end,
+            `\`dir=${chk.value}\` must be ltr or rtl.`,
+          );
         break;
       }
       case "custom-style": {
@@ -225,17 +280,35 @@ export function interpretAttributes(
       }
     }
   }
-  if (vItem && wsItem) {
-    report(
-      "fwmd.syntax.duplicate-attribute",
-      vItem.start,
-      vItem.end,
-      "`.v` and `ws=` name two writing systems.",
-    );
+  // FWMD R-L1-4: the element is left unchanged when the front matter declares no such tag.
+  if (opts.tags && vItem && out.vernacular && !opts.tags.vernacular) {
+    report("fwmd.lang.no-vernacular", vItem.start, vItem.end, "The front matter has no `vernacular:`.");
+    out.vernacular = false;
   }
-  void src;
+  if (opts.tags && aItem && out.analysisClass && !opts.tags.analysis) {
+    report("fwmd.lang.no-analysis", aItem.start, aItem.end, "The front matter has no `analysis:`.");
+    out.analysisClass = false;
+  }
+  // FWMD R-L1-5: `.v` or `.a` with `lang=`, or `.v` with `.a`, names the language twice.
+  const named = [vItem, aItem, langItem].filter((x): x is AttrItem => x !== undefined);
+  if (named.length > 1) {
+    const second = named[1] as AttrItem;
+    report("fwmd.lang.duplicate", second.start, second.end, "This element names its language twice.");
+    out.vernacular = false;
+    out.analysisClass = false;
+    delete out.lang;
+  }
   return out;
 }
+
+export const emptyInterpreted = (): Interpreted => ({
+  vernacular: false,
+  analysisClass: false,
+  extra: [],
+  props: {},
+  classes: new Set(),
+  paragraph: {},
+});
 
 export class InlineConverter {
   private pieces: Piece[] = [];
@@ -244,6 +317,8 @@ export class InlineConverter {
   private linkCtx: { link?: LinkData; objData?: string; picture?: string }[] = [];
 
   private readonly ctx: InlineContext;
+  /** The language of unmarked text: "" (none), or the `lang` of the div being read. */
+  implicit = "";
   constructor(ctx: InlineContext) {
     this.ctx = ctx;
   }
@@ -256,8 +331,12 @@ export class InlineConverter {
     return this.finish();
   }
 
-  private attrOpts(inTable: boolean): { inTable: boolean; project?: Project } {
-    return { inTable, ...(this.ctx.project ? { project: this.ctx.project } : {}) };
+  private attrOpts(inTable: boolean) {
+    return {
+      inTable,
+      tags: this.ctx.tags,
+      ...(this.ctx.project ? { project: this.ctx.project } : {}),
+    };
   }
 
   private walk(nodes: Nodes[]): void {
@@ -409,11 +488,20 @@ export class InlineConverter {
   }
 
   private applyTo(piece: Piece, at: Interpreted, depth: number): void {
-    const ws = at.vernacular ? this.ctx.vernacular : at.ws;
+    const ws = at.vernacular
+      ? this.ctx.vernacular
+      : at.analysisClass
+        ? this.ctx.analysis
+        : at.lang;
     if (ws !== undefined && piece.wsLevel < depth) {
       piece.ws = ws;
       piece.wsLevel = depth;
     }
+    if (at.dir !== undefined && piece.dirLevel < depth) {
+      piece.dir = at.dir;
+      piece.dirLevel = depth;
+    }
+    for (const x of at.extra) if (!piece.extra.includes(x)) piece.extra.unshift(x);
     const props: Props = { ...at.props };
     if (at.customStyle !== undefined) props.s133 = at.customStyle;
     this.setProps(piece, props, depth);
@@ -431,7 +519,7 @@ export class InlineConverter {
 
   private add(text: string): void {
     if (text === "") return;
-    const piece: Piece = { text, wsLevel: 0, props: {}, levels: {} };
+    const piece: Piece = { text, wsLevel: 0, dirLevel: 0, extra: [], props: {}, levels: {} };
     for (const e of this.emph) {
       if (e.bold) {
         piece.props.bold = "on";
@@ -475,12 +563,7 @@ export class InlineConverter {
     this.linkCtx.pop();
     this.frames.pop();
     // The link's own attributes act like a span around its text.
-    const synthetic: Interpreted = at ?? {
-      vernacular: false,
-      props: {},
-      classes: new Set(),
-      paragraph: {},
-    };
+    const synthetic: Interpreted = at ?? emptyInterpreted();
     const styled: Props = {};
     if (
       node.type === "link" &&
@@ -500,7 +583,9 @@ export class InlineConverter {
     const runs: Run[] = [];
     for (const p of this.pieces) {
       const text = this.ctx.normalize ? p.text.normalize("NFD") : p.text;
-      const run: Run = { text, ws: p.ws ?? this.ctx.analysis };
+      const run: Run = { text, ws: p.ws ?? this.implicit };
+      if (p.dir) run.dir = p.dir;
+      if (p.extra.length > 0) run.extraAttrs = [...p.extra];
       if (Object.keys(p.props).length > 0) run.props = { ...p.props };
       if (p.link) run.link = p.link;
       if (p.objData !== undefined) run.objData = p.objData;
@@ -514,7 +599,8 @@ export class InlineConverter {
 }
 
 function sameKind(a: Run, b: Run): boolean {
-  if (a.ws !== b.ws) return false;
+  if (a.ws !== b.ws || a.dir !== b.dir) return false;
+  if ((a.extraAttrs ?? []).join("\u0000") !== (b.extraAttrs ?? []).join("\u0000")) return false;
   if (a.link || b.link || a.picture || b.picture) return false;
   if (a.objData !== b.objData) return false;
   const pa = a.props ?? {};
