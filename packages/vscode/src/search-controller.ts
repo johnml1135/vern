@@ -46,6 +46,23 @@ export class SearchController {
     this.#onChange();
   }
 
+  /**
+   * Forgets the last search: stops a running one and drops its results and error. What was found under the old
+   * grammar must not stay on the page after a reload (#327). The query text, scope and project stay.
+   */
+  reset(): void {
+    this.#running?.abort.abort();
+    this.#running = undefined;
+    const { project, scope, query } = this.state;
+    this.state = {
+      query,
+      status: "idle",
+      ...(project ? { project } : {}),
+      ...(scope ? { scope } : {}),
+    };
+    this.#onChange();
+  }
+
   /** The folder the next search reads (relative label), or undefined for the whole workspace. */
   setScope(scope: string | undefined): void {
     this.#scope = scope;

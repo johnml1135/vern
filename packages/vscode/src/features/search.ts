@@ -55,6 +55,8 @@ export interface SearchDeps {
 
 export interface SearchFeature {
   state(): SearchState;
+  /** Forgets the last search: its results, its places and its Problems. For a reload of the grammar (#327). */
+  reset(): void;
   /**
    * The workspace's searchable files as a search reads them, for the Guide's live queries (#14). It leaves the
    * search view's own file map and open-file set alone, so a Guide run never changes what a click in the results opens.
@@ -675,6 +677,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   );
   return {
     state: () => controller.state,
+    reset() {
+      controller.reset();
+      uris = new Map();
+      openPaths = new Set();
+      shown.clear();
+      unrouted.clear();
+      problems.clear();
+    },
     async morphemeWords(text, files, read, signal) {
       const q = parseQueryText(text);
       if (!q.ok) return q;

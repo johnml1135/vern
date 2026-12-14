@@ -22,12 +22,20 @@ export interface ProjectHandle {
   readonly cachedPath: string;
   /** mtime of the source when the copy was made. */
   readonly sourceMtimeMs: number;
-  /** True when the source's mtime differs from the copy's. */
+  /** True when the project file, or any file of its WritingSystemStore, differs (time or size) from what the copy was made from. */
   isStale(): Promise<boolean>;
+  /**
+   * True when the project file and its store stayed exactly as they are for `waitMs`: FieldWorks has stopped writing
+   * (a half-written file is never loaded). A file that is briefly missing counts as still changing.
+   */
+  settled(waitMs: number): Promise<boolean>;
   /** Housekeeping failures of the last open or refresh (a stale copy that could not be pruned). The project still opened. */
   readonly problems: readonly string[];
-  /** Re-copies when the source changed. Returns true when the cached path changed. */
-  refresh(): Promise<boolean>;
+  /**
+   * Re-copies when the source changed. Returns true when the cached path changed. With `fresh`, always makes a new
+   * copy at a new path, even when nothing changed: a reload that must reuse nothing.
+   */
+  refresh(opts?: { fresh?: boolean }): Promise<boolean>;
 }
 
 const STORE = "WritingSystemStore";
@@ -41,20 +49,26 @@ export async function openProject(
   opts: OpenProjectOptions,
 ): Promise<ProjectHandle> {
   let sourceMtimeMs = 0;
+  let sourceStamp = "";
   let cachedPath = "";
   let problems: string[] = [];
 
-  async function copyIfNeeded(): Promise<void> {
+  async function copyIfNeeded(fresh: boolean): Promise<void> {
     const key = createHash("sha256").update(fwdataPath).digest("hex").slice(0, 16);
     for (let attempt = 1; ; attempt++) {
       const st = await stat(fwdataPath);
-      const dir = join(opts.cacheDir, `${key}-${Math.round(st.mtimeMs)}`);
+      const stamp = await stampOf(fwdataPath);
+      // The writing-system files are part of the name: a changed LDML alone makes a new copy. A fresh copy has its own name too.
+      const storeSig = createHash("sha256").update(stamp).digest("hex").slice(0, 8);
+      const dir = join(
+        opts.cacheDir,
+        `${key}-${Math.round(st.mtimeMs)}-${storeSig}${fresh ? `-r${randomUUID().slice(0, 8)}` : ""}`,
+      );
       const target = join(dir, basename(fwdataPath));
       if (!(await exists(target))) {
         const tmp = await copyToTemp(dir);
         // FieldWorks may have saved while we copied: the copy could be torn or newer than its key.
-        const again = await stat(fwdataPath);
-        if (again.mtimeMs !== st.mtimeMs || again.size !== st.size) {
+        if ((await stampOf(fwdataPath)) !== stamp) {
           await rm(tmp, { recursive: true, force: true });
           if (attempt >= COPY_ATTEMPTS) {
             throw new Error(`${fwdataPath} kept changing while it was copied; try again.`);
@@ -70,6 +84,7 @@ export async function openProject(
         }
       }
       sourceMtimeMs = st.mtimeMs;
+      sourceStamp = stamp;
       cachedPath = target;
       problems = await pruneOld(
         opts.cacheDir,
@@ -100,7 +115,7 @@ export async function openProject(
     return tmp;
   }
 
-  await copyIfNeeded();
+  await copyIfNeeded(false);
 
   return {
     sourcePath: fwdataPath,
@@ -114,14 +129,44 @@ export async function openProject(
       return sourceMtimeMs;
     },
     async isStale() {
-      return (await stat(fwdataPath)).mtimeMs !== sourceMtimeMs;
+      return (await stampOf(fwdataPath)) !== sourceStamp;
     },
-    async refresh() {
+    async settled(waitMs) {
+      try {
+        const first = await stampOf(fwdataPath);
+        await new Promise((r) => setTimeout(r, waitMs));
+        return (await stampOf(fwdataPath)) === first;
+      } catch {
+        return false;
+      }
+    },
+    async refresh(o) {
       const before = cachedPath;
-      await copyIfNeeded();
+      const fresh = o?.fresh === true;
+      if (!fresh && !(await this.isStale())) return false;
+      await copyIfNeeded(fresh);
       return cachedPath !== before;
     },
   };
+}
+
+/**
+ * What a copy is made from: the project file's time and size, and the name, time and size of every file in its
+ * WritingSystemStore. Equal stamps mean nothing FieldWorks writes has changed.
+ */
+async function stampOf(fwdataPath: string): Promise<string> {
+  const st = await stat(fwdataPath);
+  const parts = [`${st.mtimeMs}:${st.size}`];
+  try {
+    const store = join(dirname(fwdataPath), STORE);
+    for (const name of (await readdir(store)).sort()) {
+      const f = await stat(join(store, name));
+      if (f.isFile()) parts.push(`${name}:${f.mtimeMs}:${f.size}`);
+    }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  return parts.join("|");
 }
 
 async function exists(path: string): Promise<boolean> {

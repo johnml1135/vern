@@ -1,5 +1,6 @@
 import type { EngineState, LanguageBreakdown } from "@vern/engine";
 import { percent, plural } from "./format.ts";
+import type { GrammarChange } from "./grammar-change.ts";
 
 export interface StatusView {
   text: string;
@@ -115,6 +116,41 @@ export function languageStatus(
           `${s.language} ${percent(s)} (${plural(s.chars, "character")}, ${plural(s.spans, view.basis === "accepted" ? "word" : "span")})`,
       ),
       "Click for the breakdown.",
+    ].join("\n"),
+  };
+}
+
+/**
+ * The status bar item that says the open project changed in FieldWorks (#327), or undefined (hidden) when it did
+ * not. `time` is when the change was seen, already written for the person's clock. Plain words (#228, #313).
+ */
+export function grammarChangeStatus(
+  project: string,
+  change: GrammarChange,
+  time: string,
+): StatusView | undefined {
+  if (change.kind === "current") return undefined;
+  const name = baseName(project);
+  const what = [
+    "Reloading builds the grammar again from the project as FieldWorks saved it, checks every open document,",
+    "the Words list, Search, the analysis panel, the Root finder and the Guide again, and keeps no answer from before.",
+    "Vern never reloads by itself.",
+  ];
+  if (change.kind === "writing") {
+    return {
+      text: `$(sync) ${name}: FieldWorks is still saving, click to try again`,
+      tooltip: [
+        `You asked to reload at ${time}, but FieldWorks was still writing ${name}, so nothing was loaded.`,
+        "Click again when FieldWorks has finished saving.",
+        ...what,
+      ].join("\n"),
+    };
+  }
+  return {
+    text: `$(warning) ${name}: changed in FieldWorks, click to reload`,
+    tooltip: [
+      `${name} changed in FieldWorks (seen at ${time}). Vern is still using the older grammar.`,
+      ...what,
     ].join("\n"),
   };
 }

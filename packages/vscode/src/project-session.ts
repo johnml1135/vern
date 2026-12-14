@@ -1,19 +1,30 @@
 import { mkdir } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { type IndexOptions, openProject, type ProjectHandle, ProjectIndex } from "@vern/fieldworks";
 import * as vscode from "vscode";
+import { type GrammarChange, GrammarChangeTracker, type ReloadAttempt } from "./grammar-change.ts";
 
 const POLL_MS = 5000;
+/** FieldWorks must leave the files alone this long before a reload reads them. */
+const SETTLE_MS = 1000;
+/** A burst of file events (a save writes several files) is looked at once. */
+const EVENT_DEBOUNCE_MS = 500;
+/** Folders of Vern's own storage whose projects cannot change: the downloaded sample and unpacked backups (#307). */
+const FIXED_FOLDERS = ["samples", "backups"];
 
 /**
- * Holds the open project's cached copy and index. FieldWorks re-saves the source; we notice by
- * mtime and ask the user to Reload (L5) rather than rebuilding under their cursor.
+ * Holds the open project's cached copy and index. FieldWorks re-saves the source; we notice by file watcher and a
+ * light poll while the window has focus, say so on the status bar (#327), and reload only when the person asks (L5),
+ * never under their cursor.
  */
 export class ProjectSession implements vscode.Disposable {
   project: ProjectHandle | undefined;
   index: ProjectIndex | undefined;
   reloadPending = false;
   private timer: NodeJS.Timeout | undefined;
+  private watchers: vscode.Disposable[] = [];
+  private debounce: NodeJS.Timeout | undefined;
+  private readonly tracker: GrammarChangeTracker;
   private readonly cacheDir: string;
   private readonly indexOpts: IndexOptions;
 
@@ -29,7 +40,18 @@ export class ProjectSession implements vscode.Disposable {
     indexOpts: IndexOptions,
     onReloaded?: (previousCachedPath: string) => void | Promise<void>,
     onProblems?: (name: string, problems: string[]) => void,
+    onChange?: (change: GrammarChange) => void,
   ) {
+    this.tracker = new GrammarChangeTracker({
+      isStale: async () => (await this.project?.isStale()) ?? false,
+      settled: async (ms) => (await this.project?.settled(ms)) ?? true,
+      now: () => Date.now(),
+      settleMs: SETTLE_MS,
+      onChange: (c) => {
+        this.reloadPending = c.kind !== "current";
+        onChange?.(c);
+      },
+    });
     this.onProblems = onProblems;
     this.cacheDir = cacheDir;
     this.indexOpts = indexOpts;
@@ -42,8 +64,9 @@ export class ProjectSession implements vscode.Disposable {
       const handle = await openProject(fwdataPath, { cacheDir: this.cacheDir });
       this.index = await ProjectIndex.build(handle.cachedPath, this.indexOpts);
       this.project = handle;
-      this.reloadPending = false;
+      this.tracker.reset();
       this.reportProblems(handle, this.index);
+      this.watch(handle.sourcePath);
       this.startPolling();
       return true;
     } catch (e) {
@@ -52,51 +75,83 @@ export class ProjectSession implements vscode.Disposable {
     }
   }
 
-  /** True when the project reloaded; a failure is shown to the user and returns false. */
+  /** The state the status bar shows. */
+  get change(): GrammarChange {
+    return this.tracker.state;
+  }
+
+  /**
+   * True when the project reloaded; a failure is shown to the user and returns false. The reload makes a new copy of
+   * the project at a new path and reads nothing from the old one; while FieldWorks is still writing it loads nothing
+   * and the status bar says so.
+   */
   async reload(): Promise<boolean> {
-    if (!this.project) return false;
-    try {
-      const previous = this.project.cachedPath;
-      await this.project.refresh();
-      this.index = await ProjectIndex.build(this.project.cachedPath, this.indexOpts);
-      this.reloadPending = false;
-      this.reportProblems(this.project, this.index);
-      await this.onReloaded?.(previous);
-      return true;
-    } catch (e) {
-      void vscode.window.showErrorMessage(`Vern: reload failed: ${String(e)}`);
-      return false;
-    }
+    return (await this.tryReload()) === "reloaded";
+  }
+
+  async tryReload(): Promise<ReloadAttempt> {
+    const project = this.project;
+    if (!project) return "nothing-open";
+    return this.tracker.reload(async () => {
+      try {
+        const previous = project.cachedPath;
+        await project.refresh({ fresh: true });
+        this.index = await ProjectIndex.build(project.cachedPath, this.indexOpts);
+        this.reportProblems(project, this.index);
+        await this.onReloaded?.(previous);
+        return true;
+      } catch (e) {
+        void vscode.window.showErrorMessage(`Vern: reload failed: ${String(e)}`);
+        return false;
+      }
+    });
   }
 
   private reportProblems(handle: ProjectHandle, index: ProjectIndex): void {
     this.onProblems?.(basename(handle.sourcePath), [...handle.problems, ...index.problems()]);
   }
 
+  /** Looks at the project's files now; a change shows on the status bar and nothing else happens. */
   async checkForChanges(): Promise<void> {
-    if (!this.project || this.reloadPending) return;
-    try {
-      if (!(await this.project.isStale())) return;
-    } catch {
-      return; // Source briefly missing while FieldWorks saves; the next poll retries.
+    if (!this.project) return;
+    await this.tracker.check();
+  }
+
+  /**
+   * Watches the project's folder (outside the workspace, so a RelativePattern) for the project file and its
+   * writing-system files. Not for the downloaded sample or an unpacked backup: their copies cannot change.
+   */
+  private watch(source: string): void {
+    for (const w of this.watchers) w.dispose();
+    this.watchers = [];
+    const fixed = FIXED_FOLDERS.some((f) => source.startsWith(join(this.cacheDir, f)));
+    if (fixed) return;
+    const folder = vscode.Uri.file(dirname(source));
+    const again = () => {
+      if (this.debounce) clearTimeout(this.debounce);
+      this.debounce = setTimeout(() => void this.checkForChanges(), EVENT_DEBOUNCE_MS);
+      this.debounce.unref();
+    };
+    for (const glob of [basename(source), "WritingSystemStore/*"]) {
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, glob));
+      this.watchers.push(w, w.onDidChange(again), w.onDidCreate(again), w.onDidDelete(again));
     }
-    this.reloadPending = true;
-    const choice = await vscode.window.showInformationMessage(
-      "The FieldWorks project changed on disk.",
-      "Reload",
-    );
-    if (choice === "Reload") await this.reload();
-    // Dismissed: stays pending, and the Reload Project command still works.
   }
 
   private startPolling(): void {
     if (this.timer) return;
-    this.timer = setInterval(() => void this.checkForChanges(), POLL_MS);
+    // Where file events are unreliable (WSL, network drives) a light look while the window has focus catches the rest.
+    this.timer = setInterval(() => {
+      if (vscode.window.state.focused) void this.checkForChanges();
+    }, POLL_MS);
     this.timer.unref();
   }
 
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
+    if (this.debounce) clearTimeout(this.debounce);
+    for (const w of this.watchers) w.dispose();
+    this.watchers = [];
   }
 }

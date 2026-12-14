@@ -37,6 +37,7 @@ import { register as registerSpell } from "./features/spellcheck.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
+import type { GrammarChange } from "./grammar-change.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
@@ -54,7 +55,7 @@ import type { RootFinderController } from "./root-finder-controller.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
-import { type LoadedState, statusView } from "./status.ts";
+import { grammarChangeStatus, type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
 import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
 
@@ -93,6 +94,8 @@ export interface VernApi {
   loadedProjects(): readonly LoadedState[];
   /** The status bar's current text. */
   statusText(): string;
+  /** The "changed in FieldWorks" status item as shown now (text and tooltip), or undefined while it is hidden. For tests (#327). */
+  grammarChangeStatus(): { text: string; tooltip: string } | undefined;
   /** The last analysis `vern.showAnalysis` produced. */
   lastAnalysis(): WordAnalysis | undefined;
   /** The word list a selection or the whole-document command produced. */
@@ -149,6 +152,25 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   statusItem.command = "vern.pickProject";
+  // Says the open project changed in FieldWorks (#327); hidden otherwise. A click is the reload.
+  const changeItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 51);
+  changeItem.command = "vern.reloadProject";
+  const renderChange = (change: GrammarChange) => {
+    const v =
+      session.project &&
+      grammarChangeStatus(
+        session.project.sourcePath,
+        change,
+        new Date(change.kind === "current" ? 0 : change.since).toLocaleTimeString(),
+      );
+    if (!v) {
+      changeItem.hide();
+      return;
+    }
+    changeItem.text = v.text;
+    changeItem.tooltip = v.tooltip;
+    changeItem.show();
+  };
   let analysis: AnalysisFeature | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
@@ -169,9 +191,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       // grace period (pruneGraceMs) has passed (a quick restart often still loads), which the user sees
       // as an error on a request they had already superseded. Not worth a retire list in a demo.
       await engineSession.release(previousCachedPath);
+      // The reload is everything or nothing (#327): no answer from before is served after it. The pool dropped the
+      // old copy's caching engine with its serve; these hold answers of their own.
+      lexiconNotices.forget(previousCachedPath);
+      spell.clearCaches();
+      search.reset();
+      analysis?.invalidate();
       projectChanged.fire();
     },
     (name, problems) => reportLoadProblems(name, problems, problemSink),
+    renderChange,
   );
   context.subscriptions.push(session);
 
@@ -395,6 +424,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(
     output,
     statusItem,
+    changeItem,
     { dispose: () => void engineSession.dispose() },
     // `vern.pickProject` takes an optional `{ path }` (or `{ backup }`, a .fwbackup to unpack) so tests can skip the QuickPick.
     vscode.commands.registerCommand(
@@ -833,6 +863,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     settingsHandled: () => settingsHandled,
     loadedProjects: loadedStates,
     statusText: () => String(statusItem.text),
+    grammarChangeStatus: () => {
+      const v =
+        session.project && grammarChangeStatus(session.project.sourcePath, session.change, "");
+      return v ? { text: v.text, tooltip: v.tooltip } : undefined;
+    },
     lastAnalysis: () => analysis?.lastAnalysis(),
     lastSelection: () => analysis?.lastSelection(),
   };

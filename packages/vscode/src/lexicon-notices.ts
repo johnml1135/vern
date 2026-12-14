@@ -40,6 +40,14 @@ export class LexiconNotices {
     for (const l of this.#listeners) l();
   }
 
+  /** Forgets everything said about a project that is gone (a reload made a new copy). */
+  forget(project: string): void {
+    const pending = this.#clearing.get(project);
+    if (pending !== undefined) clearTimeout(pending);
+    this.#clearing.delete(project);
+    if (this.#by.delete(project)) for (const l of this.#listeners) l();
+  }
+
   /** Drops pending clears so no timer outlives the extension. */
   dispose(): void {
     for (const t of this.#clearing.values()) clearTimeout(t);
