@@ -41,6 +41,7 @@ interface Piece {
   text: string;
   ws?: string;
   wsLevel: number;
+  via?: "v" | "a";
   dir?: "ltr" | "rtl";
   dirLevel: number;
   extra: string[];
@@ -502,12 +503,16 @@ export class InlineConverter {
     if (ws !== undefined && piece.wsLevel < depth) {
       piece.ws = ws;
       piece.wsLevel = depth;
+      if (at.vernacular) piece.via = "v";
+      else if (at.analysisClass) piece.via = "a";
+      else delete piece.via;
     }
     if (at.dir !== undefined && piece.dirLevel < depth) {
       piece.dir = at.dir;
       piece.dirLevel = depth;
     }
-    for (const x of at.extra) if (!piece.extra.includes(x)) piece.extra.unshift(x);
+    // An outer span's own attributes come before those of an inner one already applied.
+    piece.extra.unshift(...at.extra.filter((x) => !piece.extra.includes(x)));
     const props: Props = { ...at.props };
     if (at.customStyle !== undefined) props.s133 = at.customStyle;
     this.setProps(piece, props, depth);
@@ -590,6 +595,7 @@ export class InlineConverter {
     for (const p of this.pieces) {
       const text = this.ctx.normalize ? p.text.normalize("NFD") : p.text;
       const run: Run = { text, ws: p.ws ?? this.implicit };
+      if (p.via && p.ws) run.via = p.via;
       if (p.dir) run.dir = p.dir;
       if (p.extra.length > 0) run.extraAttrs = [...p.extra];
       if (Object.keys(p.props).length > 0) run.props = { ...p.props };
@@ -605,7 +611,7 @@ export class InlineConverter {
 }
 
 function sameKind(a: Run, b: Run): boolean {
-  if (a.ws !== b.ws || a.dir !== b.dir) return false;
+  if (a.ws !== b.ws || a.dir !== b.dir || a.via !== b.via) return false;
   if ((a.extraAttrs ?? []).join("\u0000") !== (b.extraAttrs ?? []).join("\u0000")) return false;
   if (a.link || b.link || a.picture || b.picture) return false;
   if (a.objData !== b.objData) return false;

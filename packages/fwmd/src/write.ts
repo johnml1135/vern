@@ -147,21 +147,28 @@ function renderAttrs(a: Attrs, table = false): string {
 const sameTag = (a: string, b: string) => a !== "" && a.toLowerCase() === b.toLowerCase();
 
 /** How a language is written (FWMD R-L1-3): `.v` or `.a` when it is the declared one, else `lang=`; nothing when it is implicit. */
-function markLanguage(ws: string, c: Ctx, a: Attrs): void {
+function markLanguage(ws: string, c: Ctx, a: Attrs, via?: "v" | "a"): void {
   if (ws === "" || ws === c.implicit) return;
-  if (sameTag(ws, c.vernacular)) a.classes.add("v");
-  else if (sameTag(ws, c.analysis)) a.classes.add("a");
+  if (via === "v" && sameTag(ws, c.vernacular)) a.classes.add("v");
+  else if (via === "a" && sameTag(ws, c.analysis)) a.classes.add("a");
   else a.lang = ws;
 }
 
 /** Paragraph properties and language (a div's attributes). */
 function divAttrs(
-  b: { style: string; props: Props; lang?: string; dir?: string; extraAttrs?: string[] },
+  b: {
+    style: string;
+    props: Props;
+    lang?: string;
+    via?: "v" | "a";
+    dir?: string;
+    extraAttrs?: string[];
+  },
   c: Ctx,
 ): string {
   const a: Attrs = { classes: new Set(), props: { ...b.props } };
   if (b.style !== "Normal") a.customStyle = b.style;
-  if (b.lang !== undefined) markLanguage(b.lang, { ...c, implicit: "" }, a);
+  if (b.lang !== undefined) markLanguage(b.lang, { ...c, implicit: "" }, a, b.via);
   if (b.dir) a.dir = b.dir;
   if (b.extraAttrs) a.extra = b.extraAttrs;
   return renderAttrs(a);
@@ -546,7 +553,7 @@ function writeInline(
     if (r.objData !== undefined && forms[i] !== "link") {
       attrs.props.s6 = r.objData;
     }
-    markLanguage(r.ws, c, attrs);
+    markLanguage(r.ws, c, attrs, r.via);
     if (r.dir) attrs.dir = r.dir;
     if (r.extraAttrs) attrs.extra = r.extraAttrs;
     switch (form) {
@@ -593,9 +600,9 @@ function writeInline(
   return out;
 }
 
-function emptyMarker(typingWs: string | undefined, c: Ctx): string {
+function emptyMarker(typingWs: string | undefined, c: Ctx, via?: "v" | "a"): string {
   const a: Attrs = { classes: new Set(["empty"]), props: {} };
-  markLanguage(typingWs ?? "", c, a);
+  markLanguage(typingWs ?? "", c, a, via);
   return `[]${renderAttrs(a)}`;
 }
 
@@ -605,7 +612,7 @@ function itemText(
   env: { start?: "line" | "first" | "none"; heading?: boolean } = {},
 ): string {
   return it.runs.length === 0
-    ? emptyMarker(it.typingWs, c)
+    ? emptyMarker(it.typingWs, c, it.typingVia)
     : writeInline(it.runs, c, { table: false, ...env });
 }
 

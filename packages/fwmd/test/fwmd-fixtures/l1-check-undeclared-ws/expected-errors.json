@@ -1,0 +1,7 @@
+[
+  {
+    "severity": "warning",
+    "code": "fwmd.ws.undeclared",
+    "line": 15
+  }
+]

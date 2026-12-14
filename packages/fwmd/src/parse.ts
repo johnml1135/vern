@@ -221,6 +221,8 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       });
       const ws = langOf(at) ?? conv.implicit;
       const item: Item & { marker?: Interpreted } = { runs: [], typingWs: ws, marker: at };
+      if (ws !== "" && at.vernacular) item.typingVia = "v";
+      else if (ws !== "" && at.analysisClass) item.typingVia = "a";
       return item;
     }
     void divStyled;
@@ -400,6 +402,8 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
           range: { start: d.open.start, end: endOff },
         };
         if (divLang !== undefined) block.lang = divLang;
+        if (divLang !== undefined && at.vernacular) block.via = "v";
+        else if (divLang !== undefined && at.analysisClass) block.via = "a";
         if (at.dir) block.dir = at.dir;
         if (at.extra.length > 0) block.extraAttrs = at.extra;
         return [block];

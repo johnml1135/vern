@@ -325,7 +325,7 @@ suite("vern guide", () => {
     assert.strictEqual(preview?.findings.length, 0);
     const runs = preview?.blocks.flatMap((b) => (b.kind === "paragraph" ? b.runs : [])) ?? [];
     assert.strictEqual(runs.find((r) => r.text === "moso")?.ws, "qaa");
-    assert.strictEqual(preview?.frontMatter?.writingSystems.qaa?.font !== undefined, true);
+    assert.strictEqual(preview?.frontMatter?.writingSystems?.qaa?.font !== undefined, true);
     assert.ok(editor);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });

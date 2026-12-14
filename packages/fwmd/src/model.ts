@@ -25,6 +25,8 @@ export interface Run {
    * language (FWMD L1: unmarked text). `.v` and `.a` runs carry the front matter's `vernacular` / `analysis` tag.
    */
   ws: string;
+  /** How the language was written, so a rewrite keeps the author's spelling: `.v`, `.a`, or (absent) `lang=`. */
+  via?: "v" | "a";
   /** An explicit `dir=` on the span; it beats every other direction source (FWMD R-L1-9). */
   dir?: "ltr" | "rtl";
   /** Attributes FWMD and Motif do not define, kept verbatim (`key=value`, `.class`, `#id`) and written back as they were. */
@@ -44,6 +46,8 @@ export interface Paragraph {
   runs?: Run[];
   /** The writing system of an empty paragraph. */
   typingWs?: string;
+  /** How that writing system was written (`.v`, `.a`); absent for `lang=`. */
+  typingVia?: "v" | "a";
 }
 
 /** 1-based line and column in UTF-16 code units, end exclusive; the fixtures' spelling of a range. */
@@ -97,6 +101,8 @@ export interface FrontMatter {
 export interface Item {
   runs: Run[];
   typingWs?: string;
+  /** How an empty paragraph's language was written (`.v` or `.a`); absent for `lang=`. */
+  typingVia?: "v" | "a";
 }
 
 /** A paragraph inside a styled div. */
@@ -141,6 +147,8 @@ export interface DivBlock extends BlockBase {
   paragraphs: DivParagraph[];
   /** `lang=` (or the tag `.v` / `.a` stands for) on the div; its runs carry it as `ws` (FWMD R-L1-1, R-L1-3). */
   lang?: string;
+  /** `.v` or `.a` when the div was written with the class (absent: `lang=`). */
+  via?: "v" | "a";
   /** An explicit `dir=` on the div (FWMD R-L1-9). */
   dir?: "ltr" | "rtl";
   /** Attributes FWMD and Motif do not define, kept verbatim. */

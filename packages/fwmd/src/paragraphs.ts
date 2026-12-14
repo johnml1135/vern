@@ -40,7 +40,10 @@ function paragraph(style: string, item: Item, props?: Props): Paragraph {
   const p: Paragraph = { style };
   if (props && Object.keys(props).length > 0) p.props = { ...props };
   if (item.runs.length > 0) p.runs = item.runs.map((r) => ({ ...r }));
-  else p.typingWs = item.typingWs ?? "";
+  else {
+    p.typingWs = item.typingWs ?? "";
+    if (item.typingVia) p.typingVia = item.typingVia;
+  }
   return p;
 }
 
@@ -136,6 +139,7 @@ export function fromParagraphs(
   const item = (p: Paragraph): Item => ({
     runs: (p.runs ?? []).map((r) => ({ ...r })),
     ...(p.typingWs !== undefined ? { typingWs: p.typingWs } : {}),
+    ...(p.typingVia ? { typingVia: p.typingVia } : {}),
   });
   for (let i = 0; i < paras.length; i++) {
     const p = paras[i] as Paragraph;
