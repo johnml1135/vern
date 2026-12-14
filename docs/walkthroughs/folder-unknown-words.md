@@ -57,7 +57,7 @@ Both are the same choices as in the spell check's quick fix menu, and the word l
 
 ### Translator
 
-At the keyboard: finishing a book before the consultant check, 27 to 66 files, 30,000 to 150,000 tokens, 5,000 to 15,000 distinct words. The steps work: one list for the whole folder, counts to tell a typo (1 or 2 occurrences, one file) from a new name (many), and a click to the place. Gap: the list is not grouped by book file; the Word Report has that view per folder (right-click a folder in the Explorer). Filed as a question, not a blocker, in the PR.
+At the keyboard: finishing a book before the consultant check, 27 to 66 files, 30,000 to 150,000 tokens, 5,000 to 15,000 distinct words. The steps work: one list for the whole folder, counts to tell a typo (1 or 2 occurrences, one file) from a new name (many), and a click to the place. Gap: the list is not grouped by book file ([#311](https://github.com/johnml1135/vern/issues/311)); the Word Report scopes by folder (right-click a folder in the Explorer).
 
 ### Writer
 
