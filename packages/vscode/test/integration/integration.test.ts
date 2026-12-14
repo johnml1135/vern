@@ -694,10 +694,18 @@ suite("vern integration on the tam sample", () => {
       for (const row of g.words) {
         const files = direct.get(row.word);
         const tokens = files ? [...files.values()].reduce((a, b) => a + b, 0) : 0;
-        if (row.count !== tokens || row.files !== (files?.size ?? 0))
+        if (row.count !== tokens || row.files !== (files?.size ?? 0)) {
+          if (differ.length < 6) {
+            const seen = new Map(api.wordPlaces(project, row.word).map((p) => [p.path, p.count]));
+            const where = [...new Set([...seen.keys(), ...(files?.keys() ?? [])])]
+              .filter((f) => seen.get(f) !== files?.get(f))
+              .map((f) => `${f} view ${seen.get(f)} direct ${files?.get(f)}`);
+            console.log(`[integration] differs ${row.word}: ${where.join("; ")}`);
+          }
           differ.push(
             `${row.word} (${g.key}): view ${row.count} in ${row.files}, direct ${tokens} in ${files?.size ?? 0}`,
           );
+        }
       }
     assert.deepStrictEqual(
       differ.slice(0, 20),
