@@ -8,6 +8,7 @@ import {
   MISSPELLING,
   ROOT_FORMS,
   SUFFIX_FORMS,
+  UNKNOWN_FORMS,
 } from "./integration-fixture.mjs";
 
 // The integration suite's fixture must be the same on every machine and put the planted forms where the
@@ -74,5 +75,30 @@ describe("integration fixture", () => {
     expect(() =>
       generateWorkspace(mkdtempSync(join(tmpdir(), "vern-fixture-")), ["a"], 1, sizes),
     ).toThrow(/lemmas/);
+  });
+
+  it("plants each unknown word where the manifest says, with the tokens it counts (#280)", () => {
+    const { dir, manifest } = make(4);
+    try {
+      expect(manifest.unknown.map((u: { word: string }) => u.word)).toEqual(UNKNOWN_FORMS);
+      for (const u of manifest.unknown as {
+        word: string;
+        tokens: number;
+        files: { file: string; count: number }[];
+      }[]) {
+        let total = 0;
+        for (const f of u.files) {
+          const n = readFileSync(join(dir, f.file), "utf8")
+            .split(/\s+/)
+            .filter((w) => w === u.word).length;
+          expect(n).toBe(f.count);
+          total += n;
+        }
+        expect(total).toBe(u.tokens);
+        expect(new Set(u.files.map((f) => f.file)).size).toBe(u.files.length);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

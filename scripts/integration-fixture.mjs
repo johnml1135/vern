@@ -14,6 +14,8 @@ export const ROOT_FORMS = ["சென்றான்", "செல்வான்
 export const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "வருவான்", "பார்த்தான்", "நடந்தான்", "ஆடினான்"];
 /** Not a word of the grammar (checked: no parse). The spell check must flag it wherever it stands. */
 export const MISSPELLING = "தட்டச";
+/** Three words the grammar does not know, planted in several corpus files for the folder's Unknown list (#280). */
+export const UNKNOWN_FORMS = [MISSPELLING, `${MISSPELLING}ை`, `${MISSPELLING}ில்`];
 /** The entries the Search asks for: the root செல் and the suffix ான் in tam.fwdata. */
 export const ENTRY_ROOT_SEL = "01a13b0d-e5dc-9486-ae4f-d0b444394d3e";
 export const ENTRY_SUFFIX_AN = "01a139db-85da-0b67-2989-eb114a86310e";
@@ -97,11 +99,26 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
     plantAt.set(index, [...(plantAt.get(index) ?? []), w]);
   }
 
+  // Unknown words: word k stands in 6 + 3k files, (i % 3) + 1 times each, appended to line 0 (no random draw is used).
+  const unknownAt = new Map();
+  const unknown = UNKNOWN_FORMS.map((word, k) => {
+    const where = new Map();
+    for (let j = 0; j < 6 + 3 * k; j++) {
+      const index = (100 + k * 7 + j * 131) % sizes.files;
+      where.set(index, (index % 3) + 1);
+    }
+    for (const [index, count] of where)
+      unknownAt.set(index, [...(unknownAt.get(index) ?? []), { word, count }]);
+    return { word, where: [...where].map(([index, count]) => ({ index, count })) };
+  });
+
+  const fileOf = (i) =>
+    `corpus/${String(Math.floor(i / sizes.filesPerFolder)).padStart(3, "0")}/text-${String(i).padStart(4, "0")}.${i % 50 === 0 ? "md" : "txt"}`;
   const files = [];
   let tokens = 0;
   for (let i = 0; i < sizes.files; i++) {
-    const folder = `corpus/${String(Math.floor(i / sizes.filesPerFolder)).padStart(3, "0")}`;
-    const rel = `${folder}/text-${String(i).padStart(4, "0")}.${i % 50 === 0 ? "md" : "txt"}`;
+    const rel = fileOf(i);
+    const folder = rel.slice(0, rel.lastIndexOf("/"));
     const lines = [];
     const nLines = 3 + pick(4);
     for (let l = 0; l < nLines; l++) {
@@ -119,6 +136,11 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
       tokens++;
       planted.push({ word: w, file: rel, line, column: 0 });
     }
+    for (const u of unknownAt.get(i) ?? [])
+      for (let c = 0; c < u.count; c++) {
+        lines[0].push(u.word);
+        tokens++;
+      }
     const text = `${lines.map((w) => w.join(" ")).join("\n")}\n`;
     mkdirSync(join(dir, folder), { recursive: true });
     writeFileSync(join(dir, rel), text);
@@ -164,6 +186,11 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
       misspellingLine: list.length - 1,
     },
     planted,
+    unknown: unknown.map((u) => ({
+      word: u.word,
+      tokens: u.where.reduce((a, w) => a + w.count, 0),
+      files: u.where.map((w) => ({ file: fileOf(w.index), count: w.count })),
+    })),
   };
 }
 
