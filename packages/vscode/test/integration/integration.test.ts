@@ -325,7 +325,12 @@ suite("vern integration on the tam sample", () => {
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.searchView.focus");
     await takeScreenshot("search-root-sel", { theme: "both", settleMs: 3000 });
-    for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: ["vern.rootFinder"],
+      destinationId: "workbench.view.extension.vern",
+    });
+    await vscode.commands.executeCommand("workbench.view.extension.vern");
     await vscode.commands.executeCommand("workbench.action.decreaseViewSize");
   });
 
@@ -466,10 +471,23 @@ suite("vern integration on the tam sample", () => {
       !s.notes.some((n) => n.includes("can't propose roots")),
       `a grammar with no lexical pattern entry can propose now: ${JSON.stringify(s.notes)}`,
     );
-    // The rows in the sidebar: each stem with its best class and "also ..." for the other classes PanGloss ranked.
+    // The rows: each stem with its best class and "also ..." for the other classes PanGloss ranked.
+    // The Root finder moves to the large panel for the picture (the sidebar is narrow), then goes back to Vern.
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: ["vern.rootFinder"],
+      destinationId: "workbench.panel.markers",
+    });
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("vern.rootFinder.focus");
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await sleep(2500);
     await takeScreenshot("root-finder-classes", { theme: "both", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: ["vern.rootFinder"],
+      destinationId: "workbench.view.extension.vern",
+    });
+    await vscode.commands.executeCommand("workbench.view.extension.vern");
   });
 
   test("spell check reads Markdown and USFM files like plain text, with the markup left alone (#224)", async () => {

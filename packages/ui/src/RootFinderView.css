@@ -86,4 +86,8 @@
 }
 .vern-roots-also {
   color: var(--vscode-descriptionForeground);
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

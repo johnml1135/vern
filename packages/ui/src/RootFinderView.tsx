@@ -248,7 +248,7 @@ const RootRowItem = memo(function RootRowItem({
           <span className="vern-roots-explains">
             <Chip>{row.classLabel}</Chip>
             {row.classes.length > 1 ? (
-              <span className="vern-roots-also">
+              <span className="vern-roots-also" title={row.classes.map((c) => c.label).join("\n")}>
                 {`also ${row.classes
                   .slice(1)
                   .map((c) => c.label)

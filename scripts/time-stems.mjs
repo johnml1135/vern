@@ -28,7 +28,9 @@ const walk = (d) => {
   }
 };
 walk(fixture.workspace);
-const distinct = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : 1));
+const distinct = [...counts.keys()].sort(
+  (a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : 1),
+);
 
 const client = new ServeClient({
   command: bin,
