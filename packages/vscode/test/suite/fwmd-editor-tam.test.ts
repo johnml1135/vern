@@ -53,7 +53,9 @@ suite("vern live Guide editor on the tam sample", () => {
       writeFileSync(join(corpus, "words.txt"), `${words.join(" ")}\n`);
       await vscode.commands.executeCommand("vern.words.refresh");
       // The first entry whose words the corpus has and the grammar confirms (the pinned sample, so the same one each run).
-      let entry: { id: string; word: string; gloss: string } | undefined;
+      let entry:
+        | { id: string; word: string; gloss: string; headword: string; form: string }
+        | undefined;
       for (const [id] of stems.slice(0, 80)) {
         const state = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
           "vern.searchMorphemes",
@@ -62,7 +64,13 @@ suite("vern live Guide editor on the tam sample", () => {
         const hit = state?.outcome?.hits.find((h) => h.answer === "confirmed");
         const morph = hit?.analyses[0]?.morphs[0];
         if (hit && morph) {
-          entry = { id, word: hit.wordform, gloss: morph.gloss };
+          entry = {
+            id,
+            word: hit.wordform,
+            gloss: morph.gloss,
+            headword: morph.headword,
+            form: morph.form,
+          };
           break;
         }
       }
@@ -120,8 +128,21 @@ suite("vern live Guide editor on the tam sample", () => {
         const tip = frame.locator(".cm-fw-hover");
         await tip.first().waitFor({ timeout: 60_000 });
         const said = await tip.first().innerText();
-        assert.ok(said.includes(entry.gloss), `the hover has the gloss ${entry.gloss}: ${said}`);
-        assert.ok(said.includes("செய்") || said.length > 20, `an analysis, got: ${said}`);
+        // The analysis table: the gloss is a whole cell of its own (not a substring of the prose), in a row that also
+        // names the morph the gloss belongs to.
+        const rowsText = await tip.first().locator("tr").allInnerTexts();
+        const cells = (await tip.first().locator("td, th").allInnerTexts()).map((c) => c.trim());
+        assert.ok(
+          cells.includes(entry.gloss),
+          `a table cell is exactly the gloss ${entry.gloss}: ${JSON.stringify(cells)}`,
+        );
+        assert.ok(
+          rowsText.some(
+            (r) =>
+              r.includes(entry.gloss) && (r.includes(entry.headword) || r.includes(entry.form)),
+          ),
+          `the row of the gloss ${entry.gloss} names the morph ${entry.headword} or ${entry.form}: ${said}`,
+        );
         if (shots) {
           await sleep(400);
           await live.shot(join(shots, `tam-hover-${theme}.png`));
@@ -140,11 +161,14 @@ suite("vern live Guide editor on the tam sample", () => {
         await menu.first().waitFor({ timeout: 30_000 });
         const titles = await menu.allInnerTexts();
         console.log("FIXES", JSON.stringify(titles));
-        assert.ok(titles.length >= 1, "the quick-fix menu lists actions");
+        const trimmed = titles.map((t) => t.trim());
+        assert.ok(trimmed.includes("Ignore word"), `Ignore word: ${JSON.stringify(trimmed)}`);
         assert.ok(
-          titles.every((t) => t.trim() !== ""),
-          "every action has a title",
+          trimmed.some((t) => /^Add .*to the word list/.test(t)),
+          `Add ... to the word list: ${JSON.stringify(trimmed)}`,
         );
+        assert.ok(trimmed.includes("Edit added words..."), JSON.stringify(trimmed));
+        assert.ok(trimmed.includes("Show the analysis"), JSON.stringify(trimmed));
         if (shots) {
           await sleep(400);
           await live.shot(join(shots, `tam-quick-fixes-${theme}.png`));
