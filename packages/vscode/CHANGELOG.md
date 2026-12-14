@@ -4,6 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- Live Grammar Guide editor: no change you can see; the page's hover filter now has a test for each tag, link and attribute it keeps or drops.
 - Release and test pipeline only, no change to the extension: the publish job checks that every platform can be downloaded from the Marketplace; CI pictures draw Tamil with the full Noto font; the README picture check catches a single missing squiggle.
 
 ## 0.4.0 (Preview)
