@@ -75,7 +75,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/vern-sample
           key: vern-sample-${{ hashFiles('vern-sample.pin.json') }}
@@ -90,7 +90,7 @@ jobs:
         if: always()
         run: |
           [ -f test-results/integration-timings.txt ] && { echo '### Integration suite timings'; echo '```'; cat test-results/integration-timings.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: screens

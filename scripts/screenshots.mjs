@@ -1,11 +1,13 @@
 // Recollects the README pictures: `npm run screenshots` overwrites docs/images/ (the list is scripts/readme-shots.json).
 // One pipeline: the integration suite's `takeScreenshot` on the public tam sample (vern-sample.pin.json) and the
-// pinned PanGloss, in a real VS Code window under a virtual display, then each picture is cropped and reduced to 128 colours.
+// pinned PanGloss, in a real VS Code window under a virtual display, then each picture is cropped and written as lossless truecolor.
 //   node scripts/fetch-pangloss.mjs linux-x64
 //   xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots
 // Never on DISPLAY=:0. Needs ImageMagick and a complete Tamil font (fonts-noto-core), or the pictures show boxes.
+// The CANONICAL renderer is the readme-screenshots workflow (ubuntu-latest, fonts-noto-core only): commit its pictures.
+// A local run is a preview: other fonts or Chrome builds move pixels.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
@@ -34,6 +36,8 @@ if (!magick) {
   process.exit(2);
 }
 
+// Share of pixels (after the 2% colour fuzz) that may differ before a picture counts as changed.
+const NOISE = 0.002;
 const work = mkdtempSync(join(tmpdir(), "vern-readme-shots-"));
 const raw = join(work, "raw");
 try {
@@ -62,23 +66,50 @@ try {
     console.error(`pictures wanted ${want.join(", ")}; got ${got.join(", ")}`);
     process.exit(1);
   }
-  // Crop to the part of the window that shows the feature (geometry per picture in readme-shots.json).
+  // Crop to the part of the window that shows the feature (geometry per picture in readme-shots.json). The PNG is
+  // lossless truecolor: a palette with dither speckles the flat backgrounds. A new picture that differs from the
+  // committed one by at most NOISE of its pixels (fuzz 2%: antialiasing, a cursor) is not written, so an unchanged
+  // UI gives an unchanged checkout and the workflow pushes nothing.
+  const tool = (name, args, opts) =>
+    magick === "magick" ? spawnSync("magick", [name, ...args], opts) : spawnSync(name, args, opts);
+  let kept = 0;
   for (const { name, crop } of shots) {
     const f = `${name}.png`;
-    const args = [
-      join(raw, f),
-      "-crop",
-      crop,
-      "+repage",
-      "-colors",
-      "128",
-      "-strip",
-      join(outDir, f),
-    ];
-    const c = spawnSync(magick, args, { stdio: "inherit" });
+    const fresh = join(work, `fresh-${f}`);
+    const c = tool(
+      "convert",
+      [
+        join(raw, f),
+        "-crop",
+        crop,
+        "+repage",
+        "-strip",
+        "-define",
+        "png:color-type=2",
+        "-define",
+        "png:compression-level=9",
+        fresh,
+      ],
+      { stdio: "inherit" },
+    );
     if (c.status !== 0) process.exit(c.status ?? 1);
+    const old = join(outDir, f);
+    if (existsSync(old)) {
+      // compare prints the number of differing pixels on stderr; a different size is an error and counts as changed.
+      const d = tool("compare", ["-metric", "AE", "-fuzz", "2%", old, fresh, "null:"], {
+        encoding: "utf8",
+      });
+      const [w, h] = crop.split("+")[0].split("x").map(Number);
+      const differing = Number.parseInt(d.stderr ?? "", 10);
+      if (Number.isFinite(differing) && differing <= NOISE * w * h) {
+        kept++;
+        continue;
+      }
+    }
+    copyFileSync(fresh, old);
+    console.log(`changed: ${f}`);
   }
-  console.log(`wrote ${want.length} pictures to ${outDir}`);
+  console.log(`${want.length} pictures in ${outDir}, ${kept} unchanged within the noise threshold`);
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
