@@ -115,6 +115,8 @@ export async function openProject(
     return tmp;
   }
 
+  const changed = async () => (await stampOf(fwdataPath)) !== sourceStamp;
+
   await copyIfNeeded(false);
 
   return {
@@ -128,9 +130,7 @@ export async function openProject(
     get sourceMtimeMs() {
       return sourceMtimeMs;
     },
-    async isStale() {
-      return (await stampOf(fwdataPath)) !== sourceStamp;
-    },
+    isStale: changed,
     async settled(waitMs) {
       try {
         const first = await stampOf(fwdataPath);
@@ -143,7 +143,7 @@ export async function openProject(
     async refresh(o) {
       const before = cachedPath;
       const fresh = o?.fresh === true;
-      if (!fresh && !(await this.isStale())) return false;
+      if (!fresh && !(await changed())) return false;
       await copyIfNeeded(fresh);
       return cachedPath !== before;
     },
