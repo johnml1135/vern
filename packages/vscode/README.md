@@ -13,15 +13,17 @@ Vern checks the words in your VS Code workspace against a FieldWorks project's g
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens every parse.
 - **Words view and word report.** Lists the wordforms of your workspace per language as Unknown, Accepted, Other language or Ignored, and writes a Markdown report.
 
-![Hover on the word taga: two parses, each with morphs, glosses and entries](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/hover.png)
+![Hover on a Tamil word: its parse, morphs and glosses](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/hover.png)
 
-![Morpheme search for the root ga: taga is confirmed, 26 other words are ruled out](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/search.png)
+![Spell check on a Tamil story: the word the grammar does not accept is underlined and listed in Problems](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/spellcheck.png)
 
-![A squiggle under a word the grammar does not accept, and the Problems list](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/spellcheck.png)
+![Morpheme search for a root: the headline says how many words and files were searched, and the forms found are listed](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/search.png)
 
-![The Guide preview, with a motif-query block that ran against the workspace](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/guide.png)
+![The Words view, listing the workspace's wordforms by what the grammar says about them](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/words.png)
 
-The screenshots are real output on a conformance test grammar.
+![The Guide preview of the sample grammar's Guide](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/guide.png)
+
+The pictures are rendered by a script on the public Tamil sample grammar.
 
 ## What you need
 

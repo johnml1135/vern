@@ -1,7 +1,7 @@
 name: readme-screenshots
 
 # Recollects docs/images/ with `npm run screenshots` (the integration suite's takeScreenshot on the public tam sample
-# and the pinned PanGloss, under xvfb) and opens a pull request when a picture differs. Never pushes to main.
+# and the pinned PanGloss, under xvfb) and pushes a branch with the changed pictures when any differ (the repo does not let Actions open pull requests, so the job summary has the compare link). Never pushes to main; a branch push starts no workflow here.
 on:
   workflow_dispatch:
   push:
@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   render:
@@ -17,6 +16,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          # A tag run would cut the branch from the release commit; the pictures belong on main.
+          ref: ${{ github.event_name == 'push' && 'main' || github.ref }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -35,18 +37,16 @@ jobs:
         with:
           name: readme-images
           path: docs/images
-      - name: open a pull request when a picture changed
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: push a branch when a picture changed or is new
         run: |
-          if git diff --quiet -- docs/images; then echo "pictures unchanged"; exit 0; fi
-          branch="readme-images-${GITHUB_RUN_ID}"
+          if [ -z "$(git status --porcelain -- docs/images)" ]; then
+            echo "pictures unchanged" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
+          fi
+          branch="readme-screenshots/${GITHUB_REF_NAME//\//-}-${GITHUB_RUN_ID}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$branch"
-          git add docs/images
+          git add -A docs/images
           git commit -m "The README pictures are recollected by npm run screenshots"
           git push origin "$branch"
-          gh pr create --base main --head "$branch" \
-            --title "Recollected README pictures" \
-            --body "Rendered by the readme-screenshots workflow (run ${GITHUB_RUN_ID}) with \`npm run screenshots\` on the public tam sample and the pinned PanGloss."
+          echo "Changed pictures are on branch \`$branch\`: open a pull request: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1" >> "$GITHUB_STEP_SUMMARY"

@@ -14,7 +14,7 @@ const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const bin = process.env.PANGLOSS_BIN;
 const shotNames: string[] = JSON.parse(
   readFileSync(resolve(__dirname, "../../../../scripts/readme-shots.json"), "utf8"),
-).shots;
+).shots.map((s: { name: string }) => s.name);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until(cond: () => boolean, what: string, ms: number): Promise<void> {
