@@ -297,23 +297,28 @@ suite("vern integration on the tam sample", () => {
     for (const w of SUFFIX_FORMS) assert.ok(confirmed.has(w), `${w} ends in ான்`);
     assert.ok(!confirmed.has("செல்வாள்"), "செல்வாள் ends in ாள், not ான்");
     assert.ok(confirmed.size >= SUFFIX_FORMS.length, `${confirmed.size} forms use ான்`);
-    // Only the rows the page shows are traced (the first 200 of a list of many hundred), the rest wait (#284).
+    // The rows the page shows are traced when it opens (#284); the unit tests pin that rows past the first 200 wait.
     const hits = state.outcome?.hits.filter((h) => h.answer === "confirmed") ?? [];
-    assert.ok(hits.length > 400, `${hits.length} hits: more than the rows shown`);
+    assert.ok(
+      hits.length > 0 && hits.every((h) => h.untraced),
+      "found, and untraced by the search",
+    );
     await vscode.commands.executeCommand("vern.searchView.focus");
     await until(
       () =>
-        api.searchState().outcome?.hits.some((h) => h.answer === "confirmed" && !h.untraced) ===
-        true,
-      "the first rows to be traced",
+        api
+          .searchState()
+          .outcome?.hits.filter((h) => h.answer === "confirmed")
+          .every((h) => !h.untraced) === true,
+      `the shown rows to be traced (${api.rpcCalls.filter((c) => c === "search.trace").length} trace calls)`,
       120_000,
     );
-    await sleep(3000);
-    const after = api.searchState().outcome?.hits.filter((h) => h.answer === "confirmed") ?? [];
-    const traced = after.filter((h) => !h.untraced).length;
-    assert.ok(traced > 0 && traced < after.length, `${traced} of ${after.length} hits traced`);
+    assert.ok(api.rpcCalls.includes("search.trace"), "the page asked the host to trace its rows");
     assert.ok(
-      after.filter((h) => !h.untraced).every((h) => h.analyses.length > 0),
+      api
+        .searchState()
+        .outcome?.hits.filter((h) => h.answer === "confirmed")
+        .every((h) => h.analyses.length > 0),
       "a traced hit has its morph line",
     );
     await takeScreenshot("search-suffix-rows", { theme: "both", settleMs: 3000 });
