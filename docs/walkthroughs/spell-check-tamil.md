@@ -60,13 +60,26 @@ Press `Ctrl+.` (or click **Quick Fix…**) with the cursor on the word.
 
 ![The same view in the dark theme](img/spell-tamil-problems.dark.png)
 
+## A very long list
+
+Open a 56,000-line word list. Vern checks every word, and the status bar at the bottom says the true total, for example "Spell: 44,734 words not recognised". VS Code draws only so many squiggles per file, so Vern gives it the 2,000 nearest to what you are looking at and moves them as you scroll: the words on screen are always marked, and the Problems panel shows the same window (the status tooltip says so).
+
+![The last line of the 56,000-line list, its word underlined, hover open and the total in the status bar](img/spell-56k-last-line.light.png)
+
+To walk through all of them, not only the ones near you, run **Vern: Next Misspelling** (or click the status item) and **Vern: Previous Misspelling**. They go past the 2,000, wrap at the ends, and the view follows the cursor.
+
+**If it does not work**
+
+- No squiggle appears on the last line right away after a jump: wait a moment; the window follows the view within a fraction of a second.
+- The status says "Spell: on" with no number: every finding is already marked.
+
 ## Who this is for
 
 Run on the real sample: the whole check of a 56,000-line word list with about 9,000 distinct words takes about 11 seconds on a CI-class machine, and the last line's misspelling is marked (the integration suite asserts both).
 
 ### Writer
 
-Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her without a setting or a morphology term; the only word she has to learn is "recognized". Gap: the menu offers **Other…** and **Show the analysis**, which use words ("stem", "class", "gloss", "analysis") she does not know. Filed as an issue (see the PR).
+Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her, and in the long list the squiggles are where she looks and the status item gives her the count she asked for, with Next Misspelling to go through them, without a setting or a morphology term; the only word she has to learn is "recognized". Gap: the menu offers **Other…** and **Show the analysis**, which use words ("stem", "class", "gloss", "analysis") she does not know. Filed as an issue (see the PR).
 
 ### Translator
 
