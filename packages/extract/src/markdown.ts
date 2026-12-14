@@ -318,6 +318,45 @@ function toSpans(
   return spans;
 }
 
+/**
+ * The `\tx-<tag>` tier of each gloss fence (FWMD L2) is vernacular text a Guide's author wrote: the tier's words are a
+ * span in the tag's language (a bare `\tx` takes the front matter's `vernacular:`), as the word line of the old
+ * `{.interlinear}` div was. Morpheme, gloss and translation tiers are not wordforms and are not read here.
+ */
+function glossTierSpans(raw: string, vernacular: string | undefined): Span[] {
+  const spans: Span[] = [];
+  const open = /^[ \t>]*(`{3,}|~{3,})[ \t]*\{[^}\n]*\.gloss(?=[\s}])[^}\n]*\}[ \t]*$/;
+  let at = 0;
+  let fence: string | undefined;
+  for (const line of raw.split("\n")) {
+    const text = line.endsWith("\r") ? line.slice(0, -1) : line;
+    if (fence === undefined) {
+      const m = open.exec(text);
+      if (m) fence = m[1] as string;
+    } else if (new RegExp(`^[ \\t>]*\\${fence[0]}{${fence.length},}[ \\t]*$`).test(text)) {
+      fence = undefined;
+    } else {
+      const t = /^([ \t>]*\\tx(?:-(\S+))?)([ \t]+)(\S.*)$/.exec(text);
+      if (t) {
+        const tag = t[2] ?? vernacular;
+        const start = at + (t[1] as string).length + (t[3] as string).length;
+        const units: Unit[] = [];
+        for (let i = 0; i < (t[4] as string).length; i++)
+          units.push({ text: (t[4] as string)[i] as string, raw: start + i, rawLength: 1 });
+        while (units.length > 0 && /^\s$/.test((units[units.length - 1] as Unit).text)) units.pop();
+        const { text: decoded, map, raw: range } = spanFromUnits(units);
+        spans.push(
+          tag
+            ? { text: decoded, raw: range, map, languages: [tag] }
+            : { text: decoded, raw: range, map },
+        );
+      }
+    }
+    at += line.length + 1;
+  }
+  return spans;
+}
+
 function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
   return {
     id,
@@ -354,6 +393,10 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
           ))
             spans.push(span);
         }
+      }
+      if (fwmd) {
+        spans.push(...glossTierSpans(raw, lang.vernacular));
+        spans.sort((a, b) => a.raw[0] - b.raw[0]);
       }
       return { spans, diagnostics: c.diagnostics };
     },

@@ -21,6 +21,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import type { GuideRunReport } from "../../src/features/guide.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
@@ -593,29 +594,52 @@ suite("vern integration on the tam sample", () => {
       "---",
       "",
     ];
+    // What the real engine says about two words, so the planted examples need no guessing: the root of சென்றான்
+    // (headword and gloss) and a morpheme that belongs to another word, வருவான்.
+    const analysisOf = async (word: string) => {
+      await vscode.commands.executeCommand("vern.showAnalysis", { word });
+      await until(() => api.lastAnalysis()?.word === word, `the analysis of ${word}`, 60_000);
+      return api.lastAnalysis()?.analyses[0]?.morphs ?? [];
+    };
+    const rootMorph = (await analysisOf("சென்றான்"))[0];
+    assert.ok(
+      rootMorph?.headword && rootMorph.gloss,
+      `a root with a gloss: ${JSON.stringify(rootMorph)}`,
+    );
+    const otherMorph = (await analysisOf("வருவான்")).find((x) => x.headword !== rootMorph.headword);
+    assert.ok(otherMorph?.headword && otherMorph.gloss, "a morpheme of another word");
+    // Planted, one of each: an unknown morpheme at the top gloss of section 10, an analysis that differs in member b
+    // of section 20's group, a word that does not parse in member a of section 40's group.
+    const plant: Record<string, { tx?: string; mb: string; ge: string }> = {
+      "ex-10": { mb: "xyzzy", ge: "thing" },
+      "ex-20b": { mb: otherMorph.headword, ge: otherMorph.gloss },
+      "ex-40a": { tx: m.wordList.misspelling, mb: rootMorph.headword, ge: rootMorph.gloss },
+    };
     const sections = Array.from({ length: 60 }, (_, i) => {
       const w = ROOT_FORMS[i % ROOT_FORMS.length] as string;
-      const gloss = (id: string, tail: string) =>
-        [
-          "```{.gloss #" + id + "}",
-          `\\tx-ta  ${w} ${w}`,
-          `\\mb-ta  ${w} ${w}`,
-          `\\ge-en  go.${tail} go.${tail}`,
-          `\\ft-en  he went (${tail})`,
+      const gloss = (id: string) => {
+        const p = plant[id];
+        return [
+          `\`\`\`{.gloss #${id}}`,
+          `\\tx-ta  ${p?.tx ?? w}`,
+          `\\mb-ta  ${p?.mb ?? rootMorph.headword}`,
+          `\\ge-en  ${p?.ge ?? rootMorph.gloss}`,
+          `\\ft-en  he went`,
           "```",
         ].join("\n");
+      };
       return [
         `## Section ${i + 1}`,
         "",
         `Example ${i + 1} is in the list below.`,
         "",
-        gloss(`ex-${i + 1}`, "PST"),
+        gloss(`ex-${i + 1}`),
         "",
-        "::: {.example #grp-" + (i + 1) + "}",
+        `::: {.example #grp-${i + 1}}`,
         "",
-        gloss(`ex-${i + 1}a`, "FUT"),
+        gloss(`ex-${i + 1}a`),
         "",
-        gloss(`ex-${i + 1}b`, "PRS"),
+        gloss(`ex-${i + 1}b`),
         "",
         ":::",
         "",
@@ -681,6 +705,49 @@ suite("vern integration on the tam sample", () => {
       const blocks = api.guide.lastPreview()?.document.blocks ?? [];
       assert.strictEqual(blocks.filter((b) => b.kind === "gloss").length, 60);
       assert.strictEqual(blocks.filter((b) => b.kind === "example").length, 60);
+
+      // The Guide's engine checks on the real-sized Guide, against the pinned PanGloss: exactly the three planted
+      // findings, each on its line and word, and nothing from the other 177 glosses.
+      const report = await vscode.commands.executeCommand<GuideRunReport>(
+        "vern.guide.run",
+        doc.uri,
+      );
+      assert.strictEqual(report?.state, "ran");
+      const wanted = [
+        "vern.guide.interlinear-not-parsing",
+        "guide.interlinear-unknown-morpheme",
+        "vern.guide.interlinear-analysis-differs",
+      ];
+      const found = () =>
+        vscode.languages
+          .getDiagnostics(doc.uri)
+          .filter((d) => typeof d.code === "string" && /guide\.interlinear-/.test(d.code))
+          .map((d) => ({
+            code: d.code as string,
+            line: d.range.start.line,
+            word: doc.getText(d.range),
+          }))
+          .sort((x, y) => x.line - y.line);
+      await until(
+        () => wanted.every((c) => found().some((f) => f.code === c)),
+        "the three planted gloss findings",
+        120_000,
+      );
+      const lines = real.split("\n");
+      const at = (id: string, tier: number) => lines.findIndex((l) => l.includes(`#${id}}`)) + tier;
+      assert.deepStrictEqual(found(), [
+        { code: "guide.interlinear-unknown-morpheme", line: at("ex-10", 2), word: "xyzzy" },
+        {
+          code: "vern.guide.interlinear-analysis-differs",
+          line: at("ex-20b", 1),
+          word: ROOT_FORMS[19 % ROOT_FORMS.length] as string,
+        },
+        {
+          code: "vern.guide.interlinear-not-parsing",
+          line: at("ex-40a", 1),
+          word: m.wordList.misspelling,
+        },
+      ]);
     });
     await takeScreenshot("gloss-guide-view", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -693,9 +760,6 @@ suite("vern integration on the tam sample", () => {
     await takeScreenshot("gloss-live-editor", { theme: "both", settleMs: 4000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
-    const text = await vscode.workspace.openTextDocument(vscode.Uri.file(convertedFile));
-    await vscode.window.showTextDocument(text);
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     rmSync(dir, { recursive: true, force: true });
   });
 

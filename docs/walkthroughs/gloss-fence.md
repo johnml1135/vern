@@ -29,7 +29,7 @@ Split words with spaces and morphemes with `-` or `=`. Every word needs the same
 - The live editor draws the gloss as a card of aligned columns, with your free translation under it. Put the cursor in it and the lines you typed show, with the `\tx`, `\mb` and `\ge` markers dimmed.
 - In the Guide view the example has a number, `(1)`, and the words sit in columns.
 
-![The Guide view: the first example numbered (1), the group's members lettered a, b under (2), and the engine check under each](img/gloss-fence-guide-view.light.png)
+![The Guide view: the first example numbered (1), its words in columns, its free translation, and the engine check under it](img/gloss-fence-guide-view.light.png)
 
 **If it does not work**
 
@@ -46,6 +46,8 @@ Put several glosses in a `::: {.example #grp}` block and they share one number w
 - A pointer to an id that does not exist is an error on that line (`fwmd.ref.unknown`).
 - The live editor's cards are not numbered: the number depends on the whole Guide, which the editor does not show. The Guide view is where you read the numbers.
 
+Spell check and Search read the `\tx` tier's words in the tier's language, as they read the word line of the old interlinear block.
+
 ## 3. Check the words against the grammar
 
 Run checks (see [Work in a Guide](working-in-a-guide.md)) parses each word of the `\tx` line with the project's engine and tells you when a word does not parse, when a morpheme is not in the lexicon, or when the engine's analysis differs from yours. The problem sits on the word it is about.
@@ -60,7 +62,7 @@ Run checks (see [Work in a Guide](working-in-a-guide.md)) parses each word of th
 
 ### Linguist
 
-At the keyboard with a Guide of 1,600 lines and a few hundred examples. The steps work: the integration test reads a converted copy of the sample Guide plus 60 sections of glosses and groups, checks that it reads with no error and writes back byte for byte. Gaps: the live editor does not number examples (#330); a gloss cannot sit in a list item (#331); spell check and Search do not read gloss tiers yet (#332).
+At the keyboard with a Guide of 1,600 lines and a few hundred examples. The steps work: the integration test reads a converted copy of the sample Guide plus 60 sections of glosses and groups, checks that it reads with no error and writes back byte for byte. Gaps: the live editor does not number examples (#330); a gloss cannot sit in a list item (#331).
 
 ### Academic
 

@@ -129,8 +129,8 @@ describe("fwmd", () => {
     expect(find("كتاب")?.languages).toEqual(["ar"]);
     expect(find("kitabu")?.languages).toEqual(["qaa"]);
     expect(find("The word")?.languages).toBeUndefined();
-    // A gloss fence is a code block to the extractor; reading its tiers is a later change (#317 reads them for checks only).
-    expect(find("kitabu changu")).toBeUndefined();
+    // The gloss fence's \tx tier is the example's word line: its words, in the tag's language (#332).
+    expect(find("kitabu changu")?.languages).toEqual(["qaa"]);
     for (const s of spans) {
       expect(s.text).not.toMatch(/[{}[\]]|lang=|:::|fwmd:/);
       expect(s.raw[0]).toBeLessThan(s.raw[1]);
@@ -141,6 +141,17 @@ describe("fwmd", () => {
     expect(spans.some((s) => s.text === "هذه كلمة")).toBe(true);
     expect(spans.some((s) => s.text === "See kitabu and the notes.")).toBe(true);
     expect(spans.some((s) => s.text.includes("objects/") || s.text.includes("tool="))).toBe(false);
+  });
+
+  it("reads the \\tx tier of a gloss fence in its tag's language and no other tier (#332)", () => {
+    const raw =
+      "---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\n```{.gloss #g}\n\\tx-ta  சென்றான் வந்தான்\n\\mb-ta  செல்-ற்-ஆன் வா\n\\ge-en  go-PST-3SG come\n\\ft-en  he went\n```\n\n```{.gloss}\n\\tx  ndapita\n```\n";
+    const spans = fwmdExtractor.extract(raw).spans;
+    expect(spans.map((s) => [s.text, s.languages])).toEqual([
+      ["சென்றான் வந்தான்", ["ta"]],
+      ["ndapita", ["seh"]],
+    ]);
+    for (const s of spans) expect(raw.slice(...s.raw)).toBe(s.text);
   });
 
   it("does not treat escaped brackets as markup", () => {
