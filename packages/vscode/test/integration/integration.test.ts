@@ -1,13 +1,17 @@
 import * as assert from "node:assert";
 import {
   appendFileSync,
+  cpSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import {
   extractFiles,
   ServeEngine,
@@ -19,6 +23,7 @@ import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
+import { tracedHit } from "../suite/search-traced.ts";
 import { setSetting } from "../suite/settings.ts";
 
 // The integration suite (#218, "definition of done" item 1): the real pinned PanGloss and the public tam sample
@@ -838,5 +843,92 @@ suite("vern integration on the tam sample", () => {
       unknownOf()?.g.words.some((w) => w.word === m.unknown[0]?.word),
       "the undecided word stays",
     );
+  });
+  test("a grammar changed in FieldWorks shows on the status bar, and one click reloads everything from the new file (#327)", async () => {
+    // A COPY of the sample project: never the sample itself, never a real project.
+    const copyDir = join(mkdtempSync(join(tmpdir(), "vern-changed-")), "tam");
+    cpSync(dirname(m.project), copyDir, { recursive: true });
+    const copy = join(copyDir, basename(m.project));
+    const word = "சென்றான்";
+    const glossesOf = () =>
+      (api.lastAnalysis()?.analyses ?? []).flatMap((a) => a.morphs.map((x) => x.gloss));
+    const showAnalysis = async (until_: (g: string[]) => boolean, what: string) => {
+      await vscode.commands.executeCommand("vern.showAnalysis", { word });
+      await until(() => api.lastAnalysis()?.word === word && until_(glossesOf()), what, 90_000);
+    };
+    const hoverGloss = async () => {
+      const planted = m.planted.find((p) => p.word === word);
+      assert.ok(planted);
+      const doc = await vscode.workspace.openTextDocument(file(planted.file));
+      await vscode.window.showTextDocument(doc);
+      const at = new vscode.Position(planted.line, planted.column + 2);
+      return hoverText(
+        await vscode.commands.executeCommand<vscode.Hover[]>(
+          "vscode.executeHoverProvider",
+          doc.uri,
+          at,
+        ),
+      );
+    };
+
+    await vscode.commands.executeCommand("vern.pickProject", { path: copy });
+    assert.strictEqual(
+      api.grammarChangeStatus(),
+      undefined,
+      "nothing says the grammar changed yet",
+    );
+    await showAnalysis((g) => g.includes("go"), "the first analysis, with the gloss go");
+    assert.match(await hoverGloss(), /\bgo\b/, "the hover says go before the change");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await takeScreenshot("grammar-changed-before", { theme: "both", settleMs: 2000 });
+
+    // FieldWorks saves: the gloss of the root செல் changes. Only the copy is written.
+    const xml = readFileSync(copy, "utf8");
+    const sense = xml.indexOf('<rt class="LexSense" guid="01a13b0d-e5dc-d97a-56da-6d8c3b11c28f"');
+    assert.ok(sense > 0, "the sense of the root செல் is in the copy");
+    const at = xml.indexOf('<AUni ws="en">go</AUni>', sense);
+    assert.ok(at > sense && at < sense + 400, "its gloss is go");
+    writeFileSync(
+      copy,
+      `${xml.slice(0, at)}<AUni ws="en">travel</AUni>${xml.slice(at + '<AUni ws="en">go</AUni>'.length)}`,
+    );
+    const later = new Date(Date.now() + 10_000);
+    utimesSync(copy, later, later);
+
+    await api.checkForChanges();
+    await until(() => api.grammarChangeStatus() !== undefined, "the status to appear", 30_000);
+    const status = api.grammarChangeStatus();
+    assert.strictEqual(status?.text, "$(warning) tam: changed in FieldWorks, click to reload");
+    assert.match(status?.tooltip ?? "", /builds the grammar again/);
+    assert.strictEqual(api.reloadPending, true);
+    // Reading is manual only: the old answer is still what Vern gives until the click.
+    assert.ok(glossesOf().includes("go"), "nothing reloaded by itself");
+    await takeScreenshot("grammar-changed-after", { theme: "both", settleMs: 2000 });
+
+    // The click on the status item is this command.
+    await vscode.commands.executeCommand("vern.reloadProject");
+    await until(() => api.grammarChangeStatus() === undefined, "the status to go", 60_000);
+    assert.strictEqual(api.reloadPending, false);
+
+    // Every view answers from the new grammar; none serves the old one.
+    await showAnalysis((g) => g.includes("travel"), "the analysis panel to read travel");
+    assert.ok(!glossesOf().includes("go"), `the panel still says go: ${glossesOf()}`);
+    const hover = await hoverGloss();
+    assert.match(hover, /travel/, "the hover says travel after the reload");
+    assert.doesNotMatch(hover, /\bgo\b/, "the hover no longer says go");
+    const state = await vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+      "vern.searchMorphemes",
+      { query: `entry:${m.entries.root}` },
+    );
+    assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
+    const hit = await tracedHit(api, word, 120_000);
+    const glosses = hit.analyses.flatMap((a) => a.morphs.map((x) => x.gloss));
+    assert.ok(glosses.includes("travel") && !glosses.includes("go"), `search says ${glosses}`);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await takeScreenshot("grammar-changed-reloaded", { theme: "both", settleMs: 2000 });
+
+    // Back to the sample project for anything that runs after.
+    await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+    rmSync(dirname(copyDir), { recursive: true, force: true });
   });
 });
