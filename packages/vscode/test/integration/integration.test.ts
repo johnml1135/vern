@@ -529,6 +529,14 @@ suite("vern integration on the tam sample", () => {
     // The examples the page shows come from this grammar's own entries.
     const ix = api.getIndex();
     assert.ok(ix);
+    const examples = api.searchExamples();
+    assert.ok(examples && examples.length > 0, "the tam grammar offers examples");
+    for (const e of examples) {
+      assert.ok(ix.entry(e.id), `example ${e.form} is an entry of the tam grammar`);
+      assert.match(e.form, /[஀-௿]/, `${e.form} is Tamil`);
+      assert.ok(e.gloss && e.category, `${e.form} has a meaning and a category`);
+    }
+    const before = api.rpcCalls.length;
     // Give Search the room, as the search walkthrough does: its view moves to the panel, which is made large.
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: ["vern.searchView"],
@@ -536,6 +544,12 @@ suite("vern integration on the tam sample", () => {
     });
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("vern.searchView.focus");
+    // The page asks for its examples only when it draws the "nothing matches" answer.
+    await until(
+      () => api.rpcCalls.slice(before).includes("search.entries"),
+      "the Search page to ask for examples",
+      60_000,
+    );
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await sleep(2500);
     await takeScreenshot("search-nothing-matches", { theme: "light", settleMs: 2500 });

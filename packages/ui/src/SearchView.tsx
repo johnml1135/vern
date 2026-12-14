@@ -84,9 +84,10 @@ function WhatToType({ example }: { example: EntryChoice | undefined }) {
           a word part: start typing it and pick it from the list
           {example ? <>, such as {example.form}</> : null}
         </li>
-        <li>a meaning, such as {example ? example.gloss : "go"}</li>
+        <li>a meaning, the way the grammar writes it, such as {example ? example.gloss : "go"}</li>
         <li>
-          a category, such as {example ? `root.class:${example.category}` : "root.class:Verb"}
+          a category: root.class: and the grammar's short name for it, such as{" "}
+          {example ? `root.class:${example.category}` : "root.class:Verb"}
         </li>
       </ul>
       <p className="vern-muted">Join several with | to find any of them.</p>

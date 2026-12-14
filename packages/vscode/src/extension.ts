@@ -12,7 +12,7 @@ import {
   type WorkspaceDeps,
 } from "@vern/engine";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
-import type { Api, SearchState, SelectionState } from "@vern/ui/host";
+import type { Api, EntryChoice, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { locateBinary, resolveBinary } from "./binary.ts";
 import { EngineHint } from "./engine-hint.ts";
@@ -50,6 +50,7 @@ import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
+import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
@@ -104,6 +105,8 @@ export interface VernApi {
   projectChoices(): Promise<ProjectEntry[]>;
   /** The extension's global storage folder; a downloaded sample lands under `samples/` in it. For tests (#296). */
   readonly globalStorage: string;
+  /** The examples the Search page shows when nothing matches: entries of the open grammar. For tests (#297). */
+  searchExamples(): EntryChoice[] | null;
   /** The morpheme search page's state (features/search.ts). */
   searchState(): SearchState;
   /** The Words view's current groups, filter and error (features/words.ts). */
@@ -742,6 +745,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     languages,
     projectChoices,
     globalStorage: context.globalStorageUri.fsPath,
+    searchExamples: () => entryChoices(session.index, { sample: true }),
     searchState: () => search.state(),
     wordsView: () => words.controller.view(),
     spellFindings: (uri) => spell.findings(uri),
