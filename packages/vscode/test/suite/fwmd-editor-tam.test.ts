@@ -136,12 +136,18 @@ suite("vern live Guide editor on the tam sample", () => {
           cells.includes(entry.gloss),
           `a table cell is exactly the gloss ${entry.gloss}: ${JSON.stringify(cells)}`,
         );
-        assert.ok(
-          rowsText.some(
-            (r) =>
-              r.includes(entry.gloss) && (r.includes(entry.headword) || r.includes(entry.form)),
-          ),
-          `the row of the gloss ${entry.gloss} names the morph ${entry.headword} or ${entry.form}: ${said}`,
+        // The table runs across: "Lex. Gloss" has the gloss in the same column as the morph in "Lex. Entries".
+        const row = (label: string) =>
+          rowsText.map((r) => r.split("\t").map((c) => c.trim())).find((r) => r[0] === label);
+        const glossRow = row("Lex. Gloss");
+        const entryRow = row("Lex. Entries");
+        assert.ok(glossRow && entryRow, `Lex. Gloss and Lex. Entries rows: ${said}`);
+        const column = glossRow.indexOf(entry.gloss);
+        assert.ok(column > 0, `the gloss ${entry.gloss} is in a Lex. Gloss column: ${said}`);
+        assert.strictEqual(
+          entryRow[column]?.replace(/^-|-$/g, ""),
+          entry.headword.replace(/^-|-$/g, ""),
+          `the gloss sits under its own entry: ${said}`,
         );
         if (shots) {
           await sleep(400);
