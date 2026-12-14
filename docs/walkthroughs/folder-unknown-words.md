@@ -1,0 +1,68 @@
+# Every unrecognised word of a folder
+
+For a Translator or a Writer who has a whole book (27 to 66 files) or a folder of drafts and wants one list of every word the grammar does not recognise, with where each one is. At the end you have gone through the list, fixed the typos in the files, and told Vern which words are fine. The pictures use the public Tamil sample grammar and a generated folder of 3,000 files.
+
+Spell check marks the file you have open. This list covers every file in the folder, open or not.
+
+## Before you start
+
+- Open the folder with your texts in VS Code and pick the project (**Vern: Pick FieldWorks Project**). The Tamil sample works if you have none.
+- Open the Vern icon in the side bar and open **Words**. Vern reads every file in the folder the first time. A folder of 3,000 files takes about a minute.
+
+## 1. Find the Unknown group
+
+Under your language you will see the groups **Unknown**, **Accepted**, **Other language** and **Ignored**. **Unknown** is open already.
+
+![The Words view: the Unknown group lists each word with how many times it occurs and in how many files](img/folder-unknown-words.light.png)
+
+**What you should see**
+
+- **Unknown** says how many words and how many occurrences it holds.
+- Each word shows its count and its files: `3 in 2 files`. The most frequent words come first. Typos are usually the words with 1 or 2 occurrences; names and new words are the ones that come back.
+- The line under the list says how many words and files Vern read. If it says "raise vern.words.maxWordforms" or "raise vern.search.maxFiles", the folder was bigger than the limits, and the list is not complete.
+
+**If it does not work**
+
+- "Not read yet": click **Refresh** (the circling arrow) at the top of the view.
+- A file is missing: it is bigger than `vern.search.maxFileSizeMB`, or it is not a text file Vern reads. **Vern: Word Report** lists the files it skipped.
+- Words that are not your language are in **Other language**, not in Unknown.
+
+## 2. See where a word is
+
+Click the arrow beside a word. It opens into one line per file, the file with most occurrences first: the file name and the line of the first occurrence (`corpus/012/text-0245.txt:1`), and how many times the word is in that file.
+
+Click a line: the file opens with the word selected.
+
+**What you should see**
+
+- The word, highlighted, in its file.
+- For a word that occurs many times, Vern remembers the line of the first 100 occurrences. A file beyond those opens at its top; the file's count is still exact.
+
+## 3. Decide what to do with a word
+
+Point at a word in the list. Two buttons appear:
+
+- **Add to Word List** for a word that is correct (a name, a new word). It goes into `.pangloss/words.<language>.txt` in your folder.
+- **Ignore Word** for a word you do not want listed (a code, a foreign name). It goes into `.pangloss/ignore.<language>.txt`.
+
+Both are the same choices as in the spell check's quick fix menu, and the word leaves the Unknown group at once. A typo is fixed in the file instead: click its line, correct the word, save. The list updates for the files you saved.
+
+![The same list in the dark theme](img/folder-unknown-words.dark.png)
+
+**If it does not work**
+
+- Nothing changes after Add or Ignore: the folder has no `.pangloss` folder you can write to. Vern says so in the Output panel (Vern).
+
+## Who this is for
+
+### Translator
+
+At the keyboard: finishing a book before the consultant check, 27 to 66 files, 30,000 to 150,000 tokens, 5,000 to 15,000 distinct words. The steps work: one list for the whole folder, counts to tell a typo (1 or 2 occurrences, one file) from a new name (many), and a click to the place. Gap: the list is not grouped by book file; the Word Report has that view per folder (right-click a folder in the Explorer). Filed as a question, not a blocker, in the PR.
+
+### Writer
+
+At the keyboard: a folder of drafts, 500 to 5,000 words each. The steps work, in plain words ("Unknown", "files", "Add to Word List"); she does not need to know what a "grammar" is. A word she decides is fine stops being listed in the editor too.
+
+### Linguist, Academic
+
+Not changed: counts and the report are as before.
