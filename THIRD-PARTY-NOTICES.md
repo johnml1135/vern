@@ -35,6 +35,9 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - CodeMirror 6 (the live Guide editor's webview bundle): @codemirror/state 6.7.6, view 6.44.3, language 6.13.1, commands 6.11.2, search 6.7.3, lint 6.9.8 and collab 6.1.1, with the Lezer parser system (@lezer/common 1.5.7, markdown 1.8.3, highlight 1.2.5)
   Source: https://github.com/codemirror, https://github.com/lezer-parser
   Copyright (c) 2018-2021 Marijn Haverbeke and others
+- yauzl 3.4.0 (reads a FieldWorks backup, a zip, entry by entry), with pend 1.2.0 and buffer-crc32 0.2.13
+  Source: https://github.com/thejoshwolfe/yauzl, https://github.com/andrewrk/node-pend, https://github.com/brianloveswords/buffer-crc32
+  Copyright (c) 2014 Josh Wolfe; Copyright (c) 2014 Andrew Kelley; Copyright (c) 2013 Brian J. Brennan
 - saxes 6.0.0
   Source: https://github.com/lddubeau/saxes
   Copyright (c) Louis-Dominique Dubeau (ISC)
