@@ -1,12 +1,35 @@
 {
   "dir": "docs/images",
   "shots": [
-    { "name": "hover", "crop": "1080x320+355+36" },
-    { "name": "analysis", "crop": "1080x310+355+36" },
-    { "name": "spellcheck", "crop": "1090x620+350+36" },
-    { "name": "spellcheck-dark", "crop": "1090x620+350+36" },
-    { "name": "search", "crop": "350x860+0+36" },
-    { "name": "words", "crop": "350x860+0+36" },
-    { "name": "guide", "crop": "1440x830+0+36" }
+    {
+      "name": "hover",
+      "crop": "1080x320+355+36"
+    },
+    {
+      "name": "analysis",
+      "crop": "1080x310+355+36"
+    },
+    {
+      "name": "spellcheck",
+      "crop": "1090x620+350+36"
+    },
+    {
+      "name": "spellcheck-dark",
+      "crop": "1090x620+350+36"
+    },
+    {
+      "name": "search",
+      "crop": "350x860+0+36",
+      "mask": ["350x40+0+820"]
+    },
+    {
+      "name": "words",
+      "crop": "350x860+0+36",
+      "mask": ["350x40+0+820"]
+    },
+    {
+      "name": "guide",
+      "crop": "1440x830+0+36"
+    }
   ]
 }

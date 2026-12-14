@@ -10,7 +10,7 @@ const { dir, shots } = JSON.parse(
   readFileSync(join(root, "scripts/readme-shots.json"), "utf8"),
 ) as {
   dir: string;
-  shots: { name: string; crop: string }[];
+  shots: { name: string; crop: string; mask?: string[] }[];
 };
 const names = shots.map((s) => s.name);
 const picturesOf = (file: string): string[] =>
@@ -37,6 +37,8 @@ describe("README pictures", () => {
   });
   it("every shot has a crop geometry", () => {
     for (const s of shots) expect(s.crop, s.name).toMatch(/^\d+x\d+\+\d+\+\d+$/);
+    for (const s of shots)
+      for (const m of s.mask ?? []) expect(m, s.name).toMatch(/^\d+x\d+\+\d+\+\d+$/);
   });
   it("the pipeline's test only takes listed pictures", () => {
     const src = readFileSync(

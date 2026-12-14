@@ -36,8 +36,10 @@ if (!magick) {
   process.exit(2);
 }
 
-// Share of pixels (after the 2% colour fuzz) that may differ before a picture counts as changed.
-const NOISE = 0.01;
+// Share of pixels (after the 2% colour fuzz) that may differ before a picture counts as changed. About 3x the largest
+// run-to-run noise measured in the workflow (see the "AE" lines in its log). Known noisy zones are masked per picture
+// (`mask` in readme-shots.json) instead of widening this.
+const NOISE = 0.0008;
 const work = mkdtempSync(join(tmpdir(), "vern-readme-shots-"));
 const raw = join(work, "raw");
 try {
@@ -73,7 +75,7 @@ try {
   const tool = (name, args, opts) =>
     magick === "magick" ? spawnSync("magick", [name, ...args], opts) : spawnSync(name, args, opts);
   let kept = 0;
-  for (const { name, crop } of shots) {
+  for (const { name, crop, mask = [] } of shots) {
     const f = `${name}.png`;
     const fresh = join(work, `fresh-${f}`);
     const c = tool(
@@ -95,13 +97,26 @@ try {
     if (c.status !== 0) process.exit(c.status ?? 1);
     const old = join(outDir, f);
     if (existsSync(old)) {
-      // compare prints the number of differing pixels on stderr; a different size is an error and counts as changed.
-      const d = tool("compare", ["-metric", "AE", "-fuzz", "2%", old, fresh, "null:"], {
+      // Compare copies with the noisy zones painted black. compare prints the number of differing pixels on stderr;
+      // a different size is an error and counts as changed.
+      const paint = ["-fill", "black"];
+      for (const r of mask) {
+        const [size, x, y] = r.split("+");
+        const [mw, mh] = size.split("x").map(Number);
+        paint.push("-draw", `rectangle ${x},${y} ${Number(x) + mw - 1},${Number(y) + mh - 1}`);
+      }
+      const a = join(work, `a-${f}`);
+      const b = join(work, `b-${f}`);
+      tool("convert", [old, ...paint, a]);
+      tool("convert", [fresh, ...paint, b]);
+      const d = tool("compare", ["-metric", "AE", "-fuzz", "2%", a, b, "null:"], {
         encoding: "utf8",
       });
       const [w, h] = crop.split("+")[0].split("x").map(Number);
       const differing = Number.parseInt(d.stderr ?? "", 10);
-      if (Number.isFinite(differing) && differing <= NOISE * w * h) {
+      const limit = Math.floor(NOISE * w * h);
+      console.log(`AE ${name}: ${Number.isFinite(differing) ? differing : "unreadable"}/${limit}`);
+      if (Number.isFinite(differing) && differing <= limit) {
         kept++;
         continue;
       }
