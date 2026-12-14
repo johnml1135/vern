@@ -371,7 +371,13 @@ suite("vern integration on the tam sample", () => {
       "vern.spell.nextMisspelling",
     );
     assert.ok(first, "Next misspelling from the top finds a word");
-    assert.strictEqual(first.start, findings[0]?.start, "the first word not recognised");
+    // The cursor is at offset 0: a word starting there is the one under the cursor, so Next goes to the one after it.
+    const expectedFirst = findings.find((f) => f.start > 0);
+    assert.strictEqual(
+      first.start,
+      expectedFirst?.start,
+      "the first word not recognised after the cursor",
+    );
     assert.strictEqual(editor.selection.start.line, lineOf(first));
 
     const middle = Math.floor(m.wordList.lines / 2);
