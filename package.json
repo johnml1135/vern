@@ -19,6 +19,7 @@
     "package": "node scripts/package-vsix.mjs",
     "test:vscode": "npm run test -w vern",
     "test:integration": "node scripts/integration.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
     "test:e2e": "npm run test:e2e -w @vern/web"
   },
   "devDependencies": {
