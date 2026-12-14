@@ -79,10 +79,10 @@ export function runFakePangloss(
         ...(req.mode === "words" ? { words: [] } : { lang: req.lang ?? "en", results: [] }),
       };
     }
-    // A screen cancelled before its first build ends is `stopped` (PanGloss #1079): no rows, nothing kept.
+    // serve builds the screen when the grammar opens (PanGloss #1179), so a cancelled screen finds it `built`: no rows, nothing kept.
     if (req.op === "screen") {
       return {
-        build: { status: "stopped", reason: "cancelled" },
+        build: { status: "built" },
         counts: { yes: 0, no: 0, undecided: 0 },
         rows: [],
       };

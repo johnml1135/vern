@@ -273,15 +273,16 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
     });
   });
 
-  it("reads a recorded proposal (two choices, each with its parse) and a none", async () => {
+  it("reads a recorded proposal (three choices, each with its parse) and a none", async () => {
     const e = await loaded("stems");
     const r = await e.stems(["dad", "zzzq", "ga"]);
     expect(r.ok && r.value.results[0]?.choices.map((c) => [c.stem, c.parse.morphemes])).toEqual([
       ["dad", ["dad"]],
+      ["dad", ["dad"]],
       ["da", ["da", "PAST"]],
     ]);
     expect(r.ok && r.value.results.map((x) => [x.word, x.status, x.choices.length])).toEqual([
-      ["dad", "choices", 2],
+      ["dad", "choices", 3],
       ["zzzq", "none", 0],
       ["ga", "accepted", 0],
     ]);
