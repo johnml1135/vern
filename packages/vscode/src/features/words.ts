@@ -455,13 +455,15 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     getTreeItem(n) {
       if (n.kind === "place") {
         const p = n.place;
+        const base = p.path.slice(p.path.lastIndexOf("/") + 1);
         const item = new vscode.TreeItem(
-          p.line === undefined ? p.path : `${p.path}:${p.line + 1}`,
+          p.line === undefined ? base : `${base}:${p.line + 1}`,
           vscode.TreeItemCollapsibleState.None,
         );
         item.id = `place:${n.project ?? ""}:${n.word}:${p.path}`;
         item.iconPath = new vscode.ThemeIcon("file");
         item.description = plural(p.count, "token");
+        item.tooltip = p.path;
         item.command = {
           command: "vern.words.open",
           title: "Open",
