@@ -48,11 +48,8 @@ jobs:
           for f in web-tree-sitter tree-sitter-typescript tree-sitter-javascript tree-sitter-python tree-sitter-c-sharp tree-sitter-rust; do
             unzip -l out/vern-linux-x64.vsix | grep "extension/dist/grammars/$f.wasm"
           done
-      - name: Check every built webview page is inside the vsix (the live Guide editor was once left out)
-        run: |
-          for d in webview guide search roots fwmd-editor; do
-            unzip -l out/vern-linux-x64.vsix | grep "extension/dist/$d/"
-          done
+      - name: Check everything dist/ and package.json point at is inside the vsix (derived, not a typed list)
+        run: node scripts/check-vsix-contents.mjs out/vern-linux-x64.vsix
 
   vscode:
     runs-on: ubuntu-latest

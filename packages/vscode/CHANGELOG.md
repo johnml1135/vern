@@ -13,15 +13,19 @@ What a new user gets:
 - A Words view and a Word Report of what the grammar accepts and rejects in your workspace.
 - A Grammar Guide editor with outline, checks and a preview, plus a download of a public sample grammar to try it all without a FieldWorks project.
 
-Changes since 0.3.1:
+Also in this release:
 
-### New
+- An opt-in live editor for a Grammar Guide (`*.fw.md`) that shows the file the way it reads. It is a preview: the text editor stays the default.
+- In a very large file the squiggles follow what you are looking at, the status bar says the true count of words not recognised, and there are Next and Previous Misspelling commands.
+- Reload Project waits for the old engine to stop before starting on the new copy.
+
+## Details of the 0.4.0 changes
+
+For the curious: the full notes of the three entries above, with issue numbers.
 
 - **Live Guide editor (preview).** A `*.fw.md` file can open in an editor that shows it the way it reads: headings, bold, the vernacular text in its own font and colour, interlinear examples, tables and `motif-query` cards drawn as in the Guide preview, with the markup hidden on every line except the one your caret is on (like Obsidian's live preview). It is opt-in: the text editor stays the default. Use **Reopen Editor With… > Vern: Live Guide editor (preview)**, `Vern: Open Guide in the live editor (preview)`, or set `workbench.editorAssociations` for `*.fw.md` to `vern.fwmdLive`; `Vern: Reopen Guide as text` goes back. It edits the same document as the text editor, so save, undo and redo (VS Code's own), the dirty dot, Git and a text editor open beside it all keep working. Fonts, language and direction come from the file's front matter `writingSystems`, then from the open project; a file that names none uses the editor font. `motif-query` cards show the Guide's live result (the same run the preview and the Problems panel share). Squiggles, hover analysis and quick fixes come from the same providers as in the text editor. A read-only file shows a notice and does not take typing. Known limits: each keystroke is its own undo step (VS Code keeps the one undo stack), one live editor per document, no structured pickers yet, and a quick second edit from another editor while you type on a line it moves can reset the page (your last keystrokes in that instant are lost). See `docs/walkthroughs/live-guide-editor.md`.
 
 - **Squiggles follow the view in a big file.** A document with more than 900 words not recognised is still checked in full, but VS Code is given the 900 nearest to what the editor shows, so the words on screen are always marked, wherever you scroll. The status item says the true total ("Spell: 44,734 words not recognised"), and `Vern: Next Misspelling` and `Vern: Previous Misspelling` step through all of them (#283).
-
-### Fixed
 
 - **Reload Project** returns once the serve on the replaced copy has stopped (#278). Before, it stopped it in the background while the Words view and the others already started one on the new copy, so two serves of the same project could run side by side for a moment. If an analysis is running, the reload can wait a few seconds while it is cancelled; a serve that ignores shutdown is force-killed after 2 s. A reload that raced them was also what made the "engine released on reload" check in the extension test fail under load.
 
