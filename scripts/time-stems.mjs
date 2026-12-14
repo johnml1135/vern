@@ -3,7 +3,7 @@
 // Quick Fix menu sends, limit 3). Reads both reply shapes: `choices[].class` (before v0.40.0) and `.classes`.
 // A note in the PR, never a gate.
 // Usage: node scripts/time-stems.mjs <pangloss binary> [workspace dir]
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ServeClient } from "../packages/engine/src/serve-client.ts";
@@ -16,8 +16,19 @@ if (!bin) {
 }
 const dir = process.argv[3] ?? mkdtempSync(join(tmpdir(), "vern-stems-time-"));
 const fixture = await prepareFixture(dir);
-const list = readFileSync(join(dir, "wordlist/words-56k.txt"), "utf8").split("\n").filter(Boolean);
-const distinct = [...new Set(list)];
+// The corpus words, most frequent first (as the Root finder asks): every .txt file of the generated workspace.
+const counts = new Map();
+const walk = (d) => {
+  for (const name of readdirSync(d)) {
+    const f = join(d, name);
+    if (statSync(f).isDirectory()) walk(f);
+    else if (f.endsWith(".txt"))
+      for (const w of readFileSync(f, "utf8").match(/[\p{L}\p{M}]+/gu) ?? [])
+        counts.set(w, (counts.get(w) ?? 0) + 1);
+  }
+};
+walk(fixture.workspace);
+const distinct = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || (a < b ? -1 : 1));
 
 const client = new ServeClient({
   command: bin,
@@ -26,7 +37,7 @@ const client = new ServeClient({
 });
 try {
   const ready = await client.start();
-  // The first 40 and 20 distinct words of the list that the grammar does not accept (the same on every binary).
+  // The first 40 and next 20 words of that list that the grammar does not accept (the same on every binary).
   const unknown = [];
   for (let i = 0; i < distinct.length && unknown.length < 60; i += 200) {
     const chunk = distinct.slice(i, i + 200);
@@ -67,7 +78,7 @@ try {
   }
   const singlesMs = performance.now() - t1;
   console.log(
-    `stems timing on the tam sample (${ready.engine?.build ?? bin}), words from the generated word list`,
+    `stems timing on the tam sample (${ready.engine?.build ?? bin}), the most frequent unknown words of the generated corpus`,
   );
   console.log(
     `  40 words, one request: ${(batchMs / 1000).toFixed(1)} s, complete=${b.complete}; ${tally(b.results ?? [])}`,
