@@ -9,8 +9,9 @@ import {
 } from "../../src/index.ts";
 import { tableKey } from "../../src/keyboard/cost-table.ts";
 
-// Vendored from sillsdev/PanGloss docs/formats/cost-table.schema.json at origin/main 0b27a90 (unchanged since
-// v0.39.32, the first release that reads it; blob of commit 2fe1116). Refresh it when PanGloss changes the format.
+// Vendored from sillsdev/PanGloss, path docs/formats/cost-table.schema.json, at the revision last changed by commit
+// 2fe1116edde13344188d66ad230b408a363c6558 (origin/main was 0b27a907050e43427bf9d755ddd9dad24bb85c41; the file is
+// byte-identical at tag v0.39.32, the first release that reads it). Refresh it when PanGloss changes the format.
 const schema = JSON.parse(
   readFileSync(new URL("../fixtures/cost-table.schema.json", import.meta.url), "utf8"),
 );

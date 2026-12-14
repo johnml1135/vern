@@ -1,6 +1,6 @@
 # When Vern's spelling suggestions stop with a warning
 
-For the Linguist, Writer or Translator who presses `Ctrl+.` on a marked word and sees no "Change to" lines, plus a warning at the bottom right. By the end you know what the warning means and what to do. There is no picture: the pinned PanGloss never refuses a request Vern builds correctly, so the warning cannot be shown with the sample grammar (see "Why there is no picture").
+For the Linguist, Writer or Translator who presses `Ctrl+.` on a marked word and sees no "Change to" lines, plus a warning at the bottom right. By the end you know what the warning means and what to do. The picture uses the public Tamil sample grammar and a stand-in PanGloss that refuses every `suggest`.
 
 ## What you see
 

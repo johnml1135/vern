@@ -478,6 +478,12 @@ suite("vern integration on the tam sample", () => {
       const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
       editor.selection = new vscode.Selection(at, at);
       await vscode.commands.executeCommand("editor.action.quickFix");
+      // The warning is shown and the same line logged in one step: the output trace proves the refusal was surfaced.
+      await until(
+        () => api.outputTrace().some((l) => l.includes("PanGloss refused the suggest request")),
+        "the refusal to be logged and shown",
+        30_000,
+      );
       await takeScreenshot("suggest-refused", {
         theme: "light",
         settleMs: 3000,

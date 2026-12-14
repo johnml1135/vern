@@ -34,13 +34,13 @@ export function buildCostTable(layout: KeyboardLayout): CostTable {
   const ins: Record<string, number> = {};
   const del: Record<string, number> = {};
   // Keys are normalised here, so `Z` and `z` merge into one entry that keeps the lower cost.
-  const put = (typed: string, intended: string, cost: number) => {
-    const a = tableKey(typed);
-    const b = tableKey(intended);
-    if (!a || !b || a === b) return;
-    sub[a] ??= {};
-    const row = sub[a] as Record<string, number>;
-    row[b] = Math.min(row[b] ?? 1, round(cost));
+  const put = (intended: string, typed: string, cost: number) => {
+    const i = tableKey(intended);
+    const t = tableKey(typed);
+    if (!i || !t || i === t) return;
+    sub[i] ??= {};
+    const row = sub[i] as Record<string, number>;
+    row[t] = Math.min(row[t] ?? 1, round(cost));
   };
   const keyed = (list: Record<string, number>, typed: string, cost: number) => {
     const k = tableKey(typed);
