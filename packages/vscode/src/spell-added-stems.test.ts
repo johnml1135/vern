@@ -29,10 +29,10 @@ import {
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const PROPER = posSignature({ id: "pn", label: "proper noun" }, 1);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
-const choice = (stem: string, cls = NOUN, properNoun = false): StemChoice => ({
-  ...(properNoun ? { properNoun: true as const } : {}),
+const choice = (stem: string, cls = NOUN, properNoun = false, ...more: (typeof NOUN)[]): StemChoice => ({
+  ...(properNoun ? { properNoun: [cls.id] } : {}),
   stem,
-  class: cls,
+  classes: [cls, ...more],
   parse: { morphemes: [stem], rootIndex: 0 },
 });
 const pick = (c: typeof NOUN): ClassChoice => ({

@@ -411,9 +411,7 @@ export interface SuggestOptions extends RequestOptions {
 
 /** Most words vern asks `stems` about in one call. v0.39.26 takes one `word` a request, so this is vern's own bound; PanGloss #1084 will batch. */
 export const STEMS_MAX_WORDS = 500;
-/** The `limit` of choices per word: 1 to 5, default 3. v0.39.26 answers at most 3 and has no `limit` field, so vern cuts. */
-export const STEMS_DEFAULT_LIMIT = 3;
-export const STEMS_MAX_LIMIT = 5;
+/** The words `stems` takes per request is 500. `limit` is optional (v0.40.0, PanGloss #1269): at least 1 stem, no top; absent is every choice found within the deadline. */
 
 /**
  * The pseudo capability that says `stems` takes `words[]` (PanGloss #1122, v0.39.28). It is not in `ready`: the
@@ -428,12 +426,16 @@ export interface StemParse {
   rootIndex: number;
 }
 
-/** One proposed root for a word: the stem, its class (a `ClassSignature`, whose `id` is the grouping key) and the parse. */
+/**
+ * One proposed root for a word: the stem (one choice per stem), the classes that fit it best first (each a
+ * `ClassSignature`, whose `id` is the key), and the parse the word gets with the first class.
+ */
 export interface StemChoice {
-  /** PanGloss's `class.properNoun` (from the GOLD ProperNoun POS): the gloss defaults to the name. Absent: not said. */
-  properNoun?: true;
   stem: string;
-  class: ClassSignature;
+  /** Ranked, best first; never empty. PanGloss orders by fewest morphemes, most entries, then id. */
+  classes: ClassSignature[];
+  /** Ids of the `classes` PanGloss flags `properNoun` (from the GOLD ProperNoun POS): the gloss defaults to the name. Absent: none said. */
+  properNoun?: string[];
   parse: StemParse;
 }
 
@@ -496,6 +498,6 @@ export interface InventoryOutcome {
 export interface StemsOptions extends RequestOptions {
   /** Wall clock of the whole batch in ms, 1 to 10000; PanGloss defaults to 1000. */
   timeoutMs?: number;
-  /** Choices per word, 1 to 5; PanGloss defaults to 3. */
+  /** Stems per word, 1 or more (a stem lists all its classes); absent asks for every choice found within the deadline. */
   limit?: number;
 }

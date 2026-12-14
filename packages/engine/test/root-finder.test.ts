@@ -27,9 +27,14 @@ import { mapStemPreview, mapStems } from "../src/stems.ts";
 
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
-const choice = (stem: string, cls: ClassSignature = NOUN, tag = stem): StemChoice => ({
+const choice = (
+  stem: string,
+  cls: ClassSignature = NOUN,
+  tag = stem,
+  ...more: ClassSignature[]
+): StemChoice => ({
   stem,
-  class: cls,
+  classes: [cls, ...more],
   parse: { morphemes: [tag], rootIndex: 0 },
 });
 const prop = (word: string, count: number, ...choices: StemChoice[]): WordProposal => ({
@@ -39,7 +44,7 @@ const prop = (word: string, count: number, ...choices: StemChoice[]): WordPropos
 });
 
 describe("groupCandidates", () => {
-  it("groups by (NFC stem, class id) across words and ranks by words then tokens", () => {
+  it("groups by NFC stem across words and ranks by words then tokens", () => {
     const rows = groupCandidates([
       prop("kitabu", 2, choice("kitab"), choice("kit", VERB)),
       prop("kitabuni", 1, choice("kitab")),
@@ -47,7 +52,7 @@ describe("groupCandidates", () => {
       prop("kiti", 10, choice("kit", VERB)),
     ]);
     expect(
-      rows.map((r) => [r.stem, r.class.id === NOUN.id ? "N" : "V", r.wordCount, r.tokens]),
+      rows.map((r) => [r.stem, r.classes[0]?.id === NOUN.id ? "N" : "V", r.wordCount, r.tokens]),
     ).toEqual([
       ["kit", "V", 2, 12],
       ["kitab", "N", 2, 3],
@@ -56,16 +61,20 @@ describe("groupCandidates", () => {
     expect(rows[0]?.words.map((w) => w.word)).toEqual(["kiti", "kitabu"]);
   });
 
-  it("treats a decomposed and a composed stem as one row, and the same stem in two classes as two", () => {
+  it("treats a decomposed and a composed stem as one row and ranks its classes by the words that list them", () => {
+    const composed = "\u00e9";
+    const decomposed = "e\u0301";
     const rows = groupCandidates([
-      prop("a", 1, choice("é")),
-      prop("b", 1, choice("é")),
-      prop("c", 1, choice("é", VERB)),
+      prop("a", 1, choice(composed, NOUN, composed, VERB)),
+      prop("b", 1, choice(decomposed, NOUN)),
+      prop("c", 1, choice(composed, VERB, composed, NOUN)),
     ]);
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.stem).toBe("é");
-    expect(rows[0]?.wordCount).toBe(2);
-    expect(candidateKey("é", NOUN.id)).toBe(candidateKey("é", NOUN.id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.stem).toBe(composed);
+    expect(rows[0]?.wordCount).toBe(3);
+    // Noun is first for two words, Verb for one: Noun leads and Verb follows.
+    expect(rows[0]?.classes.map((c) => c.id)).toEqual([NOUN.id, VERB.id]);
+    expect(candidateKey(decomposed)).toBe(candidateKey(composed));
   });
 
   it("counts a word once per row even when it proposes the row twice", () => {
@@ -243,7 +252,7 @@ describe("mapStems", () => {
     word,
     form: "written",
     status: "choices",
-    choices: [{ stem: "s", class: NOUN, parse: { morphemes: ["s", "PL"], rootIndex: 0 } }],
+    choices: [{ stem: "s", classes: [NOUN], parse: { morphemes: ["s", "PL"], rootIndex: 0 } }],
     complete: true,
     ...extra,
   });
@@ -263,7 +272,7 @@ describe("mapStems", () => {
       reply({
         results: [
           raw("a", {
-            choices: [{ stem: "s", class: NOUN, parse: { morphemes: ["s", ""], rootIndex: 0 } }],
+            choices: [{ stem: "s", classes: [NOUN], parse: { morphemes: ["s", ""], rootIndex: 0 } }],
           }),
         ],
         complete: true,
@@ -281,7 +290,7 @@ describe("mapStems", () => {
       reply({
         results: [
           raw("a", {
-            choices: [{ stem: "s", class: NOUN, parse: { morphemes: ["", "PL"], rootIndex: 0 } }],
+            choices: [{ stem: "s", classes: [NOUN], parse: { morphemes: ["", "PL"], rootIndex: 0 } }],
           }),
         ],
         complete: true,
@@ -338,10 +347,20 @@ describe("mapStems", () => {
     expect(
       mapStems(reply({ results: [raw("a", { status: "maybe" })], complete: true }), ["a"]).ok,
     ).toBe(false);
-    const old = { stem: "s", class: NOUN, parse: { surface: "s", morphs: [{ form: "s" }] } };
+    const old = { stem: "s", classes: [NOUN], parse: { surface: "s", morphs: [{ form: "s" }] } };
     expect(
       mapStems(reply({ results: [raw("a", { choices: [old] })], complete: true }), ["a"]).ok,
     ).toBe(false);
+  });
+
+  it("refuses the old single `class` shape, an empty or duplicate class list", () => {
+    const bad = (choice: Record<string, unknown>) =>
+      mapStems(reply({ results: [raw("a", { choices: [choice] })], complete: true }), ["a"]).ok;
+    const parse = { morphemes: ["s"], rootIndex: 0 };
+    expect(bad({ stem: "s", class: NOUN, parse })).toBe(false);
+    expect(bad({ stem: "s", classes: [], parse })).toBe(false);
+    expect(bad({ stem: "s", classes: [NOUN, NOUN], parse })).toBe(false);
+    expect(bad({ stem: "s", classes: [NOUN, VERB], parse })).toBe(true);
   });
 
   it("refuses a reply that is not a prefix in order, a short complete one, or a choice without a class", () => {
@@ -367,7 +386,7 @@ console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4
 require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
   if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,
-    results:r.words.map(w=>({word:w,form:"written",status:"choices",complete:true,choices:[{stem:w.slice(0,2),class:${JSON.stringify(NOUN)},parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}))}));
+    results:r.words.map(w=>({word:w,form:"written",status:"choices",complete:true,choices:[{stem:w.slice(0,2),classes:[${JSON.stringify(NOUN)}],parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}))}));
   else if(r.op==="lexicon")console.log(JSON.stringify({id:r.id,type:"result",op:"lexicon",revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],grammarFingerprint:"sha256_x",entryCount:0,inactive:[]}));
   else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
 
@@ -404,11 +423,19 @@ require("readline").createInterface({input:process.stdin}).on("line",l=>{
       ok: false,
       error: { code: "bad_request" },
     });
-    expect(await s.e.stems(["a"], { limit: 6 })).toMatchObject({
+    expect(await s.e.stems(["a"], { limit: 0 })).toMatchObject({
       ok: false,
       error: { code: "bad_request" },
     });
     expect(readFileSync(s.log, "utf8").trim().split("\n")).toHaveLength(1);
+    await s.done();
+  });
+
+  it("sends no limit field when none is asked: PanGloss then answers every choice found", async () => {
+    const s = await serve(["stems", "lexicon"]);
+    expect(await s.e.stems(["abc"])).toMatchObject({ ok: true });
+    expect(JSON.parse(readFileSync(s.log, "utf8").trim())).not.toHaveProperty("limit");
+    expect(await s.e.stems(["abc"], { limit: 40 })).toMatchObject({ ok: true });
     await s.done();
   });
 
@@ -672,7 +699,7 @@ describe("stems preview (the Other... form)", () => {
         word({
           status: "choices",
           choices: [
-            { stem: "kitab", class: NOUN, parse: { morphemes: ["kitab", "u"], rootIndex: 0 } },
+            { stem: "kitab", classes: [NOUN], parse: { morphemes: ["kitab", "u"], rootIndex: 0 } },
           ],
         }),
       ),
@@ -705,7 +732,7 @@ describe("stems preview (the Other... form)", () => {
 });
 
 describe("mapStems properNoun", () => {
-  it("lifts class.properNoun onto the choice and keeps it out of the saved signature", () => {
+  it("lifts each class's properNoun onto the choice and keeps it out of the saved signature", () => {
     const wire = { ...NOUN, properNoun: true };
     const r = mapStems(
       {
@@ -718,14 +745,16 @@ describe("mapStems properNoun", () => {
             form: "written",
             status: "choices",
             complete: true,
-            choices: [{ stem: "w", class: wire, parse: { morphemes: ["w"], rootIndex: 0 } }],
+            choices: [
+              { stem: "w", classes: [wire, VERB], parse: { morphemes: ["w"], rootIndex: 0 } },
+            ],
           },
         ],
       },
       ["w"],
     );
     const c = r.ok ? r.value.results[0]?.choices[0] : undefined;
-    expect(c?.properNoun).toBe(true);
-    expect(c?.class).toEqual(NOUN);
+    expect(c?.properNoun).toEqual([NOUN.id]);
+    expect(c?.classes).toEqual([NOUN, VERB]);
   });
 });

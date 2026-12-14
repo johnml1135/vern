@@ -14,6 +14,10 @@ const row = (i: number): RootRowState => ({
   stem: `stem${i}`,
   classId: "sig_n",
   classLabel: "noun",
+  classes: [
+    { id: "sig_n", label: "noun" },
+    ...(i === 0 ? [{ id: "sig_v", label: "verb" }] : []),
+  ],
   wordCount: 3,
   tokens: 9,
   words: [
@@ -129,6 +133,13 @@ describe("RootFinderView", () => {
     expect(within(item).getByText("noun")).toBeTruthy();
     expect(within(item).getByText("explains 3 words · 9 tokens")).toBeTruthy();
     expect(within(item).getByRole("progressbar", { name: "stem0 covers 9 tokens" })).toBeTruthy();
+  });
+
+  it("names the other classes PanGloss ranked for a stem after the best one, and only when there are some", () => {
+    render(<RootFinderView {...props(base())} />);
+    const [first, second] = screen.getAllByRole("treeitem") as HTMLElement[];
+    expect(within(first as HTMLElement).getByText("also verb")).toBeTruthy();
+    expect(within(second as HTMLElement).queryByText(/^also /)).toBeNull();
   });
 
   it("expands a row to its words with the stem set apart in each parse", () => {

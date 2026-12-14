@@ -201,13 +201,16 @@ export interface RootAcceptFailure {
   reason: string;
 }
 
-/** One root candidate: a stem in a class and the unknown words it explains. */
+/** One root candidate: a stem, the classes PanGloss ranked for it, and the unknown words it explains. */
 export interface RootRowState {
-  /** NFC stem and class id: what accept, reject and ignore name. */
+  /** The NFC stem: what accept, reject and ignore name. */
   key: string;
   stem: string;
+  /** The best class, which a plain accept writes (the first of `classes`). */
   classId: string;
   classLabel: string;
+  /** Every class that fits the stem, best first. */
+  classes: { id: string; label: string }[];
   /** Distinct words explained, and their tokens. */
   wordCount: number;
   tokens: number;

@@ -28,7 +28,7 @@ import type {
   WordAnalysis,
   WordReadings,
 } from "./types.ts";
-import { STEMS_BATCH_CAPABILITY, STEMS_DEFAULT_LIMIT, STEMS_MAX_WORDS } from "./types.ts";
+import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
 
 export interface FakeEngineData {
   analyses: Record<string, WordAnalysis>;
@@ -215,7 +215,7 @@ export class FakeEngine implements PanGlossEngine {
     const gone = this.#data.inactiveStems ?? [];
     return (this.#data.stems?.[word] ?? []).some((c) =>
       doc?.entries.some(
-        (e) => e.stem === c.stem && e.signatures.includes(c.class.id) && !gone.includes(e.stem),
+        (e) => e.stem === c.stem && c.classes.some((k) => e.signatures.includes(k.id)) && !gone.includes(e.stem),
       ),
     );
   }
@@ -242,7 +242,7 @@ export class FakeEngine implements PanGlossEngine {
       ok: true,
       value: {
         results: done.map((word, i) => {
-          const found = (table[word] ?? []).slice(0, opts.limit ?? STEMS_DEFAULT_LIMIT);
+          const found = (table[word] ?? []).slice(0, opts.limit);
           const cut = cap === 0 && i === 0;
           return {
             word,
@@ -278,7 +278,7 @@ export class FakeEngine implements PanGlossEngine {
     if (!table) return fail("unsupported_op", "this fake has no stems");
     const parses = this.#data.previewParses
       ? this.#data.previewParses(word, stem, cls.id)
-      : (table[word] ?? []).some((c) => c.stem === stem && c.class.id === cls.id);
+      : (table[word] ?? []).some((c) => c.stem === stem && c.classes.some((k) => k.id === cls.id));
     return {
       ok: true,
       value: parses ? { parses, parse: { morphemes: [stem], rootIndex: 0 } } : { parses },

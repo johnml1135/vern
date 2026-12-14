@@ -84,3 +84,6 @@
   font-size: 11px;
   text-transform: uppercase;
 }
+.vern-roots-also {
+  color: var(--vscode-descriptionForeground);
+}

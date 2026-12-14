@@ -831,7 +831,9 @@ export class SpellController<D extends SpellDoc> {
     if (stems?.kind === "ok") this.#remember(f.project, stems.choices);
     const options =
       stems?.kind === "ok"
-        ? stems.choices.slice(0, MAX_STEMS).map((c) => this.#stemOption(c, word))
+        ? stems.choices
+            .flatMap((c) => c.classes.map((k) => this.#stemOption(c, k, word)))
+            .slice(0, MAX_STEMS)
         : [];
     return {
       finding: f,
@@ -862,8 +864,8 @@ export class SpellController<D extends SpellDoc> {
     const seen = this.#seen.get(project) ?? { classes: new Map(), proper: new Set() };
     this.#seen.set(project, seen);
     for (const c of choices) {
-      seen.classes.set(c.class.id, c.class);
-      if (c.properNoun) seen.proper.add(c.class.id);
+      for (const k of c.classes) seen.classes.set(k.id, k);
+      for (const id of c.properNoun ?? []) seen.proper.add(id);
     }
   }
 
@@ -907,12 +909,13 @@ export class SpellController<D extends SpellDoc> {
     );
   }
 
-  #stemOption(c: StemChoice, word: string): StemOption {
+  /** One menu option for a stem in one of its ranked classes. */
+  #stemOption(c: StemChoice, cls: ClassSignature, word: string): StemOption {
     return {
-      title: addStemTitle(c.stem, classLabel(c.class), word),
+      title: addStemTitle(c.stem, classLabel(cls), word),
       stem: c.stem,
-      class: c.class,
-      gloss: glossOf(c.stem, c.properNoun === true),
+      class: cls,
+      gloss: glossOf(c.stem, c.properNoun?.includes(cls.id) === true),
     };
   }
 

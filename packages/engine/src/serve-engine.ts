@@ -37,8 +37,6 @@ import type {
 } from "./types.ts";
 import {
   STEMS_BATCH_CAPABILITY,
-  STEMS_DEFAULT_LIMIT,
-  STEMS_MAX_LIMIT,
   STEMS_MAX_WORDS,
 } from "./types.ts";
 
@@ -511,21 +509,25 @@ export class ServeEngine implements PanGlossEngine {
           `stems takes words without whitespace, got ${JSON.stringify(w)}`,
         );
     }
-    const limit = opts.limit ?? STEMS_DEFAULT_LIMIT;
-    if (!Number.isInteger(limit) || limit < 1 || limit > STEMS_MAX_LIMIT)
-      return fail("bad_request", `stems limit is 1 to ${STEMS_MAX_LIMIT}`);
+    const limit = opts.limit;
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1))
+      return fail("bad_request", "stems limit is a whole number, 1 or more");
     if (opts.signal?.aborted) return fail("cancelled", "stems cancelled");
     const ready = await this.#ready();
     if (!ready.ok) return ready;
     if (!supportsOp(this, STEMS_BATCH_CAPABILITY))
       return fail("unsupported_op", "this PanGloss does not take words[] on stems");
     const client = ready.value;
-    // Since v0.39.28 serve takes `words` (1 to 500) and `limit` (1 to 5) in one request and answers in input order; a stop
-    // returns the finished prefix, which `mapStems` reads and the caller resumes after.
+    // Serve takes `words` (1 to 500) and an optional `limit` (1 or more stems; absent: every choice found) in one
+    // request and answers in input order; a stop returns the finished prefix, which `mapStems` reads and the caller
+    // resumes after.
     try {
       const reply = await client.request(
         "stems",
-        { words, limit, ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}) },
+        {
+          words,
+          ...(limit !== undefined ? { limit } : {}),
+          ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}) },
         opts.signal ? { signal: opts.signal } : {},
       );
       return mapStems(reply, words);

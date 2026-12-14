@@ -134,11 +134,13 @@ function RowEditor({
       <label>
         Class
         <select value={draft.classId} onChange={(e) => set({ classId: e.target.value })}>
-          {classes.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
+          {[...row.classes, ...classes.filter((c) => !row.classes.some((r) => r.id === c.id))].map(
+            (c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ),
+          )}
         </select>
       </label>
       <label>
@@ -245,6 +247,14 @@ const RootRowItem = memo(function RootRowItem({
         description={
           <span className="vern-roots-explains">
             <Chip>{row.classLabel}</Chip>
+            {row.classes.length > 1 ? (
+              <span className="vern-roots-also">
+                {`also ${row.classes
+                  .slice(1)
+                  .map((c) => c.label)
+                  .join(", ")}`}
+              </span>
+            ) : null}
             <span className="vern-roots-meter">
               <Meter
                 label={`${row.stem} covers ${plural(row.tokens, "token")}`}

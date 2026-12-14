@@ -17,9 +17,9 @@ import { RootFinderController, type RootFinderDeps } from "./root-finder-control
 
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const VERB = posSignature({ id: "v", label: "verb" }, 2);
-const choice = (stem: string, cls = NOUN): StemChoice => ({
+const choice = (stem: string, cls = NOUN, ...more: (typeof NOUN)[]): StemChoice => ({
   stem,
-  class: cls,
+  classes: [cls, ...more],
   parse: { morphemes: [stem], rootIndex: 0 },
 });
 

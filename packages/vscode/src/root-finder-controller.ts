@@ -320,7 +320,7 @@ export class RootFinderController {
     const rows = new Map(this.#rows().map((r) => [r.key, r]));
     const classes = new Map<string, ClassSignature>();
     for (const p of this.#proposals.values())
-      for (const c of p.choices) classes.set(c.class.id, c.class);
+      for (const c of p.choices) for (const k of c.classes) classes.set(k.id, k);
     const chosen: {
       item: { stem: string; gloss: string; class: ClassSignature };
       row: RootCandidate;
@@ -334,7 +334,7 @@ export class RootFinderController {
         failures.push({ key: it.key, stem: it.key, reason: "no longer a candidate" });
         continue;
       }
-      const cls = classes.get(it.classId ?? row.class.id);
+      const cls = classes.get(it.classId ?? (row.classes[0] as ClassSignature).id);
       if (!cls) {
         failures.push({ key: it.key, stem: row.stem, reason: `unknown class ${it.classId}` });
         continue;
@@ -418,9 +418,9 @@ export class RootFinderController {
   state(): RootFinderState {
     const rows = this.#rows();
     const classes = new Map<string, ClassSignature>();
-    for (const r of rows) classes.set(r.class.id, r.class);
+    for (const r of rows) for (const k of r.classes) classes.set(k.id, k);
     for (const p of this.#proposals.values())
-      for (const c of p.choices) classes.set(c.class.id, c.class);
+      for (const c of p.choices) for (const k of c.classes) classes.set(k.id, k);
     const labels = new Map(
       classPickerFromCatalog([...classes.values()]).map((c) => [c.signature.id, c.label]),
     );
@@ -445,8 +445,9 @@ export class RootFinderController {
         (r): RootRowState => ({
           key: r.key,
           stem: r.stem,
-          classId: r.class.id,
-          classLabel: labels.get(r.class.id) ?? r.class.id,
+          classId: (r.classes[0] as ClassSignature).id,
+          classLabel: labels.get((r.classes[0] as ClassSignature).id) ?? (r.classes[0] as ClassSignature).id,
+          classes: r.classes.map((k) => ({ id: k.id, label: labels.get(k.id) ?? k.id })),
           wordCount: r.wordCount,
           tokens: r.tokens,
           words: r.words.map((w) => ({

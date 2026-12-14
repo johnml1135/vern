@@ -1,8 +1,11 @@
 import type { PanGlossEngine } from "../engine.ts";
-import { type Result, STEMS_MAX_LIMIT, STEMS_MAX_WORDS, type WordStems } from "../types.ts";
+import { type Result, STEMS_MAX_WORDS, type WordStems } from "../types.ts";
 
 /** Words per `stems` request: the PanGloss lead's 25 to 50, so the first rows show fast and a cancel lands between chunks. */
 export const STEMS_CHUNK = 40;
+
+/** Stems per word the Root finder asks for: the first few are shown and the person expands (PanGloss stops early once none can be outranked). */
+export const STEMS_LIMIT = 5;
 
 /** The whole-batch `timeoutMs` for a chunk of that size: about 10 s, PanGloss's most. */
 export const STEMS_TIMEOUT_MS = 10_000;
@@ -10,7 +13,7 @@ export const STEMS_TIMEOUT_MS = 10_000;
 export interface ProposeOptions {
   /** Words per request, 1 to `STEMS_MAX_WORDS`. Default `STEMS_CHUNK`. */
   chunk?: number;
-  /** Choices per word; the Root finder asks 5. */
+  /** Stems per word; the Root finder asks `STEMS_LIMIT`. */
   limit?: number;
   /** `timeoutMs` for each request: a chunk of 25 to 50 words needs about 10 s (PanGloss's default is 1 s). */
   timeoutMs?: number;
@@ -44,7 +47,7 @@ export async function proposeStems(
   opts: ProposeOptions = {},
 ): Promise<Result<ProposeOutcome>> {
   const chunk = Math.min(Math.max(1, opts.chunk ?? STEMS_CHUNK), STEMS_MAX_WORDS);
-  const limit = opts.limit ?? STEMS_MAX_LIMIT;
+  const limit = opts.limit ?? STEMS_LIMIT;
   const out: ProposeOutcome = { results: [], undecided: [], unavailable: 0, cancelled: false };
   let i = 0;
   while (i < words.length) {

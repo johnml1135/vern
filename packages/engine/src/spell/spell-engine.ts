@@ -296,7 +296,7 @@ export class SpellEngine {
   }
 
   /**
-   * Up to 3 ranked (stem, class) choices that make `word` parse (PanGloss `stems`), asked with `suggest` when the
+   * Up to 3 ranked stems, each with its ranked classes, that make `word` parse (PanGloss `stems`), asked with `suggest` when the
    * menu opens and under the same deadline (`timeoutMs`). Nothing is cached: an answer depends on the session's
    * lexicon, which an accepted stem changes.
    */

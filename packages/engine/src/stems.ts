@@ -13,8 +13,8 @@ import type {
   WordStems,
 } from "./types.ts";
 
-// Maps a serve `stems` reply (PanGloss #1122, v0.39.28): proposals answer
-// {results:[{word, form, status, choices:[{stem, class, parse:{morphemes, rootIndex}}], complete, stopReason?}],
+// Maps a serve `stems` reply (PanGloss #1122, #1269 in v0.40.0: one choice per stem with its ranked `classes`): proposals answer
+// {results:[{word, form, status, choices:[{stem, classes:[class, ...], parse:{morphemes, rootIndex}}], complete, stopReason?}],
 // complete, stopReason?}, one result per word in input order; the preview answers one result alone.
 
 const bad = (message: string): { ok: false; error: EngineError } => ({
@@ -41,6 +41,9 @@ function mapParse(raw: unknown): StemParse | undefined {
   return { morphemes: raw.morphemes as string[], rootIndex: root };
 }
 
+const isWireClass = (c: unknown): c is ClassSignature & { properNoun?: boolean } =>
+  isClassSignature(c) && /^sig_[0-9a-f]{64}$/.test(c.id);
+
 function mapChoices(raw: unknown[], who: string): Result<StemChoice[]> {
   const choices: StemChoice[] = [];
   for (const c of raw) {
@@ -49,19 +52,28 @@ function mapChoices(raw: unknown[], who: string): Result<StemChoice[]> {
       !isObj(c) ||
       typeof c.stem !== "string" ||
       c.stem === "" ||
-      !isClassSignature(c.class) ||
-      !/^sig_[0-9a-f]{64}$/.test(c.class.id) ||
+      !Array.isArray(c.classes) ||
+      c.classes.length === 0 ||
+      !c.classes.every(isWireClass) ||
       !parse
     )
-      return bad(`a choice for ${who} lacks a stem, a class signature or a parse`);
-    // `properNoun` rides on the wire class (derived by PanGloss from the GOLD ProperNoun POS) but is not part of the
-    // signature that is saved, so it is lifted onto the choice.
-    const { properNoun: flag, ...signature } = c.class as ClassSignature & { properNoun?: boolean };
+      return bad(`a choice for ${who} lacks a stem, a ranked list of class signatures or a parse`);
+    // `properNoun` rides on each wire class (derived by PanGloss from the GOLD ProperNoun POS) but is not part of the
+    // signature that is saved, so the ids it flags are lifted onto the choice.
+    const classes: ClassSignature[] = [];
+    const names: string[] = [];
+    for (const w of c.classes as (ClassSignature & { properNoun?: boolean })[]) {
+      const { properNoun: flag, ...signature } = w;
+      if (classes.some((k) => k.id === signature.id))
+        return bad(`a choice for ${who} lists class ${signature.id} twice`);
+      classes.push(signature);
+      if (flag === true) names.push(signature.id);
+    }
     choices.push({
       stem: c.stem,
-      class: signature,
+      classes,
       parse,
-      ...(flag === true ? { properNoun: true as const } : {}),
+      ...(names.length > 0 ? { properNoun: names } : {}),
     });
   }
   return { ok: true, value: choices };
