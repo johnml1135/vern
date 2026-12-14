@@ -157,11 +157,12 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await whenDocument(doc, () => !doc.getText().startsWith("ZQ"), "Ctrl+Z to reach the document");
     await pageShows(live, "ZQ", false);
     await driver.page.keyboard.press("Control+Shift+Z");
-    await whenDocument(doc, () => doc.getText().startsWith("Z"), "Ctrl+Shift+Z to redo");
+    await whenDocument(doc, () => doc.getText().startsWith("ZQ"), "Ctrl+Shift+Z to redo");
     await pageShows(live, "ZQ");
 
-    // Let the page and the host agree on the redo before the next edit: two edits in one breath are the sync's
-    // known race (a line moved under an edit in flight), which a person cannot cause.
+    // Let the page and the host agree on the redo before the next edit: two edits in one breath can race (a
+    // line moved under an edit in flight), which a person can cause too: Ctrl+Z then at once typing, a format-on-type or
+    // a quick fix. The sync converges with one reset then (sync.test.ts); this test is about the round trip, not that race.
     await until(
       () => api.fwmdEditor.authorityText(uri) === doc.getText().replace(/\r\n/g, "\n"),
       "the host to have caught up",
@@ -170,7 +171,16 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const edit = new vscode.WorkspaceEdit();
     edit.insert(uri, doc.positionAt(doc.getText().indexOf("The prefix")), "SAVED-ELSEWHERE ");
     await vscode.workspace.applyEdit(edit);
-    await pageShows(live, "SAVED-ELSEWHERE");
+    // A flake here (S4 of #277, not reproduced in 100 runs under xvfb) must say what each side held, not only time out.
+    await pageShows(live, "SAVED-ELSEWHERE").catch((e) => {
+      const tail = api.fwmdEditor
+        .posted()
+        .slice(-6)
+        .map((m) => JSON.stringify(m).slice(0, 200));
+      throw new Error(
+        `${e instanceof Error ? e.message : e}\nhost authority starts: ${JSON.stringify(api.fwmdEditor.authorityText(uri)?.slice(0, 60))}\ndocument starts: ${JSON.stringify(doc.getText().slice(0, 60))}\nresyncs: ${api.fwmdEditor.resyncs()}\nlast posted:\n${tail.join("\n")}`,
+      );
+    });
 
     // Ctrl+F is the page's own find, not the workbench's.
     await driver.page.keyboard.press("Control+F");
