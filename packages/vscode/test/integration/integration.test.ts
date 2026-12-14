@@ -659,6 +659,7 @@ suite("vern integration on the tam sample", () => {
         if (!("extraction" in x)) continue;
         const { words, failed } = await wordsOfExtraction(x.file, x.extraction, {
           segmenter: reader,
+          vernacular: tamil,
         });
         assert.strictEqual(failed, undefined, `${x.file.path}: segmentation`);
         for (const w of words) {
@@ -696,7 +697,11 @@ suite("vern integration on the tam sample", () => {
         const tokens = files ? [...files.values()].reduce((a, b) => a + b, 0) : 0;
         if (row.count !== tokens || row.files !== (files?.size ?? 0)) {
           if (differ.length < 6) {
-            const seen = new Map(api.wordPlaces(project, row.word).map((p) => [p.path, p.count]));
+            const seen = new Map(
+              api
+                .wordPlaces(project, row.word)
+                .map((p) => [p.path.replace(/^workspace\//, ""), p.count]),
+            );
             const where = [...new Set([...seen.keys(), ...(files?.keys() ?? [])])]
               .filter((f) => seen.get(f) !== files?.get(f))
               .map((f) => `${f} view ${seen.get(f)} direct ${files?.get(f)}`);
