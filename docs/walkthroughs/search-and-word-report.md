@@ -19,6 +19,12 @@ What you should see:
 
 Each word is settled by a quick parse that only asks whether the word uses what you searched for. The morph line you see on a row (the headword and gloss of each part) is traced when the row is on screen: the first rows when the search ends, and each batch **Show more** reveals. A row you have not scrolled to costs nothing. While the search runs the rows have no morph line yet; they appear when it finishes. **Copy as TSV** and **Save as CSV** trace every hit first (a notification says so), so the saved file always has the analysis column.
 
+The results list, before this change (left) and after it (right), then in the dark theme. The rows are the same:
+
+![Search results, before: the root செல், 7 confirmed words with their morph lines](img/search-results-before-light.png)
+![Search results, after: the same rows](img/search-results-after-light.png)
+![Search results, after, dark theme](img/search-results-after-dark.png)
+
 A common suffix means thousands of words to parse (here 10,778 survivors, 956 of them real). On the sample that takes a couple of minutes; a root such as `செல்` (80 survivors) takes seconds after the files are read.
 
 ## 2. Read the headline
