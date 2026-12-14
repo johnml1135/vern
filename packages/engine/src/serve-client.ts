@@ -483,14 +483,15 @@ export class ServeClient {
         onLog?.(
           `dispose: request ${inflight.id} did not answer a cancel in ${disposeGraceMs} ms; killing the server`,
         );
-        child.kill();
+        child.kill("SIGKILL");
         await gone;
       }
     }
     if (!this.#exited) {
       child.stdin.write(`${JSON.stringify({ id: "bye", op: "shutdown" })}\n`);
       child.stdin.end();
-      const killer = setTimeout(() => child.kill(), 2000);
+      // SIGKILL: a serve that ignores SIGTERM must not leave dispose, and a project reload, waiting forever.
+      const killer = setTimeout(() => child.kill("SIGKILL"), 2000);
       await gone;
       clearTimeout(killer);
     }

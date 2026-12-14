@@ -225,6 +225,18 @@ describe("ServeClient dispose", () => {
     expect(c.alive).toBe(false);
     expect(lines.some((l) => l.includes("did not answer a cancel"))).toBe(true);
   });
+
+  it("force-kills a server that ignores SIGTERM and shutdown, so dispose cannot hang", async () => {
+    const c = new ServeClient({
+      command: process.execPath,
+      args: ["-e", `${READY};process.on("SIGTERM",()=>{});process.stdin.resume();setInterval(()=>{},1000)`],
+      readyTimeoutMs: 5_000,
+      requestTimeoutMs: 60_000,
+    });
+    await c.start();
+    await c.dispose();
+    expect(c.alive).toBe(false);
+  }, 15_000);
 });
 
 describe("envelope bounds", () => {

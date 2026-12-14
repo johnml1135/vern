@@ -6,7 +6,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ### Fixed
 
-- **Reload Project** returns once the serve on the replaced copy has stopped (#278). Before, it stopped it in the background while the Words view and the others already started one on the new copy, so two serves of the same project could run side by side for a moment. A reload that raced them was also what made the "engine released on reload" check in the extension test fail under load.
+- **Reload Project** returns once the serve on the replaced copy has stopped (#278). Before, it stopped it in the background while the Words view and the others already started one on the new copy, so two serves of the same project could run side by side for a moment. If an analysis is running, the reload can wait a few seconds while it is cancelled; a serve that ignores shutdown is force-killed after 2 s. A reload that raced them was also what made the "engine released on reload" check in the extension test fail under load.
 
 ## 0.3.1 (Preview)
 
