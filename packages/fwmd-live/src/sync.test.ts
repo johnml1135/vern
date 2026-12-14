@@ -218,6 +218,31 @@ describe("a document the host will not change", () => {
     editor.destroy();
   });
 
+  it("types again when an outside change lands while the refused push is in flight", async () => {
+    const host = new SimHost(SAMPLE, { readOnly: true, applyDelayMs: 40 });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createFwmdEditor(parent, (m) => void host.receive(m));
+    host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 6));
+    };
+    await settle();
+    editor.view?.dispatch({ changes: { from: 0, insert: "X" }, selection: { anchor: 1 } });
+    // The push is in flight (applyEdits takes 40 ms) and will be refused; another editor changes the file first, so
+    // the refusal belongs to a document that has just been changed from elsewhere.
+    await new Promise((r) => setTimeout(r, 10));
+    host.externalEdit([
+      { start: { line: 8, character: 0 }, end: { line: 8, character: 0 }, text: "Z" },
+    ]);
+    await settle();
+    host.readOnly = false;
+    expect(host.refused).toBe(0);
+    expect(editor.view?.state.readOnly).toBe(false);
+    expect(parent.querySelector<HTMLElement>(".cm-fw-readonly")?.hidden).toBe(true);
+    editor.destroy();
+  });
+
   it("shows no notice on a writable document", async () => {
     const host = new SimHost(SAMPLE);
     const parent = document.createElement("div");
