@@ -58,8 +58,8 @@ Run checks (see [Work in a Guide](working-in-a-guide.md)) parses each word of th
 
 ### Linguist
 
-At the keyboard with a Guide of 1,600 lines and a few hundred examples. The steps work: the integration test reads a converted copy of the sample Guide plus 60 sections of glosses and groups, checks that it reads with no error and writes back byte for byte. Gaps: the live editor does not number examples (issue filed); a gloss cannot sit in a list item.
+At the keyboard with a Guide of 1,600 lines and a few hundred examples. The steps work: the integration test reads a converted copy of the sample Guide plus 60 sections of glosses and groups, checks that it reads with no error and writes back byte for byte. Gaps: the live editor does not number examples (#330); a gloss cannot sit in a list item (#331); spell check and Search do not read gloss tiers yet (#332).
 
 ### Academic
 
-Cites examples in a paper by number. The numbers and `[(2b)](#id)` pointers work in the Guide view. Gap: nothing exports the numbers to another format yet (issue filed).
+Cites examples in a paper by number. The numbers and `[(2b)](#id)` pointers work in the Guide view. Gap: nothing exports the numbers to another format yet (#333).
