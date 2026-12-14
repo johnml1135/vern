@@ -6,6 +6,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Work in a Guide: outline, folding and Run checks](working-in-a-guide.md)
 - [Pick the sample grammar again, and search for the right thing](sample-and-search-hints.md)
 - [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy
+- [Every unrecognised word of a folder](folder-unknown-words.md)
 - [When spelling suggestions stop with a warning](suggest-refused.md)
 
 ## How to write one
