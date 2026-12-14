@@ -686,7 +686,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       );
       return undefined;
     }
-    const at = editor.document.offsetAt(editor.selection.active);
+    // The word Next/Previous went to stays selected: Next goes on from its end, Previous from its start.
+    const at = editor.document.offsetAt(
+      direction === 1 ? editor.selection.end : editor.selection.start,
+    );
     // Past the last (or before the first) word the search starts again at the other end.
     const f =
       direction === 1
