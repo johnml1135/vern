@@ -106,8 +106,10 @@ describe("languageSourcesFor and precedence", () => {
     expect(r).toEqual({ languages: ["ar"], source: "markup" });
   });
   it("an fwmd file declares no file level, whatever the project's analysis language is", () => {
-    expect(languageSourcesFor(settings(), { path: "x.fw.md", text: FWMD })).toEqual({
-      default: "id",
+    expect(languageSourcesFor(settings(), { path: "x.fw.md", text: FWMD })).toEqual({});
+    expect(resolveSpanLanguages({}, languageSourcesFor(settings(), { path: "x.fw.md", text: FWMD }))).toEqual({
+      languages: [],
+      source: "none",
     });
   });
   it("sources without a merged config are file and default only", () => {
@@ -194,10 +196,10 @@ describe("the search's vernacular filter uses every source", () => {
   it("markup beats the other sources; unmarked fwmd text is in no language and falls to them (#316)", async () => {
     const fw = `${FWMD.replace("Kitabu kizuri.\n", "")}[kitabu]{.v} [book]{lang=en} unmarked\n`;
     expect(await find("a.fw.md", fw, settings({ projectDefault: "id" }))).toEqual(["kitabu"]);
-    expect(await find("a.fw.md", fw, settings({ projectDefault: "swh" }))).toEqual([
-      "kitabu",
-      "unmarked",
-    ]);
+    // The project default is not guessed for it either.
+    expect(await find("a.fw.md", fw, settings({ projectDefault: "swh" }))).toEqual(["kitabu"]);
+    const mapped = { languages: [], languageMap: { "": ["swh"] } };
+    expect(await find("a.fw.md", fw, settings({ config: mapped }))).toEqual(["kitabu", "unmarked"]);
   });
 });
 });

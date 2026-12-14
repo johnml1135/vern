@@ -268,6 +268,13 @@ describe("FWMD language routing: unmarked text has no language (#316)", () => {
     });
   });
 
+  it("with no folder or config language, unmarked text is not checked and not guessed as the project's", async () => {
+    expect(await read(`${FM('analysis: "en"\n')}${NOTE}`)).toEqual({
+      words: ["மரம்", "செல்"],
+      unrouted: 3,
+    });
+  });
+
   it(".v takes the front matter's vernacular, not the folder's or the project's", async () => {
     const config = { languages: [], languageMap: { docs: ["swh"] } };
     const raw = `${FM('vernacular: "ta"\n')}A note: [மரம்]{.v} and [செல்]{.v} are words.\n`;

@@ -39,18 +39,22 @@ export function lensSpans(
   sources: LanguageSources,
   detect?: (text: string, languages: readonly string[]) => Detection,
 ): LensSpan[] {
-  return extraction.spans.map((span) => {
+  return extraction.spans.flatMap((span) => {
     const declared = resolveSpanLanguages(span, sources);
+    // Text no source gives a language (an fwmd file's unmarked text) is not part of the breakdown.
+    if (declared.languages.length === 0) return [];
     const detection = detect?.(span.text, declared.languages);
     const resolved = detection ? applyDetection(declared, detection) : declared;
     const detected = resolved !== declared;
-    return {
-      start: span.raw[0],
-      end: span.raw[1],
-      chars: wordCharacters(span.text),
-      language: resolved.languages[0] as string,
-      source: detected ? "detection" : resolved.source,
-    };
+    return [
+      {
+        start: span.raw[0],
+        end: span.raw[1],
+        chars: wordCharacters(span.text),
+        language: resolved.languages[0] as string,
+        source: detected ? "detection" : resolved.source,
+      } satisfies LensSpan,
+    ];
   });
 }
 

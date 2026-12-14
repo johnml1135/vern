@@ -1,3 +1,4 @@
+import { isFwmdFile } from "@vern/fwmd";
 import type { ResolvedConfig } from "../config/types.ts";
 import { fileLanguages } from "./file.ts";
 import { type LanguageSources, lookupFolderLanguages } from "./resolve.ts";
@@ -38,6 +39,7 @@ export function languageSourcesFor(
     ...(file_ ? { file: file_ } : {}),
     ...(folder ? { folder } : {}),
     ...(settings.config?.languages.length ? { config: settings.config.languages } : {}),
-    default: settings.projectDefault,
+    // An fwmd file's unmarked text is in no language; the project default is not guessed for it.
+    ...(isFwmdFile(file.path, file.text) ? {} : { default: settings.projectDefault }),
   };
 }
