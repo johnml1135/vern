@@ -15,6 +15,8 @@ const h = vi.hoisted(() => {
     provider: undefined as undefined | { provideCodeActions(...a: unknown[]): Promise<unknown[]> },
     commands: new Map<string, (...a: never[]) => unknown>(),
     root: undefined as string | undefined,
+    active: undefined as unknown,
+    messages: [] as string[],
   };
   return { listeners, on, state };
 });
@@ -63,6 +65,17 @@ vi.mock("vscode", () => ({
     }
     dispose() {}
   },
+  Selection: class {
+    start: unknown;
+    end: unknown;
+    active: unknown;
+    constructor(start: unknown, end: unknown) {
+      this.start = start;
+      this.end = end;
+      this.active = end;
+    }
+  },
+  TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
   CodeActionKind: { QuickFix: "quickfix", SourceFixAll: "source.fixAll" },
   WorkspaceEdit: class {
     edits: [unknown, string][] = [];
@@ -89,6 +102,13 @@ vi.mock("vscode", () => ({
     },
   },
   window: {
+    get activeTextEditor() {
+      return h.state.active;
+    },
+    showInformationMessage: (m: string) => {
+      h.state.messages.push(m);
+      return Promise.resolve(undefined);
+    },
     visibleTextEditors: [],
     onDidChangeTextEditorVisibleRanges: h.on("visible"),
     onDidChangeVisibleTextEditors: h.on("shown"),
@@ -165,6 +185,7 @@ function setup(
   verdict: (w: string) => unknown = () => ({ status: "misspelled" }),
   words: RoutedWord[] = [{ text: "bad", start: 0, end: 3, project: "/p" }],
   stems?: { suggestions: string[]; choices: unknown[] },
+  wordsFor?: (doc: { uri: { toString(): string } }) => RoutedWord[],
 ) {
   const engineChanged: (() => void)[] = [];
   const engine = {
@@ -210,7 +231,11 @@ function setup(
   const deps = {
     // No text editor shows any document: the whole of each is read, as for a document in the live Guide editor.
     shown: { textEditors: () => [] } satisfies Pick<ShownDocuments, "textEditors">,
-    analysis: () => ({ isVernDocument: () => true, quietWords: async () => words }) as never,
+    analysis: () =>
+      ({
+        isVernDocument: () => true,
+        quietWords: async (doc: never) => (wordsFor ? wordsFor(doc) : words),
+      }) as never,
     quietEngine: async () => engine,
     hasProject: () => true,
     suppliedRoots: () => false,
@@ -513,5 +538,102 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     );
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+  });
+});
+
+// #283: what VS Code is given for big documents. The extension host keeps 1,000 diagnostics per file and stops a sync
+// batch past 1,100 markers, so big documents share a budget; findings of an edited text are not republished or stepped to.
+describe("features/spellcheck window for big documents (#283)", () => {
+  const FINDINGS = 3000;
+  const bigWords = (n: number): RoutedWord[] =>
+    Array.from({ length: n }, (_, i) => ({
+      text: "bad",
+      start: i * 4,
+      end: i * 4 + 3,
+      project: "/p",
+    }));
+  const bigDoc = (name: string, n = FINDINGS) => mkDoc(name, 1, "bad ".repeat(n));
+  const count = (d: { uri: { toString(): string } }) =>
+    (h.state.diagnostics.get(d.uri.toString()) ?? []).length;
+  const open = async (d: ReturnType<typeof mkDoc>) => {
+    h.state.docs.push(d);
+    fire("open", d);
+    await vi.advanceTimersByTimeAsync(700);
+  };
+  const sizes = (name: string) => (name.startsWith("small") ? 300 : FINDINGS);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    for (const k of Object.keys(h.listeners)) delete h.listeners[k];
+    h.state.docs = [];
+    h.state.diagnostics.clear();
+    h.state.config = { enabled: true, debounceMs: 500 };
+    h.state.root = undefined;
+    h.state.active = undefined;
+    h.state.messages = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("one big document gets the whole window of 900", async () => {
+    setup(undefined, undefined, undefined, (d) => bigWords(sizes(d.uri.toString().slice(8))));
+    const a = bigDoc("a.txt");
+    await open(a);
+    expect(count(a)).toBe(900);
+  });
+
+  it("two and three big documents each get their share, together at most 1,000, and a small one is whole", async () => {
+    setup(undefined, undefined, undefined, (d) => bigWords(sizes(d.uri.toString().slice(8))));
+    const a = bigDoc("a.txt");
+    const b = bigDoc("b.txt");
+    const small = bigDoc("small.txt", 300);
+    await open(a);
+    await open(b);
+    await open(small);
+    expect(count(a)).toBe(500);
+    expect(count(b)).toBe(500);
+    // A small document is not starved by the big ones: it has all its findings.
+    expect(count(small)).toBe(300);
+    const c = bigDoc("c.txt");
+    await open(c);
+    expect(count(a)).toBe(333);
+    expect(count(b)).toBe(333);
+    expect(count(c)).toBe(333);
+    expect(count(a) + count(b) + count(c)).toBeLessThanOrEqual(1000);
+    // Closing one gives the others their larger shares back.
+    fire("close", c);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(count(a)).toBe(500);
+  });
+
+  it("an edit keeps the old window until the recheck lands, and Next/Previous say so", async () => {
+    setup(undefined, undefined, undefined, (d) => bigWords(sizes(d.uri.toString().slice(8))));
+    const a = bigDoc("a.txt");
+    await open(a);
+    const before = h.state.diagnostics.get("file:///a.txt");
+    expect(before).toHaveLength(900);
+    // The text changed (version 2) but the recheck has not landed: a second big document would shrink a's window,
+    // but the findings' offsets are stale, so nothing is republished.
+    a.version = 2;
+    await open(bigDoc("b.txt"));
+    expect(h.state.diagnostics.get("file:///a.txt")).toBe(before);
+    // Next and Previous do not step to shifted places.
+    const sel = { start: 0, end: 0, active: 0 };
+    h.state.active = { document: a, selection: sel, revealRange: () => {} };
+    for (const cmd of ["vern.spell.nextMisspelling", "vern.spell.previousMisspelling"]) {
+      const got = await (h.state.commands.get(cmd) as () => Promise<unknown>)();
+      expect(got).toBeUndefined();
+    }
+    expect(h.state.messages.filter((m) => m.includes("checking the edited text"))).toHaveLength(2);
+    // The recheck lands: normal again, the window follows the shared budget and Next steps.
+    fire("change", {
+      document: a,
+      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
+    });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(count(a)).toBe(500);
+    const next = await (
+      h.state.commands.get("vern.spell.nextMisspelling") as () => Promise<unknown>
+    )();
+    expect(next).toMatchObject({ start: 4 });
   });
 });

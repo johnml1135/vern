@@ -817,6 +817,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       marked.delete(d.uri.toString());
       clearTimeout(follow.get(d.uri.toString()));
       follow.delete(d.uri.toString());
+      // The others share the budget without it.
+      for (const m of marked.values()) followView(m.doc);
       docs.delete(d.uri.toString());
       published.delete(d.uri.toString());
       deleted.delete(d.uri.toString());
