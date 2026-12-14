@@ -9,6 +9,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Spell check Markdown, USFM and other files](spell-check-more-files.md)
 - [Every unrecognized word of a folder](folder-unknown-words.md)
 - [When spelling suggestions stop with a warning](suggest-refused.md)
+- [Find roots, and see which classes each root can go in](root-finder-classes.md)
 
 ## How to write one
 
