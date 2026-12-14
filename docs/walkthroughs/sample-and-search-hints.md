@@ -15,7 +15,7 @@ Run **Vern: Pick FieldWorks Project**.
 
 **What you should see**
 
-- Your own FieldWorks projects first, then the sample as **tam** with the words "sample grammar" beside it.
+- Your own FieldWorks projects first (the picture was taken on a machine with none), then the sample as **tam** with the words "sample grammar" beside it.
 - The row **Choose a .fwdata file…** is still last.
 
 Pick **tam**. Vern opens the sample grammar read only.
@@ -35,9 +35,9 @@ In the Vern side bar, Search takes word parts, not the words of your text. If yo
 
 - The line "Nothing in the project matches".
 - Under it, "Search looks for word parts, not the words in your text", and three things you can type, with examples taken from the open grammar:
-  - a word part: start typing it and pick it from the list;
-  - a meaning, such as `go`;
-  - a category, such as `root.class:v`.
+  - a word part: start typing it and pick it from the list, such as `-கள்`;
+  - a meaning, such as `PL`;
+  - a category, such as `root.class:n`.
 - Separate several with `|` to find any of them.
 
 **If it does not work**
