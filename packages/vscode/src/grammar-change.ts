@@ -24,6 +24,8 @@ export type ReloadAttempt = "reloaded" | "writing" | "failed" | "nothing-open";
 
 export class GrammarChangeTracker {
   #state: GrammarChange = { kind: "current" };
+  /** The reload in flight: a second click joins it instead of starting another copy. */
+  #running: Promise<ReloadAttempt> | undefined;
   readonly #deps: GrammarChangeDeps;
 
   constructor(deps: GrammarChangeDeps) {
@@ -47,7 +49,14 @@ export class GrammarChangeTracker {
   }
 
   /** Reloads through `reload` once the files have settled; a half-written file is never loaded. */
-  async reload(reload: () => Promise<boolean>): Promise<ReloadAttempt> {
+  reload(reload: () => Promise<boolean>): Promise<ReloadAttempt> {
+    this.#running ??= this.#reload(reload).finally(() => {
+      this.#running = undefined;
+    });
+    return this.#running;
+  }
+
+  async #reload(reload: () => Promise<boolean>): Promise<ReloadAttempt> {
     const since = this.#state.kind === "current" ? this.#deps.now() : this.#state.since;
     if (!(await this.#deps.settled(this.#deps.settleMs))) {
       this.#set({ kind: "writing", since });

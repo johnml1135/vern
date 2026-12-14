@@ -12,6 +12,7 @@ import {
 } from "@vern/fwmd";
 import type { GuidePreview, GuideQueryResult, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { clearOnProjectChange, GuideQueryMemo } from "../guide-query-memo.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
@@ -215,7 +216,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const problemRuns = new Map<string, number>();
   const queryRuns = new GuideQueryRuns();
   // The last query results of a shown working copy, for the "Run query" lenses; only used for the same revision.
-  const lastQueries = new Map<string, { version: number; results: readonly GuideQueryResult[] }>();
+  const lastQueries = new GuideQueryMemo<readonly GuideQueryResult[]>();
   const lensesChanged = new vscode.EventEmitter<void>();
   async function refreshProblems(doc: vscode.TextDocument): Promise<void> {
     // Working copies only: the vern-guide: views are read-only projections of the project.
@@ -241,7 +242,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       hasQueries ? queryRuns.run(key, version, document, deps.queries()) : undefined,
     ]);
     if (checks?.state === "cancelled" || !current()) return;
-    if (queries) lastQueries.set(key, { version, results: queries });
+    if (queries) lastQueries.set(key, version, queries);
     else lastQueries.delete(key);
     lensesChanged.fire();
     const found = [
@@ -527,6 +528,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       refreshAllProblems();
       queriesChanged.fire();
     }),
+    // A hit count made under the old grammar must not stay on a lens (#327).
+    clearOnProjectChange(lastQueries, deps.onProjectChanged),
     deps.onProjectChanged(() => {
       queryRuns.invalidate();
       refreshAllProblems();

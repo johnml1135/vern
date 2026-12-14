@@ -28,8 +28,8 @@ export class GuideQueryMemo<T> {
 
 /** Forgets every result when the open project or its grammar changes: a count made under the old grammar must not show. */
 export function clearOnProjectChange(
-  _memo: { clear(): void },
-  _onProjectChanged: (listener: () => void) => { dispose(): void },
+  memo: { clear(): void },
+  onProjectChanged: (listener: () => void) => { dispose(): void },
 ): { dispose(): void } {
-  return { dispose() {} };
+  return onProjectChanged(() => memo.clear());
 }

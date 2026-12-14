@@ -38,6 +38,7 @@ import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
 import type { GrammarChange } from "./grammar-change.ts";
+import { reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
@@ -190,14 +191,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       // stopped by idleMinutes or eviction, and the pruned copy makes its load fail once the cache
       // grace period (pruneGraceMs) has passed (a quick restart often still loads), which the user sees
       // as an error on a request they had already superseded. Not worth a retire list in a demo.
-      await engineSession.release(previousCachedPath);
-      // The reload is everything or nothing (#327): no answer from before is served after it. The pool dropped the
-      // old copy's caching engine with its serve; these hold answers of their own.
-      lexiconNotices.forget(previousCachedPath);
-      spell.clearCaches();
-      search.reset();
-      analysis?.invalidate();
-      projectChanged.fire();
+      // The reload is everything or nothing (#327): no answer from before is served after it. grammar-reload.ts lists
+      // what is forgotten; the views listening to projectChanged (Words, Root finder, Guide, languages) follow.
+      await reloadGrammar(
+        {
+          engine: engineSession,
+          lexiconNotices,
+          spell,
+          search,
+          analysis,
+          announce: () => projectChanged.fire(),
+        },
+        previousCachedPath,
+      );
     },
     (name, problems) => reportLoadProblems(name, problems, problemSink),
     renderChange,
