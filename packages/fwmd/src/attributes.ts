@@ -135,8 +135,6 @@ export const CLASSES = [
   "surrogate",
   "nostyle",
 ] as const;
-/** Classes a div may carry besides the paragraph attributes (Guide extension). */
-export const DIV_CLASSES = ["interlinear"] as const;
 
 const TOGGLE = ["on", "off", "invert"];
 const ENUMS: Record<string, string[]> = {

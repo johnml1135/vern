@@ -45,6 +45,9 @@
     "block": {
       "patterns": [
         {
+          "include": "#gloss-fence"
+        },
+        {
           "include": "#motif-fence"
         },
         {
@@ -126,17 +129,6 @@
         }
       },
       "patterns": [
-        {
-          "match": "^(word|morphemes|gloss|translation)(:)",
-          "captures": {
-            "1": {
-              "name": "keyword.other.interlinear-label.fwmd"
-            },
-            "2": {
-              "name": "punctuation.separator.key-value.fwmd"
-            }
-          }
-        },
         {
           "include": "#inline"
         }
@@ -267,6 +259,51 @@
               "name": "string.unquoted.attribute-value.fwmd"
             }
           }
+        }
+      ]
+    },
+    "gloss-fence": {
+      "begin": "^(```|~~~)(\\{[^}]*\\.gloss[\\s}][^}]*\\}|\\{\\.gloss\\})[ \\t]*$",
+      "end": "^(\\1)[ \\t]*$",
+      "name": "meta.fence.gloss.fwmd",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.definition.fence.fwmd"
+        },
+        "2": {
+          "patterns": [
+            {
+              "include": "#attributes"
+            }
+          ]
+        }
+      },
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.fence.fwmd"
+        }
+      },
+      "patterns": [
+        {
+          "match": "^(\\\\)([A-Za-z]{2})(?:(-)(\\S*))?(?=[ \\t]|$)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tier.fwmd"
+            },
+            "2": {
+              "name": "keyword.other.gloss-tier.fwmd"
+            },
+            "3": {
+              "name": "punctuation.separator.tier-tag.fwmd"
+            },
+            "4": {
+              "name": "entity.name.tag.language.fwmd"
+            }
+          }
+        },
+        {
+          "match": "(?<=[\\s])[-=](?=\\S)|(?<=\\S)[-=](?=\\s)",
+          "name": "punctuation.separator.morpheme.fwmd"
         }
       ]
     }

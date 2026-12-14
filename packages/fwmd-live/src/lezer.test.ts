@@ -39,13 +39,20 @@ describe("fwmd lezer extension", () => {
   });
 
   it("reads fenced div lines and ends a paragraph at the closing fence", () => {
-    const doc = "::: {.interlinear}\nword: [a]{.v}\ngloss: x\n:::\n\nafter";
+    const doc = "::: {.example #g}\nword: [a]{.v}\ngloss: x\n:::\n\nafter";
     const fences = nodes(doc, ["DivFence", "DivAttributes"]);
     expect(fences).toEqual([
-      ["DivFence", "::: {.interlinear}"],
-      ["DivAttributes", "{.interlinear}"],
+      ["DivFence", "::: {.example #g}"],
+      ["DivAttributes", "{.example #g}"],
       ["DivFence", ":::"],
     ]);
+  });
+
+  it("reads a gloss fence as fenced code whose info is the attribute block", () => {
+    const doc = "```{.gloss #ex-1}\n\\tx-seh  mwana\n\\ft-en   'child'\n```\n\nafter";
+    const found = nodes(doc, ["FencedCode", "CodeInfo"]);
+    expect(found.map(([n]) => n)).toEqual(["FencedCode", "CodeInfo"]);
+    expect(found[1]?.[1]).toBe("{.gloss #ex-1}");
   });
 
   it("reads front matter only where a record starts", () => {

@@ -1,25 +1,30 @@
 import {
-  alignInterlinear,
+  analyseGloss,
   type Block,
   blockLinkGuids,
   type Cell,
   type FenceBlock,
   type FwmdDocument,
   findWritingSystem,
+  type GlossBlock,
   type GuideChecks,
-  type InterlinearBlock,
   type InterlinearCheck,
+  numberExamples,
   type Run,
   safeHref,
+  tierTag,
   type WritingSystem,
 } from "@vern/fwmd";
-import { type CSSProperties, Fragment, type ReactNode } from "react";
+import { type CSSProperties, createContext, Fragment, type ReactNode, useContext } from "react";
 import type { GuideQueryResult, GuideReference } from "./protocol.ts";
 import { reasonText } from "./reasons.ts";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
 type Systems = Record<string, WritingSystem>;
+
+/** The labels of the document's numbered examples by id (`2`, `2b`): a link written `(2)` to one shows its number (R-L2-8). */
+const ExampleLabels = createContext<ReadonlyMap<string, string>>(new Map());
 
 /** What a view paints for a tag: the language, the direction and the font the front matter gives it. */
 interface SystemLook {
@@ -61,6 +66,7 @@ function withBreaks(text: string): ReactNode {
 }
 
 function RunView({ run, systems }: { run: Run; systems: Systems }) {
+  const labels = useContext(ExampleLabels);
   const ws = systemOf(systems, run.ws, run.dir);
   let node: ReactNode = withBreaks(run.text);
   if (run.props?.superscript === "super") node = <sup>{node}</sup>;
@@ -77,6 +83,15 @@ function RunView({ run, systems }: { run: Run; systems: Systems }) {
       {node}
     </span>
   );
+  const exampleId = run.objData?.startsWith("\u0004#") ? run.objData.slice(2) : undefined;
+  const exampleLabel = exampleId !== undefined ? labels.get(exampleId) : undefined;
+  if (exampleId !== undefined && exampleLabel !== undefined) {
+    return (
+      <a className="vern-guide-link vern-guide-example-ref" href={`#${exampleId}`}>
+        ({exampleLabel})
+      </a>
+    );
+  }
   if (run.link?.guid) {
     return (
       <a
@@ -120,32 +135,6 @@ function Paragraph({ runs, systems }: { runs: Run[]; systems: Systems }) {
   );
 }
 
-interface Piece {
-  text: string;
-  run: Run;
-}
-
-/** Whitespace tokens of a labelled line; a token keeps the runs it spans, so each piece keeps its writing system. */
-function tokensOf(runs: Run[]): Piece[][] {
-  const out: Piece[][] = [];
-  let open = false;
-  for (const run of runs) {
-    run.text.split(/(\s+)/).forEach((part) => {
-      if (part === "") return;
-      if (/^\s+$/.test(part)) {
-        open = false;
-        return;
-      }
-      if (!open) {
-        out.push([]);
-        open = true;
-      }
-      out[out.length - 1]?.push({ text: part, run });
-    });
-  }
-  return out;
-}
-
 const STATUS_LABEL: Record<string, string> = {
   agrees: "agrees with the engine",
   "morphemes-differ": "no analysis uses these morphemes",
@@ -155,70 +144,120 @@ const STATUS_LABEL: Record<string, string> = {
 };
 const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
 
-function Interlinear({
+const TIERS_BELOW = ["lt", "ft", "nt"];
+
+/**
+ * One gloss (FWMD R-L2-6): a grid with one column per morpheme, the `tx` words spanning their morphemes, and the
+ * translation tiers below. An invalid gloss is the text as written (R-L2-5).
+ */
+function Gloss({
   block,
+  doc,
   systems,
+  label,
   check,
 }: {
-  block: InterlinearBlock;
+  block: GlossBlock;
+  doc: FwmdDocument;
   systems: Systems;
+  /** The example's number, `(2)`, or its letter in a group. */
+  label: string | undefined;
   check: InterlinearCheck | undefined;
 }) {
-  const line = (label: string) => block.lines.find((l) => l.label.toLowerCase() === label);
-  const rows = ["word", "morphemes", "gloss"].map((label) => ({
-    label,
-    tokens: tokensOf(line(label)?.runs ?? []),
-  }));
-  const aligned = alignInterlinear(block.lines);
-  const translation = line("translation");
+  const { alignment } = analyseGloss(block, doc);
+  const idProps = block.id ? { id: block.id } : {};
+  if (!alignment) {
+    return (
+      <figure
+        className="vern-guide-gloss"
+        aria-label="Interlinear gloss"
+        data-invalid="true"
+        {...idProps}
+      >
+        <pre className="vern-guide-gloss-invalid">
+          {block.lines
+            .map((l) =>
+              l.marker === ""
+                ? l.text
+                : `\\${l.marker}${l.tag !== undefined ? `-${l.tag}` : ""}  ${l.text}`,
+            )
+            .join("\n")}
+        </pre>
+      </figure>
+    );
+  }
+  const defaults = { vernacular: doc.vernacular, analysis: doc.analysis };
+  const tagOf = (l: GlossBlock["lines"][number]) => tierTag(l, defaults) ?? "";
+  const line = (marker: string) => block.lines.find((l) => l.marker === marker);
+  const rowMarkers = ["tx", "mb", "ge", "ps"].filter((m) => line(m) !== undefined);
+  const width = Math.max(
+    1,
+    alignment.words.reduce((n, w) => n + Math.max(1, w.morphs.length), 0),
+  );
+  const starts: number[] = [];
+  let at = 0;
+  for (const w of alignment.words) {
+    starts.push(at);
+    at += Math.max(1, w.morphs.length);
+  }
+  const cell = (marker: string, text: string, col: number, span: number, key: string) => {
+    const l = line(marker);
+    return (
+      <span
+        key={key}
+        className={`vern-guide-il-cell vern-guide-il-${marker}`}
+        data-line={marker}
+        style={{ gridRow: rowMarkers.indexOf(marker) + 1, gridColumn: `${col + 1} / span ${span}` }}
+      >
+        <RunView run={{ text, ws: l ? tagOf(l) : "" }} systems={systems} />
+      </span>
+    );
+  };
   return (
-    <figure
-      className="vern-guide-interlinear"
-      aria-label="Interlinear gloss"
-      data-misaligned={aligned.misaligned ? "true" : undefined}
-    >
+    <figure className="vern-guide-gloss" aria-label="Interlinear gloss" {...idProps}>
+      {label ? <span className="vern-guide-gloss-number">{label}</span> : null}
       <div
         className="vern-guide-interlinear-grid"
-        style={{ gridTemplateColumns: `repeat(${aligned.columns.length}, max-content)` }}
+        style={{ gridTemplateColumns: `repeat(${width}, max-content)` }}
       >
-        {rows.map((row) =>
-          aligned.columns.map((_, col) => (
-            <span
-              // biome-ignore lint/suspicious/noArrayIndexKey: columns are positional by definition
-              key={`${row.label}${col}`}
-              className={`vern-guide-il-cell vern-guide-il-${row.label}`}
-              data-line={row.label}
-              style={{ gridRow: rows.indexOf(row) + 1, gridColumn: col + 1 }}
-            >
-              {(row.tokens[col] ?? []).map((piece, k) => (
-                <RunView
-                  // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one token
-                  key={k}
-                  run={{ ...piece.run, text: piece.text }}
-                  systems={systems}
-                />
-              ))}
-            </span>
-          )),
-        )}
+        {alignment.words.flatMap((w, wi) => {
+          const col = starts[wi] ?? 0;
+          const out = [cell("tx", w.text, col, Math.max(1, w.morphs.length), `tx${wi}`)];
+          w.morphs.forEach((m, mi) => {
+            out.push(cell("mb", m.mb, col + mi, 1, `mb${wi}.${mi}`));
+            out.push(cell("ge", m.ge, col + mi, 1, `ge${wi}.${mi}`));
+            if (m.ps !== undefined) out.push(cell("ps", m.ps, col + mi, 1, `ps${wi}.${mi}`));
+          });
+          return out;
+        })}
         {check?.columns.map((c) => (
           <span
             key={`check${c.index}`}
             className="vern-guide-il-check"
             data-line="check"
             data-status={c.status}
-            style={{ gridRow: 4, gridColumn: c.index + 1 }}
+            style={{
+              gridRow: rowMarkers.length + 1,
+              gridColumn: `${(starts[c.index] ?? 0) + 1} / span ${Math.max(1, alignment.words[c.index]?.morphs.length ?? 1)}`,
+            }}
             title={c.reason ?? statusLabel(c.status)}
             role="img"
             aria-label={statusLabel(c.status)}
           />
         ))}
       </div>
-      {translation ? (
-        <figcaption className="vern-guide-il-translation">
-          <Runs runs={translation.runs} systems={systems} />
-        </figcaption>
-      ) : null}
+      {block.lines
+        .filter((l) => TIERS_BELOW.includes(l.marker))
+        .map((l, i) => (
+          <figcaption
+            // biome-ignore lint/suspicious/noArrayIndexKey: tier lines are positional
+            key={i}
+            className={`vern-guide-il-${l.marker}`}
+            data-line={l.marker}
+          >
+            <RunView run={{ text: l.text, ws: tagOf(l) }} systems={systems} />
+          </figcaption>
+        ))}
     </figure>
   );
 }
@@ -451,10 +490,14 @@ function BlockView({
   index,
   checks,
   query,
+  doc,
+  numbering,
 }: {
   block: Block;
   systems: Systems;
   index: number;
+  doc: FwmdDocument;
+  numbering: ReturnType<typeof numberExamples>;
   checks: GuideChecks | undefined;
   query: GuideQueryResult | undefined;
 }) {
@@ -522,13 +565,48 @@ function BlockView({
           </tbody>
         </table>
       );
-    case "interlinear": {
-      const check = checks?.interlinears.find((c) => c.block === index);
+    case "gloss": {
+      const check = checks?.interlinears.find((c) => c.block === index && c.member === undefined);
+      const n = numbering.blocks[index];
       return (
         <>
-          <Interlinear block={block} systems={systems} check={check} />
+          <Gloss
+            block={block}
+            doc={doc}
+            systems={systems}
+            label={n ? `(${n})` : undefined}
+            check={check}
+          />
           {check && checks ? <EngineCheck check={check} /> : null}
         </>
+      );
+    }
+    case "example": {
+      const n = numbering.blocks[index];
+      return (
+        <div className="vern-guide-example" {...(block.id ? { id: block.id } : {})}>
+          {n ? <span className="vern-guide-example-number">({n})</span> : null}
+          {block.children.map((c, k) => {
+            if (c.kind === "paragraph")
+              // biome-ignore lint/suspicious/noArrayIndexKey: children are positional
+              return <Paragraph key={k} runs={c.runs} systems={systems} />;
+            const letter = numbering.members[index]?.[k];
+            const check = checks?.interlinears.find((x) => x.block === index && x.member === k);
+            return (
+              // biome-ignore lint/suspicious/noArrayIndexKey: children are positional
+              <div className="vern-guide-example-member" key={k}>
+                <Gloss
+                  block={c}
+                  doc={doc}
+                  systems={systems}
+                  label={letter ? `${letter}.` : undefined}
+                  check={check}
+                />
+                {check && checks ? <EngineCheck check={check} /> : null}
+              </div>
+            );
+          })}
+        </div>
       );
     }
     case "fence": {
@@ -626,8 +704,11 @@ export function GuideView({
   checks,
   references,
   queries,
+  numbered = true,
 }: {
   document: FwmdDocument;
+  /** False for a one-block view (the live editor's widget), where a number counted from 1 would be wrong. */
+  numbered?: boolean;
   /** The engine's read-only verdicts on the examples; drawn beside the blocks, never in them. */
   checks?: GuideChecks | undefined;
   /** FieldWorks text the links name, by lower-case guid; shown read only after the block that links to it. */
@@ -636,32 +717,41 @@ export function GuideView({
   queries?: readonly GuideQueryResult[] | undefined;
 }) {
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
+  const numbering = numberExamples(document);
+  if (!numbered) {
+    numbering.byId.clear();
+    numbering.blocks.fill(undefined);
+  }
   return (
-    <article className="vern-guide" aria-label="Guide">
-      <UnreadNote findings={document.findings} />
-      {checks?.note ? (
-        <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">
-          {checks.note}
-        </aside>
-      ) : null}
-      {document.blocks.map((b, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
-        <div key={i} className="vern-guide-block" data-block={i}>
-          <BlockView
-            block={b}
-            systems={systems}
-            index={i}
-            checks={checks}
-            query={queries?.find((q) => q.block === i)}
-          />
-          {references
-            ? blockLinkGuids(b).flatMap((g) => {
-                const r = references[g.toLowerCase()];
-                return r ? [<ReferenceView key={g} reference={r} systems={systems} />] : [];
-              })
-            : null}
-        </div>
-      ))}
-    </article>
+    <ExampleLabels.Provider value={numbering.byId}>
+      <article className="vern-guide" aria-label="Guide">
+        <UnreadNote findings={document.findings} />
+        {checks?.note ? (
+          <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">
+            {checks.note}
+          </aside>
+        ) : null}
+        {document.blocks.map((b, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
+          <div key={i} className="vern-guide-block" data-block={i}>
+            <BlockView
+              block={b}
+              systems={systems}
+              index={i}
+              doc={document}
+              numbering={numbering}
+              checks={checks}
+              query={queries?.find((q) => q.block === i)}
+            />
+            {references
+              ? blockLinkGuids(b).flatMap((g) => {
+                  const r = references[g.toLowerCase()];
+                  return r ? [<ReferenceView key={g} reference={r} systems={systems} />] : [];
+                })
+              : null}
+          </div>
+        ))}
+      </article>
+    </ExampleLabels.Provider>
   );
 }

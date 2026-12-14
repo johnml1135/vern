@@ -23,12 +23,12 @@ The prefix [ba-]{.v} marks the plural. A loan such as [كتاب]{lang=ar} takes 
 
 ### Examples
 
-::: {.interlinear}
-word: [bakhanhun bamoso]{.v}
-morphemes: [ba-khanhu-n ba-moso]{.v}
-gloss: PL-house-LOC PL-child
-translation: in the houses, the children
-:::
+\`\`\`{.gloss #ex-plural}
+\\tx-qaa  bakhanhun bamoso
+\\mb-qaa  ba-khanhu-n ba-moso
+\\ge-en   PL-house-LOC PL-child
+\\ft-en   'in the houses, the children'
+\`\`\`
 
 \`\`\`motif-query
 id: plural-forms

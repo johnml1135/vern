@@ -63,7 +63,7 @@ export interface Api {
   "analysis.show": { params: { word: string; project?: string }; result: null };
   /** The Guide working copy the preview shows, parsed by the host from the editor buffer. */
   "guide.current": { params: undefined; result: GuidePreview | undefined };
-  /** Read-only checks of the previewed working copy's `{.interlinear}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the working copy's. */
+  /** Read-only checks of the previewed working copy's ```{.gloss}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the working copy's. */
   "guide.checks": {
     params: { revision: number; uri: string };
     result: GuideChecksReply | undefined;

@@ -3,6 +3,7 @@
 import { CLASSES, isBare } from "./attributes.ts";
 import { codePoints, hex, isInvisible, isLetterOrDigit, isLoneSurrogate, isMark } from "./chars.ts";
 import { writeFence } from "./fences.ts";
+import { glossOpen, writeTierLine } from "./gloss.ts";
 import { GUIDE_EXTENSION } from "./guide-file.ts";
 import { classifyDestination, findByGuid, parseSilfwQuery } from "./links.ts";
 import type {
@@ -10,6 +11,7 @@ import type {
   Cell,
   FrontMatter,
   FwmdDocument,
+  GlossBlock,
   Item,
   LinkData,
   Project,
@@ -633,6 +635,12 @@ interface WriteState {
   first: boolean;
 }
 
+function writeGloss(b: GlossBlock): string {
+  const fence = b.lines.some((l) => l.text.includes("```")) ? "````" : "```";
+  const open = glossOpen(b.id).replace("```", fence);
+  return [open, ...b.lines.map(writeTierLine), fence].join("\n");
+}
+
 function writeBlock(b: Block, c: Ctx, st: WriteState): string {
   const start = st.first ? "first" : "line";
   st.first = false;
@@ -664,8 +672,14 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
       const lines = [row(b.header), `|${b.header.map(() => "---").join("|")}|`, ...b.rows.map(row)];
       return lines.join("\n");
     }
-    case "interlinear":
-      return `::: {.interlinear}\n${b.lines.map((l) => `${l.label}: ${writeInline(l.runs, c, { table: false, start: "none" })}`).join("\n")}\n:::`;
+    case "gloss":
+      return writeGloss(b);
+    case "example": {
+      const kids = b.children.map((k) =>
+        k.kind === "gloss" ? writeGloss(k) : itemText(k, c, { start: "line" }),
+      );
+      return `::: {.example${b.id ? ` #${b.id}` : ""}}\n\n${kids.join("\n\n")}${kids.length > 0 ? "\n\n" : ""}:::`;
+    }
     case "fence":
       return writeFence(b);
   }
@@ -673,7 +687,8 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
 
 /** Blocks the paragraph round trip would flatten: Guide extensions and divs that carry a language or unknown attributes. */
 const isGuide = (b: Block) =>
-  b.kind === "interlinear" ||
+  b.kind === "gloss" ||
+  b.kind === "example" ||
   b.kind === "fence" ||
   (b.kind === "div" && (b.lang !== undefined || b.dir !== undefined || b.extraAttrs !== undefined));
 
@@ -704,6 +719,9 @@ function usedWritingSystems(blocks: Block[]): string[] {
     for (const x of r ?? []) if (x.ws !== "" && !seen.includes(x.ws)) seen.push(x.ws);
     if (typing && !seen.includes(typing)) seen.push(typing);
   };
+  const addGloss = (g: GlossBlock) => {
+    for (const l of g.lines) if (l.tag && !seen.includes(l.tag)) seen.push(l.tag);
+  };
   for (const b of blocks) {
     switch (b.kind) {
       case "paragraph":
@@ -721,8 +739,14 @@ function usedWritingSystems(blocks: Block[]): string[] {
       case "table":
         for (const cell of [...b.header, ...b.rows.flat()]) add(cell);
         break;
-      case "interlinear":
-        for (const l of b.lines) add(l.runs);
+      case "gloss":
+        addGloss(b);
+        break;
+      case "example":
+        for (const k of b.children) {
+          if (k.kind === "gloss") addGloss(k);
+          else add(k.runs, k.runs.length === 0 ? k.typingWs : undefined);
+        }
         break;
       default:
         break;

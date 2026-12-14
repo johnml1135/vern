@@ -98,7 +98,7 @@ export function toParagraphs(
         break;
       }
       default:
-        break; // interlinear and fence blocks are Guide extensions with no FieldWorks paragraph
+        break; // gloss, example and fence blocks are Guide extensions with no FieldWorks paragraph
     }
   }
   return out;

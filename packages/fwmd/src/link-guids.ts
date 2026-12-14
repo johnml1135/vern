@@ -12,8 +12,10 @@ const runsOf = (b: Block): Run[][] => {
       return b.paragraphs.map((p) => p.runs);
     case "table":
       return [...b.header, ...b.rows.flat()];
-    case "interlinear":
-      return b.lines.map((l) => l.runs);
+    case "gloss":
+      return [];
+    case "example":
+      return b.children.flatMap((c) => (c.kind === "paragraph" ? [c.runs] : []));
     case "fence":
       return [];
   }

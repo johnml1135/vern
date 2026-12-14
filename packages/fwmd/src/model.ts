@@ -159,14 +159,27 @@ export interface TableBlock extends BlockBase {
   header: Cell[];
   rows: Cell[][];
 }
-export interface InterlinearLine {
-  label: string;
-  runs: Run[];
+/** One tier line of a gloss fence: `\tx-seh  text` (FWMD R-L2-1). */
+export interface GlossLine {
+  /** The two letters after the backslash; "" for a line that starts with no marker (its whole text is `text`). */
+  marker: string;
+  /** The tag after the marker as written, or absent when the line has none (the default of its type applies, R-L2-3). */
+  tag?: string;
+  /** The white space between the marker and the text as the author wrote it; the writer reuses it. */
+  pad?: string;
+  text: string;
 }
-/** `::: {.interlinear}` with its labelled lines (ADR 0005 D10 in Motif). */
-export interface InterlinearBlock extends BlockBase {
-  kind: "interlinear";
-  lines: InterlinearLine[];
+/** A ```` ```{.gloss #id} ```` fence with its tier lines (FWMD L2). */
+export interface GlossBlock extends BlockBase {
+  kind: "gloss";
+  id?: string;
+  lines: GlossLine[];
+}
+/** `::: {.example #id}`: gloss blocks grouped under one number, with whatever else the author put in (R-L2-10). */
+export interface ExampleBlock extends BlockBase {
+  kind: "example";
+  id?: string;
+  children: (GlossBlock | ParagraphBlock)[];
 }
 export type FenceKind = "motif-query" | "motif-claim" | "motif-show";
 export interface FenceEntry {
@@ -188,7 +201,8 @@ export type Block =
   | QuoteBlock
   | DivBlock
   | TableBlock
-  | InterlinearBlock
+  | GlossBlock
+  | ExampleBlock
   | FenceBlock;
 
 /**

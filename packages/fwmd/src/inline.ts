@@ -35,6 +35,8 @@ export interface InlineContext {
   project?: Project;
   report: FindingSink;
   normalize: boolean;
+  /** Told of each link to a `#id` whose text reads like an example number, `(2)` or `(2b)` (FWMD R-L2-8). */
+  exampleRef?: (id: string, start: number, end: number) => void;
 }
 
 interface Piece {
@@ -554,6 +556,14 @@ export class InlineConverter {
     const start = node.position?.start.offset ?? 0;
     const end = tok?.attrs?.end ?? node.position?.end.offset ?? 0;
     const res = resolveLink(node.url, at, ctx, start, end, node.type === "image");
+    if (node.type === "link" && ctx.exampleRef && node.url.length > 1 && node.url.startsWith("#")) {
+      const label = textOf(node);
+      if (/^\(\d+[a-z]*\)$/.test(label)) {
+        const at0 = ctx.pre.work.slice(start, end).lastIndexOf(node.url);
+        const from = at0 >= 0 ? start + at0 : start;
+        ctx.exampleRef(node.url.slice(1), from, from + node.url.length);
+      }
+    }
     const depth = this.frames.length + 1;
     const frame: Frame = { start: this.pieces.length, depth };
     this.frames.push(frame);
@@ -606,6 +616,11 @@ export class InlineConverter {
     }
     return runs;
   }
+}
+
+function textOf(n: Nodes): string {
+  if ("value" in n && typeof n.value === "string") return n.value;
+  return "children" in n ? (n.children as Nodes[]).map(textOf).join("") : "";
 }
 
 function sameKind(a: Run, b: Run): boolean {

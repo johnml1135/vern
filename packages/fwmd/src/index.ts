@@ -10,6 +10,7 @@ export {
   writeFence,
 } from "./fences.ts";
 export { parseFrontMatter } from "./frontmatter.ts";
+export * from "./gloss.ts";
 export {
   type GuideExportSection,
   type GuideRead,
@@ -29,7 +30,6 @@ export {
   GUIDE_TEMPLATE_SOURCE,
   sectionSkeleton,
 } from "./guide-template.ts";
-export { alignInterlinear, INTERLINEAR_LABELS } from "./interlinear.ts";
 export * from "./interlinear-check.ts";
 export { blockLinkGuids, documentLinkGuids } from "./link-guids.ts";
 export { safeHref } from "./links.ts";

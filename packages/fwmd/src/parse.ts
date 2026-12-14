@@ -13,6 +13,7 @@ import { type AttrBlock, scanAttributes } from "./attributes.ts";
 import { LineIndex } from "./chars.ts";
 import { isFenceKind, parseFenceBody } from "./fences.ts";
 import { type FrontMatterResult, parseFrontMatter } from "./frontmatter.ts";
+import { analyseGloss, numberExamples, parseTierLine } from "./gloss.ts";
 import {
   emptyInterpreted,
   InlineConverter,
@@ -24,9 +25,10 @@ import type {
   Cell,
   DivBlock,
   DivParagraph,
+  ExampleBlock,
   Finding,
   FwmdDocument,
-  InterlinearBlock,
+  GlossBlock,
   Item,
   ListBlock,
   ParseOptions,
@@ -34,13 +36,14 @@ import type {
   Severity,
   SourceMap,
 } from "./model.ts";
-import { isLangTag, projectTag } from "./model.ts";
+import { findWritingSystem, isLangTag, projectTag } from "./model.ts";
 import { type Prepass, prepass } from "./prepass.ts";
 
 const SEVERITY: Record<string, Severity> = {
   "fwmd.prop.unknown-number": "warning",
   "fwmd.ws.undeclared": "warning",
   "vern.lang.ws-removed": "warning",
+  "vern.interlinear.removed": "warning",
   "fwmd.link.broken": "warning",
   "fwmd.text.unnormalizable": "warning",
   "fwmd.link.stale-path": "suggestion",
@@ -171,6 +174,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
 
   const project = options.project;
   const tableStyles = options.tableStyles ?? project?.tableStyles;
+  const exampleRefs: { id: string; start: number; end: number }[] = [];
   const ictx = {
     pre,
     analysis,
@@ -184,6 +188,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     ...(project ? { project } : {}),
     report,
     normalize: options.normalize !== false,
+    exampleRef: (id: string, start: number, end: number) => exampleRefs.push({ id, start, end }),
   };
   const conv = new InlineConverter(ictx);
   /** The tag an element's `.v`, `.a` or `lang=` names (FWMD R-L1-3), if any. */
@@ -196,14 +201,14 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     micro = micro.slice(0, a) + blankKeep(micro.slice(a, b)) + micro.slice(b);
   };
   for (const t of pre.tables) blankRange(t.start, t.end);
-  const interlinearDivs: { div: (typeof pre.divs)[number]; attrs: AttrBlock | null }[] = [];
   for (const d of pre.divs) {
-    const attrs = d.head.startsWith("{")
-      ? scanAttributes(body, d.headStart + body.slice(d.headStart).indexOf("{"), d.open.end)
-      : null;
-    if (isInterlinear(d.head, attrs)) {
-      blankRange(d.contentStart, d.contentEnd);
-      interlinearDivs.push({ div: d, attrs });
+    if (isInterlinearHead(d.head)) {
+      report(
+        "vern.interlinear.removed",
+        d.open.start,
+        d.open.end,
+        "`{.interlinear}` is not read any more; write a gloss fence: ```{.gloss #id} with \\tx-<tag>, \\mb-<tag>, \\ge-<tag> and \\ft-<tag> lines.",
+      );
     }
   }
 
@@ -217,10 +222,141 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     end: n.position?.end.offset ?? 0,
   });
 
-  const inDiv = (off: number) =>
-    pre.divs.find((d) => off >= d.contentStart && off <= d.contentEnd && !isInterlinearDiv(d));
-  const isInterlinearDiv = (d: (typeof pre.divs)[number]) =>
-    interlinearDivs.some((x) => x.div === d);
+  const inDiv = (off: number) => pre.divs.find((d) => off >= d.contentStart && off <= d.contentEnd);
+
+  const lineStarts: number[] = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === "\n") lineStarts.push(i + 1);
+  const lineText = (n: number): string => {
+    const a = lineStarts[n] ?? text.length;
+    const b = text.indexOf("\n", a);
+    return text.slice(a, b < 0 ? text.length : b);
+  };
+
+  /** The `{.gloss #id}` info string of a fenced code node, or null when it is some other fence. */
+  const glossInfo = (node: {
+    position?: Nodes["position"];
+  }): { id?: string; at: number } | null => {
+    const n = (node.position?.start.line ?? 1) - 1;
+    const open = lineText(n);
+    const m = /^[\s>]*(?:`{3,}|~{3,})\s*(\{.*)$/.exec(open);
+    if (!m) return null;
+    const at = (lineStarts[n] ?? 0) + open.length - (m[1] ?? "").length;
+    const attrs = scanAttributes(text, at, (lineStarts[n] ?? 0) + open.length);
+    if (!attrs.closed || !attrs.wellFormed) return null;
+    if (!attrs.items.some((i) => i.kind === "class" && i.name === "gloss")) return null;
+    const hash = attrs.items.find((i) => i.kind === "hash");
+    const id = hash ? hash.name.replace(/^#/, "") : undefined;
+    return id ? { id, at } : { at };
+  };
+
+  const seenIds = new Set<string>();
+  /** Registers an `id` (FWMD R-L2-7: unique across glosses and groups); `line` is the 0-based line of its opening. */
+  const registerId = (id: string | undefined, line: number): void => {
+    if (!id) return;
+    const lineStart = lineStarts[line] ?? 0;
+    const open = lineText(line);
+    const k = open.indexOf(`#${id}`);
+    const a = lineStart + (k >= 0 ? k : 0);
+    if (seenIds.has(id))
+      report("fwmd.gloss.duplicate-id", a, a + id.length + 1, `The id \`${id}\` is used twice.`);
+    seenIds.add(id);
+  };
+
+  /** Reads a gloss fence into a block and reports what FWMD's checker reports about it. */
+  const glossBlock = (
+    node: { position?: Nodes["position"]; value: string },
+    info: { id?: string },
+    keep: boolean,
+  ): GlossBlock => {
+    const r = range(node as Nodes);
+    const openLine = (node.position?.start.line ?? 1) - 1;
+    const valueLines = node.value === "" ? [] : node.value.split("\n");
+    const lines: GlossBlock["lines"] = [];
+    const where: { line: number; prefix: number; raw: string }[] = [];
+    valueLines.forEach((v, k) => {
+      const n = openLine + 1 + k;
+      const src = lineText(n);
+      const prefix = Math.max(0, src.length - v.length);
+      const raw = src.slice(prefix);
+      if (raw.trim() === "") return;
+      lines.push(parseTierLine(raw));
+      where.push({ line: n, prefix, raw });
+    });
+    const block: GlossBlock = { kind: "gloss", lines, range: r };
+    if (info.id !== undefined) block.id = info.id;
+    if (keep) registerId(info.id, openLine);
+    const wsMap = fm.frontMatter?.writingSystems;
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    for (const p of analyseGloss(block, { vernacular, analysis }).problems) {
+      if (p.id === "fwmd.ws.undeclared") {
+        const tag = p.tag ?? "";
+        if (!wsMap || findWritingSystem(wsMap, tag) || same(tag, vernacular) || same(tag, analysis))
+          continue;
+      }
+      let a: number;
+      let b: number;
+      if (p.line < 0) {
+        a = lineStarts[openLine] ?? 0;
+        b = a + lineText(openLine).length;
+      } else {
+        const w = where[p.line] as (typeof where)[number];
+        const base = (lineStarts[w.line] ?? 0) + w.prefix;
+        const l = lines[p.line] as GlossBlock["lines"][number];
+        const tok = /\S+/.exec(w.raw);
+        const [x, y] =
+          p.span === "first"
+            ? [tok?.index ?? 0, (tok?.index ?? 0) + (tok?.[0].length ?? 0)]
+            : p.span === "mark"
+              ? [0, 3]
+              : p.span === "tag"
+                ? [l.tag === "" ? 3 : 4, Math.max(4 + (l.tag?.length ?? 0), 4)]
+                : [0, 3 + (l.tag !== undefined ? 1 + l.tag.length : 0)];
+        a = base + x;
+        b = base + y;
+      }
+      report(p.id, a, b, p.message);
+    }
+    return block;
+  };
+
+  const exampleBlock = (d: (typeof pre.divs)[number], attrs: AttrBlock): ExampleBlock => {
+    const hash = attrs.items.find((i) => i.kind === "hash");
+    const id = hash ? hash.name.replace(/^#/, "") : undefined;
+    const openLine = new LineIndex(text).position(d.open.start).line - 1;
+    registerId(id, openLine);
+    const children: ExampleBlock["children"] = [];
+    for (const node of tree.children) {
+      const r = range(node);
+      if (r.start < d.contentStart || r.start > d.contentEnd) continue;
+      if (node.type === "paragraph") {
+        const { marker: _mk, ...rest } = makeParagraph(node, false);
+        children.push({ kind: "paragraph", ...rest, range: r });
+      } else if (node.type === "code" && glossInfo(node)) {
+        children.push(glossBlock(node, glossInfo(node) as { id?: string }, true));
+      } else {
+        report(
+          "fwmd.syntax.unsupported-markup",
+          r.start,
+          Math.min(r.end, text.indexOf("\n", r.start) < 0 ? r.end : text.indexOf("\n", r.start)),
+          "An example group holds gloss fences and paragraphs.",
+        );
+      }
+    }
+    if (!children.some((c) => c.kind === "gloss"))
+      report(
+        "fwmd.example.empty",
+        d.open.start,
+        d.open.end,
+        "An example group has no gloss block.",
+      );
+    const block: ExampleBlock = {
+      kind: "example",
+      children,
+      range: { start: d.open.start, end: d.close?.end ?? d.contentEnd },
+    };
+    if (id !== undefined) block.id = id;
+    return block;
+  };
 
   const makeParagraph = (
     node: MdParagraph,
@@ -252,6 +388,9 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       else items.push({ runs: [], typingWs: conv.implicit });
       for (const extra of li.children.slice(1)) {
         const r = range(extra);
+        // A gloss in a list item is read for its findings only: an item is one paragraph here.
+        const gl = extra.type === "code" ? glossInfo(extra) : null;
+        if (extra.type === "code" && gl) glossBlock(extra, gl, false);
         report(
           "fwmd.syntax.unsupported-markup",
           r.start,
@@ -325,6 +464,8 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       }
       case "code": {
         if (isFenceKind(node.lang)) return [{ ...parseFenceBody(node.lang, node.value), range: r }];
+        const gl = glossInfo(node);
+        if (gl) return [glossBlock(node, gl, true)];
         report("fwmd.syntax.unsupported-markup", r.start, r.end, "Code has no counterpart.");
         return [];
       }
@@ -361,7 +502,6 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
 
   // Divs.
   for (const d of pre.divs) {
-    const il = interlinearDivs.find((x) => x.div === d);
     const attrs = d.head.startsWith("{")
       ? scanAttributes(body, body.indexOf("{", d.headStart), d.open.end)
       : null;
@@ -370,11 +510,11 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       start: d.open.start,
       end: endOff,
       make: () => {
-        if (il) return [interlinearBlock(il.div, il.attrs)];
+        if (attrs?.items.some((i) => i.kind === "class" && i.name === "example"))
+          return [exampleBlock(d, attrs)];
         const at: Interpreted = attrs
           ? interpretAttributes(attrs, body, report, {
               division: true,
-              allow: ["interlinear"],
               tags: ictx.tags,
               ...(project ? { project } : {}),
             })
@@ -540,40 +680,6 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     return [{ kind: "table", header, rows, range: { start: t.start, end: t.end } }];
   };
 
-  const interlinearBlock = (
-    d: (typeof pre.divs)[number],
-    attrs: AttrBlock | null,
-  ): InterlinearBlock => {
-    const lines: InterlinearBlock["lines"] = [];
-    const a = d.contentStart;
-    const b = d.contentEnd;
-    let off = a;
-    for (const line of pre.masked.slice(a, b).split("\n")) {
-      const mm = /^(\w[\w-]*):\s?(.*)$/.exec(line);
-      if (mm) {
-        const root = fromMarkdown((mm[2] ?? "").replace(/\t/g, " "));
-        const first = root.children[0];
-        const runs =
-          first?.type === "paragraph" ? conv.convert(first.children as PhrasingContent[]) : [];
-        lines.push({ label: mm[1] ?? "", runs });
-      } else if (line.trim() !== "") {
-        report(
-          "fwmd.syntax.unsupported-markup",
-          off,
-          off + line.length,
-          "An interlinear line is `label: text`.",
-        );
-      }
-      off += line.length + 1;
-    }
-    void attrs;
-    return {
-      kind: "interlinear",
-      lines,
-      range: { start: d.open.start, end: d.close?.end ?? d.contentEnd },
-    };
-  };
-
   const blocks: Block[] = [];
   for (const [a, b] of deepLines) {
     entries.push({
@@ -600,6 +706,14 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       last.end = Math.max(last.end, e.end);
       last.count += count;
     } else stretches.push({ start: e.start, end: e.end, first, count });
+  }
+
+  // FWMD R-L2-8: a link that reads `(2)` or `(2b)` to an id no numbered example has.
+  if (exampleRefs.length > 0) {
+    const known = numberExamples({ blocks }).byId;
+    for (const x of exampleRefs)
+      if (!known.has(x.id))
+        report("fwmd.ref.unknown", x.start, x.end, `No gloss example has the id \`${x.id}\`.`);
   }
 
   if (inline) inlineChecks(blocks, report, entries);
@@ -639,10 +753,9 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   return doc;
 }
 
-function isInterlinear(head: string, attrs: AttrBlock | null): boolean {
-  if (attrs) return attrs.items.some((i) => i.kind === "class" && i.name === "interlinear");
-  return head === "interlinear";
-}
+/** The old `::: {.interlinear}` head, which has no alias (it is reported, and the div is an ordinary one). */
+const isInterlinearHead = (head: string): boolean =>
+  head === "interlinear" || /^\{[^}]*\.interlinear[\s}]/.test(head);
 
 /** An empty paragraph's marker `[]{.empty ...}` that is the whole paragraph. */
 function emptyMarker(

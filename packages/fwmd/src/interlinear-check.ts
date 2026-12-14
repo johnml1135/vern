@@ -1,8 +1,8 @@
-// Read-only checks of a Guide's `{.interlinear}` examples against engine analyses and the lexicon.
+// Read-only checks of a Guide's gloss examples (the ```{.gloss} fence) against engine analyses and the lexicon.
 //
 // Two kinds of finding, kept apart by `source`:
-// - `motif`: the codes whose triggers are Motif's (ADR 0005 D10): `guide.interlinear-misaligned` (token counts, a
-//   morpheme/gloss count mismatch in a column, and a missing, duplicate or unknown label) and
+// - `motif`: the codes whose triggers are Motif's (ADR 0005 D10): `guide.interlinear-misaligned` (a gloss FWMD calls
+//   invalid: the reader's `fwmd.gloss.*` structure problems; #318 replaces it with FWMD's own codes) and
 //   `guide.interlinear-unknown-morpheme` (a cited morpheme matches no entry or allomorph form, compared without
 //   `- = ~` and case).
 // - `vern`: a live parse of the example's words. Motif has no such check: its `guide.example-not-parsing` and
@@ -16,10 +16,10 @@
 // matches the engine's underlying form. Containment, not an exact morph count. A cited morpheme that resolves to
 // nothing is reported as unknown-morpheme only, never as analysis-differs.
 //
-// Only the fenced-div form is read; Motif's stored plain-paragraph form (ParseStored) is not, which #13's import of
-// FieldWorks paragraphs will need.
+// Only the gloss fence is read (FWMD L2); the old `{.interlinear}` div is reported by the reader and not checked.
 // This module knows nothing of the engine: the host injects `analyze`, so fwmd stays host-agnostic.
-import type { Block, FenceBlock, FwmdDocument, InterlinearBlock, Run } from "./model.ts";
+import { analyseGloss, glossBlocks, tierTag } from "./gloss.ts";
+import type { Block, FenceBlock, FwmdDocument, GlossBlock } from "./model.ts";
 
 export const INTERLINEAR_CODES = {
   misaligned: "guide.interlinear-misaligned",
@@ -69,20 +69,17 @@ export interface ExampleDeps {
   scope?: string;
 }
 
-/** The languages an example is written in: the writing systems of its word line, else the Guide's vernacular. */
-export function exampleLanguages(doc: FwmdDocument, b: InterlinearBlock): string[] {
-  const word = b.lines.find((l) => l.label.toLowerCase() === "word");
-  const own = [
-    ...new Set(
-      (word?.runs ?? []).filter((r) => r.text.trim() !== "" && r.ws !== "").map((r) => r.ws),
-    ),
-  ];
-  return own.length > 0 ? own : doc.vernacular ? [doc.vernacular] : [];
+/** The language of an example: its `tx` tier's tag, else the Guide's vernacular. */
+export function exampleLanguages(doc: FwmdDocument, b: GlossBlock): string[] {
+  const tx = b.lines.find((l) => l.marker === "tx");
+  const tag = tx ? tierTag(tx, doc) : undefined;
+  if (tag) return [tag];
+  return doc.vernacular ? [doc.vernacular] : [];
 }
 
 export interface InterlinearDeps extends ExampleDeps {
   /** Picks the deps of each example from its languages (#95); without it every example uses this object's. */
-  forExample?: (languages: readonly string[], block: InterlinearBlock) => ExampleDeps;
+  forExample?: (languages: readonly string[], block: GlossBlock) => ExampleDeps;
   /** Asked before each analysis; false stops the run with state `cancelled`. */
   isCurrent?: () => boolean;
 }
@@ -122,8 +119,10 @@ export interface CheckFinding {
 }
 
 export interface InterlinearCheck {
-  /** Index of the example among the document's top-level blocks. */
+  /** Index of the example (a gloss, or the group holding it) among the document's top-level blocks. */
   block: number;
+  /** Index of the gloss among its group's children, for a gloss inside an example group. */
+  member?: number;
   /** This example's own state: `checked`, or why none of its words was parsed (#95). */
   state: Unavailable | "checked";
   findings: CheckFinding[];
@@ -152,20 +151,10 @@ export const UNSUPPORTED_REASON: Record<UnsupportedBlock["fence"], string> = {
     "A claim tests a corpus-forms query against approved readings (Motif guide check --claims). Vern has no corpus query to run it on and keeps no approved readings.",
 };
 
-const plain = (runs: Run[]) => runs.map((r) => r.text).join("");
 const norm = (s: string) => s.normalize("NFC").toLowerCase().replace(/[-=~]/g, "").trim();
 const normGloss = (s: string) => norm(s.replace(/\./g, ""));
-const pieces = (s: string) => s.split(/[-=~]/).filter((p) => p.trim() !== "");
-// Motif cuts tokens at white space and at U+200B.
-const tok = (s: string) => s.split(/[\s\u200b]+/).filter(Boolean);
+const bare = (s: string) => s.replace(/^[-=~]+|[-=~]+$/g, "");
 const trimPunct = (w: string) => w.replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, "");
-
-const LABELS = ["word", "morphemes", "gloss", "translation"];
-
-function lineText(b: InterlinearBlock, label: string): string | undefined {
-  const l = b.lines.find((x) => x.label.toLowerCase() === label);
-  return l ? plain(l.runs) : undefined;
-}
 
 function readingOf(m: MorphLike[]): EngineReading {
   return {
@@ -247,74 +236,29 @@ export async function checkInterlinears(
     source: f.code.startsWith("vern.") ? "vern" : "motif",
     severity: f.code === INTERLINEAR_CODES.glossDiffers ? "low" : "advisory",
   });
-  for (const [block, b] of doc.blocks.entries()) {
-    if (b.kind !== "interlinear") continue;
+  for (const { block, member, gloss: b } of glossBlocks(doc)) {
     const d: ExampleDeps = deps.forExample ? deps.forExample(exampleLanguages(doc, b), b) : deps;
     used.push(d);
-    const wordLine = lineText(b, "word");
-    const morphLine = lineText(b, "morphemes");
-    const glossLine = lineText(b, "gloss");
-    const words = tok(wordLine ?? "");
-    const morphs = tok(morphLine ?? "");
-    const glosses = tok(glossLine ?? "");
     const findings: CheckFinding[] = [];
-    const seen = new Set<string>();
-    for (const l of b.lines) {
-      const label = l.label.toLowerCase();
-      if (!LABELS.includes(label))
-        findings.push(
-          find({
-            code: INTERLINEAR_CODES.misaligned,
-            message: `The label "${l.label}" is not word, morphemes, gloss or translation.`,
-          }),
-        );
-      else if (seen.has(label))
-        findings.push(
-          find({
-            code: INTERLINEAR_CODES.misaligned,
-            message: `The label "${label}" appears twice.`,
-          }),
-        );
-      seen.add(label);
+    const { problems, alignment } = analyseGloss(b, doc);
+    for (const p of problems) {
+      if (p.id.startsWith("fwmd.gloss.") && p.id !== "fwmd.gloss.missing-lang")
+        findings.push(find({ code: INTERLINEAR_CODES.misaligned, message: p.message }));
     }
-    const missing = (["word", "morphemes", "gloss"] as const).filter(
-      (l) => !b.lines.some((x) => x.label.toLowerCase() === l),
-    );
-    for (const l of missing)
-      findings.push(
-        find({ code: INTERLINEAR_CODES.misaligned, message: `An example needs a ${l} line.` }),
-      );
-    const paired = missing.length === 0;
-    if (paired && !(words.length === morphs.length && morphs.length === glosses.length)) {
-      findings.push(
-        find({
-          code: INTERLINEAR_CODES.misaligned,
-          message: `The word line has ${words.length} token(s), the morphemes line ${morphs.length} and the gloss line ${glosses.length}; they pair up one to one.`,
-        }),
-      );
-    }
-    const aligned = paired && words.length === morphs.length && morphs.length === glosses.length;
+    const words = alignment?.words ?? [];
     const columns: ColumnCheck[] = [];
-    const n = Math.max(words.length, morphs.length, glosses.length);
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i] as (typeof words)[number];
+      const morphText = w.morphs.map((m) => m.mb).join("");
       const col: ColumnCheck = {
         index: i,
-        word: words[i] ?? "",
-        morphemes: pieces(morphs[i] ?? ""),
-        glosses: pieces(glosses[i] ?? ""),
+        word: w.text,
+        morphemes: w.morphs.map((m) => bare(m.mb)),
+        glosses: w.morphs.map((m) => bare(m.ge)),
         status: "unchecked",
         engine: [],
       };
       columns.push(col);
-      if (aligned && col.morphemes.length !== col.glosses.length) {
-        findings.push(
-          find({
-            code: INTERLINEAR_CODES.misaligned,
-            column: i,
-            message: `"${morphs[i]}" has ${col.morphemes.length} morpheme(s) but "${glosses[i]}" has ${col.glosses.length} gloss(es).`,
-          }),
-        );
-      }
       if (d.idsOf) {
         const unknown = col.morphemes.filter((m) => d.idsOf?.(norm(m)).size === 0);
         if (unknown.length > 0) {
@@ -367,7 +311,7 @@ export async function checkInterlinears(
           find({
             code: INTERLINEAR_CODES.analysisDiffers,
             column: i,
-            message: `"${col.word}" parses, but no analysis uses the cited morphemes ${morphs[i] ?? ""}.`,
+            message: `"${col.word}" parses, but no analysis uses the cited morphemes ${morphText}.`,
           }),
         );
       } else if (col.status === "glosses-differ") {
@@ -375,12 +319,18 @@ export async function checkInterlinears(
           find({
             code: INTERLINEAR_CODES.glossDiffers,
             column: i,
-            message: `"${col.word}" parses with the cited morphemes, but the engine's glosses differ from ${glosses[i] ?? ""}.`,
+            message: `"${col.word}" parses with the cited morphemes, but the engine's glosses differ from ${w.morphs.map((m) => m.ge).join("")}.`,
           }),
         );
       }
     }
-    interlinears.push({ block, state: overallState([d]), findings, columns });
+    interlinears.push({
+      block,
+      ...(member !== undefined ? { member } : {}),
+      state: overallState([d]),
+      findings,
+      columns,
+    });
   }
   return {
     state: overallState(used.length > 0 ? used : [deps]),

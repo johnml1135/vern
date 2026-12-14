@@ -3,12 +3,12 @@
 import { type CatalogProject, chooseGrammar } from "@vern/engine";
 import { exampleLanguages, type FwmdDocument } from "@vern/fwmd";
 
-/** The languages a block is written in: an example's word line (else the Guide's vernacular), a query's Guide vernacular. */
+/** The languages a block is written in: an example's `tx` tier (else the Guide's vernacular), a query's Guide vernacular. */
 export function blockLanguages(
   doc: FwmdDocument,
   block: FwmdDocument["blocks"][number],
 ): readonly string[] | undefined {
-  if (block.kind === "interlinear") return exampleLanguages(doc, block);
+  if (block.kind === "gloss") return exampleLanguages(doc, block);
   if (block.kind === "fence" && block.fence === "motif-query") return [doc.vernacular];
   return undefined;
 }

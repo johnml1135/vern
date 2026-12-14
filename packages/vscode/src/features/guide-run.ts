@@ -1,7 +1,7 @@
 // Running a Guide's checks and queries on the person's say-so (#250). A Guide never starts an engine by itself (no
 // surprise download or memory); the "Run checks" action does. Pure (no `vscode` import) so it is unit-tested.
 import { type CatalogProject, queryOfRunLine } from "@vern/engine";
-import { type FwmdDocument, fenceValues, type GuideRead } from "@vern/fwmd";
+import { type FwmdDocument, fenceValues, type GuideRead, glossBlocks } from "@vern/fwmd";
 import type { GuideQueryResult } from "@vern/ui/host";
 import { blockLanguages, projectFor } from "./guide-routing.ts";
 import { blockStartLines } from "./guide-sync.ts";
@@ -31,7 +31,7 @@ export function runPlan(
   defaultProject: string | undefined,
 ): RunPlan {
   const languageSets: (readonly string[])[] = [];
-  for (const b of doc.blocks) {
+  for (const b of doc.blocks.flatMap((x) => (x.kind === "example" ? x.children : [x]))) {
     const languages = b.kind === "fence" && !runnableQuery(b) ? undefined : blockLanguages(doc, b);
     if (languages) languageSets.push(languages);
   }
@@ -90,7 +90,7 @@ export function guideLenses(
   const starts = blockStartLines(text, doc.blocks);
   const out: GuideLens[] = [];
   const queries = doc.blocks.flatMap((b, i) => (runnableQuery(b) ? [i] : []));
-  const examples = doc.blocks.filter((b) => b.kind === "interlinear").length;
+  const examples = glossBlocks(doc).length;
   if (examples + queries.length === 0) return out;
   const what = [
     examples > 0 ? `${examples} example${examples === 1 ? "" : "s"}` : "",

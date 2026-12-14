@@ -1,4 +1,4 @@
-// Block widgets of the live preview. The interlinear, table and query cards are the Guide preview's own React
+// Block widgets of the live preview. The gloss, table and query cards are the Guide preview's own React
 // components (packages/ui GuideView) rendered from a one-block document, so the two views cannot drift.
 
 import { type EditorView, WidgetType } from "@codemirror/view";
@@ -11,7 +11,7 @@ import type { LiveConfig } from "./config.ts";
 
 const roots = new WeakMap<HTMLElement, Root>();
 
-/** An interlinear, a pipe table or a `motif-*` fence drawn by the Guide preview's components. */
+/** A gloss fence, a pipe table or a `motif-*` fence drawn by the Guide preview's components. */
 export class GuideBlockWidget extends WidgetType {
   readonly source: string;
   readonly config: LiveConfig;
@@ -49,6 +49,7 @@ export class GuideBlockWidget extends WidgetType {
     flushSync(() =>
       root.render(
         <GuideView
+          numbered={false}
           document={{
             ...parsed,
             frontMatter: { fwmd: 1, writingSystems: this.config.writingSystems },
@@ -67,7 +68,7 @@ export class GuideBlockWidget extends WidgetType {
   }
 
   get estimatedHeight(): number {
-    return this.kind === "interlinear" ? 110 : this.kind === "table" ? 90 : 70;
+    return this.kind === "gloss" ? 110 : this.kind === "table" ? 90 : 70;
   }
 
   /** Let the editor place the caret from a click: the block then shows its source. */

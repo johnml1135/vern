@@ -41,8 +41,36 @@
   padding: 2px 8px;
   text-align: start;
 }
-.vern-guide-interlinear {
+.vern-guide-gloss {
   margin: 0.8em 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 12px;
+}
+.vern-guide-gloss-number,
+.vern-guide-example-number {
+  color: var(--vern-muted);
+}
+.vern-guide-gloss-invalid {
+  margin: 0;
+  font-family: var(--vern-mono);
+  border: 1px dashed var(--vern-border);
+  padding: 4px 8px;
+}
+.vern-guide-gloss > figcaption {
+  flex-basis: 100%;
+}
+.vern-guide-il-ft,
+.vern-guide-il-lt,
+.vern-guide-il-nt {
+  margin-inline-start: 2.5em;
+}
+.vern-guide-example {
+  margin: 0.8em 0;
+}
+.vern-guide-example-member > .vern-guide-gloss {
+  margin: 0.3em 0 0.3em 1.5em;
 }
 .vern-guide-interlinear-grid {
   display: grid;
@@ -56,12 +84,8 @@
 .vern-guide-il-gloss {
   color: var(--vern-muted);
 }
-.vern-guide-il-translation {
-  margin-top: 4px;
+.vern-guide-il-ft {
   font-style: italic;
-}
-.vern-guide-interlinear[data-misaligned="true"] .vern-guide-interlinear-grid {
-  outline: 1px dashed var(--vern-border);
 }
 .vern-guide-card {
   border: 1px solid var(--vern-border);

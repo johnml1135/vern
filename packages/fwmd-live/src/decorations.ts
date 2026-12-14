@@ -49,6 +49,8 @@ const NUMERIC_REF = /&#(?:[xX]([0-9a-fA-F]+)|([0-9]+));/g;
 const entityMark = Decoration.mark({ class: "cm-fw-entity-src" });
 
 const MOTIF_FENCES = new Set(["motif-query", "motif-claim", "motif-show"]);
+/** The info string of a gloss fence: `{.gloss #id}` (FWMD R-L2). */
+const GLOSS_INFO = /^\{[^}]*\.gloss[\s}]/;
 
 interface Fence {
   from: number;
@@ -92,6 +94,36 @@ export function buildDecorations(state: EditorState): DecorationSet {
   const lineDeco = (cls: string, from: number, to: number) => {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
       out.push(Decoration.line({ class: cls }).range(doc.line(n).from));
+  };
+
+  /** A gloss fence with the caret in it is source: the fence lines dimmed, each tier's marker marked and its text in the tier's language. */
+  const glossSource = (from: number, to: number) => {
+    const first = doc.lineAt(from).number;
+    const last = doc.lineAt(to).number;
+    lineDeco("cm-fw-div-src", from, doc.line(first).to);
+    for (let n = first + 1; n <= last; n++) {
+      const ln = doc.line(n);
+      const m = /^(\\([A-Za-z]{2})(?:-(\S*))?)([ \t]+)(.*)$/.exec(ln.text);
+      if (!m) {
+        if (/^(`{3,}|~{3,})\s*$/.test(ln.text)) lineDeco("cm-fw-div-src", ln.from, ln.to);
+        continue;
+      }
+      const marker = m[1] ?? "";
+      out.push(syntax.range(ln.from, ln.from + marker.length));
+      const tag = m[3] ?? (["tx", "mb"].includes(m[2] ?? "") ? cfg.vernacular : cfg.analysis);
+      if (tag === "" || ln.from + marker.length + (m[4] ?? "").length >= ln.to) continue;
+      const look = spanLook(`{lang=${tag}}`, cfg);
+      const spec: Record<string, string> = { class: look.classes.join(" ") };
+      if (look.style) spec.style = look.style;
+      if (look.lang) spec.lang = look.lang;
+      if (look.dir) spec.dir = look.dir;
+      out.push(
+        Decoration.mark({ attributes: spec }).range(
+          ln.from + marker.length + (m[4] ?? "").length,
+          ln.to,
+        ),
+      );
+    }
   };
 
   /** Numeric references in [from, to): the character they name off the caret's line, the source (isolated) on it. */
@@ -142,6 +174,18 @@ export function buildDecorations(state: EditorState): DecorationSet {
         case "FencedCode": {
           const info = node.node.getChild("CodeInfo");
           const kind = info ? doc.sliceString(info.from, info.to).trim() : "";
+          if (GLOSS_INFO.test(kind)) {
+            if (!touches(doc, lines, node.from, node.to)) {
+              out.push(
+                Decoration.replace({
+                  widget: new GuideBlockWidget(doc.sliceString(node.from, node.to), cfg, "gloss"),
+                  block: true,
+                }).range(node.from, node.to),
+              );
+              covered.push([node.from, node.to]);
+            } else glossSource(node.from, node.to);
+            return false;
+          }
           if (MOTIF_FENCES.has(kind) && !touches(doc, lines, node.from, node.to)) {
             out.push(
               Decoration.replace({
@@ -181,17 +225,7 @@ export function buildDecorations(state: EditorState): DecorationSet {
     if (isCovered(open.from, open.to)) continue;
     const end = close?.to ?? open.to;
     const fieldMatch = /field=([A-Za-z-]+)/.exec(open.attrs);
-    if (/\.interlinear\b/.test(open.attrs) && close) {
-      if (!touches(doc, lines, open.from, end)) {
-        out.push(
-          Decoration.replace({
-            widget: new GuideBlockWidget(doc.sliceString(open.from, end), cfg, "interlinear"),
-            block: true,
-          }).range(open.from, end),
-        );
-        covered.push([open.from, end]);
-      } else lineDeco("cm-fw-div-src", open.from, end);
-    } else if (fieldMatch) {
+    if (fieldMatch) {
       const field = fieldMatch[1] ?? "";
       bodyLines(`cm-fw-field-body cm-fw-field-${field}`, open, close);
       if (!touches(doc, lines, open.from, open.to))

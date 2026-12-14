@@ -6,6 +6,7 @@ import {
   type Finding,
   GUIDE_EXTENSION,
   type GuideRead,
+  glossBlocks,
   isGuideExport,
   type Project,
   readGuide,
@@ -228,7 +229,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const run = (problemRuns.get(key) ?? 0) + 1;
     problemRuns.set(key, run);
     const { document, text, sourceLine } = read(doc.getText());
-    const hasExamples = document.blocks.some((b) => b.kind === "interlinear");
+    const hasExamples = glossBlocks(document).length > 0;
     const hasQueries = document.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query");
     if (!hasExamples && !hasQueries) {
       problems.delete(doc.uri);
