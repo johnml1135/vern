@@ -664,6 +664,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           return openBackup({
             file,
             root: backupsFolder,
+            maxBytes:
+              (vscode.workspace.getConfiguration("vern").get<number>("backup.maxUnpackedMB") ??
+                4096) *
+              1024 *
+              1024,
             signal: abort.signal,
             onProgress: (done, total) => {
               const pct = total > 0 ? Math.floor((done / total) * 100) : 0;

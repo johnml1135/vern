@@ -358,6 +358,12 @@
           "default": "",
           "markdownDescription": "Folder with FieldWorks' added-word dictionaries (`<writing system id>.dic`) for *Vern: Import FieldWorks Added Words*. On Windows it defaults to `%APPDATA%\\hunspell`; elsewhere set it (from WSL, for example `/mnt/c/Users/<you>/AppData/Roaming/hunspell`). The folder is only read."
         },
+        "vern.backup.maxUnpackedMB": {
+          "type": "number",
+          "default": 4096,
+          "minimum": 1,
+          "markdownDescription": "Most megabytes *Vern: Pick FieldWorks Project > Open a FieldWorks backup* unpacks from one `.fwbackup`. A backup that would unpack to more is refused before anything is written, which also stops a zip made to fill the disk. Vern also refuses when the disk has less free space than the backup needs."
+        },
         "vern.search.maxFiles": {
           "type": "number",
           "default": 50000,

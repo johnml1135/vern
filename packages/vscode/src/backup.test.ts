@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  statSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -11,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeZip } from "../test/fixtures/zip-fixture.ts";
-import { listBackupProjects, openBackup } from "./backup.ts";
+import { DEFAULT_MAX_UNPACKED_BYTES, listBackupProjects, openBackup } from "./backup.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "vern-backup-"));
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -175,5 +176,54 @@ describe("opening a FieldWorks backup (#307)", () => {
     });
     expect(r.kind).toBe("cancelled");
     expect(readdirSync(root2)).toEqual([]);
+  });
+
+  describe("caps (a zip bomb, too many entries, a full disk)", () => {
+    const MB = 1024 * 1024;
+    // 150 MB of zeros deflates to about 150 KB: a real bomb, built here and never committed.
+    const bomb = () =>
+      writeZip(join(tmp(), "bomb.fwbackup"), [
+        { name: "P.fwdata", data: "<x/>" },
+        { name: "LinkedFiles/zeros.bin", data: Buffer.alloc(150 * MB), deflate: true },
+      ]);
+
+    it("refuses a backup that would unpack past the size cap, before writing anything", async () => {
+      const root = tmp();
+      const file = bomb();
+      expect(statSync(file).size).toBeLessThan(MB);
+      const r = await openBackup({ file, root, maxBytes: 64 * MB });
+      expect(r.kind).toBe("refused");
+      expect((r as { message: string }).message).toMatch(
+        /would unpack to about 150 MB.*limit of 64 MB/,
+      );
+      expect(readdirSync(root)).toEqual([]);
+    });
+
+    it("the default cap is generous: 4 GB", async () => {
+      const root = tmp();
+      const r = await openBackup({ file: backup(tmp()), root });
+      expect(r.kind).toBe("opened");
+      expect(DEFAULT_MAX_UNPACKED_BYTES).toBe(4 * 1024 * MB);
+    });
+
+    it("refuses a backup with too many entries", async () => {
+      const root = tmp();
+      const file = writeZip(join(tmp(), "many.fwbackup"), [
+        { name: "P.fwdata", data: "<x/>" },
+        ...Array.from({ length: 30 }, (_, i) => ({ name: `f${i}.txt`, data: "x" })),
+      ]);
+      const r = await openBackup({ file, root, maxEntries: 20 });
+      expect(r.kind).toBe("refused");
+      expect((r as { message: string }).message).toMatch(/31 entries.*limit of 20/);
+      expect(readdirSync(root)).toEqual([]);
+    });
+
+    it("refuses when the disk has too little free space", async () => {
+      const root = tmp();
+      const r = await openBackup({ file: backup(tmp()), root, freeBytes: async () => 1000 });
+      expect(r.kind).toBe("refused");
+      expect((r as { message: string }).message).toMatch(/free space/);
+      expect(readdirSync(root)).toEqual([]);
+    });
   });
 });

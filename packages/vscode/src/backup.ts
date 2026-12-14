@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -35,9 +35,21 @@ export interface OpenBackupInput {
   /** Vern's own backups folder, e.g. `<globalStorage>/backups`. */
   root: string;
   signal?: AbortSignal;
+  /** Most uncompressed bytes to unpack (a zip bomb stops here). Default `DEFAULT_MAX_UNPACKED_BYTES`. */
+  maxBytes?: number;
+  /** Most entries in the zip. Default `DEFAULT_MAX_ENTRIES`. */
+  maxEntries?: number;
+  /** Free bytes on the disk that holds `dir` (a testing seam; default `statfs`). */
+  freeBytes?(dir: string): Promise<number>;
   /** Uncompressed bytes written so far, and the total, after each chunk. */
   onProgress?(done: number, total: number): void;
 }
+
+/** `vern.backup.maxUnpackedMB` default: generous (a backup with pictures and audio is a few GB at most). */
+export const DEFAULT_MAX_UNPACKED_BYTES = 4 * 1024 * 1024 * 1024;
+export const DEFAULT_MAX_ENTRIES = 200_000;
+const MB = 1024 * 1024;
+const mb = (n: number) => Math.max(1, Math.round(n / MB));
 
 const refuse = (message: string): BackupResult => ({ kind: "refused", message });
 
@@ -95,10 +107,17 @@ async function sha256Of(file: string, signal?: AbortSignal): Promise<string> {
 const safeName = (s: string) => s.replace(/[^\p{L}\p{N}._ -]+/gu, "_").trim() || "backup";
 
 /** Opens the zip's directory (all entries, nothing read yet). Rejects with yauzl's message. */
-function openZip(file: string): Promise<{ zip: yauzl.ZipFile; entries: yauzl.Entry[] }> {
+function openZip(
+  file: string,
+  maxEntries: number,
+): Promise<{ zip: yauzl.ZipFile; entries: yauzl.Entry[] }> {
   return new Promise((ok, fail) => {
     yauzl.open(file, { lazyEntries: true, autoClose: false }, (err, zip) => {
       if (err || !zip) return fail(err ?? new Error("cannot open"));
+      if (zip.entryCount > maxEntries) {
+        zip.close();
+        return fail(new TooBig(`has ${zip.entryCount} entries, over the limit of ${maxEntries}`));
+      }
       const entries: yauzl.Entry[] = [];
       zip.on("error", (e) => {
         zip.close();
@@ -112,6 +131,23 @@ function openZip(file: string): Promise<{ zip: yauzl.ZipFile; entries: yauzl.Ent
       zip.readEntry();
     });
   });
+}
+
+/** A cap was passed: the reason is plain words, shown after the file name. */
+class TooBig extends Error {}
+
+async function defaultFreeBytes(dir: string): Promise<number> {
+  let at = dir;
+  for (;;) {
+    try {
+      const s = await statfs(at);
+      return Number(s.bavail) * Number(s.bsize);
+    } catch {
+      const up = dirname(at);
+      if (up === at) return Number.POSITIVE_INFINITY;
+      at = up;
+    }
+  }
 }
 
 const UNSAFE = /invalid relative path|absolute path|invalid characters in fileName/;
@@ -143,7 +179,7 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
 
   let opened: Awaited<ReturnType<typeof openZip>>;
   try {
-    opened = await openZip(input.file);
+    opened = await openZip(input.file, input.maxEntries ?? DEFAULT_MAX_ENTRIES);
   } catch (e) {
     const msg = (e as Error).message;
     if (UNSAFE.test(msg)) return refuse(unsafeMessage(name, msg));
@@ -170,6 +206,19 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
       );
     }
     const total = files.reduce((n, e) => n + e.uncompressedSize, 0);
+    const cap = input.maxBytes ?? DEFAULT_MAX_UNPACKED_BYTES;
+    if (total > cap) {
+      return refuse(
+        `Vern: "${name}" would unpack to about ${mb(total)} MB, over the limit of ${mb(cap)} MB (setting vern.backup.maxUnpackedMB); nothing was unpacked.`,
+      );
+    }
+    await mkdir(input.root, { recursive: true });
+    const free = await (input.freeBytes ?? defaultFreeBytes)(input.root);
+    if (free < total + 64 * MB) {
+      return refuse(
+        `Vern: "${name}" needs about ${mb(total)} MB of free space in Vern's storage and only ${mb(free)} MB is free; nothing was unpacked.`,
+      );
+    }
     let done = 0;
     await mkdir(partial, { recursive: true });
     const base = resolve(partial) + sep;
@@ -192,6 +241,8 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
         new Transform({
           transform(chunk: Buffer, _enc, cb) {
             done += chunk.length;
+            // Declared sizes are checked above and yauzl checks the real ones; this is the last stop.
+            if (done > cap) return cb(new TooBig(`unpacks past the limit of ${mb(cap)} MB`));
             input.onProgress?.(done, total);
             cb(null, chunk);
           },
@@ -218,6 +269,7 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
   } catch (e) {
     if (input.signal?.aborted) return { kind: "cancelled" };
     const msg = (e as Error).message;
+    if (e instanceof TooBig) return refuse(`Vern: "${name}" ${msg}; nothing was kept.`);
     if (UNSAFE.test(msg)) return refuse(unsafeMessage(name, msg));
     return refuse(`Vern: "${name}" could not be unpacked: ${msg}.`);
   } finally {
