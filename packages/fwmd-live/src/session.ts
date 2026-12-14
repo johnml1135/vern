@@ -23,6 +23,11 @@ export interface SessionDeps {
   onResync?(): void;
   /** The host refused the edit (a read-only document): called before the page is reset, so its new config can say so. */
   onRejected?(): void;
+  /**
+   * Someone else changed the document, so it is editable after all: the host forgets an earlier refusal and returns
+   * true if its config changed (the page is then told, and types again).
+   */
+  onExternalChange?(): boolean;
   /** The page reported an uncaught error or a blocked resource. */
   report?(message: string): void;
 }
@@ -143,6 +148,7 @@ export class SyncSession {
       const before = a.version;
       const update = a.applyExternal(changes);
       if (update) d.post({ type: "updates", session: a.session, from: before, updates: [update] });
+      if (d.onExternalChange?.()) this.sendConfig();
     }
     // Only when nothing else is queued is the document's text the state after this event: compare then. Edits that
     // did not touch each other's lines agree; the ones that did are a race no authority can win without a version.

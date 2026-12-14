@@ -31,12 +31,15 @@ export class SimHost {
   applyDelayMs: number;
   /** Set by whoever owns the webview: where `post` goes. */
   toWeb: (msg: HostToWeb) => void = () => undefined;
+  /** The document refuses every edit while this is set. */
+  readOnly: boolean;
   readonly session: SyncSession;
   readonly posted: HostToWeb[] = [];
   #sessions = 0;
 
   constructor(text: string, opts: SimOptions = {}) {
     this.text = text;
+    this.readOnly = opts.readOnly ?? false;
     this.applyDelayMs = opts.applyDelayMs ?? 0;
     this.session = new SyncSession({
       port: {
@@ -44,7 +47,7 @@ export class SimHost {
         applyEdits: async (edits) => {
           if (this.applyDelayMs > 0) await new Promise((r) => setTimeout(r, this.applyDelayMs));
           else await Promise.resolve();
-          if (opts.readOnly) return false;
+          if (this.readOnly) return false;
           this.#apply(edits);
           return true;
         },
@@ -59,6 +62,11 @@ export class SimHost {
       nextSession: () => ++this.#sessions,
       onResync: () => {
         this.resyncs++;
+      },
+      onExternalChange: () => {
+        const was = this.refused > 0;
+        this.refused = 0;
+        return was;
       },
       onRejected: () => {
         this.refused++;

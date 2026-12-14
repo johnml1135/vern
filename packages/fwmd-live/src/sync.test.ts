@@ -191,6 +191,33 @@ describe("a document the host will not change", () => {
     editor.destroy();
   });
 
+  it("types again once the document changes from elsewhere (a refusal that was only for a moment)", async () => {
+    const host = new SimHost(SAMPLE, { readOnly: true });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createFwmdEditor(parent, (m) => void host.receive(m));
+    host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) await new Promise((r) => setTimeout(r, 3));
+    };
+    await settle();
+    editor.view?.dispatch({ changes: { from: 0, insert: "X" }, selection: { anchor: 1 } });
+    await settle();
+    expect(editor.view?.state.readOnly).toBe(true);
+    // The file is writable again, and another editor changes it: the page must not stay read only for the tab's life.
+    host.readOnly = false;
+    host.externalEdit([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "Z" },
+    ]);
+    await settle();
+    expect(editor.view?.state.readOnly).toBe(false);
+    expect(parent.querySelector<HTMLElement>(".cm-fw-readonly")?.hidden).toBe(true);
+    editor.view?.dispatch({ changes: { from: 0, insert: "Y" }, selection: { anchor: 1 } });
+    await settle();
+    expect(host.text.startsWith("YZ")).toBe(true);
+    editor.destroy();
+  });
+
   it("shows no notice on a writable document", async () => {
     const host = new SimHost(SAMPLE);
     const parent = document.createElement("div");

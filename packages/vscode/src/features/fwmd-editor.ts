@@ -188,8 +188,15 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       answer,
       nextSession: () => ++sessionCounter,
       onRejected: () => {
-        // A read-only file (or one VS Code will not edit): block typing with a notice, not a reset on every key.
+        // A read-only file (or one VS Code will not edit just now): block typing with a notice, not a reset on every key;
+        // the next change that comes from elsewhere lifts it.
         rejected = true;
+      },
+      onExternalChange: () => {
+        // Another editor just changed the document, so a refusal was only for a moment: let the page type again.
+        const was = rejected;
+        rejected = false;
+        return was;
       },
       onResync: () => {
         resyncs++;
