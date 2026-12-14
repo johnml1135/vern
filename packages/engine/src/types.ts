@@ -405,15 +405,9 @@ export interface SuggestOptions extends RequestOptions {
   maxSuggestions?: number;
   maxEdits?: number;
   timeoutMs?: number;
-  /** Keyboard-aware edit costs. Sent only when the loaded server lists `COST_TABLE_CAPABILITY`; dropped otherwise. */
+  /** Keyboard-aware edit costs. Sent only when `pangloss --describe` says `suggest` takes it (`ServeEngineOptions.costTable`); dropped otherwise. */
   costTable?: CostTable;
 }
-
-/**
- * The `ready` capability that says `suggest` takes `costTable` (PanGloss #1058; the string is the one pinned on
- * that issue).
- */
-export const COST_TABLE_CAPABILITY = "suggest.costTable";
 
 /** Most words vern asks `stems` about in one call. v0.39.26 takes one `word` a request, so this is vern's own bound; PanGloss #1084 will batch. */
 export const STEMS_MAX_WORDS = 500;

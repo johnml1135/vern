@@ -1,4 +1,4 @@
-export { buildCostTable, keyGrapheme } from "./cost-table.ts";
+export { buildCostTable, describeHasCostTable, keyGrapheme } from "./cost-table.ts";
 export { COST_MODEL_VERSION, DEFAULT_COSTS, KEY_COSTS } from "./costs.ts";
 export { keyDistance, keyPosition } from "./grid.ts";
 export { importKmp, type KeymanImport } from "./keyman.ts";

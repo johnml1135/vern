@@ -89,3 +89,14 @@ export function buildCostTable(layout: KeyboardLayout): CostTable {
     trans: {},
   };
 }
+
+/**
+ * Whether `pangloss --describe` (its JSON) says `suggest` takes a `pangloss.costTable` of version 1:
+ * `interfaces.serveOps.suggest.costTable` (PanGloss v0.39.32). Anything else, a missing key included, is no.
+ */
+export function describeHasCostTable(describe: unknown): boolean {
+  const at = (v: unknown, k: string): unknown =>
+    typeof v === "object" && v !== null ? (v as Record<string, unknown>)[k] : undefined;
+  const t = at(at(at(at(describe, "interfaces"), "serveOps"), "suggest"), "costTable");
+  return at(t, "schema") === "pangloss.costTable" && at(t, "schemaVersion") === 1;
+}

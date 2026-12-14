@@ -12,6 +12,7 @@ import {
   buildCostTable,
   bundledLayout,
   confirmWord,
+  describeHasCostTable,
   describeHasStemClasses,
   ServeClient,
   ServeEngine,
@@ -79,26 +80,28 @@ describe.skipIf(!bin || !fwdata)("live ServeEngine", () => {
 });
 
 describe.skipIf(!bin || !fwdata)("live suggest with a cost table (#301)", () => {
-  // Sent straight through the client: v0.39.32 lists the table in `--describe` (`serveOps.suggest.costTable`), not
-  // in `ready.capabilities`, so `ServeEngine` does not send it yet. An older binary refuses the field, so skip there.
-  it("gets no bad_request for the table vern generates", async (ctx) => {
+  // The normal path: the describe fact switches `costTable` on, `ServeEngine` sends the generated table, PanGloss
+  // takes it. A table PanGloss refuses comes back as `bad_request`, so an `ok` answer shows it was sent and accepted.
+  it("sends the generated table end to end and gets no bad_request", async (ctx) => {
     const describe = JSON.parse(execFileSync(bin as string, ["--describe"], { encoding: "utf8" }));
-    if (!describe.interfaces?.serveOps?.suggest?.costTable) return ctx.skip();
+    if (!describeHasCostTable(describe)) return ctx.skip();
     const layout = bundledLayout("fr-windows");
     if (!layout) throw new Error("no fr-windows layout");
-    const client = new ServeClient({
+    const engine = new ServeEngine({
       command: bin as string,
-      args: ["serve", "--project", fwdata as string, "--guess=false"],
       readyTimeoutMs: 60_000,
+      guess: false,
+      costTable: true,
     });
     try {
-      await client.start();
-      const r = (await client
-        .request("suggest", { word: "taga", costTable: buildCostTable(layout) })
-        .catch((e: unknown) => e)) as { code?: string; message?: string; type?: string };
-      expect(r.code === undefined ? "ok" : `${r.code}: ${r.message}`).toBe("ok");
+      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      const r = await engine.suggest("taga", {
+        costTable: buildCostTable(layout),
+        maxSuggestions: 5,
+      });
+      expect(r.ok ? "ok" : `${r.error.code}: ${r.error.message}`).toBe("ok");
     } finally {
-      await client.dispose();
+      await engine.dispose();
     }
   });
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   buildCostTable,
   bundledLayout,
-  COST_TABLE_CAPABILITY,
   type CostTable,
+  describeHasCostTable,
   type PanGlossEngine,
   ServeEngine,
   SpellEngine,
@@ -41,7 +41,11 @@ const response = {
   ],
 };
 
-async function serve(capabilities: string[], request: object): Promise<ServeEngine> {
+async function serve(
+  capabilities: string[],
+  request: object,
+  costTable = false,
+): Promise<ServeEngine> {
   const dir = mkdtempSync(join(tmpdir(), "vern-kbd-suggest-"));
   dirs.push(dir);
   const path = join(dir, "t.jsonl");
@@ -65,6 +69,7 @@ async function serve(capabilities: string[], request: object): Promise<ServeEngi
     prefixArgs: [fake],
     readyTimeoutMs: 10_000,
     requestTimeoutMs: 5_000,
+    ...(costTable ? { costTable } : {}),
   });
   engines.push(e);
   expect(await e.loadProject(path)).toEqual({ ok: true, value: undefined });
@@ -72,17 +77,32 @@ async function serve(capabilities: string[], request: object): Promise<ServeEngi
 }
 
 describe("costTable on suggest", () => {
-  it("is sent when the server advertises it", async () => {
-    const e = await serve(["parse", "check", "suggest", COST_TABLE_CAPABILITY], {
-      op: "suggest",
-      word: "kitbu",
-      costTable: table,
-    });
+  it("is read from a real v0.39.32 --describe, which lists it outside ready.capabilities", () => {
+    const real = JSON.parse(
+      readFileSync(new URL("../fixtures/describe-0.39.32-suggest.json", import.meta.url), "utf8"),
+    );
+    expect(describeHasCostTable(real)).toBe(true);
+    expect(describeHasCostTable({})).toBe(false);
+    expect(describeHasCostTable(null)).toBe(false);
+    expect(describeHasCostTable({ interfaces: { serveOps: { suggest: { maxCost: {} } } } })).toBe(
+      false,
+    );
+    const v2 = structuredClone(real);
+    v2.interfaces.serveOps.suggest.costTable.schemaVersion = 2;
+    expect(describeHasCostTable(v2)).toBe(false);
+  });
+
+  it("is sent when --describe says suggest takes it", async () => {
+    const e = await serve(
+      ["parse", "check", "suggest"],
+      { op: "suggest", word: "kitbu", costTable: table },
+      true,
+    );
     const r = await e.suggest("kitbu", { costTable: table });
     expect(JSON.stringify(r).slice(0, 300)).toContain('"ok":true');
   });
 
-  it("is not sent when the server does not advertise it", async () => {
+  it("is not sent when --describe does not say it", async () => {
     const e = await serve(["parse", "check", "suggest"], { op: "suggest", word: "kitbu" });
     const r = await e.suggest("kitbu", { costTable: table });
     expect(r.ok).toBe(true); // the transcript has no entry with a costTable, so sending it would fail

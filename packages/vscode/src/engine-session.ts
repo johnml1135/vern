@@ -7,6 +7,7 @@ import {
   type ConfigLimits,
   createRouter,
   type DictionaryPack,
+  describeHasCostTable,
   describeHasDictionaryFlag,
   describeHasStemClasses,
   describeHasStemsBatch,
@@ -85,6 +86,8 @@ export interface EngineSessionDeps {
   hasStemClasses?(binary: string): Promise<boolean>;
   /** Seam for tests: does this binary's `--describe` say `stems` takes `words[]` (`serveOps.stems.batch`)? Default: read it. */
   hasStemsBatch?(binary: string): Promise<boolean>;
+  /** Seam for tests: does this binary's `--describe` say `suggest` takes a cost table? Default: read it. */
+  hasCostTable?(binary: string): Promise<boolean>;
   /** Quiet period before config events are acted on; default 300 ms. */
   configDebounceMs?: number;
 }
@@ -137,6 +140,7 @@ export class EngineSession {
   readonly #described = new Map<string, Promise<unknown>>();
   readonly #stemClassFlags = new Map<string, Promise<boolean>>();
   readonly #stemsBatchFlags = new Map<string, Promise<boolean>>();
+  readonly #costTableFlags = new Map<string, Promise<boolean>>();
   /** The warning set last reported per source project (not per cached copy, whose path changes with every FieldWorks save), so a restart or a reload with the same warnings does not tell the person again. */
   readonly #warned = new Map<string, string>();
 
@@ -155,6 +159,7 @@ export class EngineSession {
     const dictionaryFlag = d.dictionaries ? await this.#flagOf(binary) : false;
     const stemClasses = await this.#stemClassesOf(binary);
     const stemsBatch = await this.#stemsBatchOf(binary);
+    const costTable = await this.#costTableOf(binary);
     const createEngine = d.createEngine ?? ((o) => new ServeEngine(o));
     const pool = new EnginePool({
       ...poolOptions(settings.maxResident, settings.idleMinutes),
@@ -167,6 +172,7 @@ export class EngineSession {
           onLog: d.onLog,
           ...(stemClasses ? { stemClasses } : {}),
           ...(stemsBatch ? { stemsBatch } : {}),
+          ...(costTable ? { costTable } : {}),
           ...(d.lexiconOf ? { lexicon: () => d.lexiconOf?.(project) } : {}),
           ...(d.onLexiconResent
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
@@ -270,6 +276,17 @@ export class EngineSession {
         ? this.#deps.hasStemsBatch(binary)
         : this.#describe(binary).then(describeHasStemsBatch);
       this.#stemsBatchFlags.set(binary, p);
+    }
+    return p;
+  }
+
+  #costTableOf(binary: string): Promise<boolean> {
+    let p = this.#costTableFlags.get(binary);
+    if (!p) {
+      p = this.#deps.hasCostTable
+        ? this.#deps.hasCostTable(binary)
+        : this.#describe(binary).then(describeHasCostTable);
+      this.#costTableFlags.set(binary, p);
     }
     return p;
   }

@@ -1,0 +1,49 @@
+{
+  "_note": "interfaces.serveOps.suggest of pangloss --describe, v0.39.32 (linux-x64 release), trimmed",
+  "interfaces": {
+    "serveOps": {
+      "suggest": {
+        "costTable": {
+          "appliesTo": ["grammar"],
+          "schema": "pangloss.costTable",
+          "schemaVersion": 1,
+          "sources": ["cldr:<layout>", "keyman:<id>@<version>", "user"]
+        },
+        "defaults": {
+          "maxEdits": 2,
+          "maxSuggestions": 10,
+          "timeoutMs": 1000
+        },
+        "errors": ["bad_request", "internal"],
+        "kinds": ["case", "diacritic", "edit", "script"],
+        "limits": {
+          "costCandidates": 250000,
+          "costTableEntries": 20000,
+          "costTablesKept": 8,
+          "diacriticVariants": 512,
+          "maxCost": 200.0,
+          "maxEdits": 2,
+          "maxEditsWithoutScreen": 1,
+          "maxSuggestions": 50,
+          "timeoutMs": 10000,
+          "wordChars": 64
+        },
+        "readOnly": true,
+        "request": [
+          "word",
+          "languages",
+          "maxSuggestions",
+          "maxEdits",
+          "timeoutMs",
+          "costTable",
+          "maxCost"
+        ],
+        "screenPrefilter": true,
+        "sources": ["grammar", "dictionary", "fieldworks"],
+        "statuses": ["suggestions", "none", "accepted", "unknown-language"],
+        "stopReasons": ["deadline", "cancelled", "max_suggestions", "work_limit"],
+        "version": 1
+      }
+    }
+  }
+}

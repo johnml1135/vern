@@ -36,7 +36,6 @@ import type {
   WordReadings,
 } from "./types.ts";
 import {
-  COST_TABLE_CAPABILITY,
   STEMS_BATCH_CAPABILITY,
   STEMS_DEFAULT_LIMIT,
   STEMS_MAX_LIMIT,
@@ -70,6 +69,12 @@ export interface ServeEngineOptions {
    * added to the capabilities, and only then does `stems` send a request: a PanGloss without it has no proposals.
    */
   stemsBatch?: boolean;
+  /**
+   * `pangloss --describe` says `suggest` takes a `pangloss.costTable` v1 (`describeHasCostTable`; PanGloss v0.39.32
+   * does not list it in `ready.capabilities`). Only then does `suggest` send `costTable`, so an older binary is never
+   * sent a field it refuses.
+   */
+  costTable?: boolean;
   /**
    * The LexiconDocument PanGloss should hold for this project (the workspace's roots file), read at every start.
    * A serve whose `ready` lists `lexicon` is sent it before the load finishes, so a respawn (crash, pool eviction,
@@ -443,9 +448,7 @@ export class ServeEngine implements PanGlossEngine {
           ...(opts.maxSuggestions !== undefined ? { maxSuggestions: opts.maxSuggestions } : {}),
           ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}),
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-          ...(opts.costTable && supportsOp(this, COST_TABLE_CAPABILITY)
-            ? { costTable: opts.costTable }
-            : {}),
+          ...(opts.costTable && this.#opts.costTable ? { costTable: opts.costTable } : {}),
         },
         opts.signal ? { signal: opts.signal } : {},
       );
