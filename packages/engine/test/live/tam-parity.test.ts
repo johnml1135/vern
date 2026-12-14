@@ -52,9 +52,8 @@ describe.skipIf(!bin || !tam)("untraced and traced confirm agree on the tam samp
           }),
         ),
       ];
-      // A quarter of the generated words keeps the run short; every query still screens a few thousand.
-      const words = stems.flatMap((s) => ENDINGS.map((e) => s + e)).filter((_, i) => i % 4 === 0);
-      expect(words.length).toBeGreaterThan(1500);
+      const words = stems.flatMap((s) => ENDINGS.map((e) => s + e));
+      expect(words.length).toBeGreaterThan(2000);
 
       // Queries from what the grammar itself parses: the root and every suffix of a few real words.
       const queries = new Map<string, unknown>();
@@ -73,7 +72,7 @@ describe.skipIf(!bin || !tam)("untraced and traced confirm agree on the tam samp
       let checked = 0;
       const disagreements: string[] = [];
       for (const [name, where] of queries) {
-        if (ran >= 14 && checked >= MIN_WORDS) break;
+        if (ran >= 14 && checked >= 2 * MIN_WORDS) break;
         const query = { version: "motif.query.v2", from: "wordforms", where };
         const resolved = resolveQuery(query, lexicon);
         if (!resolved.ok) continue;
@@ -85,8 +84,8 @@ describe.skipIf(!bin || !tam)("untraced and traced confirm agree on the tam samp
         const survivors = screened.value.rows
           .filter((r) => r.answer !== "no")
           .map((r) => r.wordform);
-        // Every 2nd survivor, at most 60 a query: a spread of the grammar's words, not the first slice.
-        const sample = survivors.filter((_, i) => i % 2 === 0).slice(0, 60);
+        // Every 2nd survivor, at most 80 a query: a spread of the grammar's words, not the first slice.
+        const sample = survivors.filter((_, i) => i % 2 === 0).slice(0, 80);
         if (sample.length === 0) continue;
         ran++;
         for (const w of sample) {
