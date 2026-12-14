@@ -68,7 +68,7 @@ const ROOT_FORMS = ["சென்றான்", "செல்வான்", "ச
 const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "வருவான்", "பார்த்தான்", "நடந்தான்", "ஆடினான்"];
 
 /** Seconds a step may take on a CI runner (2 cores); several times what it takes on a developer machine. */
-// About five times what a CI runner takes (spell 9.5 s, Search 16 s and 12.6 s, Root finder 4.2 s, hover 0.1 s warm and
+// About five times what a CI runner takes (spell 9.5 s, Search 16 s and 12.6 s, Root finder about 20 s since v0.39.32 proposes for 7,468 words (53 s on a loaded runner; it was 4 s when it proposed nothing), hover 0.1 s warm and
 // 4 s on a cold engine locally): a tenfold slowdown, the kind of bug #218 is about, fails; a loaded runner does not.
 /** The longest the extension host may be held while a 56,000-line Markdown file is read (#253). */
 const HOST_BLOCK_LIMIT_MS = 900;
@@ -77,7 +77,7 @@ const BUDGET_S = {
   open: 20,
   hover: 15,
   search: 90,
-  rootFinder: 40,
+  rootFinder: 120,
   spell: 60,
   guide: 30,
   words: 150,
@@ -440,15 +440,20 @@ suite("vern integration on the tam sample", () => {
     assert.strictEqual(s.error, undefined);
     assert.notStrictEqual(s.availability, "no-project");
     assert.ok((s.matching ?? 0) > 0, "it counted the unknown words of the corpus");
-    // The sample has no lexical pattern entry, so PanGloss proposes nothing and the view says exactly why (#281:
-    // proposals, Accept and the re-check stay untested until a public grammar has one).
+    // PanGloss v0.39.32 (#1080) proposes from one wildcard root per class, so the sample, which has no lexical
+    // pattern entry, now gets proposals: the Root finder asks about every unknown word and shows rows.
     assert.strictEqual(s.availability, "ready");
     assert.strictEqual(s.status, "done");
     assert.strictEqual(s.progress.done, s.progress.total, "every matching word was asked about");
-    assert.deepStrictEqual(s.rows, [], "no proposals on a grammar without a lexical pattern entry");
-    assert.deepStrictEqual(s.notes, [
-      "This grammar can't propose roots (no lexical pattern entry).",
-    ]);
+    assert.ok(s.rows.length > 0, "the sample's unknown words get proposed roots");
+    assert.ok(
+      s.rows.every((r) => r.stem !== "" && r.wordCount > 0),
+      "every row has a stem and the words it explains",
+    );
+    assert.ok(
+      !s.notes.some((n) => n.includes("can't propose roots")),
+      `a grammar with no lexical pattern entry can propose now: ${JSON.stringify(s.notes)}`,
+    );
   });
 
   test("spell check reads Markdown and USFM files like plain text, with the markup left alone (#224)", async () => {
