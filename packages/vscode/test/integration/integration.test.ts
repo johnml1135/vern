@@ -639,7 +639,9 @@ suite("vern integration on the tam sample", () => {
         const doc =
           name === "generated"
             ? parse(text, {})
-            : readGuide(text, { exportProject: "tam" }).document;
+            : readGuide(text, {
+                exportProject: { analysis: "en", vernacular: "ta", writingSystems: {} },
+              }).document;
         assert.deepStrictEqual(
           // The sample's own Guide has unmarked {.v} spans (no front-matter vernacular): not what this test is about.
           doc.findings
