@@ -1,12 +1,4 @@
 {
   "dir": "docs/images",
-  "shots": [
-    "hover",
-    "analysis",
-    "spellcheck",
-    "spellcheck-dark",
-    "search",
-    "words",
-    "guide"
-  ]
+  "shots": ["hover", "analysis", "spellcheck", "spellcheck-dark", "search", "words", "guide"]
 }

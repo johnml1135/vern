@@ -110,6 +110,10 @@ suite("README screenshots", () => {
     await shoot("guide", "light");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
-    assert.deepStrictEqual([...taken].sort(), [...shotNames].sort(), "every listed picture was taken");
+    assert.deepStrictEqual(
+      [...taken].sort(),
+      [...shotNames].sort(),
+      "every listed picture was taken",
+    );
   });
 });

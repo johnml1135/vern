@@ -5,7 +5,7 @@
 //   xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots
 // Never on DISPLAY=:0. Needs ImageMagick and a complete Tamil font (fonts-noto-core), or the pictures show boxes.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
@@ -19,8 +19,7 @@ if (!process.env.DISPLAY) {
   process.exit(2);
 }
 const key = `${process.platform}-${process.arch}`;
-const bin =
-  process.env.PANGLOSS_BIN ?? join(root, "packages/vscode/dist/bin", `pangloss-${key}`);
+const bin = process.env.PANGLOSS_BIN ?? join(root, "packages/vscode/dist/bin", `pangloss-${key}`);
 if (!existsSync(bin)) {
   console.error(`no PanGloss at ${bin}: run \`node scripts/fetch-pangloss.mjs ${key}\` first.`);
   process.exit(2);

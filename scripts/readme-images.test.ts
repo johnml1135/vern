@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 // The README's pictures are the ones `npm run screenshots` renders (scripts/screenshots.mjs, list in
 // scripts/readme-shots.json): none is hand-made, none is missing, and the pipeline takes no picture the README lacks.
 const root = resolve(import.meta.dirname, "..");
-const { dir, shots } = JSON.parse(readFileSync(join(root, "scripts/readme-shots.json"), "utf8")) as {
+const { dir, shots } = JSON.parse(
+  readFileSync(join(root, "scripts/readme-shots.json"), "utf8"),
+) as {
   dir: string;
   shots: string[];
 };
