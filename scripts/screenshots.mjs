@@ -39,7 +39,7 @@ if (!magick) {
 // Share of pixels (after the 2% colour fuzz) that may differ before a picture counts as changed. About 3x the largest
 // run-to-run noise measured in the workflow (see the "AE" lines in its log). Known noisy zones are masked per picture
 // (`mask` in readme-shots.json) instead of widening this.
-const NOISE = 0.0008;
+const NOISE = 0.0005;
 const work = mkdtempSync(join(tmpdir(), "vern-readme-shots-"));
 const raw = join(work, "raw");
 try {
