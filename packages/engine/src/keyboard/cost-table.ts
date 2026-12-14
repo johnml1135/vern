@@ -14,6 +14,16 @@ export function keyGrapheme(typed: string): string | undefined {
 }
 
 /**
+ * The key PanGloss accepts for a typed grapheme: one lowercase letter with its marks, NFC (`pangloss.costTable/1`
+ * refuses anything else). Digits, punctuation and symbols have no key, so they are dropped.
+ */
+export function tableKey(g: string): string | undefined {
+  const k = g.normalize("NFC").toLowerCase().normalize("NFC");
+  if (!/^\p{L}[\p{L}\p{M}]*$/u.test(k)) return undefined;
+  return [...segmenter.segment(k)].length === 1 ? k : undefined;
+}
+
+/**
  * The sparse cost table of a layout: neighbours on the same layer cost `subAdjacent` scaled by distance, the same
  * physical key on another layer costs `layerSwitch`, every typeable grapheme gets the cheaper `indelKeyed`, and
  * transposition keeps the default. Where a pair arises twice the cheaper cost wins.
@@ -22,11 +32,18 @@ export function buildCostTable(layout: KeyboardLayout): CostTable {
   const sub: Record<string, Record<string, number>> = {};
   const ins: Record<string, number> = {};
   const del: Record<string, number> = {};
-  const put = (a: string, b: string, cost: number) => {
-    if (a === b) return;
+  // Keys are normalised here, so `Z` and `z` merge into one entry that keeps the lower cost.
+  const put = (typed: string, intended: string, cost: number) => {
+    const a = tableKey(typed);
+    const b = tableKey(intended);
+    if (!a || !b || a === b) return;
     sub[a] ??= {};
     const row = sub[a] as Record<string, number>;
     row[b] = Math.min(row[b] ?? 1, round(cost));
+  };
+  const keyed = (list: Record<string, number>, typed: string, cost: number) => {
+    const k = tableKey(typed);
+    if (k) list[k] = Math.min(list[k] ?? cost, cost);
   };
 
   const keys: { layer: LayerName; iso: string; g: string }[] = [];
@@ -40,8 +57,8 @@ export function buildCostTable(layout: KeyboardLayout): CostTable {
     }
   }
   for (const { g } of keys) {
-    ins[g] = KEY_COSTS.indelKeyed;
-    del[g] = KEY_COSTS.indelKeyed;
+    keyed(ins, g, KEY_COSTS.indelKeyed);
+    keyed(del, g, KEY_COSTS.indelKeyed);
   }
   for (const a of keys) {
     for (const b of keys) {
@@ -56,7 +73,8 @@ export function buildCostTable(layout: KeyboardLayout): CostTable {
     }
   }
   return {
-    schema: "pangloss.costTable/1",
+    schema: "pangloss.costTable",
+    schemaVersion: 1,
     // Content-unique id: two different .kmp files with one Keyman id and version never share a table or cache key.
     id: layout.sha256
       ? `${layout.source}#${layout.sha256.slice(0, 12)}`

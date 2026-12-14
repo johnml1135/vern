@@ -10,9 +10,12 @@
     }
   },
   "dependencies": {
+    "@keymanapp/common-types": "18.0.255",
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
-    "@vern/fwmd": "*",
-    "@keymanapp/common-types": "18.0.255"
+    "@vern/fwmd": "*"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0"
   }
 }

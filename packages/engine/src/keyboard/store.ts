@@ -55,7 +55,7 @@ export class KeyboardStore {
     if (memo) return memo;
     const name = `table-${safe(createHash("sha256").update(key).digest("hex").slice(0, 16))}-${safe(layout.id)}.json`;
     let t = this.#read<CostTable>(name);
-    if (t?.schema !== "pangloss.costTable/1") {
+    if (t?.schema !== "pangloss.costTable" || t.schemaVersion !== 1) {
       t = buildCostTable(layout);
       this.#write(name, t);
     }

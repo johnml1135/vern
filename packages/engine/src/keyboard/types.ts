@@ -17,14 +17,18 @@ export interface KeyboardLayout {
   layers: Readonly<Partial<Record<LayerName, LayerKeys>>>;
 }
 
-/** `pangloss.costTable/1` (PanGloss #1058): sparse; listed pairs are cheaper than `defaultCosts`. */
+/**
+ * `pangloss.costTable/1` (PanGloss docs/formats/cost-table.md): sparse; listed pairs are cheaper than `defaultCosts`.
+ * Keys are lowercase NFC letters with their marks.
+ */
 export interface CostTable {
-  schema: "pangloss.costTable/1";
+  schema: "pangloss.costTable";
+  schemaVersion: 1;
   id: string;
   version: string;
   source: string;
   defaultCosts: { sub: number; ins: number; del: number; trans: number };
-  /** `sub[typed][intended]` (the keyboard geometry is symmetric, so both directions are listed). */
+  /** `sub[intended][typed]` (the keyboard geometry is symmetric, so both directions are listed). */
   sub: Record<string, Record<string, number>>;
   ins: Record<string, number>;
   del: Record<string, number>;

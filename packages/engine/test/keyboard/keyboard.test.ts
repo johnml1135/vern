@@ -29,7 +29,8 @@ describe("cost table from a layout", () => {
   const fr = buildCostTable(layout("fr-windows"));
 
   it("is a pangloss.costTable/1 with source, id, version and the default costs", () => {
-    expect(fr.schema).toBe("pangloss.costTable/1");
+    expect(fr.schema).toBe("pangloss.costTable");
+    expect(fr.schemaVersion).toBe(1);
     expect(fr.source).toBe("cldr:fr-t-k0-windows");
     expect(fr.id).toBe("cldr:fr-t-k0-windows@42");
     expect(fr.version).toBe("42+cost1");
@@ -37,28 +38,28 @@ describe("cost table from a layout", () => {
     expect(fr.defaultCosts).toEqual({ sub: 1, ins: 1, del: 1, trans: 0.8 });
   });
 
-  it("matches the spike's AZERTY neighbours of e: z and r adjacent, d, quote marks, s farther", () => {
+  it("matches the spike's AZERTY neighbours of e: z and r adjacent, d, s farther", () => {
     const e = fr.sub.e ?? {};
     expect(e.z).toBe(0.5);
     expect(e.r).toBe(0.5);
     expect(e.d).toBeCloseTo(0.515, 3); // 1.03 key widths
     expect(e.s).toBeCloseTo(0.625, 3); // 1.25
-    expect(e['"']).toBeCloseTo(0.559, 3); // 1.12
-    expect(e["'"]).toBeCloseTo(0.559, 3);
+    expect(e['"']).toBeUndefined(); // quote marks are not letters, so they have no key in the table
+    expect(e["'"]).toBeUndefined();
     expect(e.p).toBeUndefined();
   });
 
-  it("matches the spike's AZERTY neighbours of a: z, q, ampersand, e-acute", () => {
+  it("matches the spike's AZERTY neighbours of a: z, q, e-acute (ampersand is not a letter)", () => {
     const a = fr.sub.a ?? {};
-    expect(Object.keys(a)).toEqual(expect.arrayContaining(["z", "q", "&", "é"]));
+    expect(Object.keys(a)).toEqual(expect.arrayContaining(["z", "q", "é"]));
     expect(a.z).toBe(0.5);
     expect(a.q).toBeCloseTo(0.515, 3);
   });
 
   it("is symmetric for geometry and charges layer switches 0.6", () => {
     expect(fr.sub.z?.e).toBe(fr.sub.e?.z);
-    expect(fr.sub.a?.A).toBe(0.6);
-    expect(fr.sub.A?.a).toBe(0.6);
+    expect(fr.sub.a?.a).toBeUndefined();
+    expect(fr.sub.A).toBeUndefined(); // keys are lowercase: the shifted layer folds into the base entry
   });
 
   it("makes typeable graphemes cheaper to insert or delete and leaves others at the default", () => {
