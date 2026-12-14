@@ -165,13 +165,13 @@ describe("conformance: canonical text, read back, written again", () => {
         doc = parse(wholeFile(c, c.markdown).text, options);
         want = c.canonical === null ? c.markdown : (c.canonical as string);
       }
-      const got = serialize(doc, wo);
+      const got = serialize(doc, { ...wo, canonical: true });
       expect(got).toBe(want);
       const again = parse(whole ? got : wholeFile(c, got).text, options);
       expect(clean(toParagraphs(again.blocks, "", styles))).toEqual(
         clean(toParagraphs(doc.blocks, "", styles)),
       );
-      expect(serialize(again, wo)).toBe(got);
+      expect(serialize(again, { ...wo, canonical: true })).toBe(got);
       const hard = again.findings.filter(
         (f) =>
           f.severity === "error" && f.id !== "fwmd.style.unknown" && f.id !== "fwmd.ws.unknown",

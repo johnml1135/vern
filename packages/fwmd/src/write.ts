@@ -15,6 +15,7 @@ import type {
   Project,
   Props,
   Run,
+  SourceMap,
   WriteOptions,
 } from "./model.ts";
 import { findWritingSystem, projectTag } from "./model.ts";
@@ -757,9 +758,17 @@ function frontMatterText(c: Ctx, blocks: Block[], fm: FrontMatter | null): strin
 
 // ---- entry points ----
 
+/** Writes a document: what the reader saw and nobody edited comes back as it was; the rest is written canonically. */
 export function serialize(doc: FwmdDocument, options: WriteOptions = {}): string {
+  if (doc.source && options.canonical !== true && options.mode !== "inline") {
+    return serializeLossless(doc, doc.source, options);
+  }
+  return serializeCanonical(doc, options);
+}
+
+function context(doc: FwmdDocument, options: WriteOptions): Ctx {
   const project = options.project;
-  const c: Ctx = {
+  return {
     analysis: options.analysis ?? (project ? projectTag(project, project.analysis) : doc.analysis),
     vernacular:
       options.vernacular ?? (project ? projectTag(project, project.vernacular) : doc.vernacular),
@@ -767,7 +776,19 @@ export function serialize(doc: FwmdDocument, options: WriteOptions = {}): string
     project,
     opts: options,
   };
-  const tableStyles = options.tableStyles ?? project?.tableStyles;
+}
+
+function bodyText(blocks: Block[], c: Ctx, options: WriteOptions): string {
+  const tableStyles = options.tableStyles ?? c.project?.tableStyles;
+  const normalized = normalize(blocks, "", styleNames(tableStyles));
+  const st: WriteState = { first: true };
+  return normalized.map((b) => writeBlock(b, c, st)).join("\n\n");
+}
+
+/** The whole document in canonical form: every block is written from the model. */
+export function serializeCanonical(doc: FwmdDocument, options: WriteOptions = {}): string {
+  const c = context(doc, options);
+  const tableStyles = options.tableStyles ?? c.project?.tableStyles;
   const blocks = normalize(doc.blocks, "", styleNames(tableStyles));
   const st: WriteState = { first: true };
   const body = blocks.map((b) => writeBlock(b, c, st)).join("\n\n");
@@ -776,4 +797,95 @@ export function serialize(doc: FwmdDocument, options: WriteOptions = {}): string
   if (options.writeFrontMatter !== false) parts.push(frontMatterText(c, blocks, doc.frontMatter));
   if (body !== "") parts.push(body);
   return `${parts.join("\n\n")}\n`;
+}
+
+/**
+ * Lossless by construction: the front matter and every top-level construct the model still holds exactly as the reader
+ * built it are copied from the source, with the text between them; only edited, added or removed blocks are written
+ * from the model. `serialize(parse(x))` is `x` (line ends and byte order mark included).
+ */
+function serializeLossless(doc: FwmdDocument, src: SourceMap, options: WriteOptions): string {
+  const c = context(doc, options);
+  const text = src.text;
+  const json = doc.blocks.map((b) => JSON.stringify(b));
+  type Item = { kind: "kept"; seg: number } | { kind: "new"; blocks: Block[] };
+  const items: Item[] = [];
+  let seg = 0;
+  let i = 0;
+  const LOOKAHEAD = 8;
+  const keepSilent = () => {
+    // A construct that made no block (a comment, a rule, a note) is not the model's: it stays where it was.
+    while (seg < src.segments.length && (src.segments[seg]?.blocks.length ?? 1) === 0) {
+      items.push({ kind: "kept", seg });
+      seg++;
+    }
+  };
+  while (i < doc.blocks.length) {
+    keepSilent();
+    let found = -1;
+    for (let k = seg; k < Math.min(src.segments.length, seg + LOOKAHEAD); k++) {
+      const s = src.segments[k] as SourceMap["segments"][number];
+      if (s.blocks.length > 0 && s.blocks.every((j, o) => json[i + o] === j)) {
+        found = k;
+        break;
+      }
+    }
+    if (found >= 0) {
+      const s = src.segments[found] as SourceMap["segments"][number];
+      items.push({ kind: "kept", seg: found });
+      i += s.blocks.length;
+      seg = found + 1;
+    } else {
+      const last = items.at(-1);
+      const b = doc.blocks[i] as Block;
+      if (last?.kind === "new") last.blocks.push(b);
+      else items.push({ kind: "new", blocks: [b] });
+      i++;
+    }
+  }
+  if (src.segments.slice(seg).every((t) => t.blocks.length === 0)) keepSilent();
+  const fmEdited = JSON.stringify(doc.frontMatter) !== src.frontMatterJson;
+  const fmRaw = text.slice(0, src.frontMatterEnd);
+  let out = "";
+  if (options.writeFrontMatter !== false) {
+    if (fmEdited) {
+      const blocks = normalize(
+        doc.blocks,
+        "",
+        styleNames(options.tableStyles ?? c.project?.tableStyles),
+      );
+      out += frontMatterText(c, blocks, doc.frontMatter);
+      out += items.length > 0 ? "\n\n" : "\n";
+    } else out += fmRaw;
+  }
+  if (items.length === 0) {
+    // No block: nothing was read or everything was removed.
+    if (!fmEdited && src.segments.length === 0) out += text.slice(src.frontMatterEnd);
+    else if (fmEdited) out = out.replace(/\n\n$/, "\n");
+  }
+  let prev: Item | undefined;
+  for (const it of items) {
+    if (it.kind === "kept") {
+      const s = src.segments[it.seg] as SourceMap["segments"][number];
+      if (!prev) {
+        if (fmEdited) out += "";
+        else if (it.seg === 0) out += text.slice(src.frontMatterEnd, s.start);
+        else if (src.frontMatterEnd > 0) out += "\n";
+      } else if (prev.kind === "kept" && prev.seg === it.seg - 1) {
+        out += text.slice((src.segments[prev.seg] as SourceMap["segments"][number]).end, s.start);
+      } else out += "\n\n";
+      out += text.slice(s.start, s.end);
+    } else {
+      if (prev) out += "\n\n";
+      else if (!fmEdited && src.frontMatterEnd > 0) out += "\n";
+      out += bodyText(it.blocks, c, options);
+    }
+    prev = it;
+  }
+  if (prev) {
+    if (prev.kind === "kept" && prev.seg === src.segments.length - 1) {
+      out += text.slice((src.segments[prev.seg] as SourceMap["segments"][number]).end);
+    } else out += "\n";
+  }
+  return (src.bom ? "\uFEFF" : "") + (src.eol === "\r\n" ? out.replace(/\n/g, "\r\n") : out);
 }

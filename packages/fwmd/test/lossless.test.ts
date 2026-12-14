@@ -1,0 +1,257 @@
+// The rewrite is lossless by construction: what the reader saw and nobody edited comes back byte for byte.
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import { type FwmdDocument, parse, serialize } from "../src/index.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, "../../..");
+
+function walk(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    if (name === "node_modules" || name === "dist" || name === ".git" || name === ".vscode-test")
+      continue;
+    const p = join(dir, name);
+    const st = statSync(p);
+    if (st.isDirectory()) walk(p, out);
+    else if (/\.(fw\.md|fwmd|md)$/i.test(name)) out.push(p);
+  }
+  return out;
+}
+
+const roundTrip = (text: string) => serialize(parse(text));
+
+describe("serialize(parse(x)) is x", () => {
+  const files = walk(join(repo, "packages")).concat(walk(join(repo, "docs")));
+  it("has files to run over", () => expect(files.length).toBeGreaterThan(20));
+  for (const f of files) {
+    it(f.slice(repo.length + 1), () => {
+      const text = readFileSync(f, "utf8");
+      expect(roundTrip(text)).toBe(text);
+    });
+  }
+
+  it("the vendored FWMD fixtures (every input.md)", () => {
+    const dir = join(here, "fwmd-fixtures");
+    const names = readdirSync(dir).filter((n) => existsSync(join(dir, n, "input.md")));
+    expect(names.length).toBeGreaterThanOrEqual(18);
+    for (const n of names) {
+      const text = readFileSync(join(dir, n, "input.md"), "utf8");
+      expect(roundTrip(text), n).toBe(text);
+    }
+  });
+
+  it("every case of Motif's conformance fixtures, whole as a file", () => {
+    const dir = join(here, "conformance");
+    let n = 0;
+    for (const f of readdirSync(dir).filter((x) => x.endsWith(".json"))) {
+      const cases = JSON.parse(readFileSync(join(dir, f), "utf8")) as { markdown?: string }[];
+      for (const c of Array.isArray(cases) ? cases : []) {
+        if (typeof c.markdown !== "string") continue;
+        n++;
+        expect(roundTrip(c.markdown), `${f}: ${c.markdown.slice(0, 40)}`).toBe(c.markdown);
+        const whole = `---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\n${c.markdown}\n`;
+        expect(roundTrip(whole), `${f} (with front matter): ${c.markdown.slice(0, 40)}`).toBe(
+          whole,
+        );
+      }
+    }
+    expect(n).toBeGreaterThan(100);
+  });
+
+  it("the generated 1,650-line Guide", () => {
+    const guides = join(here, "guides");
+    const parts = ["phonology.fw.md", "mixed-scripts.fw.md", "frame.fw.md"].map((f) =>
+      readFileSync(join(guides, f), "utf8"),
+    );
+    const out: string[] = [];
+    let lines = 0;
+    for (let i = 0; lines < 1650; i++) {
+      const part = parts[i % parts.length] ?? "";
+      const body = i === 0 ? part : part.replace(/^---\n[\s\S]*?\n---\n/, "");
+      out.push(body);
+      lines += body.split("\n").length;
+    }
+    const text = out.join("\n");
+    expect(roundTrip(text)).toBe(text);
+  });
+
+  it("line ends and a byte order mark come back", () => {
+    for (const t of [
+      "---\r\nfwmd: 1\r\n---\r\n\r\nA [a]{zzz=1} b.\r\n",
+      "﻿---\nfwmd: 1\n---\n\nText\n",
+      "no front matter\n\nTwo paragraphs\n",
+      "",
+      "\n\n\n",
+      "---\nfwmd: 99\n---\n\nbody\n",
+      "  leading   spaces\n\n\n\nand   gaps  \n\n\n",
+    ]) {
+      expect(roundTrip(t)).toBe(t);
+    }
+  });
+});
+
+// A small, seeded generator of the shapes that broke the model-based writer.
+function rng(seed: number) {
+  let s = seed;
+  return () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+}
+const ATTRS = [
+  "zzz=1",
+  ".extra",
+  "#id",
+  "ws=ar",
+  "lang=seh",
+  "lang=ar dir=rtl",
+  "lang=q q",
+  "x=",
+  ".v",
+  ".a",
+  ".v lang",
+  "lang=seh bold",
+  "dir=bad",
+  "dir=rtl",
+  'q="a b"',
+  "q=1 q=2",
+  "bold=on",
+  "custom-style=Emph",
+  "lang=seh zzz=1 .mine #anchor",
+  "p6=1",
+  "lang=SEH",
+  "lang=",
+  "}",
+  "{",
+  "lang=seh}",
+  "",
+];
+const WORDS = [
+  "a",
+  "word",
+  "[a]",
+  "x y",
+  "**b**",
+  "*i*",
+  "kitabu",
+  "كتاب",
+  "1234",
+  "a_b",
+  "[",
+  "]",
+  "\\",
+];
+function span(r: () => number, depth = 0): string {
+  const w = WORDS[Math.floor(r() * WORDS.length)] as string;
+  const inner = depth < 2 && r() < 0.25 ? `${w} ${span(r, depth + 1)}` : w;
+  const a = ATTRS[Math.floor(r() * ATTRS.length)] as string;
+  return `[${inner}]{${a}}`;
+}
+function line(r: () => number): string {
+  const n = 1 + Math.floor(r() * 4);
+  return Array.from({ length: n }, () =>
+    r() < 0.55 ? span(r) : (WORDS[Math.floor(r() * WORDS.length)] as string),
+  ).join(r() < 0.3 ? "" : " ");
+}
+function block(r: () => number): string {
+  const k = r();
+  if (k < 0.35) return line(r);
+  if (k < 0.5)
+    return `${"#".repeat(1 + Math.floor(r() * 3))} ${line(r)}${r() < 0.4 ? ` {${ATTRS[Math.floor(r() * ATTRS.length)]}}` : ""}`;
+  if (k < 0.7) {
+    const head = `{${ATTRS[Math.floor(r() * ATTRS.length)]}}`;
+    const gap = r() < 0.5 ? "\n" : "";
+    return `::: ${head}\n${gap}${line(r)}\n${gap}:::`;
+  }
+  if (k < 0.8) return `- ${line(r)}\n- ${line(r)}`;
+  if (k < 0.9) return `> ${line(r)}`;
+  return `| ${line(r)} | ${line(r)} |\n|---|---|\n| ${line(r)} | b |`;
+}
+function document(r: () => number): string {
+  const fm = [
+    "",
+    "---\nfwmd: 1\n---\n\n",
+    '---\nfwmd: 1\nvernacular: "seh"\nanalysis: "en"\nrecord: m-1\nx:\n  y: [1, 2]\n---\n\n',
+    "---\nfwmd: 1\nvernacular: seh\nwriting-systems:\n  ar:\n    direction: rtl\n---\n\n",
+  ][Math.floor(r() * 4)] as string;
+  const n = 1 + Math.floor(r() * 6);
+  const gaps = ["\n\n", "\n\n", "\n\n\n", "\n"];
+  let body = "";
+  for (let i = 0; i < n; i++) body += (i ? (gaps[Math.floor(r() * 4)] as string) : "") + block(r);
+  return `${fm}${body}${r() < 0.8 ? "\n" : ""}`;
+}
+
+describe("a generated corpus of attribute and span shapes", () => {
+  it("2,000 files: serialize(parse(x)) is x", () => {
+    const r = rng(20261214);
+    const bad: string[] = [];
+    for (let i = 0; i < 2000; i++) {
+      const t = document(r);
+      let out: string;
+      try {
+        out = roundTrip(t);
+      } catch (e) {
+        bad.push(`threw ${String(e)} on ${JSON.stringify(t)}`);
+        continue;
+      }
+      if (out !== t) bad.push(`${JSON.stringify(t)} -> ${JSON.stringify(out)}`);
+      if (bad.length > 5) break;
+    }
+    expect(bad).toEqual([]);
+  });
+});
+
+describe("an edit changes only the bytes of the edited block", () => {
+  const text = [
+    "---",
+    "fwmd: 1",
+    'vernacular: "seh"',
+    "---",
+    "",
+    "First [a]{zzz=1} [b [c]{q=1}]{lang=seh} paragraph.",
+    "",
+    "::: {lang=q q}",
+    "",
+    "literal fences",
+    "",
+    ":::",
+    "",
+    "## Heading {zzz=1}",
+    "",
+    "Last [x]{dir=bad} and [y]{.v}.",
+    "",
+  ].join("\n");
+  const edited = (doc: FwmdDocument, i: number, to: string) => {
+    const b = doc.blocks[i];
+    if (b && "runs" in b) b.runs = [{ text: to, ws: "" }];
+    return serialize(doc);
+  };
+  it("changing the heading leaves every other byte alone", () => {
+    const doc = parse(text);
+    const i = doc.blocks.findIndex((b) => b.kind === "heading");
+    expect(i).toBeGreaterThan(0);
+    const out = edited(doc, i, "New heading");
+    expect(out).toBe(text.replace("## Heading {zzz=1}", "## New heading"));
+  });
+  it("changing the last paragraph leaves the earlier ones alone", () => {
+    const doc = parse(text);
+    const out = edited(doc, doc.blocks.length - 1, "Changed");
+    expect(out).toBe(text.replace("Last [x]{dir=bad} and [y]{.v}.", "Changed"));
+  });
+  it("removing a block removes only it", () => {
+    const doc = parse(text);
+    doc.blocks.splice(doc.blocks.length - 1, 1);
+    const out = serialize(doc);
+    expect(out).toBe(text.slice(0, text.indexOf("Last [x]")).replace(/\n+$/, "\n"));
+  });
+  it("editing the front matter keeps the body", () => {
+    const doc = parse(text);
+    if (doc.frontMatter) doc.frontMatter.vernacular = "sw";
+    doc.vernacular = "sw";
+    const out = serialize(doc);
+    expect(out).toContain('vernacular: "sw"');
+    expect(out.slice(out.indexOf("First"))).toBe(text.slice(text.indexOf("First")));
+  });
+});

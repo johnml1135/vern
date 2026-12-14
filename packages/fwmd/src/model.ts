@@ -191,8 +191,27 @@ export type Block =
   | InterlinearBlock
   | FenceBlock;
 
+/**
+ * What the reader saw, so the writer can give back every byte that was not edited through the model: the text, the
+ * front matter's extent, and for each top-level construct its source range, how many blocks it made and what they were.
+ */
+export interface SourceMap {
+  /** The text the offsets are into: line ends are `\n`, the byte order mark is gone. */
+  text: string;
+  /** The line end the file used and whether it began with a byte order mark; the writer puts both back. */
+  eol: "\n" | "\r\n";
+  bom: boolean;
+  /** The front matter's end: `text.slice(0, frontMatterEnd)` is it, with its last newline. */
+  frontMatterEnd: number;
+  /** The front matter as the reader built it (JSON), to tell whether it was edited. */
+  frontMatterJson: string;
+  segments: { start: number; end: number; blocks: string[] }[];
+}
+
 export interface FwmdDocument {
   frontMatter: FrontMatter | null;
+  /** Present on a document the reader made; absent on one built by a host. */
+  source?: SourceMap;
   /** The tags `.a` and `.v` stand for: the file's front matter wins over the host's; "" when none is declared. */
   analysis: string;
   vernacular: string;
@@ -258,6 +277,8 @@ export interface WriteOptions {
   linkBase?: string;
   projectName?: string;
   mode?: "document" | "inline";
+  /** Write every block from the model, ignoring what the reader saw (`canonicalize` does). */
+  canonical?: boolean;
 }
 
 /** The entry of a tag in a `writing-systems` map; keys and tags match case-insensitively (FWMD R-L1-11). */

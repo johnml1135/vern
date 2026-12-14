@@ -218,6 +218,14 @@ export function prepass(src: string): Prepass {
         });
         continue;
       }
+      if (head.startsWith("{")) {
+        // FWMD R-L1-14: a malformed attribute block is not read, so the fence is text, and so is its closing fence.
+        const at = scanAttributes(src, ln.start + ln.text.indexOf("{"), ln.end);
+        if (at.closed && !at.wellFormed) {
+          quietClose = true;
+          continue;
+        }
+      }
       if (!prevBlank) {
         // A `:::` line straight after a paragraph line is text in Pandoc.
         const prevIsFence = divs.at(-1)?.close?.end === (lines[n - 1]?.end ?? -2);

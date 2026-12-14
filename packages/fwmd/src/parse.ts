@@ -32,6 +32,7 @@ import type {
   ParseOptions,
   Run,
   Severity,
+  SourceMap,
 } from "./model.ts";
 import { isLangTag, projectTag } from "./model.ts";
 import { type Prepass, prepass } from "./prepass.ts";
@@ -118,7 +119,21 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     blocks: [],
     findings: m.findings,
   };
-  if (fm.refused) return empty;
+  const bom = input.startsWith("\uFEFF");
+  const eol: "\n" | "\r\n" = /\r\n/.test(input) ? "\r\n" : "\n";
+  if (fm.refused) {
+    return {
+      ...empty,
+      source: {
+        text,
+        eol,
+        bom,
+        frontMatterEnd: text.length,
+        frontMatterJson: JSON.stringify(fm.frontMatter),
+        segments: [],
+      },
+    };
+  }
 
   let body = blankKeep(text.slice(0, fm.bodyStart)) + text.slice(fm.bodyStart);
 
@@ -560,14 +575,31 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   };
 
   const blocks: Block[] = [];
-  entries.sort((x, y) => x.start - y.start);
-  for (const e of entries) blocks.push(...e.make());
   for (const [a, b] of deepLines) {
-    blocks.push({
-      kind: "paragraph",
-      runs: [{ text: text.slice(a, b), ws: conv.implicit }],
-      range: { start: a, end: b },
+    entries.push({
+      start: a,
+      end: b,
+      make: () => [
+        {
+          kind: "paragraph",
+          runs: [{ text: text.slice(a, b), ws: conv.implicit }],
+          range: { start: a, end: b },
+        },
+      ],
     });
+  }
+  entries.sort((x, y) => x.start - y.start);
+  // Each entry is a stretch of the source and the blocks it made; stretches that overlap are one.
+  const stretches: { start: number; end: number; first: number; count: number }[] = [];
+  for (const e of entries) {
+    const first = blocks.length;
+    blocks.push(...e.make());
+    const count = blocks.length - first;
+    const last = stretches.at(-1);
+    if (last && e.start < last.end) {
+      last.end = Math.max(last.end, e.end);
+      last.count += count;
+    } else stretches.push({ start: e.start, end: e.end, first, count });
   }
 
   if (inline) inlineChecks(blocks, report, entries);
@@ -584,7 +616,27 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     (x, y) =>
       x.range.start.line - y.range.start.line || x.range.start.character - y.range.start.character,
   );
-  return { frontMatter: fm.frontMatter, analysis, vernacular, blocks, findings: m.findings };
+  const source: SourceMap = {
+    text,
+    eol,
+    bom,
+    frontMatterEnd: fm.bodyStart,
+    frontMatterJson: JSON.stringify(fm.frontMatter),
+    segments: stretches.map((t) => ({
+      start: t.start,
+      end: t.end,
+      blocks: blocks.slice(t.first, t.first + t.count).map((b) => JSON.stringify(b)),
+    })),
+  };
+  const doc: FwmdDocument = {
+    frontMatter: fm.frontMatter,
+    analysis,
+    vernacular,
+    blocks,
+    findings: m.findings,
+  };
+  if (!inline) doc.source = source;
+  return doc;
 }
 
 function isInterlinear(head: string, attrs: AttrBlock | null): boolean {

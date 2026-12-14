@@ -10,5 +10,5 @@ export function validate(text: string, options: ParseOptions = {}): Finding[] {
 
 /** Reads `text` and writes it back in canonical form. */
 export function canonicalize(text: string, options: ParseOptions & WriteOptions = {}): string {
-  return serialize(parse(text, options), options);
+  return serialize(parse(text, options), { ...options, canonical: true });
 }
