@@ -93,6 +93,38 @@ describe("the per-document spell status item (#225)", () => {
     expect(noLang?.text).toBe("$(check) Spell: on (some text skipped: no language)");
   });
 
+  it("names unmarked text and text with no grammar, with the amount, alone and together (#316)", () => {
+    const only = textOf(
+      facts({ outcome: "on", unrouted: { languages: [], noLanguageWords: 340 } }),
+    );
+    expect(only?.text).toBe(
+      "$(check) Spell: on (some text skipped: 340 words with no language marked)",
+    );
+    expect(only?.tooltip).toContain("Not checked: 340 words with no language marked.");
+    const grammar = textOf(facts({ outcome: "on", unrouted: { languages: ["ar"] } }));
+    expect(grammar?.text).toBe("$(check) Spell: on (some text skipped: no grammar for Arabic)");
+    const both = textOf(
+      facts({ outcome: "on", unrouted: { languages: ["ar"], noLanguageWords: 340 } }),
+    );
+    expect(both?.text).toBe(
+      "$(check) Spell: on (some text skipped: 340 words with no language marked, no grammar for Arabic)",
+    );
+    expect(both?.tooltip).toContain(
+      "Not checked: 340 words with no language marked, no grammar for Arabic.",
+    );
+    const windowed = textOf(
+      facts({
+        outcome: "on",
+        window: { found: 120, marked: 50 },
+        unrouted: { languages: ["ar"], noLanguageWords: 340 },
+      }),
+    );
+    expect(windowed?.text).toBe(
+      "$(check) Spell: 120 words not recognized (some text skipped: 340 words with no language marked, no grammar for Arabic)",
+    );
+    expect(windowed?.tooltip).toContain("Not checked: 340 words with no language marked");
+  });
+
   it("says the true total when VS Code is given only a window of the findings (#283)", () => {
     const v = textOf(facts({ outcome: "on", window: { found: 44_734, marked: 2000 } }));
     expect(v?.text).toBe("$(check) Spell: 44,734 words not recognized");

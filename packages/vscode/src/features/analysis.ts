@@ -73,7 +73,9 @@ export interface AnalysisFeature {
    * What the latest quiet read of the document found no grammar for: the languages of the spans no project covers
    * (empty: those spans declare none). Undefined when that read had no such span. For the spell status item (#225).
    */
-  unroutedOf(doc: vscode.TextDocument): { languages: readonly string[] } | undefined;
+  unroutedOf(
+    doc: vscode.TextDocument,
+  ): { languages: readonly string[]; noLanguageWords: number } | undefined;
   /** The latest quiet read of the document failed (its project's engine could not start, or the language settings are unreadable). */
   readFailed(doc: vscode.TextDocument): boolean;
 }
@@ -490,6 +492,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
         version: doc.version,
         skipped: true,
         languages: [...new Set([...(same ? before.languages : []), ...r.value.unroutedLanguages])],
+        noLanguageWords: (same ? before.noLanguageWords : 0) + r.value.unroutedNoLanguageWords,
       });
     else unroutedReads.delete(key);
     if (!ready) {
@@ -507,7 +510,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   const failedReads = new Set<string>();
   const unroutedReads = new Map<
     string,
-    { version: number; skipped: boolean; languages: readonly string[] }
+    { version: number; skipped: boolean; languages: readonly string[]; noLanguageWords: number }
   >();
 
   return {
@@ -516,7 +519,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     readFailed: (doc) => failedReads.has(doc.uri.toString()),
     unroutedOf: (doc) => {
       const u = unroutedReads.get(doc.uri.toString());
-      return u?.skipped ? { languages: u.languages } : undefined;
+      return u?.skipped
+        ? { languages: u.languages, noLanguageWords: u.noLanguageWords }
+        : undefined;
     },
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,

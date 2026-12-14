@@ -6,7 +6,13 @@ export type SpellStatusReason =
   /** Batches are running; `done` of about `total` words are checked (absent: not counted yet). */
   | { kind: "checking"; done?: number; total?: number }
   /** Every word was checked, but `skipped`: text in those languages (empty: in none) had no grammar and was left out (absent: nothing was). */
-  | { kind: "on"; skipped?: readonly string[]; window?: { found: number; marked: number } }
+  | {
+      kind: "on";
+      skipped?: readonly string[];
+      /** Words skipped because they carry no language (absent: not counted). */
+      unmarked?: number;
+      window?: { found: number; marked: number };
+    }
   | { kind: "turned-off" }
   | { kind: "no-project" }
   /** Outside `vern.analysis.documentSelector`: the kind of document, as VS Code names it (`markdown`). */
@@ -28,12 +34,29 @@ export interface SpellStatusView {
   action: SpellStatusAction;
 }
 
+/** What the last read left unchecked: the languages with no grammar, and the words with no language. */
+export interface Unrouted {
+  languages: readonly string[];
+  noLanguageWords?: number;
+}
+
+/** The plain-words list of what was skipped: unmarked words with their amount, then the languages without a grammar. */
+const skippedParts = (languages: readonly string[], unmarked: number | undefined): string => {
+  const parts: string[] = [];
+  if (unmarked)
+    parts.push(
+      `${unmarked.toLocaleString("en")} ${unmarked === 1 ? "word" : "words"} with no language marked`,
+    );
+  if (languages.length > 0) parts.push(`no grammar for ${list(languages)}`);
+  return parts.length > 0 ? parts.join(", ") : "no language";
+};
+
 const list = (languages: readonly string[]): string => languages.map(languageName).join(", ");
 
 /** The reason for a document that is eligible, from the controller's latest outcome and what the last read found no grammar for. */
 export function reasonOf(
   outcome: SpellOutcome | undefined,
-  unrouted: { languages: readonly string[] } | undefined,
+  unrouted: Unrouted | undefined,
   readFailed = false,
   progress?: { done: number; total: number },
   window?: { found: number; marked: number },
@@ -53,7 +76,12 @@ export function reasonOf(
     case "on":
       return {
         kind: "on",
-        ...(unrouted ? { skipped: unrouted.languages } : {}),
+        ...(unrouted
+          ? {
+              skipped: unrouted.languages,
+              ...(unrouted.noLanguageWords ? { unmarked: unrouted.noLanguageWords } : {}),
+            }
+          : {}),
         ...(window && window.found > window.marked ? { window } : {}),
       };
     default:
@@ -81,12 +109,9 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
         action: { kind: "setting", id: "vern.spell" },
       };
     case "on": {
-      const skip = r.skipped
-        ? ` (some text skipped: ${r.skipped.length === 0 ? "no language" : `no grammar for ${list(r.skipped)}`})`
-        : "";
-      const skipNote = r.skipped
-        ? ` The text with ${r.skipped.length === 0 ? "no language" : `no grammar for ${list(r.skipped)}`} was not checked.`
-        : "";
+      const what = r.skipped ? skippedParts(r.skipped, r.unmarked) : "";
+      const skip = r.skipped ? ` (some text skipped: ${what})` : "";
+      const skipNote = r.skipped ? ` Not checked: ${what}.` : "";
       if (r.window) {
         const found = r.window.found.toLocaleString("en");
         return {
@@ -98,7 +123,7 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
       if (r.skipped) {
         return {
           text: `$(check) Spell: on${skip}`,
-          tooltip: `Vern checked the rest of this document, but not the text with ${r.skipped.length === 0 ? "no language" : `no grammar for ${list(r.skipped)}`}. Click for the spelling settings.`,
+          tooltip: `Vern checked the rest of this document. Not checked: ${what}. Click for the spelling settings.`,
           action: { kind: "setting", id: "vern.spell" },
         };
       }
@@ -174,7 +199,7 @@ export interface SpellStatusFacts {
   /** Findings of the latest run and how many of them VS Code holds as diagnostics (#283). */
   window?: { found: number; marked: number };
   /** `AnalysisFeature.unroutedOf` for the document. */
-  unrouted: { languages: readonly string[] } | undefined;
+  unrouted: Unrouted | undefined;
   /** `AnalysisFeature.readFailed` for the document. */
   readFailed: boolean;
 }

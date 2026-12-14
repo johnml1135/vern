@@ -275,6 +275,18 @@ describe("FWMD language routing: unmarked text has no language (#316)", () => {
     });
   });
 
+  it("counts the words of unmarked text apart from text in a language with no grammar", async () => {
+    const { r } = await routing({
+      catalog: [{ project: TA, vernacular: ["ta"] }],
+      defaultProject: TA,
+      sources: (f) => languageSourcesFor(settings, f),
+    });
+    const raw = `${FM('analysis: "en"\n')}${NOTE}[كلمة]{lang=ar}\n`;
+    const got = await routedWordsOfText({ path: "docs/x.fw.md", text: raw }, { routing: r });
+    expect(got.ok && got.value.unroutedNoLanguageWords).toBe(5);
+    expect(got.ok && got.value.unroutedLanguages).toEqual(["ar"]);
+  });
+
   it(".v takes the front matter's vernacular, not the folder's or the project's", async () => {
     const config = { languages: [], languageMap: { docs: ["swh"] } };
     const raw = `${FM('vernacular: "ta"\n')}A note: [மரம்]{.v} and [செல்]{.v} are words.\n`;

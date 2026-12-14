@@ -68,9 +68,13 @@ export interface RoutedRead {
   unrouted: number;
   /** The distinct languages those spans declare, in first-seen order; empty when they declare none. */
   unroutedLanguages: string[];
+  /** The words in unrouted spans that declare no language at all (an fwmd file's unmarked text); the amount left unchecked. */
+  unroutedNoLanguageWords: number;
   /** The dictionary tags of spans no grammar covers (only when `dictionaries` was asked for), with or without words. */
   dictionaryTags?: string[];
 }
+
+const wordCount = (text: string): number => text.match(/[\p{L}\p{M}\p{N}]+/gu)?.length ?? 0;
 
 const overlaps = (span: Extraction["spans"][number], [a, b]: readonly [number, number]) =>
   !(span.raw[1] < a || span.raw[0] > b);
@@ -89,6 +93,7 @@ function plan(
   const dictionaryTags = new Set<string>();
   let unrouted = 0;
   const unroutedLanguages = new Set<string>();
+  let unroutedNoLanguageWords = 0;
   for (const span of extraction.spans) {
     if (window && !overlaps(span, window)) continue;
     const blind = !sources && routing.catalog.length > 1;
@@ -101,6 +106,7 @@ function plan(
     else {
       unrouted++;
       for (const l of languages) unroutedLanguages.add(l);
+      if (languages.length === 0) unroutedNoLanguageWords += wordCount(span.text);
     }
   }
   return {
@@ -109,6 +115,7 @@ function plan(
     dictionaryTags: [...dictionaryTags],
     unrouted,
     unroutedLanguages: [...unroutedLanguages],
+    unroutedNoLanguageWords,
   };
 }
 
@@ -167,14 +174,13 @@ export async function routedWordsOfText(
       ? { ok: true, value: opts.extraction }
       : await extractSource(file, opts);
   if (!got.ok) return got;
-  if (!got.value) return { ok: true, value: { words: [], unrouted: 0, unroutedLanguages: [] } };
-  const { choose, projects, dictionaryTags, unrouted, unroutedLanguages } = plan(
-    got.value,
-    file,
-    opts.routing,
-    opts.range,
-    opts.dictionaries,
-  );
+  if (!got.value)
+    return {
+      ok: true,
+      value: { words: [], unrouted: 0, unroutedLanguages: [], unroutedNoLanguageWords: 0 },
+    };
+  const { choose, projects, dictionaryTags, unrouted, unroutedLanguages, unroutedNoLanguageWords } =
+    plan(got.value, file, opts.routing, opts.range, opts.dictionaries);
   const words: RoutedWord[] = [];
   for (const project of projects) {
     const seg = await opts.routing.segmenterOf(project);
@@ -241,7 +247,13 @@ export async function routedWordsOfText(
   words.sort((a, b) => a.start - b.start);
   return {
     ok: true,
-    value: { words, unrouted, unroutedLanguages, ...(opts.dictionaries ? { dictionaryTags } : {}) },
+    value: {
+      words,
+      unrouted,
+      unroutedLanguages,
+      unroutedNoLanguageWords,
+      ...(opts.dictionaries ? { dictionaryTags } : {}),
+    },
   };
 }
 

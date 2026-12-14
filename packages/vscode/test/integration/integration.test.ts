@@ -581,6 +581,22 @@ suite("vern integration on the tam sample", () => {
         "",
         `[${third.replace(".", "")}]{lang=ta} and [a plain English span]{lang=en} and [${second.split(" ")[0]}]{.a}.`,
         "",
+        // A few hundred lines of the same mixed spans: Tamil words that are known, English notes with no language
+        // marked, an Arabic block with no grammar. Only the first typo above is a misspelling.
+        ...Array.from({ length: 60 }, (_, i) => [
+          `## Section ${i + 1}`,
+          "",
+          `Notes for section ${i + 1} are plain English with no language marked: [${first.replace(".", "")}]{lang=ta} and [${third.replace(".", "")}]{.v}.`,
+          "",
+          "::: {lang=ar dir=rtl}",
+          "",
+          "مرحبا بالعالم",
+          "",
+          ":::",
+          "",
+          `[${third.replace(".", "")}]{lang=ta} and [an English span]{lang=en}.`,
+          "",
+        ]).flat(),
       ].join("\n"),
     );
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(guide));
