@@ -7,7 +7,7 @@ import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { type FixtureEntry, writeZip } from "../fixtures/zip-fixture.ts";
-import { setSetting } from "./settings.ts";
+import { setSetting } from "../suite/settings.ts";
 
 // #307: "Open a FieldWorks backup..." on the public tam sample (vern-sample.pin.json) and the pinned PanGloss. The
 // file dialogs cannot be driven, so `vern.pickProject { backup }` runs the same unpack the picker row runs.
@@ -108,6 +108,35 @@ suite("vern backup on the tam sample", () => {
     assert.strictEqual(
       await vscode.commands.executeCommand("vern.pickProject", { backup: none }),
       undefined,
+    );
+  });
+
+  test("a large backup (50 MB of pictures) unpacks through the command and a rerun reuses it, on the tam sample host", async function () {
+    this.timeout(300_000);
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    await ext.activate();
+    const sample = await ensureTamSample(mkdtempSync(join(tmpdir(), "vern-tam-big-backup-")));
+    const pad = Buffer.alloc(1024 * 1024, 9);
+    const entries: FixtureEntry[] = [
+      { name: "tam.fwdata", data: readFileSync(sample.project) },
+      ...Array.from({ length: 50 }, (_, i) => ({
+        name: `LinkedFiles/Pictures/p${i}.bin`,
+        data: pad,
+      })),
+    ];
+    const backup = writeZip(
+      join(mkdtempSync(join(tmpdir(), "vern-fwbackup-big-")), "big.fwbackup"),
+      entries,
+    );
+    const opened = await vscode.commands.executeCommand<string>("vern.pickProject", { backup });
+    assert.ok(opened);
+    assert.ok(
+      statSync(join(dirname(opened), "LinkedFiles", "Pictures", "p49.bin")).size === pad.length,
+    );
+    assert.strictEqual(
+      await vscode.commands.executeCommand("vern.pickProject", { backup }),
+      opened,
     );
   });
 });
