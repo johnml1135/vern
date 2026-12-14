@@ -49,7 +49,9 @@ describe.skipIf(!bin || !swh)("live swh analysis and entry cards", () => {
 
       const odd = await full("xqzvk");
       expect(odd.status).toBe("invalid-shape");
-      expect(hoverHtml(odd, index.ws(), "command:x")).toContain("not in alphabet");
+      expect(hoverHtml(odd, index.ws(), "command:x")).toContain(
+        "has a letter this language does not use",
+      );
     } finally {
       await engine.dispose();
     }

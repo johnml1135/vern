@@ -43,6 +43,13 @@ import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
 import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
 import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
+import {
+  addOtherTitle,
+  addToWordListTitle,
+  EDIT_ADDED_TITLE,
+  ignoreTitle,
+  showDetailsTitle,
+} from "../spell-wording.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
@@ -458,7 +465,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             a.edit.replace(doc.uri, d.range, fix.replacement);
             actions.push(a);
           }
-          // Add stem..., then Other...: the Added stem entries (grammar words only; none when PanGloss lacks stems).
+          // The plain entries first (new word, ignore, word list), then the ones for linguists below them.
           for (const o of r.stems) {
             const a = new vscode.CodeAction(o.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
@@ -469,22 +476,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             };
             actions.push(a);
           }
-          if (r.other) {
-            const a = new vscode.CodeAction(
-              `Other... (add "${r.finding.word}" with another stem, class or gloss)`,
-              vscode.CodeActionKind.QuickFix,
-            );
-            a.diagnostics = [d];
-            a.command = {
-              command: ADD_STEM_OTHER_COMMAND,
-              title: "Add stem: other",
-              arguments: [r.finding.project, r.finding.word],
-            };
-            actions.push(a);
-          }
           if (root) {
             const a = new vscode.CodeAction(
-              `Ignore word "${r.finding.word}" (${vscode.workspace.asRelativePath(ignoreFilePath(root, r.finding.lang))})`,
+              ignoreTitle(
+                r.finding.word,
+                vscode.workspace.asRelativePath(ignoreFilePath(root, r.finding.lang)),
+              ),
               vscode.CodeActionKind.QuickFix,
             );
             a.diagnostics = [d];
@@ -497,7 +494,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           }
           if (root) {
             const a = new vscode.CodeAction(
-              `Add "${r.finding.word}" to the word list (${vscode.workspace.asRelativePath(wordsFilePath(root, r.finding.lang))})`,
+              addToWordListTitle(
+                r.finding.word,
+                vscode.workspace.asRelativePath(wordsFilePath(root, r.finding.lang)),
+              ),
               vscode.CodeActionKind.QuickFix,
             );
             a.diagnostics = [d];
@@ -508,8 +508,21 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             };
             actions.push(a);
           }
+          if (r.other) {
+            const a = new vscode.CodeAction(
+              addOtherTitle(r.finding.word),
+              vscode.CodeActionKind.QuickFix,
+            );
+            a.diagnostics = [d];
+            a.command = {
+              command: ADD_STEM_OTHER_COMMAND,
+              title: "Add stem: other",
+              arguments: [r.finding.project, r.finding.word],
+            };
+            actions.push(a);
+          }
           if (r.edit) {
-            const a = new vscode.CodeAction("Edit added words...", vscode.CodeActionKind.QuickFix);
+            const a = new vscode.CodeAction(EDIT_ADDED_TITLE, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
             a.command = {
               command: EDIT_ADDED_COMMAND,
@@ -519,7 +532,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             actions.push(a);
           }
           const show = new vscode.CodeAction(
-            `Show the analysis of "${r.finding.word}"`,
+            showDetailsTitle(r.finding.word),
             vscode.CodeActionKind.QuickFix,
           );
           show.diagnostics = [d];

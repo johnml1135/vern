@@ -39,9 +39,9 @@ describe("AnalysisPanel header and status", () => {
   });
 
   it.each([
-    [waefrathi, "unparsed"],
-    [xqzvk, "not in alphabet"],
-    [capword, "stopped (cap)"],
+    [waefrathi, "not recognised"],
+    [xqzvk, "has a letter this language does not use"],
+    [capword, "too many possible readings; stopped"],
     [membacaz, "guessed (1)"],
   ])("labels %s", (analysis, label) => {
     show(withWord(analysis));
@@ -267,10 +267,10 @@ describe("AnalysisPanel selection", () => {
     expect(screen.getByRole("progressbar")).toBeTruthy();
     const items = within(screen.getByRole("region", { name: "Selection" })).getAllByRole("button");
     expect(items.map((b) => b.getAttribute("title"))).toEqual([
-      "parsed (2)",
-      "parsed (1)",
-      "unparsed",
-      "not in alphabet",
+      expect.stringContaining("Parsed (2)"),
+      expect.stringContaining("Parsed (1)"),
+      expect.stringContaining("(no-parse)"),
+      expect.stringContaining("(invalid-shape)"),
     ]);
     fireEvent.click(items[2] as HTMLElement);
     expect(onShow).toHaveBeenCalledWith("waefrathi");

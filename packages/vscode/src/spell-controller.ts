@@ -31,6 +31,7 @@ import {
   subtractSpans,
   type TextEdit,
 } from "./spell-ranges.ts";
+import { addStemTitle } from "./spell-wording.ts";
 
 /** The most Fix to... entries the menu shows (owner order, 2026-12-09 R4 Q4). */
 export const MAX_FIXES = 5;
@@ -879,9 +880,8 @@ export class SpellController<D extends SpellDoc> {
   }
 
   #stemOption(c: StemChoice, word: string): StemOption {
-    const parse = c.stem !== word ? ` (parses "${word}")` : "";
     return {
-      title: `Add stem "${c.stem}" as ${classLabel(c.class)}${parse}`,
+      title: addStemTitle(c.stem, classLabel(c.class), word),
       stem: c.stem,
       class: c.class,
       gloss: glossOf(c.stem, c.properNoun === true),

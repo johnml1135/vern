@@ -256,9 +256,17 @@ export function Combobox({
 export type Tone = "ok" | "guessed" | "warn" | "none";
 
 /** A small read-only pill. `tone` colours its border. */
-export function Chip({ children, tone = "none" }: { children: ReactNode; tone?: Tone }) {
+export function Chip({
+  children,
+  tone = "none",
+  title,
+}: {
+  children: ReactNode;
+  tone?: Tone;
+  title?: string;
+}) {
   return (
-    <span className="vern-pill" data-tone={tone}>
+    <span className="vern-pill" data-tone={tone} title={title}>
       {children}
     </span>
   );

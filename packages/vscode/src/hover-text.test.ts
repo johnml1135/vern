@@ -36,7 +36,7 @@ describe("hoverHtml", () => {
       "Lex. Gram. Info.|v|v",
     ]); // the "" rows are the A1 and A2 headings, which have no td
     expect(html).toContain("AV2");
-    expect(html).toContain("<div>parsed (2)</div>");
+    expect(html).toContain("parsed (2)</div>");
   });
 
   it("shows the project index's headword with affix markers and homograph number, else the bare one", () => {
@@ -62,7 +62,7 @@ describe("hoverHtml", () => {
 
   it("says unparsed with no table", () => {
     const html = hoverHtml(waefrathi, ws, open);
-    expect(html).toContain("<b>waefrathi</b> · unparsed");
+    expect(html).toContain("<b>waefrathi</b> · not recognised");
     expect(html).not.toContain("<table>");
   });
 

@@ -87,7 +87,7 @@ export function hoverHtml(
   const word = models[0]?.rows.find((r) => r.key === "word")?.cells[0];
   const top =
     word === undefined
-      ? `<div><b>${esc(a.word)}</b> · ${esc(view.label)}</div>`
-      : `<div>${esc(view.label)}</div><table><tr><td><small><span ${MUTED}>Word</span></small></td><td>${cellHtml("word", word.text, word.rtl, false)}</td></tr></table>`;
+      ? `<div title="${esc(view.tooltip)}"><b>${esc(a.word)}</b> · ${esc(view.label)}</div>`
+      : `<div title="${esc(view.tooltip)}">${esc(view.label)}</div><table><tr><td><small><span ${MUTED}>Word</span></small></td><td>${cellHtml("word", word.text, word.rtl, false)}</td></tr></table>`;
   return `<div>${top}${models.slice(0, MAX_ANALYSES).map(tableHtml).join("")}${tail}</div>`;
 }

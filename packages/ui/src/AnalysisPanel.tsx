@@ -20,7 +20,11 @@ export interface AnalysisPanelProps {
 }
 
 function StatusChip({ view }: { view: StatusView }) {
-  return <Chip tone={view.tone}>{view.label}</Chip>;
+  return (
+    <Chip tone={view.tone} title={view.tooltip}>
+      {view.label}
+    </Chip>
+  );
 }
 
 /** Interlinear table of one analysis, laid out like FLEx's: row labels at the start, one column per morph. */
@@ -144,7 +148,7 @@ function Selection({
               <button
                 type="button"
                 className="vern-sel-item"
-                title={v.label}
+                title={v.tooltip}
                 onClick={() =>
                   it.project ? onShowWord?.(it.word, it.project) : onShowWord?.(it.word)
                 }

@@ -421,7 +421,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     }[];
     const titles = acts.map((a) => a.title);
     expect(titles[0]).toContain('Change to "kitabu"');
-    expect(titles.some((t) => t.startsWith('Ignore word "kit\u0430bu"'))).toBe(true);
+    expect(titles.some((t) => t.startsWith('Ignore "kit\u0430bu"'))).toBe(true);
     const ignore = acts.find((a) => a.command);
     expect(ignore?.command?.command).toBe("vern.spell.ignoreWord");
     expect(ignore?.command?.arguments?.[2]).toBe("kit\u0430bu");
@@ -457,17 +457,17 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     const kinds = acts.map((a) =>
       a.title.startsWith("Change to")
         ? "fix"
-        : a.title.startsWith("Add stem")
+        : a.title.includes("as a new word")
           ? "stem"
-          : a.title.startsWith("Other...")
+          : a.title.includes("with details")
             ? "other"
-            : a.title.startsWith("Ignore word")
+            : a.title.startsWith("Ignore")
               ? "ignore"
-              : a.title.startsWith('Add "')
+              : a.title.includes("to the word list")
                 ? "addword"
-                : a.title.startsWith("Edit added words")
+                : a.title.startsWith("Edit the words added")
                   ? "edit"
-                  : a.title.startsWith("Show the analysis")
+                  : a.title.startsWith("Show the grammar's reading")
                     ? "analysis"
                     : a.title,
     );
@@ -475,9 +475,9 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(kinds).toEqual([
       ...Array(5).fill("fix"),
       ...Array(3).fill("stem"),
-      "other",
       "ignore",
       "addword",
+      "other",
       "edit",
       "analysis",
     ]);

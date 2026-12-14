@@ -3,27 +3,65 @@ import type { WordAnalysis } from "@vern/engine";
 export type StatusTone = "ok" | "guessed" | "none" | "warn";
 
 export interface StatusView {
+  /** Plain words for a Writer: what happened and, where it helps, what to do next. */
   label: string;
   tone: StatusTone;
+  /** The hover text of the chip: the label's meaning, the next step and the technical status code. */
+  tooltip: string;
 }
 
 /** The status chip for a word (analysis.md, Views): parsed (n), unparsed, guessed, and so on. */
 export function statusView(a: WordAnalysis): StatusView {
   switch (a.status) {
     case "invalid-shape":
-      return { label: "not in alphabet", tone: "none" };
+      return {
+        label: "has a letter this language does not use",
+        tone: "none",
+        tooltip:
+          "Not in the alphabet (invalid-shape): the word has a letter this language does not use. Check the spelling.",
+      };
     case "cap":
-      return { label: "stopped (cap)", tone: "warn" };
+      return {
+        label: "too many possible readings; stopped",
+        tone: "warn",
+        tooltip:
+          "Stopped at the reading limit (cap): the grammar found too many ways to read this word. Check the spelling; a linguist can raise the limit.",
+      };
     case "timeout":
-      return { label: "timed out", tone: "warn" };
+      return {
+        label: "took too long; stopped",
+        tone: "warn",
+        tooltip:
+          "Timed out (timeout): the grammar took too long on this word. Ask again, or check the spelling.",
+      };
     case "memcap":
-      return { label: "stopped (memory)", tone: "warn" };
+      return {
+        label: "needed too much memory; stopped",
+        tone: "warn",
+        tooltip:
+          "Stopped at the memory limit (memcap): the grammar needed too much memory for this word. Check the spelling.",
+      };
     case "no-parse":
-      return { label: "unparsed", tone: "none" };
+      return {
+        label: "not recognised",
+        tone: "none",
+        tooltip:
+          "Unparsed (no-parse): the grammar knows no way to build this word. Check the spelling, or add it with Quick Fix.",
+      };
     case "ok": {
       const n = a.analyses.length;
-      if (a.guessed) return { label: n > 0 ? `guessed (${n})` : "guessed", tone: "guessed" };
-      return { label: n > 0 ? `parsed (${n})` : "parsed", tone: "ok" };
+      const count = n > 0 ? ` (${n})` : "";
+      if (a.guessed)
+        return {
+          label: `guessed${count}`,
+          tone: "guessed",
+          tooltip: `Guessed${count}: the grammar guessed a new word from its spelling, so it is not in the dictionary. Check it.`,
+        };
+      return {
+        label: `parsed${count}`,
+        tone: "ok",
+        tooltip: `Parsed${count}: the grammar can build this word. The number is how many ways it can read it.`,
+      };
     }
   }
 }

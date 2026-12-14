@@ -172,11 +172,11 @@ suite("vern live Guide editor on the tam sample", () => {
         assert.deepStrictEqual(
           titles.map((t) => t.trim()),
           [
-            `Other... (add "${nonWord}" with another stem, class or gloss)`,
-            `Ignore word "${nonWord}" (.pangloss/ignore.ta.txt)`,
+            `Ignore "${nonWord}" (stop marking it; kept in .pangloss/ignore.ta.txt)`,
             `Add "${nonWord}" to the word list (.pangloss/words.ta.txt)`,
-            "Edit added words...",
-            `Show the analysis of "${nonWord}"`,
+            `Add "${nonWord}" with details (for linguists)...`,
+            "Edit the words added to the grammar (for linguists)...",
+            `Show the grammar's reading of "${nonWord}" (for linguists)`,
             "Modify",
           ],
         );
