@@ -236,7 +236,7 @@ export async function checkInterlinears(
     source: f.code.startsWith("vern.") ? "vern" : "motif",
     severity: f.code === INTERLINEAR_CODES.glossDiffers ? "low" : "advisory",
   });
-  for (const { block, member, gloss: b } of [] as ReturnType<typeof glossBlocks>) {
+  for (const { block, member, gloss: b } of glossBlocks(doc)) {
     const d: ExampleDeps = deps.forExample ? deps.forExample(exampleLanguages(doc, b), b) : deps;
     used.push(d);
     const findings: CheckFinding[] = [];
