@@ -637,8 +637,12 @@ suite("vern integration on the tam sample", () => {
     // uses, applied to every file under the workspace (dot folders such as .pangloss are not read), tokens and files
     // per word.
     const direct = new Map<string, Map<string, number>>();
-    // Only the Tamil spans count, as for the view: a Guide's English prose is not read, its {.v} spans are.
-    const tamil = vernacularFilter(["ta"], () => ({ default: "ta", vernacular: ["ta"] }));
+    // Only the Tamil spans count, as for the view: a .fw.md file is in English except its {.v} spans.
+    const tamil = vernacularFilter(["ta"], (f) =>
+      f.path.endsWith(".fw.md")
+        ? { file: ["en"], vernacular: ["ta"], default: "ta" }
+        : { default: "ta", vernacular: ["ta"] },
+    );
     const reader = new ServeEngine({ command: bin as string, readyTimeoutMs: 120_000 });
     try {
       assert.ok(
