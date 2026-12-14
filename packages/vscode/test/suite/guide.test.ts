@@ -328,7 +328,10 @@ suite("vern guide", () => {
     const preview = api.guide.lastPreview()?.document;
     assert.ok(preview?.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query"));
     assert.strictEqual(preview?.blocks.filter((b) => b.kind === "gloss").length, 2);
-    assert.strictEqual(preview?.findings.length, 0);
+    assert.deepStrictEqual(
+      preview?.findings.map((f) => f.id),
+      ["fwmd.gloss.misaligned"],
+    );
     const runs = preview?.blocks.flatMap((b) => (b.kind === "paragraph" ? b.runs : [])) ?? [];
     assert.strictEqual(runs.find((r) => r.text === "moso")?.ws, "qaa");
     assert.strictEqual(preview?.frontMatter?.writingSystems?.qaa?.font !== undefined, true);
