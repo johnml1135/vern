@@ -270,6 +270,19 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     assert.deepStrictEqual(api.fwmdEditor.pageErrors(), []);
   });
 
+  test("a plain .md file with fwmd: 1 opens as FWMD, and one without the marker stays Markdown (R-L1-13)", async function () {
+    this.timeout(30_000);
+    const marked = await vscode.workspace.openTextDocument(
+      scratch("notes.md", "---\nfwmd: 1\nvernacular: seh\n---\n\nThe [word]{.v} here.\n"),
+    );
+    await until(() => marked.languageId === "fwmd", "the marked .md file to become fwmd");
+    const plain = await vscode.workspace.openTextDocument(
+      scratch("plain.md", "---\ntitle: x\n---\n\nJust Markdown.\n"),
+    );
+    await sleep(500);
+    assert.strictEqual(plain.languageId, "markdown");
+  });
+
   test("the query card shows the Guide's live result for its block", async function () {
     this.timeout(60_000);
     const live = await openLive(driver, scratch("phonology.fw.md", read("phonology.fw.md")));

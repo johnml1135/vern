@@ -434,6 +434,13 @@ describe("the format table", () => {
     expect(formatFor("a.ts")).toEqual({ code: "typescript" });
     expect(formatFor("untitled", "python")).toEqual({ code: "python" });
     expect(formatFor("a.bin")).toBeUndefined();
+    // A .md file is FWMD when its front matter says so, whatever its name (R-L1-13).
+    expect(formatFor("notes.md", "markdown", "---\nfwmd: 1\n---\n\nText\n")).toEqual({
+      extractor: fwmdExtractor,
+    });
+    expect(formatFor("notes.md", "markdown", "---\ntitle: x\n---\n\nText\n")).toEqual({
+      extractor: markdownExtractor,
+    });
     expect(SEARCHABLE_EXTENSIONS).toContain("md");
     expect(SEARCHABLE_EXTENSIONS).not.toContain("fw.md");
   });

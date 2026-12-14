@@ -1,4 +1,4 @@
-import { GUIDE_EXTENSION } from "@vern/fwmd";
+import { GUIDE_EXTENSION, isFwmdFile } from "@vern/fwmd";
 import type { CodeLanguage } from "./code.ts";
 import { jsonExtractor } from "./json.ts";
 import { fwmdExtractor, markdownExtractor } from "./markdown.ts";
@@ -51,10 +51,14 @@ export const SEARCHABLE_EXTENSIONS: readonly string[] = [
  */
 const NOT_TEXT = [`${GUIDE_EXTENSION}.json`];
 
-/** The reader for a file: by the longest matching extension, else by language id; none for a name in `NOT_TEXT`. */
-export function formatFor(path: string, languageId?: string): Reader | undefined {
+/**
+ * The reader for a file: by the longest matching extension, else by language id; none for a name in `NOT_TEXT`. A
+ * `.md` file whose front matter says `fwmd: 1` is FWMD whatever its name (R-L1-13): pass `text` to see it.
+ */
+export function formatFor(path: string, languageId?: string, text?: string): Reader | undefined {
   const p = path.toLowerCase();
   if (NOT_TEXT.some((n) => p.endsWith(n))) return undefined;
+  if (text !== undefined && isFwmdFile(path, text)) return { extractor: fwmdExtractor };
   let best: { len: number; reader: Reader } | undefined;
   for (const f of FORMATS)
     for (const e of f.extensions)

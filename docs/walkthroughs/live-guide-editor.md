@@ -127,6 +127,7 @@ A whole stretch in one language is a block (the pictures above show one, with th
 blank line, and `:::`. The live editor draws the block's lines in that language, in its direction and in its font; the
 sentence after it is back to plain page text. In the file, `lang=` takes a language tag (`ar`, `sw`, `qaa`), `.v` stands
 for the `vernacular:` line at the top, and `.a` for the `analysis:` line. Text with no mark is in no particular language.
+A plain `.md` file counts as a Guide too when its front matter has `fwmd: 1`: it opens in the Guide language (checks, squiggles and the live editor's "Reopen With" menu), whatever its name. `.fw.md` is the name we recommend.
 Older Guides written with `ws=` need `lang=` instead; `ws=` is no longer understood (the Problems panel says so).
 
 Known gap: each keystroke is its own undo step (#272).

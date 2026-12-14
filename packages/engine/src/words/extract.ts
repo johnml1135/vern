@@ -36,7 +36,7 @@ async function extractorFor(
   file: SourceFile,
   code: CodeExtractors | undefined,
 ): Promise<{ extractor: Extractor } | { skipped: true } | { error: string }> {
-  const reader = formatFor(file.path, file.languageId);
+  const reader = formatFor(file.path, file.languageId, file.text);
   if (!reader) return { skipped: true };
   if ("extractor" in reader) return reader;
   if (!code) return { skipped: true };
