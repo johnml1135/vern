@@ -6,6 +6,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 - Live Grammar Guide editor: no change you can see; the page's hover filter now has a test for each tag, link and attribute it keeps or drops.
 - Release and test pipeline only, no change to the extension: the publish job checks that every platform can be downloaded from the Marketplace; CI pictures draw Tamil with the full Noto font; the README picture check catches a single missing squiggle.
+- A downloaded sample grammar stays in the list of **Vern: Pick FieldWorks Project**, marked "sample grammar", after the "Use this grammar now" message has gone, also when you chose your own folder for the download ([#296](https://github.com/johnml1135/vern/issues/296)).
+- When Search finds nothing for what you typed, it now says that it looks for word parts and not for the words in your text, and shows what can be typed (a word part, a meaning, a category) with examples from your grammar ([#297](https://github.com/johnml1135/vern/issues/297)).
 
 ## 0.4.0 (Preview)
 
