@@ -129,7 +129,8 @@ describe("fwmd", () => {
     expect(find("كتاب")?.languages).toEqual(["ar"]);
     expect(find("kitabu")?.languages).toEqual(["qaa"]);
     expect(find("The word")?.languages).toBeUndefined();
-    expect(find("kitabu changu")?.languages).toEqual(["qaa"]);
+    // A gloss fence is a code block to the extractor; reading its tiers is a later change (#317 reads them for checks only).
+    expect(find("kitabu changu")).toBeUndefined();
     for (const s of spans) {
       expect(s.text).not.toMatch(/[{}[\]]|lang=|:::|fwmd:/);
       expect(s.raw[0]).toBeLessThan(s.raw[1]);

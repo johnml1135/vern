@@ -55,7 +55,11 @@ describe("FWMD check fixtures: the same code on the same line", () => {
         }));
       // FWMD reports an unsupported version on line 1, vern on the `fwmd:` line (VENDORED.md).
       const norm = (xs: { severity: string; code: string; line: number }[]) =>
-        xs.map((x) => (x.code === "fwmd.version.unsupported" ? { ...x, line: 0 } : x));
+        xs.map((x) => ({
+          severity: x.severity,
+          code: x.code,
+          line: x.code === "fwmd.version.unsupported" ? 0 : x.line,
+        }));
       expect(norm(got)).toEqual(norm(want));
     });
   }

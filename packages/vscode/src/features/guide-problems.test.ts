@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { guideProblems, wordColumns } from "./guide-problems.ts";
 
 const TEXT =
-  '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\nIntro.\n\n::: {.interlinear}\nword: [membaca buku]{.v}\nmorphemes: [mem-baca buku]{.v}\ngloss: AV-read\n:::\n';
+  '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\nIntro.\n\n```{.gloss}\n\\tx-id  membaca buku\n\\mb-id  mem-baca buku\n\\ge-en   AV-read\n```\n';
 
 const notParsing = {
   ok: true as const,
@@ -11,21 +11,21 @@ const notParsing = {
 };
 
 describe("wordColumns", () => {
-  test("skips the markup and keeps source columns", () => {
-    const line = "word: [membaca buku]{.v}";
-    const cols = wordColumns(line, "word");
+  test("reads the words of a tier line at their source columns", () => {
+    const line = "\\tx-id  membaca buku";
+    const cols = wordColumns(line, "tx");
     expect(cols.map((c) => line.slice(c.start, c.end))).toEqual(["membaca", "buku"]);
   });
-  test("a line of another label has no words", () => {
-    expect(wordColumns("gloss: A B", "word")).toEqual([]);
+  test("a line of another tier has no words", () => {
+    expect(wordColumns("\\ge-en  A B", "tx")).toEqual([]);
   });
 });
 
 describe("wordColumns edge cases", () => {
-  test("an escaped bracket is text and keeps its column", () => {
-    const line = "word: a\\[b c";
-    const cols = wordColumns(line, "word");
-    expect(cols.map((c) => line.slice(c.start, c.end))).toEqual(["a\\[b", "c"]);
+  test("a tier with no tag has its words too, and a quote marker is skipped", () => {
+    const line = "> \\tx  a b";
+    const cols = wordColumns(line, "tx");
+    expect(cols.map((c) => line.slice(c.start, c.end))).toEqual(["a", "b"]);
   });
 });
 
@@ -46,8 +46,8 @@ describe("guideProblems edge cases", () => {
     p: { range: { start: { line: number; character: number }; end: { character: number } } },
   ) => t.split(/\r?\n/)[p.range.start.line]?.slice(p.range.start.character, p.range.end.character);
 
-  test("ws-marked words map to the marked word", async () => {
-    const t = `${head}::: {.interlinear}\nword: [mem]{lang=id} buku\nmorphemes: [mem]{lang=id} [buku]{lang=id}\ngloss: AV book\n:::\n`;
+  test("a word of the morphemes tier maps to its source word", async () => {
+    const t = `${head}\`\`\`{.gloss}\n\\tx-id  mem buku\n\\mb-id  mem buku\n\\ge-en   AV book\n\`\`\`\n`;
     const [p, ...rest] = await unknown(t, "buku");
     expect(rest).toEqual([]);
     expect(p?.range.start.line).toBe(8);
@@ -56,7 +56,7 @@ describe("guideProblems edge cases", () => {
 
   test("NFD words map by UTF-16 units of the source", async () => {
     const buku = "bu\u0301ku";
-    const t = `${head}::: {.interlinear}\nword: a ${buku}\nmorphemes: a ${buku}\ngloss: X Y\n:::\n`;
+    const t = `${head}\`\`\`{.gloss}\n\\tx-id  a ${buku}\n\\mb-id  a ${buku}\n\\ge-en   X Y\n\`\`\`\n`;
     const [p] = await unknown(t, buku.normalize("NFC").toLowerCase().replace(/[-=~]/g, ""));
     expect(p).toBeDefined();
     expect(slice(t, p as never)).toBe(buku);
@@ -64,7 +64,7 @@ describe("guideProblems edge cases", () => {
 
   test("CRLF line endings keep the line and the word", async () => {
     const t =
-      `${head}::: {.interlinear}\nword: a buku\nmorphemes: a buku\ngloss: X Y\n:::\n`.replace(
+      `${head}\`\`\`{.gloss}\n\\tx-id  a buku\n\\mb-id  a buku\n\\ge-en   X Y\n\`\`\`\n`.replace(
         /\n/g,
         "\r\n",
       );
@@ -100,7 +100,7 @@ describe("guideProblems", () => {
       expect(p.source).toBe("vern (Motif rule)");
       expect(p.severity).toBe("warning");
     }
-    expect(text(mis[0]?.range as never)).toBe("word: [membaca buku]{.v}");
+    expect(text(mis[0]?.range as never)).toBe("\\tx-id  membaca buku");
   });
 
   test("a morpheme finding on a column points at that word of the morphemes line", async () => {
@@ -150,11 +150,11 @@ describe("an export's problems are on the export's own lines (#244)", () => {
   const example = [
     "Intro.",
     "",
-    "::: {.interlinear}",
-    "word: [membaca buku]{.v}",
-    "morphemes: [mem-baca buku]{.v}",
-    "gloss: AV-read",
-    ":::",
+    "```{.gloss}",
+    "\\tx-id  membaca buku",
+    "\\mb-id  mem-baca buku",
+    "\\ge-en   AV-read",
+    "```",
   ].join("\n");
   const text = `${section(1, "First.")}\n${section(2, example)}`;
 
@@ -167,8 +167,8 @@ describe("an export's problems are on the export's own lines (#244)", () => {
     expect(mis).toBeDefined();
     const source = text.split("\n");
     const line = read.sourceLine(mis?.range.start.line ?? -1);
-    expect(source[line]).toBe("word: [membaca buku]{.v}");
-    expect(line).toBe(source.findIndex((l) => l.startsWith("word:")));
+    expect(source[line]).toBe("\\tx-id  membaca buku");
+    expect(line).toBe(source.findIndex((l) => l.startsWith("\\tx")));
     // Without the mapping the same problem is on a line of the converted text, which is another line.
     expect(mis?.range.start.line).not.toBe(line);
   });
