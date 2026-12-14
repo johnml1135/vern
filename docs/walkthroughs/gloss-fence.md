@@ -29,7 +29,7 @@ Split words with spaces and morphemes with `-` or `=`. Every word needs the same
 - The live editor draws the gloss as a card of aligned columns, with your free translation under it. Put the cursor in it and the lines you typed show, with the `\tx`, `\mb` and `\ge` markers dimmed.
 - In the Guide view the example has a number, `(1)`, and the words sit in columns.
 
-![The Guide view: the first example numbered (1), its words in columns, its free translation, and the engine check under it](img/gloss-fence-guide-view.light.png)
+![The Guide view: the first example numbered (1), its words in columns and its free translation under them](img/gloss-fence-guide-view.light.png)
 
 **If it does not work**
 
