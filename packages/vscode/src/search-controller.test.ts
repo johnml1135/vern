@@ -261,6 +261,10 @@ describe("entryChoices", () => {
     expect(entryChoices(index, { text: "  " })).toEqual([]);
   });
 
+  it("samples entries that have a category and a meaning, for the 'nothing found' hint (#297)", () => {
+    expect(entryChoices(index, { sample: true })?.map((c) => c.id)).toEqual(["g1", "g2", "g4"]);
+  });
+
   it("finds one entry by id, and none for an unknown id", () => {
     expect(entryChoices(index, { id: "g2" })).toEqual([
       { id: "g2", form: "gambar", category: "n", gloss: "picture" },

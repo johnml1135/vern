@@ -174,10 +174,22 @@ function choiceOf(e: Entry, list: readonly WsInfo[]): EntryChoice {
  */
 export function entryChoices(
   index: EntryIndex | undefined,
-  q: { text: string } | { id: string },
+  q: { text: string } | { id: string } | { sample: true },
 ): EntryChoice[] | null {
   if (!index) return null;
   const list = index.ws();
+  if ("sample" in q) {
+    // Entries that have both a category and a meaning make the best examples of what a query can say (#297).
+    const found: EntryChoice[] = [];
+    for (const id of index.entryIds()) {
+      const e = index.entry(id);
+      if (!e) continue;
+      const c = choiceOf(e, list);
+      if (c.form && c.category && c.gloss) found.push(c);
+      if (found.length >= ENTRY_CHOICE_LIMIT) break;
+    }
+    return found;
+  }
   if ("id" in q) {
     const e = index.entry(q.id);
     return e ? [choiceOf(e, list)] : [];

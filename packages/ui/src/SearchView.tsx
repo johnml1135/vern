@@ -41,7 +41,9 @@ export interface SearchViewProps {
   /** Copy the listed hits as TSV, or save them as CSV (`search.export`). */
   onExport: (action: "copy-tsv" | "save-csv") => void;
   /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
-  onEntries: (q: { text: string } | { id: string }) => Promise<EntryChoice[] | null>;
+  onEntries: (
+    q: { text: string } | { id: string } | { sample: true },
+  ) => Promise<EntryChoice[] | null>;
 }
 
 /** What each failure means to the person who typed the query. */
@@ -67,6 +69,29 @@ const GROUPS: { answer: Exclude<SearchAnswer, "no">; title: string; hint: string
 
 function morphLine(a: Analysis): string {
   return a.morphs.map((m) => (m.gloss ? `${m.headword} (${m.gloss})` : m.headword)).join(" + ");
+}
+
+/** What the Search box takes, in plain words, with one example from the grammar when it has a fitting entry. */
+function WhatToType({ example }: { example: EntryChoice | undefined }) {
+  return (
+    <div className="vern-search-hint" role="note" aria-label="What to type">
+      <p>
+        Search looks for word parts, not the words in your text. Type one of these, then press
+        Enter:
+      </p>
+      <ul>
+        <li>
+          a word part: start typing it and pick it from the list
+          {example ? <>, such as {example.form}</> : null}
+        </li>
+        <li>a meaning, such as {example ? example.gloss : "go"}</li>
+        <li>
+          a category, such as {example ? `root.class:${example.category}` : "root.class:Verb"}
+        </li>
+      </ul>
+      <p className="vern-muted">Join several with | to find any of them.</p>
+    </div>
+  );
 }
 
 /** A hit's project is its cached copy's path; show the project's name. */
@@ -406,6 +431,20 @@ export function SearchView({
     };
   }, [state.query]);
 
+  // When nothing matches, the grammar's own entries show what can be typed (#297).
+  const noMatch = state.status === "error" && state.error?.code === "no_match";
+  const [examples, setExamples] = useState<EntryChoice[]>([]);
+  useEffect(() => {
+    if (!noMatch) return;
+    let live = true;
+    void lookup.current({ sample: true }).then((found) => {
+      if (live) setExamples(found ?? []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [noMatch]);
+
   const type = (value: string) => {
     setText(value);
     const mine = ++asked.current;
@@ -548,6 +587,7 @@ export function SearchView({
           <p className="vern-muted">{state.error.code}</p>
         </Alert>
       ) : null}
+      {noMatch ? <WhatToType example={examples[0]} /> : null}
       {(state.status === "done" || running) && o ? (
         <div className="vern-search-results">
           <p role="status">

@@ -88,9 +88,9 @@ export interface Api {
   "search.cancel": { params: undefined; result: null };
   /** Every listed hit of the finished search: copied to the clipboard as TSV, or saved as CSV through a file dialog (#227). */
   "search.export": { params: { action: "copy-tsv" | "save-csv" }; result: null };
-  /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it). `null` when no project lexicon is loaded (the view says so); `[]` when nothing matches. */
+  /** The morpheme picker: lexicon entries of the open project whose form or gloss starts with `text` (best first, at most `ENTRY_CHOICE_LIMIT`), or the one entry with this `id` (for a query that names it), or `sample`: at most `ENTRY_CHOICE_LIMIT` entries that have a category and a meaning, to show what can be typed when a search finds nothing (#297). `null` when no project lexicon is loaded (the view says so); `[]` when nothing matches. */
   "search.entries": {
-    params: { text: string } | { id: string };
+    params: { text: string } | { id: string } | { sample: true };
     result: EntryChoice[] | null;
   };
   /** What the Root finder shows now. */

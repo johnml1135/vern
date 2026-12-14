@@ -402,6 +402,46 @@ describe("SearchView", () => {
   });
 });
 
+describe("SearchView empty answer (#297)", () => {
+  const ga: EntryChoice = { id: "g1", form: "ga", category: "v", gloss: "go" };
+
+  it("when nothing matches, says what can be typed, with examples from the grammar", async () => {
+    const onEntries = vi.fn(
+      async (q: unknown): Promise<EntryChoice[] | null> =>
+        typeof q === "object" && q !== null && "sample" in q ? [ga] : [],
+    );
+    view(
+      {
+        query: "நான்",
+        status: "error",
+        error: { code: "no_match", message: 'no analysis has the gloss "நான்"' },
+      },
+      { onEntries },
+    );
+    const hint = await screen.findByRole("note", { name: "What to type" });
+    expect(hint.textContent).toContain("word parts, not the words in your text");
+    expect(hint.textContent).toContain("a meaning, such as go");
+    expect(hint.textContent).toContain("a category, such as root.class:v");
+    expect(hint.textContent).toContain("ga");
+    expect(onEntries).toHaveBeenCalledWith({ sample: true });
+  });
+
+  it("with no lexicon, still says what can be typed, with a general example", async () => {
+    view(
+      { query: "x", status: "error", error: { code: "no_match", message: "m" } },
+      { onEntries: vi.fn(async () => null) },
+    );
+    const hint = await screen.findByRole("note", { name: "What to type" });
+    expect(hint.textContent).toContain("word parts, not the words in your text");
+    expect(hint.textContent).toContain("root.class:Verb");
+  });
+
+  it("is not shown for other errors", () => {
+    view({ query: "x", status: "error", error: { code: "query_refused", message: "m" } });
+    expect(screen.queryByRole("note", { name: "What to type" })).toBeNull();
+  });
+});
+
 describe("SearchView results", () => {
   const many = (n: number): WorkspaceOutcome => ({
     ...outcome,
