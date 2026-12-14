@@ -7,6 +7,7 @@ import {
   type FileCandidate,
   type FileOmissions,
   isSearchable,
+  needsTrace,
   type Occurrence,
   parseQueryText,
   type Result,
@@ -18,6 +19,7 @@ import {
   searchFilesRouted,
   searchWorkspaceStream,
   searchWorkspaceStreamRouted,
+  traceHits,
   vernacularFilter,
   type WorkspaceDeps,
   type WorkspaceOutcome,
@@ -451,18 +453,67 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       await exportResults(action);
       return null;
     },
+    "search.trace": async ({ hits }) => {
+      await traceShown(hits);
+      return null;
+    },
     "search.entries": (q) => entryChoices(deps.session.index, q),
     "occurrence.open": async ({ occurrence }) => {
       await open(occurrence);
       return null;
     },
   };
+  /** Engine and lexicon of a hit's project, as the finished search used them. */
+  const depsOfProject = async (project: string | undefined): Promise<Result<WorkspaceDeps>> => {
+    const routing = await deps.routing();
+    if (routing && project) return routing.depsFor(project);
+    return deps.ensureSearch();
+  };
+  /** Traces go one after another: the serve answers one request at a time, and a row waits only for its own. */
+  let tracing: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Traces the finished search's hits that are named (their rows are shown), or all of them for an export (#284).
+   * A new search, a cancel or a failed trace leaves the rest untraced; a hit never traced is shown without its morph line.
+   */
+  function traceShown(named?: readonly { wordform: string; project?: string }[]): Promise<void> {
+    const run = async (): Promise<void> => {
+      const { status, outcome, query } = controller.state;
+      if (status !== "done" || !outcome) return;
+      const want = named
+        ? new Set(named.map((h) => `${h.project ?? ""}\u0000${h.wordform}`))
+        : undefined;
+      const hits = outcome.hits.filter(
+        (h) => needsTrace(h) && (!want || want.has(`${h.project ?? ""}\u0000${h.wordform}`)),
+      );
+      if (hits.length === 0) return;
+      const q = parseQueryText(query);
+      if (!q.ok) return;
+      await traceHits(depsOfProject, q.value, hits);
+      // Only the state the traces were made for is told of them.
+      if (controller.state.outcome === outcome) controller.changed();
+    };
+    const next = tracing.then(run, run);
+    tracing = next.catch(() => undefined);
+    return next;
+  }
+
   /** Copies the listed hits as TSV, or saves them as CSV (#227). Only a finished search has an answer to export. */
   async function exportResults(action: "copy-tsv" | "save-csv"): Promise<void> {
     const { status, outcome } = controller.state;
     if (status !== "done" || !outcome) {
       void vscode.window.showInformationMessage("Vern: finish a search before exporting its hits.");
       return;
+    }
+    // The file lists every hit's morph line, not only the rows that were shown.
+    if (outcome.hits.some(needsTrace)) {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: "Vern: tracing the hits to export",
+        },
+        () => traceShown(),
+      );
     }
     const rows = outcome.hits.filter((h) => h.answer !== "no").length;
     if (action === "copy-tsv") {

@@ -65,6 +65,7 @@ const view = (state: Partial<SearchState>, extra = {}) => {
     onScope: vi.fn(),
     onOpen: vi.fn(),
     onExport: vi.fn(),
+    onTrace: vi.fn(),
     onEntries: vi.fn(async (): Promise<EntryChoice[] | null> => []),
     ...extra,
   };
@@ -468,6 +469,38 @@ describe("SearchView results", () => {
     expect(screen.queryByRole("button", { name: /Show .* more/ })).toBeNull();
   });
 
+  it("asks the host to trace only the rows shown, and again for each batch Show more adds (#284)", () => {
+    const o = many(450);
+    const untraced = {
+      ...o,
+      hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform } })),
+    };
+    const onTrace = vi.fn();
+    view({ status: "done", outcome: untraced }, { onTrace });
+    expect(onTrace).toHaveBeenCalledTimes(1);
+    expect(onTrace.mock.calls[0]?.[0]).toHaveLength(200);
+    expect(onTrace.mock.calls[0]?.[0][0]).toEqual({ wordform: "w0" });
+    fireEvent.click(screen.getByRole("button", { name: "Show 200 more (250 not shown)" }));
+    expect(onTrace).toHaveBeenCalledTimes(2);
+    expect(onTrace.mock.calls[1]?.[0]).toHaveLength(200);
+    expect(onTrace.mock.calls[1]?.[0][0]).toEqual({ wordform: "w200" });
+  });
+
+  it("does not trace while the search runs, or hits already traced (#284)", () => {
+    const o = many(5);
+    const onTrace = vi.fn();
+    view(
+      {
+        status: "running",
+        outcome: { ...o, hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform } })) },
+      },
+      { onTrace },
+    );
+    cleanup();
+    view({ status: "done", outcome: o }, { onTrace });
+    expect(onTrace).not.toHaveBeenCalled();
+  });
+
   it("a hit row carries its full analysis text as a tooltip", () => {
     view({ status: "done", outcome });
     const row = within(screen.getByRole("tree", { name: "Results" }))
@@ -704,6 +737,7 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
       onScope={() => {}}
       onOpen={() => {}}
       onExport={() => {}}
+      onTrace={() => {}}
       onEntries={async () => null}
     />
   );

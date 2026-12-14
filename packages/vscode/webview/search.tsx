@@ -33,6 +33,7 @@ function App() {
       onCancel={() => void rpc.call("search.cancel", undefined)}
       onScope={(kind) => void rpc.call("search.scope", { kind })}
       onExport={(action) => void rpc.call("search.export", { action })}
+      onTrace={(hits) => void rpc.call("search.trace", { hits })}
       onEntries={(q) => rpc.call("search.entries", q)}
       onOpen={(occurrence) => void rpc.call("occurrence.open", { occurrence })}
     />

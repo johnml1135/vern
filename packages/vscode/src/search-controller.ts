@@ -121,6 +121,11 @@ export class SearchController {
     this.#onChange();
   }
 
+  /** Tells the page the state changed in place (the host traced hits of the finished outcome, #284). */
+  changed(): void {
+    this.#onChange();
+  }
+
   cancel(): void {
     const running = this.#running;
     if (!running) return;

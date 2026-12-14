@@ -325,6 +325,7 @@ async function runStream(
         const c = await confirmWord(lane.deps, lane.objects, form, {
           ...(signal ? { signal } : {}),
           restrict: lane.resolved.restrict,
+          trace: false,
         });
         if (!c.ok) {
           // A cancel in flight: this word stays unparsed with the rest.
@@ -345,6 +346,7 @@ async function runStream(
           lane.counts.confirmed++;
           hit.answer = "confirmed";
           hit.analyses = c.value.analyses;
+          hit.untraced = { form };
           delete hit.reason;
         } else hit.reason = c.value.reason;
         break;

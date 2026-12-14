@@ -40,6 +40,8 @@ export interface SearchViewProps {
   onOpen: (occurrence: Occurrence) => void;
   /** Copy the listed hits as TSV, or save them as CSV (`search.export`). */
   onExport: (action: "copy-tsv" | "save-csv") => void;
+  /** Ask the host to trace these confirmed hits, whose rows are on screen without their morph line (`search.trace`, #284). */
+  onTrace: (hits: { wordform: string; project?: string }[]) => void;
   /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
   onEntries: (
     q: { text: string } | { id: string } | { sample: true },
@@ -242,10 +244,13 @@ function FileTree({
   groups,
   needles,
   onOpen,
+  onTrace,
 }: {
   groups: FileGroup[];
   needles: string[];
   onOpen: (o: Occurrence) => void;
+  /** Called with the shown hits that still need a trace; undefined while the search runs (the serve is busy parsing). */
+  onTrace: ((hits: { wordform: string; project?: string }[]) => void) | undefined;
 }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const [limit, setLimit] = useState(ROW_CAP);
@@ -268,6 +273,24 @@ function FileTree({
     if (open) hidden += g.rows.length - rows.length;
     return { g, key, open, rows };
   });
+  // A row is traced when it is shown (#284): the first rows, and each batch "Show more" adds. Asked once per hit.
+  const asked = useRef(new Set<string>());
+  const trace = useRef(onTrace);
+  trace.current = onTrace;
+  const need = shownGroups.flatMap(({ rows }) =>
+    rows.filter((r) => r.hit.untraced && r.hit.answer === "confirmed").map((r) => r.hit),
+  );
+  const needKey = need.map((h) => `${h.project ?? ""}\u0000${h.wordform}`).join("\u0001");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: needKey stands for need
+  useEffect(() => {
+    if (!trace.current) return;
+    const fresh = need.filter((h) => !asked.current.has(`${h.project ?? ""}\u0000${h.wordform}`));
+    if (fresh.length === 0) return;
+    for (const h of fresh) asked.current.add(`${h.project ?? ""}\u0000${h.wordform}`);
+    trace.current(
+      fresh.map((h) => ({ wordform: h.wordform, ...(h.project ? { project: h.project } : {}) })),
+    );
+  }, [needKey, onTrace !== undefined]);
   useLayoutEffect(() => {
     const at = focusAt.current;
     focusAt.current = undefined;
@@ -380,6 +403,7 @@ export function SearchView({
   onScope,
   onOpen,
   onExport,
+  onTrace,
   onEntries,
 }: SearchViewProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -707,7 +731,12 @@ export function SearchView({
             </details>
           ) : null}
           {o.wordforms === 0 ? <p>No words were found in the workspace files.</p> : null}
-          <FileTree groups={groups} needles={needles} onOpen={open} />
+          <FileTree
+            groups={groups}
+            needles={needles}
+            onOpen={open}
+            onTrace={running ? undefined : onTrace}
+          />
           <section aria-label="No">
             <h3>No ({o.counts.no})</h3>
             <p className="vern-muted">

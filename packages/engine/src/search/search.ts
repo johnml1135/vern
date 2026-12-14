@@ -165,14 +165,41 @@ export type Confirmed =
 
 export interface ConfirmOptions {
   signal?: AbortSignal | undefined;
+  /**
+   * Trace a confirmed word for its morph line (default). `false` settles it from the untraced parse alone: a
+   * `used` word with no `analyses`, traced later by `traceWord` only when a row shows it (#284).
+   */
+  trace?: boolean | undefined;
   /** Entries whose matches count only through these MSAs (lowercase ids); see `resolveQuery`. */
   restrict?: ReadonlyMap<string, ReadonlySet<string>> | undefined;
 }
 
 /**
+ * The traced analyses of a word that use the queried objects: the headwords and glosses a result row shows (#284).
+ * A failed trace is an empty list (the word stays confirmed with no morph line); a cancel is the `cancelled` error.
+ */
+export async function traceWord(
+  deps: Pick<SearchDeps, "engine">,
+  objects: ScreenObject[],
+  wordform: string,
+  opts: Pick<ConfirmOptions, "signal" | "restrict"> = {},
+): Promise<Result<Analysis[]>> {
+  const { signal } = opts;
+  const traced = await deps.engine.analyze(wordform, {
+    detail: "full",
+    ...(signal ? { signal } : {}),
+  });
+  if (signal?.aborted) return fail("cancelled", "search cancelled");
+  return {
+    ok: true,
+    value: traced.ok ? matchingAnalyses(traced.value.analyses, objects, opts.restrict) : [],
+  };
+}
+
+/**
  * The confirming half (#221): an untraced parse of one survivor (`readings`, ids only, two orders of magnitude
- * cheaper than a trace), matched against the queried objects. Only a word that uses them is then traced, for the
- * headwords and glosses the results show. A capped, failed or unprojectable parse is `kept` with a `confirm.*`
+ * cheaper than a trace), matched against the queried objects. A word that uses them is then traced (`traceWord`) for
+ * the headwords and glosses the results show, unless `trace` is false. A capped, failed or unprojectable parse is `kept` with a `confirm.*`
  * reason, never `no`. A cancel is the `cancelled` error.
  */
 export async function confirmWord(
@@ -190,16 +217,10 @@ export async function confirmWord(
     readingUses(r, objects, (f) => deps.lexicon.entryOfForm(f), opts.restrict),
   );
   if (used) {
-    // The trace is for display; a failed one leaves the word confirmed with no morph line.
-    const traced = await deps.engine.analyze(wordform, {
-      detail: "full",
-      ...(signal ? { signal } : {}),
-    });
-    if (signal?.aborted) return fail("cancelled", "search cancelled");
-    const analyses = traced.ok
-      ? matchingAnalyses(traced.value.analyses, objects, opts.restrict)
-      : [];
-    return { ok: true, value: { kind: "used", analyses } };
+    if (opts.trace === false) return { ok: true, value: { kind: "used", analyses: [] } };
+    const traced = await traceWord(deps, objects, wordform, opts);
+    if (!traced.ok) return traced;
+    return { ok: true, value: { kind: "used", analyses: traced.value } };
   }
   if (
     parsed.value.capped ||

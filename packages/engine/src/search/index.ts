@@ -47,7 +47,9 @@ export {
   type SearchCounts,
   type SearchDeps,
   screenMorphemes,
+  traceWord,
 } from "./search.ts";
+export { needsTrace, traceHits } from "./trace.ts";
 export {
   type ConfirmOutcome,
   type CoverageShare,

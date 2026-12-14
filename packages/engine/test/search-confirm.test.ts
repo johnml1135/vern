@@ -3,10 +3,12 @@ import {
   type Analysis,
   exportSearch,
   type FileCandidate,
+  needsTrace,
   type PanGlossEngine,
   type QueryAnswer,
   type StreamProgress,
   searchWorkspaceStream,
+  traceHits,
   vernacularFilter,
 } from "../src/index.ts";
 import { segmenter } from "./segmenter.ts";
@@ -131,9 +133,10 @@ describe("confirming every survivor (#221)", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.value.counts).toMatchObject({ confirmed: 1500, maybe: 0 });
-    expect(r.value.hits.every((h) => h.answer === "confirmed" && h.analyses.length === 1)).toBe(
-      true,
-    );
+    // Untraced until a row is shown (#284).
+    expect(
+      r.value.hits.every((h) => h.answer === "confirmed" && h.untraced?.form === h.wordform),
+    ).toBe(true);
     expect(parses).toHaveLength(1500);
     expect(r.value.confirm).toEqual({ survivors: 1500, parsed: 1500, stopped: false });
   });
@@ -161,7 +164,7 @@ describe("confirming every survivor (#221)", () => {
     expect(seen.filter((c) => c.done === 7)).toHaveLength(1);
   });
 
-  it("settles survivors with the untraced parse and traces only the words it confirmed (S1)", async () => {
+  it("settles survivors with the untraced parse and traces none of them: a trace waits for a shown row (S1, #284)", async () => {
     const list = forms(30);
     const { engine, parses, traces } = engineWith((w) =>
       list.indexOf(w) % 3 === 0 ? "uses" : "no",
@@ -172,10 +175,47 @@ describe("confirming every survivor (#221)", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(parses).toHaveLength(30);
-    expect(traces).toHaveLength(10);
+    expect(traces).toHaveLength(0);
     expect(r.value.counts).toMatchObject({ confirmed: 10, no: 20 });
-    // The traced analyses are what the results show.
-    expect(r.value.hits.every((h) => h.analyses.length === 1)).toBe(true);
+    expect(r.value.hits.every((h) => h.analyses.length === 0 && h.untraced)).toBe(true);
+  });
+
+  it("traceHits traces only the hits it is given, once, and the rows then look as an eager trace made them (#284)", async () => {
+    const list = forms(30);
+    const { engine, traces } = engineWith((w) => (list.indexOf(w) % 3 === 0 ? "uses" : "no"));
+    const deps = { engine, lexicon };
+    const r = await searchWorkspaceStream(deps, QUERY, files(list), { vernacular: tamil() });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const first = r.value.hits.slice(0, 4);
+    const done = await traceHits(async () => ({ ok: true, value: deps }), QUERY, first);
+    expect(done).toEqual({ ok: true, value: 4 });
+    expect(traces).toHaveLength(4);
+    expect(first.every((h) => h.analyses.length === 1 && h.untraced === undefined)).toBe(true);
+    expect(r.value.hits.filter(needsTrace)).toHaveLength(6);
+    // A second call over the same hits traces nothing.
+    await traceHits(async () => ({ ok: true, value: deps }), QUERY, r.value.hits.slice(0, 4));
+    expect(traces).toHaveLength(4);
+    await traceHits(async () => ({ ok: true, value: deps }), QUERY, r.value.hits);
+    expect(traces).toHaveLength(10);
+    expect(r.value.hits.every((h) => h.analyses.length === 1 && !needsTrace(h))).toBe(true);
+  });
+
+  it("traceHits stops on a cancel and keeps what it traced (#284)", async () => {
+    const { engine } = engineWith();
+    const deps = { engine, lexicon };
+    const r = await searchWorkspaceStream(deps, QUERY, files(forms(10)), { vernacular: tamil() });
+    if (!r.ok) throw new Error("search failed");
+    const stop = new AbortController();
+    stop.abort();
+    const done = await traceHits(
+      async () => ({ ok: true, value: deps }),
+      QUERY,
+      r.value.hits,
+      stop.signal,
+    );
+    expect(done.ok).toBe(false);
+    expect(r.value.hits.every(needsTrace)).toBe(true);
   });
 
   it("a partial outcome lists a capped number of hits, with exact counts; the final one lists all (S2)", async () => {
