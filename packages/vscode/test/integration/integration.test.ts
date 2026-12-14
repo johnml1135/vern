@@ -142,9 +142,37 @@ suite("vern integration on the tam sample", () => {
     await takeScreenshot("spell-tamil-problems", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closePanel");
     await vscode.commands.executeCommand("editor.action.showHover");
-    await takeScreenshot("spell-tamil-hover", { theme: "light", settleMs: 3000 });
+    const hover = hoverText(
+      await vscode.commands.executeCommand<vscode.Hover[]>(
+        "vscode.executeHoverProvider",
+        doc.uri,
+        at,
+      ),
+    );
+    assert.match(hover, /not recognised/, "the hover says it in a Writer's words");
+    assert.doesNotMatch(hover, /unparsed|stopped \(cap\)/, "no linguist code in the hover text");
+    await takeScreenshot("spell-tamil-hover", { theme: "both", settleMs: 3000 });
+    // The Quick Fix list of an unknown word: plain entries first, the linguist ones below, marked (#279).
+    const wordRange = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      doc.uri,
+      wordRange,
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const titles = actions.map((a) => a.title).filter((t) => !t.startsWith("Change to"));
+    const word = m.wordList.misspelling;
+    const tail = titles.slice(-5);
+    assert.match(tail[0] ?? "", new RegExp(`^Ignore "${word}" \\(stop marking it; kept in `));
+    assert.match(tail[1] ?? "", new RegExp(`^Add "${word}" to the word list \\(`));
+    assert.strictEqual(tail[2], `Add "${word}" with details (for linguists)...`);
+    assert.strictEqual(tail[3], "Edit the words added to the grammar (for linguists)...");
+    assert.strictEqual(tail[4], `Show the grammar's reading of "${word}" (for linguists)`);
+    for (const t of titles)
+      if (/\b(stem|gloss|msa|analysis|class)\b/i.test(t))
+        assert.ok(t.includes("(for linguists)"), `a linguist word without its mark: ${t}`);
     await vscode.commands.executeCommand("editor.action.quickFix");
-    await takeScreenshot("spell-tamil-quickfix", { theme: "light", settleMs: 3000 });
+    await takeScreenshot("spell-tamil-quickfix", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
