@@ -564,8 +564,11 @@ export async function searchWorkspaceStreamRouted(
   opts: StreamOptions = {},
 ): Promise<Result<WorkspaceOutcome>> {
   const catalog: readonly CatalogProject[] = deps.catalog;
+  // No language (an fwmd file's unmarked text) goes to no grammar.
   const choose = (languages: readonly string[]) =>
-    chooseGrammar(languages, catalog, deps.defaultProject)?.project;
+    languages.length === 0
+      ? undefined
+      : chooseGrammar(languages, catalog, deps.defaultProject)?.project;
   const opened = new Map<string, Lane>();
   const source: Source = {
     routed: true,

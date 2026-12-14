@@ -587,6 +587,7 @@ suite("vern integration on the tam sample", () => {
     assert.deepStrictEqual(words, [m.wordList.misspelling], "only the Tamil typo is marked");
     await takeScreenshot("spell-fwmd-lang", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    rmSync(dir, { recursive: true, force: true });
   });
 
   test("suggest refused: PanGloss answers bad_request, the lightbulb is empty and one warning says why (#301)", async function () {
@@ -686,11 +687,10 @@ suite("vern integration on the tam sample", () => {
     // uses, applied to every file under the workspace (dot folders such as .pangloss are not read), tokens and files
     // per word.
     const direct = new Map<string, Map<string, number>>();
-    // Only the Tamil spans count, as for the view: a .fw.md file is in English except its {.v} spans.
+    // Only the Tamil spans count, as for the view: unmarked text in a .fw.md file is in no language, and only its
+    // lang=ta spans (a `{.v}` with no `vernacular:` in the front matter is in none either) are Tamil.
     const tamil = vernacularFilter(["ta"], (f) =>
-      f.path.endsWith(".fw.md")
-        ? { file: ["en"], vernacular: ["ta"], default: "ta" }
-        : { default: "ta", vernacular: ["ta"] },
+      f.path.endsWith(".fw.md") ? {} : { default: "ta" },
     );
     const reader = new ServeEngine({ command: bin as string, readyTimeoutMs: 120_000 });
     try {

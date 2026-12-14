@@ -65,8 +65,11 @@ export async function workspaceWordforms(
   });
   if (opts.signal?.aborted)
     return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
+  // No language (an fwmd file's unmarked text) goes to no grammar.
   const choose = (languages: readonly string[]) =>
-    chooseGrammar(languages, routing.catalog, routing.defaultProject)?.project;
+    languages.length === 0
+      ? undefined
+      : chooseGrammar(languages, routing.catalog, routing.defaultProject)?.project;
   const spans = routeSpans(extracted, { sources: routing.sources, choose });
   const groups: WordformGroup[] = [];
   let truncated = 0;
