@@ -309,7 +309,8 @@ suite("vern guide", () => {
     );
     for (const sp of extracted.spans) {
       const r = await api.languages.resolve({ path: file, text }, sp);
-      assert.deepStrictEqual(r?.languages, [], "no language is guessed for it");
+      // A gloss's \tx-qaa tier names its language itself (#332); every other span here has none and is not guessed.
+      assert.deepStrictEqual(r?.languages, sp.languages ?? [], "no language is guessed for it");
     }
 
     // The formatter does not rewrite what Motif wrote.
