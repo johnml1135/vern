@@ -67,7 +67,8 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
   const notice = document.createElement("div");
   notice.className = "cm-fw-readonly";
   notice.setAttribute("role", "status");
-  notice.textContent = "VS Code refused the edit, so this file cannot be edited here now. Edit it in the text editor, or reopen it.";
+  notice.textContent =
+    "VS Code refused the edit, so this file cannot be edited here now. Edit it in the text editor, or reopen it.";
   notice.hidden = true;
   parent.prepend(notice);
   const accessOf = (readOnly: boolean) => [
