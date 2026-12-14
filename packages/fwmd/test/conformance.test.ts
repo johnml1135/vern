@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   type FwmdDocument,
@@ -15,20 +16,24 @@ import { type Case, loadCases, projectOf, projects, wholeFile } from "./fixtures
 const cases = loadCases();
 
 /**
- * Motif's fixtures encode the profile before FWMD: runs carry writing-system ids (`"ws": "en"` for unmarked text,
- * `x-vernacular`), `ws=` marks a language and the front matter has `writingSystems`. FWMD L1 replaced all of that
- * (unmarked text is in no language, `lang=` takes a BCP 47 tag, `ws=` has no alias). Until Motif re-records them
- * (sillsdev/motif#1597-1600) these cases test a profile this reader no longer has. The FWMD fixtures that replace
- * them are in fwmd-l1.test.ts.
+ * Motif's fixtures encode the profile before FWMD: runs carry writing-system ids, `ws=` marks a language, `.v` is a bare
+ * class and the front matter has `writingSystems`. FWMD L1 replaced all of that (unmarked text is in no language,
+ * `lang=` takes a BCP 47 tag, `ws=` has no alias). Until Motif re-records them (sillsdev/motif#1597-1600) the cases
+ * listed BY NAME in conformance-gaps.json test a profile this reader no longer has, each with its reason. The FWMD
+ * fixtures that replace them are in fwmd-l1.test.ts. Every other case runs.
  */
-const OLD_PROFILE = /ws=|writingSystems|\.v\b|x-vernacular/;
+const OLD_PROFILE = new Map<string, string>(
+  Object.entries(
+    JSON.parse(readFileSync(new URL("./conformance-gaps.json", import.meta.url), "utf8")),
+  ),
+);
 
 /** Other cases the reader no longer passes by design, with the reason. */
 const NOW_PASSED_THROUGH =
   "FWMD owner ruling 2026-12-14: attributes FWMD does not define are kept and never reported under fwmd.*";
 const KNOWN_GAPS = new Map<string, string>();
 const RECORD_KEY =
-  "FWMD R-L1-12 (spec 59e02a4): `record:` is an unknown front matter key, kept and never reported under fwmd.*";
+  "Motif rule R-9 (owner decision): a record file (`record:` key) is not read as FieldWorks Markdown, reported as fwmd.record.record-file. FWMD R-L1-12 (spec 59e02a4) makes `record:` an extension key, kept and never reported under fwmd.*; Vern reads it as one (fwmd-l1.test.ts)";
 for (const name of [
   "a record file is not read as FieldWorks Markdown: one finding on its record line, and nothing else (owner decision R-9)",
   "a record file whose record key is quoted is a record file",
@@ -42,13 +47,12 @@ KNOWN_GAPS.set(
   "Motif's value check is reported as vern.attribute.malformed, outside fwmd.* (FWMD owner ruling 2026-12-14); the attribute is kept",
 );
 
-for (const c of loadCases()) {
-  const text = JSON.stringify(c);
-  const analysis = (projectOf(c) ?? projects.standard)?.analysis;
-  // A run in any language but the analysis one names a writing-system id, which FWMD replaced with a tag.
-  const otherWs = [...text.matchAll(/"(?:ws|typingWs)":"([^"]*)"/g)].some((m) => m[1] !== analysis);
-  if (OLD_PROFILE.test(text) || otherWs)
-    KNOWN_GAPS.set(`${c.file} | ${c.name}`, "pre-FWMD profile");
+for (const [name, reason] of OLD_PROFILE) KNOWN_GAPS.set(name, reason);
+{
+  const names = new Set(loadCases().map((c) => `${c.file} | ${c.name}`));
+  for (const name of KNOWN_GAPS.keys()) {
+    if (!names.has(name)) throw new Error(`KNOWN_GAPS names a case that does not exist: ${name}`);
+  }
 }
 
 /**

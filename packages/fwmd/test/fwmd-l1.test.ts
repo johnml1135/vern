@@ -337,3 +337,16 @@ describe("a real-sized Guide in the FWMD syntax (the generated 1,650 lines)", ()
     expect(runsOf(doc).some((r) => r.ws === "qaa" && r.via === "v")).toBe(true);
   });
 });
+
+describe("a Motif attribute with a value Motif does not read", () => {
+  const text = "---\nfwmd: 1\n---\n\nA [x]{bold=yes} b.\n";
+  it("is reported as vern.attribute.malformed, never under fwmd.*, and the attribute is kept", () => {
+    const doc = parse(text);
+    const ids = doc.findings.map((f) => f.id);
+    expect(ids).toEqual(["vern.attribute.malformed"]);
+    expect(ids.some((i) => i.startsWith("fwmd."))).toBe(false);
+    expect(serialize(doc)).toBe(text);
+    // Written from the model too (canonical), the attribute is still there.
+    expect(serialize(doc, { canonical: true })).toContain("bold=yes");
+  });
+});
