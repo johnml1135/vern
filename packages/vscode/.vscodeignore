@@ -10,6 +10,7 @@
 !dist/vern-sample.pin.json
 !dist/webview/**
 !dist/guide/**
+!dist/fwmd-editor/**
 !dist/bin/**
 !dist/grammars/*.wasm
 !dist/THIRD-PARTY-NOTICES.md
