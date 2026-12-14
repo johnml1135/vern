@@ -57,6 +57,7 @@ suite("vern backup pictures", () => {
     await vscode.commands.executeCommand("notifications.clearAll");
 
     await vscode.commands.executeCommand("vern.pickProject", { path: sample.project });
+    await vscode.commands.executeCommand("notifications.clearAll");
     // 1. The picker with the two new rows and a "from backup" row.
     const picking = vscode.commands.executeCommand("vern.pickProject");
     await sleep(2500);
@@ -66,6 +67,7 @@ suite("vern backup pictures", () => {
 
     // 2. A backup with no project file.
     const none = writeZip(join(keep, "notes 2026-12-14.fwbackup"), [{ name: "a.txt", data: "x" }]);
+    await vscode.commands.executeCommand("notifications.clearAll");
     await vscode.commands.executeCommand("vern.pickProject", { backup: none });
     await sleep(2500);
     await shoot("refused");
