@@ -52,6 +52,8 @@ Reloading does three things, and does them all:
 
 ![The change warning in the dark theme](img/grammar-changed-after.dark.png)
 
+The pictures show only the status bar, cropped from the integration test's screens. After the reload the grammar was loaded again (the load time beside the project name changed).
+
 ## Personas
 
 **The Linguist** (a project of 3,000 or more entries, a corpus of thousands of files): this is her loop, edit the grammar in FieldWorks, save, click, look at the same word again. It works for her when the word reads the new way in the hover, the analysis panel and Search after one click, which the integration test checks on the full tam sample. She would like the reload to be quicker on a very large project; the load time is PanGloss's.
