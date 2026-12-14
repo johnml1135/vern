@@ -258,6 +258,39 @@ describe("mapStems", () => {
     });
   });
 
+  it("keeps a null affix: the real v0.39.32 answer for the tam word அறிமுகப்படுத்து ends in an empty morpheme", () => {
+    const r = mapStems(
+      reply({
+        results: [
+          raw("a", {
+            choices: [{ stem: "s", class: NOUN, parse: { morphemes: ["s", ""], rootIndex: 0 } }],
+          }),
+        ],
+        complete: true,
+      }),
+      ["a"],
+    );
+    expect(r.ok && r.value.results[0]?.choices[0]?.parse).toEqual({
+      morphemes: ["s", ""],
+      rootIndex: 0,
+    });
+  });
+
+  it("refuses a parse whose root morpheme is empty", () => {
+    const r = mapStems(
+      reply({
+        results: [
+          raw("a", {
+            choices: [{ stem: "s", class: NOUN, parse: { morphemes: ["", "PL"], rootIndex: 0 } }],
+          }),
+        ],
+        complete: true,
+      }),
+      ["a"],
+    );
+    expect(r.ok).toBe(false);
+  });
+
   it("keeps a word's own status and stop: unavailable, accepted, and a word a deadline cut short", () => {
     const r = mapStems(
       reply({

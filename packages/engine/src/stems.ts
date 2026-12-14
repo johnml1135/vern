@@ -26,14 +26,16 @@ const STATUSES: readonly string[] = ["choices", "none", "accepted", "unavailable
 
 function mapParse(raw: unknown): StemParse | undefined {
   if (!isObj(raw) || !Array.isArray(raw.morphemes)) return undefined;
-  if (raw.morphemes.length === 0 || !raw.morphemes.every((m) => typeof m === "string" && m !== ""))
+  // An affix may be empty (a null affix, v0.39.32 on tam); the root is not.
+  if (raw.morphemes.length === 0 || !raw.morphemes.every((m) => typeof m === "string"))
     return undefined;
   const root = raw.rootIndex;
   if (
     typeof root !== "number" ||
     !Number.isInteger(root) ||
     root < 0 ||
-    root >= raw.morphemes.length
+    root >= raw.morphemes.length ||
+    raw.morphemes[root] === ""
   )
     return undefined;
   return { morphemes: raw.morphemes as string[], rootIndex: root };
