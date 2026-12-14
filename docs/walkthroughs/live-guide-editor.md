@@ -29,13 +29,13 @@ After, in the live editor, you see the page, not the markup:
 
 | Light | Dark |
 |---|---|
-| ![The Guide read as a page: file properties card, heading, vernacular word in green, Arabic span, interlinear](img/live-guide-mixed-scripts-light.png) | ![The same page in a dark theme](img/live-guide-mixed-scripts-dark.png) |
+| ![The Guide read as a page: file properties card, heading, vernacular word in green, Arabic span, an Arabic block drawn right to left, interlinear](img/live-guide-mixed-scripts-light.png) | ![The same page in a dark theme](img/live-guide-mixed-scripts-dark.png) |
 
 The file's front matter is a small "File properties" card. The vernacular word *kitabu* is green (your
 `vern.vernacular.color`). The Arabic words sit right-to-left in their own run, and the numerals and English around them
 stay where you wrote them.
 
-If the file names its writing systems in the front matter (`writingSystems:` with a `font`), that font is used for the
+If the file names its writing systems in the front matter (`writing-systems:`, one entry per language tag, with a `font`), that font is used for the
 text of that language. If it names none, the open project's are used; if there is no project, the editor font is used and
 nothing breaks. If a named font is not installed on your machine, the text falls back to the editor font.
 
@@ -45,7 +45,7 @@ Click in the paragraph "The word … is borrowed as kitabu". That line, and only
 
 | Light | Dark |
 |---|---|
-| ![The caret in the second paragraph: its [ ]{ws=ar} markup shown, the other lines still rendered](img/live-guide-caret-on-line-light.png) | ![The same in a dark theme](img/live-guide-caret-on-line-dark.png) |
+| ![The caret in the second paragraph: its [ ]{lang=ar} markup shown, the other lines still rendered](img/live-guide-caret-on-line-light.png) | ![The same in a dark theme](img/live-guide-caret-on-line-dark.png) |
 
 Type as you would in the text editor. The tab gets the dirty dot; **Ctrl+S** saves the file; **Ctrl+Z** and
 **Ctrl+Shift+Z** undo and redo (they are VS Code's own undo, so they also undo what the text editor beside it did);
@@ -123,11 +123,19 @@ was converted; the file on disk is whatever you saved.
 - **A very long Guide.** A 1,650-line Guide opens in about half a second and a keystroke is drawn in about 15 to 25 ms;
   the whole document is re-read on each edit, which is fine to about 5 MB and is the first thing to change after that.
 
+A whole stretch in one language is a block (the pictures above show one, with the dimmed `{lang=ar dir=rtl}` line over it): write `::: {lang=ar dir=rtl}` on its own line, a blank line, the text, a
+blank line, and `:::`. The live editor draws the block's lines in that language, in its direction and in its font; the
+sentence after it is back to plain page text. In the file, `lang=` takes a language tag (`ar`, `sw`, `qaa`), `.v` stands
+for the `vernacular:` line at the top, and `.a` for the `analysis:` line. Text with no mark is in no particular language.
+Older Guides written with `ws=` need `lang=` instead; `ws=` is no longer understood (the Problems panel says so).
+
 Known gap: each keystroke is its own undo step (#272).
 
 ## Persona review
 
 ### The Linguist (Ana)
+
+Change in this version: her Guide's language marks are FWMD's `lang=` tags and the front matter keeps one entry per tag under `writing-systems:`; the 1,650-line generated Guide opens in the live editor and the Guide view with no error, and the pictures show an Arabic block beside the vernacular word. She must convert an old Guide by hand (`ws=` to `lang=`).
 
 At the keyboard: writing the Grammar Guide for a language she does not speak, with a 1,650-line Guide (the tam Guide) and
 a few dozen `motif-query` cards. She reads it far more than she writes it. The walkthrough works for her: the Guide reads
@@ -144,6 +152,8 @@ preview has the same limit, it waits for Paratext 10); a right-to-left run with 
 the references as plain spaces, and the source form (isolated left-to-right) only on the caret's line.
 
 ### The Writer
+
+She meets the language block and `lang=` in a file she writes in. The words she needs are "a stretch in Arabic, right to left"; the file says it as `{lang=ar dir=rtl}`, which the page shows dimmed over the block and then draws as Arabic. Gap: nothing offers the tag list while she types it, and a file that still says `ws=` shows a warning in the Problems panel with `lang=` named, but is not converted for her (no automatic conversion, by decision).
 
 Touched only when a Guide is open; spell squiggles appear in the live editor as in the text editor, and a quick fix
 (Ignore "x", Add "x" to the word list, and the entries marked "(for linguists)") is offered from the squiggle's tooltip. The walkthrough works. Squiggles, Guide-check Problems and spell checking also follow a Guide that is open only in the live editor (#267).

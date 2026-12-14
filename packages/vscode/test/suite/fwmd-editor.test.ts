@@ -201,7 +201,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     // Cards and widgets above the paragraph used to be measured without their margins, so a click landed one line low.
     for (const [clicked, start, marked] of [
       ["borrowed", "The word [", "{.v}"],
-      ["numbers 1234", "[", "{ws=ar}"],
+      ["numbers 1234", "[", "{lang=ar}"],
     ] as const) {
       await live.frame.locator(".cm-line", { hasText: clicked }).first().click();
       await driver.page.keyboard.type("Q");
