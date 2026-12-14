@@ -88,13 +88,17 @@ suite("README screenshots", () => {
       { query: `entry:${m.entries.root}` },
     );
     assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
-    await vscode.commands.executeCommand("vern.searchView.focus");
-    await shoot("search", "light");
-
     // Words: the workspace's wordforms as Unknown, Accepted, Other language or Ignored.
     await vscode.commands.executeCommand("vern.words.focus");
     await until(() => api.wordsView().status === "done", "the Words view", 300_000);
     await shoot("words", "light");
+
+    // Search again with the other Vern views out of the way, so its results have the sidebar's whole height.
+    const others = ["vern.words", "vern.rootFinder", "vern.guide"];
+    for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    await shoot("search", "light");
+    for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
 
     // The Guide preview of the sample's own Guide.
     const gdoc = await vscode.workspace.openTextDocument(
