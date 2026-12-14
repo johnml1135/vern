@@ -715,9 +715,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     if (!editor) return undefined;
     const findings = controller.findings(editor.document.uri.toString());
     if (findings.length === 0) {
-      void vscode.window.showInformationMessage(
-        "Vern: no words not recognised in this document (yet).",
-      );
+      void vscode.window.showInformationMessage("Vern: every word in this document is recognized.");
       return undefined;
     }
     // After an edit the findings are those of the older text until the recheck lands: do not step to shifted places.

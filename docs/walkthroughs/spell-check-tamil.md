@@ -18,7 +18,7 @@ Open the text file. After a moment the status bar on the right says **Spell: on*
 
 **What you should see**
 
-- A wavy underline under each word the grammar does not recognise. In the passage only `தட்டச` on line 2 is underlined; `சென்றான்`, `செல்வாள்` and the other words are quiet.
+- A wavy underline under each word the grammar does not recognize. In the passage only `தட்டச` on line 2 is underlined; `சென்றான்`, `செல்வாள்` and the other words are quiet.
 - The Problems list (the number beside the problem icon in the status bar) says `"தட்டச" is not recognized by the grammar`, with the line and column.
 - Nothing is underlined twice, and nothing is underlined in text the grammar was not asked about.
 
@@ -67,7 +67,7 @@ Press `Ctrl+.` (or click **Quick Fix…**) with the cursor on the word.
 
 ## A very long list
 
-Open a 56,000-line word list. Vern checks every word, and the status bar at the bottom says the true total, for example "Spell: 44,734 words not recognised". VS Code draws only so many squiggles per file, so Vern gives it the 900 nearest to what you are looking at and moves them as you scroll: the words on screen are always marked, and the Problems panel shows the same window (the status tooltip says so).
+Open a 56,000-line word list. Vern checks every word, and the status bar at the bottom says the true total, for example "Spell: 44,734 words not recognized". VS Code draws only so many squiggles per file, so Vern gives it the 900 nearest to what you are looking at and moves them as you scroll: the words on screen are always marked, and the Problems panel shows the same window (the status tooltip says so).
 
 ![The last line of the 56,000-line list, its word marked, hover open and the total in the status bar](img/spell-56k-last-line.light.png)
 

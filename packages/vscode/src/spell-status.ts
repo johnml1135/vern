@@ -90,8 +90,8 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
       if (r.window) {
         const found = r.window.found.toLocaleString("en");
         return {
-          text: `$(check) Spell: ${found} words not recognised${skip}`,
-          tooltip: `Vern checked every word of this document and found ${found} not recognised. The editor and the Problems panel mark the ${r.window.marked.toLocaleString("en")} nearest to where you are looking and follow you as you scroll; click, or use Vern: Next Misspelling and Previous Misspelling, to step through all of them.${skipNote}`,
+          text: `$(check) Spell: ${found} words not recognized${skip}`,
+          tooltip: `Vern checked every word of this document and found ${found} not recognized. The editor and the Problems panel mark the ${r.window.marked.toLocaleString("en")} nearest to where you are looking and follow you as you scroll; click, or use Vern: Next Misspelling and Previous Misspelling, to step through all of them.${skipNote}`,
           action: { kind: "command", id: "vern.spell.nextMisspelling" },
         };
       }

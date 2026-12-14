@@ -260,7 +260,7 @@ process.stdin.resume();
     ]);
   });
 
-  it("recognises the flag in pangloss --describe, and its absence", () => {
+  it("recognizes the flag in pangloss --describe, and its absence", () => {
     const serve = (flags: string[]) => ({
       commands: [
         { name: "parse", flags: [] },

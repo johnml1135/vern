@@ -95,7 +95,7 @@ describe("the per-document spell status item (#225)", () => {
 
   it("says the true total when VS Code is given only a window of the findings (#283)", () => {
     const v = textOf(facts({ outcome: "on", window: { found: 44_734, marked: 2000 } }));
-    expect(v?.text).toBe("$(check) Spell: 44,734 words not recognised");
+    expect(v?.text).toBe("$(check) Spell: 44,734 words not recognized");
     expect(v?.tooltip).toContain("44,734");
     expect(v?.tooltip).toContain("2,000 nearest");
     expect(v?.action).toEqual({ kind: "command", id: "vern.spell.nextMisspelling" });
@@ -107,7 +107,7 @@ describe("the per-document spell status item (#225)", () => {
       }),
     );
     expect(some?.text).toBe(
-      "$(check) Spell: 5,000 words not recognised (some text skipped: no grammar for Tamil)",
+      "$(check) Spell: 5,000 words not recognized (some text skipped: no grammar for Tamil)",
     );
     // Every finding is marked: nothing to explain, the item is as before.
     expect(textOf(facts({ outcome: "on", window: { found: 40, marked: 40 } }))?.text).toBe(

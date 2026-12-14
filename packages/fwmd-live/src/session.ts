@@ -79,7 +79,7 @@ export class SyncSession {
 
   /**
    * The webview's changes become one edit of the document. The authority takes them at once, and the document's own
-   * event for them (the echo) is recognised and skipped when it comes.
+   * event for them (the echo) is recognized and skipped when it comes.
    */
   async push(msg: Extract<WebToHost, { type: "push" }>): Promise<void> {
     const a = this.authority;

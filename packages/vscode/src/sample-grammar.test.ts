@@ -217,7 +217,7 @@ describe("installSample", () => {
     expect(readdirSync(inside)).toEqual([]);
   });
 
-  it("recognises the FieldWorks default folders on every platform's spelling", async () => {
+  it("recognizes the FieldWorks default folders on every platform's spelling", async () => {
     expect(await isFieldWorksFolder("C:\\ProgramData\\SIL\\FieldWorks\\Projects\\x", [])).toBe(
       true,
     );

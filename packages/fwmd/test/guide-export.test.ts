@@ -59,7 +59,7 @@ const example = [
 const text = [section(1, `${query}\n\nText of one.`), section(2, example)].join("\n");
 
 describe("Guide export (record files, one per section)", () => {
-  it("is recognised, and a document is not", () => {
+  it("is recognized, and a document is not", () => {
     expect(isGuideExport(text)).toBe(true);
     expect(isGuideExport("---\nfwmd: 1\n---\n\nHello\n")).toBe(false);
   });

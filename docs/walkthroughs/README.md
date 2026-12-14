@@ -24,8 +24,9 @@ Every CI run uploads the pictures its integration suite took as the artifact `sc
 
 ```sh
 gh run download <run id> -n screens -D /tmp/screens
-# the 1440x900 CI screen is the window; a bigger local screen needs the crop (here +80+50 on a 1600x1000 one)
-magick /tmp/screens/spell-tamil-hover.png -crop 1440x900+80+50 +repage -colors 128 docs/walkthroughs/img/spell-tamil-hover.png
+# a screen picture is the whole window: crop it to the line and the popup, no frame (these offsets fit a 1600x1000 local screen)
+magick /tmp/screens/spell-tamil-hover.light.png -crop 900x190+430+120 +repage -colors 128 docs/walkthroughs/img/spell-tamil-hover.light.png
+# the same for .dark; the Quick Fix menu pictures use -crop 900x360+430+120 (the editor line and the menu, no black frame)
 ```
 
 Locally, the same pictures come from `xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration` after `node scripts/fetch-pangloss.mjs linux-x64`. Never run it on `DISPLAY=:0` (on WSL that opens windows on your desktop; the helper refuses). The helper needs ImageMagick's `import`, and the Tamil pictures need a Tamil font (`fonts-noto-core`), or they show boxes. CI installs both. A virtual display bigger than 1440x900 leaves black margins to crop.

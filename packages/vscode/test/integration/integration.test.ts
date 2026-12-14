@@ -355,7 +355,7 @@ suite("vern integration on the tam sample", () => {
     // The status says the true total, whatever VS Code is given.
     assert.strictEqual(
       api.spellStatusText(),
-      `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognised`,
+      `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognized`,
     );
     // VS Code is given a window of at most 900 findings (the extension host keeps only the first 1,000 per file, extHostDiagnostics.ts, and getDiagnostics is the untruncated host side, so the published count is what must stay under that), the one around what the
     // editor shows: at the top there are marks for the top and none for line 56,000.

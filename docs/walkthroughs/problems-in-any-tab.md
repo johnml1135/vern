@@ -23,7 +23,7 @@ What you should see:
 
 - A warning for each interlinear example whose lines do not pair up ("The word line has 2 token(s), the morphemes line 2
   and the gloss line 1"), from `vern (Motif rule)`.
-- A note for each word the grammar does not recognise ("tada" is not recognized by the grammar), from `Vern spell`.
+- A note for each word the grammar does not recognize ("tada" is not recognized by the grammar), from `Vern spell`.
 - Where a project is open, a warning when a morpheme in an example matches no lexical entry (No lexical entry has a form matching "taga"), from the live check against the grammar.
 
 | Before | After |
