@@ -2,12 +2,16 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { BackupResult } from "./backup.ts";
 import {
+  BACKUP,
+  BACKUP_LABEL,
   BROWSE,
-  CHOOSE,
+  BROWSE_LABEL,
   type ChoiceUi,
   chooseProject,
   folderToRemember,
+  pickerRows,
 } from "./project-choice.ts";
 import type { ProjectEntry } from "./projects.ts";
 
@@ -21,10 +25,14 @@ const touch = (path: string) => {
 interface Over {
   /** What the file picker answers. */
   browse?: string;
-  /** What the warning's button click answers (default: the CHOOSE button). */
+  /** What the warning's button click answers (default: the BROWSE_LABEL button). */
   click?: string;
-  /** The project row picked, or `BROWSE` for the "Choose a .fwdata file…" row. */
-  pick?: number | typeof BROWSE;
+  /** The project row picked, or `BROWSE` / `BACKUP` for the two extra rows. */
+  pick?: number | typeof BROWSE | typeof BACKUP;
+  /** What the backup file picker answers. */
+  backup?: string;
+  /** What unpacking the backup answers. */
+  unpacked?: BackupResult;
 }
 
 function harness(over: Over = {}) {
@@ -35,23 +43,30 @@ function harness(over: Over = {}) {
   const ui: ChoiceUi = {
     warn: async (message, ...buttons) => {
       warnings.push({ message, buttons });
-      return buttons.length > 0 ? (over.click ?? CHOOSE) : undefined;
+      return buttons.length > 0 ? (over.click ?? BROWSE_LABEL) : undefined;
     },
     pick: async (projects) => {
       listed.push([...projects]);
-      return over.pick === BROWSE ? BROWSE : projects[over.pick ?? 0];
+      return over.pick === BROWSE || over.pick === BACKUP ? over.pick : projects[over.pick ?? 0];
     },
     browse: async () => {
       browsed++;
       return over.browse;
     },
+    browseBackup: async () => over.backup,
   };
+  const unpacked: string[] = [];
   return {
     ui,
     warnings,
     listed,
     remembered,
     browsed: () => browsed,
+    unpacked,
+    openBackup: async (file: string): Promise<BackupResult> => {
+      unpacked.push(file);
+      return over.unpacked ?? { kind: "refused", message: "unset" };
+    },
     remember: (f: string) => void remembered.push(f),
   };
 }
@@ -64,8 +79,10 @@ const input = (
   platformDefault: "",
   remembered: undefined,
   samples: [],
+  backups: join(tmpdir(), "vern-choice-no-backups"),
   current: undefined,
   remember: h.remember,
+  openBackup: h.openBackup,
   ui: h.ui,
   ...over,
 });
@@ -76,7 +93,7 @@ describe("choosing a project (#226)", () => {
     expect(await chooseProject(input(h))).toBeUndefined();
     expect(h.warnings[0]?.message).toBe("Vern: no FieldWorks projects folder is set.");
     expect(h.warnings[0]?.message).not.toContain('""');
-    expect(h.warnings[0]?.buttons).toEqual([CHOOSE]);
+    expect(h.warnings[0]?.buttons).toEqual([BROWSE_LABEL, BACKUP_LABEL]);
     expect(h.browsed()).toBe(1);
   });
 
@@ -137,7 +154,7 @@ describe("choosing a project (#226)", () => {
     const h = harness();
     await chooseProject(input(h, { configured: empty }));
     expect(h.warnings[0]?.message).toBe(`Vern: no .fwdata projects under "${empty}".`);
-    expect(h.warnings[0]?.buttons).toEqual([CHOOSE]);
+    expect(h.warnings[0]?.buttons).toEqual([BROWSE_LABEL, BACKUP_LABEL]);
   });
 
   it("declining the warning's button never opens the picker", async () => {
@@ -196,5 +213,126 @@ describe("choosing a project (#226)", () => {
     const h = harness();
     await chooseProject(input(h, { remembered: samples, samples: [samples] }));
     expect(h.listed[0]?.map((p) => p.path)).toEqual([tam]);
+  });
+
+  describe("browse and backup (#307)", () => {
+    it("the picker rows end with both entries and mark a sample and a backup copy", () => {
+      const rows = pickerRows(
+        [
+          { name: "mine", path: "/p/mine.fwdata" },
+          { name: "tam", path: "/s/tam.fwdata", sample: true },
+          { name: "P", path: "/b/P.fwdata", backup: "P 2026.fwbackup" },
+        ],
+        "/p/mine.fwdata",
+      );
+      expect(rows.map((r) => [r.label, r.description])).toEqual([
+        ["mine", "current"],
+        ["tam", "sample grammar"],
+        ["P", "from backup P 2026.fwbackup"],
+        ["Browse for a project…", undefined],
+        ["Open a FieldWorks backup…", undefined],
+      ]);
+      expect(rows.slice(-2).map((r) => r.value)).toEqual([BROWSE, BACKUP]);
+    });
+
+    it("Browse takes a project folder with one project and remembers it", async () => {
+      const dir = tmp();
+      const file = touch(join(dir, "mine", "mine.fwdata"));
+      const h = harness({ browse: join(dir, "mine") });
+      expect(await chooseProject(input(h))).toBe(file);
+      expect(h.remembered).toEqual([dir]);
+    });
+
+    it("Browse takes a folder of several projects, asks which, and remembers the folder", async () => {
+      const dir = tmp();
+      touch(join(dir, "a", "a.fwdata"));
+      const b = touch(join(dir, "b", "b.fwdata"));
+      const h = harness({ browse: dir, pick: 1 });
+      expect(await chooseProject(input(h))).toBe(b);
+      expect(h.remembered).toEqual([dir]);
+      expect(h.listed[0]?.map((p) => p.name)).toEqual(["a", "b"]);
+    });
+
+    it("Browse says so for a folder with no .fwdata and remembers nothing", async () => {
+      const dir = tmp();
+      const h = harness({ browse: dir });
+      expect(await chooseProject(input(h))).toBeUndefined();
+      expect(h.remembered).toEqual([]);
+      expect(h.warnings.at(-1)?.message).toBe(`Vern: no .fwdata project in "${dir}".`);
+    });
+
+    it("a remembered browse choice is listed next time", async () => {
+      const dir = tmp();
+      const file = touch(join(dir, "mine", "mine.fwdata"));
+      const first = harness({ browse: file });
+      await chooseProject(input(first));
+      const next = harness();
+      expect(await chooseProject(input(next, { remembered: first.remembered[0] }))).toBe(file);
+    });
+
+    it("the backup entry opens the chosen file through the unpacker and returns its project", async () => {
+      const dir = tmp();
+      const backup = join(dir, "x.fwbackup");
+      writeFileSync(backup, "zip");
+      const fwdata = join(dir, "unpacked", "X.fwdata");
+      const only = harness({
+        click: BACKUP_LABEL,
+        backup,
+        unpacked: { kind: "opened", dir, fwdata, reused: false },
+      });
+      expect(await chooseProject(input(only))).toBe(fwdata);
+      expect(only.unpacked).toEqual([backup]);
+      expect(only.remembered).toEqual([]);
+    });
+
+    it("a refused backup says why and opens nothing; a cancelled one is silent", async () => {
+      const dir = tmp();
+      const backup = join(dir, "x.fwbackup");
+      writeFileSync(backup, "zip");
+      const refused = harness({
+        click: BACKUP_LABEL,
+        backup,
+        unpacked: { kind: "refused", message: "Vern: no project." },
+      });
+      expect(await chooseProject(input(refused))).toBeUndefined();
+      expect(refused.warnings.at(-1)?.message).toBe("Vern: no project.");
+      const cancelled = harness({ click: BACKUP_LABEL, backup, unpacked: { kind: "cancelled" } });
+      expect(await chooseProject(input(cancelled))).toBeUndefined();
+      expect(cancelled.warnings).toHaveLength(1);
+      const none = harness({ click: BACKUP_LABEL });
+      expect(await chooseProject(input(none))).toBeUndefined();
+      expect(none.unpacked).toEqual([]);
+    });
+
+    it("an unpacked backup is a row marked from its backup, after the person's projects", async () => {
+      const dir = tmp();
+      const mine = touch(join(dir, "mine", "mine.fwdata"));
+      const backups = tmp();
+      const folder = join(backups, "P-abc");
+      const copy = touch(join(folder, "P.fwdata"));
+      writeFileSync(
+        join(folder, ".vern-backup.json"),
+        JSON.stringify({ file: "P.fwbackup", sha256: "abc", fwdata: "P.fwdata" }),
+      );
+      const h = harness({ pick: 1 });
+      expect(await chooseProject(input(h, { configured: dir, backups }))).toBe(copy);
+      expect(h.listed[0]?.map((p) => [p.path, p.backup])).toEqual([
+        [mine, undefined],
+        [copy, "P.fwbackup"],
+      ]);
+    });
+
+    it("with only an unpacked backup, it is still offered with no warning", async () => {
+      const backups = tmp();
+      const folder = join(backups, "P-abc");
+      const copy = touch(join(folder, "P.fwdata"));
+      writeFileSync(
+        join(folder, ".vern-backup.json"),
+        JSON.stringify({ file: "P.fwbackup", sha256: "abc", fwdata: "P.fwdata" }),
+      );
+      const h = harness();
+      expect(await chooseProject(input(h, { backups }))).toBe(copy);
+      expect(h.warnings).toEqual([]);
+    });
   });
 });

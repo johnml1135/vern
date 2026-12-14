@@ -14,6 +14,7 @@ import {
 import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, EntryChoice, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
+import { openBackup } from "./backup.ts";
 import { locateBinary, resolveBinary } from "./binary.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
@@ -40,11 +41,11 @@ import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import {
-  BROWSE,
-  CHOOSE,
   type ChoiceInput,
   type ChoiceUi,
   chooseProject,
+  openBackupFile,
+  pickerRows,
 } from "./project-choice.ts";
 import { ProjectSession } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
@@ -392,16 +393,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     output,
     statusItem,
     { dispose: () => void engineSession.dispose() },
-    // `vern.pickProject` takes an optional `{ path }` so tests can skip the QuickPick.
-    vscode.commands.registerCommand("vern.pickProject", async (arg?: { path?: string }) => {
-      const pick = await pickProject(arg);
-      if (!pick || !(await openPicked(pick))) return undefined;
-      // The previous project's serve stays resident until idle or evicted, so going back to it is instant.
-      render();
-      projectChanged.fire();
-      notifyUnsaved((m) => vscode.window.showInformationMessage(m));
-      return pick;
-    }),
+    // `vern.pickProject` takes an optional `{ path }` (or `{ backup }`, a .fwbackup to unpack) so tests can skip the QuickPick.
+    vscode.commands.registerCommand(
+      "vern.pickProject",
+      async (arg?: { path?: string; backup?: string }) => {
+        const pick = await pickProject(arg);
+        if (!pick || !(await openPicked(pick))) return undefined;
+        // The previous project's serve stays resident until idle or evicted, so going back to it is instant.
+        render();
+        projectChanged.fire();
+        notifyUnsaved((m) => vscode.window.showInformationMessage(m));
+        return pick;
+      },
+    ),
     vscode.commands.registerCommand("vern.reloadProject", async () => {
       if (!session.project) {
         void vscode.window.showWarningMessage("Vern: no project is open. Run Pick Project first.");
@@ -599,8 +603,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     ]);
   }
 
-  async function pickProject(arg?: { path?: string }): Promise<string | undefined> {
+  async function pickProject(arg?: {
+    path?: string;
+    backup?: string;
+  }): Promise<string | undefined> {
     if (arg?.path) return arg.path;
+    // `{ backup }` skips both dialogs, for tests (#307): the same unpack the "Open a FieldWorks backup…" row runs.
+    if (arg?.backup) return openBackupFile(await projectChoiceInput(quickPickUi), arg.backup);
     return chooseProject(await projectChoiceInput(quickPickUi));
   }
 
@@ -615,6 +624,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           return undefined;
         },
         browse: async () => undefined,
+        browseBackup: async () => undefined,
       }),
     );
     return listed;
@@ -627,6 +637,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       platformDefault: defaultProjectsFolder(process.platform, process.env),
       remembered: context.globalState.get<string>(CHOSEN_FOLDER_KEY),
       samples: await sampleProjectFolders(),
+      backups: backupsFolder,
+      openBackup: unpackWithProgress,
       current: project(),
       // Extension state, not a setting: the person's settings are never written without being asked.
       remember: (folder) => context.globalState.update(CHOSEN_FOLDER_KEY, folder),
@@ -634,33 +646,76 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     };
   }
 
+  /** Unpacked FieldWorks backups: Vern's own copies, one folder per backup (#307). */
+  const backupsFolder = join(context.globalStorageUri.fsPath, "backups");
+
+  const unpackWithProgress: ChoiceInput["openBackup"] = (file) =>
+    Promise.resolve(
+      vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `Vern: unpacking a copy of ${basename(file)}`,
+          cancellable: true,
+        },
+        (progress, token) => {
+          const abort = new AbortController();
+          token.onCancellationRequested(() => abort.abort(new Error("cancelled")));
+          let shown = 0;
+          return openBackup({
+            file,
+            root: backupsFolder,
+            signal: abort.signal,
+            onProgress: (done, total) => {
+              const pct = total > 0 ? Math.floor((done / total) * 100) : 0;
+              if (pct > shown) progress.report({ increment: pct - shown, message: `${pct}%` });
+              shown = Math.max(shown, pct);
+            },
+          });
+        },
+      ),
+    );
+
   const quickPickUi: ChoiceUi = {
     warn: async (message, ...buttons) => vscode.window.showWarningMessage(message, ...buttons),
     pick: async (projects, cur) => {
-      const choose = { label: CHOOSE, description: undefined, detail: undefined };
       const item = await vscode.window.showQuickPick(
-        [
-          ...projects.map((p) => ({
-            label: p.name,
-            description: p.path === cur ? "current" : p.sample ? "sample grammar" : undefined,
-            detail: p.path,
-          })),
-          choose,
-        ],
+        pickerRows(projects, cur).map((r) => ({ ...r })),
         { placeHolder: "Pick a FieldWorks project (read only)" },
       );
-      if (!item) return undefined;
-      return item === choose ? BROWSE : projects.find((p) => p.path === item.detail);
+      return item?.value;
     },
-    browse: async () =>
+    browse: async () => {
+      // A dialog that takes files and folders shows folders only on Linux and Windows, so the person says which.
+      const file = "A project file (.fwdata)";
+      const folder = "A project folder";
+      const kind = await vscode.window.showQuickPick([file, folder], {
+        placeHolder: "Browse for a FieldWorks project (read only)",
+      });
+      if (!kind) return undefined;
+      return (
+        await vscode.window.showOpenDialog({
+          canSelectFiles: kind === file,
+          canSelectFolders: kind === folder,
+          canSelectMany: false,
+          ...(kind === file ? { filters: { "FieldWorks project": ["fwdata"] } } : {}),
+          openLabel: "Choose",
+          title:
+            kind === file
+              ? "Choose a FieldWorks project (.fwdata file, read only)"
+              : "Choose a FieldWorks project folder (read only)",
+        })
+      )?.[0]?.fsPath;
+    },
+    browseBackup: async () =>
       (
         await vscode.window.showOpenDialog({
           canSelectFiles: true,
           canSelectFolders: false,
           canSelectMany: false,
-          filters: { "FieldWorks project": ["fwdata"] },
-          openLabel: "Choose",
-          title: "Choose a FieldWorks project (.fwdata file, read only)",
+          filters: { "FieldWorks backup": ["fwbackup"] },
+          openLabel: "Open a copy",
+          title:
+            "Open a FieldWorks backup (.fwbackup; Vern unpacks a copy, the backup is not changed)",
         })
       )?.[0]?.fsPath,
   };
