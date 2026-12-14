@@ -61,6 +61,7 @@ describe("the Vern sidebar contribution (#135)", () => {
       "vern.words.language",
       "vern.words.refresh",
       "vern.words.open",
+      "vern.words.reveal",
       "vern.words.addWord",
       "vern.words.ignoreWord",
     ])

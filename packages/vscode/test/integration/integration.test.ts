@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { extractFiles, ServeEngine, type SourceFile, wordsOfExtraction } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
@@ -626,21 +627,41 @@ suite("vern integration on the tam sample", () => {
   });
 
   test("the Words view's Unknown group lists every unrecognised word of the folder with its tokens and files, and its quick fixes work (#280)", async () => {
-    // The folder read directly, with no PanGloss and no extension code: Tamil words, tokens and files per word.
+    // The folder read directly, without the Words view: the same extractor and the same PanGloss word splitter vern
+    // uses, applied to every file under the workspace (dot folders such as .pangloss are not read), tokens and files
+    // per word.
     const direct = new Map<string, Map<string, number>>();
-    const walk = (dir: string, rel: string) => {
-      for (const e of readdirSync(join(dir, rel), { withFileTypes: true })) {
-        const r = `${rel}/${e.name}`;
-        if (e.isDirectory()) walk(dir, r);
-        else
-          for (const w of readFileSync(join(dir, r), "utf8").match(/[\u0B80-\u0BFF]+/g) ?? []) {
-            const files = direct.get(w) ?? new Map<string, number>();
-            files.set(r, (files.get(r) ?? 0) + 1);
-            direct.set(w, files);
-          }
+    const reader = new ServeEngine({ command: bin as string, readyTimeoutMs: 120_000 });
+    try {
+      assert.ok(
+        (await reader.loadProject(m.project)).ok,
+        "the direct reader loads the sample project",
+      );
+      const sources: SourceFile[] = [];
+      const walk = (rel: string) => {
+        for (const e of readdirSync(join(m.workspace, rel), { withFileTypes: true })) {
+          if (e.name.startsWith(".")) continue;
+          const r = rel === "" ? e.name : `${rel}/${e.name}`;
+          if (e.isDirectory()) walk(r);
+          else sources.push({ path: r, text: readFileSync(join(m.workspace, r), "utf8") });
+        }
+      };
+      walk("");
+      for (const x of await extractFiles(sources)) {
+        if (!("extraction" in x)) continue;
+        const { words, failed } = await wordsOfExtraction(x.file, x.extraction, {
+          segmenter: reader,
+        });
+        assert.strictEqual(failed, undefined, `${x.file.path}: segmentation`);
+        for (const w of words) {
+          const files = direct.get(w.text) ?? new Map<string, number>();
+          files.set(x.file.path, (files.get(x.file.path) ?? 0) + 1);
+          direct.set(w.text, files);
+        }
       }
-    };
-    walk(m.workspace, "corpus");
+    } finally {
+      await reader.dispose();
+    }
 
     await vscode.commands.executeCommand("vern.words.focus");
     await timed("words", "the Words view reads and checks the folder", async () => {
@@ -658,27 +679,23 @@ suite("vern integration on the tam sample", () => {
     const project = found.l.project;
     assert.ok(project, "the unknown words belong to the tam project");
 
-    // Every row of the group is a word of the folder, with the tokens and files a direct read counts.
+    // Every word the view lists, in every group of the language, has exactly the tokens and files a direct read counts.
     assert.ok(found.g.words.length >= m.unknown.length);
-    // A row the direct read cannot count is a piece PanGloss's segmenter cut from a longer word of the folder (the
-    // Tamil ஃ, a joiner): it has no whitespace-separated token of its own, or fewer than the segmenter finds. Every
-    // other row must match exactly, and the planted words below match exactly.
-    const longer = [...direct.keys()];
-    const pieces: string[] = [];
-    for (const row of found.g.words) {
-      const files = direct.get(row.word);
-      const tokens = files ? [...files.values()].reduce((a, b) => a + b, 0) : 0;
-      if (files && row.count === tokens && row.files === files.size) continue;
-      assert.ok(
-        longer.some((w) => w !== row.word && w.includes(row.word)),
-        `${row.word}: ${row.count} tokens in ${row.files} files, a direct read finds ${tokens} in ${files?.size ?? 0}`,
-      );
-      pieces.push(row.word);
-    }
-    console.log(
-      `[integration] ${found.g.words.length} unknown words, ${pieces.length} cut from longer words`,
+    const differ: string[] = [];
+    for (const g of found.l.groups)
+      for (const row of g.words) {
+        const files = direct.get(row.word);
+        const tokens = files ? [...files.values()].reduce((a, b) => a + b, 0) : 0;
+        if (row.count !== tokens || row.files !== (files?.size ?? 0))
+          differ.push(
+            `${row.word} (${g.key}): view ${row.count} in ${row.files}, direct ${tokens} in ${files?.size ?? 0}`,
+          );
+      }
+    assert.deepStrictEqual(
+      differ.slice(0, 20),
+      [],
+      `${differ.length} words differ from a direct read`,
     );
-    assert.ok(pieces.length * 20 <= found.g.words.length, "most rows match a direct read exactly");
     // The planted words: exactly their planted counts, files and file:line places.
     for (const u of m.unknown) {
       const entry: { count: number; files: number } | undefined = found.g.words.find(
@@ -694,6 +711,11 @@ suite("vern integration on the tam sample", () => {
       for (const p of places) assert.strictEqual(p.line, 0, `${u.word} in ${p.path}: line`);
     }
 
+    // Open the first planted word so the picture shows its files and lines.
+    await vscode.commands.executeCommand("vern.words.reveal", {
+      project,
+      word: m.unknown[0]?.word,
+    });
     await takeScreenshot("folder-unknown-words", { theme: "both", settleMs: 2500 });
 
     // Quick fixes from the group: Ignore word and Add to Word List take a word out of Unknown.

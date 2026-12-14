@@ -403,6 +403,22 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
 
   const tree: vscode.TreeDataProvider<Node> = {
     onDidChangeTreeData: treeChanged.event,
+    getParent(n) {
+      const v = controller.view();
+      if (n.kind === "language") return undefined;
+      const lang = v.languages.find((l) => l.project === n.project);
+      const single =
+        visibleLanguages(v.languages, language).length === 1 &&
+        (language !== ALL_LANGUAGES || v.languages.length === 1);
+      if (n.kind === "group") return single || !lang ? undefined : { kind: "language", view: lang };
+      if (n.kind === "word") {
+        const group = lang?.groups.find((g) => g.key === n.group);
+        return group ? { kind: "group", project: n.project, group } : undefined;
+      }
+      const group = lang?.groups.find((g) => g.words.some((w) => w.word === n.word));
+      const row = group?.words.find((w) => w.word === n.word);
+      return group && row ? { kind: "word", project: n.project, group: group.key, row } : undefined;
+    },
     getChildren(n) {
       const v = controller.view();
       if (!n) {
@@ -638,6 +654,21 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       treeChanged.fire(undefined);
     }),
     vscode.commands.registerCommand("vern.words.open", open),
+    // Opens a word in the tree, showing the files it is in (the walkthrough's picture, and "reveal" for a test).
+    vscode.commands.registerCommand(
+      "vern.words.reveal",
+      async (arg: { project?: string; word: string }) => {
+        const lang = controller.view().languages.find((l) => l.project === arg.project);
+        for (const group of lang?.groups ?? []) {
+          const row = group.words.find((w) => w.word === arg.word);
+          if (row)
+            return treeView.reveal(
+              { kind: "word", project: arg.project, group: group.key, row },
+              { select: true, focus: true, expand: true },
+            );
+        }
+      },
+    ),
     vscode.commands.registerCommand("vern.words.addWord", (n?: Node) =>
       decide(n, "vern.spell.addWord"),
     ),

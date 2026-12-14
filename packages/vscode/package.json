@@ -223,6 +223,10 @@
         "title": "Vern: Open a Word's Place"
       },
       {
+        "command": "vern.words.reveal",
+        "title": "Vern: Show a Word in the Words View"
+      },
+      {
         "command": "vern.words.addWord",
         "title": "Add to Word List",
         "icon": "$(add)"
@@ -694,6 +698,10 @@
         },
         {
           "command": "vern.words.open",
+          "when": "false"
+        },
+        {
+          "command": "vern.words.reveal",
           "when": "false"
         },
         {

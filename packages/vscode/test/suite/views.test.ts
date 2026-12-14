@@ -34,6 +34,7 @@ suite("vern sidebar views (#135)", () => {
       "vern.words.filter",
       "vern.words.refresh",
       "vern.words.open",
+      "vern.words.reveal",
       "vern.words.addWord",
       "vern.words.ignoreWord",
       "vern.wordReport",
