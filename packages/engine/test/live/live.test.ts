@@ -11,14 +11,12 @@ import { parseTranscript } from "../../src/fake-pangloss.ts";
 import {
   buildCostTable,
   bundledLayout,
-  COST_TABLE_CAPABILITY,
   confirmWord,
   describeHasStemClasses,
   ServeClient,
   ServeEngine,
   type ServeError,
   screenMorphemes,
-  supportsOp,
 } from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
@@ -81,26 +79,26 @@ describe.skipIf(!bin || !fwdata)("live ServeEngine", () => {
 });
 
 describe.skipIf(!bin || !fwdata)("live suggest with a cost table (#301)", () => {
-  // The table is sent only to a PanGloss that lists `suggest.costTable` (first in v0.39.32); on an older pin
-  // the test says so and stops, so the pin bump to v0.39.32 or later is what turns it on.
+  // Sent straight through the client: v0.39.32 lists the table in `--describe` (`serveOps.suggest.costTable`), not
+  // in `ready.capabilities`, so `ServeEngine` does not send it yet. An older binary refuses the field, so skip there.
   it("gets no bad_request for the table vern generates", async (ctx) => {
-    const engine = new ServeEngine({
+    const describe = JSON.parse(execFileSync(bin as string, ["--describe"], { encoding: "utf8" }));
+    if (!describe.interfaces?.serveOps?.suggest?.costTable) return ctx.skip();
+    const layout = bundledLayout("fr-windows");
+    if (!layout) throw new Error("no fr-windows layout");
+    const client = new ServeClient({
       command: bin as string,
+      args: ["serve", "--project", fwdata as string, "--guess=false"],
       readyTimeoutMs: 60_000,
-      guess: false,
     });
     try {
-      expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
-      if (!supportsOp(engine, COST_TABLE_CAPABILITY)) return ctx.skip();
-      const layout = bundledLayout("fr-windows");
-      if (!layout) throw new Error("no fr-windows layout");
-      const r = await engine.suggest("taga", {
-        costTable: buildCostTable(layout),
-        maxSuggestions: 5,
-      });
-      expect(r.ok ? "ok" : r.error).toBe("ok");
+      await client.start();
+      const r = (await client
+        .request("suggest", { word: "taga", costTable: buildCostTable(layout) })
+        .catch((e: unknown) => e)) as { code?: string; message?: string; type?: string };
+      expect(r.code === undefined ? "ok" : `${r.code}: ${r.message}`).toBe("ok");
     } finally {
-      await engine.dispose();
+      await client.dispose();
     }
   });
 });

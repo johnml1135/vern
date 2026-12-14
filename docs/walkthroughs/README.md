@@ -5,6 +5,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Open a Guide that Motif exported](open-a-guide.md)
 - [Work in a Guide: outline, folding and Run checks](working-in-a-guide.md)
 - [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy
+- [When spelling suggestions stop with a warning](suggest-refused.md)
 
 ## How to write one
 
