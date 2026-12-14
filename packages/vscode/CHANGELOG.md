@@ -6,7 +6,18 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
-## Unreleased
+## 0.4.0 (Preview)
+
+The first release on the Visual Studio Marketplace. Earlier versions (0.1.0 to 0.3.1) were never published; their notes stay below for the record.
+
+What a new user gets:
+
+- Spell check from a FieldWorks grammar: a word the grammar does not accept gets a squiggle, with quick fixes to ignore it or add a stem.
+- Hover a word for its parse, morphs and glosses; search every word in your files by root, gloss, category or entry.
+- A Words view and a Word Report of what the grammar accepts and rejects in your workspace.
+- A Grammar Guide editor with outline, checks and a preview, plus a download of a public sample grammar to try it all without a FieldWorks project.
+
+Changes since 0.3.1:
 
 ### New
 
@@ -18,7 +29,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## 0.3.1 (Preview)
 
-First Visual Studio Marketplace release. Changes since 0.2.0:
+Never published: 0.4.0 is the first Marketplace release. Changes since 0.2.0:
 
 ### Marketplace
 

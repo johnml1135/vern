@@ -1,6 +1,6 @@
 # Getting started
 
-Vern is a tech demo. These steps cover what works in v0.2.0. The [README](../README.md) has screenshots and the list of what waits for PanGloss.
+Vern is a Preview release. These steps cover what works in 0.4.0. The [README](../README.md) has screenshots and the list of what waits for PanGloss.
 
 ## Install
 

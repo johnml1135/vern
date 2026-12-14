@@ -4,6 +4,8 @@
 
 Vern checks the words in your VS Code workspace against a FieldWorks project's grammar. It uses [PanGloss](https://github.com/sillsdev/PanGloss), a morphological parser for FieldWorks and [Motif](https://github.com/sillsdev/motif) grammars. Vern only reads your project. It never writes to FieldWorks.
 
+Vern is also an example of putting PanGloss into an app of your own: the extension runs PanGloss as a local process and builds spell check, hover, search and reports on its answers. If you want to do the same, read [How vern uses PanGloss](https://github.com/johnml1135/vern#how-vern-uses-pangloss) in the repository README.
+
 ## What it does
 
 - **Spell check from the grammar.** A word the grammar does not accept gets a squiggle; in a very long list the squiggles follow the lines you are looking at, the status bar gives the true total, and Next/Previous Misspelling step through all of them. Severity, an ignore list, a word list and limits are settings. A span in a language with no grammar project can use that language's Hunspell dictionary, which Vern offers to download once per language with its licence shown first.
@@ -27,7 +29,7 @@ The pictures are rendered by a script on the public Tamil sample grammar.
 
 ## What you need
 
-- **A FieldWorks project.** Vern reads the project's `.fwdata` file as last saved, so save in FieldWorks first. Run `Vern: Pick FieldWorks Project`. Vern looks in `vern.projectsFolder`, or in `C:\ProgramData\SIL\FieldWorks\Projects` when that is empty. To try Vern without a project, run `Vern: Download sample grammar`, which fetches a published sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars) once a sample is pinned in the build.
+- **A FieldWorks project.** Vern reads the project's `.fwdata` file as last saved, so save in FieldWorks first. Run `Vern: Pick FieldWorks Project`. Vern looks in `vern.projectsFolder`, or in `C:\ProgramData\SIL\FieldWorks\Projects` when that is empty. To try Vern without a project, run `Vern: Download sample grammar`, which fetches a published Tamil sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars), checked against a pinned sha256, and shows its licence first.
 - **A supported platform.** Vern publishes one build per platform: Windows x64 and arm64, Linux x64, arm64 and armhf, Alpine Linux x64 and arm64, macOS x64 and macOS arm64 (every platform VS Code ships for, except web). VS Code picks the right one. The Linux armhf build was smoke-tested only under qemu. The macOS PanGloss binaries are unsigned and have not been tested on a Mac, so Gatekeeper may block them. There is no web version.
 - **VS Code 1.100 or later.**
 

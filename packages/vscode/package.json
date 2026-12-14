@@ -30,6 +30,10 @@
   },
   "homepage": "https://github.com/johnml1135/vern#readme",
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#2F4F2F",
+    "theme": "dark"
+  },
   "private": true,
   "version": "0.0.0",
   "type": "module",
