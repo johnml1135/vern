@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SEVERITY,
   findMisspellings,
-  foreignLetters,
+  marksOf,
   messageOf,
   PREPARING_LABEL,
   quickFixes,
@@ -141,7 +141,14 @@ describe("findMisspellings", () => {
       verdicts: async () => ({
         ok: true as const,
         value: new Map([
-          [word, { status: "incomplete" as const, limits: ["invalid_shape"] }],
+          [
+            word,
+            {
+              status: "incomplete" as const,
+              limits: ["invalid_shape"],
+              foreignLetters: [{ at: 4, letter: "x", script: "Latn" }],
+            },
+          ],
           ["slow", { status: "incomplete" as const, limits: ["timed_out"] }],
         ]),
       }),
@@ -150,9 +157,14 @@ describe("findMisspellings", () => {
     const out = await findMisspellings(words, () => stub);
     // On by default at the misspelled level; the time-bound word stays off.
     expect(out).toHaveLength(1);
-    expect(out?.[0]).toMatchObject({ category: "invalidShape", letters: ["x"] });
+    expect(out?.[0]).toMatchObject({
+      category: "invalidShape",
+      marks: [{ start: 4, end: 5, letter: "x", script: "Latn" }],
+    });
     expect(DEFAULT_SEVERITY.invalidShape).toBe(DEFAULT_SEVERITY.misspelled);
-    expect(messageOf(out?.[0] as never)).toBe(`"${word}" has a letter Tamil does not use: x.`);
+    expect(messageOf(out?.[0] as never)).toBe(
+      `"${word}" has a letter Tamil does not use: x (Latin).`,
+    );
     expect(
       await findMisspellings(words, () => stub, {
         severity: { ...DEFAULT_SEVERITY, invalidShape: "off" },
@@ -160,26 +172,43 @@ describe("findMisspellings", () => {
     ).toEqual([]);
   });
 
-  it("names letters from the language's script, never from the words checked with it (#238)", () => {
-    expect(foreignLetters("செல்x", "ta")).toEqual(["x"]);
-    // A word wholly in the language's script names none: the alphabet is not guessed from other words.
-    expect(foreignLetters("செல்", "ta")).toEqual([]);
-    // A word wholly outside it names every letter.
-    expect(foreignLetters("abcb", "ta")).toEqual(["a", "b", "c"]);
-    // A Latin-script language cannot name an unused Latin letter, but names a foreign-script one.
-    expect(foreignLetters("kitxbu", "sw")).toEqual([]);
-    expect(foreignLetters("kit\u0436bu", "sw")).toEqual(["\u0436"]);
-    // No language: the script most letters are in.
-    expect(foreignLetters("செல்x")).toEqual(["x"]);
-    // Tags whose likely script is Hans, Hant, Jpan or Kore are not Unicode scripts; they must not throw (#238 batch).
-    for (const lang of ["zh", "yue", "ja", "ko"]) {
-      expect(() => foreignLetters("abc", lang), lang).not.toThrow();
-      expect(foreignLetters("abc", lang), lang).toEqual(["a", "b", "c"]);
-    }
-    expect(foreignLetters("你好x", "zh")).toEqual(["x"]);
-    expect(foreignLetters("你好x", "yue")).toEqual(["x"]);
-    expect(foreignLetters("ひカ字x", "ja")).toEqual(["x"]);
-    expect(foreignLetters("한글x", "ko")).toEqual(["x"]);
+  it("places PanGloss's foreignLetters in the document, in UTF-16 units from code points", () => {
+    // An astral letter before the foreign one: PanGloss's code point 3 is UTF-16 unit 4.
+    const word = "k\u{1d41a}t\u0436bu";
+    const marks = marksOf(word, 10, {
+      status: "incomplete",
+      limits: ["invalid_shape"],
+      foreignLetters: [{ at: 3, letter: "\u0436", script: "Cyrl" }],
+    });
+    expect(marks).toEqual([{ start: 14, end: 15, letter: "\u0436", script: "Cyrl" }]);
+    expect(word.slice(4, 5)).toBe("\u0436");
+  });
+
+  it("places a wrong-script fix's letters, in a word with combining marks and a surrogate pair", () => {
+    // NFD: e + U+0301 counts two code points, the astral letter one, so the Cyrillic \u0430 is code point 4, unit 5.
+    const word = "e\u0301\u{1d41a}t\u0430";
+    const fix = {
+      word: "e\u0301\u{1d41a}ta",
+      changes: [{ at: 4, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+    };
+    expect(marksOf(word, 0, { status: "wrong-script", fix })).toEqual([
+      { start: 5, end: 6, letter: "\u0430", script: "Cyrl" },
+    ]);
+  });
+
+  it("leaves out a letter that is not where PanGloss says, instead of drawing on another letter", () => {
+    expect(
+      marksOf("kitabu", 0, {
+        status: "incomplete",
+        foreignLetters: [{ at: 2, letter: "x", script: "Latn" }],
+      }),
+    ).toEqual([]);
+  });
+
+  it("gives a rejected word no marks when PanGloss names no foreign letters", async () => {
+    const s = await spell(["kitabu"]);
+    const out = await findMisspellings([w("kitbu", 0)], () => s);
+    expect(out?.[0]?.marks).toBeUndefined();
   });
 
   it("skips a project whose PanGloss lacks check, and says so", async () => {
@@ -286,10 +315,35 @@ describe("wording per category", () => {
       f("wrongScript", {
         status: "wrong-script",
         word: "kit\u0430bu",
-        fix: { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] },
+        fix: {
+          word: "kitabu",
+          changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+        },
       }),
     );
     expect(m).toBe('"kit\u0430bu": Cyrillic \u0430 in a Latin word.');
+  });
+  it("puts the script suggestion first, as PanGloss sent it, and says what it swaps", () => {
+    const changes = [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }];
+    const fixes = quickFixes(
+      {
+        kind: "ok",
+        slow: false,
+        outcome: {
+          status: "suggestions",
+          complete: true,
+          suggestions: [
+            { word: "kitabu", kind: "script", edits: 0, changes },
+            { word: "kiabu", kind: "edit", edits: 1, changes },
+          ],
+        },
+      },
+      "kit\u0430bu",
+    );
+    expect(fixes).toEqual([
+      { title: 'Change to "kitabu" (Cyrillic \u0430 to Latin a)', replacement: "kitabu" },
+      { title: 'Change to "kiabu"', replacement: "kiabu" },
+    ]);
   });
   it("labels a quick fix made in slow mode", () => {
     const out = quickFixes(

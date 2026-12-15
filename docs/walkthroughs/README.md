@@ -8,6 +8,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy
 - [Spell check Markdown, USFM and other files](spell-check-more-files.md)
 - [Every unrecognized word of a folder](folder-unknown-words.md)
+- [See which letter does not belong, and fix a look-alike](wrong-script-letters.md)
 - [When spelling suggestions stop with a warning](suggest-refused.md)
 - [Find roots, and see which classes each root can go in](root-finder-classes.md)
 - [Lists, pictures and styled paragraphs in the live editor](live-structure.md)

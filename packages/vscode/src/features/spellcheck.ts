@@ -238,6 +238,23 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
   >();
   const follow = new Map<string, ReturnType<typeof setTimeout>>();
+  // The letters PanGloss names inside a rejected word (a wrong-script look-alike, a letter outside the alphabet) are
+  // outlined in the editor; the squiggle still covers the word. Theme colours, so light and dark both read.
+  const markType = vscode.window.createTextEditorDecorationType({
+    backgroundColor: new vscode.ThemeColor("editor.findMatchHighlightBackground"),
+    border: "1px solid",
+    borderColor: new vscode.ThemeColor("editorWarning.foreground"),
+    borderRadius: "2px",
+  });
+  context.subscriptions.push(markType);
+  /** Outlines `findings`' letters in every editor showing the document; none clears them. */
+  const paintMarks = (doc: vscode.TextDocument, findings: readonly SpellFinding[]): void => {
+    const ranges = findings.flatMap((f) =>
+      (f.marks ?? []).map((m) => new vscode.Range(doc.positionAt(m.start), doc.positionAt(m.end))),
+    );
+    for (const e of vscode.window.visibleTextEditors)
+      if (e.document.uri.toString() === doc.uri.toString()) e.setDecorations(markType, ranges);
+  };
   const lists = new IgnoreLists("ignore");
   const wordLists = new IgnoreLists("words");
   const rootOf = (uri: vscode.Uri): string | undefined =>
@@ -320,6 +337,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const indexes = windowIndexes(m.findings, viewOffsets(m.doc, deps.shown));
     const same =
       !force && indexes.length === m.indexes.length && indexes.every((v, i) => v === m.indexes[i]);
+    // Repainted even when the window is the same: a new editor of the document starts with no outlines.
+    paintMarks(
+      m.doc,
+      indexes.map((i) => m.findings[i] as SpellFinding),
+    );
     if (same) return;
     m.indexes = indexes;
     const severity = settings().severity;
@@ -416,12 +438,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         marked.delete(doc.uri.toString());
         published.delete(doc.uri.toString());
         collection.delete(doc.uri);
+        paintMarks(doc, []);
       }
     },
     clear: (doc) => {
       published.delete(doc.uri.toString());
       marked.delete(doc.uri.toString());
       collection.delete(doc.uri);
+      paintMarks(doc, []);
     },
     accepted: (document, share) => acceptedShares.fire({ document, share }),
     outcomeChanged: (key) => outcomes.fire(key),

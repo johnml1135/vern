@@ -305,7 +305,10 @@ describe("wrong-script (feature-detected, PanGloss #1051)", () => {
             type: "result",
             op: "check",
             results: [
-              { status: "wrong-script", fix: { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] } },
+              {
+                status: "wrong-script",
+                fix: { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] },
+              },
             ],
             wordforms: 1,
           },
@@ -623,7 +626,12 @@ describe("suggest settings and slow mode", () => {
                 status: "suggestions",
                 complete: true,
                 suggestions: [
-                  { word: "kitabu", kind: "script", edits: 0, changes: [{ at: 3, from: "\u0430", to: "a" }] },
+                  {
+                    word: "kitabu",
+                    kind: "script",
+                    edits: 0,
+                    changes: [{ at: 3, from: "\u0430", to: "a" }],
+                  },
                 ],
               },
             ],
@@ -631,7 +639,9 @@ describe("suggest settings and slow mode", () => {
         },
       ],
     );
-    expect(await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({ ok: false });
+    expect(await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({
+      ok: false,
+    });
   });
 
   it("maps phonetic suggestions in the returned order, with a numeric cost field ignored", async () => {
@@ -832,19 +842,32 @@ describe("SpellEngine.suggestions leaves a word PanGloss refuses to PanGloss (#4
   it.each([
     ["a word over 64 characters", "a".repeat(65)],
     ["a word with a space", "kit bu"],
-  ])("sends %s and reports PanGloss's bad_request as an error answer, not a throw", async (_n, word) => {
-    const calls: string[] = [];
-    const engine = {
-      state: { kind: "ready", capabilities: ["check", "suggest"], grammar: { grammarId: "g", cacheable: true } },
-      suggest: async (w: string) => {
-        calls.push(w);
-        return { ok: false, error: { code: "bad_request", message: `"word" must be one word of at most 64 characters; it has ${w.length}` } };
-      },
-    } as unknown as PanGlossEngine;
-    const got = await new SpellEngine(engine).suggestions(word);
-    expect(calls).toEqual([word]);
-    expect(got).toMatchObject({ kind: "error", error: { code: "bad_request" } });
-  });
+  ])(
+    "sends %s and reports PanGloss's bad_request as an error answer, not a throw",
+    async (_n, word) => {
+      const calls: string[] = [];
+      const engine = {
+        state: {
+          kind: "ready",
+          capabilities: ["check", "suggest"],
+          grammar: { grammarId: "g", cacheable: true },
+        },
+        suggest: async (w: string) => {
+          calls.push(w);
+          return {
+            ok: false,
+            error: {
+              code: "bad_request",
+              message: `"word" must be one word of at most 64 characters; it has ${w.length}`,
+            },
+          };
+        },
+      } as unknown as PanGlossEngine;
+      const got = await new SpellEngine(engine).suggestions(word);
+      expect(calls).toEqual([word]);
+      expect(got).toMatchObject({ kind: "error", error: { code: "bad_request" } });
+    },
+  );
 });
 
 describe("SpellEngine on an engine that is not loaded yet", () => {

@@ -358,6 +358,28 @@ describe("SpellController lifecycle", () => {
     expect(t.logs.filter((l) => l.includes("refused the suggest request"))).toHaveLength(1);
   });
 
+  it("warns once a session when PanGloss refuses suggest for a long word, whatever the word's length (#448)", async () => {
+    // The 64-character rule is PanGloss's: vern sends the word and PanGloss answers bad_request naming its length.
+    let n = 0;
+    const t = setup({
+      suggestError: {
+        code: "bad_request",
+        get message() {
+          return `"word" must be one word of at most 64 characters in NFC, without spaces; it has ${70 + n++}`;
+        },
+      },
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
+    expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
+    expect(t.refused).toHaveLength(1);
+    // The check of the next batch is not affected.
+    t.c.schedule({ ...doc, version: 2 }, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.published.at(-1)?.[1].map((f) => f.word)).toEqual(["bad"]);
+  });
+
   it("does not allocate a runner for a document that is not eligible", async () => {
     const t = setup();
     t.state.eligible = false;
@@ -411,7 +433,10 @@ describe("SpellController categories, ignore list and wrong-script", () => {
   });
 
   it("offers the verdict's fix for a wrong-script word without asking suggest, and lists fix-all", async () => {
-    const fix = { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] };
+    const fix = {
+      word: "kitabu",
+      changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+    };
     const t = setup({
       words: [word("kit\u0430bu", 0), word("bad", 8)],
       verdict: (w) => (w === "bad" ? { status: "misspelled" } : { status: "wrong-script", fix }),
@@ -682,7 +707,7 @@ describe("SpellController pre-screen (#234)", () => {
     expect(t.shares[0]?.[1]?.unknown).toBe(0);
   });
 
-  it("does not flag a word wholly in another script, even one that looks like one of ours (#198 waits)", async () => {
+  it("does not flag a word wholly in another script (kept until PanGloss says a word is another language: BLOCKED-PANGLOSS on #448)", async () => {
     const t = setup({
       words: [
         // A Cyrillic look-alike of a Latin word, typed entirely in Cyrillic, in a Latin project.

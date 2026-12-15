@@ -1,11 +1,11 @@
 import {
   type CheckVerdict,
   type RoutedWord,
+  type ScriptChange,
   type ScriptFix,
   type SpellEngine,
   type SuggestLookup,
-  scriptClass,
-  scriptsOfTags,
+  utf16Range,
 } from "@vern/engine";
 
 /** What a finding is called in the settings (`vern.spell.severity.<category>`) and in the wording. */
@@ -63,8 +63,38 @@ export interface SpellFinding {
   fix?: ScriptFix;
   /** Why a search stopped (`timed_out`, `capped`, `invalid_shape`, ...). */
   limits?: string[];
-  /** Only on `invalidShape`: the letters the language does not use, when they can be told apart (see `foreignLetters`). */
-  letters?: string[];
+  /**
+   * The letters PanGloss named inside the word, as document offsets (`start` and `end` in UTF-16 units): a `wrong-script`
+   * word's look-alike letters (its `fix`), and a rejected word's `foreignLetters`. Drawn over the word in the editor
+   * and named in the message. Empty or absent when PanGloss named none.
+   */
+  marks?: LetterMark[];
+}
+
+/** One letter PanGloss named inside a word, placed in the document. `script` is the ISO 15924 code. */
+export interface LetterMark {
+  start: number;
+  end: number;
+  letter: string;
+  script: string;
+}
+
+/**
+ * Places PanGloss's code-point positions (`at`, counting the word as sent) in the document. A letter that is not where
+ * PanGloss says it is (a reply that does not fit the word) is left out rather than drawn on other letters.
+ */
+export function marksOf(word: string, start: number, v: CheckVerdict): LetterMark[] {
+  const named: { at: number; letter: string; script: string }[] = [
+    ...(v.fix?.changes ?? []).map((c) => ({ at: c.at, letter: c.from, script: c.fromScript })),
+    ...(v.foreignLetters ?? []),
+  ];
+  const out: LetterMark[] = [];
+  for (const n of named) {
+    const r = utf16Range(word, n.at, n.letter);
+    if (r)
+      out.push({ start: start + r.start, end: start + r.end, letter: n.letter, script: n.script });
+  }
+  return out.sort((a, b) => a.start - b.start);
 }
 
 /** The category of a verdict, or undefined when it is not a finding (accepted, mixed, skipped, ...). */
@@ -83,33 +113,6 @@ export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
     default:
       return undefined;
   }
-}
-
-const LETTER = /^\p{L}$/u;
-
-/**
- * The letters of an invalid-shape word that the language does not use, in order and without repeats: those outside
- * the language's own script (`Taml` for `ta`: the x of `செல்x`). PanGloss does not name them. A language whose script
- * is not known uses the script most of the word's letters are in. A letter in the language's own script that it
- * does not use cannot be told apart from one it does, so a word wholly in the script names none and the message
- * still says the word has a letter the language does not use.
- */
-export function foreignLetters(word: string, lang?: string): string[] {
-  const letters = [...word].filter((c) => LETTER.test(c));
-  // The language's own scripts (`ta` is Taml, `ja` is Han, Hiragana and Katakana); none when the runtime cannot say.
-  const own = scriptsOfTags(lang ? [lang] : []);
-  let inside: (c: string) => boolean;
-  if (own.length > 0) {
-    const re = new RegExp(`^[${scriptClass(own)}]$`, "u");
-    inside = (c) => re.test(c);
-  } else {
-    const tally = new Map<string, number>();
-    for (const c of letters) tally.set(scriptOf(c), (tally.get(scriptOf(c)) ?? 0) + 1);
-    let home: string | undefined;
-    for (const [s, n] of tally) if (!home || n > (tally.get(home) ?? 0)) home = s;
-    inside = (c) => scriptOf(c) === home;
-  }
-  return [...new Set(letters.filter((c) => !inside(c)))];
 }
 
 /** A language's name in plain English (`ta` is Tamil); the tag itself when the runtime does not know it. */
@@ -201,6 +204,7 @@ export async function findMisspellings(
       if (category && !opts.ignored?.(lang, w.text)) opts.onUnknown?.(w, v);
       if (!category || severity[category] === "off") continue;
       if (opts.ignored?.(lang, w.text)) continue;
+      const marks = marksOf(w.text, w.start, v);
       found.push({
         start: w.start,
         end: w.end,
@@ -213,7 +217,7 @@ export async function findMisspellings(
         ...(v.source === "fieldworks" ? { source: "fieldworks" as const } : {}),
         ...(v.fix ? { fix: v.fix } : {}),
         ...(v.limits ? { limits: v.limits } : {}),
-        ...(category === "invalidShape" ? { letters: foreignLetters(w.text, lang) } : {}),
+        ...(marks.length > 0 ? { marks } : {}),
       });
     }
   }
@@ -247,40 +251,35 @@ export function quickFixes(
   const tail = lookup.preparing ? ` (${PREPARING_LABEL})` : lookup.slow ? ` (${SLOW_LABEL})` : "";
   return lookup.outcome.suggestions
     .filter((s) => s.word !== word)
-    .map((s): QuickFix => ({ title: `Change to "${s.word}"${tail}`, replacement: s.word }));
+    .map(
+      (s): QuickFix => ({
+        title: `Change to "${s.word}"${s.kind === "script" && s.changes ? ` (${scriptPhrase(s.changes)})` : ""}${tail}`,
+        replacement: s.word,
+      }),
+    );
 }
 
-const SCRIPTS = [
-  "Latin",
-  "Cyrillic",
-  "Greek",
-  "Armenian",
-  "Hebrew",
-  "Arabic",
-  "Devanagari",
-  "Georgian",
-  "Ethiopic",
-  "Han",
-] as const;
-
-/** The script of one character by name, or "foreign" for one outside the common list. */
-export function scriptOf(ch: string): string {
-  for (const s of SCRIPTS) if (new RegExp(`^\\p{Script=${s}}$`, "u").test(ch)) return s;
-  return "foreign";
+/** A script's name in plain English from its ISO 15924 code (`Cyrl` is Cyrillic); the code itself when the runtime does not know it. */
+export function scriptName(code: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "script" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
 }
 
 /** The fix of a `wrong-script` finding as a quick fix: the whole corrected word. */
 export function scriptQuickFix(f: SpellFinding): QuickFix | undefined {
   if (!f.fix) return undefined;
   return {
-    title: `Change to "${f.fix.word}" (${scriptPhrase(f.fix)})`,
+    title: `Change to "${f.fix.word}" (${scriptPhrase(f.fix.changes)})`,
     replacement: f.fix.word,
   };
 }
 
-function scriptPhrase(fix: ScriptFix): string {
-  return fix.changes
-    .map((c) => `${scriptOf(c.from)} ${c.from} to ${scriptOf(c.to)} ${c.to}`)
+function scriptPhrase(changes: readonly ScriptChange[]): string {
+  return changes
+    .map((c) => `${scriptName(c.fromScript)} ${c.from} to ${scriptName(c.toScript)} ${c.to}`)
     .join(", ");
 }
 
@@ -295,13 +294,16 @@ export function messageOf(f: SpellFinding): string {
         : `"${f.word}" is misspelled.`;
     case "wrongScript": {
       const c = f.fix?.changes[0];
-      const home = c ? scriptOf(c.to) : "the language's";
-      const what = c ? `${scriptOf(c.from)} ${c.from}` : "a letter from another script";
+      const home = c ? scriptName(c.toScript) : "the language's";
+      const what = c ? `${scriptName(c.fromScript)} ${c.from}` : "a letter from another script";
       const n = (f.fix?.changes.length ?? 0) > 1 ? ` (${f.fix?.changes.length} letters)` : "";
       return `"${f.word}": ${what} in a ${home} word${n}.`;
     }
     case "invalidShape": {
-      const named = f.letters?.length ? `: ${f.letters.join(", ")}` : "";
+      const letters = [
+        ...new Set((f.marks ?? []).map((m) => `${m.letter} (${scriptName(m.script)})`)),
+      ];
+      const named = letters.length ? `: ${letters.join(", ")}` : "";
       return `"${f.word}" has a letter ${languageName(f.lang)} does not use${named}.`;
     }
     case "incomplete": {

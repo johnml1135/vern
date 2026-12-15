@@ -4,7 +4,7 @@ For the Linguist, Writer or Translator who presses `Ctrl+.` on a marked word and
 
 ## What you see
 
-Ask for the quick fixes of a marked word (`Ctrl+.`). If PanGloss refuses the request itself, Vern shows one warning, once for each distinct message, and writes the same line to the **Vern** output channel:
+Ask for the quick fixes of a marked word (`Ctrl+.`). If PanGloss refuses the request itself, Vern shows one warning a session, whatever the word, and writes the same line to the **Vern** output channel:
 
 > Vern spell: PanGloss refused the suggest request: *PanGloss's own words*
 
@@ -20,10 +20,12 @@ For example `... refused the suggest request: "costTable": missing field `schema
 
 ## How the picture is made
 
-`packages/vscode/test/integration/integration.test.ts` (test "suggest refused") sets `vern.pangloss.path` to `packages/vscode/test/fixtures/refusing-suggest-pangloss.mjs`, which runs the real pinned PanGloss and answers only `suggest` with `bad_request`. The warning cannot come from the pinned binary itself, which accepts every request Vern builds. Run it alone, headless: `VERN_INTEGRATION_GREP="suggest refused"` with `npm run test:integration` under a virtual display (never `DISPLAY=:0`). Light theme only: the warning does not depend on colour. The unit test "surfaces a bad_request from suggest once" in `packages/vscode/src/spell-controller.test.ts` covers the once-only rule.
+`packages/vscode/test/integration/integration.test.ts` (test "suggest refused") sets `vern.pangloss.path` to `packages/vscode/test/fixtures/refusing-suggest-pangloss.mjs`, which runs the real pinned PanGloss and answers only `suggest` with `bad_request`. The warning cannot come from the pinned binary itself, which accepts every request Vern builds. Run it alone, headless: `VERN_INTEGRATION_GREP="suggest refused"` with `npm run test:integration` under a virtual display (never `DISPLAY=:0`). Light theme only: the warning does not depend on colour. The unit tests "surfaces a bad_request from suggest once" and "warns once a session when PanGloss refuses suggest for a long word" in `packages/vscode/src/spell-controller.test.ts` covers the once-only rule.
 
 ## Persona review
 
-- **Linguist** (tam, 56,000-line lists): sees the warning at most once per distinct message per session; a grammar with no close word still shows nothing, so the warning does not appear for normal "no suggestion" cases. Works. Gap: the text quotes PanGloss's field names, which a Linguist cannot act on beyond reporting it.
+- **Linguist** (tam, 56,000-line lists): sees the warning at most once per session; a grammar with no close word still shows nothing, so the warning does not appear for normal "no suggestion" cases. Works. Gap: the text quotes PanGloss's field names, which a Linguist cannot act on beyond reporting it.
 - **Writer** (a Tamil text of a few hundred lines): the same single warning; no wording beyond "PanGloss refused the suggest request". Works.
 - **Translator**, **Academic**: not touched; suggestions behave as before.
+
+A word of over 64 characters gets the same warning: PanGloss refuses it (`bad_request`, its message names the length) and Vern no longer checks the length itself ([#448](https://github.com/johnml1135/vern/issues/448)). The underlines and the checks of every other word go on.

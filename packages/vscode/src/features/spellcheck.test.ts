@@ -20,12 +20,21 @@ const h = vi.hoisted(() => {
     maxSet: 0,
     messages: [] as string[],
     warnings: [] as { message: string; buttons: string[] }[],
+    /** The editors showing a document, and what was last drawn in each (`setDecorations` of the marks type). */
+    editors: [] as {
+      document: { uri: { toString(): string } };
+      setDecorations(t: unknown, r: unknown[]): void;
+    }[],
+    painted: [] as unknown[][],
   };
   return { listeners, on, state };
 });
 
 vi.mock("vscode", () => ({
   Uri: { parse: (s: string) => ({ toString: () => s }) },
+  ThemeColor: class {
+    constructor(readonly id: string) {}
+  },
   DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
   Diagnostic: class {
     source?: string;
@@ -118,7 +127,10 @@ vi.mock("vscode", () => ({
       h.state.warnings.push({ message: m, buttons });
       return Promise.resolve(undefined);
     },
-    visibleTextEditors: [],
+    get visibleTextEditors() {
+      return h.state.editors;
+    },
+    createTextEditorDecorationType: () => ({ dispose: () => {} }),
     onDidChangeTextEditorVisibleRanges: h.on("visible"),
     onDidChangeVisibleTextEditors: h.on("shown"),
   },
@@ -400,8 +412,40 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(await shown(mkDoc("c.txt"))).toEqual([]);
   });
 
+  it("outlines the letters PanGloss names inside a word, in UTF-16 ranges, and clears them with the word", async () => {
+    // Code point 1 of "k\u{1d41a}\u0436x" is the astral letter, so PanGloss's `at: 2` for the Cyrillic ж is unit 3.
+    const word = "k\u{1d41a}\u0436x";
+    const text = `ok ${word}`;
+    setup(
+      () => ({
+        status: "incomplete",
+        limits: ["invalid_shape"],
+        foreignLetters: [{ at: 2, letter: "\u0436", script: "Cyrl" }],
+      }),
+      [{ text: word, start: 3, end: 3 + word.length, project: "/p" }],
+    );
+    const d = mkDoc("marks.txt", 1, text);
+    h.state.editors = [{ document: d, setDecorations: (_t, r) => void h.state.painted.push(r) }];
+    const diags = (await shown(d)) as {
+      range: { start: { character: number }; end: { character: number } };
+      message: string;
+    }[];
+    expect(diags).toHaveLength(1);
+    expect(diags[0]?.message).toContain("\u0436 (Cyrillic)");
+    const last = h.state.painted.at(-1) as {
+      start: { character: number };
+      end: { character: number };
+    }[];
+    expect(last.map((r) => [r.start.character, r.end.character])).toEqual([[6, 7]]);
+    expect(text.slice(6, 7)).toBe("\u0436");
+    h.state.editors = [];
+  });
+
   it("offers This word is fine in a workspace and fix-all for wrong-script words", async () => {
-    const fix = { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] };
+    const fix = {
+      word: "kitabu",
+      changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+    };
     const text = "kit\u0430bu kit\u0430bu";
     setup(
       () => ({ status: "wrong-script", fix }),

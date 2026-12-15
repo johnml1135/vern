@@ -64,7 +64,10 @@ function mapFix(raw: unknown): ScriptFix | undefined {
 function mapForeign(raw: unknown): ForeignLetter[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((l): ForeignLetter[] =>
-    isObj(l) && typeof l.at === "number" && typeof l.letter === "string" && typeof l.script === "string"
+    isObj(l) &&
+    typeof l.at === "number" &&
+    typeof l.letter === "string" &&
+    typeof l.script === "string"
       ? [{ at: l.at, letter: l.letter, script: l.script }]
       : [],
   );

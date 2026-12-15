@@ -279,6 +279,7 @@ export class SpellController<D extends SpellDoc> {
   readonly #lacksCheck = new Map<string, boolean>();
   // Lines already written, so a persistent condition is logged once, not per keystroke. Cleared by a clean run.
   readonly #logged = new Set<string>();
+  #refusalShown = false;
   // Per document while batches run: words checked and an estimate of all of them.
   readonly #progresses = new Map<string, { done: number; total: number }>();
   readonly #outcomes = new Map<string, SpellOutcome>();
@@ -885,7 +886,12 @@ export class SpellController<D extends SpellDoc> {
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
     if (lookup.kind === "error" && lookup.error.code === "bad_request") {
       const line = `Vern spell: PanGloss refused the suggest request: ${lookup.error.message}`;
-      if (!this.#logged.has(line)) this.#deps.suggestRefused?.(line);
+      // One warning a session whatever the words: PanGloss's message names the word's length or a key, so it differs
+      // per word, and a long word asked about twice must not warn twice. The log keeps each distinct line once.
+      if (!this.#refusalShown) {
+        this.#refusalShown = true;
+        this.#deps.suggestRefused?.(line);
+      }
       this.#logOnce(line);
     }
     if (!port) return { finding: f, fixes, ...none };

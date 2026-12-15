@@ -20,7 +20,9 @@ export function utf16Range(
   let n = 0;
   for (const c of word) {
     if (n === at) {
-      return word.startsWith(letter, units) ? { start: units, end: units + letter.length } : undefined;
+      return word.startsWith(letter, units)
+        ? { start: units, end: units + letter.length }
+        : undefined;
     }
     units += c.length;
     n++;
