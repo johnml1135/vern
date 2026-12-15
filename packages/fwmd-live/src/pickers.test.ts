@@ -375,6 +375,15 @@ describe("picture refusal", () => {
     expect(pictureRefusal(doc, text.indexOf("x\n"))).toContain("A picture cannot go inside");
     expect(pictureRefusal(doc, text.indexOf("More"))).toBeUndefined();
   });
+  it("a caret in the front matter takes no picture, on either --- line or between", () => {
+    const text = `${FM}Words.\n`;
+    const doc = Text.of(text.split("\n"));
+    for (const at of [0, text.indexOf("fwmd"), text.indexOf("analysis"), text.indexOf("---\n\n")])
+      expect(pictureRefusal(doc, at)).toContain("file properties");
+    expect(pictureRefusal(doc, text.indexOf("Words"))).toBeUndefined();
+    // No closing line: it is not front matter.
+    expect(pictureRefusal(Text.of(["---", "a", "b"]), 2)).toBeUndefined();
+  });
   it("the picture key is a chord beside the others", () => {
     expect(pickerKeys(false).picture).toBe("Ctrl+K Ctrl+Shift+P");
     expect(pickerKeys(true).picture).toBe("Cmd+K Cmd+Shift+P");
