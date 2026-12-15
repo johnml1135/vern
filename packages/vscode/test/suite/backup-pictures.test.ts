@@ -90,5 +90,12 @@ suite("vern backup pictures", () => {
     await shoot("progress");
     await unpacking;
     await vscode.commands.executeCommand("notifications.clearAll");
+
+    // 4. "Vern: Remove Unpacked Backups...": each copy with its size and last use; the open one is kept.
+    const removing = vscode.commands.executeCommand("vern.removeBackups");
+    await sleep(2500);
+    await shoot("remove");
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await removing;
   });
 });

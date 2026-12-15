@@ -22,7 +22,9 @@ export const PATTERN = {
  */
 export function addPatternEntry(fwdata: string): void {
   let xml = readFileSync(fwdata, "utf8");
-  const phonemes = [...xml.matchAll(/<rt class="PhPhoneme" guid="([0-9a-f-]{36})"/g)].map((m) => m[1]);
+  const phonemes = [...xml.matchAll(/<rt class="PhPhoneme" guid="([0-9a-f-]{36})"/g)].map(
+    (m) => m[1],
+  );
   if (phonemes.length === 0) throw new Error("the project has no phonemes");
   const owner = /<rt class="PhPhonData" guid="([0-9a-f-]{36})"/.exec(xml)?.[1];
   if (!owner) throw new Error("the project has no phonological data");

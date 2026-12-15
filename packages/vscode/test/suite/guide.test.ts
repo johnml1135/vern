@@ -17,6 +17,7 @@ import type { VernApi } from "../../src/extension.ts";
 import type { GuideRunReport } from "../../src/features/guide.ts";
 import { bigGuide } from "./guide-fixture.ts";
 import { fwdata, ID } from "./indonesian-fixture.ts";
+import { takeScreenshot } from "./screenshot.ts";
 import { setSetting } from "./settings.ts";
 
 // dist/test/guide.test.cjs -> repo root
@@ -451,6 +452,7 @@ suite("vern guide", () => {
       // a result and the "not started" note is gone. The button is in the preview's DOM (GuideView.test.tsx); this is its call.
       await vscode.commands.executeCommand("vern.guide.openPreview");
       await until(() => api.guide.rpcCalls.includes("guide.current"), "the preview");
+      await takeScreenshot("guide-preview-run-checks", { theme: "both", settleMs: 2500 });
       const pressed = await api.guide.pressRunChecks();
       assert.strictEqual(pressed.state, "ran");
       assert.strictEqual(api.guide.rpcCalls.at(-1), "guide.run");
