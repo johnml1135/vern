@@ -27,7 +27,6 @@ import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { register as registerCspell } from "./features/cspell.ts";
-import { register as registerDrafts } from "./features/drafts.ts";
 import { type FwmdEditorApi, register as registerFwmdEditor } from "./features/fwmd-editor.ts";
 import { register as registerFwmdMarkdown } from "./features/fwmd-markdown.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
@@ -139,10 +138,6 @@ export interface VernApi {
   refreshSpell(): Promise<void>;
   /** The text of the spell status item (features/spell-status.ts), for the document in the active editor. For tests. */
   spellStatusText(): string;
-  /** The draft view's status line about runs whose language was not followed; empty when none. */
-  draftLanguageStatus(): string;
-  /** How many draft views are being watched for changes on disk. */
-  draftWatchers(): number;
   /** The text and tooltip of the language status item (features/language-lens.ts) for the active editor. For tests. */
   languageStatusText(): string;
   languageStatusTooltip(): string;
@@ -616,9 +611,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
   );
 
-  const drafts = registerDrafts(context, { log: (line) => output.appendLine(line) });
   analysis = registerAnalysis(context, {
-    drafts: drafts.reads,
     ensureEngine,
     quietEngine,
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
@@ -1043,8 +1036,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     spellFindings: (uri) => spell.findings(uri),
     refreshSpell: () => spell.refreshAll(),
     spellStatusText: () => String(spellStatus.item.text),
-    draftLanguageStatus: () => drafts.ignoredStatus(),
-    draftWatchers: () => drafts.watchers(),
     languageStatusText: () => languageLens.statusText(),
     languageStatusTooltip: () => languageLens.statusTooltip(),
     spellMarked: (uri) => spell.markedOf(uri),

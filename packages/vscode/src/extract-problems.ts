@@ -16,17 +16,6 @@ export interface ExtractProblem {
   severity: "warning" | "information";
 }
 
-/** A draft Vern refuses (#231, #406): one warning on the file, with the reason and the limit, at its first line. */
-export function refusedProblem(name: string, reason: string): ExtractProblem {
-  return {
-    range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
-    message: `${name} is not read: ${reason}.`,
-    code: "office.refused",
-    source: EXTRACT_SOURCE,
-    severity: "warning",
-  };
-}
-
 export function extractProblems(
   text: string,
   diagnostics: readonly Diagnostic[],

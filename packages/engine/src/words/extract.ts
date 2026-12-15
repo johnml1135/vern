@@ -1,11 +1,9 @@
 import {
-  applyLanguageRuns,
   type CodeExtractors,
   type CodeLanguage,
   type Extraction,
   type Extractor,
   formatFor,
-  type LanguageRun,
 } from "@vern/extract";
 import { yieldToLoop } from "../internal/util.ts";
 import type { SourceFile } from "./types.ts";
@@ -32,11 +30,6 @@ export type Extracted =
   /** No reader for its extension (or no code extractors for a code file). */
   | { file: SourceFile; skipped: true }
   | { file: SourceFile; error: string };
-
-/** The extraction with its spans cut at the languages the file declares (a draft's runs); as it was when none. */
-function withLanguages(e: Extraction, runs: readonly LanguageRun[] | undefined): Extraction {
-  return runs && runs.length > 0 ? { ...e, spans: applyLanguageRuns(e.spans, runs) } : e;
-}
 
 /** No reader is a skip; a reader that cannot start (a grammar that will not load) is an error value. */
 async function extractorFor(
@@ -71,10 +64,6 @@ export async function extractFiles(
       await yieldToLoop();
       sliceStart = Date.now();
     }
-    if (file.refused !== undefined) {
-      out.push({ file, error: file.refused });
-      continue;
-    }
     const found = await extractorFor(file, opts.code);
     if (!("extractor" in found)) {
       out.push({ file, ...found });
@@ -83,10 +72,7 @@ export async function extractFiles(
     try {
       const { extractor } = found;
       if (!extractor.parts) {
-        out.push({
-          file,
-          extraction: withLanguages(extractor.extract(file.text), file.languageRuns),
-        });
+        out.push({ file, extraction: extractor.extract(file.text) });
         continue;
       }
       // A large file comes in parts, and the event loop gets a turn between them (#253).
@@ -101,7 +87,7 @@ export async function extractFiles(
           sliceStart = Date.now();
         }
       }
-      out.push({ file, extraction: withLanguages(extraction, file.languageRuns) });
+      out.push({ file, extraction });
     } catch (e) {
       out.push({ file, error: `extraction failed: ${reason(e)}` });
     }

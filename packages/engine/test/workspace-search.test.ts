@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createCodeExtractors, OfficeRefused, RUNTIME_FILE } from "@vern/extract";
+import { createCodeExtractors, RUNTIME_FILE } from "@vern/extract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   collectFiles,
@@ -673,29 +673,6 @@ describe("collectFiles", () => {
       {},
     );
     expect(r.files.map((f) => f.path)).toEqual(["a"]);
-  });
-
-  it("keeps a draft Vern refuses as a refused file, so it is listed and not dropped (#406)", async () => {
-    const r = await collectFiles(
-      [
-        {
-          path: "locked.docx",
-          size: 1,
-          read: () => {
-            throw new OfficeRefused("it is damaged");
-          },
-        },
-        cand("a", 1),
-      ],
-      {},
-    );
-    expect(r.files).toEqual([
-      { path: "locked.docx", text: "", refused: "it is damaged" },
-      { path: "a", text: "a" },
-    ]);
-    const [x, y] = await extractFiles(r.files);
-    expect(x).toEqual({ file: r.files[0], error: "it is damaged" });
-    expect(y && "skipped" in y).toBe(true);
   });
 
   it("stops when the signal aborts", async () => {

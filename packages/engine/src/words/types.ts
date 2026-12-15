@@ -1,4 +1,3 @@
-import type { LanguageRun } from "@vern/extract";
 import type { LanguageSources } from "../language/index.ts";
 import { vernacularMatcher } from "../language/index.ts";
 
@@ -8,10 +7,6 @@ export interface SourceFile {
   text: string;
   /** The editor's language id for an open buffer; used when the path's extension names no format. */
   languageId?: string;
-  /** Why the host could not read the file (an encrypted or damaged draft): it is listed as a read error, not skipped. */
-  refused?: string;
-  /** Languages the file declares for ranges of its text (a Word or OpenDocument draft's runs, #407); cut into its spans. */
-  languageRuns?: readonly LanguageRun[];
 }
 
 /** A word of a file: its text as decoded, and its raw range (UTF-16 offsets into the file). */
