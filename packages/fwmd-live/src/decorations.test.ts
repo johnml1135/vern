@@ -96,3 +96,22 @@ describe("gloss card numbers (#330, #264)", () => {
     expect(parsed.calls).toBe(0);
   });
 });
+
+describe("a card fence inside a list item (#390)", () => {
+  it("still draws a card: the widget gets the fence without its indent and builds the element", () => {
+    const doc = `- item\n\n  ${G("li").split("\n").join("\n  ")}\n\n  \`\`\`motif-claim\n  id: c1\n  \`\`\`\n\nafter\n`;
+    const kinds: { kind: string; el: string | undefined }[] = [];
+    buildDecorations(stateWith(doc)).set.between(0, doc.length, (_f, _t, deco) => {
+      const w = deco.spec.widget as GuideBlockWidget | undefined;
+      if (w?.kind)
+        kinds.push({
+          kind: w.kind,
+          el: w.toDOM().querySelector("figure.vern-guide-gloss, section.vern-guide-card")?.tagName,
+        });
+    });
+    expect(kinds).toEqual([
+      { kind: "gloss", el: "FIGURE" },
+      { kind: "fence", el: "SECTION" },
+    ]);
+  });
+});

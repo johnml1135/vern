@@ -41,7 +41,7 @@ export function h(
   return { tag, attrs, children: children.filter((c): c is Spec | string => !!c || c === "") };
 }
 
-/** The description as DOM. */
+/** The description as DOM. Attribute and style values are written as given: callers must pass trusted values (fixed strings, numbers, the sanitised font name), never Guide text. */
 export function toDom(spec: Spec | string): Node {
   if (typeof spec === "string") return document.createTextNode(spec);
   const node = document.createElement(spec.tag);
