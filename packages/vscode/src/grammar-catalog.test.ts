@@ -37,7 +37,7 @@ function setup() {
       };
     },
     reindex: async () => index("swh", "swh-Latn"),
-    onReplaced: (p) => replaced.push(p),
+    onReplaced: (p) => void replaced.push(p),
     onRemoved: (p) => removed.push(p),
     onError: (s) => errors.push(s),
   });
