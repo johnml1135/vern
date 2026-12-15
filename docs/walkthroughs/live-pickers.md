@@ -67,7 +67,7 @@ The dark theme looks the same with the theme colours: [dark hint](img/live-pick-
 
 ## What is not here yet
 
-List bullets drawn as bullets, pictures drawn as images and `custom-style` divs without fences are the later slices of #263. A click on a Problems row in the live editor drops an edit that is not saved yet (#387): save before you click one. Typing in the picker never writes the FieldWorks project: it only reads the project index and the engine's answers.
+List bullets drawn as bullets, pictures drawn as images and `custom-style` divs without fences are the later slices of #263. Typing in the picker never writes the FieldWorks project: it only reads the project index and the engine's answers.
 
 ## Persona notes
 
