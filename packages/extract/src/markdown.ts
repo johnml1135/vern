@@ -4,12 +4,12 @@ import type { Nodes, PhrasingContent, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
-import { spanFromUnits, type Unit } from "./offset-map.ts";
+import { OffsetMapBuilder, spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Diagnostic, Extractor, Span } from "./types.ts";
 
-const BREAK = Symbol("break");
-const LINK_END = Symbol("linkEnd");
-type Item = Unit | typeof BREAK | typeof LINK_END;
+const TEXT = 0;
+const BREAK = 1;
+const LINK_END = 2;
 
 const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 const ENTITY = /^&(#[xX][0-9a-fA-F]+|#[0-9]+|[A-Za-z][A-Za-z0-9]*);/;
@@ -25,45 +25,120 @@ function decodeEntity(body: string): string | false {
   return decodeNamedCharacterReference(body);
 }
 
+/** Code units of `codes[a, b)` as a string, without an argument list as long as the text. */
+function decode(codes: Uint16Array, a: number, b: number): string {
+  let out = "";
+  for (let i = a; i < b; i += 8192)
+    out += String.fromCharCode.apply(null, codes.subarray(i, Math.min(b, i + 8192)) as never);
+  return out;
+}
+
 /**
- * Aligns a text node's raw source with its decoded value. Backslash escapes and character references
- * become one unit covering their whole raw spelling; characters micromark dropped (indent after a
- * line break, trailing spaces) are skipped.
+ * The decoded units of one block, in arrays and not one object per character (#253): a unit is a literal UTF-16 unit or
+ * an escape or character reference that decodes to one or two, with the raw offset and length it came from; `BREAK`
+ * and `LINK_END` are markers with no text. A 56,000-line file is one block of millions of units.
  */
-export function alignText(raw: string, rawStart: number, value: string): Unit[] {
-  const out: Unit[] = [];
-  let i = 0;
+class Units {
+  n = 0;
+  raw = new Int32Array(0);
+  /** At most 40: the longest character reference `alignText` reads. */
+  rawLen = new Uint8Array(0);
+  /** Decoded length (1 or 2); 0 for a marker. */
+  len = new Uint8Array(0);
+  kind = new Uint8Array(0);
+  codes = new Uint16Array(0);
+  nCodes = 0;
+
+  /** Room for `units` more units (and as many code units). */
+  reserve(units: number): void {
+    if (this.n + units > this.kind.length) {
+      const size = Math.max(this.n + units, this.kind.length * 2, 64);
+      const grow = <T extends Int32Array | Uint8Array>(a: T): T => {
+        const b = new (a.constructor as new (n: number) => T)(size);
+        b.set(a);
+        return b;
+      };
+      this.raw = grow(this.raw);
+      this.rawLen = grow(this.rawLen);
+      this.len = grow(this.len);
+      this.kind = grow(this.kind);
+    }
+    if (this.nCodes + units * 2 > this.codes.length) {
+      const c = new Uint16Array(Math.max(this.nCodes + units * 2, this.codes.length * 2, 64));
+      c.set(this.codes.subarray(0, this.nCodes));
+      this.codes = c;
+    }
+  }
+
+  char(raw: number, rawLen: number, code: number): void {
+    this.reserve(1);
+    this.raw[this.n] = raw;
+    this.rawLen[this.n] = rawLen;
+    this.len[this.n] = 1;
+    this.codes[this.nCodes++] = code;
+    this.n++;
+  }
+
+  text(raw: number, rawLen: number, d: string): void {
+    this.reserve(1);
+    this.raw[this.n] = raw;
+    this.rawLen[this.n] = rawLen;
+    this.len[this.n] = d.length;
+    for (let i = 0; i < d.length; i++) this.codes[this.nCodes++] = d.charCodeAt(i);
+    this.n++;
+  }
+
+  mark(kind: typeof BREAK | typeof LINK_END): void {
+    this.reserve(1);
+    this.kind[this.n++] = kind;
+  }
+}
+
+/**
+ * Aligns a text node's raw source `src[start, end)` (whose first character is at file offset `base + start`) with its
+ * decoded value. Backslash escapes and character references become one unit covering their whole raw spelling;
+ * characters micromark dropped (indent after a line break, trailing spaces) are skipped.
+ */
+function alignText(
+  src: string,
+  start: number,
+  end: number,
+  base: number,
+  value: string,
+  out: Units,
+): void {
+  out.reserve(end - start);
+  let i = start;
   let j = 0;
-  while (i < raw.length && j < value.length) {
-    const c = raw[i] as string;
-    const next = raw[i + 1];
+  while (i < end && j < value.length) {
+    const c = src[i] as string;
+    const next = i + 1 < end ? src[i + 1] : undefined;
     if (c === "\\" && next !== undefined && ASCII_PUNCT.test(next) && value[j] === next) {
-      out.push({ text: next, raw: rawStart + i, rawLength: 2 });
+      out.char(base + i, 2, next.charCodeAt(0));
       i += 2;
       j += 1;
       continue;
     }
     if (c === "&") {
-      const m = ENTITY.exec(raw.slice(i, i + 40));
+      const m = ENTITY.exec(src.slice(i, Math.min(i + 40, end)));
       const d = m ? decodeEntity(m[1] as string) : false;
       if (m && d !== false && value.startsWith(d, j)) {
-        out.push({ text: d, raw: rawStart + i, rawLength: m[0].length });
+        out.text(base + i, m[0].length, d);
         i += m[0].length;
         j += d.length;
         continue;
       }
     }
     if (c === value[j]) {
-      out.push({ text: c, raw: rawStart + i, rawLength: 1 });
+      out.char(base + i, 1, value.charCodeAt(j));
       j++;
     } else if (value[j] === "\uFFFD") {
       // micromark turns NUL into U+FFFD; keep the pair aligned so the rest of the node survives.
-      out.push({ text: "\uFFFD", raw: rawStart + i, rawLength: 1 });
+      out.char(base + i, 1, 0xfffd);
       j++;
     }
     i++;
   }
-  return out;
 }
 
 /** Keeps offsets and line structure; blanks everything else. */
@@ -82,14 +157,15 @@ function mask(raw: string, fwmd: boolean): string {
 }
 
 class Collector {
-  readonly blocks: Item[][] = [];
+  readonly blocks: Units[] = [];
   readonly diagnostics: Diagnostic[] = [];
-  private readonly raw: string;
-  constructor(raw: string) {
-    this.raw = raw;
+  private readonly src: string;
+
+  constructor(src: string) {
+    this.src = src;
   }
 
-  private inline(node: PhrasingContent, out: Item[]): void {
+  private inline(node: PhrasingContent, out: Units): void {
     switch (node.type) {
       case "text": {
         const start = node.position?.start.offset;
@@ -101,11 +177,11 @@ class Collector {
             severity: "warning",
             code: "markdown.unpositioned-text",
             message: `Text skipped: the parser gave no position for "${node.value.slice(0, 40)}".`,
-            raw: [0, this.raw.length],
+            raw: [0, this.src.length],
           });
           return;
         }
-        for (const item of alignText(this.raw.slice(start, end), start, node.value)) out.push(item);
+        alignText(this.src, start, end, 0, node.value, out);
         return;
       }
       case "emphasis":
@@ -116,11 +192,11 @@ class Collector {
       case "link":
       case "linkReference":
         for (const c of node.children) this.inline(c, out);
-        out.push(LINK_END);
+        out.mark(LINK_END);
         return;
       default:
         // Code, HTML, images, hard breaks: not prose, and words never join across them.
-        out.push(BREAK);
+        out.mark(BREAK);
     }
   }
 
@@ -129,7 +205,7 @@ class Collector {
       case "paragraph":
       case "heading":
       case "tableCell": {
-        const items: Item[] = [];
+        const items = new Units();
         for (const c of node.children) this.inline(c, items);
         this.blocks.push(items);
         return;
@@ -217,29 +293,41 @@ function divRegions(raw: string, lang: Lang): DivRegion[] {
   return out;
 }
 
-/** Applies fwmd bracketed spans `[x]{lang=ar}` and trailing link attributes: removes the markup, tags languages. */
+/** The language of each unit, as an index into `table`; which `[..]{..}` group it is in; and which markup units are dropped. */
+interface Marked {
+  removed: Uint8Array;
+  langOf: Uint16Array;
+  table: SpanLang[];
+  groups: Int32Array;
+}
+
+/** Applies fwmd bracketed spans `[x]{lang=ar}` and trailing link attributes: marks the markup removed, tags languages. */
 function applyFwmdSpans(
-  items: Item[],
+  u: Units,
   lang: Lang,
   base: SpanLang,
   diagnostics: Diagnostic[],
-): { items: Item[]; langs: SpanLang[]; groups: number[] } {
-  const ch = items.map((it) =>
-    it === BREAK
-      ? "\uE000"
-      : it === LINK_END
-        ? "\uE001"
-        : it.rawLength !== it.text.length
-          ? "\uE002" // escapes never act as markup
-          : (it.text[0] as string),
-  );
-  const s = ch.join("");
-  const removed = new Array<boolean>(items.length).fill(false);
-  const langs = new Array<SpanLang>(items.length).fill(base);
-  const groups = new Array<number>(items.length).fill(0);
-  const drop = (a: number, b: number) => {
-    for (let k = a; k < b; k++) removed[k] = true;
-  };
+): Marked {
+  const sc = new Uint16Array(u.n);
+  let co = 0;
+  for (let k = 0; k < u.n; k++) {
+    const kind = u.kind[k] as number;
+    sc[k] =
+      kind === BREAK
+        ? 0xe000
+        : kind === LINK_END
+          ? 0xe001
+          : u.rawLen[k] !== u.len[k]
+            ? 0xe002 // escapes never act as markup
+            : (u.codes[co] as number);
+    co += u.len[k] as number;
+  }
+  const s = decode(sc, 0, u.n);
+  const removed = new Uint8Array(u.n);
+  const langOf = new Uint16Array(u.n);
+  const groups = new Int32Array(u.n);
+  const table: SpanLang[] = [base];
+  const drop = (a: number, b: number) => removed.fill(1, a, b);
   for (const m of s.matchAll(/\uE001\{[^{}\uE000\uE001]*\}/g))
     drop(m.index + 1, m.index + m[0].length);
   let g = 0;
@@ -250,8 +338,8 @@ function applyFwmdSpans(
     drop(open + 1 + inner, m.index + m[0].length);
     const r = attrLanguage(m[2] as string, lang);
     if (r.missing) {
-      const first = items[open + 1 + inner + 1] as Unit;
-      const last = items[m.index + m[0].length - 1] as Unit;
+      const first = open + 1 + inner + 1;
+      const last = m.index + m[0].length - 1;
       diagnostics.push({
         severity: "error",
         code: r.missing === "vernacular" ? "fwmd.lang.no-vernacular" : "fwmd.lang.no-analysis",
@@ -259,61 +347,83 @@ function applyFwmdSpans(
           r.missing === "vernacular"
             ? "This span says .v, but the front matter has no `vernacular:` tag, so it has no language."
             : "This span says .a, but the front matter has no `analysis:` tag, so it has no language.",
-        raw: [first.raw, last.raw + last.rawLength],
+        raw: [u.raw[first] as number, (u.raw[last] as number) + (u.rawLen[last] as number)],
       });
     }
     g++;
+    const l = r.lang ?? (r.missing ? undefined : base);
+    let at = table.indexOf(l);
+    if (at < 0) at = table.push(l) - 1;
     for (let k = open + 1; k < open + 1 + inner; k++) {
       groups[k] = g;
-      langs[k] = r.lang ?? (r.missing ? undefined : base);
+      langOf[k] = at;
     }
   }
-  const keep: Item[] = [];
-  const kl: SpanLang[] = [];
-  const kg: number[] = [];
-  items.forEach((it, k) => {
-    if (removed[k]) return;
-    keep.push(it);
-    kl.push(langs[k]);
-    kg.push(groups[k] as number);
-  });
-  return { items: keep, langs: kl, groups: kg };
+  return { removed, langOf, table, groups };
 }
 
-function toSpans(
-  items: readonly Item[],
-  langs: readonly SpanLang[],
-  groups: readonly number[],
-): Span[] {
+const WHITESPACE = /\s/;
+
+/** The spans of one block: runs of its units in one language and group, ends trimmed, broken at `BREAK`. */
+function toSpans(u: Units, marked?: Marked): Span[] {
   const spans: Span[] = [];
-  let cur: Unit[] = [];
+  const coff = new Int32Array(u.n + 1);
+  for (let k = 0; k < u.n; k++) coff[k + 1] = (coff[k] as number) + (u.len[k] as number);
+  /** A unit that is not text of the block: a marker, or markup removed. */
+  const skipped = (k: number) => u.kind[k] !== TEXT || marked?.removed[k] === 1;
+  const blank = (k: number) =>
+    u.len[k] === 1 && WHITESPACE.test(String.fromCharCode(u.codes[coff[k] as number] as number));
+  let first = -1;
+  let last = -1;
   let curLang: SpanLang;
   let curGroup = 0;
   const flush = () => {
+    let a = first;
+    let b = last + 1;
+    first = -1;
+    last = -1;
     // Trim whitespace at both ends; an all-blank run is not prose.
-    let a = 0;
-    let b = cur.length;
-    while (a < b && /^\s$/.test((cur[a] as Unit).text)) a++;
-    while (b > a && /^\s$/.test((cur[b - 1] as Unit).text)) b--;
-    const units = cur.slice(a, b);
-    cur = [];
-    if (units.length === 0) return;
-    const { text, map, raw } = spanFromUnits(units);
-    spans.push(curLang ? { text, raw, map, languages: [curLang] } : { text, raw, map });
-  };
-  items.forEach((it, k) => {
-    if (it === BREAK) {
-      flush();
-      return;
+    while (a < b && (skipped(a) || blank(a))) a++;
+    while (b > a && (skipped(b - 1) || blank(b - 1))) b--;
+    if (a >= b) return;
+    const map = new OffsetMapBuilder();
+    const codes = new Uint16Array((coff[b] as number) - (coff[a] as number));
+    let n = 0;
+    let from = -1;
+    let to = -1;
+    for (let k = a; k < b; k++) {
+      if (skipped(k)) continue;
+      const len = u.len[k] as number;
+      const at = coff[k] as number;
+      map.add(len, u.raw[k] as number, u.rawLen[k] as number);
+      for (let c = 0; c < len; c++) codes[n++] = u.codes[at + c] as number;
+      if (from < 0) from = k;
+      to = k;
     }
-    if (it === LINK_END) return;
-    const l = langs[k];
-    const g = groups[k] as number;
-    if (cur.length > 0 && (g !== curGroup || l !== curLang)) flush();
+    const text = decode(codes, 0, n);
+    const raw: [number, number] = [
+      u.raw[from] as number,
+      (u.raw[to] as number) + (u.rawLen[to] as number),
+    ];
+    const m = map.build();
+    spans.push(curLang ? { text, raw, map: m, languages: [curLang] } : { text, raw, map: m });
+  };
+  for (let k = 0; k < u.n; k++) {
+    if (marked?.removed[k] === 1) continue;
+    const kind = u.kind[k] as number;
+    if (kind === BREAK) {
+      flush();
+      continue;
+    }
+    if (kind === LINK_END) continue;
+    const l = marked ? marked.table[marked.langOf[k] as number] : undefined;
+    const g = marked ? (marked.groups[k] as number) : 0;
+    if (first >= 0 && (g !== curGroup || l !== curLang)) flush();
     curLang = l;
     curGroup = g;
-    cur.push(it);
-  });
+    if (first < 0) first = k;
+    last = k;
+  }
   flush();
   return spans;
 }
@@ -380,18 +490,15 @@ function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
       const spans: Span[] = [];
       for (const items of c.blocks) {
         if (fwmd) {
-          const at = (items.find((it) => typeof it === "object") as Unit | undefined)?.raw;
+          let k = 0;
+          while (k < items.n && items.kind[k] !== TEXT) k++;
+          const at = k < items.n ? items.raw[k] : undefined;
           const div =
             at === undefined ? undefined : divs.findLast((d) => d.start <= at && at < d.end);
-          const r = applyFwmdSpans(items, lang, div?.lang, c.diagnostics);
-          for (const span of toSpans(r.items, r.langs, r.groups)) spans.push(span);
+          const marked = applyFwmdSpans(items, lang, div?.lang, c.diagnostics);
+          for (const span of toSpans(items, marked)) spans.push(span);
         } else {
-          for (const span of toSpans(
-            items,
-            [],
-            items.map(() => 0),
-          ))
-            spans.push(span);
+          for (const span of toSpans(items)) spans.push(span);
         }
       }
       if (fwmd) {

@@ -77,21 +77,21 @@ export class OffsetMapBuilder {
   private endRaw = 0;
 
   push(u: Unit): void {
+    this.add(u.text.length, u.raw, u.rawLength);
+  }
+
+  /** `push` for a unit that is not an object (#253): `length` decoded units from `rawLength` raw ones at `raw`. */
+  add(length: number, raw: number, rawLength: number): void {
     const last = this.segs[this.segs.length - 1];
-    const literal = u.text.length === u.rawLength;
-    if (literal && last && last.length === last.rawLength && last.raw + last.rawLength === u.raw) {
-      last.length += u.text.length;
-      last.rawLength += u.rawLength;
+    const literal = length === rawLength;
+    if (literal && last && last.length === last.rawLength && last.raw + last.rawLength === raw) {
+      last.length += length;
+      last.rawLength += rawLength;
     } else {
-      this.segs.push({
-        decoded: this.length,
-        raw: u.raw,
-        length: u.text.length,
-        rawLength: u.rawLength,
-      });
+      this.segs.push({ decoded: this.length, raw, length, rawLength });
     }
-    this.length += u.text.length;
-    this.endRaw = u.raw + u.rawLength;
+    this.length += length;
+    this.endRaw = raw + rawLength;
   }
 
   build(): OffsetMap {
