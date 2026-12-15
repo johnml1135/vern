@@ -82,7 +82,8 @@ export async function readSource(path: string, bytes: Uint8Array): Promise<Sourc
   if (!isOfficeFile(path)) return { text: new TextDecoder("utf-8").decode(bytes) };
   const doc = await officeText(path.toLowerCase().endsWith(".docx") ? "docx" : "odt", bytes);
   const text = doc.paragraphs.join("\n");
-  const { runs, ignored } = trustRuns(text, doc.languageRuns);
+  const runs = doc.languageRuns;
+  const ignored: IgnoredLanguage[] = [];
   return {
     text,
     ...(runs.length > 0 ? { languageRuns: runs } : {}),
