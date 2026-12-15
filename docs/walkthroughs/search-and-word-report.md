@@ -22,6 +22,9 @@ Each word is settled by a quick parse that only asks whether the word uses what 
 The search while it runs, with the morph lines of the first rows already in place (light theme):
 
 ![Search running, light: the first rows with their morph lines while the rest are still parsed](img/search-running-morph-lines.light.png)
+![Search running, dark](img/search-running-morph-lines.dark.png)
+
+A picked suffix is marked on whole syllables: in என்பான் the mark covers பான், and no dotted circle appears inside the word.
 
 The results list, before this change (left) and after it (right), then in the dark theme. The rows are the same:
 
@@ -34,6 +37,7 @@ A common suffix means thousands of words to parse (here 10,778 survivors, 956 of
 The suffix search's result rows (light theme):
 
 ![Suffix search rows, light: the matching words with their morph lines](img/search-suffix-rows.light.png)
+![Suffix search rows, dark](img/search-suffix-rows.dark.png)
 
 ## 2. Read the headline
 

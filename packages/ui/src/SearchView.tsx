@@ -28,9 +28,9 @@ import {
 } from "./primitives/index.tsx";
 import "./primitives/theme.css";
 import "./SearchView.css";
+import { markRange } from "./graphemes.ts";
 import type { EntryChoice, SearchState } from "./protocol.ts";
 import { reasonText } from "./reasons.ts";
-import { markRange } from "./graphemes.ts";
 
 export interface SearchViewProps {
   state: SearchState;
