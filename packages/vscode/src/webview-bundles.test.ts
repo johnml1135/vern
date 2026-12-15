@@ -1,6 +1,7 @@
 // #360: the live editor's page (CodeMirror, Lezer and the parser; no React since #390) is its own webview entry, so a Guide preview
 // or the extension host never loads it. The editor opens it only when a live editor opens (priority "option").
 import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
 import { gzipSync } from "node:zlib";
 import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
@@ -25,8 +26,8 @@ async function inputs(entry: string, web: boolean) {
           loader: { ".css": "empty", ".ttf": "empty", ".woff2": "empty" },
           jsx: "automatic",
           define: { "process.env.NODE_ENV": '"production"' },
-          // markdown-it-attrs requires markdown-it (CommonJS): one copy, the module build, as vite.guide.config.ts does.
-          alias: { "markdown-it": `${root}node_modules/markdown-it/index.mjs` },
+          // One markdown-it, the CommonJS build, as vite.guide.config.ts does.
+          alias: { "markdown-it": `${root}node_modules/markdown-it/dist/index.cjs.js` },
         }
       : {
           format: "cjs",
@@ -49,6 +50,25 @@ describe("the live editor loads only when a live editor opens (#360)", () => {
     // Budget: about 158 KB gzipped since the preview draws its text with markdown-it-fwmd (#318; it was about 80 KB);
     // the editor page is about 235 KB.
     expect(guide.gzipKB).toBeLessThan(175);
+  }, 30_000);
+
+  it("the Guide page's renderer runs once bundled for the browser (#318)", async () => {
+    // A bundle that throws at load leaves the preview blank, which no unit test of the source sees.
+    const r = await build({
+      entryPoints: ["packages/ui/src/guide-html.ts"],
+      bundle: true,
+      write: false,
+      absWorkingDir: root,
+      logLevel: "silent",
+      format: "iife",
+      globalName: "g",
+      platform: "browser",
+      alias: { "markdown-it": `${root}node_modules/markdown-it/dist/index.cjs.js` },
+    });
+    const g = runInNewContext(`${r.outputFiles[0]?.text ?? ""}; g`) as {
+      renderGuideBlocks: (d: unknown) => (string | undefined)[];
+    };
+    expect(typeof g.renderGuideBlocks).toBe("function");
   }, 30_000);
 
   it("the extension host does not bundle the editor's page", async () => {
