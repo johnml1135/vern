@@ -178,7 +178,7 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
   // kinds of file spell check reads besides plain text (#224).
   writeFileSync(
     join(dir, STORY_MD.file),
-    `# கதை\n\n${STORY.lines.join("  \n")}\n\nSee [the notes](notes.md) and \`code\` \\* here.\n`,
+    `# வருவான்\n\n${STORY.lines.join("  \n")}\n\n[நடந்தான்](notes.md) \`code words\` அவன் \\* சென்றான்.\n`,
   );
   writeFileSync(
     join(dir, STORY_USFM.file),
