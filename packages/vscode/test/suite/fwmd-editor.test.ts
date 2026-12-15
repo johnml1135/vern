@@ -583,7 +583,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     };
     // DIAG2: profile the webview's own process (an out-of-process iframe), from when its frame appears.
     type WProf = { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number } }[]; samples: number[]; timeDeltas: number[] };
-    let wvSession: Awaited<ReturnType<typeof driver.page.context().newCDPSession>> | undefined;
+    let wvSession: Awaited<ReturnType<ReturnType<typeof driver.page.context>["newCDPSession"]>> | undefined;
     const wvStarted = (async () => {
       for (let i = 0; i < 600 && !wvSession; i++) {
         await sleep(100);
