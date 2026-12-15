@@ -362,7 +362,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const lines = text.split("\n");
     const target = lines.length - 40;
     // A line with words of its own, so the page shows exactly it.
-    const wanted = lines.findIndex((l, i) => i >= target && l.trim().length > 20);
+    const wanted = lines.findIndex((l, i) => i >= target && /^[A-Za-z][^|\\`]{30,}$/.test(l));
     const uri = scratch("big.fw.md", text);
     const live = await openLive(driver, uri);
     await sleep(600);
@@ -375,11 +375,20 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await vscode.commands.executeCommand("vscode.open", uri, {
       selection: new vscode.Range(wanted, start, wanted, start + word.length),
     });
-    await live.frame.waitForFunction(
-      (w: string) => document.querySelector(".cm-activeLine")?.textContent?.includes(w) ?? false,
-      (lines[wanted] ?? "").trim().slice(0, 20),
-      { timeout: 15_000, polling: "raf" },
-    );
+    await live.frame
+      .waitForFunction(
+        (w: string) => document.querySelector(".cm-activeLine")?.textContent?.includes(w) ?? false,
+        (lines[wanted] ?? "").trim().slice(0, 20),
+        { timeout: 15_000, polling: "raf" },
+      )
+      .catch(async (e: Error) => {
+        const got = await live.frame.evaluate(
+          () => document.querySelector(".cm-activeLine")?.textContent ?? "(no active line)",
+        );
+        throw new Error(
+          `${e.message}: wanted line ${wanted} ${JSON.stringify(lines[wanted])}, page has ${JSON.stringify(got)}; text editors ${textEditorsOf().length}`,
+        );
+      });
     await sleep(500);
     assert.strictEqual(textEditorsOf().length, 0, "no text editor was left open");
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
