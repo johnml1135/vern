@@ -159,7 +159,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await caretAt(lastLine, 0, 4);
         await hit(button("Link"));
         const input = F.locator(".cm-fw-picker input");
-        await input.fill(m.entries.root);
+        await input.fill("செல்");
         const items = F.locator(".cm-fw-picker-item");
         await items.first().waitFor({ state: "attached", timeout: 30_000 });
         await sleep(600);
