@@ -4,7 +4,7 @@ import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "@code
 import { defaultKeymap, indentWithTab } from "@codemirror/commands";
 import { type Diagnostic, linter, setDiagnostics } from "@codemirror/lint";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { ChangeSet, Compartment, EditorState } from "@codemirror/state";
+import { ChangeSet, Compartment, EditorState, Text, Transaction } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -60,7 +60,49 @@ export interface FwmdEditor {
 
 const SEVERITY = { 1: "error", 2: "warning", 3: "info", 4: "hint" } as const;
 
-export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => void): FwmdEditor {
+/**
+ * The changes typed but not yet confirmed, moved from the confirmed text `base` onto `next` (the host's new text):
+ * a three-way merge in which the host's change is the one replaced stretch between `base` and `next`.
+ */
+function unconfirmedOver(state: EditorState, base: Text, next: string): ChangeSet | undefined {
+  const updates = sendableUpdates(state);
+  if (updates.length === 0) return undefined;
+  const mine = updates.map((u) => u.changes).reduce((a, b) => a.compose(b));
+  if (mine.length !== base.length) return undefined;
+  const before = base.toString();
+  let start = 0;
+  while (start < before.length && start < next.length && before[start] === next[start]) start++;
+  let end = 0;
+  while (
+    end < before.length - start &&
+    end < next.length - start &&
+    before[before.length - 1 - end] === next[next.length - 1 - end]
+  )
+    end++;
+  const theirs = ChangeSet.of(
+    { from: start, to: before.length - end, insert: next.slice(start, next.length - end) },
+    before.length,
+  );
+  return mine.map(theirs);
+}
+
+export interface FwmdEditorOptions {
+  /**
+   * How long typing must pause before it is pushed to the document (milliseconds). The document makes one undo step
+   * of each push, so a burst of typing is one step, as in VS Code's own editor. 0 pushes every change at once.
+   */
+  pushDelayMs?: number;
+}
+
+export function createFwmdEditor(
+  parent: HTMLElement,
+  send: (msg: WebToHost) => void,
+  options: FwmdEditorOptions = {},
+): FwmdEditor {
+  const pushDelayMs = options.pushDelayMs ?? 0;
+  let pushTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Flushes the host asked for (on save) that are waiting for the typing to reach the document. */
+  const flushes: number[] = [];
   let view: EditorView | undefined;
   // A document the host will not change: typing is blocked and the page says why, instead of resetting on every key.
   const access = new Compartment();
@@ -77,6 +119,10 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
   ];
   let session = -1;
   let pushing = false;
+  // The text the host has confirmed (its log applied in order) and how many updates that is: the common ancestor of a
+  // three-way merge when the page is reset and typing has not reached the host yet.
+  let base = Text.empty;
+  let baseVersion = 0;
   let nextId = 1;
   let last: WireDiagnostic[] = [];
   const pending = new Map<number, { resolve(r: Response): void; reject(e: Error): void }>();
@@ -124,10 +170,30 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
     });
   }
 
+  /** Typing is pushed once it pauses; changes that arrive from the host leave a waiting push alone. */
+  function schedulePush(): void {
+    clearTimeout(pushTimer);
+    pushTimer = undefined;
+    if (pushDelayMs <= 0) push();
+    else pushTimer = setTimeout(push, pushDelayMs);
+  }
+
+  /** Tells the host which flushes are done: nothing is left unconfirmed. */
+  function settleFlushes(): void {
+    if (flushes.length === 0 || pushing || pushTimer) return;
+    if (view && sendableUpdates(view.state).length > 0) return;
+    for (const token of flushes.splice(0)) send({ type: "flushed", token });
+  }
+
   function push(): void {
+    clearTimeout(pushTimer);
+    pushTimer = undefined;
     if (!view || pushing) return;
     const updates = sendableUpdates(view.state);
-    if (updates.length === 0) return;
+    if (updates.length === 0) {
+      settleFlushes();
+      return;
+    }
     pushing = true;
     send({
       type: "push",
@@ -253,11 +319,18 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
           spellcheck: "false",
           autocorrect: "off",
         }),
+        EditorView.domEventHandlers({
+          blur: () => {
+            // Leaving the page: what was typed goes to the document now, not after the pause.
+            if (pushTimer) push();
+          },
+        }),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) {
-            push();
-            scheduleQueries(800);
-          }
+          if (!u.docChanged) return;
+          // Typing waits for a pause; what the host sent (a remote transaction) must not restart the wait.
+          if (u.transactions.some((t) => t.docChanged && !t.annotation(Transaction.remote)))
+            schedulePush();
+          scheduleQueries(800);
         }),
       ],
     });
@@ -268,21 +341,32 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
       case "init": {
         performance.mark("fwmd:init:start");
         session = msg.session;
+        // Typing that was on its way may or may not have reached the document: only what was never sent is merged.
+        const wasPushing = pushing;
         pushing = false;
+        clearTimeout(pushTimer);
+        pushTimer = undefined;
         const id = `web-${session}-${Math.random().toString(36).slice(2, 8)}`;
         notice.hidden = !msg.config.readOnly;
         const state = stateFor(msg.text, msg.config, id);
         if (view) {
+          // What was typed and not yet confirmed is not thrown away: it is moved onto the host's new text.
+          const typed = wasPushing ? undefined : unconfirmedOver(view.state, base, msg.text);
           const head = Math.min(view.state.selection.main.head, msg.text.length);
           const scroll = view.scrollDOM.scrollTop;
           view.setState(state);
           view.dispatch({ selection: { anchor: Math.min(head, state.doc.length) } });
+          if (typed) view.dispatch({ changes: typed });
           view.scrollDOM.scrollTop = scroll;
         } else {
           view = new EditorView({ state, parent });
         }
+        base = Text.of(msg.text.split("\n"));
+        baseVersion = 0;
         if (last.length) view.dispatch(setDiagnostics(view.state, toDiagnostics(view, last)));
         scheduleQueries(0);
+        // A reset drops what was unconfirmed: nothing is left to wait for.
+        settleFlushes();
         performance.mark("fwmd:init:end");
         return;
       }
@@ -296,6 +380,12 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
           send({ type: "ready" });
           return;
         }
+        // The host's log, in order, is what `base` follows.
+        for (const [i, u] of msg.updates.entries()) {
+          if (msg.from + i < baseVersion) continue;
+          base = ChangeSet.fromJSON(u.changes).apply(base);
+          baseVersion = msg.from + i + 1;
+        }
         const fresh = msg.updates.slice(skip);
         if (fresh.length > 0)
           view.dispatch(
@@ -307,9 +397,18 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
               })),
             ),
           );
-        push();
+        // The page's own typing waits for its pause; once that has passed (or nothing waits) it goes now.
+        if (pushTimer) settleFlushes();
+        else push();
         return;
       }
+      case "flush":
+        if (pushTimer || (view && sendableUpdates(view.state).length > 0)) {
+          flushes.push(msg.token);
+          push();
+        } else if (pushing) flushes.push(msg.token);
+        else send({ type: "flushed", token: msg.token });
+        return;
       case "queriesChanged":
         scheduleQueries(300);
         return;
@@ -345,6 +444,7 @@ export function createFwmdEditor(parent: HTMLElement, send: (msg: WebToHost) => 
       return view;
     },
     destroy() {
+      clearTimeout(pushTimer);
       notice.remove();
       clearTimeout(queryTimer);
       view?.destroy();

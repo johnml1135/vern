@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createFwmdEditor } from "./editor.ts";
-import { SimHost } from "./sim-host.ts";
+import { MAX_LOG, DocAuthority } from "./authority.ts";
+import { SimDocument, SimHost } from "./sim-host.ts";
 
 const SAMPLE = [
   "---",
@@ -17,11 +18,11 @@ const SAMPLE = [
 ].join("\n");
 
 /** A webview wired to a simulated host; `settle` waits for every message in flight. */
-function open(text: string, applyDelayMs = 0) {
+function open(text: string | SimDocument, applyDelayMs = 0, pushDelayMs = 0) {
   const host = new SimHost(text, { applyDelayMs });
   const parent = document.createElement("div");
   document.body.append(parent);
-  const editor = createFwmdEditor(parent, (m) => void host.receive(m));
+  const editor = createFwmdEditor(parent, (m) => void host.receive(m), { pushDelayMs });
   host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
   const settle = async () => {
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, applyDelayMs + 2));
@@ -111,18 +112,52 @@ describe("document sync between the webview and the host", () => {
     editor.destroy();
   });
 
-  it("converges after an outside edit that moves the lines an edit in flight was aimed at", async () => {
+  it("keeps a keystroke when an outside edit moves its line while it is on its way", async () => {
     const { host, editor, settle } = open(SAMPLE, 30);
     await settle();
-    editor.view?.dispatch({ changes: { from: editor.view.state.doc.length - 1, insert: "Z" } });
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    view.dispatch({ changes: { from: view.state.doc.length - 1, insert: "Z" } });
     await new Promise((r) => setTimeout(r, 5));
     // A new first line while "Z" is being applied at its old line number.
     host.externalEdit([
       { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "new line\n" },
     ]);
     await settle();
-    expect(editor.view?.state.doc.toString()).toBe(host.text);
-    expect(host.resyncs).toBeLessThanOrEqual(1);
+    expect(view.state.doc.toString()).toBe(host.text);
+    expect(host.text.startsWith("new line\n---")).toBe(true);
+    expect(host.text).toContain("third paragraph\nZ");
+    expect(host.resyncs).toBe(0);
+    expect(host.refused).toBe(0);
+    expect(view.state.readOnly).toBe(false);
+    editor.destroy();
+  });
+
+  it("keeps every keystroke while outside edits keep moving the lines", async () => {
+    const { host, editor, settle } = open(SAMPLE, 12);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    const typing = (async () => {
+      for (let i = 0; i < 25; i++) {
+        view.dispatch({ changes: { from: view.state.doc.length - 1, insert: `<${i}>` } });
+        await new Promise((r) => setTimeout(r, 7));
+      }
+    })();
+    const outside = (async () => {
+      for (let i = 0; i < 10; i++) {
+        await new Promise((r) => setTimeout(r, 17));
+        host.externalEdit([
+          { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: `l${i}\n` },
+        ]);
+      }
+    })();
+    await Promise.all([typing, outside]);
+    await settle();
+    expect(view.state.doc.toString()).toBe(host.text);
+    for (let i = 0; i < 25; i++) expect(host.text).toContain(`<${i}>`);
+    expect(host.resyncs).toBe(0);
+    expect(host.refused).toBe(0);
     editor.destroy();
   });
 
@@ -136,12 +171,23 @@ describe("document sync between the webview and the host", () => {
     for (let round = 0; round < 12; round++) {
       const { host, editor, settle } = open(SAMPLE, round % 3 === 0 ? 0 : round % 3 === 1 ? 3 : 6);
       await settle();
+      const typed: string[] = [];
+      let inserted = 0;
       for (let step = 0; step < 30; step++) {
         const view = editor.view;
         if (!view) throw new Error("no view");
         if (rnd(2) === 0) {
           const at = rnd(view.state.doc.length + 1);
-          view.dispatch({ changes: { from: at, insert: String.fromCharCode(97 + rnd(26)) } });
+          const token = `<${typed.length}>`;
+          typed.push(token);
+          inserted += token.length;
+          view.dispatch({ changes: { from: at, insert: token } });
+        } else if (rnd(3) === 0) {
+          // An outside edit that moves lines.
+          host.externalEdit([
+            { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "moved\n" },
+          ]);
+          inserted += 6;
         } else {
           const lines = host.text.split("\n");
           const line = rnd(lines.length);
@@ -149,16 +195,19 @@ describe("document sync between the webview and the host", () => {
           host.externalEdit([
             { start: { line, character: ch }, end: { line, character: ch }, text: "#" },
           ]);
+          inserted += 1;
         }
         await new Promise((r) => setTimeout(r, rnd(7)));
       }
       await settle();
       expect(editor.view?.state.doc.toString()).toBe(host.text);
+      // Nothing typed or edited from outside was lost: every inserted character is in the text.
+      expect(host.text.length).toBe(SAMPLE.length + inserted);
+      expect(host.refused).toBe(0);
       resyncs += host.resyncs;
       editor.destroy();
     }
-    // Recorded, not required to be zero: an outside edit that lands while an edit is in flight is a real race.
-    console.log(`random interleavings: 12 rounds x 30 steps, ${resyncs} resync(s)`);
+    expect(resyncs).toBe(0);
   }, 60_000);
 });
 
@@ -252,5 +301,120 @@ describe("a document the host will not change", () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(parent.querySelector<HTMLElement>(".cm-fw-readonly")?.hidden).toBe(true);
     editor.destroy();
+  });
+});
+
+describe("typing is pushed once it pauses (one undo step per burst, #272)", () => {
+  it("makes one document change of a burst of keystrokes", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 40);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    for (const ch of "hello") view.dispatch({ changes: { from: 0, insert: ch } });
+    expect(host.edits).toBe(0);
+    await settle();
+    expect(host.edits).toBe(1);
+    expect(host.text.startsWith("olleh---")).toBe(true);
+    expect(host.resyncs).toBe(0);
+    editor.destroy();
+  });
+
+  it("a flush before a save brings the last characters into the document", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 60_000);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    view.dispatch({ changes: { from: 0, insert: "last" } });
+    await settle();
+    expect(host.text).toBe(SAMPLE);
+    await host.session.flush();
+    expect(host.text).toBe(`last${SAMPLE}`);
+    expect(host.edits).toBe(1);
+    editor.destroy();
+  });
+
+  it("a flush with nothing typed answers at once", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 60_000);
+    await settle();
+    await host.session.flush();
+    expect(host.edits).toBe(0);
+    editor.destroy();
+  });
+
+  it("an outside edit does not restart the wait, and typing waiting for it is merged over the outside edit", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 40);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    view.dispatch({ changes: { from: 0, insert: "T" } });
+    host.externalEdit([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "top\n" },
+    ]);
+    await settle();
+    expect(host.text.startsWith("top\nT---")).toBe(true);
+    expect(view.state.doc.toString()).toBe(host.text);
+    expect(host.resyncs).toBe(0);
+    editor.destroy();
+  });
+});
+
+describe("a reset keeps what was typed and not yet sent", () => {
+  it("moves the typing onto the host's new text", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 40);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    view.dispatch({ changes: { from: view.state.doc.length - 1, insert: "Q" } });
+    // The document changes under the page and the two sides are reset before the typing was sent.
+    host.externalEdit([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "above\n" },
+    ]);
+    host.session.resync();
+    await settle();
+    expect(host.text.startsWith("above\n---")).toBe(true);
+    expect(host.text).toContain("third paragraph\nQ");
+    expect(editor.view?.state.doc.toString()).toBe(host.text);
+    editor.destroy();
+  });
+});
+
+describe("two live editors on one document", () => {
+  it("each sees the other's typing, and neither loses a keystroke", async () => {
+    const doc = new SimDocument(SAMPLE);
+    const a = open(doc, 3, 0);
+    const b = open(doc, 3, 0);
+    await a.settle();
+    await b.settle();
+    const va = a.editor.view;
+    const vb = b.editor.view;
+    if (!va || !vb) throw new Error("no view");
+    for (let i = 0; i < 8; i++) {
+      va.dispatch({ changes: { from: 0, insert: `a${i}` } });
+      vb.dispatch({ changes: { from: vb.state.doc.length - 1, insert: `b${i}` } });
+      await new Promise((r) => setTimeout(r, 4));
+    }
+    await a.settle();
+    await b.settle();
+    expect(va.state.doc.toString()).toBe(doc.text);
+    expect(vb.state.doc.toString()).toBe(doc.text);
+    for (let i = 0; i < 8; i++) {
+      expect(doc.text).toContain(`a${i}`);
+      expect(doc.text).toContain(`b${i}`);
+    }
+    expect(a.host.resyncs + b.host.resyncs).toBe(0);
+    a.editor.destroy();
+    b.editor.destroy();
+  });
+});
+
+describe("the authority's log", () => {
+  it("is trimmed, and a client further behind than the log reaches gets a fresh start", () => {
+    const a = new DocAuthority("x", 1);
+    for (let i = 0; i < MAX_LOG * 3; i++)
+      a.applyExternal([{ start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "y" }]);
+    expect(a.version).toBe(MAX_LOG * 3);
+    expect(a.updatesSince(0)).toBeUndefined();
+    expect(a.updatesSince(a.version - 5)?.length).toBe(5);
+    expect(a.text.length).toBe(1 + MAX_LOG * 3);
   });
 });

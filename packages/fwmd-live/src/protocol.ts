@@ -51,6 +51,8 @@ export type HostToWeb =
   | { type: "config"; config: LiveConfig }
   /** The query results may have changed under an unchanged document (the engine loaded, the searched files changed): ask again. */
   | { type: "queriesChanged" }
+  /** Push what is typed now and say `flushed` once the document has it (the host is about to save). */
+  | { type: "flush"; token: number }
   | { type: "diagnostics"; items: WireDiagnostic[] }
   | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };
 
@@ -58,5 +60,7 @@ export type WebToHost =
   | { type: "ready" }
   | { type: "push"; session: number; version: number; updates: WireUpdate[] }
   | { type: "request"; id: number; request: Request }
+  /** Every change typed before the `flush` with this token is in the document (or the page was reset). */
+  | { type: "flushed"; token: number }
   /** An uncaught error, a rejected promise or a blocked resource (CSP) in the page: the host logs it and tests read it. */
   | { type: "error"; message: string };

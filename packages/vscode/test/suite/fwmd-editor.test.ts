@@ -194,6 +194,71 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     assert.strictEqual(api.fwmdEditor.resyncs(), 0, "the two sides never had to be reset");
   });
 
+  test("a run of typing is one change of the document and one undo step, and Ctrl+S right after typing keeps the last characters (#272)", async function () {
+    this.timeout(90_000);
+    const original = read("phonology.fw.md");
+    const uri = scratch("burst.fw.md", original);
+    const live = await openLive(driver, uri);
+    const doc = live.doc;
+    await live.focusEditor();
+    await driver.page.keyboard.press("Control+Home");
+    let changes = 0;
+    const sub = vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document === doc && e.contentChanges.length > 0) changes++;
+    });
+    await driver.page.keyboard.type("hello world");
+    // Save at once: the typing has not paused yet, so the save itself must bring it into the document.
+    await driver.page.keyboard.press("Control+S");
+    await whenDocument(
+      doc,
+      () => !doc.isDirty && readFileSync(uri.fsPath, "utf8").startsWith("hello world"),
+      "the save to include every typed character",
+    );
+    sub.dispose();
+    assert.strictEqual(changes, 1, "eleven keystrokes reached the document as one change");
+    await driver.page.keyboard.press("Control+Z");
+    await whenDocument(doc, () => doc.getText() === original, "one Ctrl+Z to undo the whole run");
+  });
+
+  test("an outside edit that moves the line a push is aimed at loses no keystroke and resets nothing (#275)", async function () {
+    this.timeout(60_000);
+    const original = read("phonology.fw.md");
+    const uri = scratch("race.fw.md", original);
+    const live = await openLive(driver, uri);
+    const doc = live.doc;
+    await until(
+      () => api.fwmdEditor.authorityText(uri) === original.replace(/\r\n/g, "\n"),
+      "the host to have the document",
+    );
+    const init = [...api.fwmdEditor.posted()].reverse().find((m) => m.type === "init");
+    assert.ok(init && init.type === "init");
+    const length = api.fwmdEditor.authorityText(uri)?.length ?? 0;
+    const version = api.fwmdEditor.authorityVersion(uri) ?? -1;
+    // The page's push for "Z" at the end, delivered while another editor adds a line at the top: both edits reach the
+    // workbench stamped with the same document version, so the second is turned away. Nothing is waited for between them.
+    const push = api.fwmdEditor.receive(uri, {
+      type: "push",
+      session: init.session,
+      version,
+      updates: [{ clientID: "test", changes: [length, [0, "Z"]] }],
+    });
+    const outside = new vscode.WorkspaceEdit();
+    outside.insert(uri, new vscode.Position(0, 0), "outside\n");
+    await vscode.workspace.applyEdit(outside);
+    await push;
+    await whenDocument(
+      doc,
+      () => doc.getText().startsWith("outside\n") && doc.getText().endsWith("Z"),
+      "both edits to be in the document",
+    );
+    await until(
+      () => api.fwmdEditor.authorityText(uri) === doc.getText().replace(/\r\n/g, "\n"),
+      "the host and the document to agree",
+    );
+    assert.strictEqual(api.fwmdEditor.resyncs(), 0, "the page was not reset");
+    assert.deepStrictEqual(api.fwmdEditor.pageErrors(), []);
+  });
+
   test("a click puts the caret on the line clicked, and that line shows its markup", async function () {
     this.timeout(60_000);
     const live = await openLive(driver, scratch("mixed.fw.md", read("mixed-scripts.fw.md")));
