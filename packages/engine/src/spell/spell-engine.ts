@@ -30,6 +30,8 @@ export type StemClassLookup =
 /** What asking for corrections came to. `unavailable`: the loaded PanGloss has no `suggest` op. */
 export type SuggestLookup =
   | { kind: "unavailable" }
+  /** The ask was cancelled (a keystroke, a closed document): nothing is offered, nothing is logged. */
+  | { kind: "stopped" }
   /** `slow`: asked for edit-1 only (see `SpellEngine.slow`). */
   | { kind: "ok"; outcome: SuggestOutcome; slow: boolean; preparing?: true }
   | { kind: "error"; error: EngineError };
@@ -355,7 +357,9 @@ export class SpellEngine {
     if (!r.ok)
       return r.error.code === "unsupported_op"
         ? { kind: "unavailable" }
-        : { kind: "error", error: r.error };
+        : r.error.code === "cancelled"
+          ? { kind: "stopped" }
+          : { kind: "error", error: r.error };
     const preparing = this.#preparing(r.value, slow);
     if (keep && r.value.complete && !preparing) this.#cache.suggestions.set(key, r.value);
     return {

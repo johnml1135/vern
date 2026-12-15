@@ -351,8 +351,9 @@ export class SpellController<D extends SpellDoc> {
       this.#deps.accepted?.(doc, undefined);
       return;
     }
-    // A keystroke (or any new check) ends the suggests asked for the old text: serve cancels them (#447).
-    this.#cancelSuggests(doc.key);
+    // An edit ends the suggests asked for the old text: serve cancels them (#447). A scroll or an open (no edits)
+    // leaves them running; a refresh cancels them itself.
+    if (edits?.length) this.#cancelSuggests(doc.key);
     if (edits?.length) this.#applyEdits(doc, edits);
     const r = this.#runners.get(doc.key) ?? new LatestOnly(this.#deps.settings().debounceMs);
     this.#runners.set(doc.key, r);
@@ -367,6 +368,7 @@ export class SpellController<D extends SpellDoc> {
     for (const d of docs) {
       // Whatever changed (engine, grammar, lists, settings) can change any earlier verdict.
       this.#checked.delete(d.key);
+      this.#cancelSuggests(d.key);
       this.schedule(d, 0);
     }
   }
@@ -843,18 +845,20 @@ export class SpellController<D extends SpellDoc> {
       const fix = scriptQuickFix(f);
       return { finding: f, fixes: fix ? [fix] : [], ...none };
     }
-    const spell = await this.#deps.spellOf(f.project);
-    if (!spell) return { finding: f, fixes: [], ...none };
+    // Registered before the first await, so an edit during it also cancels this ask.
     const own = new AbortController();
     const open = this.#suggesting.get(doc.key) ?? new Set<AbortController>();
     this.#suggesting.set(doc.key, open);
     open.add(own);
-    const outer = signal;
-    if (outer?.aborted) own.abort();
-    else outer?.addEventListener("abort", () => own.abort(), { once: true });
+    const onOuter = () => own.abort();
+    if (signal?.aborted) own.abort();
+    else signal?.addEventListener("abort", onOuter, { once: true });
     try {
+      const spell = await this.#deps.spellOf(f.project);
+      if (!spell) return { finding: f, fixes: [], ...none };
       return await this.#fixesOf(doc, f, word, spell, own.signal, none);
     } finally {
+      signal?.removeEventListener("abort", onOuter);
       open.delete(own);
       if (open.size === 0 && this.#suggesting.get(doc.key) === open)
         this.#suggesting.delete(doc.key);
@@ -876,6 +880,8 @@ export class SpellController<D extends SpellDoc> {
       port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
       spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
     ]);
+    // An ask the person ended (a keystroke, a closed document) is not a failure and is not logged.
+    if (lookup.kind === "stopped") return { finding: f, fixes: [], ...none };
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
     if (lookup.kind === "error" && lookup.error.code === "bad_request") {
       const line = `Vern spell: PanGloss refused the suggest request: ${lookup.error.message}`;

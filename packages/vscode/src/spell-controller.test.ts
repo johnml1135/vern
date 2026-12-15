@@ -275,26 +275,67 @@ describe("SpellController lifecycle", () => {
     expect(t.calls.suggest).toBe(1);
   });
 
-  it("a keystroke in the document cancels the suggest in flight for the old word (#447)", async () => {
-    const t = setup({ hang: true });
-    t.c.schedule(doc, 0);
-    await vi.advanceTimersByTimeAsync(10);
-    const open = t.c.fixesFor(doc, 0, "bad");
-    await vi.advanceTimersByTimeAsync(10);
-    expect(t.suggestSignals[0]?.aborted).toBe(false);
-    t.c.schedule({ ...doc, version: 2 }, undefined, [{ start: 1, oldLength: 0, newLength: 1 }]);
-    expect(t.suggestSignals[0]?.aborted).toBe(true);
-    expect((await open)?.fixes).toEqual([]);
-    // Another document's keystroke leaves a suggest in flight alone.
-    const other = t.c.fixesFor(doc, 0, "bad");
-    await vi.advanceTimersByTimeAsync(10);
-    t.c.schedule({ key: "file:///b.txt", version: 1 }, undefined, [
-      { start: 0, oldLength: 0, newLength: 1 },
-    ]);
-    expect(t.suggestSignals[1]?.aborted).toBe(false);
-    t.c.schedule({ ...doc, version: 3 });
-    expect(t.suggestSignals[1]?.aborted).toBe(true);
-    await other;
+  describe("a suggest in flight (#447)", () => {
+    const edit = [{ start: 1, oldLength: 0, newLength: 1 }];
+    const open = async (t: ReturnType<typeof setup>) => {
+      t.c.schedule(doc, 0);
+      await vi.advanceTimersByTimeAsync(10);
+      const p = t.c.fixesFor(doc, 0, "bad");
+      await vi.advanceTimersByTimeAsync(10);
+      return { p };
+    };
+
+    it("is cancelled by an edit in its document, says nothing in the output, and leaves no fixes", async () => {
+      const t = setup({ hang: true });
+      const { p } = await open(t);
+      expect(t.suggestSignals[0]?.aborted).toBe(false);
+      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      expect(t.suggestSignals[0]?.aborted).toBe(true);
+      expect((await await p)?.fixes).toEqual([]);
+      expect(t.logs).toEqual([]);
+      expect(t.refused).toEqual([]);
+    });
+
+    it("is left running by a scroll or an open (a schedule with no edit)", async () => {
+      const t = setup({ hang: true });
+      await open(t);
+      t.c.schedule({ ...doc, version: 2 });
+      expect(t.suggestSignals[0]?.aborted).toBe(false);
+    });
+
+    it("is cancelled by a refresh", async () => {
+      const t = setup({ hang: true });
+      await open(t);
+      t.c.refresh([doc]);
+      expect(t.suggestSignals[0]?.aborted).toBe(true);
+    });
+
+    it("is cancelled when the document closes, and nothing stays registered", async () => {
+      const t = setup({ hang: true });
+      await open(t);
+      t.c.close(doc);
+      expect(t.suggestSignals[0]?.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(10);
+      t.c.close(doc);
+    });
+
+    it("leaves another document's ask alone", async () => {
+      const t = setup({ hang: true });
+      await open(t);
+      t.c.schedule({ key: "file:///b.txt", version: 1 }, undefined, edit);
+      expect(t.suggestSignals[0]?.aborted).toBe(false);
+    });
+
+    it("does not cancel a quick fix opened after the edit", async () => {
+      const t = setup();
+      t.c.schedule(doc, 0);
+      await vi.advanceTimersByTimeAsync(10);
+      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([
+        { title: 'Change to "fix"', replacement: "fix" },
+      ]);
+      expect(t.logs).toEqual([]);
+    });
   });
 
   it("offers no quick fix when PanGloss lacks suggest", async () => {
