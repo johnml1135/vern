@@ -106,7 +106,6 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
     );
     const file = join(dir, "structure.fw.md");
     writeFileSync(file, text);
-    const lineOf = (needle: string) => text.split("\n").findIndex((l) => l.includes(needle));
 
     const driver = await WebviewDriver.connect();
     try {
@@ -134,15 +133,18 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
         `[live-structure] long tasks while scrolling the Guide: ${long.length}, longest ${worst.toFixed(0)} ms`,
       );
       assert.ok(worst < 400, `no long task over 400 ms while the Guide scrolls, longest ${worst}`);
-      // The caret goes to the section's own line, which is neither a list item, a picture nor a fence.
-      const caretLine = lineOf("The caret rests on this line");
-      const range = new vscode.Range(caretLine, 5, caretLine, 8);
-      await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
-        selection: range,
+      // The caret goes to the section's own line, which is neither a list item, a picture nor a fence: scroll to the
+      // end and click it, as a person does.
+      const frame = live.frame;
+      await frame.evaluate(() => {
+        const s = document.querySelector(".cm-scroller") as HTMLElement;
+        s.scrollTop = s.scrollHeight;
       });
-      await sleep(3000);
-      // Opening at a selection can replace the webview: the page is the frame that now has a bullet.
-      const frame = await driver.frameWith(".cm-fw-bullet", 60_000);
+      await sleep(1500);
+      await frame
+        .locator(".cm-line", { hasText: "The caret rests on this line" })
+        .click({ force: true, timeout: 60_000, position: { x: 30, y: 5 } });
+      await sleep(1500);
 
       const bullets = await frame.locator(".cm-fw-bullet").count();
       assert.ok(bullets >= 3, `the three dash and star items are bullets, saw ${bullets}`);
@@ -186,7 +188,7 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
       const after = live.doc.getText();
       assert.ok(
         after.includes("- Second item of the list\n- Third item typed here\n* A starred item"),
-        "the new item is a `- ` line under the item it continues",
+        `the new item is a \`- \` line under the item it continues; the section reads ${JSON.stringify(after.slice(after.indexOf("## Structure"), after.indexOf("## Structure") + 400))}`,
       );
       assert.strictEqual(serialize(parse(after)), after, "the edited Guide is canonical fwmd");
       await sleep(1500);
