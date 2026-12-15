@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { DocAuthority, MAX_LOG } from "./authority.ts";
 import { createFwmdEditor } from "./editor.ts";
-import { MAX_LOG, DocAuthority } from "./authority.ts";
 import { SimDocument, SimHost } from "./sim-host.ts";
 
 const SAMPLE = [
@@ -411,7 +411,9 @@ describe("the authority's log", () => {
   it("is trimmed, and a client further behind than the log reaches gets a fresh start", () => {
     const a = new DocAuthority("x", 1);
     for (let i = 0; i < MAX_LOG * 3; i++)
-      a.applyExternal([{ start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "y" }]);
+      a.applyExternal([
+        { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "y" },
+      ]);
     expect(a.version).toBe(MAX_LOG * 3);
     expect(a.updatesSince(0)).toBeUndefined();
     expect(a.updatesSince(a.version - 5)?.length).toBe(5);

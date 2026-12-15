@@ -149,6 +149,8 @@ as a Guide, her vernacular examples are in the right script and font without per
 its result where the claim is made. Open: the pickers (link, morpheme, gloss) are still text; she edits an interlinear
 by editing its four lines. Filed: structured edits for interlinear and links (#274).
 
+Change in this version (#275, #262, #272): typing during another editor's change to the same lines is merged, not lost; a word typed in one go is one Ctrl+Z; the Guide can be open in two panes. Data: the 1,650-line Guide, a text editor and a live editor side by side. The walkthrough works for her: she types a word while a formatter or the text editor beside changes lines above, and the word is there, once. Open: the two-pane case is tested with a simulated document and one real-VS Code push race, not yet with two real webviews.
+
 ### The Translator
 
 At the keyboard: reads a Guide a linguist handed her, fixes a word, adds a note. Data: tens of pages, mixed scripts

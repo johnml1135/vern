@@ -34,6 +34,9 @@ export interface SessionDeps {
   report?(message: string): void;
 }
 
+/** How often one push is made again after the document moved under it, before the page is given a fresh start. */
+const MAX_RETRIES = 5;
+
 export class SyncSession {
   authority: DocAuthority | undefined;
   ready = false;
@@ -83,52 +86,61 @@ export class SyncSession {
    * The webview's changes become one edit of the document. The authority takes them at once, and the document's own
    * event for them (the echo) is recognized and skipped when it comes.
    */
-  async push(msg: Extract<WebToHost, { type: "push" }>): Promise<void> {
+  async push(msg: Extract<WebToHost, { type: "push" }>, attempt = 0): Promise<void> {
     const a = this.authority;
     const d = this.#deps;
     if (!a || msg.session !== a.session) return;
     // The document moved and its events are queued behind this push: let them go first (they bring the authority up
     // to date, so this push is then answered as "behind") instead of editing at stale positions.
     if (this.#pending > 0) {
-      void this.run(() => this.push(msg));
+      void this.run(() => this.push(msg, attempt));
       return;
     }
     if (normalizeEol(d.port.getText()) !== a.text) {
       this.resync();
       return;
     }
-    let edits: LineEdit[] | undefined;
+    let prepared: ReturnType<DocAuthority["prepare"]>;
     try {
-      edits = a.push(msg.version, msg.updates);
+      prepared = a.prepare(msg.version, msg.updates);
     } catch {
       this.resync();
       return;
     }
-    if (!edits) {
+    if (!prepared) {
       // The client is behind: it gets what it missed and pushes again.
-      d.post({
-        type: "updates",
-        session: a.session,
-        from: msg.version,
-        updates: a.updatesSince(msg.version),
-      });
+      this.#sendSince(a, msg.version);
       return;
     }
-    this.#inflight = edits;
+    const at = d.port.version();
+    this.#inflight = prepared.edits;
     // A throw from the workbench is a refusal like any other: one reset, never an unhandled rejection.
-    const ok = await d.port.applyEdits(edits).catch(() => false);
+    const ok = await d.port.applyEdits(prepared.edits).catch(() => false);
     if (!ok) {
       this.#inflight = undefined;
+      if (d.port.version() !== at) {
+        // Not a refusal: the document moved while the edit was on its way, and the workbench will not edit a text it
+        // has not seen. The authority has not taken the keystrokes; the document's events go first (they reach the
+        // page as updates it rebases its typing over), then the push is made again.
+        if (attempt >= MAX_RETRIES) this.resync();
+        else void this.run(() => this.push(msg, attempt + 1));
+        return;
+      }
       d.onRejected?.();
       this.resync();
       return;
     }
-    d.post({
-      type: "updates",
-      session: a.session,
-      from: msg.version,
-      updates: a.updatesSince(msg.version),
-    });
+    prepared.commit();
+    this.#sendSince(a, msg.version);
+  }
+
+  #sendSince(a: DocAuthority, from: number): void {
+    const updates = a.updatesSince(from);
+    if (!updates) {
+      this.resync();
+      return;
+    }
+    this.#deps.post({ type: "updates", session: a.session, from, updates });
   }
 
   /** The document changed (any cause, ours included): the one entry for its change events. */
@@ -152,8 +164,8 @@ export class SyncSession {
       if (update) d.post({ type: "updates", session: a.session, from: before, updates: [update] });
       if (d.onExternalChange?.()) this.sendConfig();
     }
-    // Only when nothing else is queued is the document's text the state after this event: compare then. Edits that
-    // did not touch each other's lines agree; the ones that did are a race no authority can win without a version.
+    // Only when nothing else is queued is the document's text the state after this event: compare then. A push the
+    // workbench turned away for a moved document never reached the authority, so the two still agree.
     if (this.#pending === 0 && normalizeEol(d.port.getText()) !== a.text) this.resync();
   }
 
