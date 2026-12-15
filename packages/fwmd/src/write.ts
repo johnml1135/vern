@@ -782,7 +782,17 @@ function frontMatterText(c: Ctx, blocks: Block[], fm: FrontMatter | null): strin
 
 // ---- entry points ----
 
-/** Writes a document: what the reader saw and nobody edited comes back as it was; the rest is written canonically. */
+/**
+ * Writes a document: what the reader saw and nobody edited comes back as it was; the rest is written canonically.
+ *
+ * The limit (#325): the unit of "edited" is the block. A block whose model changed is written whole from its runs, so
+ * the author's span structure inside it is not kept: nested spans split into flat runs (`&#x20;` where a run starts or
+ * ends in a space and outer attributes are copied inward), adjacent spans with the same attributes merge, and the
+ * project, vernacular and tableStyles options apply to it. A run carries no source range, so only whole blocks can be
+ * copied. Every caller today is canonical-only (guideText, guide-link inline mode, canonicalize); a feature that
+ * edits a parsed block and serializes it rewrites that block's markup, and must say so to the user or keep the
+ * block's runs untouched. `lossless.test.ts` pins this behaviour, so lifting the limit shows as a changed test.
+ */
 export function serialize(doc: FwmdDocument, options: WriteOptions = {}): string {
   if (doc.source && options.canonical !== true && options.mode !== "inline") {
     return serializeLossless(doc, doc.source, options);

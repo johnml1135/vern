@@ -152,9 +152,24 @@ function span(r: () => number, depth = 0): string {
 function line(r: () => number): string {
   const n = 1 + Math.floor(r() * 4);
   return Array.from({ length: n }, () =>
-    r() < 0.55 ? span(r) : (WORDS[Math.floor(r() * WORDS.length)] as string),
+    r() < 0.12
+      ? (LINKS[Math.floor(r() * LINKS.length)] as string)
+      : r() < 0.55
+        ? span(r)
+        : (WORDS[Math.floor(r() * WORDS.length)] as string),
   ).join(r() < 0.3 ? "" : " ");
 }
+const LINKS = [
+  "[a link](#some-id)",
+  "[(2)](#g1)",
+  "[(2b)](#g2)",
+  "[Section](/objects/6e4f5c10-1b2a-4c3d-8e9f-0a1b2c3d4e5f){.name}",
+  "[x](https://example.org/a_b?c=1)",
+  "[a [b]{lang=seh}](#id)",
+  "[w](/lexicon/palit(2))",
+  "![pic](/files/a.png)",
+  "[ref]",
+];
 const GLOSS_LINES = [
   "\\tx-seh  a b",
   "\\mb-seh  a- b",
@@ -257,6 +272,27 @@ describe("a generated corpus of attribute and span shapes", () => {
       if (bad.length > 5) break;
     }
     expect(bad).toEqual([]);
+  });
+});
+
+describe("the limit of an edited block (#325): it is written whole, canonically", () => {
+  const fm = "---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\n";
+  it("a block nobody edited keeps nested spans, a gap and a space entity, and an edited neighbour does not touch it", () => {
+    const keep = "Keep [a [b]{bold}]{lang=seh} and [c]{lang=seh}[d]{lang=seh} here.";
+    const text = `${fm}${keep}\n\nSecond.\n`;
+    const doc = parse(text);
+    const second = doc.blocks[1];
+    if (second && "runs" in second) second.runs = [{ text: "Changed", ws: "" }];
+    expect(serialize(doc)).toBe(text.replace("Second.", "Changed"));
+  });
+  it("an edited block loses its own span structure: adjacent spans merge", () => {
+    const text = `${fm}Edit [c]{lang=seh}[d]{lang=seh} me.\n`;
+    const doc = parse(text);
+    const b = doc.blocks[0];
+    if (b && "runs" in b) b.runs = [...b.runs, { text: " More.", ws: "" }];
+    const out = serialize(doc);
+    expect(out).not.toContain("[c]{lang=seh}[d]{lang=seh}");
+    expect(out).toContain("[cd]{lang=seh}");
   });
 });
 
