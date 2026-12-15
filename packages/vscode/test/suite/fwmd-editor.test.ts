@@ -557,6 +557,37 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
         byUrl.set(u || "(native)", (byUrl.get(u || "(native)") ?? 0) + us);
       }
       const top = (m: Map<string, number>, n: number) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, us]) => `${Math.round(us / 1000)}ms ${k}`);
+      // inclusive times and call chains (node ids -> parents)
+      const pn = profile.nodes as unknown as { id: number; children?: number[]; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number } }[];
+      const parent = new Map<number, number>();
+      for (const n of pn) for (const c of n.children ?? []) parent.set(c, n.id);
+      const incl = new Map<number, number>();
+      for (const [id, us] of self) {
+        let cur: number | undefined = id;
+        const seen = new Set<number>();
+        while (cur !== undefined && !seen.has(cur)) {
+          seen.add(cur);
+          incl.set(cur, (incl.get(cur) ?? 0) + us);
+          cur = parent.get(cur);
+        }
+      }
+      const byId = new Map(pn.map((n) => [n.id, n]));
+      const nm = (id: number) => {
+        const n = byId.get(id);
+        return n ? `${n.callFrame.functionName || "(anon)"}@${n.callFrame.url.split("/").slice(-1)[0]?.slice(0, 20)}:${n.callFrame.lineNumber}:${n.callFrame.columnNumber}` : "?";
+      };
+      const topIncl = [...incl].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([id, us]) => `${Math.round(us / 1000)}ms incl ${nm(id)}`);
+      console.log(`DIAGPROF ${label} INCL ${JSON.stringify(topIncl)}`);
+      const topSelf = [...self].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      for (const [id, us] of topSelf) {
+        const chain: string[] = [];
+        let cur: number | undefined = id;
+        for (let i = 0; i < 25 && cur !== undefined; i++) {
+          chain.push(nm(cur));
+          cur = parent.get(cur);
+        }
+        console.log(`DIAGPROF ${label} CHAIN ${Math.round(us / 1000)}ms ${JSON.stringify(chain)}`);
+      }
       console.log(`DIAGPROF ${label} BYURL ${JSON.stringify(top(byUrl, 8))}`);
       console.log(`DIAGPROF ${label} TOP ${JSON.stringify(top(byName, 25))}`);
     };
