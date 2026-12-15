@@ -43,6 +43,14 @@ Press **Run checks** at the top of the preview.
 
 - "No project is open", "the engine is not started" and "no project has the example's language" are said in that note instead of a verdict. Open a FieldWorks project or start the engine with Run checks.
 
+## Right-to-left text
+
+A word marked `[x]{lang=ar}` and the cells of an Arabic example are drawn right to left in the language's font; the engine's note for the example sits under it.
+
+![Right-to-left: an Arabic word in a paragraph and an Arabic example, light theme](img/fwmd-preview-rtl.light.png)
+
+![The same, dark theme](img/fwmd-preview-rtl.dark.png)
+
 ## In the dark theme
 
 ![Before, dark theme](img/fwmd-preview-gloss-before.dark.png)
