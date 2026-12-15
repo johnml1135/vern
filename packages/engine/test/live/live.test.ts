@@ -282,7 +282,17 @@ describe.skipIf(!bin || !fwdata)("live cancel", () => {
         for (const m of ex.send) child.stdin.write(`${JSON.stringify(m)}\n`);
         const got = [];
         for (let i = 0; i < ex.recv.length; i++) got.push(await next());
-        expect(got).toEqual(ex.recv);
+        // A cancelled `screen` answers while the cascade is still building in the background (serve starts it at open): on a
+        // slow machine the build is `stopped` by the cancel, on a fast one it finished. That is timing, so its build and
+        // cost counters are left out of the comparison; the id, rows, counts and stop reason are not.
+        const stable = (m: object) => {
+          const { build, screen, ...rest } = m as Record<string, unknown>;
+          return (rest as { op?: string; stopReason?: string }).op === "screen" &&
+            (rest as { stopReason?: string }).stopReason === "cancelled"
+            ? rest
+            : m;
+        };
+        expect(got.map(stable)).toEqual(ex.recv.map(stable));
       }
     } finally {
       child.kill();
