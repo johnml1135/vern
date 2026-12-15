@@ -856,6 +856,62 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
+  test("the sample's Guide keeps its Problems and its outline through an edit, a close and a reopen (#454)", async () => {
+    const uri = file(m.guide);
+    const editor = await vscode.window.showTextDocument(uri);
+    const doc = editor.document;
+    const outlineOf = async (d: vscode.TextDocument): Promise<number> => {
+      const deadline = Date.now() + 60_000;
+      for (;;) {
+        const n =
+          (
+            await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+              "vscode.executeDocumentSymbolProvider",
+              d.uri,
+            )
+          )?.length ?? 0;
+        if (n > 0 || Date.now() > deadline) return n;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    };
+    const before = await outlineOf(doc);
+    assert.ok(before > 0, "the sample's Guide has an outline");
+    const misaligned = (d: vscode.TextDocument) =>
+      vscode.languages
+        .getDiagnostics(d.uri)
+        .filter((x) => x.code === "guide.interlinear-misaligned");
+    // An example whose gloss line does not line up: Problems has one finding of Vern's own for it.
+    await editor.edit((b) =>
+      b.insert(
+        new vscode.Position(doc.lineCount, 0),
+        "\n```{.gloss}\n\\tx-ta  ஒன்று இரண்டு\n\\mb-ta  ஒன்று இரண்டு\n\\ge-en  one\n```\n",
+      ),
+    );
+    await until(() => misaligned(doc).length > 0, "the new example's Problems finding", 60_000);
+    assert.ok((await outlineOf(doc)) >= before, "the outline survives the edit");
+    await vscode.commands.executeCommand("workbench.actions.view.problems");
+    await vscode.commands.executeCommand("outline.focus");
+    await takeScreenshot("guide-problems-outline-after-edit", { theme: "both", settleMs: 3000 });
+    // Closed for real (showTextDocument keeps no extension-host reference), opened again and edited once more.
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await until(() => doc.isClosed, "the Guide to close", 60_000);
+    const again = await vscode.window.showTextDocument(uri);
+    assert.notStrictEqual(again.document, doc, "a reopen is a new document");
+    await again.edit((b) =>
+      b.insert(
+        new vscode.Position(again.document.lineCount, 0),
+        "\n```{.gloss}\n\\tx-ta  ஒன்று இரண்டு\n\\mb-ta  ஒன்று இரண்டு\n\\ge-en  one\n```\n",
+      ),
+    );
+    await until(
+      () => misaligned(again.document).length > 0,
+      "the reopened Guide's Problems finding after its first edit",
+      60_000,
+    );
+    assert.ok((await outlineOf(again.document)) > 0, "the reopened Guide has its outline");
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+  });
+
   test("gloss fences in a real-sized Guide: the sample's Guide converted, 60 more glosses, read with no error, round-tripped, drawn in the Guide view and the live editor (#317)", async () => {
     const dir = join(m.workspace, "guide-gloss");
     mkdirSync(dir, { recursive: true });
