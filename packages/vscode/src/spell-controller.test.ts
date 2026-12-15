@@ -58,6 +58,11 @@ function setup(
     covers?: boolean;
     /** `suggest` waits until its signal aborts, then answers `cancelled` (the signals it got are `suggestSignals`). */
     hang?: boolean;
+    /**
+     * PanGloss advertises staging: `suggest` sends a first answer (`fix`, incomplete), then waits for `finish()`
+     * and answers the final one (`fix`, `fix2`), or `cancelled` when its signal aborts first.
+     */
+    staged?: boolean;
     /** `suggest` answers this error. */
     suggestError?: { code: string; message: string };
   } = {},
@@ -71,15 +76,28 @@ function setup(
   const refused: string[] = [];
   const signals: AbortSignal[] = [];
   const suggestSignals: AbortSignal[] = [];
+  let finish: () => void = () => {};
+  const stagedGate = new Promise<void>((r) => {
+    finish = r;
+  });
+  const staged = { asks: [] as { firstAnswerMs?: number; timeoutMs?: number }[] };
   const published: [string, SpellFinding[]][] = [];
   const cleared: string[] = [];
   const shares: [string, AcceptedShare | undefined][] = [];
   const logs: string[] = [];
   const state = { enabled: true, eligible: true };
   const engine = {
-    state: opts.ready
-      ? { kind: "ready", project: "/p", loadMs: 1, capabilities: opts.ready }
-      : { kind: "idle" },
+    state: opts.staged
+      ? {
+          kind: "ready",
+          project: "/p",
+          loadMs: 1,
+          capabilities: [...caps, "screen"],
+          suggestStaging: { firstAnswerMs: 1000, timeoutMs: 3000 },
+        }
+      : opts.ready
+        ? { kind: "ready", project: "/p", loadMs: 1, capabilities: opts.ready }
+        : { kind: "idle" },
     check: async (
       words: string[],
       o?: { languages?: string[] },
@@ -100,8 +118,44 @@ function setup(
         ),
       };
     },
-    suggest: async (_w: string, o?: { languages?: string[]; signal?: AbortSignal }) => {
+    suggest: async (
+      _w: string,
+      o?: {
+        languages?: string[];
+        signal?: AbortSignal;
+        firstAnswerMs?: number;
+        timeoutMs?: number;
+        onPartial?: (p: SuggestOutcome) => void;
+      },
+    ) => {
       calls.suggest++;
+      if (opts.staged) {
+        staged.asks.push({ firstAnswerMs: o?.firstAnswerMs, timeoutMs: o?.timeoutMs });
+        if (o?.signal) suggestSignals.push(o.signal);
+        o?.onPartial?.({
+          status: "suggestions",
+          complete: false,
+          stopReason: "stage",
+          suggestions: [{ word: "fix", kind: "edit", edits: 1 }],
+        });
+        const sig = o?.signal;
+        const aborted = new Promise<"abort">((r) =>
+          sig?.addEventListener("abort", () => r("abort")),
+        );
+        if ((await Promise.race([stagedGate.then(() => "done" as const), aborted])) === "abort")
+          return { ok: false, error: { code: "cancelled", message: "request cancelled" } };
+        return {
+          ok: true,
+          value: {
+            status: "suggestions",
+            complete: true,
+            suggestions: [
+              { word: "fix", kind: "edit", edits: 1 },
+              { word: "fix2", kind: "edit", edits: 2 },
+            ],
+          } satisfies SuggestOutcome,
+        };
+      }
       if (opts.hang && o?.signal) {
         suggestSignals.push(o.signal);
         const sig = o.signal;
@@ -160,6 +214,8 @@ function setup(
     calls,
     signals,
     suggestSignals,
+    finish: () => finish(),
+    staged,
     published,
     cleared,
     shares,
@@ -335,6 +391,62 @@ describe("SpellController lifecycle", () => {
         { title: 'Change to "fix"', replacement: "fix" },
       ]);
       expect(t.logs).toEqual([]);
+    });
+  });
+
+  describe("a first answer, then the final one (#447)", () => {
+    const edit = [{ start: 1, oldLength: 0, newLength: 1 }];
+    const first = async (t: ReturnType<typeof setup>) => {
+      t.c.schedule(doc, 0);
+      await vi.advanceTimersByTimeAsync(10);
+      return t.c.fixesFor(doc, 0, "bad");
+    };
+
+    it("returns at the first answer, marked, asking with the times PanGloss advertised", async () => {
+      const t = setup({ staged: true, caps: ["check", "suggest"] });
+      const r = await first(t);
+      expect(r?.stillLooking).toBe(true);
+      expect(r?.fixes).toEqual([{ title: 'Change to "fix"', replacement: "fix" }]);
+      expect(t.staged.asks).toEqual([{ firstAnswerMs: 1000, timeoutMs: 3000 }]);
+    });
+
+    it("answered() waits for the final answer, and a second ask is a new request for PanGloss to answer", async () => {
+      const t = setup({ staged: true });
+      const r = await first(t);
+      let done = false;
+      void t.c.answered(doc, 0, "bad").then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(done).toBe(false);
+      t.finish();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(done).toBe(true);
+      expect(r?.stillLooking).toBe(true);
+      // Nothing is waited for once the final answer is in.
+      await t.c.answered(doc, 0, "bad");
+    });
+
+    it("an edit cancels the request that is still looking, and answered() then returns", async () => {
+      const t = setup({ staged: true });
+      await first(t);
+      expect(t.suggestSignals[0]?.aborted).toBe(false);
+      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      expect(t.suggestSignals[0]?.aborted).toBe(true);
+      await t.c.answered(doc, 0, "bad");
+      expect(t.logs).toEqual([]);
+    });
+
+    it("the menu's own token ending does not cancel the request that is still looking", async () => {
+      const t = setup({ staged: true });
+      t.c.schedule(doc, 0);
+      await vi.advanceTimersByTimeAsync(10);
+      const menu = new AbortController();
+      const r = await t.c.fixesFor(doc, 0, "bad", menu.signal);
+      expect(r?.stillLooking).toBe(true);
+      menu.abort();
+      expect(t.suggestSignals[0]?.aborted).toBe(false);
+      t.finish();
     });
   });
 

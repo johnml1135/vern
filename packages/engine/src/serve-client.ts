@@ -473,7 +473,13 @@ export class ServeClient {
       );
     }
     return new Promise<ServeResult>((resolve, reject) => {
-      const job: Job = { id, line, resolve, reject, ...(opts.onFrame ? { onFrame: opts.onFrame } : {}) };
+      const job: Job = {
+        id,
+        line,
+        resolve,
+        reject,
+        ...(opts.onFrame ? { onFrame: opts.onFrame } : {}),
+      };
       const lane = opts.lane === "background" ? this.#background : this.#queue;
       if (signal) {
         const onAbort = () => this.#abort(job);

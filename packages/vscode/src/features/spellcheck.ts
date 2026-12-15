@@ -47,6 +47,7 @@ import {
   addOtherTitle,
   EDIT_ADDED_TITLE,
   OPEN_A_FOLDER,
+  STILL_LOOKING_TITLE,
   showDetailsTitle,
   wordIsFineNoFolderTitle,
   wordIsFineTitle,
@@ -120,6 +121,7 @@ const SOURCE = "Vern spell";
 export const IGNORE_COMMAND = "vern.spell.ignoreWord";
 export const SHOW_ANALYSIS_COMMAND = "vern.showAnalysis";
 export const ADD_WORD_COMMAND = "vern.spell.addWord";
+export const STILL_LOOKING_COMMAND = "vern.spell.stillLooking";
 export const IMPORT_WORDS_COMMAND = "vern.spell.importFieldWorksWords";
 export const ADD_STEM_COMMAND = "vern.spell.addStem";
 export const ADD_STEM_OTHER_COMMAND = "vern.spell.addStemOther";
@@ -502,6 +504,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             a.edit.replace(doc.uri, d.range, fix.replacement);
             actions.push(a);
           }
+          if (r.stillLooking) {
+            const a = new vscode.CodeAction(STILL_LOOKING_TITLE, vscode.CodeActionKind.QuickFix);
+            a.diagnostics = [d];
+            a.command = {
+              command: STILL_LOOKING_COMMAND,
+              title: "Still looking",
+              arguments: [doc.uri, doc.offsetAt(d.range.start), doc.getText(d.range)],
+            };
+            actions.push(a);
+          }
           // The plain entry first (this word is fine), then the ones for linguists below it.
           const fine = new vscode.CodeAction(
             root
@@ -818,6 +830,17 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     watcher.onDidDelete(listChanged),
     vscode.commands.registerCommand(IGNORE_COMMAND, ignoreWord),
     vscode.commands.registerCommand(ADD_WORD_COMMAND, addWord),
+    vscode.commands.registerCommand(
+      STILL_LOOKING_COMMAND,
+      async (uri: vscode.Uri, start: number, word: string) => {
+        const d = vscode.workspace.textDocuments.find((x) => x.uri.toString() === uri.toString());
+        if (!d) return;
+        await controller.answered(asDoc(d), start, word);
+        // PanGloss keeps a finished answer, so the menu that opens now is answered from its cache.
+        if (vscode.window.activeTextEditor?.document === d)
+          await vscode.commands.executeCommand("editor.action.quickFix");
+      },
+    ),
     vscode.commands.registerCommand(IMPORT_WORDS_COMMAND, importWords),
     vscode.commands.registerCommand(ADD_STEM_COMMAND, addStem),
     vscode.commands.registerCommand(ADD_STEM_OTHER_COMMAND, addStemOther),

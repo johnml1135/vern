@@ -125,6 +125,10 @@
         "title": "Vern: Add Word to the Spell-Check Word List"
       },
       {
+        "command": "vern.spell.stillLooking",
+        "title": "Vern: Still looking for suggestions"
+      },
+      {
         "command": "vern.spell.nextMisspelling",
         "title": "Vern: Next Misspelling"
       },
@@ -598,6 +602,10 @@
         },
         {
           "command": "vern.spell.addWord",
+          "when": "false"
+        },
+        {
+          "command": "vern.spell.stillLooking",
           "when": "false"
         },
         {

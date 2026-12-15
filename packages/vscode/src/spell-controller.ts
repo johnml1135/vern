@@ -13,6 +13,7 @@ import {
   type SpellSource,
   type StemChoice,
   type StemClassEntry,
+  type SuggestLookup,
   scriptsOfTags,
   UNCHECKED_NOTE,
   wordCharacters,
@@ -835,6 +836,8 @@ export class SpellController<D extends SpellDoc> {
         stems: StemOption[];
         other: boolean;
         edit: boolean;
+        /** PanGloss sent a first answer and is still looking; `answered` says when the rest is in (#447). */
+        stillLooking?: true;
       }
     | undefined
   > {
@@ -853,16 +856,50 @@ export class SpellController<D extends SpellDoc> {
     const onOuter = () => own.abort();
     if (signal?.aborted) own.abort();
     else signal?.addEventListener("abort", onOuter, { once: true });
-    try {
-      const spell = await this.#deps.spellOf(f.project);
-      if (!spell) return { finding: f, fixes: [], ...none };
-      return await this.#fixesOf(doc, f, word, spell, own.signal, none);
-    } finally {
-      signal?.removeEventListener("abort", onOuter);
+    // The menu's own token ends with the menu; a request still looking after the menu answered goes on until it
+    // finishes or an edit cancels it, so `own` is released only then.
+    let rest: Promise<unknown> | undefined;
+    const release = () => {
       open.delete(own);
       if (open.size === 0 && this.#suggesting.get(doc.key) === open)
         this.#suggesting.delete(doc.key);
+    };
+    try {
+      const spell = await this.#deps.spellOf(f.project);
+      if (!spell) return { finding: f, fixes: [], ...none };
+      const r = await this.#fixesOf(doc, f, word, spell, own.signal, none, (p) => {
+        rest = p;
+        this.#answering.set(this.#askKey(doc, start, word), p);
+        void p.finally(() => {
+          if (this.#answering.get(this.#askKey(doc, start, word)) === p)
+            this.#answering.delete(this.#askKey(doc, start, word));
+        });
+      });
+      return r;
+    } finally {
+      signal?.removeEventListener("abort", onOuter);
+      if (rest) void rest.finally(release);
+      else release();
     }
+  }
+
+  // The final answers still on their way after a first answer was shown, by document, place and word.
+  readonly #answering = new Map<string, Promise<unknown>>();
+
+  #askKey(doc: D, start: number, word: string): string {
+    return `${doc.key}\0${start}\0${word}`;
+  }
+
+  /**
+   * Resolves when PanGloss's final answer for this word is in (or the ask was cancelled), at once when none is
+   * on its way. The "Still looking..." entry waits on it, then opens the menu again: PanGloss keeps a finished
+   * answer, so the second ask is answered from its cache.
+   */
+  answered(doc: D, start: number, word: string): Promise<void> {
+    return (this.#answering.get(this.#askKey(doc, start, word)) ?? Promise.resolve()).then(
+      () => undefined,
+      () => undefined,
+    );
   }
 
   async #fixesOf(
@@ -872,14 +909,28 @@ export class SpellController<D extends SpellDoc> {
     spell: SpellEngine,
     signal: AbortSignal,
     none: { stems: StemOption[]; other: boolean; edit: boolean },
+    keep: (rest: Promise<unknown>) => void,
   ) {
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
     // The stems are asked first: the serve answers in order, and a slow suggest ahead of them (10 to 19 s on a Tamil
     // word while the workspace is scanned) outlasts the 20 s VS Code gives a menu, whose cancel drops the stems too.
-    const [stems, lookup] = await Promise.all([
-      port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
-      spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
-    ]);
+    const stemsAsk = port ? spell.stemChoices(word, signal) : Promise.resolve(undefined);
+    // PanGloss may send a first answer before the final one (#447): the menu cannot be updated once it is open, so it
+    // is shown with the first answer and a "Still looking..." entry, and the final answer is waited for in the background.
+    let firstIn: (l: SuggestLookup) => void = () => {};
+    const first = new Promise<SuggestLookup>((r) => {
+      firstIn = r;
+    });
+    const final = spell.suggestions(
+      word,
+      signal,
+      await this.#suggestLanguages(f, spell),
+      (partial) => firstIn(partial),
+    );
+    const lookup = await Promise.race([final, first]);
+    const stems = await stemsAsk;
+    const stillLooking = lookup.kind === "ok" && lookup.stillLooking === true;
+    if (stillLooking) keep(final);
     // An ask the person ended (a keystroke, a closed document) is not a failure and is not logged.
     if (lookup.kind === "stopped") return { finding: f, fixes: [], ...none };
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
@@ -889,7 +940,8 @@ export class SpellController<D extends SpellDoc> {
       if (!this.#logged.has(line)) this.#deps.suggestRefused?.(line);
       this.#logOnce(line);
     }
-    if (!port) return { finding: f, fixes, ...none };
+    const more = stillLooking ? { stillLooking: true as const } : {};
+    if (!port) return { finding: f, fixes, ...none, ...more };
     if (stems?.kind === "error")
       this.#logOnce(`Vern spell: stem proposals failed: ${stems.error.message}`);
     if (stems?.kind === "ok") this.#remember(f.project, stems.choices);
@@ -905,6 +957,7 @@ export class SpellController<D extends SpellDoc> {
       stems: options,
       other: true,
       edit: true,
+      ...more,
     };
   }
 

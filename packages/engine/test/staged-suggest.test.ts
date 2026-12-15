@@ -189,7 +189,10 @@ describe("SpellEngine over a staged PanGloss (#447)", () => {
 
   it("uses its own timeout and sends no first-answer request where PanGloss advertises no staging", async () => {
     const e = await serve(undefined, [
-      { request: { op: "suggest", word: "kitbu", timeoutMs: 250, maxSuggestions: 10 }, response: final },
+      {
+        request: { op: "suggest", word: "kitbu", timeoutMs: 250, maxSuggestions: 10 },
+        response: final,
+      },
     ]);
     const spell = new SpellEngine(e, { timeoutMs: 250 });
     const first: SuggestLookup[] = [];

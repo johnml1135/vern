@@ -48,6 +48,12 @@ export const wordIsFineNoFolderTitle = (word: string): string =>
 export const OPEN_A_FOLDER =
   "Vern keeps the words you mark fine in a folder, and this file was opened on its own. Open the folder that holds it (File > Open Folder), then try again.";
 
+/**
+ * The entry that comes with PanGloss's first answer while it is still looking (#447). VS Code cannot refresh a menu
+ * that is open, so the entry says what to do: choosing it waits for the final answer and opens the menu again.
+ */
+export const STILL_LOOKING_TITLE = "Still looking... (choose this to see the full list)";
+
 export const EDIT_ADDED_TITLE = `Edit the words added to the grammar ${FOR_LINGUISTS}...`;
 
 export const showDetailsTitle = (word: string): string =>
