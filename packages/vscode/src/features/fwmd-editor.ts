@@ -155,6 +155,12 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
           const found = await deps.queryResults(document);
           return { method: "queries", current: found !== undefined, results: found ?? [] };
         }
+        case "linkCandidates":
+          return { method: "linkCandidates", items: [] };
+        case "linkMarkup":
+          return { method: "linkMarkup" };
+        case "wordAnalyses":
+          return { method: "wordAnalyses", analyses: [] };
         case "runAction": {
           const action = actions[request.index];
           if (!action) return { method: "runAction", done: false };

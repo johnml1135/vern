@@ -29,19 +29,48 @@ export interface WireAction {
   title: string;
 }
 
+/** One thing a link can point at, as the host's project index lists it (the host builds the markup). */
+export interface WireLinkItem {
+  guid: string;
+  name: string;
+  description: string;
+  kind: "guide" | "lexicon" | "text";
+}
+
+/** One analysis of a word as the interlinear model lays it out, with the three tier words that write it into a gloss. */
+export interface WireWordAnalysis {
+  /** `A1`, `A2`, ... */
+  tab: string;
+  guessed: boolean;
+  /** The model's rows without the Word row: a label and one cell per morpheme. */
+  rows: { label: string; cells: string[] }[];
+  tiers: { mb: string; ge: string; ps: string };
+}
+
 export type Request =
   | { method: "hover"; position: WirePosition }
   | { method: "codeActions"; start: WirePosition; end: WirePosition }
   | { method: "runAction"; index: number }
   /** The live results of the document's `motif-query` blocks (the Guide's own runner). */
-  | { method: "queries" };
+  | { method: "queries" }
+  /** Link picker: what the project index lists that matches `query` (read only; never writes the project). */
+  | { method: "linkCandidates"; query: string }
+  /** The canonical fwmd link text for one picked item, from the writer, so the page never builds markup. */
+  | { method: "linkMarkup"; guid: string }
+  /** Morpheme and gloss picker: the analyses of one word, as interlinear models. */
+  | { method: "wordAnalyses"; word: string };
 
 export type Response =
   | { method: "hover"; html: string[] }
   | { method: "codeActions"; actions: WireAction[] }
   | { method: "runAction"; done: boolean }
   /** `current: false` means the document changed during the run; ask again. `line` is the fence's zero-based line. */
-  | { method: "queries"; current: boolean; results: { line: number; result: GuideQueryResult }[] };
+  | { method: "queries"; current: boolean; results: { line: number; result: GuideQueryResult }[] }
+  | { method: "linkCandidates"; items: WireLinkItem[] }
+  /** `markup` is undefined when no project is open or the item is gone. */
+  | { method: "linkMarkup"; markup?: string }
+  /** `note` says why there is nothing to pick (no project, no engine, the word does not parse). */
+  | { method: "wordAnalyses"; analyses: WireWordAnalysis[]; note?: string };
 
 export type HostToWeb =
   /** A fresh session: replace the document. Sent on open, and again whenever the two sides could not be reconciled. */

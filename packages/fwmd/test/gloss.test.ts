@@ -256,3 +256,18 @@ describe("a gloss in a larger document", () => {
     expect(serialize(doc)).toBe(t);
   });
 });
+
+describe("glossWordSpans and tierWordSpans", () => {
+  it("group tokens as glossWords does and give offsets", async () => {
+    const { glossWordSpans, tierWordSpans } = await import("../src/index.ts");
+    for (const t of ["nda-pa-lit-a x", "nda- pa- lit -a y", "a b c", ""]) {
+      const spans = glossWordSpans(t);
+      expect(spans.length).toBe(glossWords(t).length);
+    }
+    expect(glossWordSpans("nda- pa- lit -a y").map((s) => [s.start, s.end])).toEqual([
+      [0, 15],
+      [16, 17],
+    ]);
+    expect(tierWordSpans("tx", "a-b c").length).toBe(2);
+  });
+});

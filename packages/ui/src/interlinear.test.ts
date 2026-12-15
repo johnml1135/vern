@@ -1,6 +1,12 @@
 import type { Analysis, Morph } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { headwordsOf, interlinearModels, interlinearOf, NULL_MARK } from "./interlinear.ts";
+import {
+  glossTiersOf,
+  headwordsOf,
+  interlinearModels,
+  interlinearOf,
+  NULL_MARK,
+} from "./interlinear.ts";
 import {
   arabicWord,
   arabicWs,
@@ -116,5 +122,31 @@ describe("interlinearOf", () => {
     expect(heads).toEqual({ [entry?.id ?? ""]: "meN-" });
     const [m] = interlinearModels(membaca, indonesianWs, heads);
     expect(texts(m as never, "entries")).toEqual(["meN-", "baca"]);
+  });
+});
+
+describe("glossTiersOf", () => {
+  it("writes the model's rows as aligned tier words, affix markers from the entries row", () => {
+    const [model] = interlinearModels(membaca, indonesianWs, {
+      [membaca.analyses[0]?.morphs[0]?.entryId ?? ""]: "meN-",
+    });
+    if (!model) throw new Error("model");
+    const t = glossTiersOf(model);
+    expect(t).toEqual({ mb: "meⁿ-baca", ge: "AV-read", ps: "v-v", morphemes: 2 });
+  });
+  it("is undefined without morphemes and writes ? for a missing gloss", () => {
+    const base = membaca.analyses[0] as Analysis;
+    const none = interlinearOf("x", "id", { ...base, morphs: [] }, indonesianWs);
+    expect(glossTiersOf(none)).toBeUndefined();
+    const m = interlinearOf(
+      "x",
+      "id",
+      {
+        ...base,
+        morphs: base.morphs.map((x) => ({ ...x, gloss: "", category: undefined })),
+      } as Analysis,
+      indonesianWs,
+    );
+    expect(glossTiersOf(m)?.ge).toBe("?-?");
   });
 });
