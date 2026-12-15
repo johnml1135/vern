@@ -131,10 +131,14 @@ export interface HeadingBlock extends BlockBase, Item {
   parent?: string;
   position?: number;
 }
+/** A list item: one paragraph, then any gloss fences that follow it (FWMD allows a gloss in a list item). */
+export interface ListItem extends Item {
+  glosses?: GlossBlock[];
+}
 export interface ListBlock extends BlockBase {
   kind: "list";
   ordered: boolean;
-  items: Item[];
+  items: ListItem[];
 }
 export interface QuoteBlock extends BlockBase, Item {
   kind: "quote";
@@ -220,6 +224,8 @@ export interface SourceMap {
   /** The front matter as the reader built it (JSON), to tell whether it was edited. */
   frontMatterJson: string;
   segments: { start: number; end: number; blocks: string[] }[];
+  /** Each link written `[(2)](#id)` to an example id: the id and the link's source range. */
+  exampleRefs: { id: string; start: number; end: number }[];
 }
 
 export interface FwmdDocument {

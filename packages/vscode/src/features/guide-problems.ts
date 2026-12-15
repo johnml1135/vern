@@ -77,7 +77,11 @@ export function guideProblems(text: string, doc: FwmdDocument, checks: GuideChec
   for (const il of checks.interlinears) {
     const top = doc.blocks[il.block];
     const block =
-      top?.kind === "example" && il.member !== undefined ? top.children[il.member] : top;
+      top?.kind === "example" && il.member !== undefined
+        ? top.children[il.member]
+        : top?.kind === "list" && il.item
+          ? top.items[il.item.item]?.glosses?.[il.item.gloss]
+          : top;
     if (block?.kind !== "gloss" || !block.range) continue;
     const lines = linesOf(text, block.range.start, block.range.end - 1);
     const open = lines[0];

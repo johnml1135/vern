@@ -31,7 +31,12 @@ export function runPlan(
   defaultProject: string | undefined,
 ): RunPlan {
   const languageSets: (readonly string[])[] = [];
-  for (const b of doc.blocks.flatMap((x) => (x.kind === "example" ? x.children : [x]))) {
+  // Every example (a gloss at the top, in a group or in a list item) and every other top-level block.
+  const examples = glossBlocks(doc).map((g) => g.gloss);
+  const others = doc.blocks.filter(
+    (x) => x.kind !== "gloss" && x.kind !== "example" && x.kind !== "list",
+  );
+  for (const b of [...examples, ...others]) {
     const languages = b.kind === "fence" && !runnableQuery(b) ? undefined : blockLanguages(doc, b);
     if (languages) languageSets.push(languages);
   }

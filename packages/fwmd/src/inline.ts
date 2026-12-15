@@ -10,6 +10,7 @@ import {
   type ParseOptions,
   type Project,
   type Props,
+  type Range0,
   type Run,
   type WritingSystem,
 } from "./model.ts";
@@ -36,7 +37,7 @@ export interface InlineContext {
   report: FindingSink;
   normalize: boolean;
   /** Told of each link to a `#id` whose text reads like an example number, `(2)` or `(2b)` (FWMD R-L2-8). */
-  exampleRef?: (id: string, start: number, end: number) => void;
+  exampleRef?: (id: string, start: number, end: number, link: Range0) => void;
 }
 
 interface Piece {
@@ -561,7 +562,7 @@ export class InlineConverter {
       if (/^\(\d+[a-z]*\)$/.test(label)) {
         const at0 = ctx.pre.work.slice(start, end).lastIndexOf(node.url);
         const from = at0 >= 0 ? start + at0 : start;
-        ctx.exampleRef(node.url.slice(1), from, from + node.url.length);
+        ctx.exampleRef(node.url.slice(1), from, from + node.url.length, { start, end });
       }
     }
     const depth = this.frames.length + 1;

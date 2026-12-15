@@ -18,8 +18,17 @@ export class GuideBlockWidget extends WidgetType {
   readonly kind: string;
   /** The live result of a `motif-query` fence, from the host's Guide runner. */
   readonly query: GuideQueryResult | undefined;
-  constructor(source: string, config: LiveConfig, kind: string, query?: GuideQueryResult) {
+  /** The number the whole document gives a gloss (`2`, or `2b` in a group); undefined for anything else. */
+  readonly label: string | undefined;
+  constructor(
+    source: string,
+    config: LiveConfig,
+    kind: string,
+    query?: GuideQueryResult,
+    label?: string,
+  ) {
     super();
+    this.label = label;
     this.source = source;
     this.config = config;
     this.kind = kind;
@@ -30,6 +39,7 @@ export class GuideBlockWidget extends WidgetType {
     return (
       other.source === this.source &&
       other.config === this.config &&
+      other.label === this.label &&
       // A fresh run answers with new objects; only a changed result redraws the card.
       JSON.stringify(other.query) === JSON.stringify(this.query)
     );
@@ -50,6 +60,7 @@ export class GuideBlockWidget extends WidgetType {
       root.render(
         <GuideView
           numbered={false}
+          firstLabel={this.label}
           document={{
             ...parsed,
             frontMatter: { fwmd: 1, writingSystems: this.config.writingSystems },

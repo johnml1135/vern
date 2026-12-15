@@ -123,6 +123,8 @@ export interface InterlinearCheck {
   block: number;
   /** Index of the gloss among its group's children, for a gloss inside an example group. */
   member?: number;
+  /** For a gloss fence in a list item: the item's index and the fence's index in it. */
+  item?: { item: number; gloss: number };
   /** This example's own state: `checked`, or why none of its words was parsed (#95). */
   state: Unavailable | "checked";
   findings: CheckFinding[];
@@ -236,7 +238,7 @@ export async function checkInterlinears(
     source: f.code.startsWith("vern.") ? "vern" : "motif",
     severity: f.code === INTERLINEAR_CODES.glossDiffers ? "low" : "advisory",
   });
-  for (const { block, member, gloss: b } of glossBlocks(doc)) {
+  for (const { block, member, item, gloss: b } of glossBlocks(doc)) {
     const d: ExampleDeps = deps.forExample ? deps.forExample(exampleLanguages(doc, b), b) : deps;
     used.push(d);
     const findings: CheckFinding[] = [];
@@ -327,6 +329,7 @@ export async function checkInterlinears(
     interlinears.push({
       block,
       ...(member !== undefined ? { member } : {}),
+      ...(item !== undefined ? { item } : {}),
       state: overallState([d]),
       findings,
       columns,

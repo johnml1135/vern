@@ -3,12 +3,14 @@
 import { SEARCHABLE_EXTENSIONS } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
+  exportExamples,
   type Finding,
   GUIDE_EXTENSION,
   type GuideRead,
   glossBlocks,
   isGuideExport,
   type Project,
+  parse,
   readGuide,
 } from "@vern/fwmd";
 import type { GuidePreview, GuideQueryResult, GuideRunResult, Handlers } from "@vern/ui/host";
@@ -489,6 +491,25 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     void panel.webview.postMessage({ type: "guide.scroll", block });
   }
 
+  /** Writes the active Guide next to itself with its examples as Pandoc example lists (#333) and returns the new file's path. */
+  async function exportExamplesCommand(): Promise<string | undefined> {
+    const doc = vscode.window.activeTextEditor?.document;
+    if (doc?.languageId !== "fwmd" || doc.uri.scheme !== "file") {
+      void vscode.window.showInformationMessage(
+        "Vern: open a Guide working copy (a file) to export its examples.",
+      );
+      return undefined;
+    }
+    const out = exportExamples(parse(doc.getText(), PARSE));
+    const target = vscode.Uri.file(doc.uri.fsPath.replace(/(\.fw)?\.md$/i, "") + ".pandoc.md");
+    await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(out));
+    await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(target), {
+      preview: true,
+      viewColumn: vscode.ViewColumn.Beside,
+    });
+    return target.fsPath;
+  }
+
   function openPreview(): void {
     const editor = vscode.window.activeTextEditor;
     if (editor?.document.languageId === "fwmd") previewDoc = editor.document;
@@ -626,6 +647,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.commands.registerCommand("vern.guide.insertLink", (arg?: { guid?: string }) =>
       insertLink({ index: deps.index, project }, arg),
     ),
+    vscode.commands.registerCommand("vern.guide.exportExamples", () => exportExamplesCommand()),
     vscode.window.onDidChangeTextEditorVisibleRanges(onVisibleRanges),
   );
   for (const d of vscode.workspace.textDocuments) refreshDiagnostics(d);

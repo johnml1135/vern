@@ -207,6 +207,37 @@ suite("vern guide", () => {
     // Open working copies are checked when an engine becomes ready; later tests must not find this one open.
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
+  test("a gloss in a list item raises no unsupported-markup problem, and the export writes the examples as Pandoc example lists (#331, #333)", async () => {
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = mkdtempSync(join(tmpdir(), "vern-guide-export-examples-"));
+    const file = join(dir, "numbers.fw.md");
+    const gloss = (id: string) =>
+      `\`\`\`{.gloss #${id}}\n\\tx-id  membaca buku\n\\mb-id  mem-baca buku\n\\ge-en   AV-read book\n\`\`\``;
+    writeFileSync(
+      file,
+      `---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n- An item:\n\n  ${gloss("in-list").split("\n").join("\n  ")}\n\n${gloss("top")}\n\nSee [(2)](#top).\n`,
+    );
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    await vscode.window.showTextDocument(doc);
+    await until(
+      () => vscode.languages.getDiagnostics(doc.uri).length >= 0,
+      "the diagnostics to be computed",
+    );
+    assert.deepStrictEqual(
+      vscode.languages
+        .getDiagnostics(doc.uri)
+        .filter((d) => d.code === "fwmd.syntax.unsupported-markup"),
+      [],
+    );
+    const target = await vscode.commands.executeCommand<string>("vern.guide.exportExamples");
+    assert.ok(target?.endsWith("numbers.pandoc.md"));
+    const out = readFileSync(target, "utf8");
+    assert.ok(out.includes("(@top)\n\n    ```{.gloss #top}"), out);
+    assert.ok(out.includes("See (@top)."), out);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
   test("gloss findings reach the Problems panel without starting the engine, and clear on change and close", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);

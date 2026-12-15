@@ -919,6 +919,51 @@ suite("vern integration on the tam sample", () => {
       );
       await takeScreenshot("gloss-live-editor", { theme: "both", settleMs: 4000 });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+      // #330, #331, #333: a gloss in a list item is part of the item, every card carries the Guide's number, and the
+      // export writes the examples as Pandoc example lists (same numbers, same pointers).
+      const { parse: parseGuide, glossBlocks: glossesOf } = await import("@vern/fwmd");
+      const firstGloss = /```\{\.gloss[^\n]*\n[\s\S]*?\n```/.exec(real)?.[0] ?? "";
+      assert.ok(firstGloss !== "", "the generated Guide has a gloss to copy");
+      const numbered = join(dir, "numbered.fw.md");
+      const fmEnd = real.indexOf("\n---\n", 4) + 5;
+      writeFileSync(
+        numbered,
+        `${real.slice(0, fmEnd)}\n- An item with an example:\n\n  ${firstGloss
+          .replace(/#[\w-]+/, "#in-item")
+          .split("\n")
+          .join("\n  ")}\n\nSee [(1)](#in-item).\n${real.slice(fmEnd)}`,
+      );
+      const numberedDoc = await vscode.workspace.openTextDocument(vscode.Uri.file(numbered));
+      await vscode.window.showTextDocument(numberedDoc);
+      await until(
+        () =>
+          !vscode.languages
+            .getDiagnostics(numberedDoc.uri)
+            .some((d) => d.code === "fwmd.syntax.unsupported-markup"),
+        "no unsupported-markup problem for the gloss in the list item",
+        30_000,
+      );
+      assert.ok(
+        glossesOf(parseGuide(numberedDoc.getText(), {})).some((g) => g.item !== undefined),
+        "the gloss in the list item is read into the item",
+      );
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand(
+        "vscode.openWith",
+        vscode.Uri.file(numbered),
+        "vern.fwmdLive",
+      );
+      await takeScreenshot("gloss-live-numbered", { theme: "both", settleMs: 4000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.window.showTextDocument(numberedDoc);
+      const exported = await vscode.commands.executeCommand<string>("vern.guide.exportExamples");
+      assert.ok(exported?.endsWith("numbered.pandoc.md"));
+      const pandoc = readFileSync(exported, "utf8");
+      assert.ok(pandoc.includes("(@in-item)"), "the list item's example is an example item");
+      assert.ok(pandoc.includes("See (@in-item)."), "the pointer is a Pandoc pointer");
+      await takeScreenshot("gloss-export", { theme: "both", settleMs: 3000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

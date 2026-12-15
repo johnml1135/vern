@@ -143,6 +143,10 @@
         "title": "Vern: Insert Link to a Project Item"
       },
       {
+        "command": "vern.guide.exportExamples",
+        "title": "Vern: Export Guide with Numbered Examples (Pandoc)"
+      },
+      {
         "command": "vern.spell.ignoreWord",
         "title": "Vern: Ignore Word in Spell Check"
       },

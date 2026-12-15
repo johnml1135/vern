@@ -21,6 +21,13 @@ describe("runPlan", () => {
     expect(runPlan(doc, catalog, P)).toEqual({ state: "ready", projects: [P] });
   });
 
+  test("a Guide whose only examples sit in list items, or in a group, still needs the project of its language (#331)", () => {
+    const inItem = `- An item:\n\n  ${EXAMPLE.split("\n").join("\n  ")}`;
+    expect(runPlan(parse(guide(inItem)), catalog, P)).toEqual({ state: "ready", projects: [P] });
+    const inGroup = `::: {.example}\n\n${EXAMPLE}\n\n:::`;
+    expect(runPlan(parse(guide(inGroup)), catalog, P)).toEqual({ state: "ready", projects: [P] });
+  });
+
   test("a Guide with nothing Vern runs needs no engine (a Motif corpus query is not run)", () => {
     expect(runPlan(parse(guide(query(CORPUS))), catalog, P)).toEqual({ state: "nothing" });
     expect(runPlan(parse(guide("Just text.")), catalog, P)).toEqual({ state: "nothing" });

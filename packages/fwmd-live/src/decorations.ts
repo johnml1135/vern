@@ -11,6 +11,7 @@ import {
   type Transaction,
 } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { GDR_TABLE_STYLES, type GlossBlock, numberExamples, parse } from "@vern/fwmd";
 import { effectiveConfig, type LiveConfig, liveConfig } from "./config.ts";
 import { queryResults } from "./queries.ts";
 import { divLook, spanLook } from "./spans.ts";
@@ -80,6 +81,9 @@ function pairFences(fences: Fence[]): { open: Fence; close: Fence | undefined }[
 /** Milliseconds a rebuild may spend finishing the parse: the whole 1,650-line sample parses in about 45 ms. */
 const PARSE_BUDGET_MS = 150;
 
+/** The gloss numbers of a document text, by the configuration that read it: a caret move keeps the same text, so it costs no parse. */
+const labelCache = new WeakMap<Text, Map<string, Map<number, string>>>();
+
 export function buildDecorations(state: EditorState): DecorationSet {
   // The editor's own parse runs in idle time and stops at the viewport; a preview that hides markup must see every block.
   const tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ?? syntaxTree(state);
@@ -94,6 +98,55 @@ export function buildDecorations(state: EditorState): DecorationSet {
   const lineDeco = (cls: string, from: number, to: number) => {
     for (let n = doc.lineAt(from).number; n <= doc.lineAt(to).number; n++)
       out.push(Decoration.line({ class: cls }).range(doc.line(n).from));
+  };
+
+  /** A fence's text with the indent of its opening line taken off every line (a fence in a list item sits under the item's text). */
+  const fenceSource = (from: number, to: number): string => {
+    const open = doc.lineAt(from);
+    const pad = /^[ \t]*/.exec(open.text.slice(0, from - open.from))?.[0] ?? "";
+    const text = doc.sliceString(from, to);
+    if (pad === "") return text;
+    return text
+      .split("\n")
+      .map((l, i) => (i > 0 && l.startsWith(pad) ? l.slice(pad.length) : l))
+      .join("\n");
+  };
+
+  /** The number of each gloss fence, by the line it opens on, from one parse of the whole document (the Guide view's numbering). */
+  let glossLabels: Map<number, string> | undefined;
+  const glossLabel = (at: number): string | undefined => {
+    const cacheKey = `${cfg.vernacular}\u0000${cfg.analysis}`;
+    glossLabels ??= labelCache.get(doc)?.get(cacheKey);
+    if (!glossLabels) {
+      glossLabels = new Map();
+      const perDoc = labelCache.get(doc) ?? new Map<string, Map<number, string>>();
+      perDoc.set(cacheKey, glossLabels);
+      labelCache.set(doc, perDoc);
+      const text = doc.toString();
+      const parsed = parse(text, {
+        tableStyles: GDR_TABLE_STYLES,
+        vernacular: cfg.vernacular,
+        analysis: cfg.analysis,
+      });
+      const n = numberExamples(parsed);
+      const lineOf = (offset: number | undefined) =>
+        offset === undefined ? undefined : doc.lineAt(Math.min(offset, doc.length)).number;
+      const put = (g: GlossBlock, label: string | undefined) => {
+        const line = lineOf(g.range?.start);
+        if (label !== undefined && line !== undefined) glossLabels?.set(line, label);
+      };
+      parsed.blocks.forEach((b, i) => {
+        if (b.kind === "gloss") put(b, n.blocks[i]);
+        else if (b.kind === "example")
+          b.children.forEach((c, k) => {
+            const letter = n.members[i]?.[k];
+            if (c.kind === "gloss" && letter && n.blocks[i]) put(c, `${n.blocks[i]}${letter}`);
+          });
+        else if (b.kind === "list")
+          for (const it of b.items) for (const g of it.glosses ?? []) put(g, n.inItems.get(g));
+      });
+    }
+    return glossLabels.get(doc.lineAt(at).number);
   };
 
   /** A gloss fence with the caret in it is source: the fence lines dimmed, each tier's marker marked and its text in the tier's language. */
@@ -178,7 +231,13 @@ export function buildDecorations(state: EditorState): DecorationSet {
             if (!touches(doc, lines, node.from, node.to)) {
               out.push(
                 Decoration.replace({
-                  widget: new GuideBlockWidget(doc.sliceString(node.from, node.to), cfg, "gloss"),
+                  widget: new GuideBlockWidget(
+                    fenceSource(node.from, node.to),
+                    cfg,
+                    "gloss",
+                    undefined,
+                    glossLabel(node.from),
+                  ),
                   block: true,
                 }).range(node.from, node.to),
               );

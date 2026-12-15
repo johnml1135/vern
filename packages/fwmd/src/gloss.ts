@@ -268,6 +268,8 @@ export interface ExampleNumbering {
   blocks: (string | undefined)[];
   /** For each top-level example, the letter of each child (undefined for a child with none). */
   members: (string | undefined)[][];
+  /** The number of every gloss fence in a list item, by the block (undefined for an invalid one). */
+  inItems: Map<GlossBlock, string | undefined>;
 }
 
 /** R-L2-7 and R-L2-10: numbers valid glosses outside a group from 1, groups too, and letters the valid members. */
@@ -275,10 +277,18 @@ export function numberExamples(doc: Pick<FwmdDocument, "blocks">): ExampleNumber
   const byId = new Map<string, string>();
   const blocks: (string | undefined)[] = [];
   const members: (string | undefined)[][] = [];
+  const inItems = new Map<GlossBlock, string | undefined>();
   let n = 0;
   doc.blocks.forEach((b: Block, i) => {
     members[i] = [];
-    if (b.kind === "gloss") {
+    if (b.kind === "list") {
+      for (const it of b.items)
+        for (const g of it.glosses ?? []) {
+          const num = alignmentOrNull(g) ? String(++n) : undefined;
+          inItems.set(g, num);
+          if (num && g.id) byId.set(g.id, num);
+        }
+    } else if (b.kind === "gloss") {
       const num = alignmentOrNull(b) ? String(++n) : undefined;
       blocks[i] = num;
       if (num && b.id) byId.set(b.id, num);
@@ -297,7 +307,7 @@ export function numberExamples(doc: Pick<FwmdDocument, "blocks">): ExampleNumber
       });
     }
   });
-  return { byId, blocks, members };
+  return { byId, blocks, members, inItems };
 }
 
 const alignmentOrNull = (b: GlossBlock) => analyseGloss(b).alignment;
@@ -306,11 +316,24 @@ const alignmentOrNull = (b: GlossBlock) => analyseGloss(b).alignment;
 export function glossBlocks(doc: Pick<FwmdDocument, "blocks">): {
   block: number;
   member?: number;
+  /** For a gloss fence in a list item: the item's index and the fence's index in it. */
+  item?: { item: number; gloss: number };
   gloss: GlossBlock;
 }[] {
-  const out: { block: number; member?: number; gloss: GlossBlock }[] = [];
+  const out: {
+    block: number;
+    member?: number;
+    item?: { item: number; gloss: number };
+    gloss: GlossBlock;
+  }[] = [];
   doc.blocks.forEach((b, block) => {
-    if (b.kind === "gloss") out.push({ block, gloss: b });
+    if (b.kind === "list")
+      b.items.forEach((it, item) => {
+        it.glosses?.forEach((gloss, g) => {
+          out.push({ block, item: { item, gloss: g }, gloss });
+        });
+      });
+    else if (b.kind === "gloss") out.push({ block, gloss: b });
     else if (b.kind === "example")
       b.children.forEach((c, member) => {
         if (c.kind === "gloss") out.push({ block, member, gloss: c });

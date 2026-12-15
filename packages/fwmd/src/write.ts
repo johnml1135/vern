@@ -656,9 +656,11 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
         .map((it, i) => {
           const marker = b.ordered ? `${i + 1}.` : "-";
           const pad = " ".repeat(marker.length + 1);
-          return `${marker} ${itemText(it, c, { start: "line" }).split("\n").join(`\n${pad}`)}`;
+          const body = [itemText(it, c, { start: "line" }), ...(it.glosses ?? []).map(writeGloss)];
+          const lines = body.join("\n\n").split("\n");
+          return `${marker} ${lines.map((l, k) => (k > 0 && l !== "" ? pad + l : l)).join("\n")}`;
         })
-        .join("\n");
+        .join(b.items.some((it) => it.glosses !== undefined) ? "\n\n" : "\n");
     case "div": {
       // Unmarked text inside a language div is in the div's language (FWMD R-L1-1).
       const inner: Ctx = { ...c, implicit: b.lang ?? c.implicit };
@@ -688,6 +690,7 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
 /** Blocks the paragraph round trip would flatten: Guide extensions and divs that carry a language or unknown attributes. */
 const isGuide = (b: Block) =>
   b.kind === "gloss" ||
+  (b.kind === "list" && b.items.some((it) => it.glosses !== undefined)) ||
   b.kind === "example" ||
   b.kind === "fence" ||
   (b.kind === "div" && (b.lang !== undefined || b.dir !== undefined || b.extraAttrs !== undefined));
@@ -730,7 +733,10 @@ function usedWritingSystems(blocks: Block[]): string[] {
         add(b.runs, b.runs.length === 0 ? b.typingWs : undefined);
         break;
       case "list":
-        for (const it of b.items) add(it.runs, it.runs.length === 0 ? it.typingWs : undefined);
+        for (const it of b.items) {
+          add(it.runs, it.runs.length === 0 ? it.typingWs : undefined);
+          for (const g of it.glosses ?? []) addGloss(g);
+        }
         break;
       case "div":
         if (b.lang && !seen.includes(b.lang)) seen.push(b.lang);

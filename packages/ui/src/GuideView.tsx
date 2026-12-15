@@ -527,6 +527,25 @@ function BlockView({
             // biome-ignore lint/suspicious/noArrayIndexKey: items are positional
             <li key={i}>
               <Runs runs={it.runs} systems={systems} />
+              {it.glosses?.map((g, k) => {
+                const check = checks?.interlinears.find(
+                  (x) => x.block === index && x.item?.item === i && x.item.gloss === k,
+                );
+                const n = numbering.inItems.get(g);
+                return (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: glosses are positional
+                  <Fragment key={k}>
+                    <Gloss
+                      block={g}
+                      doc={doc}
+                      systems={systems}
+                      label={n ? `(${n})` : undefined}
+                      check={check}
+                    />
+                    {check && checks ? <EngineCheck check={check} /> : null}
+                  </Fragment>
+                );
+              })}
             </li>
           ))}
         </Tag>
@@ -750,10 +769,13 @@ export function GuideView({
   queries,
   numbered = true,
   onRunChecks,
+  firstLabel,
 }: {
   /** Shows a "Run checks" button that starts the engines and checks again (the preview passes it; a one-block widget does not). */
   onRunChecks?: (() => Promise<{ state: string }>) | undefined;
   document: FwmdDocument;
+  /** For a one-block view of a gloss: the number the whole document gives it (`2`, or `2b` in a group), shown as `(2)`. */
+  firstLabel?: string | undefined;
   /** False for a one-block view (the live editor's widget), where a number counted from 1 would be wrong. */
   numbered?: boolean;
   /** The engine's read-only verdicts on the examples; drawn beside the blocks, never in them. */
@@ -768,6 +790,7 @@ export function GuideView({
   if (!numbered) {
     numbering.byId.clear();
     numbering.blocks.fill(undefined);
+    if (firstLabel !== undefined) numbering.blocks[0] = firstLabel;
   }
   return (
     <ExampleLabels.Provider value={numbering.byId}>

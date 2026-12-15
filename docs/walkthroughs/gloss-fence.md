@@ -35,7 +35,13 @@ Split words with spaces and morphemes with `-` or `=`. Every word needs the same
 
 - A gloss whose words do not line up is shown as you wrote it, in a plain block with no number, and Problems says where ("Word 1: `\ge` has 2 morphemes, `\mb` has 3.").
 - A tier Vern does not know (`\xx`), a `\tx` that appears twice, or no `\tx` at all is also an error on that line.
-- A gloss inside a list item is read for its problems, but Vern says the list item holds unsupported markup. Put it outside the list.
+- A gloss can sit inside a list item (indent its fence under the item's text). Vern reads it, numbers it with the rest, and shows it under the item, in the Guide view and in the live editor.
+
+![The live editor: a list item holding a gloss card numbered (1), a pointer (1) after it, and the next gloss numbered (2)](img/gloss-live-numbered.light.png)
+
+![The same in the dark theme](img/gloss-live-numbered.dark.png)
+
+The rest of this item's rules: A second paragraph or a nested list in an item is still reported as unsupported markup.
 
 ## 2. Group examples and point to them
 
@@ -44,11 +50,29 @@ Put several glosses in a `::: {.example #grp}` block and they share one number w
 **If it does not work**
 
 - A pointer to an id that does not exist is an error on that line (`fwmd.ref.unknown`).
-- The live editor's cards are not numbered: the number depends on the whole Guide, which the editor does not show. The Guide view is where you read the numbers.
+- In the live editor a gloss card shows the same number as the Guide view, `(1)`, and a member of a group `(2b)`. A gloss with a problem has no number, in both.
 
 Spell check and Search read the `\tx` tier's words in the tier's language, as they read the word line of the old interlinear block.
 
-## 3. Check the words against the grammar
+## 3. Export the examples with their numbers
+
+Run **Vern: Export Guide with Numbered Examples (Pandoc)** with the Guide open. Vern writes `<name>.pandoc.md` next to it and opens it beside your Guide. Your Guide is not changed.
+
+![The Guide as written (left) and its export (right, opened as plain Markdown): each example is an example item, and the pointer is (@in-item)](img/gloss-export.light.png)
+
+![The same in the dark theme](img/gloss-export.dark.png)
+
+In the new file every numbered example is a Pandoc example item, `(@ex-went)`, with its gloss indented under it, and every pointer `[(2)](#ex-went)` to one is `(@ex-went)`. Pandoc, Word (through Pandoc) and LaTeX number the items the same way the Guide view does, so a pointer stays a pointer. An example without an id is `(@)`: it has a number but nothing can point to it.
+
+**If it does not work**
+
+- A member of a group is exported inside its group's item with its letter (`a.`, `b.`), and a pointer to a member becomes its plain number, `(2b)`: Pandoc numbers items, not letters.
+- A gloss that does not line up has no number and is left as you wrote it.
+- A gloss inside a quote is left where it is and not numbered by Pandoc, so the numbers after it can differ from the Guide view. Keep examples out of quotes if you export.
+- The command needs a Guide that is a file; it says so otherwise.
+- The export is Pandoc Markdown, not a Guide: its front matter loses the `fwmd: 1` line, so Vern opens it as plain Markdown and does not mark the indented fences.
+
+## 4. Check the words against the grammar
 
 Run checks (see [Work in a Guide](working-in-a-guide.md)) parses each word of the `\tx` line with the project's engine and tells you when a word does not parse, when a morpheme is not in the lexicon, or when the engine's analysis differs from yours. The problem sits on the word it is about.
 
@@ -62,8 +86,8 @@ Run checks (see [Work in a Guide](working-in-a-guide.md)) parses each word of th
 
 ### Linguist
 
-At the keyboard with a Guide of 1,600 lines and a few hundred examples. The steps work: the integration test reads a converted copy of the sample Guide plus 60 sections of glosses and groups, checks that it reads with no error and writes back byte for byte. Gaps: the live editor does not number examples (#330); a gloss cannot sit in a list item (#331).
+At the keyboard with a Guide of 1,600 lines and a few hundred examples. The steps work: the integration test reads a converted copy of the sample Guide plus 60 sections of glosses and groups, checks that it reads with no error and writes back byte for byte. The live editor numbers its example cards like the Guide view (#330) and a gloss can sit in a list item (#331).
 
 ### Academic
 
-Cites examples in a paper by number. The numbers and `[(2b)](#id)` pointers work in the Guide view. Gap: nothing exports the numbers to another format yet (#333).
+Cites examples in a paper by number. The numbers and `[(2b)](#id)` pointers work in the Guide view. The export writes Pandoc example lists, so a paper made through Pandoc keeps the numbers and the pointers (#333). Gap: Pandoc does not number the glosses of a quote, and it numbers group members by item, not by letter.

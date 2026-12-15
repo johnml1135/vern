@@ -31,7 +31,9 @@ import type {
   GlossBlock,
   Item,
   ListBlock,
+  ListItem,
   ParseOptions,
+  Range0,
   Run,
   Severity,
   SourceMap,
@@ -133,6 +135,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
         bom,
         frontMatterEnd: text.length,
         frontMatterJson: JSON.stringify(fm.frontMatter),
+        exampleRefs: [],
         segments: [],
       },
     };
@@ -174,7 +177,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
 
   const project = options.project;
   const tableStyles = options.tableStyles ?? project?.tableStyles;
-  const exampleRefs: { id: string; start: number; end: number }[] = [];
+  const exampleRefs: { id: string; start: number; end: number; link: Range0 }[] = [];
   const ictx = {
     pre,
     analysis,
@@ -188,7 +191,8 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     ...(project ? { project } : {}),
     report,
     normalize: options.normalize !== false,
-    exampleRef: (id: string, start: number, end: number) => exampleRefs.push({ id, start, end }),
+    exampleRef: (id: string, start: number, end: number, link: Range0) =>
+      exampleRefs.push({ id, start, end, link }),
   };
   const conv = new InlineConverter(ictx);
   /** The tag an element's `.v`, `.a` or `lang=` names (FWMD R-L1-3), if any. */
@@ -238,7 +242,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   }): { id?: string; at: number } | null => {
     const n = (node.position?.start.line ?? 1) - 1;
     const open = lineText(n);
-    const m = /^[\s>]*(?:`{3,}|~{3,})\s*(\{.*)$/.exec(open);
+    const m = /^[\s>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:`{3,}|~{3,})\s*(\{.*)$/.exec(open);
     if (!m) return null;
     const at = (lineStarts[n] ?? 0) + open.length - (m[1] ?? "").length;
     const attrs = scanAttributes(text, at, (lineStarts[n] ?? 0) + open.length);
@@ -381,21 +385,28 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   };
 
   const listBlock = (node: List): ListBlock => {
-    const items: Item[] = [];
+    const items: ListItem[] = [];
     for (const li of node.children) {
       const first = li.children[0];
-      if (first?.type === "paragraph") items.push(makeParagraph(first, false));
-      else items.push({ runs: [], typingWs: conv.implicit });
-      for (const extra of li.children.slice(1)) {
+      const item: ListItem =
+        first?.type === "paragraph"
+          ? makeParagraph(first, false)
+          : { runs: [], typingWs: conv.implicit };
+      items.push(item);
+      // A fence can be the item's first child (`- ```{.gloss}`): then the item has no text of its own.
+      for (const extra of first?.type === "paragraph" ? li.children.slice(1) : li.children) {
         const r = range(extra);
-        // A gloss in a list item is read for its findings only: an item is one paragraph here.
+        // An item holds one paragraph and the gloss fences after it.
         const gl = extra.type === "code" ? glossInfo(extra) : null;
-        if (extra.type === "code" && gl) glossBlock(extra, gl, false);
+        if (extra.type === "code" && gl) {
+          item.glosses = [...(item.glosses ?? []), glossBlock(extra, gl, true)];
+          continue;
+        }
         report(
           "fwmd.syntax.unsupported-markup",
           r.start,
           r.end,
-          "A list item is one paragraph; a nested list has no counterpart.",
+          "A list item is one paragraph and its gloss fences; a nested list has no counterpart.",
         );
       }
     }
@@ -736,6 +747,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     bom,
     frontMatterEnd: fm.bodyStart,
     frontMatterJson: JSON.stringify(fm.frontMatter),
+    exampleRefs: exampleRefs.map((x) => ({ id: x.id, ...x.link })),
     segments: stretches.map((t) => ({
       start: t.start,
       end: t.end,

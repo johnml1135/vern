@@ -10,7 +10,9 @@ import {
   type ExampleBlock,
   type FwmdDocument,
   type GlossBlock,
+  glossBlocks,
   glossWords,
+  type ListBlock,
   numberExamples,
   parse,
   serialize,
@@ -142,6 +144,42 @@ describe("example groups and numbering (R-L2-7, R-L2-8, R-L2-10)", () => {
     const doc = parse(`${FM}::: {.example #g}\n\n${members.join("\n\n")}\n\n:::\n`);
     const letters = numberExamples(doc).members[0] ?? [];
     expect([letters[0], letters[25], letters[26], letters[27]]).toEqual(["a", "z", "aa", "ab"]);
+  });
+});
+
+describe("a gloss fence in a list item (#331)", () => {
+  const t = `${FM}1. First item.\n\n2. Second item:\n\n   \`\`\`{.gloss #in-item}\n   \\tx-seh  ndapalita\n   \\ft-en   'I bought (it).'\n   \`\`\`\n\n\`\`\`{.gloss #after}\n\\tx-seh  ndapalita\n\\ft-en   'again'\n\`\`\`\n`;
+  it("is read into the item, not reported as unsupported markup", () => {
+    const doc = parse(t);
+    expect(doc.findings.map((f) => f.id)).not.toContain("fwmd.syntax.unsupported-markup");
+    const list = doc.blocks[0] as ListBlock;
+    expect(list.items[1]?.glosses?.[0]?.id).toBe("in-item");
+  });
+  it("is numbered in document order with the glosses around it", () => {
+    const n = numberExamples(parse(t));
+    expect([...n.byId]).toEqual([
+      ["in-item", "1"],
+      ["after", "2"],
+    ]);
+  });
+  it("is read when the fence is the first child of the item (no text of its own)", () => {
+    const doc = parse(
+      `${FM}- \`\`\`{.gloss #first}\n  \\tx-seh  ndapalita\n  \\ft-en   'x'\n  \`\`\`\n`,
+    );
+    expect(doc.findings.map((f) => f.id)).not.toContain("fwmd.syntax.unsupported-markup");
+    expect((doc.blocks[0] as ListBlock).items[0]?.glosses?.[0]?.id).toBe("first");
+  });
+  it("is found by glossBlocks with its item", () => {
+    const found = glossBlocks(parse(t));
+    expect(found.map((g) => g.item)).toEqual([{ item: 1, gloss: 0 }, undefined]);
+  });
+  it("is kept when the list is rewritten", () => {
+    const doc = parse(t);
+    (doc.blocks[0] as ListBlock).items[0]?.runs.push({ ws: "en", text: " More." });
+    const out = serialize(doc);
+    expect(out).toContain("   ```{.gloss #in-item}\n   \\tx-seh  ndapalita");
+    expect(parse(out).findings.map((f) => f.id)).not.toContain("fwmd.syntax.unsupported-markup");
+    expect(glossBlocks(parse(out)).length).toBe(2);
   });
 });
 
