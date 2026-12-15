@@ -501,6 +501,19 @@ export function createFwmdEditor(
         last = msg.items;
         if (view) view.dispatch(setDiagnostics(view.state, toDiagnostics(view, last)));
         return;
+      case "reveal": {
+        if (!view) return;
+        const line = view.state.doc.line(Math.min(msg.position.line + 1, view.state.doc.lines));
+        const at = line.from + Math.min(msg.position.character, line.length);
+        view.dispatch({
+          selection: { anchor: at },
+          effects: EditorView.scrollIntoView(at, { y: "center" }),
+        });
+        // After this update has finished: focusing inside it re-enters the view's own update.
+        const v = view;
+        setTimeout(() => v.focus(), 0);
+        return;
+      }
       case "response": {
         const p = pending.get(msg.id);
         pending.delete(msg.id);
