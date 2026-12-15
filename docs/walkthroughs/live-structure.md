@@ -39,7 +39,7 @@ Click the end of an item and press Enter. A new `- ` item starts. Type its words
 
 **What you should see**
 
-- The new line shows `- Third item typed here` while the caret is on it, and a bullet once the caret leaves.
+- The line the caret is on shows its dash, dimmed (`- Third item typed here`); the other items keep their bullets, and the new one gets its bullet once the caret leaves.
 - The file saved is plain Guide text. The test opens it again and writes it back unchanged.
 
 **If it does not work**
