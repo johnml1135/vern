@@ -169,12 +169,16 @@ suite("vern live Guide editor on the tam sample", () => {
         await menu.first().waitFor({ timeout: 30_000 });
         const titles = await menu.allInnerTexts();
         console.log("FIXES", JSON.stringify(titles));
-        // The exact menu for a word the grammar rejects, in order: add it as a stem (for linguists), accept it as a word, edit the added words,
+        // The exact menu for a word the grammar rejects, in order: add it as a stem in each class PanGloss v0.40.0 ranks for it
+        // (one stem, up to three entries, best first), accept it as a word, edit the added words,
         // show its analysis, then the lightbulb's own "Modify".
         assert.deepStrictEqual(
           titles.map((t) => t.trim()),
           [
             `This word is fine: stop marking "${nonWord}" (kept in .pangloss/words.ta.txt)`,
+            `Add "${nonWord}" as a new word: n (for linguists)`,
+            `Add "${nonWord}" as a new word: n [Addressee (person, deity, kin, name or personified noun)] (for linguists)`,
+            `Add "${nonWord}" as a new word: n [LV-patu host] (for linguists)`,
             `Add "${nonWord}" with details (for linguists)...`,
             "Edit the words added to the grammar (for linguists)...",
             `Show the grammar's reading of "${nonWord}" (for linguists)`,
