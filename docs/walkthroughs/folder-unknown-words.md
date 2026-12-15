@@ -33,7 +33,7 @@ The Unknown group is one list for the whole folder. To see the unrecognized word
 
 ## How much of the folder the grammar knows
 
-Beside the title of the Words view, the header says how many of your words the grammar knows: `92% of words known`.
+Beside the title of the Words view, the header (and the first line under it) says how many of your words the grammar knows: `92% of words known`.
 
 ![The Words header names the known share of the folder](img/words-known-share.light.png)
 
