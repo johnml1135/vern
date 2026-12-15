@@ -8,11 +8,23 @@ import { launch, open } from "./lib.mjs";
 
 const [bytesArg, roundsArg, ...builds] = process.argv.slice(2);
 // "gloss:N" is a Guide of N lines of numbered glosses, five words each (what a tam Guide is mostly made of).
-const text = bytesArg.startsWith("gloss:") ? glossDoc(Number(bytesArg.slice(6))) : largeDoc(Number(bytesArg));
+const text = bytesArg.startsWith("gloss:")
+  ? glossDoc(Number(bytesArg.slice(6)))
+  : largeDoc(Number(bytesArg));
 function glossDoc(lineCount) {
   const out = ["---", "fwmd: 1", 'vernacular: "qaa"', 'analysis: "en"', "---", ""];
   for (let i = 0; out.length < lineCount; i++) {
-    out.push(`Example ${i}.`, "", "```{.gloss #g" + i + "}", `\\tx-qaa  ndapalita wa kitabu changu ${i}`, "\\mb-qaa  nda-pal-it-a wa kitab-u chang-u " + i, "\\ge-en   1SG-go-PST-FV of book-NOM mine-NOM x", "\\ft-en   I went", "```", "");
+    out.push(
+      `Example ${i}.`,
+      "",
+      "```{.gloss #g" + i + "}",
+      `\\tx-qaa  ndapalita wa kitabu changu ${i}`,
+      "\\mb-qaa  nda-pal-it-a wa kitab-u chang-u " + i,
+      "\\ge-en   1SG-go-PST-FV of book-NOM mine-NOM x",
+      "\\ft-en   I went",
+      "```",
+      "",
+    );
   }
   return out.join("\n");
 }
