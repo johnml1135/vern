@@ -1,4 +1,4 @@
-// #360: the live editor's page (CodeMirror, Lezer, the parser and React) is its own webview entry, so a Guide preview
+// #360: the live editor's page (CodeMirror, Lezer and the parser; no React since #390) is its own webview entry, so a Guide preview
 // or the extension host never loads it. The editor opens it only when a live editor opens (priority "option").
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
@@ -60,6 +60,13 @@ describe("the live editor loads only when a live editor opens (#360)", () => {
     ).toEqual([]);
     expect(host.files.filter((f) => f.includes("webview/fwmd-editor"))).toEqual([]);
   }, 60_000);
+
+  it("the editor page carries no React: its cards are plain DOM (#390)", async () => {
+    const editor = await inputs("packages/vscode/webview/fwmd-editor.ts", true);
+    expect(
+      editor.files.filter((f) => /node_modules\/(react|react-dom|scheduler)\//.test(f)),
+    ).toEqual([]);
+  }, 30_000);
 
   it("the editor page is the one that carries it, so the check above sees something", async () => {
     const editor = await inputs("packages/vscode/webview/fwmd-editor.ts", true);
