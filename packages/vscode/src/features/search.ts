@@ -26,11 +26,17 @@ import {
   type WorkspaceDeps,
   type WorkspaceOutcome,
 } from "@vern/engine";
-import { type CodeExtractors, type Diagnostic, isOfficeFile, readSourceText } from "@vern/extract";
+import {
+  type CodeExtractors,
+  type Diagnostic,
+  isOfficeFile,
+  OfficeRefused,
+  readSourceText,
+} from "@vern/extract";
 import type { Api, Handlers, HostPush, SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
-import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
+import { EXTRACT_SOURCE, extractProblems, refusedProblem } from "../extract-problems.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
 import type { ProjectSession } from "../project-session.ts";
@@ -155,6 +161,8 @@ function walkFs(root: vscode.Uri): WalkFs {
 }
 /** More than this in one file is noise; the first ones say what is wrong. */
 const MAX_PROBLEMS_PER_FILE = 50;
+/** Refused drafts shown in Problems per run; the rest are in the results' read errors. */
+const MAX_REFUSED_PROBLEMS = 50;
 const LAST_QUERY = "vern.search.lastQuery";
 
 /** Morpheme search (#11): a command with a query input, and a results page with cancel in the Vern sidebar. */
@@ -170,6 +178,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   const code = loadCodeExtractors(context.extensionPath);
   // Extractor problems for files read by a search; cleared when the file changes or closes.
   const problems = vscode.languages.createDiagnosticCollection("vern-extract");
+  /** Refused drafts put in Problems by this run. */
+  let refusedShown = 0;
 
   /** The folder the next search reads; undefined is every workspace folder. */
   let scope: vscode.Uri | undefined;
@@ -223,9 +233,24 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ...(doc ? { languageId: doc.languageId } : {}),
         async read() {
           // Bytes go through the one reader: UTF-8 for text, the paragraphs for a .docx or .odt (#231).
-          const text = doc
-            ? doc.getText()
-            : await readSourceText(uri.fsPath, await vscode.workspace.fs.readFile(uri));
+          let text: string;
+          try {
+            text = doc
+              ? doc.getText()
+              : await readSourceText(uri.fsPath, await vscode.workspace.fs.readFile(uri));
+          } catch (e) {
+            // A draft Vern refuses is named: a warning on the file in Problems (it cannot be opened as text, so
+            // this is the one place it shows), and a read error in the results. The count is capped.
+            if (
+              e instanceof OfficeRefused &&
+              problems.get(uri) === undefined &&
+              refusedShown < MAX_REFUSED_PROBLEMS
+            ) {
+              refusedShown++;
+              showRefused(uri, e.message);
+            }
+            throw e;
+          }
           into.uris.set(path, uri);
           if (doc) into.open.add(path);
           return text;
@@ -309,6 +334,18 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     }
   }
 
+  function showRefused(uri: vscode.Uri, reason: string): void {
+    const p = refusedProblem(basename(uri.fsPath), reason);
+    const d = new vscode.Diagnostic(
+      new vscode.Range(0, 0, 0, 0),
+      p.message,
+      vscode.DiagnosticSeverity.Warning,
+    );
+    d.source = EXTRACT_SOURCE;
+    d.code = p.code;
+    problems.set(uri, [d]);
+  }
+
   function showProblems(file: SourceFile, found: readonly Diagnostic[]): void {
     // Open files only: a search must not flood Problems with every file it read. The others are
     // counted in the results, with their names.
@@ -350,6 +387,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       traces.cancel();
       // The collection is this search's output: start empty so nothing stale outlives its search.
       problems.clear();
+      refusedShown = 0;
       shown.clear();
       unrouted.clear();
       const q = parseQueryText(text);

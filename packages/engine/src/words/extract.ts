@@ -64,6 +64,10 @@ export async function extractFiles(
       await yieldToLoop();
       sliceStart = Date.now();
     }
+    if (file.refused !== undefined) {
+      out.push({ file, error: file.refused });
+      continue;
+    }
     const found = await extractorFor(file, opts.code);
     if (!("extractor" in found)) {
       out.push({ file, ...found });

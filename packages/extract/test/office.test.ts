@@ -87,12 +87,12 @@ describe("Word and OpenDocument drafts (#231)", () => {
     const many = zipStored(
       Array.from({ length: OFFICE_LIMITS.maxEntries + 1 }, (_, i) => ({ name: `p${i}`, data: "" })),
     );
-    await expect(readSourceText("a.docx", many)).rejects.toThrow(/more than Vern reads/);
+    await expect(readSourceText("a.docx", many)).rejects.toThrow(/over the limit of 10000/);
     // The part is stored, so its real size is its declared size: past the cap it is refused without being read.
     const big = zipStored([
       { name: "word/document.xml", data: new Uint8Array(OFFICE_LIMITS.maxPartBytes + 1) },
     ]);
-    await expect(readSourceText("a.docx", big)).rejects.toThrow(/larger than Vern reads/);
+    await expect(readSourceText("a.docx", big)).rejects.toThrow(/unpacks past 64 MB/);
   });
 
   it("never reads a part outside the one named, whatever the zip's names say", async () => {

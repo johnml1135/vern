@@ -7,6 +7,8 @@ export interface SourceFile {
   text: string;
   /** The editor's language id for an open buffer; used when the path's extension names no format. */
   languageId?: string;
+  /** Why the host could not read the file (an encrypted or damaged draft): it is listed as a read error, not skipped. */
+  refused?: string;
 }
 
 /** A word of a file: its text as decoded, and its raw range (UTF-16 offsets into the file). */

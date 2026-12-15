@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXTRACT_SOURCE, extractProblems } from "./extract-problems.ts";
+import { EXTRACT_SOURCE, extractProblems, refusedProblem } from "./extract-problems.ts";
 
 describe("extractProblems", () => {
   const text = "ab\r\ncd\nef";
@@ -35,5 +35,17 @@ describe("extractProblems", () => {
       { severity: "info", code: "c", raw: [1, 99], message: "m" },
     ]);
     expect(p?.range.end).toEqual({ line: 0, character: 2 });
+  });
+});
+
+describe("refusedProblem", () => {
+  it("is one warning on the file's first line, from vern extract, with the reason", () => {
+    expect(refusedProblem("locked.docx", "it is password protected: Vern cannot read it")).toEqual({
+      range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+      message: "locked.docx is not read: it is password protected: Vern cannot read it.",
+      code: "office.refused",
+      source: EXTRACT_SOURCE,
+      severity: "warning",
+    });
   });
 });

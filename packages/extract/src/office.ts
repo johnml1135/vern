@@ -26,6 +26,8 @@ export const OFFICE_LIMITS = {
   maxTotalBytes: 80 * 1024 * 1024,
 } as const;
 
+const TOO_LARGE = `a part of it unpacks past ${OFFICE_LIMITS.maxPartBytes / 1024 / 1024} MB or the parts past ${OFFICE_LIMITS.maxTotalBytes / 1024 / 1024} MB in all (a fixed limit, not a setting)`;
+
 /** A file that is not read, with the reason in a Writer's words. */
 export class OfficeRefused extends Error {}
 
@@ -79,7 +81,7 @@ export async function officeParagraphs(kind: Kind, bytes: Uint8Array): Promise<s
   const part = kind === "docx" ? "word/document.xml" : "content.xml";
   const parts = await readParts(bytes, kind === "docx" ? [part] : [part, "META-INF/manifest.xml"]);
   if (kind === "odt" && parts.get("META-INF/manifest.xml")?.includes("encryption-data")) {
-    throw new OfficeRefused("it is password protected");
+    throw new OfficeRefused("it is password protected: Vern cannot read it");
   }
   const xml = parts.get(part);
   if (xml === undefined) {
@@ -98,7 +100,7 @@ function readParts(bytes: Uint8Array, names: string[]): Promise<Map<string, stri
       if (err || !zip) {
         // A password-protected Word file is not a zip at all (it is an encrypted container).
         return fail(
-          new OfficeRefused("it is not a zip of a document (password protected or damaged)"),
+          new OfficeRefused("it is not a zip of a document: password protected or damaged"),
         );
       }
       const found = new Map<string, string>();
@@ -112,19 +114,24 @@ function readParts(bytes: Uint8Array, names: string[]): Promise<Map<string, stri
         else ok(found);
       };
       if (zip.entryCount > OFFICE_LIMITS.maxEntries) {
-        return finish(new OfficeRefused(`it has ${zip.entryCount} parts, more than Vern reads`));
+        return finish(
+          new OfficeRefused(
+            `it has ${zip.entryCount} parts, over the limit of ${OFFICE_LIMITS.maxEntries}`,
+          ),
+        );
       }
       zip.on("error", () => finish(new OfficeRefused("it is damaged")));
       zip.on("end", () => finish());
       zip.on("entry", (entry: yauzl.Entry) => {
         // yauzl refuses `..`, absolute and backslash names; no entry is ever written to disk here.
         if (!names.includes(entry.fileName)) return zip.readEntry();
-        if (entry.isEncrypted()) return finish(new OfficeRefused("it is password protected"));
+        if (entry.isEncrypted())
+          return finish(new OfficeRefused("it is password protected: Vern cannot read it"));
         if (
           entry.uncompressedSize > OFFICE_LIMITS.maxPartBytes ||
           total + entry.uncompressedSize > OFFICE_LIMITS.maxTotalBytes
         ) {
-          return finish(new OfficeRefused("it is larger than Vern reads"));
+          return finish(new OfficeRefused(TOO_LARGE));
         }
         zip.openReadStream(entry, (e, stream) => {
           if (e || !stream) return finish(new OfficeRefused("it is damaged"));
@@ -136,7 +143,7 @@ function readParts(bytes: Uint8Array, names: string[]): Promise<Map<string, stri
             // The directory's size can lie: count what really comes out.
             if (size > OFFICE_LIMITS.maxPartBytes || total > OFFICE_LIMITS.maxTotalBytes) {
               stream.destroy();
-              finish(new OfficeRefused("it is larger than Vern reads"));
+              finish(new OfficeRefused(TOO_LARGE));
               return;
             }
             chunks.push(c);

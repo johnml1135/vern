@@ -35,14 +35,14 @@ Click a place in a draft. A Word or LibreOffice file does not open in the editor
 
 ## If it does not work
 
-- **A draft is missing from the Words view.** It is bigger than `vern.search.maxFileSizeMB`, it is password protected, or it is damaged or not really a Word or OpenDocument file. Vern skips it without a message on the file ([issue](https://github.com/johnml1135/vern/issues/406)). Save a copy without the password, or as `.docx`.
+- **A draft is not read.** It is password protected, damaged, not really a Word or OpenDocument file, or larger than Vern reads (a part that unpacks past 64 MB, or 80 MB in all; these limits are fixed, not settings). The file shows a warning from "vern extract" in the Problems panel saying why (for the first 50 such files of a run), and the Search and Words results list it among the files that could not be read and count it in the files covered. Save a copy without the password, or as `.docx`. A file over `vern.search.maxFileSizeMB` is left out and counted as over the size limit, like any file.
 - **Old `.doc` and `.rtf` files** are not read. Save them as `.docx` or `.odt`.
 - **The English words in a Tamil draft are counted as unknown words of your language.** Vern does not read the language of a run in a draft yet ([issue](https://github.com/johnml1135/vern/issues/407)); the project's language is assumed for all of it.
 - **No squiggles in the draft.** Spell check, hover and the analysis panel work on text documents in the editor, and these are not. Use the Words view's Unknown group, or save the draft as `.txt` ([issue](https://github.com/johnml1135/vern/issues/405)).
 
 ## Persona review
 
-- **Writer.** Mwajuma writes in Word, with drafts of 500 to 5,000 words. The Unknown group lists her typos with their paragraph numbers, so the walkthrough works for finding them. It does not work for squiggles in the draft, and a damaged file is skipped quietly: issues [#405](https://github.com/johnml1135/vern/issues/405) and [#406](https://github.com/johnml1135/vern/issues/406).
+- **Writer.** Mwajuma writes in Word, with drafts of 500 to 5,000 words. The Unknown group lists her typos with their paragraph numbers, so the walkthrough works for finding them. It does not work for squiggles in the draft, a refused (damaged or password protected) file is named with its reason in Problems and the results. Issue [#405](https://github.com/johnml1135/vern/issues/405).
 - **Translator.** A book is usually in Paratext or USFM, not Word. A consultant's draft or a back-translation in Word is read with the rest of the folder: one pass covers all of it. Opening a place does not jump to the paragraph ([#408](https://github.com/johnml1135/vern/issues/408)).
 - **Linguist.** A corpus of Word and LibreOffice text (a teacher's vignette, a field story) is searched like any file. A draft mixing languages needs the run language ([#407](https://github.com/johnml1135/vern/issues/407)).
 - **Academic.** The paragraph number is the same on every machine (it is the order of the paragraphs in the file, not the page), so a count cited from the Word Report can be found again. The generated fixture of the integration suite holds a 4,000-paragraph draft read in a few hundred milliseconds.

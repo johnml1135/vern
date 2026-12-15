@@ -1,3 +1,4 @@
+import { OfficeRefused } from "@vern/extract";
 import { yieldToLoop } from "../internal/util.ts";
 import type { SourceFile } from "../words/index.ts";
 
@@ -91,8 +92,10 @@ export async function collectFiles(
           ...(c.languageId ? { languageId: c.languageId } : {}),
         });
         total += c.size;
-      } catch {
-        // Gone or unreadable between the listing and the read: not a search failure.
+      } catch (e) {
+        // A draft Vern refuses is named in the results (a read error), never dropped; anything else was gone or
+        // unreadable between the listing and the read: not a search failure.
+        if (e instanceof OfficeRefused) files.push({ path: c.path, text: "", refused: e.message });
       }
     }
   }
