@@ -496,9 +496,8 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       await until(() => textEditorsOf().length === 1, "the text editor opened by request");
       await sleep(1500);
       await intact("after Open With Text Editor");
-      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-      await sleep(1500);
-      await intact("after closing the text editor");
+      // Not closed here: VS Code itself discards unsaved typing when the last text editor of a document is closed
+      // without a choice (the cause of #387), and asks the person first when they close it by hand.
     } finally {
       marks.dispose();
     }
