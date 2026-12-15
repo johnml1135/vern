@@ -94,6 +94,8 @@ const classLabel = (c: ClassSignature): string => classPickerFromCatalog([c])[0]
 /** The accepted words of one finished run, and whether the run covered the whole document. */
 export interface AcceptedShare {
   readonly counts: readonly AcceptedCount[];
+  /** Word occurrences the check judged not known (a finding of any category, ignored words left out), for the status bar (#230). */
+  readonly unknown?: number;
   readonly complete: boolean;
 }
 
@@ -221,6 +223,8 @@ interface Checked {
   findings: SpellFinding[];
   /** Accepted words of the covered text with their deciding language and word characters. */
   accepted: { start: number; end: number; language: string; chars: number }[];
+  /** Words the check judged not known, kept like `accepted` so an edit moves them (#230). */
+  unknown: { start: number; end: number }[];
   /** Some run answered (a PanGloss with `check` decided words), so an empty share is a real one. */
   answered: boolean;
   /** Everything must be read again (markup changed): coverage is dropped at the next run. */
@@ -379,6 +383,7 @@ export class SpellController<D extends SpellDoc> {
       if (this.#deps.markup?.(doc, e) || (c.hasMarkup && e.oldLength > 0)) c.all = true;
       c.changed = true;
       c.accepted = applyEditToItems(c.accepted, e);
+      c.unknown = applyEditToItems(c.unknown, e);
       c.covered = applyEditToSpans(c.covered, e);
       c.dirty = applyEditToSpans(c.dirty, e);
       c.words = applyEditToItems(c.words, e);
@@ -412,6 +417,7 @@ export class SpellController<D extends SpellDoc> {
       c.words = c.words.filter((w) => !overlaps(dirty, w));
       c.findings = c.findings.filter((f) => !overlaps(dirty, f));
       c.accepted = c.accepted.filter((a) => !overlaps(dirty, a));
+      c.unknown = c.unknown.filter((a) => !overlaps(dirty, a));
     }
     c.dirty = dirty;
     const visible = (this.#deps.visible?.(doc) ?? []).map(align);
@@ -501,6 +507,7 @@ export class SpellController<D extends SpellDoc> {
     }
     return {
       counts: [...per].map(([language, e]) => ({ language, ...e })),
+      unknown: c.unknown.length,
       complete: whole && (this.#deps.covers?.(doc) ?? true),
     };
   }
@@ -534,6 +541,7 @@ export class SpellController<D extends SpellDoc> {
         words: [],
         findings: [],
         accepted: [],
+        unknown: [],
         answered: false,
         all: false,
         hasMarkup: false,
@@ -551,6 +559,7 @@ export class SpellController<D extends SpellDoc> {
       c.words = [];
       c.findings = [];
       c.accepted = [];
+      c.unknown = [];
       c.answered = false;
       c.all = false;
     }
@@ -636,6 +645,7 @@ export class SpellController<D extends SpellDoc> {
     const seen = new Map<string, boolean>();
     const accepted = new Map<string, { chars: number; words: number }>();
     const acceptedWords: Checked["accepted"] = [];
+    const unknownWords: Checked["unknown"] = [];
     // The ignore list is applied after the verdict, so the same verdicts serve a changed list.
     const lists = new Map<string, ReadonlySet<string>>();
     for (const lang of new Set(checkable.map((w) => w.lang ?? ""))) {
@@ -661,6 +671,7 @@ export class SpellController<D extends SpellDoc> {
         accepted.set(language, e);
         acceptedWords.push({ start: w.start, end: w.end, language, chars: wordCharacters(w.text) });
       },
+      onUnknown: (w) => unknownWords.push({ start: w.start, end: w.end }),
       onUnavailable: (p) => seen.set(p, true),
       // One language group lacking `check` outweighs another that answered: unavailable wins.
       onAvailable: (p) => {
@@ -688,6 +699,7 @@ export class SpellController<D extends SpellDoc> {
       c.words = [...c.words, ...words.map((w) => ({ start: w.start, end: w.end }))];
       c.findings = [...c.findings, ...result].sort((p, q) => p.start - q.start);
       c.accepted = [...c.accepted, ...acceptedWords];
+      c.unknown = [...c.unknown, ...unknownWords];
       if (decided) c.answered = true;
       c.dirty = subtractSpans(c.dirty, need);
       // Shown by the caller, which throttles the background batches.
@@ -701,6 +713,7 @@ export class SpellController<D extends SpellDoc> {
       decided
         ? {
             counts: [...accepted].map(([language, e]) => ({ language, ...e })),
+            unknown: unknownWords.length,
             complete: this.#deps.covers?.(doc) ?? true,
           }
         : undefined,

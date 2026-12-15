@@ -1,10 +1,4 @@
-import {
-  type AcceptedCount,
-  acceptedBreakdown,
-  isFontName,
-  type LanguageBreakdown,
-  type LensSpan,
-} from "@vern/engine";
+import { acceptedBreakdown, isFontName, type LanguageBreakdown, type LensSpan } from "@vern/engine";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
 import type { AcceptedShare } from "./spell-controller.ts";
@@ -30,6 +24,8 @@ export interface LensState {
   readonly basis: LensBasis;
   /** With basis `assumed`: the declared primary language of the document. */
   readonly assumed?: string;
+  /** With basis `accepted` or `assumed`: the words the check decided, so a status can say how many were not known (#230). */
+  readonly words?: { readonly known: number; readonly unknown: number };
 }
 
 export interface LensDoc {
@@ -60,7 +56,7 @@ export class LanguageLensController<D extends LensDoc> {
   /** The declared state of each document, before the accepted share replaces its breakdown. */
   readonly #declared = new Map<string, LensState>();
   /** The last complete accepted share of each document: a partial run never replaces it. */
-  readonly #accepted = new Map<string, readonly AcceptedCount[]>();
+  readonly #accepted = new Map<string, AcceptedShare>();
 
   constructor(deps: LensDeps<D>) {
     this.#deps = deps;
@@ -96,7 +92,7 @@ export class LanguageLensController<D extends LensDoc> {
    */
   setAccepted(doc: D, share: AcceptedShare | undefined): void {
     if (!share) this.#accepted.delete(doc.key);
-    else if (share.complete) this.#accepted.set(doc.key, share.counts);
+    else if (share.complete) this.#accepted.set(doc.key, share);
     // A partial run (checked ranges only) keeps the last complete share, or the declared one if none.
     const declared = this.#declared.get(doc.key);
     if (declared) this.#show(doc, declared);
@@ -133,15 +129,20 @@ export class LanguageLensController<D extends LensDoc> {
   }
 
   #show(doc: D, declared: LensState): void {
-    const counts = this.#accepted.get(doc.key);
+    const share = this.#accepted.get(doc.key);
     let state = declared;
-    if (counts) {
-      const breakdown = acceptedBreakdown(counts);
+    if (share) {
+      const breakdown = acceptedBreakdown(share.counts);
+      const words = {
+        known: share.counts.reduce((n, c) => n + c.words, 0),
+        unknown: share.unknown ?? 0,
+      };
       state = breakdown.primary
-        ? { ...declared, breakdown, basis: "accepted" }
+        ? { ...declared, breakdown, basis: "accepted", words }
         : {
             ...declared,
             basis: "assumed",
+            words,
             ...(declared.breakdown.primary ? { assumed: declared.breakdown.primary } : {}),
           };
     }

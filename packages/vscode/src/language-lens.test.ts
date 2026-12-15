@@ -185,6 +185,20 @@ describe("LanguageLensController accepted share (O30)", () => {
     expect(published.at(-1)?.breakdown).toMatchObject({ primary: "swh", multilingual: true });
   });
 
+  it("carries the words not known into the state, so the status can say how many (#230)", async () => {
+    const { doc, c, published } = setup();
+    c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    c.setAccepted(doc, {
+      counts: [{ language: "swh", chars: 10, words: 5 }],
+      unknown: 5,
+      complete: true,
+    });
+    expect(published.at(-1)).toMatchObject({ basis: "accepted", words: { known: 5, unknown: 5 } });
+    c.setAccepted(doc, { counts: [], unknown: 3, complete: true });
+    expect(published.at(-1)).toMatchObject({ basis: "assumed", words: { known: 0, unknown: 3 } });
+  });
+
   it("marks the declared primary language as assumed when no word was accepted", async () => {
     const { doc, c, published } = setup();
     c.schedule(doc);

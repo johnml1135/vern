@@ -637,7 +637,19 @@ describe("SpellController language share (O30)", () => {
     const t = setup({ words: [word("bad", 0)] });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.shares).toEqual([[doc.key, { counts: [], complete: true }]]);
+    expect(t.shares).toEqual([[doc.key, { counts: [], unknown: 1, complete: true }]]);
+  });
+
+  it("counts the words not known beside the accepted ones, an ignored word in neither (#230)", async () => {
+    const t = setup({
+      words: [word("kitabu", 0), word("bad", 7), word("bad", 11), word("zzz", 15)],
+      verdict: (w) => ({ status: w === "kitabu" ? "accepted" : "misspelled", language: "swh" }),
+      ignore: { "": ["zzz"] },
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.shares[0]?.[1]?.unknown).toBe(2);
+    expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 6, words: 1 }]);
   });
 
   it("takes the checked language when the verdict names none", async () => {

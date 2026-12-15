@@ -259,6 +259,7 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
       languageStatus(s.state.breakdown, {
         basis: s.state.basis,
         ...(s.state.assumed ? { assumed: s.state.assumed } : {}),
+        ...(s.state.words ? { words: s.state.words } : {}),
       });
     if (!v) {
       item.hide();

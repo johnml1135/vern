@@ -142,6 +142,8 @@ export async function findMisspellings(
     onAvailable?: (project: string) => void;
     /** Called for each occurrence PanGloss accepted, with its verdict (the language that decided is on it): the data of the language share (O30). */
     onAccepted?: (word: RoutedWord, verdict: CheckVerdict) => void;
+    /** Called for each occurrence PanGloss judged not known (any finding category, whatever its severity setting); not for an ignored word: the status bar's "words not known" (#230). */
+    onUnknown?: (word: RoutedWord, verdict: CheckVerdict) => void;
   } = {},
 ): Promise<SpellFinding[] | undefined> {
   // One check per (project, ordered language set): the span's languages in priority order (O24) go to PanGloss, so a
@@ -192,6 +194,7 @@ export async function findMisspellings(
           `Vern spell: ${project} sent a wrong-script verdict without a usable fix (${v.degraded}); it is shown as not recognized.`,
         );
       const category = categoryOf(v);
+      if (category && !opts.ignored?.(lang, w.text)) opts.onUnknown?.(w, v);
       if (!category || severity[category] === "off") continue;
       if (opts.ignored?.(lang, w.text)) continue;
       found.push({

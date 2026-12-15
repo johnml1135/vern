@@ -83,37 +83,69 @@ function statusBase(loaded: readonly LoadedState[], project: string | undefined)
 
 const SHOWN_LANGUAGES = 3;
 
+/** The words of a checked document: how many were known, how many were not. */
+export interface CheckedWords {
+  readonly known: number;
+  readonly unknown: number;
+}
+
+/** Whole percent of known words, rounded down so "100%" only ever means every word (#230). */
+const knownPercent = (w: CheckedWords): number =>
+  w.known + w.unknown === 0 ? 100 : Math.floor((w.known / (w.known + w.unknown)) * 100);
+
 /**
  * The language item of the status bar for the active document: "swh 92% \u00b7 en 8%", the full breakdown in
- * the tooltip. Undefined (hidden) when there is no text.
+ * the tooltip. Undefined (hidden) when there is no text. A Writer reads it as a result, so it says what it is
+ * made of (#230): before a check "not checked yet", after one the share of all words the grammar knew, and a
+ * language's share only among those (never "ta 100%" for a draft most of whose words are not known).
  */
 export function languageStatus(
   b: LanguageBreakdown,
-  view: { basis: "declared" | "accepted" | "assumed"; assumed?: string } = { basis: "declared" },
+  view: {
+    basis: "declared" | "accepted" | "assumed";
+    assumed?: string;
+    words?: CheckedWords;
+  } = { basis: "declared" },
 ): StatusView | undefined {
+  const w = view.words;
+  const missing = w !== undefined && w.unknown > 0;
+  const total = w ? w.known + w.unknown : 0;
+  const knownLine = w
+    ? `${plural(total, "word")} checked: ${w.known} known, ${w.unknown} not known (${knownPercent(w)}% known).`
+    : undefined;
   if (view.basis === "assumed") {
     if (!view.assumed) return undefined;
     return {
-      text: `$(globe) (assumed) ${view.assumed}`,
+      text: `$(globe) (assumed) ${view.assumed}${missing ? ` \u00b7 ${knownPercent(w)}% of words known` : ""}`,
       tooltip: [
-        `No word was accepted, so ${view.assumed}, the document's declared primary language, is assumed.`,
+        `No word was known, so ${view.assumed}, the language the document declares, is assumed.`,
+        ...(knownLine ? [knownLine] : []),
         "Click for the breakdown.",
       ].join("\n"),
     };
   }
   if (!b.primary) return undefined;
-  const shown = b.shares.slice(0, SHOWN_LANGUAGES).map((s) => `${s.language} ${percent(s)}`);
+  const checked = view.basis === "accepted";
+  const shownShares = b.shares.slice(0, SHOWN_LANGUAGES);
   const more = b.shares.length - SHOWN_LANGUAGES;
+  // One language among the known words says nothing a Writer can misread, so with words missing it stands alone.
+  const alone = missing && shownShares.length === 1 && more <= 0;
+  const shown = shownShares.map((s) => (alone ? s.language : `${s.language} ${percent(s)}`));
   if (more > 0) shown.push(`+${more}`);
+  if (missing) shown.push(`${knownPercent(w)}% of words known`);
+  else if (!checked) shown.push("not checked yet");
   return {
     text: `$(globe) ${shown.join(" \u00b7 ")}`,
     tooltip: [
-      view.basis === "accepted"
-        ? "Languages in this document, by accepted word characters:"
-        : "Languages in this document:",
+      ...(checked
+        ? [...(knownLine ? [knownLine] : []), "Of the words that were known, the languages:"]
+        : [
+            "Not checked yet: this is the language the text declares, not a result.",
+            "Languages in this document:",
+          ]),
       ...b.shares.map(
         (s) =>
-          `${s.language} ${percent(s)} (${plural(s.chars, "character")}, ${plural(s.spans, view.basis === "accepted" ? "word" : "span")})`,
+          `${s.language} ${percent(s)} (${plural(s.chars, "character")}, ${plural(s.spans, checked ? "word" : "span")})`,
       ),
       "Click for the breakdown.",
     ].join("\n"),
