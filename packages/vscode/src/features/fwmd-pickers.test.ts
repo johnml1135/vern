@@ -7,7 +7,13 @@ import { ProjectIndex } from "@vern/fieldworks";
 import { parse, serialize } from "@vern/fwmd";
 import { indonesianWs, membaca } from "@vern/ui/sample";
 import { describe, expect, test } from "vitest";
-import { linkItems, linkMarkupOf, morphemeSenses, wireAnalyses } from "./fwmd-pickers.ts";
+import {
+  formTablesKept,
+  linkItems,
+  linkMarkupOf,
+  morphemeSenses,
+  wireAnalyses,
+} from "./fwmd-pickers.ts";
 import { projectOf } from "./guide-source.ts";
 
 const fixture = join(
@@ -99,6 +105,13 @@ describe("the senses of the entries that have a morpheme's form (#372)", () => {
     expect(new Set(senses.map((s) => s.entry)).size).toBeGreaterThanOrEqual(2);
     for (const s of senses) expect(s.gloss).toMatch(/^[^\s\-=]+$/);
     expect(new Set(senses.map((s) => s.key)).size).toBe(senses.length);
+  });
+  test("the form tables are capped: an old index's table is dropped, and its answers are rebuilt", async () => {
+    const first = await index();
+    const before = morphemeSenses(first, project, "ba");
+    for (let i = 0; i < 6; i++) morphemeSenses(await index(), project, "ba");
+    expect(formTablesKept()).toBeLessThanOrEqual(3);
+    expect(morphemeSenses(first, project, "ba")).toEqual(before);
   });
   test("the markers of an affix and the case of the form do not matter; an unknown form lists nothing", async () => {
     const ix = await index();

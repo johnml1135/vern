@@ -66,7 +66,13 @@ const formKey = (s: string) =>
     .toLowerCase()
     .replace(/^[-=\s]+|[-=\s]+$/g, "");
 
-const byForm = new WeakMap<ProjectIndex, Map<string, string[]>>();
+// A memo with a hard cap: one form table per project index (about one pass over its entries to build), at most
+// MAX_FORM_TABLES kept, the oldest dropped first. An index is read-only once built, so a table is never stale.
+const MAX_FORM_TABLES = 3;
+const byForm = new Map<ProjectIndex, Map<string, string[]>>();
+
+/** How many form tables the memo holds (for the cap's test). */
+export const formTablesKept = () => byForm.size;
 
 /** Entry ids by every form they have (lexeme form, citation form, allomorphs), built once per index. */
 function entriesByForm(index: ProjectIndex): Map<string, string[]> {
@@ -87,6 +93,11 @@ function entriesByForm(index: ProjectIndex): Map<string, string[]> {
     }
   }
   byForm.set(index, out);
+  while (byForm.size > MAX_FORM_TABLES) {
+    const oldest = byForm.keys().next();
+    if (oldest.done) break;
+    byForm.delete(oldest.value);
+  }
   return out;
 }
 

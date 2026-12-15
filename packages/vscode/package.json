@@ -655,6 +655,26 @@
         "contents": "Words appear when a FieldWorks project is open and the workspace has text in its language.\n[Pick Project](command:vern.pickProject)"
       }
     ],
+    "keybindings": [
+      {
+        "command": "vern.fwmd.pick.link",
+        "key": "ctrl+k ctrl+shift+h",
+        "mac": "cmd+k cmd+shift+h",
+        "when": "activeCustomEditorId == vern.fwmdLive"
+      },
+      {
+        "command": "vern.fwmd.pick.morphemes",
+        "key": "ctrl+k ctrl+shift+m",
+        "mac": "cmd+k cmd+shift+m",
+        "when": "activeCustomEditorId == vern.fwmdLive"
+      },
+      {
+        "command": "vern.fwmd.pick.gloss",
+        "key": "ctrl+k ctrl+shift+e",
+        "mac": "cmd+k cmd+shift+e",
+        "when": "activeCustomEditorId == vern.fwmdLive"
+      }
+    ],
     "menus": {
       "view/item/context": [
         {

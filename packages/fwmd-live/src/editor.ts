@@ -22,6 +22,7 @@ import { glossLabels, setGlossLabels } from "./labels.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import { openPicker } from "./picker.ts";
 import {
+  ariaKeys,
   glossChanges,
   glossSiteAt,
   linkChange,
@@ -30,6 +31,7 @@ import {
   morphemeAt,
   morphemeGlossChange,
   pickerHint,
+  pickerKeys,
 } from "./pickers.ts";
 import type {
   HostToWeb,
@@ -216,19 +218,27 @@ export function createFwmdEditor(
   const say = (text: string) => {
     flash.textContent = text;
   };
-  // The modifier the keys use here: Cmd+Alt on a Mac, Ctrl+Alt elsewhere (CodeMirror's `Mod`).
-  const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Alt" : "Ctrl+Alt";
-  const LINK_TITLE = `Insert or change a link to a Guide section, text or lexicon entry (${MOD}+L)`;
-  const addButton = (label: string, key: string, title: string, run: () => void) => {
+  // The keys are VS Code keybindings (the page binds none of them, so the webview hands them to VS Code), named here.
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const KEYS = pickerKeys(mac);
+  const LINK_TITLE = `Insert or change a link to a Guide section, text or lexicon entry (${KEYS.link})`;
+  const addButton = (
+    label: string,
+    key: string,
+    shortcut: string,
+    title: string,
+    run: () => void,
+  ) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
     // The key is drawn on the button, so a new user sees it without hovering (#374).
     const k = document.createElement("span");
     k.className = "cm-fw-key";
-    k.textContent = `${MOD}+${key}`;
+    k.textContent = key;
     b.append(" ", k);
     b.title = title;
+    b.setAttribute("aria-keyshortcuts", shortcut);
     // Keep the caret and selection where they are: the pick is made for them.
     b.addEventListener("mousedown", (e) => e.preventDefault());
     b.addEventListener("click", run);
@@ -593,21 +603,23 @@ export function createFwmdEditor(
     return true;
   }
 
-  const linkButton = addButton("Link…", "L", LINK_TITLE, () => {
+  const linkButton = addButton("Link…", KEYS.link, ariaKeys(mac, "H"), LINK_TITLE, () => {
     if (view) pickLink(view);
   });
   addButton(
     "Morphemes…",
-    "M",
-    `Pick the morphemes and glosses of the word at the caret in an interlinear gloss (${MOD}+M)`,
+    KEYS.morphemes,
+    ariaKeys(mac, "M"),
+    `Pick the morphemes and glosses of the word at the caret in an interlinear gloss (${KEYS.morphemes})`,
     () => {
       if (view) pickMorphemes(view);
     },
   );
   addButton(
     "Gloss…",
-    "G",
-    `Pick the gloss of the morpheme at the caret in \\mb or \\ge from the senses of its entry (${MOD}+G)`,
+    KEYS.gloss,
+    ariaKeys(mac, "E"),
+    `Pick the gloss of the morpheme at the caret in \\mb or \\ge from the senses of its entry (${KEYS.gloss})`,
     () => {
       if (view) pickGloss(view);
     },
@@ -615,6 +627,8 @@ export function createFwmdEditor(
   // What the keys do for the line the caret is on, so a new user is told where it matters (#374).
   const hint = document.createElement("span");
   hint.className = "cm-fw-toolbar-hint";
+  // A screen reader hears the line when it changes with the caret.
+  hint.setAttribute("aria-live", "polite");
   let hintTimer: ReturnType<typeof setTimeout> | undefined;
   const scheduleHint = () => {
     clearTimeout(hintTimer);
@@ -622,7 +636,7 @@ export function createFwmdEditor(
       const v = view;
       if (!v) return;
       const sel = v.state.selection.main;
-      hint.textContent = pickerHint(v.state.doc, sel.from, sel.to, MOD);
+      hint.textContent = pickerHint(v.state.doc, sel.from, sel.to, KEYS);
     }, 150);
   };
   toolbar.append(hint, flash);
@@ -670,11 +684,6 @@ export function createFwmdEditor(
         linter(null),
         hover,
         showPanel.of(() => ({ dom: toolbar, top: true })),
-        keymap.of([
-          { key: "Mod-Alt-l", run: pickLink },
-          { key: "Mod-Alt-m", run: pickMorphemes },
-          { key: "Mod-Alt-g", run: pickGloss },
-        ]),
         keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
         EditorView.lineWrapping,
         // Each line takes its direction from its own text (Arabic, Hebrew), not from the page.

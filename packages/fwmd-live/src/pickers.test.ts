@@ -2,6 +2,7 @@ import { Text } from "@codemirror/state";
 import { analyseGloss, glossBlocks, parse, serialize } from "@vern/fwmd";
 import { describe, expect, it } from "vitest";
 import {
+  ariaKeys,
   glossChanges,
   glossSiteAt,
   linkAt,
@@ -11,6 +12,7 @@ import {
   morphemeAt,
   morphemeGlossChange,
   pickerHint,
+  pickerKeys,
   type TextChange,
 } from "./pickers.ts";
 
@@ -267,20 +269,32 @@ describe("morpheme gloss picker (#372)", () => {
 });
 
 describe("picker hint (#374)", () => {
+  const KEYS = pickerKeys(false);
   const md = `${FM}Words here.\n\n\`\`\`{.gloss #g1}\n\\tx-ta  a b\n\\ft-en  free\n\`\`\`\n`;
   const d = Text.of(md.split("\n"));
   it("tells a new user what the keys do where it matters, and nothing elsewhere", () => {
-    expect(pickerHint(d, md.indexOf("a b"), md.indexOf("a b"), "Ctrl+Alt")).toMatch(
-      /Ctrl\+Alt\+M to pick the morphemes of a/,
+    expect(pickerHint(d, md.indexOf("a b"), md.indexOf("a b"), KEYS)).toMatch(
+      /Ctrl\+K Ctrl\+Shift\+M to pick the morphemes of a/,
     );
-    expect(pickerHint(d, md.indexOf("Words"), md.indexOf("Words") + 5, "Ctrl+Alt")).toMatch(
-      /Ctrl\+Alt\+L to link the selected words/,
+    expect(pickerHint(d, md.indexOf("Words"), md.indexOf("Words") + 5, KEYS)).toMatch(
+      /Ctrl\+K Ctrl\+Shift\+H to link the selected words/,
     );
-    expect(pickerHint(d, md.indexOf("Words"), md.indexOf("Words"), "Ctrl+Alt")).toBe("");
+    expect(pickerHint(d, md.indexOf("Words"), md.indexOf("Words"), KEYS)).toBe("");
     const full = `${FM}\`\`\`{.gloss #g1}\n\\tx-ta  a\n\\mb-ta  x-y\n\\ge-en  X-Y\n\`\`\`\n`;
     const fd = Text.of(full.split("\n"));
-    expect(pickerHint(fd, full.indexOf("x-y"), full.indexOf("x-y"), "Cmd+Alt")).toMatch(
-      /Cmd\+Alt\+G picks another gloss/,
+    expect(pickerHint(fd, full.indexOf("x-y"), full.indexOf("x-y"), pickerKeys(true))).toMatch(
+      /Cmd\+K Cmd\+Shift\+E picks another gloss/,
     );
+  });
+});
+
+describe("picker keys", () => {
+  it("are chords with no Alt, because Ctrl+Alt is AltGr on Windows and types letters on many layouts", () => {
+    for (const mac of [false, true]) {
+      const k = pickerKeys(mac);
+      for (const v of [k.link, k.morphemes, k.gloss]) expect(v).not.toMatch(/Alt/);
+      expect(new Set([k.link, k.morphemes, k.gloss]).size).toBe(3);
+      expect(ariaKeys(mac, "M")).not.toMatch(/Alt/);
+    }
   });
 });

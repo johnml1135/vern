@@ -39,6 +39,24 @@ function sameText(actual: string, expected: string, what: string) {
   );
 }
 
+function replaceLast(text: string, from: string, to: string) {
+  const at = text.lastIndexOf(from);
+  assert.ok(at >= 0, `${from} is in the document`);
+  return text.slice(0, at) + to + text.slice(at + from.length);
+}
+
+/** Opens the file at a range the way a click on a Problems row does (#273). */
+async function openAtRange(file: string, line: number, from: number, to: number) {
+  const range = new vscode.Range(line, from, line, to);
+  const marks = vscode.languages.createDiagnosticCollection("vern-test-pick");
+  marks.set(vscode.Uri.file(file), [
+    new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning),
+  ]);
+  await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), { selection: range });
+  marks.dispose();
+  await sleep(3000);
+}
+
 suite("vern live editor pickers on the sample Guide (#274)", () => {
   test("a link and a gloss are picked with no markup typed, and the file stays canonical fwmd", async function () {
     this.timeout(600_000);
@@ -113,21 +131,13 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await sleep(3000);
         // A click on a Problems row puts the caret in the \tx word. The reveal sets the selection whether or not the
         // window has focus (the source lines show only for a focused page, and a picker needs only the caret).
-        // A click on a Problems row closes the text editor VS Code opens for it: whether that keeps an unsaved edit is
-        // looked at in the probe at the end (#387); the steps save first so each one starts from what the last wrote.
         const caretAtRaw = async (line: number, from: number, to: number) => {
-          const range = new vscode.Range(line, from, line, to);
-          const marks = vscode.languages.createDiagnosticCollection("vern-test-pick");
-          marks.set(vscode.Uri.file(file), [
-            new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning),
-          ]);
-          await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
-            selection: range,
-          });
-          marks.dispose();
-          await sleep(3000);
+          await openAtRange(file, line, from, to);
           await refind();
         };
+        // TODO(#387): remove this save when #387 is fixed. A click on a Problems row drops an edit that is not saved
+        // yet, so each step saves first. It also hides any "edit lost after a pick" bug on the picker paths; the
+        // skipped test at the end of this suite says what must hold once #387 is fixed.
         const caretAt = async (line: number, from: number, to: number) => {
           await live.doc.save();
           await caretAtRaw(line, from, to);
@@ -184,12 +194,23 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         );
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
         // A click, not Enter: the theme switch for the picture may have moved the focus out of the page.
+        const beforeMorphemes = docText();
         await hit(F.locator(".cm-fw-picker-item").first());
         await until(
           () => docText().includes(expected.tiers.mb),
           "the picked \\mb word in the document",
         );
         const after = docText();
+        // The whole document: only the \mb and \ge lines were added, under the \tx line, and nothing else moved.
+        sameText(
+          after,
+          replaceLast(
+            beforeMorphemes,
+            `\\tx-ta  ${word}`,
+            `\\tx-ta  ${word}\n\\mb-ta  ${expected.tiers.mb}\n\\ge-en  ${expected.tiers.ge}`,
+          ),
+          "only the \\mb and \\ge lines were added",
+        );
         assert.ok(after.includes(expected.tiers.mb), `\\mb has ${expected.tiers.mb}`);
         assert.ok(after.includes(expected.tiers.ge), `\\ge has ${expected.tiers.ge}`);
         const gloss = glossBlocks(parse(after)).find((g) => g.gloss.id === "picked")?.gloss;
@@ -267,11 +288,6 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
             `[picker] ${label}: ${docText().split("\n").length} lines, mb picked ${docText().includes(expected.tiers.mb)}, authority has it ${api.fwmdEditor.authorityText(vscode.Uri.file(file))?.includes(expected.tiers.mb)}, resyncs ${api.fwmdEditor.resyncs()}, retries ${api.fwmdEditor.retries()}, page errors ${api.fwmdEditor.pageErrors().length}`,
           );
         snap("before the gloss picks");
-        const replaceLast = (text: string, from: string, to: string) => {
-          const at = text.lastIndexOf(from);
-          assert.ok(at >= 0, `${from} is in the document`);
-          return text.slice(0, at) + to + text.slice(at + from.length);
-        };
         const g0 = docText();
         const first0 = await glossPick(8, 9, "வா", 1);
         await takeScreenshot("live-pick-gloss", { theme: "both", settleMs: 1200 });
@@ -398,25 +414,149 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           "lossless after the selected-words link",
         );
 
-        // 4. #374: a command in the palette opens the picker, with no toolbar button used.
+        // 4. #374 and #375: the keys. The caret is in the paragraph, after the link.
+        const linkedLine = docText()
+          .split("\n")
+          .findIndex((l) => l.startsWith("The [old road]"));
+        assert.ok(linkedLine >= 0, "the paragraph with the link");
+        const linkedText = docText().split("\n")[linkedLine] ?? "";
+        const pickerOpen = async () => (await F.locator(".cm-fw-picker").count()) > 0;
+        const closePicker = async () => {
+          await F.locator(".cm-fw-picker input").press("Escape");
+          await until(async () => !(await pickerOpen()), "the picker closed");
+        };
+        await caretAt(linkedLine, linkedText.length - 1, linkedText.length - 1);
+
+        // AltGr is Ctrl+Alt on Windows and types letters on Tamil, Arabic and many European layouts: no picker key
+        // uses it, so such a key reaches the document as text (the page leaves the keydown alone).
+        const textBox = F.locator(".cm-content");
+        for (const key of ["l", "m", "g", "h", "e"]) {
+          const prevented = await textBox.evaluate((el, k) => {
+            (el as HTMLElement).focus();
+            const e = new KeyboardEvent("keydown", {
+              key: k,
+              ctrlKey: true,
+              altKey: true,
+              bubbles: true,
+              cancelable: true,
+            });
+            el.dispatchEvent(e);
+            return e.defaultPrevented;
+          }, key);
+          assert.strictEqual(prevented, false, `Ctrl+Alt+${key} is left to the layout`);
+        }
+        assert.ok(!(await pickerOpen()), "no picker opened for a Ctrl+Alt key");
+        const beforeAltGr = docText();
+        await driver.page.keyboard.insertText("ł");
+        await until(() => docText() !== beforeAltGr, "the AltGr letter in the document");
+        sameText(
+          docText(),
+          replaceLast(beforeAltGr, linkedText, `${linkedText.slice(0, -1)}ł.`),
+          "the letter is in the paragraph",
+        );
+        await driver.page.keyboard.press("Backspace");
+        await until(() => docText() === beforeAltGr, "the letter removed again");
+
+        // The real key: the chord a user presses opens the picker (VS Code keybinding, the page forwards it).
+        await F.locator(".cm-content").evaluate((el) => (el as HTMLElement).focus());
+        await driver.page.keyboard.press("Control+KeyK");
+        await driver.page.keyboard.press("Control+Shift+KeyH");
+        await F.locator(".cm-fw-picker").waitFor({ state: "attached", timeout: 30_000 });
+        await closePicker();
+
+        // The palette command opens the same picker with no key and no button.
         await vscode.commands.executeCommand("vern.fwmd.pick.link");
         await F.locator(".cm-fw-picker").waitFor({ state: "attached", timeout: 30_000 });
-        await F.locator(".cm-fw-picker input").press("Escape");
-        await until(
-          async () => (await F.locator(".cm-fw-picker").count()) === 0,
-          "the picker closed",
-        );
 
-        // Probe (not an assertion): does an unsaved edit survive the open-at-a-selection a Problems click makes?
-        const unsaved = `${docText()}\nan unsaved line\n`;
-        const edit = new vscode.WorkspaceEdit();
-        edit.insert(live.doc.uri, live.doc.positionAt(docText().length), "\nan unsaved line\n");
-        await vscode.workspace.applyEdit(edit);
-        const dirtyBefore = live.doc.isDirty;
-        await caretAtRaw(0, 0, 3);
-        console.log(
-          `[probe] an unsaved edit survives the click: ${docText() === unsaved}; dirty before ${dirtyBefore}, after ${live.doc.isDirty}; lines ${unsaved.split("\n").length} then ${docText().split("\n").length}`,
+        // #375: a long list scrolls, and the keys reach its last row. The empty query lists the first 50 entries.
+        await F.locator(".cm-fw-picker input").fill("");
+        const longRows = F.locator(".cm-fw-picker-item");
+        await longRows.nth(9).waitFor({ state: "attached", timeout: 30_000 });
+        await sleep(600);
+        const n = await longRows.count();
+        assert.ok(n > 8, `the list has more than 8 rows (${n})`);
+        const scroll = await F.locator(".cm-fw-picker-list").evaluate((el) => ({
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        }));
+        assert.ok(
+          scroll.scrollHeight > scroll.clientHeight,
+          `the list scrolls ${JSON.stringify(scroll)}`,
         );
+        // ArrowUp from the first row wraps to the last; ArrowDown from there wraps to the first and the next is the second.
+        await F.locator(".cm-fw-picker input").press("ArrowUp");
+        const lastKey = await longRows.nth(n - 1).getAttribute("data-key");
+        assert.ok(lastKey, "the last row has a key");
+        assert.ok(
+          (
+            (await F.locator(".cm-fw-picker input").getAttribute("aria-activedescendant")) ?? ""
+          ).endsWith(`-${n - 1}`),
+          "the last row is the active one",
+        );
+        const inView = await F.locator(".cm-fw-picker-list").evaluate((list) => {
+          const row = list.querySelector(".cm-fw-picker-active");
+          if (!row) return false;
+          const a = list.getBoundingClientRect();
+          const b = row.getBoundingClientRect();
+          return b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
+        });
+        assert.ok(inView, "the last row was scrolled into view");
+        await F.locator(".cm-fw-picker input").press("ArrowDown");
+        assert.ok(
+          (
+            (await F.locator(".cm-fw-picker input").getAttribute("aria-activedescendant")) ?? ""
+          ).endsWith("-0"),
+          "ArrowDown from the last row wraps to the first",
+        );
+        await F.locator(".cm-fw-picker input").press("ArrowUp");
+        const beforeLast = docText();
+        await F.locator(".cm-fw-picker input").press("Enter");
+        const lastMarkup = linkMarkupOf(index, project, lastKey);
+        assert.ok(lastMarkup, "the last row's link text");
+        await until(
+          () => docText().includes(lastMarkup),
+          "the link of the last row, picked by Enter",
+        );
+        assert.notStrictEqual(docText(), beforeLast);
+        assert.strictEqual(
+          serialize(parse(docText())),
+          docText(),
+          "lossless after Enter on the last row",
+        );
+      } finally {
+        await driver.close();
+      }
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // #387: a click on a Problems row opens the file at a selection, and VS Code closes the text editor it opened; the
+  // dirty document must keep the edit. Today it is reverted (the probe in run 49494680741: dirty before true, after
+  // false). Remove the skip, and the save in `caretAt` above, when #387 is fixed.
+  test.skip("an edit that is not saved survives a click on a Problems row (#387)", async function () {
+    this.timeout(120_000);
+    if (!manifest) return this.skip();
+    const dir = mkdtempSync(join(manifest.workspace, "guide-pickers-387-"));
+    try {
+      const file = join(dir, "dirty.fw.md");
+      writeFileSync(file, "# Dirty\n\nA paragraph.\n");
+      const driver = await WebviewDriver.connect();
+      try {
+        const live = await openLive(driver, vscode.Uri.file(file));
+        const edit = new vscode.WorkspaceEdit();
+        edit.insert(
+          live.doc.uri,
+          live.doc.positionAt(live.doc.getText().length),
+          "\nan unsaved line\n",
+        );
+        await vscode.workspace.applyEdit(edit);
+        const typed = live.doc.getText();
+        assert.ok(live.doc.isDirty, "the edit made the document dirty");
+        await openAtRange(file, 2, 0, 1);
+        sameText(live.doc.getText(), typed, "the unsaved edit after the click");
+        assert.ok(live.doc.isDirty, "the document is still dirty");
       } finally {
         await driver.close();
       }

@@ -333,23 +333,44 @@ export function morphemeGlossChange(doc: Text, m: MorphemeSite, gloss: string): 
 }
 
 /**
- * A line saying what the pickers do where the caret is, for the toolbar (#374): empty when nothing applies. `mod` is the
- * modifier the keys use here (`Ctrl+Alt` or `Cmd+Alt`).
+ * A line saying what the pickers do where the caret is, for the toolbar (#374): empty when nothing applies. `keys` are the
+ * names of the three picker keys on this platform (VS Code keybindings; see `pickerKeys`).
  */
-export function pickerHint(doc: Text, from: number, to: number, mod: string): string {
+export interface PickerKeys {
+  link: string;
+  morphemes: string;
+  gloss: string;
+}
+export function pickerHint(doc: Text, from: number, to: number, keys: PickerKeys): string {
   const at = doc.lineAt(from);
   if (/^\s*\\/.test(at.text)) {
     const found = glossSiteAt(doc, from);
     if (!("site" in found)) return "";
     const s = found.site;
     if (!s.mb || !s.ge)
-      return `Press ${mod}+M to pick the morphemes of ${s.word}; \\mb and \\ge are added for you.`;
+      return `Press ${keys.morphemes} to pick the morphemes of ${s.word}; \\mb and \\ge are added for you.`;
     if (s.caretMarker === "mb" || s.caretMarker === "ge")
-      return `${mod}+G picks another gloss for this morpheme; ${mod}+M picks all of ${s.word}.`;
-    return `Press ${mod}+M to pick the morphemes of ${s.word}.`;
+      return `${keys.gloss} picks another gloss for this morpheme; ${keys.morphemes} picks all of ${s.word}.`;
+    return `Press ${keys.morphemes} to pick the morphemes of ${s.word}.`;
   }
   if (linkRefusal(doc, from)) return "";
   return linkSelection(doc, from, to)
-    ? `Press ${mod}+L to link the selected words to a Guide section, text or entry.`
+    ? `Press ${keys.link} to link the selected words to a Guide section, text or entry.`
     : "";
+}
+
+/**
+ * The picker keys: chords of VS Code keybindings (`package.json`), not Ctrl+Alt letters, because Ctrl+Alt is AltGr on
+ * Windows and types letters on Tamil, Arabic and many European layouts. The page binds none of them, so VS Code gets them.
+ */
+export function pickerKeys(mac: boolean): PickerKeys {
+  const m = mac ? "Cmd" : "Ctrl";
+  const chord = (k: string) => `${m}+K ${m}+Shift+${k}`;
+  return { link: chord("H"), morphemes: chord("M"), gloss: chord("E") };
+}
+
+/** The key as `aria-keyshortcuts` names it (the chord's two strokes, written with a space between). */
+export function ariaKeys(mac: boolean, letter: string): string {
+  const m = mac ? "Meta" : "Control";
+  return `${m}+K ${m}+Shift+${letter}`;
 }
