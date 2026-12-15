@@ -67,12 +67,17 @@ const FOREIGN = [
 ];
 const SUFFIXES = ["ை", "ில்", "ின்"];
 
+/** True when `w` starts with a Tamil vowel sign or virama, which cannot start a word. */
+export const startsWithSign = (w) => /^[\u0BBE-\u0BCD\u0BD7]/.test(w);
+
 /** The Tamil-only lexeme forms of the sample project (read only), the vocabulary of the generated text. */
 export function lemmasOf(fwdataText) {
   const found = new Set();
   for (const m of fwdataText.matchAll(/<AUni ws="ta">([^<\s-]+)<\/AUni>/g)) {
     const w = m[1];
-    if (/^[\u0B80-\u0BFF]+$/.test(w) && w !== MISSPELLING) found.add(w);
+    // A suffix stored without its hyphen (ான், ிரு) starts with a dependent sign: not a word, and a picture draws it
+    // as a dotted circle on a letter that is not there (#362). Only whole words are text.
+    if (/^[\u0B80-\u0BFF]+$/.test(w) && !startsWithSign(w) && w !== MISSPELLING) found.add(w);
   }
   return [...found].sort();
 }

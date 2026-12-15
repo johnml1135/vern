@@ -44,6 +44,15 @@ const work = mkdtempSync(join(tmpdir(), "vern-readme-shots-"));
 const raw = join(work, "raw");
 try {
   const m = await prepareFixture(join(work, "fixture"), defaultCache());
+  // Boxes in a picture are a font-set problem (#362): stop when its text needs a glyph no installed font has.
+  const fonts = spawnSync(
+    "node",
+    [join(root, "scripts/check-picture-fonts.mjs"), join(work, "fixture")],
+    {
+      stdio: "inherit",
+    },
+  );
+  if (fonts.status !== 0) throw new Error("the font set cannot draw the picture text (see above)");
   const r = spawnSync(
     "npm",
     ["run", "test:integration", "-w", "vern", "--", "--grep", "README screenshots"],

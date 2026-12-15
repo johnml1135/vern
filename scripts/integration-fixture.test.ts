@@ -5,9 +5,11 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs script without types
 import {
   generateWorkspace,
+  lemmasOf,
   MISSPELLING,
   ROOT_FORMS,
   SUFFIX_FORMS,
+  startsWithSign,
   UNKNOWN_FORMS,
 } from "./integration-fixture.mjs";
 
@@ -100,5 +102,16 @@ describe("integration fixture", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// A suffix stored without its hyphen starts with a dependent sign; a picture draws it as a dotted circle, and a
+// font set without U+25CC shows a box (#362). Such a form is not a word of the generated text.
+describe("lemmasOf", () => {
+  it("leaves out forms that start with a Tamil vowel sign or virama", () => {
+    const xml = ["ாள்", "ிரு", "்", "செல்", "வா"].map((w) => `<AUni ws="ta">${w}</AUni>`).join("");
+    expect(lemmasOf(xml)).toEqual(["செல்", "வா"]);
+    expect(startsWithSign("ுடன்")).toBe(true);
+    expect(startsWithSign("செல்")).toBe(false);
   });
 });

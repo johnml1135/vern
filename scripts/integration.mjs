@@ -33,6 +33,11 @@ const m = await prepareFixture(resolve(out), defaultCache());
 console.log(
   `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );
+// Boxes in a picture are a font-set problem (#362): stop before the run when its text needs a glyph no font has.
+const fonts = spawnSync("node", [join(root, "scripts/check-picture-fonts.mjs"), resolve(out)], {
+  stdio: "inherit",
+});
+if (process.env.VERN_REQUIRE_SCREENSHOTS && fonts.status !== 0) process.exit(fonts.status ?? 1);
 const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
   cwd: root,
   stdio: "inherit",
