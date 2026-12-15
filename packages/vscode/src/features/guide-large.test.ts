@@ -1,11 +1,17 @@
 // Very large Guides are read off the host thread (#264): the analysis is small, and the client keeps only the newest request.
-import type { Project } from "@vern/fwmd";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Finding, type Project, readGuide } from "@vern/fwmd";
 import { describe, expect, it } from "vitest";
+import { GUIDE_PARSE } from "./guide-format.ts";
 import {
   analyseLargeGuide,
+  capFindings,
+  fromPlainRead,
   type LargeReply,
   type LargeRequest,
   MAX_LARGE_FINDINGS,
+  toPlainRead,
 } from "./guide-large.ts";
 import { LargeGuideReader, type WorkerLike } from "./guide-large-client.ts";
 
@@ -14,19 +20,44 @@ const doc = (records: number) =>
   `---\nfwmd: 1\nanalysis: en\nvernacular: qaa\nwritingSystems:\n  en:\n    lang: en\n    dir: "ltr"\n    font: "Charis SIL"\n---\n\n# Part\n\n${Array.from({ length: records }, (_, i) => `## Section ${i}\n\nSome *words* here.\n`).join("\n")}`;
 
 describe("analyseLargeGuide", () => {
-  it("returns the outline, block start lines and a capped findings list", () => {
-    const a = analyseLargeGuide(doc(50), project);
-    expect(a.isExport).toBe(false);
+  it("returns the read as plain data with the outline and block start lines", () => {
+    const text = doc(50);
+    const a = analyseLargeGuide(text, project);
     expect(a.outline.symbols.length).toBeGreaterThan(0);
     expect(a.startLines.length).toBeGreaterThan(50);
-    expect(a.findings.length).toBeLessThanOrEqual(MAX_LARGE_FINDINGS);
-    expect(a.total).toBeGreaterThanOrEqual(a.findings.length);
+    const back = fromPlainRead(structuredClone(a.read), text);
+    expect(back.document).toEqual(
+      readGuide(text, { ...GUIDE_PARSE, exportProject: project }).document,
+    );
+    expect(back.sourceLine(7)).toBe(7);
   });
-  it("is structured-cloneable and small however big the parse is", () => {
-    const a = analyseLargeGuide(doc(3000), project);
-    const copy = structuredClone(a);
-    expect(copy.startLines).toEqual(a.startLines);
-    expect(JSON.stringify(a.findings).length).toBeLessThan(1_000_000);
+  it("round-trips a whole-Guide export, its converted text and its line map", () => {
+    const text = readFileSync(
+      join(process.cwd(), "packages/fwmd/test/guides/export-small.fw.md"),
+      "utf8",
+    );
+    const direct = readGuide(text, GUIDE_PARSE);
+    expect(direct.isExport).toBe(true);
+    const back = fromPlainRead(structuredClone(toPlainRead(direct)), text);
+    expect(back.isExport).toBe(true);
+    expect(back.text).toBe(direct.text);
+    expect(back.document).toEqual(direct.document);
+    const lines = direct.text.split("\n").length;
+    for (let i = -1; i <= lines; i++) expect(back.sourceLine(i)).toBe(direct.sourceLine(i));
+  });
+  it("caps findings at the most serious", () => {
+    const f = (i: number, severity: "error" | "warning" | "suggestion") =>
+      ({
+        id: "x",
+        severity,
+        message: "m",
+        range: { start: { line: i, character: 0 }, end: { line: i, character: 1 } },
+      }) as Finding;
+    const all = Array.from({ length: 5000 }, (_, i) => f(i, i === 4000 ? "error" : "suggestion"));
+    const kept = capFindings(all);
+    expect(kept).toHaveLength(MAX_LARGE_FINDINGS);
+    expect(kept[0]?.range.start.line).toBe(4000);
+    expect(capFindings(all.slice(0, 3))).toHaveLength(3);
   });
 });
 
@@ -45,11 +76,9 @@ class FakeWorker implements WorkerLike {
       id,
       ok: true,
       analysis: {
-        isExport: false,
-        findings: [],
-        total: tag,
+        read: { isExport: false, document: { findings: [], blocks: [] } as never },
         outline: { symbols: [], folds: [] },
-        startLines: [],
+        startLines: [tag],
       },
     });
   }
@@ -69,7 +98,7 @@ describe("LargeGuideReader", () => {
     expect(await v1).toBeUndefined();
     expect(w.sent.map((m) => m.text)).toEqual(["t1", "t3"]);
     w.answer(2, 3);
-    expect((await v3)?.total).toBe(3);
+    expect((await v3)?.startLines[0]).toBe(3);
     expect(r.started).toBe(2);
   });
   it("answers the newest version of each document and survives a worker error", async () => {
@@ -77,7 +106,7 @@ describe("LargeGuideReader", () => {
     const r = new LargeGuideReader(() => w);
     const p = r.analyse("a", 1, "t", project);
     w.answer(1, 7);
-    expect((await p)?.total).toBe(7);
+    expect((await p)?.startLines[0]).toBe(7);
     r.forget("a");
     const q = r.analyse("b", 1, "u", project);
     r.dispose();

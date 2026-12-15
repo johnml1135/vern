@@ -22,7 +22,12 @@ import { clearOnProjectChange, GuideQueryMemo } from "../guide-query-memo.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
-import { LARGE_GUIDE_LINES, type LargeGuideAnalysis } from "./guide-large.ts";
+import {
+  capFindings,
+  fromPlainRead,
+  LARGE_GUIDE_LINES,
+  type LargeGuideAnalysis,
+} from "./guide-large.ts";
 import { LargeGuideReader } from "./guide-large-client.ts";
 import { insertLink } from "./guide-link-command.ts";
 import { guideOutline, type OutlineSymbol, type SymbolKind } from "./guide-outline.ts";
@@ -130,9 +135,6 @@ const severity = (f: Finding) =>
       ? vscode.DiagnosticSeverity.Warning
       : vscode.DiagnosticSeverity.Hint;
 
-const LARGE_NOTE =
-  "This Guide is very large: it is read in the background, and its checks and queries are off.";
-
 const toRange = (r: Finding["range"]) =>
   new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
 
@@ -165,25 +167,35 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const outlines = new VersionCache<ReturnType<typeof guideOutline>>();
   const readDoc = (doc: vscode.TextDocument): GuideRead =>
     reads.get(doc.uri.toString(), doc.version, () => read(doc.getText()));
-  // A very large Guide is read in a worker thread, never on the host: one analysis per document version, shared by the
-  // diagnostics, the outline and the scroll map; the host gets a small summary back (#264).
+  // A very large Guide is read in a worker thread, never on the host: one read per document version, shared by every
+  // feature, copied back as plain data (#264). Engine calls stay on the host, fed from that data.
   const isLarge = (doc: vscode.TextDocument) => doc.lineCount >= LARGE_GUIDE_LINES;
   const largeReader = new LargeGuideReader(
     () => new Worker(join(context.extensionPath, "dist", "guide-worker.cjs")),
   );
   context.subscriptions.push({ dispose: () => largeReader.dispose() });
-  const largeRuns = new VersionCache<Promise<LargeGuideAnalysis | undefined>>();
-  const largeDone = new Map<string, { version: number; analysis: LargeGuideAnalysis }>();
-  const largeOf = (doc: vscode.TextDocument): Promise<LargeGuideAnalysis | undefined> => {
+  interface LargeResult {
+    read: GuideRead;
+    analysis: LargeGuideAnalysis;
+  }
+  const largeRuns = new VersionCache<Promise<LargeResult | undefined>>();
+  const largeDone = new Map<string, { version: number; result: LargeResult }>();
+  const largeOf = (doc: vscode.TextDocument): Promise<LargeResult | undefined> => {
     const key = doc.uri.toString();
     const version = doc.version;
+    const text = doc.getText();
     return largeRuns.get(key, version, () =>
-      largeReader.analyse(key, version, doc.getText(), project()).then((a) => {
-        if (a) largeDone.set(key, { version, analysis: a });
-        return a;
+      largeReader.analyse(key, version, text, project()).then((analysis) => {
+        if (!analysis) return undefined;
+        const result = { read: fromPlainRead(analysis.read, text), analysis };
+        largeDone.set(key, { version, result });
+        return result;
       }),
     );
   };
+  /** The read of a document: at once for an ordinary Guide, from the worker for a very large one (undefined: replaced by a newer edit). */
+  const readAsync = async (doc: vscode.TextDocument): Promise<GuideRead | undefined> =>
+    isLarge(doc) ? (await largeOf(doc))?.read : readDoc(doc);
   const nodes = (): GuideNode[] => {
     const g = guide();
     return g ? guideNodes(g, project().analysis) : [];
@@ -233,31 +245,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
 
   // ---- diagnostics and formatter ----
   const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
-  const refreshDiagnostics = (doc: vscode.TextDocument) => {
-    if (doc.languageId !== "fwmd") return;
-    if (isLarge(doc)) {
-      const version = doc.version;
-      void largeOf(doc).then((a) => {
-        if (!a || doc.isClosed || doc.version !== version) return;
-        const found = a.findings.map(toDiagnostic);
-        const note = new vscode.Diagnostic(
-          new vscode.Range(0, 0, 0, 0),
-          `${LARGE_NOTE} ${
-            a.total > a.findings.length
-              ? `Showing ${a.findings.length} of ${a.total} findings, errors first.`
-              : ""
-          }`.trim(),
-          vscode.DiagnosticSeverity.Hint,
-        );
-        note.code = "vern.guide-large";
-        note.source = "fwmd";
-        found.unshift(note);
-        diagnostics.set(doc.uri, found);
-      });
-      return;
-    }
-    const { document, isExport } = readDoc(doc);
-    const found = document.findings.map(toDiagnostic);
+  const publishDiagnostics = (doc: vscode.TextDocument, read: GuideRead) => {
+    const { document, isExport } = read;
+    // A very large Guide shows its most serious findings: tens of thousands of squiggles cost more than they tell.
+    const shown = isLarge(doc) ? capFindings(document.findings) : document.findings;
+    const found = shown.map(toDiagnostic);
     // Format Document does nothing on an export; say why where the user will look.
     if (isExport) {
       const d = new vscode.Diagnostic(
@@ -270,6 +262,14 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       found.unshift(d);
     }
     diagnostics.set(doc.uri, found);
+  };
+  const refreshDiagnostics = (doc: vscode.TextDocument) => {
+    if (doc.languageId !== "fwmd") return;
+    const version = doc.version;
+    if (!isLarge(doc)) return publishDiagnostics(doc, readDoc(doc));
+    void readAsync(doc).then((read) => {
+      if (read && !doc.isClosed && doc.version === version) publishDiagnostics(doc, read);
+    });
   };
 
   // ---- Problems panel: the Guide checks' findings (#14) ----
@@ -285,16 +285,13 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     // A document VS Code keeps after its tab closed is not "open"; only shown working copies are checked.
     if (doc.languageId !== "fwmd" || doc.uri.scheme !== "file") return;
     if (!deps.shown.isShown(doc)) return;
-    // A very large Guide is not checked: that needs its whole parse on the host (#264).
-    if (isLarge(doc)) {
-      problems.delete(doc.uri);
-      return;
-    }
     const key = doc.uri.toString();
     const version = doc.version;
     const run = (problemRuns.get(key) ?? 0) + 1;
     problemRuns.set(key, run);
-    const { document, text, sourceLine } = readDoc(doc);
+    const read = await readAsync(doc);
+    if (!read || doc.isClosed || doc.version !== version || problemRuns.get(key) !== run) return;
+    const { document, text, sourceLine } = read;
     const hasExamples = glossBlocks(document).length > 0;
     const hasQueries = document.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query");
     if (!hasExamples && !hasQueries) {
@@ -384,7 +381,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   // ---- outline, folding and run lenses (#251, #250) ----
   const outline = async (doc: vscode.TextDocument) =>
     isLarge(doc)
-      ? ((await largeOf(doc))?.outline ?? { symbols: [], folds: [] })
+      ? ((await largeOf(doc))?.analysis.outline ?? { symbols: [], folds: [] })
       : outlines.get(doc.uri.toString(), doc.version, () => guideOutline(doc.getText()));
   const symbols: vscode.DocumentSymbolProvider = {
     provideDocumentSymbols: async (doc) => (await outline(doc)).symbols.map(toSymbol),
@@ -403,10 +400,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   // Working copies only: a vern-guide: view is a read-only projection, nothing to run there.
   const lenses: vscode.CodeLensProvider = {
     onDidChangeCodeLenses: lensesChanged.event,
-    provideCodeLenses(doc) {
-      if (doc.uri.scheme !== "file" || isLarge(doc)) return [];
+    async provideCodeLenses(doc) {
+      if (doc.uri.scheme !== "file") return [];
       const known = lastQueries.get(doc.uri.toString());
-      return readGuideLenses(readDoc(doc), known?.version === doc.version ? known.results : []).map(
+      const read = await readAsync(doc);
+      if (!read) return [];
+      return readGuideLenses(read, known?.version === doc.version ? known.results : []).map(
         (l) =>
           new vscode.CodeLens(new vscode.Range(l.line, 0, l.line, 0), {
             title: l.title,
@@ -443,7 +442,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       return undefined;
     }
     const { catalog, defaultProject } = deps.grammars();
-    const plan = runPlan(readDoc(doc).document, catalog, defaultProject);
+    const read = await readAsync(doc);
+    if (!read) return undefined;
+    const plan = runPlan(read.document, catalog, defaultProject);
     if (plan.state !== "ready") {
       void vscode.window.showInformationMessage(
         plan.state === "nothing"
@@ -480,7 +481,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const key = doc.uri.toString();
     if (isLarge(doc)) {
       const done = largeDone.get(key);
-      return done?.version === doc.version ? done.analysis.startLines : (starts?.lines ?? []);
+      return done?.version === doc.version
+        ? done.result.analysis.startLines
+        : (starts?.lines ?? []);
     }
     if (starts?.uri !== key || starts.version !== doc.version) {
       const lines = readStartLines(readDoc(doc));
@@ -531,15 +534,18 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         deps.queries(),
         previewDoc?.uri.toString() ?? "",
       ),
-    "guide.current": () => {
-      if (!previewDoc) return undefined;
-      const { document } = readDoc(previewDoc);
+    "guide.current": async () => {
+      const doc = previewDoc;
+      if (!doc) return undefined;
+      const read = await readAsync(doc);
+      if (!read || doc !== previewDoc) return undefined;
+      const { document } = read;
       const refs = guideReferences(document, deps.index());
       lastPreview = {
         document,
-        revision: previewDoc.version,
-        name: previewDoc.uri.path.split("/").pop() ?? "",
-        uri: previewDoc.uri.toString(),
+        revision: doc.version,
+        name: doc.uri.path.split("/").pop() ?? "",
+        uri: doc.uri.toString(),
         ...(refs && { references: refs }),
       };
       return lastPreview;
@@ -747,7 +753,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     },
     queryResults: async (doc) => {
       const version = doc.version;
-      const { document, text, sourceLine } = readDoc(doc);
+      const read = await readAsync(doc);
+      if (!read) return undefined;
+      const { document, text, sourceLine } = read;
       const isQuery = (b: GuideRead["document"]["blocks"][number]) =>
         b.kind === "fence" && b.fence === "motif-query";
       if (!document.blocks.some(isQuery)) return [];
