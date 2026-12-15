@@ -85,6 +85,39 @@ export function glossWords(text: string): string[][] {
   return words;
 }
 
+/**
+ * Where each word of a tier line starts and ends (offsets into `text`), grouped as `glossWords` groups them: tokens
+ * joined by a `-` or `=` at their edge are one word. `tx` and `ft` have no joining; see `tierWordSpans`.
+ */
+export function glossWordSpans(text: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  let cur: { start: number; end: number } | null = null;
+  let prevJoin = false;
+  for (const m of text.matchAll(/\S+/g)) {
+    const tok = m[0];
+    const start = m.index ?? 0;
+    const startsJoin = isSep(tok[0]);
+    if (cur && !(prevJoin || startsJoin)) {
+      out.push(cur);
+      cur = null;
+    }
+    cur = cur ? { start: cur.start, end: start + tok.length } : { start, end: start + tok.length };
+    prevJoin = isSep(tok[tok.length - 1]);
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** The word spans of a tier line: `\tx` words are the whitespace-separated tokens, `\mb`, `\ge` and `\ps` use `glossWordSpans`. */
+export function tierWordSpans(marker: string, text: string): { start: number; end: number }[] {
+  if (marker === "tx")
+    return [...text.matchAll(/\S+/g)].map((m) => ({
+      start: m.index ?? 0,
+      end: (m.index ?? 0) + m[0].length,
+    }));
+  return glossWordSpans(text);
+}
+
 export interface GlossMorph {
   mb: string;
   ge: string;

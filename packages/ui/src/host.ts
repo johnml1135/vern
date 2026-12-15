@@ -1,6 +1,8 @@
 // The React-free part of ui, safe to import from an extension host.
 
 export {
+  type GlossTiers,
+  glossTiersOf,
   type Headwords,
   headwordsOf,
   type InterlinearCell,

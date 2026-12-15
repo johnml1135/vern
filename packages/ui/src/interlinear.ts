@@ -158,3 +158,57 @@ export function interlinearModels(
     interlinearOf(a.word, x.morphs[0]?.formWs ?? first, x, ws, headwords),
   );
 }
+
+/** The three tier texts one analysis writes into a gloss fence for one word; every tier has `morphemes` morphemes. */
+export interface GlossTiers {
+  mb: string;
+  ge: string;
+  ps: string;
+  morphemes: number;
+}
+
+const isJoin = (c: string | undefined) => c === "-" || c === "=";
+/** A form, gloss or category as one gloss-tier morpheme: no space and no inner `-`/`=`, which would split it. */
+const plainMorph = (s: string) => s.trim().replace(/[\s\-=]+/g, ".");
+
+/** Joins morphemes into one tier word; a joiner at an edge (`pa-`, `-a`) is the separator, else a `-` goes between. */
+function joinMorphs(parts: readonly string[], bare: boolean): string {
+  let out = "";
+  for (const p of parts) {
+    if (out === "") out = p;
+    else if (isJoin(out.at(-1))) out += isJoin(p[0]) ? p.slice(1) : p;
+    else out += isJoin(p[0]) && !bare ? p : `-${p}`;
+  }
+  return out;
+}
+
+/**
+ * The `\mb`, `\ge` and `\ps` words that write this analysis into a gloss fence, read off the model's own rows:
+ * the affix markers of the Lex. Entries row (`pa-`, `-a`) go on the Morphemes row's forms, so the fence keeps the
+ * FLEx notation, and a missing gloss or category is `?`. `undefined` when the analysis has no morphemes.
+ */
+export function glossTiersOf(model: InterlinearModel): GlossTiers | undefined {
+  const row = (key: RowKey) => model.rows.find((r) => r.key === key)?.cells;
+  const forms = row("morphemes");
+  if (!forms || forms.length === 0) return undefined;
+  const entries = row("entries");
+  const glosses = row("gloss");
+  const grams = row("gram");
+  const mb = forms.map((c, i) => {
+    const head = entries?.[i]?.text ?? "";
+    const lead = isJoin(head[0]) ? (head[0] as string) : "";
+    const tail = head.length > 1 && isJoin(head.at(-1)) ? (head.at(-1) as string) : "";
+    return `${lead}${plainMorph(c.text)}${tail}`;
+  });
+  const per = (cells: InterlinearCell[] | undefined) =>
+    forms.map((_, i) => {
+      const t = plainMorph(cells?.[i]?.text ?? "");
+      return t === "" ? "?" : t;
+    });
+  return {
+    mb: joinMorphs(mb, false),
+    ge: joinMorphs(per(glosses), true),
+    ps: joinMorphs(per(grams), true),
+    morphemes: forms.length,
+  };
+}
