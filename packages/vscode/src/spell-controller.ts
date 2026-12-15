@@ -821,9 +821,11 @@ export class SpellController<D extends SpellDoc> {
     const spell = await this.#deps.spellOf(f.project);
     if (!spell) return { finding: f, fixes: [], ...none };
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
-    const [lookup, stems] = await Promise.all([
-      spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
+    // The stems are asked first: the serve answers in order, and a slow suggest ahead of them (10 to 19 s on a Tamil
+    // word while the workspace is scanned) outlasts the 20 s VS Code gives a menu, whose cancel drops the stems too.
+    const [stems, lookup] = await Promise.all([
       port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
+      spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
     ]);
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
     if (lookup.kind === "error" && lookup.error.code === "bad_request") {
