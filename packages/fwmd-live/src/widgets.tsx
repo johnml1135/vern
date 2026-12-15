@@ -8,6 +8,7 @@ import type { GuideQueryResult } from "@vern/ui/host";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { LiveConfig } from "./config.ts";
+import { glossElement } from "./gloss-dom.ts";
 
 const roots = new WeakMap<HTMLElement, Root>();
 
@@ -53,6 +54,25 @@ export class GuideBlockWidget extends WidgetType {
       vernacular: this.config.vernacular,
       analysis: this.config.analysis,
     });
+    const only = parsed.blocks[0];
+    // A gloss is plain DOM (#360): a React root per card made a scroll over a long Guide a run of long tasks. A read
+    // problem in the block adds the preview's note, which only the component draws, so that card keeps the component.
+    if (
+      only?.kind === "gloss" &&
+      parsed.blocks.length === 1 &&
+      !parsed.findings.some((f) => f.severity === "error" || f.id.startsWith("fwmd.export."))
+    ) {
+      const article = document.createElement("article");
+      article.className = "vern-guide";
+      article.setAttribute("aria-label", "Guide");
+      const block = document.createElement("div");
+      block.className = "vern-guide-block";
+      block.setAttribute("data-block", "0");
+      block.append(glossElement(only, parsed, this.config.writingSystems, this.label));
+      article.append(block);
+      dom.append(article);
+      return dom;
+    }
     const root = createRoot(dom);
     roots.set(dom, root);
     // Synchronous: CodeMirror measures the widget right after toDOM, and an async React render would be 0 px high.

@@ -19,7 +19,8 @@ const config: LiveConfig = {
 };
 
 const GLOSSES: Record<string, string> = {
-  simple: "```{.gloss}\n\\tx-qaa  kitabu changu\n\\mb-qaa  kitab-u chang-u\n\\ge-en   book-NOM mine-NOM\n\\ft-en   my book\n```",
+  simple:
+    "```{.gloss}\n\\tx-qaa  kitabu changu\n\\mb-qaa  kitab-u chang-u\n\\ge-en   book-NOM mine-NOM\n\\ft-en   my book\n```",
   "with ps and three tiers":
     "```{.gloss #g1}\n\\tx-qaa  ndapalita\n\\mb-qaa  nda-pal-it-a\n\\ge-en   1SG-go-PST-FV\n\\ps-en   pro-v-v-v\n\\lt-en   literal\n\\ft-en   I went\n\\nt-en   a note\n```",
   "an unmarked tier and a line break":
