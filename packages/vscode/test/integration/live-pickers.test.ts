@@ -113,7 +113,9 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await sleep(3000);
         // A click on a Problems row puts the caret in the \tx word. The reveal sets the selection whether or not the
         // window has focus (the source lines show only for a focused page, and a picker needs only the caret).
-        const caretAt = async (line: number, from: number, to: number) => {
+        // A click on a Problems row closes the text editor VS Code opens for it: whether that keeps an unsaved edit is
+        // looked at in the probe at the end (#386); the steps save first so each one starts from what the last wrote.
+        const caretAtRaw = async (line: number, from: number, to: number) => {
           const range = new vscode.Range(line, from, line, to);
           const marks = vscode.languages.createDiagnosticCollection("vern-test-pick");
           marks.set(vscode.Uri.file(file), [
@@ -125,6 +127,10 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           marks.dispose();
           await sleep(3000);
           await refind();
+        };
+        const caretAt = async (line: number, from: number, to: number) => {
+          await live.doc.save();
+          await caretAtRaw(line, from, to);
         };
         const txLine = text.split("\n").findIndex((l) => l.startsWith("\\tx-ta"));
         assert.ok(txLine >= 0);
@@ -388,6 +394,17 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await until(
           async () => (await F.locator(".cm-fw-picker").count()) === 0,
           "the picker closed",
+        );
+
+        // Probe (not an assertion): does an unsaved edit survive the open-at-a-selection a Problems click makes?
+        const unsaved = `${docText()}\nan unsaved line\n`;
+        const edit = new vscode.WorkspaceEdit();
+        edit.insert(live.doc.uri, live.doc.positionAt(docText().length), "\nan unsaved line\n");
+        await vscode.workspace.applyEdit(edit);
+        const dirtyBefore = live.doc.isDirty;
+        await caretAtRaw(0, 0, 3);
+        console.log(
+          `[probe] an unsaved edit survives the click: ${docText() === unsaved}; dirty before ${dirtyBefore}, after ${live.doc.isDirty}; lines ${unsaved.split("\n").length} then ${docText().split("\n").length}`,
         );
       } finally {
         await driver.close();
