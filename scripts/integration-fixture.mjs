@@ -7,7 +7,12 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { makeDocx, makeOdt } from "../packages/extract/test/office-fixtures.ts";
+import {
+  makeDocx,
+  makeLangDocx,
+  makeLangOdt,
+  makeOdt,
+} from "../packages/extract/test/office-fixtures.ts";
 
 /** Words that parse with the pinned tam sample grammar (checked with `pangloss parse --gloss`). Root செல் "go". */
 export const ROOT_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "சென்றாள்", "செல்வாள்"];
@@ -224,6 +229,26 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
     [0, 1, 2, 3, 4, 5].map((k) => lemmas[(i * 7 + k * 13) % lemmas.length]).join(" "),
   );
   writeFileSync(join(dir, OFFICE.long), makeDocx(longLines));
+  // Drafts beside the workspace folder (they must not change the Words counts of the folder), for the draft view (#405,
+  // #407, #408): a Tamil draft with English in it, as a docx and an odt; the long draft again with the misspelling on
+  // its last paragraph; and the mixed docx with one paragraph more, to be swapped in while its view is open.
+  const drafts = join(dir, "..", "drafts");
+  mkdirSync(drafts, { recursive: true });
+  const ta = (text) => ({ text, lang: "ta-IN" });
+  const en = (text) => ({ text, lang: "en-US" });
+  const mixedRuns = [
+    [ta(STORY.lines[0])],
+    [ta(STORY.lines[1])],
+    [en("This whole paragraph is written in English and is not marked.")],
+    [ta(`${STORY.lines[2]} `), en("(see the glossary for these words)")],
+  ];
+  const mixedText = mixedRuns.map((p) => p.map((r) => r.text).join(""));
+  writeFileSync(join(drafts, "mixed.docx"), makeLangDocx(mixedRuns));
+  writeFileSync(join(drafts, "mixed.odt"), makeLangOdt(mixedRuns));
+  const editedRuns = [...mixedRuns, [ta(`${ROOT_FORMS[0]} ${MISSPELLING}`)]];
+  writeFileSync(join(drafts, "mixed-edited.docx"), makeLangDocx(editedRuns));
+  const markedLines = [...longLines.slice(0, -1), `${longLines.at(-1)} ${MISSPELLING}`];
+  writeFileSync(join(drafts, "long-marked.docx"), makeDocx(markedLines));
   // The word list again as Markdown, 20 lines to a paragraph, the misspelling on the last line: a 56,000-line
   // Markdown file read in parts (#253).
   // Four words to a line, as prose has, so the file is the size where reading it in one piece holds the host for
@@ -251,6 +276,23 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
     storyMd: { ...STORY_MD },
     storyUsfm: { ...STORY_USFM },
     wordListMd: { file: "wordlist/words-56k.md" },
+    drafts: {
+      dir: drafts,
+      mixed: {
+        docx: join(drafts, "mixed.docx"),
+        odt: join(drafts, "mixed.odt"),
+        paragraphs: mixedText,
+      },
+      edited: {
+        docx: join(drafts, "mixed-edited.docx"),
+        paragraphs: editedRuns.map((p) => p.map((r) => r.text).join("")),
+      },
+      longMarked: {
+        docx: join(drafts, "long-marked.docx"),
+        paragraphs: markedLines.length,
+        misspelling: MISSPELLING,
+      },
+    },
     office: {
       long: { file: OFFICE.long, paragraphs: OFFICE.longParagraphs },
       docx: { file: OFFICE.docx, paragraphs: docxLines, rootWord: ROOT_FORMS[1], rootLine: 2 },
