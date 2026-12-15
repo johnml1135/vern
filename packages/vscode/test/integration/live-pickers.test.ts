@@ -353,7 +353,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           .split("\n")
           .findIndex((l) => l.startsWith("The old road"));
         assert.ok(roadLine >= 0);
-        await caretAt(roadLine, 4, 5);
+        await caretAt(roadLine, 3, 4);
         for (let i = 0; i < "old road".length; i++)
           await driver.page.keyboard.press("Shift+ArrowRight");
         await until(
