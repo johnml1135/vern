@@ -166,12 +166,12 @@ export async function wordsOfExtraction(
   const sources = filter?.sources(file);
   const pieces: Piece[] = [];
   for (const span of extraction.spans) {
+    // The window first: deciding a span's language is work a 5 MB file's every other span need not have (#402).
+    const w = opts.window ? windowOf(span, opts.window, opts.pad ?? WINDOW_PAD) : undefined;
+    if (opts.window && !w) continue;
     if (filter && sources && !filter.accepts(resolveSpanLanguages(span, sources).languages))
       continue;
-    if (opts.window) {
-      const w = windowOf(span, opts.window, opts.pad ?? WINDOW_PAD);
-      if (w) pieces.push(...piecesOf(span, w[0], w[1]));
-    } else pieces.push(...piecesOf(span));
+    pieces.push(...(w ? piecesOf(span, w[0], w[1]) : piecesOf(span)));
   }
   const languagesOf = new Map<Piece["span"], readonly string[]>();
   const words: RawWord[] = [];

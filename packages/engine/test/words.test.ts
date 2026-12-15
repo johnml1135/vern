@@ -55,6 +55,27 @@ describe("the words of a text, for the panel, hover and selection", () => {
     expect(Math.max(...sent)).toBeLessThan(1000);
   });
 
+  it("decides the language only of the spans in the window, not of every span of a big file (#402)", async () => {
+    // 5,000 paragraphs; a window on one of them. Resolving each span's languages is host time on a 5 MB Guide.
+    const text = Array.from({ length: 5_000 }, (_, i) => `<p>word${i}</p>`).join("");
+    const asked: string[][] = [];
+    const real = vernacularFilter(["sw"], () => ({ default: "sw" }));
+    const vernacular = {
+      ...real,
+      accepts: (languages: readonly string[]) => {
+        asked.push([...languages]);
+        return real.accepts(languages);
+      },
+    };
+    const at = text.indexOf("word2500") + 2;
+    const r = await wordAtOffset(file(`<r>${text}</r>`, "a.xml"), at + 3, {
+      segmenter,
+      vernacular,
+    });
+    expect(r.ok && r.value?.text).toBe("word2500");
+    expect(asked.length).toBeLessThan(5);
+  });
+
   it("skips text of another language, as search does", async () => {
     const text = '<r><p xml:lang="ar">kitabu</p></r>';
     const vernacular = vernacularFilter(["sw"], () => ({ default: "sw" }));

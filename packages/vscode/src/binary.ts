@@ -7,6 +7,7 @@ import { detectLibc, parsePin, resolvePangloss } from "./pangloss-resolve.ts";
 /** Prepares the pangloss binary behind a progress notification and says how it went; shows nothing on failure. */
 export async function locateBinary(context: vscode.ExtensionContext): Promise<Located> {
   const cfg = vscode.workspace.getConfiguration("vern");
+  const override = cfg.get<string>("pangloss.path");
   const resolved = await vscode.window.withProgress(
     {
       location: vscode.ProgressLocation.Notification,
@@ -23,10 +24,11 @@ export async function locateBinary(context: vscode.ExtensionContext): Promise<Lo
         ),
         platform: process.platform,
         arch: process.arch,
-        libc: process.platform === "linux" ? detectLibc() : undefined,
+        // The diagnostic report that tells musl from glibc costs ~100 ms of host time; a named binary needs no answer (#402).
+        libc: process.platform === "linux" && !override ? detectLibc() : undefined,
         storageDir: context.globalStorageUri.fsPath,
         bundledDir: join(context.extensionPath, "dist", "bin"),
-        override: cfg.get<string>("pangloss.path"),
+        override,
         signal: abort.signal,
         onProgress: (got, total) => {
           const pct = total > 0 ? Math.floor((got / total) * 100) : 0;
