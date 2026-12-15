@@ -8,6 +8,8 @@ Files used: the Guides in `packages/fwmd/test/guides/`, repeated as records unti
 
 The live editor draws its preview (hidden markup, vernacular fonts, cards, interlinear and table blocks) only for the lines on screen and a margin around them. A keystroke costs the same in a 5 MB file as in a small one. Lines far from the screen are not drawn until you scroll to them.
 
+The extension host (the part of VS Code that runs Vern) also stays free. A Guide of 50,000 lines or more is read in a background thread after you pause typing for 1.5 seconds, never while you type, and the squiggles, checks, queries, lenses, outline, preview and Run checks all use that one read. A very large Guide shows at most 2,000 squiggles, errors first.
+
 ## Steps
 
 ### 1. Open the big file
@@ -18,7 +20,11 @@ Open the file, then **Reopen Editor With... > Vern: Live Guide editor (preview)*
 
 Click a line and type. The page answers as it does in a small file, and the line you are on shows its markup.
 
-### 3. Jump to the end
+### 3. Stop typing
+
+Wait two seconds. Squiggles, the outline and the Problems list refresh from a background read; VS Code stays responsive while it runs (other tabs, menus and the cursor keep working).
+
+### 4. Jump to the end
 
 Press **Ctrl+End**. The editor reads the file in short slices so the page never freezes. While it is still reading, a note under the text says **Still reading this large document: the preview is partial, and parts below show their source until it finishes.** Lines the reading has not reached show their markup as plain text. The note goes away by itself and the page fills in.
 
@@ -32,3 +38,4 @@ Press **Ctrl+End**. The editor reads the file in short slices so the page never 
 - **Linguist:** at the keyboard with a Guide of 1,650 lines (270 KB) up to a few MB; the walkthrough works, and a long Guide no longer slows typing.
 - **Writer, Translator:** do not use Guides; not affected.
 - **Academic:** may export a Guide of several MB from a corpus; sees the note once on a jump to the end. Gap filed as a follow-up: widget scroll cost and loading the editor on demand.
+- **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late.
