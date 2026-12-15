@@ -49,6 +49,12 @@ class Units {
   codes = new Uint16Array(0);
   nCodes = 0;
 
+  /** Empties it for the next block, keeping its arrays: a part of a 5 MB Guide has thousands of blocks (#442). */
+  reset(): void {
+    this.n = 0;
+    this.nCodes = 0;
+  }
+
   /** Room for `units` more units (and as many code units). */
   reserve(units: number): void {
     if (this.n + units > this.kind.length) {
@@ -75,6 +81,7 @@ class Units {
     this.raw[this.n] = raw;
     this.rawLen[this.n] = rawLen;
     this.len[this.n] = 1;
+    this.kind[this.n] = TEXT;
     this.codes[this.nCodes++] = code;
     this.n++;
   }
@@ -84,12 +91,16 @@ class Units {
     this.raw[this.n] = raw;
     this.rawLen[this.n] = rawLen;
     this.len[this.n] = d.length;
+    this.kind[this.n] = TEXT;
     for (let i = 0; i < d.length; i++) this.codes[this.nCodes++] = d.charCodeAt(i);
     this.n++;
   }
 
   mark(kind: typeof BREAK | typeof LINK_END): void {
     this.reserve(1);
+    this.raw[this.n] = 0;
+    this.rawLen[this.n] = 0;
+    this.len[this.n] = 0;
     this.kind[this.n++] = kind;
   }
 }
@@ -157,14 +168,17 @@ function mask(raw: string, fwmd: boolean): string {
 }
 
 class Collector {
-  readonly blocks: Units[] = [];
   readonly diagnostics: Diagnostic[] = [];
+  /** The one `Units` every block is decoded into, and read from by `onBlock` before the next block starts. */
+  private readonly items = new Units();
+  private readonly onBlock: (items: Units) => void;
   private readonly src: string;
   private readonly base: number;
   private readonly fileLength: number;
 
   /** `src` is the part of the file this collector parses, which starts at file offset `base`. */
-  constructor(src: string, base: number, fileLength: number) {
+  constructor(src: string, base: number, fileLength: number, onBlock: (items: Units) => void) {
+    this.onBlock = onBlock;
     this.src = src;
     this.base = base;
     this.fileLength = fileLength;
@@ -210,9 +224,10 @@ class Collector {
       case "paragraph":
       case "heading":
       case "tableCell": {
-        const items = new Units();
+        const items = this.items;
+        items.reset();
         for (const c of node.children) this.inline(c, items);
-        this.blocks.push(items);
+        this.onBlock(items);
         return;
       }
       case "code":
@@ -298,6 +313,32 @@ function divRegions(raw: string, lang: Lang): DivRegion[] {
   return out;
 }
 
+/**
+ * Working arrays for one block, kept between blocks and grown when a block needs more: a 5 MB Guide is 140,000 blocks,
+ * and an array each per block is the allocation that drives the host's garbage collection (#442). The result of a block
+ * is read before the next block is made, so one set is enough.
+ */
+const scratch = {
+  sc: new Uint16Array(256),
+  removed: new Uint8Array(256),
+  langOf: new Uint16Array(256),
+  groups: new Int32Array(256),
+  coff: new Int32Array(257),
+  codes: new Uint16Array(256),
+};
+
+/** Room in `scratch` for a block of `n` units, all zero where a block expects zeros. */
+function scratchFor(n: number): void {
+  if (scratch.sc.length < n) {
+    const size = Math.max(n, scratch.sc.length * 2);
+    scratch.sc = new Uint16Array(size);
+    scratch.removed = new Uint8Array(size);
+    scratch.langOf = new Uint16Array(size);
+    scratch.groups = new Int32Array(size);
+    scratch.coff = new Int32Array(size + 1);
+  }
+}
+
 /** The language of each unit, as an index into `table`; which `[..]{..}` group it is in; and which markup units are dropped. */
 interface Marked {
   removed: Uint8Array;
@@ -308,7 +349,8 @@ interface Marked {
 
 /** Applies fwmd bracketed spans `[x]{lang=ar}` and trailing link attributes: marks the markup removed, tags languages. */
 function applyFwmdSpans(u: Units, lang: Lang, base: SpanLang, diagnostics: Diagnostic[]): Marked {
-  const sc = new Uint16Array(u.n);
+  scratchFor(u.n);
+  const sc = scratch.sc;
   let co = 0;
   for (let k = 0; k < u.n; k++) {
     const kind = u.kind[k] as number;
@@ -323,9 +365,10 @@ function applyFwmdSpans(u: Units, lang: Lang, base: SpanLang, diagnostics: Diagn
     co += u.len[k] as number;
   }
   const s = decode(sc, 0, u.n);
-  const removed = new Uint8Array(u.n);
-  const langOf = new Uint16Array(u.n);
-  const groups = new Int32Array(u.n);
+  const { removed, langOf, groups } = scratch;
+  removed.fill(0, 0, u.n);
+  langOf.fill(0, 0, u.n);
+  groups.fill(0, 0, u.n);
   const table: SpanLang[] = [base];
   const drop = (a: number, b: number) => removed.fill(1, a, b);
   for (const m of s.matchAll(/\uE001\{[^{}\uE000\uE001]*\}/g))
@@ -367,7 +410,9 @@ const WHITESPACE = /\s/;
 /** The spans of one block: runs of its units in one language and group, ends trimmed, broken at `BREAK`. */
 function toSpans(u: Units, marked?: Marked): Span[] {
   const spans: Span[] = [];
-  const coff = new Int32Array(u.n + 1);
+  scratchFor(u.n);
+  const coff = scratch.coff;
+  coff[0] = 0;
   for (let k = 0; k < u.n; k++) coff[k + 1] = (coff[k] as number) + (u.len[k] as number);
   /** A unit that is not text of the block: a marker, or markup removed. */
   const skipped = (k: number) => u.kind[k] !== TEXT || marked?.removed[k] === 1;
@@ -387,7 +432,10 @@ function toSpans(u: Units, marked?: Marked): Span[] {
     while (b > a && (skipped(b - 1) || blank(b - 1))) b--;
     if (a >= b) return;
     const map = new OffsetMapBuilder();
-    const codes = new Uint16Array((coff[b] as number) - (coff[a] as number));
+    const need = (coff[b] as number) - (coff[a] as number);
+    if (scratch.codes.length < need)
+      scratch.codes = new Uint16Array(Math.max(need, scratch.codes.length * 2));
+    const codes = scratch.codes;
     let n = 0;
     let from = -1;
     let to = -1;
@@ -579,26 +627,29 @@ export function* extractParts(
       extensions: [gfmTable()],
       mdastExtensions: [gfmTableFromMarkdown()],
     });
-    const c = new Collector(text, from, masked.length);
-    c.walk(tree);
     const spans: Span[] = [];
-    for (const items of c.blocks) {
+    // The diagnostics of the spans come after those the walk made, as they did when every block was read after the walk.
+    const spanDiagnostics: Diagnostic[] = [];
+    const c = new Collector(text, from, masked.length, (items) => {
       if (fwmd) {
         let k = 0;
         while (k < items.n && items.kind[k] !== TEXT) k++;
         const at = k < items.n ? items.raw[k] : undefined;
         const div =
           at === undefined ? undefined : divs.findLast((d) => d.start <= at && at < d.end);
-        for (const span of toSpans(items, applyFwmdSpans(items, lang, div?.lang, c.diagnostics)))
+        for (const span of toSpans(items, applyFwmdSpans(items, lang, div?.lang, spanDiagnostics)))
           spans.push(span);
       } else {
         for (const span of toSpans(items)) spans.push(span);
       }
-    }
+    });
+    c.walk(tree);
+    const diagnostics =
+      spanDiagnostics.length > 0 ? [...c.diagnostics, ...spanDiagnostics] : c.diagnostics;
     // The gloss tiers of this part: a cut never falls inside a fence, so each fence is read whole in one part.
     if (fwmd) for (const span of glossTierSpans(raw, lang.vernacular, from, to)) spans.push(span);
     if (fwmd) spans.sort((a, b) => a.raw[0] - b.raw[0]);
-    yield { spans, diagnostics: c.diagnostics };
+    yield { spans, diagnostics };
   }
 }
 

@@ -180,6 +180,58 @@ describe("the scan for cuts is spread between the parts (#442)", () => {
           );
         });
 
+  // Shapes that must be cut into several parts when parts are small: a shape that came out as one whole part would
+  // pass the comparison above without testing a cut at all.
+  const cutInParts = [
+    "lf",
+    "crlf",
+    "no final newline",
+    "final newline",
+    "front matter",
+    "indented continuation",
+    "fence of two backticks",
+  ];
+  for (const name of cutInParts)
+    it(`cuts ${name} into more than one part`, () => {
+      const raw = shapes[name] as string;
+      expect(oldPartsOf(raw, 300, false).length).toBeGreaterThan(1);
+      expect(partsOf(raw, 300, false).length).toBeGreaterThan(1);
+    });
+
+  it("cuts the fenced shapes into several parts when fences are tracked, none inside a fence, and in one when they are not", () => {
+    for (const name of ["backtick fence", "tilde fence", "tab-indented fence", "mixed marks"]) {
+      const raw = shapes[name] as string;
+      const cuts = partsOf(raw, 300, true);
+      expect(cuts.length, name).toBeGreaterThan(1);
+      expect(cuts, name).toEqual(oldPartsOf(raw, 300, true));
+      // Plain Markdown does not cut at a fence at all.
+      expect(partsOf(raw, 300, false), name).toHaveLength(1);
+    }
+  });
+
+  it("an unclosed fence runs to the end of the file: it is cut before the fence, never after it", () => {
+    const head = body(40);
+    const raw = `${head}\n\n\`\`\`{.gloss}\n\\tx-ta  மரம்\n\nnot a paragraph\n\n${body(80)}`;
+    const fenceAt = head.length + 2;
+    for (const minPart of [300, 4_000]) {
+      const cuts = partsOf(raw, minPart, true);
+      expect(cuts).toEqual(oldPartsOf(raw, minPart, true));
+      for (const [, to] of cuts.slice(0, -1)) expect(to).toBeLessThanOrEqual(fenceAt);
+      expect(cuts.at(-1)?.[1]).toBe(raw.length);
+    }
+    expect(partsOf(raw, 300, true).length).toBeGreaterThan(1);
+  });
+
+  it("a CR-only file has no line the scan can see: it is one part, and reads as it does in one piece", () => {
+    const raw = body(300, "\r\r");
+    expect(partsOf(raw, 300, false)).toEqual([[0, raw.length]]);
+    expect(oldPartsOf(raw, 300, false)).toEqual([[0, raw.length]]);
+    expect([...partBounds(raw, 300, true)]).toEqual([[0, raw.length]]);
+    expect(spans(raw, false, 300)).toEqual(spans(raw, false, Number.POSITIVE_INFINITY));
+    // The parser reads each CR as a line end, so the paragraphs are all found.
+    expect(spans(raw, false, 300)).toHaveLength(300);
+  });
+
   it("finds a cut only when asked: the generator is suspended after the first part", () => {
     const gen = partBounds(body(400), 300, false);
     const first = gen.next();
@@ -187,5 +239,50 @@ describe("the scan for cuts is spread between the parts (#442)", () => {
     expect(first.value).toEqual(oldPartsOf(body(400), 300, false)[0]);
     // Not finished: the rest of the text has not been scanned.
     expect(gen.next().done).toBe(false);
+  });
+});
+
+describe("blocks share working arrays, and a block does not read what the one before left (#442)", () => {
+  const read = (raw: string, fwmd: boolean) => spans(raw, fwmd, Number.POSITIVE_INFINITY);
+  const long = `${"வீடு house ".repeat(40)}*stress* [link](http://x) &amp; \\* <b>x</b> [மரம்]{lang=ta} end`;
+  const short = "ab";
+  for (const fwmd of [false, true])
+    it(`${fwmd ? "fwmd" : "markdown"}: a short block after a long one with markers reads as it does alone`, () => {
+      const alone = read(short, fwmd);
+      expect(alone).toHaveLength(1);
+      const together = read(`${long}\n\n${short}\n\n${long}\n\n${short}\n`, fwmd);
+      const shorts = together.filter((s) => s.text === "ab");
+      expect(shorts).toHaveLength(2);
+      for (const s of shorts) {
+        expect(s.map.checkpoints.map(([d]) => d)).toEqual([0]);
+        expect(s.map.rangeToRaw([0, 2])[1] - s.map.rangeToRaw([0, 2])[0]).toBe(2);
+        expect(s.raw[1] - s.raw[0]).toBe(2);
+      }
+      // The long block twice gives the same spans twice, shifted by where it is in the file.
+      const first = together.filter((s) => s.raw[0] < long.length);
+      const second = together.filter((s) => s.raw[0] >= long.length + 6 && s.text !== "ab");
+      expect(second.map((s) => s.text)).toEqual(first.map((s) => s.text));
+      expect(second.map((s) => s.languages)).toEqual(first.map((s) => s.languages));
+    });
+
+  it("a block that starts with markers leaves nothing of them to the next block's first units", () => {
+    // `a` is code, so it is a marker (no text): the markers sit where the next block's text will be.
+    const raw = "`a` `b` `c` `d` word\n\nab cd\n";
+    expect(read(raw, false).map((s) => s.text)).toEqual(["word", "ab cd"]);
+  });
+
+  it("an escape, an entity and a marker in one block keep their checkpoints and raw ranges", () => {
+    const [s] = read("a\\*b &amp; c", false);
+    expect(s?.text).toBe("a*b & c");
+    expect(s?.map.checkpoints).toEqual([
+      [0, 0],
+      [1, 1],
+      [2, 3],
+      [4, 5],
+      [5, 10],
+    ]);
+    expect(s?.map.toRaw(1)).toBe(1);
+    expect(s?.map.rangeToRaw([1, 2])).toEqual([1, 3]);
+    expect(s?.map.toRaw(s?.text.length ?? 0)).toBe(12);
   });
 });

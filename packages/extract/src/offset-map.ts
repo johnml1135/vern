@@ -12,50 +12,62 @@ export interface Unit {
   keep?: boolean;
 }
 
-interface Segment {
-  decoded: number;
-  raw: number;
-  length: number;
-  rawLength: number;
-}
+/**
+ * The segments of a map, flat: `[decoded, raw, length, rawLength]` for each. A 5 MB Guide holds 140,000 spans, each
+ * with a map, so a map is two objects and not an object per segment and a tuple per checkpoint: what the host keeps
+ * is what a major collection has to walk (#442).
+ */
+const SEG = 4;
 
 class SegmentMap implements OffsetMap {
-  readonly checkpoints: readonly (readonly [number, number])[];
-  private readonly segs: readonly Segment[];
+  private readonly segs: readonly number[];
   private readonly length: number;
   private readonly endRaw: number;
-  constructor(segs: readonly Segment[], length: number, endRaw: number) {
+  constructor(segs: readonly number[], length: number, endRaw: number) {
     this.segs = segs;
     this.length = length;
     this.endRaw = endRaw;
-    this.checkpoints = segs.map((s) => [s.decoded, s.raw] as const);
   }
 
-  private find(i: number): Segment | undefined {
+  /** `[decodedIndex, rawOffset]` of each segment, made when asked: no reader of a span's text needs them. */
+  get checkpoints(): readonly (readonly [number, number])[] {
+    const out: (readonly [number, number])[] = [];
+    for (let k = 0; k < this.segs.length; k += SEG)
+      out.push([this.segs[k] as number, this.segs[k + 1] as number] as const);
+    return out;
+  }
+
+  /** The index in `segs` of the segment holding decoded unit `i`, or -1. */
+  private find(i: number): number {
     let lo = 0;
-    let hi = this.segs.length - 1;
+    let hi = this.segs.length / SEG - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const s = this.segs[mid] as Segment;
-      if (i < s.decoded) hi = mid - 1;
-      else if (i >= s.decoded + s.length) lo = mid + 1;
-      else return s;
+      const at = mid * SEG;
+      const decoded = this.segs[at] as number;
+      if (i < decoded) hi = mid - 1;
+      else if (i >= decoded + (this.segs[at + 2] as number)) lo = mid + 1;
+      else return at;
     }
-    return undefined;
+    return -1;
   }
 
   toRaw(i: number): number {
     if (i < 0 || i > this.length)
       throw new RangeError(`decoded index ${i} out of 0..${this.length}`);
     if (i === this.length) return this.endRaw;
-    const s = this.find(i) as Segment;
+    const at = this.find(i);
+    const raw = this.segs[at + 1] as number;
     // Inside an escape every unit maps to the escape's start.
-    return s.length === s.rawLength ? s.raw + (i - s.decoded) : s.raw;
+    return this.segs[at + 2] === this.segs[at + 3] ? raw + (i - (this.segs[at] as number)) : raw;
   }
 
   private rawEnd(i: number): number {
-    const s = this.find(i) as Segment;
-    return s.length === s.rawLength ? s.raw + (i - s.decoded) + 1 : s.raw + s.rawLength;
+    const at = this.find(i);
+    const raw = this.segs[at + 1] as number;
+    return this.segs[at + 2] === this.segs[at + 3]
+      ? raw + (i - (this.segs[at] as number)) + 1
+      : raw + (this.segs[at + 3] as number);
   }
 
   rangeToRaw([start, end]: readonly [number, number]): [number, number] {
@@ -72,7 +84,7 @@ class SegmentMap implements OffsetMap {
 
 /** Builds a map from units in decoded order; contiguous literals merge into one checkpoint. */
 export class OffsetMapBuilder {
-  private readonly segs: Segment[] = [];
+  private readonly segs: number[] = [];
   private length = 0;
   private endRaw = 0;
 
@@ -82,27 +94,33 @@ export class OffsetMapBuilder {
 
   /** `push` for a unit that is not an object (#253): `length` decoded units from `rawLength` raw ones at `raw`. */
   add(length: number, raw: number, rawLength: number): void {
-    const last = this.segs[this.segs.length - 1];
+    const n = this.segs.length;
     const literal = length === rawLength;
-    if (literal && last && last.length === last.rawLength && last.raw + last.rawLength === raw) {
-      last.length += length;
-      last.rawLength += rawLength;
+    if (
+      literal &&
+      n > 0 &&
+      this.segs[n - 2] === this.segs[n - 1] &&
+      (this.segs[n - 3] as number) + (this.segs[n - 1] as number) === raw
+    ) {
+      this.segs[n - 2] = (this.segs[n - 2] as number) + length;
+      this.segs[n - 1] = (this.segs[n - 1] as number) + rawLength;
     } else {
-      this.segs.push({ decoded: this.length, raw, length, rawLength });
+      this.segs.push(this.length, raw, length, rawLength);
     }
     this.length += length;
     this.endRaw = raw + rawLength;
   }
 
   build(): OffsetMap {
-    return new SegmentMap(this.segs, this.length, this.endRaw);
+    // A copy of exactly the size: a pushed-to array keeps room for 17 numbers, and the map is kept as long as the span.
+    return new SegmentMap(this.segs.slice(), this.length, this.endRaw);
   }
 }
 
 /** Identity map for text that starts at `rawStart` and is `length` units long. */
 export function identityMap(rawStart: number, length: number): OffsetMap {
   return new SegmentMap(
-    length === 0 ? [] : [{ decoded: 0, raw: rawStart, length, rawLength: length }],
+    length === 0 ? [] : [0, rawStart, length, length],
     length,
     rawStart + length,
   );
