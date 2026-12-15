@@ -420,7 +420,10 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           .split("\n")
           .findIndex((l) => l === "Plain words here.");
         assert.ok(plainLine >= 0, "the plain paragraph");
-        await caretAt(plainLine, 5, 5);
+        // A click puts the caret in the paragraph (a reveal left the last pick's selection in place here), End goes to its end.
+        await hit(F.locator(".cm-line", { hasText: "Plain words here." }).first());
+        await driver.page.keyboard.press("End");
+        await sleep(500);
 
         // AltGr is Ctrl+Alt on Windows and types letters on Tamil, Arabic and many European layouts: no picker key
         // uses it, so such a key reaches the document as text (the page leaves the keydown alone).
@@ -446,7 +449,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await until(() => docText() !== beforeAltGr, "the AltGr letter in the document");
         sameText(
           docText(),
-          replaceLast(beforeAltGr, "Plain words here.", "Plainł words here."),
+          replaceLast(beforeAltGr, "Plain words here.", "Plain words here.ł"),
           "the letter is in the paragraph",
         );
         await driver.page.keyboard.press("Backspace");
