@@ -20,6 +20,7 @@ import {
   vernacularFilter,
   wordsOfExtraction,
 } from "@vern/engine";
+import { readSourceText } from "@vern/extract";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import type { GuideRunReport } from "../../src/features/guide.ts";
@@ -42,6 +43,12 @@ interface Planted {
   line: number;
   column: number;
 }
+/** A generated Word or OpenDocument draft (#231): `rootWord` stands on paragraph `rootLine` (0-based). */
+interface OfficeDraft {
+  file: string;
+  paragraphs: string[];
+  rootWord: string;
+}
 interface Manifest {
   workspace: string;
   project: string;
@@ -54,6 +61,11 @@ interface Manifest {
   storyMd: { file: string };
   storyUsfm: { file: string };
   wordListMd: { file: string };
+  office: {
+    docx: OfficeDraft & { rootLine: number };
+    odt: OfficeDraft & { rootLine: number; rootColumn: number };
+    long: { file: string; paragraphs: number };
+  };
   notTextFiles: string[];
   planted: Planted[];
   unknown: { word: string; tokens: number; files: { file: string; count: number }[] }[];
@@ -379,6 +391,23 @@ suite("vern integration on the tam sample", () => {
       }
     }
     for (const w of ["வருவான்", "பார்த்தான்"]) assert.ok(!confirmed.has(w), `${w} does not use செல்`);
+    // The Word and OpenDocument drafts are read as files like the others (#231): a root form on a paragraph is found
+    // at that paragraph's number (the docx has an empty paragraph before it, which counts), at its column.
+    for (const [draft, column] of [
+      [m.office.docx, 0],
+      [m.office.odt, m.office.odt.rootColumn],
+    ] as const) {
+      const hit = confirmed.get(draft.rootWord);
+      assert.ok(
+        hit?.occurrences.some(
+          (occ) =>
+            slashes(occ.path).endsWith(draft.file) &&
+            occ.line === draft.rootLine &&
+            occ.column === column,
+        ),
+        `${draft.rootWord} is found in ${draft.file} at paragraph ${draft.rootLine + 1}`,
+      );
+    }
     // Show the results: the other Vern views give the Search view the sidebar's whole height, then come back.
     const others = ["vern.words", "vern.rootFinder", "vern.guide"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
@@ -1298,15 +1327,19 @@ suite("vern integration on the tam sample", () => {
         "the direct reader loads the sample project",
       );
       const sources: SourceFile[] = [];
-      const walk = (rel: string) => {
+      const walk = async (rel: string) => {
         for (const e of readdirSync(join(m.workspace, rel), { withFileTypes: true })) {
           if (e.name.startsWith(".")) continue;
           const r = rel === "" ? e.name : `${rel}/${e.name}`;
-          if (e.isDirectory()) walk(r);
-          else sources.push({ path: r, text: readFileSync(join(m.workspace, r), "utf8") });
+          if (e.isDirectory()) await walk(r);
+          else
+            sources.push({
+              path: r,
+              text: await readSourceText(r, readFileSync(join(m.workspace, r))),
+            });
         }
       };
-      walk("");
+      await walk("");
       for (const x of await extractFiles(sources)) {
         if (!("extraction" in x)) continue;
         const { words, failed } = await wordsOfExtraction(x.file, x.extraction, {
@@ -1439,6 +1472,24 @@ suite("vern integration on the tam sample", () => {
       }
     }
 
+    // The misspelling in the Word draft is a place of the Words view, at its paragraph (#231); the long draft's
+    // words are counted like any file's (the direct read above reads it through the same reader).
+    const draftPlace = api
+      .wordPlaces(project, m.unknown[0]?.word ?? "")
+      .find((p) => p.path.endsWith(m.office.docx.file));
+    assert.ok(draftPlace, `${m.unknown[0]?.word} has a place in ${m.office.docx.file}`);
+    assert.strictEqual(
+      draftPlace.occurrence?.line,
+      m.office.docx.paragraphs.findIndex((p) => p.includes(m.unknown[0]?.word ?? "?")),
+      "the place is the paragraph's number",
+    );
+    assert.ok(
+      api
+        .wordPlaces(project, m.office.odt.rootWord)
+        .some((p) => p.path.endsWith(m.office.odt.file)),
+      "a word of the OpenDocument draft is a place too",
+    );
+
     // A word with thousands of places lists them at once (#324): the places behind the Words view come back well
     // inside a second, and revealing the word does not hang the extension host.
     const widest = found.l.groups
@@ -1466,6 +1517,13 @@ suite("vern integration on the tam sample", () => {
     console.log(
       `[integration] ${places.length} places: listed ${Math.round(listed)} ms, revealed ${Math.round(revealed)} ms`,
     );
+
+    // The Word and OpenDocument drafts in the tree: reveal a word of the draft so the picture shows it among its files (#231).
+    await vscode.commands.executeCommand("vern.words.reveal", {
+      project,
+      word: m.office.odt.rootWord,
+    });
+    await takeScreenshot("words-office-drafts", { theme: "both", settleMs: 2500 });
 
     // Open the first planted word so the picture shows its files and lines.
     await vscode.commands.executeCommand("vern.words.reveal", {

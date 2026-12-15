@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeDocx, makeOdt } from "../packages/extract/test/office-fixtures.ts";
 
 /** Words that parse with the pinned tam sample grammar (checked with `pangloss parse --gloss`). Root செல் "go". */
 export const ROOT_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "சென்றாள்", "செல்வாள்"];
@@ -28,6 +29,14 @@ export const STORY = {
 
 export const STORY_MD = { file: "stories/story.md" };
 export const STORY_USFM = { file: "stories/story.usfm" };
+
+/** The Word and OpenDocument drafts of the fixture (#231). */
+export const OFFICE = {
+  docx: "stories/draft.docx",
+  odt: "stories/draft.odt",
+  long: "stories/long-draft.docx",
+  longParagraphs: 4000,
+};
 
 export const SIZES = {
   files: 3000,
@@ -201,6 +210,20 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
     join(dir, STORY_USFM.file),
     `\\id GEN story\n\\c 1\n\\p\n${STORY.lines.map((l, i) => `\\v ${i + 1} ${l}`).join("\n")}\n`,
   );
+  // The same kind of passage as a Word and an OpenDocument draft (#231), generated here (no binary is committed). A
+  // "line" of these is the paragraph's number: the docx has an empty paragraph, so its planted root form is on line 3
+  // (index 2), column 0; the odt has a heading first. Each holds a root form of செல் the Search must find, and the
+  // docx the misspelling the Words view must list.
+  const docxLines = [STORY.lines[0], "", `${ROOT_FORMS[1]} அவன்`, STORY.lines[1]];
+  writeFileSync(join(dir, OFFICE.docx), makeDocx(docxLines));
+  const odtLines = ["வருவான் பார்த்தான்", `ஆடினான் ${ROOT_FORMS[4]}`];
+  writeFileSync(join(dir, OFFICE.odt), makeOdt(odtLines, "கதை"));
+  // A long draft, as a book chapter is: thousands of paragraphs of the sample's own words (no random draw, so the
+  // seeded text above does not move).
+  const longLines = Array.from({ length: OFFICE.longParagraphs }, (_, i) =>
+    [0, 1, 2, 3, 4, 5].map((k) => lemmas[(i * 7 + k * 13) % lemmas.length]).join(" "),
+  );
+  writeFileSync(join(dir, OFFICE.long), makeDocx(longLines));
   // The word list again as Markdown, 20 lines to a paragraph, the misspelling on the last line: a 56,000-line
   // Markdown file read in parts (#253).
   // Four words to a line, as prose has, so the file is the size where reading it in one piece holds the host for
@@ -221,13 +244,24 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
 
   return {
     seed,
-    files: sizes.files + 5,
+    files: sizes.files + 8,
     story: { ...STORY, misspellingLine: 1, misspellingColumn: STORY.lines[1].indexOf(MISSPELLING) },
     corpusFiles: sizes.files,
     corpusTokens: tokens,
     storyMd: { ...STORY_MD },
     storyUsfm: { ...STORY_USFM },
     wordListMd: { file: "wordlist/words-56k.md" },
+    office: {
+      long: { file: OFFICE.long, paragraphs: OFFICE.longParagraphs },
+      docx: { file: OFFICE.docx, paragraphs: docxLines, rootWord: ROOT_FORMS[1], rootLine: 2 },
+      odt: {
+        file: OFFICE.odt,
+        paragraphs: ["கதை", ...odtLines],
+        rootWord: ROOT_FORMS[4],
+        rootLine: 2,
+        rootColumn: odtLines[1].indexOf(ROOT_FORMS[4]),
+      },
+    },
     notTextFiles: ["../notext/readme.ts", "../notext/data.json"],
     wordList: {
       file: "wordlist/words-56k.txt",

@@ -106,4 +106,18 @@ describe("Word and OpenDocument drafts (#231)", () => {
     // yauzl refuses a name with `..`: the file is refused whole, nothing is written either way.
     await expect(readSourceText("a.docx", sneaky)).rejects.toThrow(OfficeRefused);
   });
+
+  it("reads a chapter of 4,000 paragraphs at once and keeps every paragraph's line number", async () => {
+    const paragraphs = Array.from({ length: 4000 }, (_, i) =>
+      i % 9 === 0 ? "" : `word${i} வருவான்`,
+    );
+    const t0 = performance.now();
+    const text = await readSourceText("chapter.docx", makeDocx(paragraphs));
+    expect(performance.now() - t0).toBeLessThan(2000);
+    expect(text.split("\n")).toEqual(paragraphs);
+    const spans = officeTextExtractor.extract(text).spans;
+    expect(spans).toHaveLength(paragraphs.filter((p) => p !== "").length);
+    const last = spans.at(-1);
+    expect(text.slice(0, last?.raw[0]).split("\n").length).toBe(4000);
+  });
 });
