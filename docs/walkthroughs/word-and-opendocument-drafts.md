@@ -58,7 +58,11 @@ Open the view as in step 3. Spell check runs on it like on a text file: unknown 
 - The status bar item says spell check is on for this view.
 - The light bulb on a squiggle lists **Copy suggestion** entries instead of "Change to": the view cannot be changed. Choose one and the suggested word is on your clipboard; paste it in your draft in Word or LibreOffice.
 
-![The quick fix list of a misspelled word in a draft: Copy suggestion entries](img/draft-copy-suggestion.light.png)
+![After choosing a Copy suggestion for the misspelled word, the status bar says which word was copied](img/draft-copy-suggestion.light.png)
+
+![The same in the dark theme](img/draft-copy-suggestion.dark.png)
+
+The status bar says what was copied for a few seconds. (VS Code's own Quick Fix menu does not open in a read-only view from the keyboard; use the light bulb or the Problems panel.)
 - When you save the draft in Word, the view shows the saved text a moment later and the squiggles follow.
 
 ## 5. English inside a Tamil draft
@@ -71,6 +75,8 @@ Word and LibreOffice remember the language of each stretch of text. Vern reads i
 - Vern does not follow a language that contradicts the letters. Word's usual proofing language is English even for Tamil typed into the draft; Tamil text marked `en-US` is checked as your project's language, as if it had no language, and the status bar says so: "2 runs' language ignored: Tamil text marked en-US" (picture below). Setting the proofing language in Word (Review, Language, Set Proofing Language; LibreOffice: Tools, Language, For Selection) and saving removes the line.
 
 ![The status bar says two runs of Tamil marked en-US were not followed, and the Tamil is still checked](img/draft-language-ignored.light.png)
+
+![The same in the dark theme](img/draft-language-ignored.dark.png)
 - A draft with no language set anywhere is read as your project's language, as before.
 
 ## If it does not work

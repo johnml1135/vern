@@ -1756,8 +1756,9 @@ suite("vern integration on the tam sample", () => {
         arg,
         "the suggestion is on the clipboard",
       );
-      await vscode.commands.executeCommand("editor.action.quickFix");
-      await takeScreenshot("draft-copy-suggestion", { theme: "both", settleMs: 3000 });
+      // The quick fix menu is closed to a read-only view (editor.action.quickFix needs a writable editor); the status bar
+      // says what was copied for four seconds, so the picture is taken at once.
+      await takeScreenshot("draft-copy-suggestion", { theme: "both", settleMs: 300 });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
 
