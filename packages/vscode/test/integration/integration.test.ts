@@ -23,7 +23,6 @@ import {
   vernacularFilter,
   wordsOfExtraction,
 } from "@vern/engine";
-import { readSourceText } from "@vern/extract";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import type { GuideRunReport } from "../../src/features/guide.ts";
@@ -46,12 +45,6 @@ interface Planted {
   line: number;
   column: number;
 }
-/** A generated Word or OpenDocument draft (#231): `rootWord` stands on paragraph `rootLine` (0-based). */
-interface OfficeDraft {
-  file: string;
-  paragraphs: string[];
-  rootWord: string;
-}
 interface Manifest {
   workspace: string;
   project: string;
@@ -64,19 +57,6 @@ interface Manifest {
   storyMd: { file: string };
   storyUsfm: { file: string };
   wordListMd: { file: string };
-  office: {
-    docx: OfficeDraft & { rootLine: number };
-    odt: OfficeDraft & { rootLine: number; rootColumn: number };
-    long: { file: string; paragraphs: number };
-  };
-  drafts: {
-    dir: string;
-    mixed: { docx: string; odt: string; paragraphs: string[] };
-    edited: { docx: string; paragraphs: string[] };
-    suggest: { docx: string; word: string };
-    markedEn: { docx: string; paragraphs: string[]; ignoredRuns: number };
-    longMarked: { docx: string; paragraphs: number; misspelling: string };
-  };
   notTextFiles: string[];
   planted: Planted[];
   unknown: { word: string; tokens: number; files: { file: string; count: number }[] }[];
@@ -104,8 +84,6 @@ const BUDGET_S = {
   spell: 60,
   guide: 30,
   words: 150,
-  // A 4,000-paragraph .docx unpacked and read: about 0.1 s locally (#231); 10 s is a hundredfold, for a loaded runner.
-  office: 10,
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -404,23 +382,6 @@ suite("vern integration on the tam sample", () => {
       }
     }
     for (const w of ["வருவான்", "பார்த்தான்"]) assert.ok(!confirmed.has(w), `${w} does not use செல்`);
-    // The Word and OpenDocument drafts are read as files like the others (#231): a root form on a paragraph is found
-    // at that paragraph's number (the docx has an empty paragraph before it, which counts), at its column.
-    for (const [draft, column] of [
-      [m.office.docx, 0],
-      [m.office.odt, m.office.odt.rootColumn],
-    ] as const) {
-      const hit = confirmed.get(draft.rootWord);
-      assert.ok(
-        hit?.occurrences.some(
-          (occ) =>
-            slashes(occ.path).endsWith(draft.file) &&
-            occ.line === draft.rootLine &&
-            occ.column === column,
-        ),
-        `${draft.rootWord} is found in ${draft.file} at paragraph ${draft.rootLine + 1}`,
-      );
-    }
     // Show the results: the other Vern views give the Search view the sidebar's whole height, then come back.
     const others = ["vern.words", "vern.rootFinder", "vern.guide"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
@@ -1348,7 +1309,7 @@ suite("vern integration on the tam sample", () => {
           else
             sources.push({
               path: r,
-              text: await readSourceText(r, readFileSync(join(m.workspace, r))),
+              text: new TextDecoder("utf-8").decode(readFileSync(join(m.workspace, r))),
             });
         }
       };
@@ -1485,61 +1446,6 @@ suite("vern integration on the tam sample", () => {
       }
     }
 
-    // The misspelling in the Word draft is a place of the Words view, at its paragraph (#231); the long draft's
-    // words are counted like any file's (the direct read above reads it through the same reader).
-    const draftPlace = api
-      .wordPlaces(project, m.unknown[0]?.word ?? "")
-      .find((p) => p.path.endsWith(m.office.docx.file));
-    assert.ok(draftPlace, `${m.unknown[0]?.word} has a place in ${m.office.docx.file}`);
-    assert.strictEqual(
-      draftPlace.occurrence?.line,
-      m.office.docx.paragraphs.findIndex((p) => p.includes(m.unknown[0]?.word ?? "?")),
-      "the place is the paragraph's number",
-    );
-    assert.ok(
-      api
-        .wordPlaces(project, m.office.odt.rootWord)
-        .some((p) => p.path.endsWith(m.office.odt.file)),
-      "a word of the OpenDocument draft is a place too",
-    );
-    // A click on that place opens the draft as Vern's read-only view, at the paragraph and column (#408).
-    await vscode.commands.executeCommand("vern.words.open", {
-      path: draftPlace.path,
-      occurrence: draftPlace.occurrence,
-    });
-    const opened = vscode.window.activeTextEditor;
-    assert.strictEqual(opened?.document.uri.scheme, "vern-draft", "the place opens the draft view");
-    assert.ok(opened?.document.uri.path.endsWith(m.office.docx.file));
-    assert.strictEqual(
-      opened?.selection.start.line,
-      draftPlace.occurrence?.line,
-      "at its paragraph",
-    );
-    assert.strictEqual(
-      opened?.selection.start.character,
-      draftPlace.occurrence?.column,
-      "and column",
-    );
-    assert.strictEqual(
-      opened?.document.getText(opened.selection),
-      m.unknown[0]?.word,
-      "the word of the place is selected",
-    );
-    await takeScreenshot("draft-place-opened", { theme: "both", settleMs: 2500 });
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-
-    // A long Word draft is read quickly (#231): 4,000 paragraphs, the time recorded in integration-timings.txt.
-    const longDraft = await timed(
-      "office",
-      `the ${m.office.long.paragraphs}-paragraph draft is read`,
-      () => readSourceText(m.office.long.file, readFileSync(join(m.workspace, m.office.long.file))),
-    );
-    assert.strictEqual(
-      longDraft.split("\n").length,
-      m.office.long.paragraphs,
-      "one line per paragraph",
-    );
-
     // A word with thousands of places lists them at once (#324): the places behind the Words view come back well
     // inside a second, and revealing the word does not hang the extension host.
     const widest = found.l.groups
@@ -1567,13 +1473,6 @@ suite("vern integration on the tam sample", () => {
     console.log(
       `[integration] ${places.length} places: listed ${Math.round(listed)} ms, revealed ${Math.round(revealed)} ms`,
     );
-
-    // The Word and OpenDocument drafts in the tree: reveal a word of the draft so the picture shows it among its files (#231).
-    await vscode.commands.executeCommand("vern.words.reveal", {
-      project,
-      word: m.office.odt.rootWord,
-    });
-    await takeScreenshot("words-office-drafts", { theme: "both", settleMs: 2500 });
 
     // Open the first planted word so the picture shows its files and lines.
     await vscode.commands.executeCommand("vern.words.reveal", {
@@ -1633,248 +1532,6 @@ suite("vern integration on the tam sample", () => {
       "the undecided word stays",
     );
   });
-  test("a Word draft is spell checked as a read-only view that follows the file and its declared languages, and is never written (#405, #407)", async function () {
-    this.timeout(300_000);
-    const d = m.drafts;
-    const sha = (p: string) => createHash("sha256").update(readFileSync(p)).digest("hex");
-    const before = [d.mixed.docx, d.mixed.odt, d.longMarked.docx].map(sha);
-    const word = d.longMarked.misspelling;
-    const shown = async (path: string) => {
-      await vscode.commands.executeCommand("vern.draft.show", vscode.Uri.file(path));
-      const editor = vscode.window.activeTextEditor;
-      assert.ok(editor, "the view is the active editor");
-      assert.strictEqual(editor.document.uri.scheme, "vern-draft");
-      return editor;
-    };
-    const marked = (uri: vscode.Uri) => api.spellFindings(uri).map((f) => f.word);
-
-    for (const [kind, path] of [
-      ["docx", d.mixed.docx],
-      ["odt", d.mixed.odt],
-    ] as const) {
-      const editor = await shown(path);
-      const doc = editor.document;
-      assert.strictEqual(
-        doc.getText(),
-        d.mixed.paragraphs.join("\n"),
-        `${kind}: one line per paragraph`,
-      );
-      await until(
-        () => marked(doc.uri).length > 0,
-        `${kind}: the misspelling to be marked`,
-        120_000,
-      );
-      // The English paragraph and the English run inside a Tamil paragraph are in another language: not marked (#407).
-      assert.deepStrictEqual(
-        marked(doc.uri),
-        [m.wordList.misspelling],
-        `${kind}: only the Tamil misspelling`,
-      );
-      assert.ok(
-        vscode.languages.getDiagnostics(doc.uri).some((x) => x.source === "Vern spell"),
-        `${kind}: the finding is in Problems against the view`,
-      );
-      if (kind === "docx") {
-        const at = new vscode.Position(
-          1,
-          d.mixed.paragraphs[1]?.indexOf(m.wordList.misspelling) ?? 0,
-        );
-        const range = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
-        editor.selection = new vscode.Selection(at, at);
-        const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          doc.uri,
-          range,
-          vscode.CodeActionKind.QuickFix.value,
-        );
-        assert.ok(
-          actions.every((a) => a.edit === undefined),
-          "no quick fix tries to edit the read-only view",
-        );
-        assert.ok(
-          !actions.some((a) => a.title.startsWith("Change to")),
-          "no Change to entry: it could not apply",
-        );
-        const copies = actions.filter((a) => a.title.startsWith("Copy suggestion"));
-        console.log(
-          `[integration] ${copies.length} Copy suggestion entries in the draft's quick fixes`,
-        );
-        if (copies.length > 0) {
-          const arg = copies[0]?.command?.arguments?.[0] as string;
-          await vscode.commands.executeCommand("vern.draft.copySuggestion", arg);
-          assert.strictEqual(
-            await vscode.env.clipboard.readText(),
-            arg,
-            "the suggestion is on the clipboard",
-          );
-        }
-        assert.ok(
-          (await vscode.commands.getCommands(true)).includes("vern.draft.openExternal"),
-          "Open in Word or LibreOffice is a command (it cannot move the cursor to a paragraph)",
-        );
-        await vscode.commands.executeCommand("editor.action.quickFix");
-        await takeScreenshot("draft-view-spell", { theme: "both", settleMs: 3000 });
-        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      }
-    }
-
-    // A misspelling PanGloss has suggestions for: the quick fixes are Copy suggestion, never an edit (#405).
-    {
-      const editor = await shown(d.suggest.docx);
-      const doc = editor.document;
-      await until(
-        () => marked(doc.uri).includes(d.suggest.word),
-        "the misspelling to be marked",
-        120_000,
-      );
-      const at = doc.positionAt(
-        api.spellFindings(doc.uri).find((f) => f.word === d.suggest.word)?.start ?? 0,
-      );
-      editor.selection = new vscode.Selection(at, at);
-      const range = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
-      // PanGloss prepares its suggestions after the first check: ask again until some arrive.
-      let actions: vscode.CodeAction[] = [];
-      for (const deadline = Date.now() + 120_000; Date.now() < deadline; await sleep(2000)) {
-        actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-          "vscode.executeCodeActionProvider",
-          doc.uri,
-          range,
-          vscode.CodeActionKind.QuickFix.value,
-        );
-        if (actions.some((x) => x.title.startsWith("Copy suggestion"))) break;
-      }
-      console.log(`[integration] draft quick fixes: ${actions.map((x) => x.title).join(" | ")}`);
-      assert.ok(
-        actions.every((a) => a.edit === undefined),
-        "no quick fix edits the view",
-      );
-      const copies = actions.filter((a) => a.title.startsWith("Copy suggestion"));
-      assert.ok(copies.length > 0, `Copy suggestion entries for ${d.suggest.word}`);
-      const arg = copies[0]?.command?.arguments?.[0] as string;
-      await vscode.commands.executeCommand("vern.draft.copySuggestion", arg);
-      assert.strictEqual(
-        await vscode.env.clipboard.readText(),
-        arg,
-        "the suggestion is on the clipboard",
-      );
-      // The quick fix menu is closed to a read-only view (editor.action.quickFix needs a writable editor); the status bar
-      // says what was copied for four seconds, so the picture is taken at once.
-      await takeScreenshot("draft-copy-suggestion", { theme: "both", settleMs: 300 });
-      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    }
-
-    // Tamil that Word marked en-US (its usual default) is not routed as English: the claim contradicts the script (#407).
-    {
-      const editor = await shown(d.markedEn.docx);
-      const doc = editor.document;
-      assert.strictEqual(doc.getText(), d.markedEn.paragraphs.join("\n"));
-      await until(() => marked(doc.uri).length > 0, "the Tamil misspelling to be marked", 120_000);
-      assert.deepStrictEqual(
-        marked(doc.uri),
-        [m.wordList.misspelling],
-        "Tamil marked en-US is checked as Tamil",
-      );
-      await until(() => api.draftLanguageStatus() !== "", "the ignored-language status", 30_000);
-      assert.strictEqual(
-        api.draftLanguageStatus(),
-        `${d.markedEn.ignoredRuns} runs' language ignored: Tamil text marked en-US`,
-      );
-      await takeScreenshot("draft-language-ignored", { theme: "both", settleMs: 3000 });
-      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    }
-
-    // A draft of 4,000 paragraphs is checked in full: the misspelling on the last one is found (#214).
-    const long = await timed("spell", "the 4,000-paragraph draft view", async () => {
-      const editor = await shown(d.longMarked.docx);
-      assert.strictEqual(
-        editor.document.lineCount,
-        d.longMarked.paragraphs,
-        "one line per paragraph",
-      );
-      await until(
-        () => marked(editor.document.uri).includes(word),
-        "the last paragraph's misspelling",
-        240_000,
-      );
-      return editor.document;
-    });
-    const last = long.lineAt(long.lineCount - 1).text.indexOf(word);
-    assert.ok(
-      api
-        .spellFindings(long.uri)
-        .some(
-          (f) =>
-            long.positionAt(f.start).line === long.lineCount - 1 &&
-            long.positionAt(f.start).character === last,
-        ),
-      "the finding is on the last paragraph at its column",
-    );
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-
-    // The view follows the file when it changes on disk (a Writer saves in Word): swap a longer draft in.
-    const live = join(mkdtempSync(join(tmpdir(), "vern-draft-live-")), "live.docx");
-    copyFileSync(d.mixed.docx, live);
-    const editor = await shown(live);
-    await until(
-      () => marked(editor.document.uri).length === 1,
-      "the first draft to be checked",
-      120_000,
-    );
-    copyFileSync(d.edited.docx, live);
-    await until(
-      () => editor.document.getText() === d.edited.paragraphs.join("\n"),
-      "the view to show the saved draft",
-      30_000,
-    );
-    await until(
-      () => marked(editor.document.uri).length === 2,
-      "the new paragraph to be checked",
-      120_000,
-    );
-    // Word saves by deleting the file and creating it again: the view must end on the saved draft, not on "gone".
-    unlinkSync(live);
-    await until(
-      () => editor.document.getText().startsWith("Vern cannot show live.docx"),
-      "the view to say the draft is gone",
-      30_000,
-    );
-    copyFileSync(d.mixed.docx, live);
-    await until(
-      () => editor.document.getText() === d.mixed.paragraphs.join("\n"),
-      "the view to show the draft created again",
-      30_000,
-    );
-    assert.ok(api.draftWatchers() >= 1, "the open view is watched");
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await until(
-      () => api.draftWatchers() === 0,
-      "the closed view's watcher to be disposed",
-      60_000,
-    );
-
-    // A draft over Search's file size cap is refused before it is read, in the words of the other refusals.
-    await setSetting("search.maxFileSizeMB", 0.001);
-    try {
-      const bigFile = join(mkdtempSync(join(tmpdir(), "vern-draft-big-")), "big.docx");
-      copyFileSync(d.mixed.docx, bigFile);
-      const big = await shown(bigFile);
-      assert.match(
-        big.document.getText(),
-        /^Vern cannot show big\.docx: it is [\d.]+ MB, over the limit of 0\.001 MB \(vern\.search\.maxFileSizeMB\)\.$/,
-      );
-      assert.strictEqual(marked(big.document.uri).length, 0, "a refused draft is not checked");
-    } finally {
-      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      await setSetting("search.maxFileSizeMB", 10);
-    }
-
-    assert.deepStrictEqual(
-      [d.mixed.docx, d.mixed.odt, d.longMarked.docx].map(sha),
-      before,
-      "Vern never wrote a draft",
-    );
-  });
-
   test("a grammar changed in FieldWorks shows on the status bar, and one click reloads everything from the new file (#327)", async () => {
     // A COPY of the sample project: never the sample itself, never a real project.
     const copyDir = join(mkdtempSync(join(tmpdir(), "vern-changed-")), "tam");

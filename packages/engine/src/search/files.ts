@@ -1,4 +1,3 @@
-import { OfficeRefused, type SourceRead } from "@vern/extract";
 import { yieldToLoop } from "../internal/util.ts";
 import type { SourceFile } from "../words/index.ts";
 
@@ -9,8 +8,7 @@ export interface FileCandidate {
   size: number;
   /** The editor's language id for an open buffer. */
   languageId?: string;
-  /** The text, or a draft's text with the languages it declares (#407). */
-  read(): string | SourceRead | Promise<string | SourceRead>;
+  read(): string | Promise<string>;
 }
 
 export interface FileLimits {
@@ -87,19 +85,14 @@ export async function collectFiles(
     else if (total + c.size > maxTotalBytes) omitted.overTotal++;
     else {
       try {
-        const got = await c.read();
-        const read = typeof got === "string" ? { text: got } : got;
         files.push({
           path: c.path,
-          text: read.text,
-          ...(read.languageRuns ? { languageRuns: read.languageRuns } : {}),
+          text: await c.read(),
           ...(c.languageId ? { languageId: c.languageId } : {}),
         });
         total += c.size;
-      } catch (e) {
-        // A draft Vern refuses is named in the results (a read error), never dropped; anything else was gone or
-        // unreadable between the listing and the read: not a search failure.
-        if (e instanceof OfficeRefused) files.push({ path: c.path, text: "", refused: e.message });
+      } catch {
+        // Gone or unreadable between the listing and the read: not a search failure.
       }
     }
   }

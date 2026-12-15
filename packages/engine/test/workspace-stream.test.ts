@@ -1,4 +1,3 @@
-import { OfficeRefused } from "@vern/extract";
 import { describe, expect, it } from "vitest";
 import {
   type FileCandidate,
@@ -108,29 +107,6 @@ function corpus(opts: { noise: number; tamil: number; log?: string[] }): {
   }
   return { candidates: gen(), read: () => reads, bytes: () => bytes };
 }
-
-describe("searchWorkspaceStream, a draft Vern refuses (#406)", () => {
-  it("names it as a read error and counts it in the files covered, never drops it", async () => {
-    const { engine } = fakeEngine();
-    const refused: FileCandidate = {
-      path: "drafts/locked.docx",
-      size: 10,
-      read: () => {
-        throw new OfficeRefused("it is password protected: Vern cannot read it");
-      },
-    };
-    const fine: FileCandidate = { path: "a.txt", size: 5, read: () => `${GO}வான்` };
-    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, [refused, fine], {
-      vernacular: tamilVern(),
-    });
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.value.readErrors).toEqual([
-      { path: "drafts/locked.docx", message: "it is password protected: Vern cannot read it" },
-    ]);
-    expect(r.value.coverage.files).toEqual({ searched: 1, total: 2 });
-  });
-});
 
 describe("searchWorkspaceStream", () => {
   it("finds a root's forms in Tamil files that follow thousands of English and code files, and says what the prescreen dropped", async () => {

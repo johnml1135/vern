@@ -7,13 +7,6 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  makeDocx,
-  makeLangDocx,
-  makeLangOdt,
-  makeOdt,
-} from "../packages/extract/test/office-fixtures.ts";
-
 /** Words that parse with the pinned tam sample grammar (checked with `pangloss parse --gloss`). Root செல் "go". */
 export const ROOT_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "சென்றாள்", "செல்வாள்"];
 /** The same grammar's words ending in the suffix ான் (3SG.M.RAT); the first three also use the root செல். */
@@ -36,14 +29,6 @@ export const STORY = {
 
 export const STORY_MD = { file: "stories/story.md" };
 export const STORY_USFM = { file: "stories/story.usfm" };
-
-/** The Word and OpenDocument drafts of the fixture (#231). */
-export const OFFICE = {
-  docx: "stories/draft.docx",
-  odt: "stories/draft.odt",
-  long: "stories/long-draft.docx",
-  longParagraphs: 4000,
-};
 
 export const SIZES = {
   files: 3000,
@@ -217,53 +202,6 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
     join(dir, STORY_USFM.file),
     `\\id GEN story\n\\c 1\n\\p\n${STORY.lines.map((l, i) => `\\v ${i + 1} ${l}`).join("\n")}\n`,
   );
-  // The same kind of passage as a Word and an OpenDocument draft (#231), generated here (no binary is committed). A
-  // "line" of these is the paragraph's number: the docx has an empty paragraph, so its planted root form is on line 3
-  // (index 2), column 0; the odt has a heading first. Each holds a root form of செல் the Search must find, and the
-  // docx the misspelling the Words view must list.
-  const docxLines = [STORY.lines[0], "", `${ROOT_FORMS[1]} அவன்`, STORY.lines[1]];
-  writeFileSync(join(dir, OFFICE.docx), makeDocx(docxLines));
-  const odtLines = ["வருவான் பார்த்தான்", `ஆடினான் ${ROOT_FORMS[4]}`];
-  writeFileSync(join(dir, OFFICE.odt), makeOdt(odtLines, "கதை"));
-  // A long draft, as a book chapter is: thousands of paragraphs of the sample's own words (no random draw, so the
-  // seeded text above does not move).
-  const longLines = Array.from({ length: OFFICE.longParagraphs }, (_, i) =>
-    [0, 1, 2, 3, 4, 5].map((k) => lemmas[(i * 7 + k * 13) % lemmas.length]).join(" "),
-  );
-  writeFileSync(join(dir, OFFICE.long), makeDocx(longLines));
-  // Drafts beside the workspace folder (they must not change the Words counts of the folder), for the draft view (#405,
-  // #407, #408): a Tamil draft with English in it, as a docx and an odt; the long draft again with the misspelling on
-  // its last paragraph; and the mixed docx with one paragraph more, to be swapped in while its view is open.
-  const drafts = join(dir, "..", "drafts");
-  mkdirSync(drafts, { recursive: true });
-  const ta = (text) => ({ text, lang: "ta-IN" });
-  const en = (text) => ({ text, lang: "en-US" });
-  const mixedRuns = [
-    [ta(STORY.lines[0])],
-    [ta(STORY.lines[1])],
-    [en("This whole paragraph is written in English and is not marked.")],
-    [ta(`${STORY.lines[2]} `), en("(see the glossary for these words)")],
-  ];
-  const mixedText = mixedRuns.map((p) => p.map((r) => r.text).join(""));
-  writeFileSync(join(drafts, "mixed.docx"), makeLangDocx(mixedRuns));
-  writeFileSync(join(drafts, "mixed.odt"), makeLangOdt(mixedRuns));
-  // A misspelling PanGloss offers suggestions for (a known stem with its last letter cut), for the Copy suggestion
-  // picture; and Tamil that Word marked en-US, its usual default, with an English line that is really English.
-  writeFileSync(
-    join(drafts, "suggest.docx"),
-    makeLangDocx([[ta(`${STORY.lines[0]} ${SUGGEST_WORD} செல்வாள்.`)]]),
-  );
-  const marked = (text) => ({ text, lang: "en-US" });
-  const markedRuns = [
-    [marked(STORY.lines[0])],
-    [marked(STORY.lines[1])],
-    [en("This line really is English and keeps its language.")],
-  ];
-  writeFileSync(join(drafts, "tamil-marked-en.docx"), makeLangDocx(markedRuns));
-  const editedRuns = [...mixedRuns, [ta(`${ROOT_FORMS[0]} ${MISSPELLING}`)]];
-  writeFileSync(join(drafts, "mixed-edited.docx"), makeLangDocx(editedRuns));
-  const markedLines = [...longLines.slice(0, -1), `${longLines.at(-1)} ${MISSPELLING}`];
-  writeFileSync(join(drafts, "long-marked.docx"), makeDocx(markedLines));
   // The word list again as Markdown, 20 lines to a paragraph, the misspelling on the last line: a 56,000-line
   // Markdown file read in parts (#253).
   // Four words to a line, as prose has, so the file is the size where reading it in one piece holds the host for
@@ -284,47 +222,13 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
 
   return {
     seed,
-    files: sizes.files + 8,
+    files: sizes.files + 5,
     story: { ...STORY, misspellingLine: 1, misspellingColumn: STORY.lines[1].indexOf(MISSPELLING) },
     corpusFiles: sizes.files,
     corpusTokens: tokens,
     storyMd: { ...STORY_MD },
     storyUsfm: { ...STORY_USFM },
     wordListMd: { file: "wordlist/words-56k.md" },
-    drafts: {
-      dir: drafts,
-      mixed: {
-        docx: join(drafts, "mixed.docx"),
-        odt: join(drafts, "mixed.odt"),
-        paragraphs: mixedText,
-      },
-      suggest: { docx: join(drafts, "suggest.docx"), word: SUGGEST_WORD },
-      markedEn: {
-        docx: join(drafts, "tamil-marked-en.docx"),
-        paragraphs: markedRuns.map((p) => p.map((r) => r.text).join("")),
-        ignoredRuns: 2,
-      },
-      edited: {
-        docx: join(drafts, "mixed-edited.docx"),
-        paragraphs: editedRuns.map((p) => p.map((r) => r.text).join("")),
-      },
-      longMarked: {
-        docx: join(drafts, "long-marked.docx"),
-        paragraphs: markedLines.length,
-        misspelling: MISSPELLING,
-      },
-    },
-    office: {
-      long: { file: OFFICE.long, paragraphs: OFFICE.longParagraphs },
-      docx: { file: OFFICE.docx, paragraphs: docxLines, rootWord: ROOT_FORMS[1], rootLine: 2 },
-      odt: {
-        file: OFFICE.odt,
-        paragraphs: ["கதை", ...odtLines],
-        rootWord: ROOT_FORMS[4],
-        rootLine: 2,
-        rootColumn: odtLines[1].indexOf(ROOT_FORMS[4]),
-      },
-    },
     notTextFiles: ["../notext/readme.ts", "../notext/data.json"],
     wordList: {
       file: "wordlist/words-56k.txt",

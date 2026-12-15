@@ -1,4 +1,4 @@
-import { type CodeExtractors, type Diagnostic, OfficeRefused } from "@vern/extract";
+import type { CodeExtractors, Diagnostic } from "@vern/extract";
 import { inBackground } from "../engine.ts";
 import { fail } from "../internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "../language/index.ts";
@@ -468,20 +468,13 @@ async function runStream(
     }
     let file: SourceFile;
     try {
-      const got = await c.read();
-      const read = typeof got === "string" ? { text: got } : got;
       file = {
         path: c.path,
-        text: read.text,
-        ...(read.languageRuns ? { languageRuns: read.languageRuns } : {}),
+        text: await c.read(),
         ...(c.languageId ? { languageId: c.languageId } : {}),
       };
-    } catch (e) {
-      // Gone or unreadable between the listing and the read, unless Vern refuses the draft: that is named.
-      if (e instanceof OfficeRefused) {
-        read++;
-        addError({ path: c.path, message: e.message });
-      }
+    } catch {
+      // Gone or unreadable between the listing and the read.
       continue;
     }
     read++;

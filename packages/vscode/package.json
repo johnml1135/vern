@@ -280,18 +280,6 @@
       {
         "command": "vern.fwmd.openText",
         "title": "Vern: Reopen Guide as text"
-      },
-      {
-        "command": "vern.draft.show",
-        "title": "Vern: Show Draft as Text (read-only)"
-      },
-      {
-        "command": "vern.draft.openExternal",
-        "title": "Vern: Open Draft in Word or LibreOffice"
-      },
-      {
-        "command": "vern.draft.copySuggestion",
-        "title": "Vern: Copy Suggestion"
       }
     ],
     "colors": [
@@ -745,11 +733,6 @@
           "command": "vern.fwmd.openText",
           "when": "activeCustomEditorId == vern.fwmdLive",
           "group": "navigation"
-        },
-        {
-          "command": "vern.draft.openExternal",
-          "when": "resourceScheme == vern-draft",
-          "group": "navigation"
         }
       ],
       "editor/context": [
@@ -815,18 +798,6 @@
         {
           "command": "vern.words.ignoreWord",
           "when": "false"
-        },
-        {
-          "command": "vern.draft.show",
-          "when": "false"
-        },
-        {
-          "command": "vern.draft.copySuggestion",
-          "when": "false"
-        },
-        {
-          "command": "vern.draft.openExternal",
-          "when": "resourceScheme == vern-draft"
         }
       ],
       "explorer/context": [
@@ -839,16 +810,6 @@
           "command": "vern.wordReport",
           "when": "resourceScheme == file",
           "group": "vern@1"
-        },
-        {
-          "command": "vern.draft.show",
-          "when": "resourceScheme == file && resourceExtname =~ /^\\.(docx|odt)$/i",
-          "group": "vern@3"
-        },
-        {
-          "command": "vern.draft.openExternal",
-          "when": "resourceScheme == file && resourceExtname =~ /^\\.(docx|odt)$/i",
-          "group": "vern@4"
         }
       ],
       "view/title": [
