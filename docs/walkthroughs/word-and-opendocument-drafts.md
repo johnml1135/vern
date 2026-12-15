@@ -53,6 +53,8 @@ Open the view as in step 3. Spell check runs on it like on a text file: unknown 
 
 - The status bar item says spell check is on for this view.
 - The light bulb on a squiggle lists **Copy suggestion** entries instead of "Change to": the view cannot be changed. Choose one and the suggested word is on your clipboard; paste it in your draft in Word or LibreOffice.
+
+![The quick fix list of a misspelled word in a draft: Copy suggestion entries](img/draft-copy-suggestion.light.png)
 - When you save the draft in Word, the view shows the saved text a moment later and the squiggles follow.
 
 ## 5. English inside a Tamil draft
@@ -66,6 +68,14 @@ Word and LibreOffice remember the language of each stretch of text. Vern reads i
 
 ![The status bar says two runs of Tamil marked en-US were not followed, and the Tamil is still checked](img/draft-language-ignored.light.png)
 - A draft with no language set anywhere is read as your project's language, as before.
+
+## If it does not work
+
+- **A draft is not read.** It is password protected, damaged (its text part is broken, so Vern does not read half of it), nested absurdly deep, not really a Word or OpenDocument file, or larger than Vern reads (a part that unpacks past 64 MB, or 80 MB in all; these limits are fixed, not settings). The file shows a warning from "vern extract" in the Problems panel saying why (for the first 50 such files of a run), and the Search and Words results list it among the files that could not be read and count it in the files covered. Save a copy without the password, or as `.docx`. A file over `vern.search.maxFileSizeMB` is left out and counted as over the size limit, like any file.
+- **Old `.doc` and `.rtf` files** are not read. Save them as `.docx` or `.odt`.
+- **The status bar says runs' language was ignored.** The file marks text with a language its letters are not written in (see step 5). Nothing is wrong with the check; set the proofing language in Word if you want the line gone.
+- **A squiggle in the view cannot be fixed there.** The view is read-only. Use **Copy suggestion** and paste into Word, or open the file with **Vern: Open Draft in Word or LibreOffice**.
+- **The view shows a message instead of the draft.** The draft is refused for the reasons above (it says which); nothing is checked.
 
 ## Persona review
 
