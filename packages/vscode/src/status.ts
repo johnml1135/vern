@@ -105,6 +105,8 @@ export function languageStatus(
     basis: "declared" | "accepted" | "assumed";
     assumed?: string;
     words?: CheckedWords;
+    /** `vern.spell.enabled` is off: nothing will ever check this document. */
+    spellOff?: boolean;
   } = { basis: "declared" },
 ): StatusView | undefined {
   const w = view.words;
@@ -133,14 +135,16 @@ export function languageStatus(
   const shown = shownShares.map((s) => (alone ? s.language : `${s.language} ${percent(s)}`));
   if (more > 0) shown.push(`+${more}`);
   if (missing) shown.push(`${knownPercent(w)}% of words known`);
-  else if (!checked) shown.push("not checked yet");
+  else if (!checked) shown.push(view.spellOff ? "spell check is off" : "not checked yet");
   return {
     text: `$(globe) ${shown.join(" \u00b7 ")}`,
     tooltip: [
       ...(checked
         ? [...(knownLine ? [knownLine] : []), "Of the words that were known, the languages:"]
         : [
-            "Not checked yet: this is the language the text declares, not a result.",
+            view.spellOff
+              ? "Spell check is off (vern.spell.enabled), so no word was checked: this is the language the text declares, not a result."
+              : "Not checked yet: this is the language the text declares, not a result.",
             "Languages in this document:",
           ]),
       ...b.shares.map(

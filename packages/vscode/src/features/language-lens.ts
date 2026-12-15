@@ -269,6 +269,7 @@ export function register(
         basis: s.state.basis,
         ...(s.state.assumed ? { assumed: s.state.assumed } : {}),
         ...(s.state.words ? { words: s.state.words } : {}),
+        spellOff: vscode.workspace.getConfiguration("vern.spell").get<boolean>("enabled") === false,
       });
     if (!v) {
       item.hide();
@@ -434,6 +435,7 @@ export function register(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerProviders();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
+      if (e.affectsConfiguration("vern.spell.enabled")) refreshStatus();
       if (e.affectsConfiguration(SECTION) || e.affectsConfiguration(VERNACULAR)) {
         for (const [key, d] of docs) draw(d, controller.state(key));
         codeLensChanged.fire();

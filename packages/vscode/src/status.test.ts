@@ -166,6 +166,16 @@ describe("languageStatus basis (O30)", () => {
     expect(v?.tooltip).toContain("Not checked yet");
   });
 
+  it("says spell check is off, not 'not checked yet', when it is off", () => {
+    const v = languageStatus(languageBreakdown([sp("ta", 5)]), {
+      basis: "declared",
+      spellOff: true,
+    });
+    expect(v?.text).toBe("$(globe) ta 100% \u00b7 spell check is off");
+    expect(v?.tooltip).toContain("Spell check is off");
+    expect(v?.tooltip).not.toContain("Not checked yet");
+  });
+
   it("keeps the declared wording before any check", () => {
     expect(languageStatus(b, { basis: "declared" })?.tooltip).not.toContain("known");
     expect(languageStatus(b)?.tooltip).toContain("Not checked yet");

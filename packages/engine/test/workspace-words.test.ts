@@ -52,37 +52,6 @@ describe("workspaceWordforms", () => {
     expect(r.value.unrouted.get("m.xml")).toBe(1);
   });
 
-  it("pre-screens words with no letter in the project's script before the cap (#234)", async () => {
-    const mixed = {
-      path: "t.xml",
-      text: '<r><p xml:lang="ta">\u0b85\u0b85 kitabu english 2024</p><p xml:lang="id">buku</p></r>',
-    };
-    const r = await workspaceWordforms([mixed], {
-      routing: {
-        catalog: [
-          { project: SWH, vernacular: ["ta"] },
-          { project: IND, vernacular: ["id"] },
-        ],
-        defaultProject: SWH,
-        sources: () => ({ default: "ta" }),
-        async segmenterOf(project) {
-          const e = new FakeEngine({ analyses: {}, known: [] });
-          await e.loadProject(project);
-          return { ok: true, value: e };
-        },
-      },
-      maxWordforms: 100,
-    });
-    if (!r.ok) throw new Error("unexpected");
-    const words = r.value.groups.flatMap((g) => [...g.wordforms.keys()]);
-    // A Tamil project keeps no Latin word; the Indonesian one keeps its own.
-    expect(words).toContain("buku");
-    expect(words).toContain("\u0b85\u0b85");
-    expect(words).not.toContain("kitabu");
-    expect(words).not.toContain("english");
-    expect(words).not.toContain("2024");
-  });
-
   it("shares one wordform cap and counts what it left out", async () => {
     const { r } = await run({ maxWordforms: 2 });
     if (!r.ok) throw new Error("unexpected");

@@ -30,12 +30,15 @@ export async function classifyOwnWords(
 ): Promise<Result<Map<string, WordClass>>> {
   const out = new Map<string, WordClass>();
   const ignored = (w: string) => deps.ignored.has(w.normalize("NFC"));
-  const asked = words.filter((w) => !ignored(w));
+  // The prescreen (#282): a word wholly in another script is "other language" whatever the grammar says of it, so
+  // PanGloss is not asked. It stays in the result, so it still shows in its group with its counts.
+  const outside = new Map(words.map((w) => [w, outsideScript(w, deps.scripts)]));
+  const asked = words.filter((w) => !ignored(w) && !outside.get(w));
   const v = await deps.verdicts(asked, signal);
   if (!v.ok) return v;
   const rejected = asked.filter((w) => {
     const s = v.value.get(w)?.status;
-    return s === "misspelled" && !outsideScript(w, deps.scripts);
+    return s === "misspelled";
   });
   const claimed = new Set<string>();
   for (const a of deps.acceptors) {
@@ -56,7 +59,7 @@ export async function classifyOwnWords(
         routing: "own",
         ...(ignored(w) ? {} : { status: v.value.get(w)?.status ?? "skipped" }),
         acceptedElsewhere: claimed.has(w),
-        outsideScript: outsideScript(w, deps.scripts),
+        outsideScript: outside.get(w) ?? false,
         ignored: ignored(w),
       }),
     );

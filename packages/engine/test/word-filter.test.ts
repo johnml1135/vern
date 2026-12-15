@@ -205,6 +205,25 @@ describe("classifyOwnWords", () => {
     expect(asked).toEqual([["kitabu", "livre"]]);
   });
 
+  it("never asks the grammar about a word wholly in another script, and still lists it as other language (#234)", async () => {
+    const sent: string[] = [];
+    const r = await classifyOwnWords(["kitabu", "привет"], {
+      verdicts: async (words) => {
+        sent.push(...words);
+        return {
+          ok: true as const,
+          value: new Map(words.map((w) => [w, { status: "misspelled" as const }])),
+        };
+      },
+      acceptors: [],
+      ignored: new Set(),
+      scripts: ["Latn"],
+    });
+    if (!r.ok) throw new Error("unexpected");
+    expect(sent).toEqual(["kitabu"]);
+    expect(r.value.get("привет")).toBe("other-language");
+  });
+
   it("passes an acceptor's error on", async () => {
     const r = await classifyOwnWords(["a"], {
       verdicts: verdicts({}),
