@@ -73,6 +73,7 @@ try {
     );
   } else console.log(`stems: ${stems.error.code}: ${stems.error.message}`);
   const times = [];
+  const ends = {};
   for (const w of unknown.slice(0, 20)) {
     const t = performance.now();
     const r = await engine.suggest(w, { maxSuggestions: 5 });
@@ -81,6 +82,8 @@ try {
       break;
     }
     times.push(performance.now() - t);
+    const end = `${r.value.status}, ${r.value.complete ? "complete" : `stopped: ${r.value.stopReason ?? "?"}`}`;
+    ends[end] = (ends[end] ?? 0) + 1;
   }
   if (times.length) {
     times.sort((a, b) => a - b);
@@ -88,6 +91,7 @@ try {
     console.log(
       `suggest, ${times.length} unknown words one by one: median ${q(0.5)} ms, p90 ${q(0.9)} ms, max ${times[times.length - 1].toFixed(0)} ms`,
     );
+    console.log(`suggest outcomes: ${JSON.stringify(ends)}`);
   }
 } finally {
   await engine.dispose?.();

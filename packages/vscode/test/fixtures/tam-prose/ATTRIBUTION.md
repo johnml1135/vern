@@ -27,6 +27,16 @@ trademark. These two files are modified (markers and numbers removed), so they c
 only here, as the copyright holder, "Biblica, Inc.". The text is the Open Indian Tamil Contemporary Version, not an
 official Biblica edition.
 
+## What Biblica requires of a modified copy (`ruth.txt`, `jonah.txt`)
+
+From <https://ebible.org/tamtcv/copyright.htm> and <https://ebible.org/tamtcv/> (quoted exactly):
+
+- Copyright notice: "Copyright © 2005, 2020, 2022 by Biblica, Inc." (the page prints it with the Open Indian Tamil Contemporary Version title; the title's trademark marks are left off because these files are modified).
+- Attribution: "The original work by Biblica, Inc. is available for free at www.biblica.com and open.bible."
+- Changes made, as the page asks ("you must indicate what changes you have made"): the changes are in the Sources table above (USFM markers, headings, chapter and verse numbers and footnotes removed; one verse or poetry line per line). The wording of the verses is not changed.
+- No endorsement: the eBible licence text says "If you make any changes to the text, you must indicate that you did so in a way that makes it clear that the original licensor is not necessarily endorsing your changes." So: Biblica, Inc. does not necessarily endorse these changes.
+- "You must also make your derivative work available under the same license (CC BY-SA)." These files are.
+
 ## Licence check
 
 Vern's repository is MIT. Shipping a CC BY-SA 4.0 data folder next to MIT code is fine as separate, marked data: the
