@@ -30,6 +30,7 @@ import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
 import { setSetting } from "../suite/settings.ts";
+import { WebviewDriver } from "../suite/webview-driver.ts";
 
 // The integration suite (#218, "definition of done" item 1): the real pinned PanGloss and the public tam sample
 // grammar on a generated real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word
@@ -1126,6 +1127,32 @@ suite("vern integration on the tam sample", () => {
           },
         ]);
       });
+      // #318: the preview's text is markdown-it-fwmd's HTML. Every gloss of the real-sized Guide is a plain table with
+      // its language on each cell, the numbers count over the whole Guide, and nothing is drawn by vern's old markup.
+      {
+        const { parse: parseText, glossBlocks: allGlosses } = await import("@vern/fwmd");
+        const driver = await WebviewDriver.connect();
+        try {
+          const frame = await driver.frameWith(".vern-guide-html table.gloss", 60_000);
+          const glosses = allGlosses(parseText(real)).length;
+          assert.ok(glosses >= 180, `the generated Guide has ${glosses} glosses`);
+          assert.strictEqual(await frame.locator("table.gloss").count(), glosses);
+          assert.strictEqual(
+            await frame.locator("table.gloss tr.tx td:not([lang])").count(),
+            0,
+            "every word of a gloss carries its language",
+          );
+          assert.strictEqual(await frame.locator("figure.vern-guide-gloss").count(), 0);
+          const numbers = await frame.locator(".example-number").allInnerTexts();
+          assert.strictEqual(
+            numbers.at(-1),
+            `(${numbers.length})`,
+            "examples are numbered 1..n over the Guide",
+          );
+        } finally {
+          await driver.close();
+        }
+      }
       await takeScreenshot("gloss-guide-view", { theme: "both", settleMs: 3000 });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 

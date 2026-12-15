@@ -142,12 +142,6 @@ export function runSpec(run: Run, systems: Systems, labels: ExampleLabels): Spec
   return span;
 }
 
-/** A paragraph of runs; an empty one is a hidden spacer. */
-export function paragraphSpec(runs: Run[], systems: Systems, labels: ExampleLabels): Spec {
-  if (runs.length === 0) return h("p", { class: "vern-guide-empty", "aria-hidden": "true" });
-  return h("p", {}, ...runs.map((r) => runSpec(r, systems, labels)));
-}
-
 const cells = (row: Cell[], systems: Systems, labels: ExampleLabels, tag: "th" | "td") =>
   row.map((c) => h(tag, {}, ...c.map((r) => runSpec(r, systems, labels))));
 
