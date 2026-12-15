@@ -134,6 +134,9 @@ export interface VernApi {
   refreshSpell(): Promise<void>;
   /** The text of the spell status item (features/spell-status.ts), for the document in the active editor. For tests. */
   spellStatusText(): string;
+  /** The text and tooltip of the language status item (features/language-lens.ts) for the active editor. For tests. */
+  languageStatusText(): string;
+  languageStatusTooltip(): string;
   /** How many findings VS Code holds as diagnostics for a document (a window of them for a large one, #283). */
   spellMarked(uri: vscode.Uri): number;
   /** The Root finder's model (features/root-finder.ts): count, run and read its rows without a webview. For tests. */
@@ -685,7 +688,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     hasProject: () => session.project !== undefined && session.index !== undefined,
   });
 
-  registerLanguageLens(context, {
+  const languageLens = registerLanguageLens(context, {
     shown,
     analysis: () => analysis,
     languages,
@@ -1012,6 +1015,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     spellFindings: (uri) => spell.findings(uri),
     refreshSpell: () => spell.refreshAll(),
     spellStatusText: () => String(spellStatus.item.text),
+    languageStatusText: () => languageLens.statusText(),
+    languageStatusTooltip: () => languageLens.statusTooltip(),
     spellMarked: (uri) => spell.markedOf(uri),
     rootFinder: rootFinder.controller,
     getProject: project,

@@ -95,7 +95,16 @@ const settings = () => {
  * until a check has answered the declared word characters per language. Sentence detection waits for PanGloss #916, so a span's language is its
  * declared one, or "(assumed) primary" where nothing is declared. Logic is in `LanguageLensController`.
  */
-export function register(context: vscode.ExtensionContext, deps: LanguageLensDeps): void {
+/** What the status item shows, for the integration tests. */
+export interface LanguageLensFeature {
+  statusText(): string;
+  statusTooltip(): string;
+}
+
+export function register(
+  context: vscode.ExtensionContext,
+  deps: LanguageLensDeps,
+): LanguageLensFeature {
   const code = loadCodeExtractors(context.extensionPath);
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
   item.command = BREAKDOWN;
@@ -432,6 +441,10 @@ export function register(context: vscode.ExtensionContext, deps: LanguageLensDep
     }),
   );
   refreshAll();
+  return {
+    statusText: () => String(item.text),
+    statusTooltip: () => String(item.tooltip ?? ""),
+  };
 }
 
 /** The Configure flow's QuickPick and InputBox, one at a time; Escape dismisses the whole flow. */
