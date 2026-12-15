@@ -38,6 +38,7 @@ import {
   type SymbolKind,
 } from "./guide-outline.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
+import { publishAfterRead } from "./guide-publish.ts";
 import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps } from "./guide-queries.ts";
 import { debounced, queryRefresher, refreshTimings } from "./guide-query-refresh.ts";
 import { guideReferences } from "./guide-references.ts";
@@ -315,11 +316,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
     // A re-check queued by an edit can run after the file closed; publishing then would leave findings for a closed file (#391).
     if (doc.languageId !== "fwmd" || doc.isClosed) return;
-    const version = doc.version;
     if (!isLarge(doc)) return publishDiagnostics(doc, readDoc(doc));
-    void readAsync(doc).then((read) => {
-      if (read && !doc.isClosed && doc.version === version) publishDiagnostics(doc, read);
-    });
+    void publishAfterRead(doc, readAsync(doc), (read) => publishDiagnostics(doc, read));
   };
 
   // ---- Problems panel: the Guide checks' findings (#14) ----
