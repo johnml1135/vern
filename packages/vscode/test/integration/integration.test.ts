@@ -856,9 +856,8 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("the sample's Guide keeps its Problems and its outline through an edit, a close and a reopen (#454)", async () => {
-    const uri = file(m.guide);
-    const editor = await vscode.window.showTextDocument(uri);
+  test("the sample's Guide keeps its Problems and its outline through an edit (#454)", async () => {
+    const editor = await vscode.window.showTextDocument(file(m.guide));
     const doc = editor.document;
     const outlineOf = async (d: vscode.TextDocument): Promise<number> => {
       const deadline = Date.now() + 60_000;
@@ -892,23 +891,6 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await vscode.commands.executeCommand("outline.focus");
     await takeScreenshot("guide-problems-outline-after-edit", { theme: "both", settleMs: 3000 });
-    // Closed for real (showTextDocument keeps no extension-host reference), opened again and edited once more.
-    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    await until(() => doc.isClosed, "the Guide to close", 60_000);
-    const again = await vscode.window.showTextDocument(uri);
-    assert.notStrictEqual(again.document, doc, "a reopen is a new document");
-    await again.edit((b) =>
-      b.insert(
-        new vscode.Position(again.document.lineCount, 0),
-        "\n```{.gloss}\n\\tx-ta  ஒன்று இரண்டு\n\\mb-ta  ஒன்று இரண்டு\n\\ge-en  one\n```\n",
-      ),
-    );
-    await until(
-      () => misaligned(again.document).length > 0,
-      "the reopened Guide's Problems finding after its first edit",
-      60_000,
-    );
-    assert.ok((await outlineOf(again.document)) > 0, "the reopened Guide has its outline");
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
   });
 

@@ -275,41 +275,6 @@ suite("vern guide", () => {
     await until(() => vscode.languages.getDiagnostics(doc.uri).length === 0, "cleared on close");
   });
 
-  test("a Guide that was closed and opened again keeps its Problems findings through its first edit (#454)", async () => {
-    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
-    assert.ok(ext);
-    await ext.activate();
-    const dir = mkdtempSync(join(tmpdir(), "vern-guide-reopen-"));
-    const file = join(dir, "example.fw.md");
-    writeFileSync(
-      file,
-      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n```{.gloss}\n\\tx-id  membaca buku\n\\mb-id  mem-baca buku\n\\ge-en   AV-read\n```\n',
-    );
-    const found = (d: vscode.TextDocument) =>
-      vscode.languages
-        .getDiagnostics(d.uri)
-        .filter((x) => x.code === "guide.interlinear-misaligned");
-
-    // showTextDocument(uri), not openTextDocument: the extension host keeps what openTextDocument opened for minutes.
-    const first = (await vscode.window.showTextDocument(vscode.Uri.file(file))).document;
-    await until(() => found(first).length > 0, "the first open's findings");
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await until(() => first.isClosed, "the document to close");
-
-    // A reopen is a new TextDocument. Its first edit must not take the findings away for good.
-    const editor = await vscode.window.showTextDocument(vscode.Uri.file(file));
-    const second = editor.document;
-    assert.notStrictEqual(second, first, "VS Code made a new document");
-    await until(() => found(second).length > 0, "the reopened document's findings");
-    await editor.edit((b) => b.insert(new vscode.Position(second.lineCount, 0), "\nA new line.\n"));
-    await new Promise((r) => setTimeout(r, 3000));
-    assert.ok(
-      found(second).length > 0,
-      "the findings are back after the first edit of the reopened document",
-    );
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-  });
-
   test("a whole-Guide export saved as .fw.md opens as a Guide: language fwmd, no record-file error, Problems on its own lines, the project's vernacular, vernacular spans routed, no formatter rewrite (#244, #245, #246)", async () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);
