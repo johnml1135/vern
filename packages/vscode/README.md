@@ -39,7 +39,7 @@ Each platform build contains one pinned PanGloss executable, sha256-checked when
 
 ## Preview status
 
-Vern is a Preview release. Settings and commands may change between minor versions, and every release's notes list the changes that break something. It stays Preview until 1.0. Planned and not yet available: spelling suggestions for vernacular words, dictionary checking with PanGloss, live checks of added roots and sentence language detection. A flagged word offers **Ignore** and **Add to the word list** and the Root Finder's "Add stem" for now.
+Vern is a Preview release. Settings and commands may change between minor versions, and every release's notes list the changes that break something. It stays Preview until 1.0. Planned and not yet available: spelling suggestions for vernacular words, dictionary checking with PanGloss, live checks of added roots and sentence language detection. A flagged word offers **This word is fine** and, for linguists, adding it to the grammar as a new word.
 
 ## More
 

@@ -46,16 +46,15 @@ Hover over the underlined word.
 
 Press `Ctrl+.` (or click **Quick Fix…**) with the cursor on the word.
 
-![The Quick Fix menu: suggested words, then Ignore, Add to the word list, and three entries marked "for linguists"](img/spell-tamil-quickfix.light.png)
+![The Quick Fix menu: suggested words, then This word is fine, and the entries marked "for linguists"](img/spell-tamil-quickfix.light.png)
 
 ![The same menu in the dark theme](img/spell-tamil-quickfix.dark.png)
 
 **What you should see**
 
 - **Change to …**: up to five close words the grammar does accept. Pick one and the word is replaced.
-- **Ignore "…"** and **Add "…" to the word list** keep the word in the file but stop the underline; they write `.pangloss/ignore.ta.txt` or `.pangloss/words.ta.txt` in your folder, one word per line, which you can edit or share. The grammar itself does not change.
-- If the grammar can propose it, **Add "…" as a new word: noun** adds the word to the grammar in that category.
-- The last three entries say **(for linguists)** and you can skip them: **Add "…" with details** adds the word with a category of your choice and a meaning, **Edit the words added to the grammar** opens the list of those additions, and **Show the grammar's reading of "…"** opens the panel for the word.
+- **This word is fine: stop marking "…"** is the one entry that says "I know this word, stop underlining it". It keeps the word in `.pangloss/words.ta.txt` in your folder, one word per line, which you can edit or share. The grammar itself does not change.
+- Below it, entries that say **(for linguists)** change the grammar and you can skip them: if the grammar can propose it, **Add "…" as a new word: noun (for linguists)** adds the word to the grammar in that category; **Add "…" with details** adds the word with a category of your choice and a meaning, **Edit the words added to the grammar** opens the list of those additions, and **Show the grammar's reading of "…"** opens the panel for the word.
 
 **If it does not work**
 
@@ -88,7 +87,7 @@ Run on the real sample: the whole check of a 56,000-line word list with about 9,
 
 ### Writer
 
-Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her, and in the long list the squiggles are where she looks and the status item gives her the count she asked for, with Next Misspelling to go through them, without a setting or a morphology term; the only word she has to learn is "recognized". The menu now keeps the words she needs ("Ignore", "word list", "as a new word") above the entries marked "(for linguists)", so she can see which ones to skip; the hover says "not recognized" and the tooltip tells her what to try next. No gap left here.
+Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word list. The three steps above work for her, and in the long list the squiggles are where she looks and the status item gives her the count she asked for, with Next Misspelling to go through them, without a setting or a morphology term; the only word she has to learn is "recognized". The menu now has one entry for her, "This word is fine", above everything marked "(for linguists)" (adding a word to the grammar is among them), so she can see which ones to skip; the hover says "not recognized" and the tooltip tells her what to try next. No gap left here.
 
 ### Translator
 

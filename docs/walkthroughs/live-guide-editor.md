@@ -90,7 +90,7 @@ Choosing one runs the same action as in the text editor.
 
 | Light | Dark |
 |---|---|
-| ![The squiggle's tooltip and the quick-fix menu listing Ignore "x", Add "x" to the word list and three entries marked "(for linguists)"](img/live-guide-tam-quick-fixes-light.png) | ![The same in a dark theme](img/live-guide-tam-quick-fixes-dark.png) |
+| ![The squiggle's tooltip and the quick-fix menu listing This word is fine and the entries marked "(for linguists)"](img/live-guide-tam-quick-fixes-light.png) | ![The same in a dark theme](img/live-guide-tam-quick-fixes-dark.png) |
 
 With no project open, the card says why it did not run ("No FieldWorks project is open"); with a project open but its
 engine not yet loaded it says so, and fills in by itself when the engine loads (a Guide never starts an engine). In the
@@ -164,7 +164,7 @@ the references as plain spaces, and the source form (isolated left-to-right) onl
 She meets the language block and `lang=` in a file she writes in. The words she needs are "a stretch in Arabic, right to left"; the file says it as `{lang=ar dir=rtl}`, which the page shows dimmed over the block and then draws as Arabic. Gap: nothing offers the tag list while she types it, and a file that still says `ws=` shows a warning in the Problems panel with `lang=` named, but is not converted for her (no automatic conversion, by decision).
 
 Touched only when a Guide is open; spell squiggles appear in the live editor as in the text editor, and a quick fix
-(Ignore "x", Add "x" to the word list, and the entries marked "(for linguists)") is offered from the squiggle's tooltip. The walkthrough works. Squiggles, Guide-check Problems and spell checking also follow a Guide that is open only in the live editor (#267).
+(This word is fine, and the entries marked "(for linguists)") is offered from the squiggle's tooltip. The walkthrough works. Squiggles, Guide-check Problems and spell checking also follow a Guide that is open only in the live editor (#267).
 Gap: Problems-panel clicks reveal the line in the text editor, not in the live editor (#273).
 
 ### The Academic

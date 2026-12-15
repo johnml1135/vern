@@ -21,7 +21,7 @@ Terms follow [GLOSSARY.md](../GLOSSARY.md). Sizes are the owner's real projects,
 - **Goals.** Spell-check a draft; accept a correction or say "this word is fine"; trust that a quiet page means correct.
 - **Data.** One draft of 500 to 5,000 words, a growing folder of drafts, and sometimes a 50,000-word list pasted in to check.
 - **Skills.** Fluent in the language and its writing; competent with a word processor. Lacks morphology terms ("stem", "class", "gloss", "parse"), regular expressions, FieldWorks, JSON and settings files.
-- **Workflows.** Spell check in the editor, quick fixes (Fix to, Ignore, Add to the word list), the language status bar.
+- **Workflows.** Spell check in the editor, quick fixes (Fix to, This word is fine), the language status bar.
 - **It works when** every word the grammar cannot read is marked, nothing is marked twice, nothing needs a setting, and a skipped file says so on the file.
 
 ## The Translator
