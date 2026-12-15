@@ -68,6 +68,8 @@ export interface FwmdEditorApi {
   authorityText(uri: vscode.Uri): string | undefined;
   /** How many updates the host's authority for the document has had (a push is made against this). */
   authorityVersion(uri: vscode.Uri): number | undefined;
+  /** How many pushes the workbench turned away because the document moved, and the host made again. */
+  retries(): number;
   /** How many times the two sides could not be reconciled and the webview was reset. */
   resyncs(): number;
   /** Uncaught errors, rejected promises and blocked resources (CSP) the page reported, oldest first. */
@@ -108,6 +110,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   const log = vscode.window.createOutputChannel("Vern Live Guide", { log: true });
   context.subscriptions.push(log);
   let resyncs = 0;
+  let retries = 0;
   let sessionCounter = 0;
 
   function sessionFor(document: vscode.TextDocument, webview: vscode.Webview): SyncSession {
@@ -206,6 +209,9 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       onResync: () => {
         resyncs++;
       },
+      onRetry: () => {
+        retries++;
+      },
       report: (message) => {
         log.error(message);
         if (pageErrors.length < 200) pageErrors.push(message);
@@ -285,6 +291,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     },
     authorityText: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.text,
     authorityVersion: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.version,
+    retries: () => retries,
     resyncs: () => resyncs,
     pageErrors: () => pageErrors,
   };

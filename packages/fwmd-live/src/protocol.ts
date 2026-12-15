@@ -45,7 +45,14 @@ export type Response =
 
 export type HostToWeb =
   /** A fresh session: replace the document. Sent on open, and again whenever the two sides could not be reconciled. */
-  | { type: "init"; session: number; text: string; config: LiveConfig }
+  | {
+      type: "init";
+      session: number;
+      text: string;
+      config: LiveConfig;
+      /** The page's typing in flight is not to be merged over `text`: the host took it (it is in `text`) or refused it. */
+      drop: boolean;
+    }
   /** Updates `from` .. `from + updates.length` of the session's log; the client's own are its confirmations. */
   | { type: "updates"; session: number; from: number; updates: WireUpdate[] }
   | { type: "config"; config: LiveConfig }

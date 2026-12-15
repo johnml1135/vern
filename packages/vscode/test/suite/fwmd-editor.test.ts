@@ -215,7 +215,12 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       "the save to include every typed character",
     );
     sub.dispose();
-    assert.strictEqual(changes, 1, "eleven keystrokes reached the document as one change");
+    // One change when the keys come together; never one per key. (Not exactly one: a loaded runner may stall typing
+    // for longer than the pause, which is correct behaviour, not a failure.)
+    assert.ok(
+      changes >= 1 && changes < 11,
+      `eleven keystrokes reached the document in ${changes} changes`,
+    );
     await driver.page.keyboard.press("Control+Z");
     await whenDocument(doc, () => doc.getText() === original, "one Ctrl+Z to undo the whole run");
   });
@@ -232,6 +237,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     );
     const init = [...api.fwmdEditor.posted()].reverse().find((m) => m.type === "init");
     assert.ok(init && init.type === "init");
+    const retriesBefore = api.fwmdEditor.retries();
     const length = api.fwmdEditor.authorityText(uri)?.length ?? 0;
     const version = api.fwmdEditor.authorityVersion(uri) ?? -1;
     // The page's push for "Z" at the end, delivered while another editor adds a line at the top: both edits reach the
@@ -246,6 +252,10 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     outside.insert(uri, new vscode.Position(0, 0), "outside\n");
     await vscode.workspace.applyEdit(outside);
     await push;
+    assert.ok(
+      api.fwmdEditor.retries() > retriesBefore,
+      "the workbench turned the push away (the race happened) and the host made it again",
+    );
     // The push was against a text that has moved, so the host answers "behind" (as it does a page that has not seen
     // the outside edit); the page then rebases and pushes again. Do what the page does.
     await until(

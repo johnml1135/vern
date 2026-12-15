@@ -134,7 +134,7 @@ A plain `.md` file counts as a Guide too when its front matter has `fwmd: 1`: it
 Older Guides written with `ws=` need `lang=` instead; `ws=` is no longer understood (the Problems panel says so).
 
 Typing is sent to the file when you pause (about 0.4 s), when you leave the page and when you save, so a run of
-typing is one undo step and **Ctrl+S** never saves without the last characters (#272). The Linguist's check: type a
+typing is one undo step (closing the tab in the last 0.4 s after typing, without leaving the page first, can drop those characters) and **Ctrl+S** never saves without the last characters (#272). The Linguist's check: type a
 word, press **Ctrl+Z** once, the whole word goes. Undo is one stack in order of time, the same as in VS Code's text editor on the same file: after another editor changed the file, the first **Ctrl+Z** undoes that change and the next one your typing.
 
 ## Persona review

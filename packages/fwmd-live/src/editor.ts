@@ -61,8 +61,79 @@ export interface FwmdEditor {
 const SEVERITY = { 1: "error", 2: "warning", 3: "info", 4: "hint" } as const;
 
 /**
+ * The text changes that turn `before` into `after`, by whole lines: lines both texts share stay where they are, so
+ * typing between two distant changes keeps its place. A text too big for the line table is one changed stretch.
+ */
+function lineChanges(
+  before: string,
+  after: string,
+): { from: number; to: number; insert: string }[] {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head]) head++;
+  let tail = 0;
+  while (
+    tail < a.length - head &&
+    tail < b.length - head &&
+    a[a.length - 1 - tail] === b[b.length - 1 - tail]
+  )
+    tail++;
+  const n = a.length - head - tail;
+  const m = b.length - head - tail;
+  const offsets = (lines: string[]) => {
+    const out = [0];
+    for (const l of lines) out.push((out.at(-1) ?? 0) + l.length + 1);
+    return out;
+  };
+  const oa = offsets(a);
+  const ob = offsets(b);
+  const stretch = (i: number, j: number, i2: number, j2: number) => ({
+    from: Math.min(oa[i] ?? 0, before.length),
+    to: Math.min(oa[i2] ?? 0, before.length),
+    insert: after.slice(Math.min(ob[j] ?? 0, after.length), Math.min(ob[j2] ?? 0, after.length)),
+  });
+  if (n === 0 && m === 0) return [];
+  if (n * m > 4_000_000) return [stretch(head, head, head + n, head + m)];
+  // Longest common subsequence of the middle lines.
+  const w = m + 1;
+  const table = new Uint32Array((n + 1) * w);
+  for (let i = n - 1; i >= 0; i--)
+    for (let j = m - 1; j >= 0; j--)
+      table[i * w + j] =
+        a[head + i] === b[head + j]
+          ? (table[(i + 1) * w + j + 1] ?? 0) + 1
+          : Math.max(table[(i + 1) * w + j] ?? 0, table[i * w + j + 1] ?? 0);
+  const out: { from: number; to: number; insert: string }[] = [];
+  let i = 0;
+  let j = 0;
+  let si = -1;
+  let sj = -1;
+  const close = () => {
+    if (si >= 0) out.push(stretch(head + si, head + sj, head + i, head + j));
+    si = -1;
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && a[head + i] === b[head + j]) {
+      close();
+      i++;
+      j++;
+    } else {
+      if (si < 0) {
+        si = i;
+        sj = j;
+      }
+      if (j >= m || (i < n && (table[(i + 1) * w + j] ?? 0) >= (table[i * w + j + 1] ?? 0))) i++;
+      else j++;
+    }
+  }
+  close();
+  return out;
+}
+
+/**
  * The changes typed but not yet confirmed, moved from the confirmed text `base` onto `next` (the host's new text):
- * a three-way merge in which the host's change is the one replaced stretch between `base` and `next`.
+ * a three-way merge in which the host's changes are the line differences between `base` and `next`.
  */
 function unconfirmedOver(state: EditorState, base: Text, next: string): ChangeSet | undefined {
   const updates = sendableUpdates(state);
@@ -70,19 +141,23 @@ function unconfirmedOver(state: EditorState, base: Text, next: string): ChangeSe
   const mine = updates.map((u) => u.changes).reduce((a, b) => a.compose(b));
   if (mine.length !== base.length) return undefined;
   const before = base.toString();
-  let start = 0;
-  while (start < before.length && start < next.length && before[start] === next[start]) start++;
-  let end = 0;
-  while (
-    end < before.length - start &&
-    end < next.length - start &&
-    before[before.length - 1 - end] === next[next.length - 1 - end]
-  )
-    end++;
-  const theirs = ChangeSet.of(
-    { from: start, to: before.length - end, insert: next.slice(start, next.length - end) },
-    before.length,
-  );
+  // Typing is never lost to a bad diff: a table that does not rebuild `next` falls back to one changed stretch.
+  let theirs = ChangeSet.of(lineChanges(before, next), before.length);
+  if (theirs.apply(base).toString() !== next) {
+    let start = 0;
+    while (start < before.length && start < next.length && before[start] === next[start]) start++;
+    let end = 0;
+    while (
+      end < before.length - start &&
+      end < next.length - start &&
+      before[before.length - 1 - end] === next[next.length - 1 - end]
+    )
+      end++;
+    theirs = ChangeSet.of(
+      { from: start, to: before.length - end, insert: next.slice(start, next.length - end) },
+      before.length,
+    );
+  }
   return mine.map(theirs);
 }
 
@@ -341,7 +416,7 @@ export function createFwmdEditor(
       case "init": {
         performance.mark("fwmd:init:start");
         session = msg.session;
-        // Typing that was on its way may or may not have reached the document: only what was never sent is merged.
+        // Typing that was on its way and that the host took (or refused) is not merged; the rest is merged over the new text.
         const wasPushing = pushing;
         pushing = false;
         clearTimeout(pushTimer);
@@ -351,7 +426,8 @@ export function createFwmdEditor(
         const state = stateFor(msg.text, msg.config, id);
         if (view) {
           // What was typed and not yet confirmed is not thrown away: it is moved onto the host's new text.
-          const typed = wasPushing ? undefined : unconfirmedOver(view.state, base, msg.text);
+          const typed =
+            wasPushing && msg.drop ? undefined : unconfirmedOver(view.state, base, msg.text);
           const head = Math.min(view.state.selection.main.head, msg.text.length);
           const scroll = view.scrollDOM.scrollTop;
           view.setState(state);

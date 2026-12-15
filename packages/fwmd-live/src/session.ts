@@ -30,6 +30,8 @@ export interface SessionDeps {
    * true if its config changed (the page is then told, and types again).
    */
   onExternalChange?(): boolean;
+  /** A push was turned away because the document moved, and is made again. */
+  onRetry?(): void;
   /** The page reported an uncaught error or a blocked resource. */
   report?(message: string): void;
 }
@@ -44,6 +46,8 @@ export class SyncSession {
   #chain: Promise<unknown> = Promise.resolve();
   #pending = 0;
   #inflight: LineEdit[] | undefined;
+  /** The page's push in flight was taken or refused: its typing is not to be merged after the next `init`. */
+  #drop = false;
 
   constructor(deps: SessionDeps) {
     this.#deps = deps;
@@ -58,6 +62,8 @@ export class SyncSession {
 
   init(): void {
     this.#inflight = undefined;
+    const drop = this.#drop;
+    this.#drop = false;
     const d = this.#deps;
     this.authority = new DocAuthority(d.port.getText(), d.nextSession());
     d.post({
@@ -65,6 +71,7 @@ export class SyncSession {
       session: this.authority.session,
       text: this.authority.text,
       config: d.config(),
+      drop,
     });
     this.sendDiagnostics();
   }
@@ -90,6 +97,7 @@ export class SyncSession {
     const a = this.authority;
     const d = this.#deps;
     if (!a || msg.session !== a.session) return;
+    this.#drop = false;
     // The document moved and its events are queued behind this push: let them go first (they bring the authority up
     // to date, so this push is then answered as "behind") instead of editing at stale positions.
     if (this.#pending > 0) {
@@ -122,15 +130,18 @@ export class SyncSession {
         // Not a refusal: the document moved while the edit was on its way, and the workbench will not edit a text it
         // has not seen. The authority has not taken the keystrokes; the document's events go first (they reach the
         // page as updates it rebases its typing over), then the push is made again.
+        d.onRetry?.();
         if (attempt >= MAX_RETRIES) this.resync();
         else void this.run(() => this.push(msg, attempt + 1));
         return;
       }
       d.onRejected?.();
+      this.#drop = true;
       this.resync();
       return;
     }
     prepared.commit();
+    this.#drop = true;
     this.#sendSince(a, msg.version);
   }
 
@@ -174,9 +185,10 @@ export class SyncSession {
 
   /**
    * Asks the page to push what it has typed and waits until the document has it, so a save never leaves out the
-   * last characters. Gives up after `timeoutMs` (a page that is gone must not hold the save).
+   * last characters. Gives up after `timeoutMs`, under VS Code's own wait for a save participant (a page that is gone
+   * must not hold the save).
    */
-  flush(timeoutMs = 2000): Promise<void> {
+  flush(timeoutMs = 1000): Promise<void> {
     if (!this.ready || !this.authority) return Promise.resolve();
     const token = ++this.#flushCount;
     return new Promise<void>((resolve) => {
