@@ -191,11 +191,32 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         // gloss written by hand (the engine is not asked): the caret in வா, then in ன்.
         const rows = F.locator(".cm-fw-picker-item");
         const glossPick = async (from: number, to: number, form: string, index_: number) => {
-          const line = docText()
-            .split("\n")
-            .findIndex((l) => l.startsWith("\\mb-ta  வா-ன்"));
-          assert.ok(line >= 0, "the hand-made gloss is in the document");
-          await caretAt(line, from, to);
+          // Put the caret on the morpheme; the page shows its hint ("... picks another gloss") once it is there. The
+          // line is found again on each try, because the document may have moved under a reveal.
+          let line = -1;
+          const trace: string[] = [];
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const all = docText().split("\n");
+            line = all.findIndex((l) => l.startsWith("\\mb-ta  வா-ன்"));
+            assert.ok(line >= 0, "the hand-made gloss is in the document");
+            await caretAt(line, from, to);
+            const hinted = await until(
+              async () =>
+                (
+                  await F.locator(".cm-fw-toolbar-hint")
+                    .innerText()
+                    .catch(() => "")
+                ).includes("+G picks another gloss"),
+              "the gloss hint",
+              8_000,
+            ).then(
+              () => true,
+              () => false,
+            );
+            trace.push(`try ${attempt}: line ${line} of ${all.length}, hint ${hinted}`);
+            if (hinted) break;
+          }
+          console.log(`[picker] ${trace.join("; ")}`);
           const senses = morphemeSenses(index, project, form);
           assert.ok(senses.length > index_, `${form} has ${senses.length} senses`);
           await hit(button("Gloss"));
