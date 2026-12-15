@@ -257,6 +257,55 @@ describe("OpenDocuments", () => {
     expect(rec.latest()?.version).toBe(started);
   });
 
+  it("a 50,000-line Guide typed in without a pause: the outline's read keeps arriving, nothing is published for an old version, an older ask never cancels a newer one", async () => {
+    const { docs, calls } = setup(1500, 10_000);
+    const body = Array.from({ length: 50_000 }, (_, i) => `line ${i}`).join("\n");
+    const doc = new FakeDoc("a", body);
+    docs.open(doc);
+    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
+    const published: number[] = [];
+    const seen: number[] = [];
+    // Typing every 200 ms for 35 s. Each keystroke asks for the outline's read (the newest ask replaces the older).
+    let older: Promise<unknown> = Promise.resolve();
+    for (let t = 0; t < 175; t++) {
+      older = docs.read("a", doc.version);
+      doc.edit(`${body}\n${t}`);
+      docs.change(doc);
+      // An ask for the version just left is answered undefined and does not touch the newer ask.
+      expect(await docs.read("a", doc.version - 1)).toBeUndefined();
+      const newer = docs.read("a", doc.version);
+      void newer.then((r) => {
+        if (!r) return;
+        seen.push(r.version);
+        if (r.version === rec.version) rec.publish(r.version, () => published.push(r.version));
+      });
+      vi.advanceTimersByTime(200);
+      // Each read takes 2 s: the worker finishes the oldest running one.
+      const running = calls.find((c) => !c.signal.aborted && c.text !== "done");
+      if (running && t % 10 === 9) running.finish("outline");
+      await Promise.resolve();
+    }
+    await older;
+    // Reads started on the maximum wait, not on a pause that never came.
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    expect(calls.every((c) => !c.signal.aborted)).toBe(true);
+    // The outline got newer data again and again while the user typed (each from an older version) ...
+    expect(seen.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(seen).size).toBe(seen.length);
+    // ... and nothing was published for a version the document had already left.
+    expect(published).toEqual([]);
+    expect(rec.latest()?.version).toBeLessThan(rec.version);
+    // The user stops: one current-version read follows, and it publishes.
+    vi.advanceTimersByTime(1500);
+    for (const c of calls.filter((c) => !c.signal.aborted)) c.finish("final");
+    await Promise.resolve();
+    const last = docs.read("a", rec.version);
+    for (const c of calls) c.finish("final");
+    const r = await last;
+    expect(r?.version).toBe(rec.version);
+    expect(rec.publish(rec.version, () => published.push(rec.version))).toBe(true);
+  });
+
   it("invalidate forgets finished reads and throws away one in flight", async () => {
     const { docs, calls } = setup();
     const doc = new FakeDoc("a", "one");
