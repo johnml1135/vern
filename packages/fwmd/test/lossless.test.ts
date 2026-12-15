@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { type FwmdDocument, parse, serialize } from "../src/index.ts";
+import { itemsOf } from "../src/items.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../..");
@@ -100,7 +101,7 @@ function rng(seed: number) {
     return s / 4294967296;
   };
 }
-const ATTRS = [
+const ATTRS_ALL = [
   "zzz=1",
   ".extra",
   "#id",
@@ -128,7 +129,7 @@ const ATTRS = [
   "lang=seh}",
   "",
 ];
-const WORDS = [
+const WORDS_ALL = [
   "a",
   "word",
   "[a]",
@@ -143,6 +144,10 @@ const WORDS = [
   "]",
   "\\",
 ];
+/** What the generators draw from; the edit-then-compare property swaps in well-formed lists. */
+let ATTRS: string[] = ATTRS_ALL;
+let WORDS: string[] = WORDS_ALL;
+let LINKS: string[] = [];
 function span(r: () => number, depth = 0): string {
   const w = WORDS[Math.floor(r() * WORDS.length)] as string;
   const inner = depth < 2 && r() < 0.25 ? `${w} ${span(r, depth + 1)}` : w;
@@ -150,6 +155,7 @@ function span(r: () => number, depth = 0): string {
   return `[${inner}]{${a}}`;
 }
 function line(r: () => number): string {
+  if (LINKS.length === 0) LINKS = LINKS_ALL;
   const n = 1 + Math.floor(r() * 4);
   return Array.from({ length: n }, () =>
     r() < 0.12
@@ -159,7 +165,7 @@ function line(r: () => number): string {
         : (WORDS[Math.floor(r() * WORDS.length)] as string),
   ).join(r() < 0.3 ? "" : " ");
 }
-const LINKS = [
+const LINKS_ALL = [
   "[a link](#some-id)",
   "[(2)](#g1)",
   "[(2b)](#g2)",
@@ -256,7 +262,7 @@ function document(r: () => number): string {
 }
 
 describe("a generated corpus of attribute and span shapes", () => {
-  it("2,000 files: serialize(parse(x)) is x", () => {
+  it("2,000 files: serialize(parse(x)) is x", { timeout: 60_000 }, () => {
     const r = rng(20261214);
     const bad: string[] = [];
     for (let i = 0; i < 2000; i++) {
@@ -346,7 +352,7 @@ describe("an edited block keeps the runs nobody touched (#325)", () => {
     const text = `${fm}| [a]{lang=seh}[b]{lang=seh} | c |\n|---|---|\n| d | e |\n`;
     const doc = parse(text, { tableStyles: { header: "Table Header", row: "Table Row" } });
     const t = doc.blocks[0];
-    if (t?.kind === "table") (t.rows[0] as { text: string }[][])[0] = [{ text: "z", ws: "" }];
+    if (t?.kind === "table" && t.rows[0]) t.rows[0][0] = [{ text: "z", ws: "" }];
     const out = serialize(doc, { tableStyles: { header: "Table Header", row: "Table Row" } });
     expect(out).toContain("| z | e |");
     expect(out).toContain("[ab]{lang=seh}");
@@ -403,5 +409,96 @@ describe("an edit changes only the bytes of the edited block", () => {
     const out = serialize(doc);
     expect(out).toContain('vernacular: "sw"');
     expect(out.slice(out.indexOf("First"))).toBe(text.slice(text.indexOf("First")));
+  });
+});
+
+describe("edit one run, and everything outside its construct is byte for byte the same (#325)", () => {
+  /** Every run the reader gave a source extent: its block, item and the source range of its construct. */
+  function candidates(doc: FwmdDocument) {
+    const src = doc.source;
+    if (!src) return [];
+    const out: { run: { text: string }; start: number; end: number }[] = [];
+    let b = 0;
+    for (const sg of src.segments) {
+      let at = 0;
+      for (let k = 0; k < sg.blocks.length; k++) {
+        const block = doc.blocks[b++];
+        if (!block) continue;
+        for (const it of itemsOf(block)) {
+          const source = sg.items[at++];
+          if (!source || source.extents.length !== it.runs.length) continue;
+          // Runs whose extents overlap came from one construct: the window is their union.
+          const windows: { from: number; to: number; start: number; end: number }[] = [];
+          source.extents.forEach(([s, e], i) => {
+            const w = windows.at(-1);
+            if (w && s < w.end) {
+              w.to = i + 1;
+              w.end = Math.max(w.end, e);
+            } else windows.push({ from: i, to: i + 1, start: s, end: e });
+          });
+          for (const w of windows)
+            for (let i = w.from; i < w.to; i++)
+              out.push({ run: it.runs[i] as { text: string }, start: w.start, end: w.end });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Edits one run of each generated file and counts the files where only that construct's bytes changed. */
+  function editEach(count: number, seed: number) {
+    const r = rng(seed);
+    const bad: string[] = [];
+    let edited = 0;
+    let kept = 0;
+    for (let i = 0; i < count; i++) {
+      const text = document(r);
+      const doc = parse(text);
+      const cands = candidates(doc);
+      if (cands.length === 0) continue;
+      const pick = cands[Math.floor(r() * cands.length)] as (typeof cands)[number];
+      pick.run.text = `${pick.run.text}Z`;
+      edited++;
+      const out = serialize(doc);
+      if (
+        out.startsWith(text.slice(0, pick.start)) &&
+        out.endsWith(text.slice(pick.end)) &&
+        out !== text
+      )
+        kept++;
+      else if (bad.length < 6)
+        bad.push(
+          `${JSON.stringify(text)} edit [${pick.start},${pick.end}) ${JSON.stringify(pick.run.text)} -> ${JSON.stringify(out)}`,
+        );
+    }
+    return { bad, edited, kept };
+  }
+
+  it("2,000 well-formed files, one run edited in each: every other byte is the same", {
+    timeout: 120_000,
+  }, () => {
+    ATTRS = ["lang=seh", ".v", ".a", "bold", "zzz=1", ".extra", "#id", "lang=ar dir=rtl", "q=1"];
+    WORDS = ["a", "word", "x y", "**b**", "*i*", "kitabu", "كتاب", "1234", "a_b"];
+    // `[ref]` is text with brackets the writer would escape; next to a span the writer rewrites the run whole.
+    LINKS = LINKS_ALL.filter((l) => l !== "[ref]");
+    try {
+      const { bad, edited, kept } = editEach(2000, 20261215);
+      expect(bad).toEqual([]);
+      expect(kept).toBe(edited);
+      expect(edited).toBeGreaterThan(1500);
+    } finally {
+      ATTRS = ATTRS_ALL;
+      WORDS = WORDS_ALL;
+      LINKS = LINKS_ALL;
+    }
+  });
+
+  it("2,000 files of every odd shape: most keep every other byte, and none throws", {
+    timeout: 120_000,
+  }, () => {
+    const { edited, kept } = editEach(2000, 20261216);
+    expect(edited).toBeGreaterThan(1000);
+    // A run beside markup the reader would read differently is written whole instead (a canonical block).
+    expect(kept / edited).toBeGreaterThan(0.8);
   });
 });

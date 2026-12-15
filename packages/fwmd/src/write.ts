@@ -788,16 +788,36 @@ function patchItem(runs: Run[], c: Ctx, env: ItemEnv): string | undefined {
     }
   }
   if (!best) return undefined;
+  return patchRuns(best, runs, c, env, patch.text, false);
+}
+
+/**
+ * The inline text of one item with its changed runs written from the model and the rest copied from `text`. `framed`
+ * says the copied text is spliced into its own block, so a newline in it keeps the source's own line prefix.
+ */
+function patchRuns(
+  best: Fit,
+  runs: Run[],
+  c: Ctx,
+  env: ItemEnv,
+  text: string,
+  framed: boolean,
+): string | undefined {
   const { cand, units, pre, suf } = best;
-  const text = patch.text;
-  const before = pre.units === 0 ? cand.src.start : (units[pre.units - 1] as Unit).end;
-  const afterAt = units.length - suf.units;
-  const after = suf.units === 0 ? cand.src.end : (units[afterAt] as Unit).start;
-  const head = text.slice(cand.src.start, before);
-  const tail = text.slice(after, cand.src.end);
+  // The old units from `pre.units` up to the suffix are replaced; markup that made no run before or after them stays.
+  const changedEnd = units.length - suf.units;
+  const from =
+    pre.units < changedEnd
+      ? (units[pre.units] as Unit).start
+      : pre.units > 0
+        ? (units[pre.units - 1] as Unit).end
+        : cand.src.start;
+  const to = pre.units < changedEnd ? (units[changedEnd - 1] as Unit).end : from;
+  const head = text.slice(cand.src.start, from);
+  const tail = text.slice(to, cand.src.end);
   const mid = runs.slice(pre.runs, runs.length - suf.runs);
   const whole = pre.runs === runs.length && pre.units === units.length;
-  if (NO_NEWLINE.includes(cand.kind) && /\n/.test(head + tail)) return undefined;
+  if (!framed && NO_NEWLINE.includes(cand.kind) && /\n/.test(head + tail)) return undefined;
   if (whole) {
     cand.used = true;
     return text.slice(cand.src.start, cand.src.end);
@@ -820,13 +840,14 @@ function patchItem(runs: Run[], c: Ctx, env: ItemEnv): string | undefined {
       (space.test(middle.at(-1) ?? "") && space.test(tail[0] ?? "")))
   )
     return undefined;
-  const open = "([{";
-  const shut = ")]}";
-  const seam = (middle + tail)[0] ?? "";
-  if (head !== "" && open.includes(seam) && shut.includes(head.at(-1) ?? "x")) return undefined;
-  const last = (head + middle).at(-1) ?? "";
-  if (tail !== "" && middle !== "" && shut.includes(last) && open.includes(tail[0] ?? "x"))
+  if (framed && NO_NEWLINE.includes(cand.kind) && middle.includes("\n")) return undefined;
+  // Markup that touches markup the reader would read together: `]` then `(`, `[` or `{`; `)` or `}` then `{`.
+  const risky = (before: string, after: string) =>
+    (before === "]" && "([{".includes(after)) ||
+    ((before === ")" || before === "}") && after === "{");
+  if (head !== "" && middle + tail !== "" && risky(head.at(-1) ?? "", (middle + tail)[0] ?? ""))
     return undefined;
+  if (tail !== "" && middle !== "" && risky(middle.at(-1) ?? "", tail[0] ?? "")) return undefined;
   cand.used = true;
   return head + middle + tail;
 }
@@ -1034,6 +1055,69 @@ function bodyText(blocks: Block[], c: Ctx, options: WriteOptions): string {
   return normalized.map((b) => writeBlock(b, c, st)).join("\n\n");
 }
 
+const withoutRuns = (b: Block): string =>
+  JSON.stringify(b, (k, v) => (k === "runs" || k === "range" ? undefined : v));
+
+/**
+ * An edited block written as its own source with the runs that changed written over their extents: the block's frame
+ * (markers, fences, attributes, the line ends and spaces between its lines) stays as the author wrote it. Undefined
+ * when anything but runs changed (a heading's level, a list's items, a div's language) or a run's source is unknown.
+ */
+function spliceBlock(
+  blocks: Block[],
+  sg: SourceMap["segments"][number],
+  text: string,
+  c: Ctx,
+  start: "first" | "line",
+): string | undefined {
+  if (blocks.length !== sg.blocks.length) return undefined;
+  const edits: { start: number; end: number; text: string }[] = [];
+  let at = 0;
+  for (let k = 0; k < blocks.length; k++) {
+    const neu = blocks[k] as Block;
+    const orig = JSON.parse(sg.blocks[k] as string) as Block;
+    if (orig.kind !== neu.kind || withoutRuns(orig) !== withoutRuns(neu)) return undefined;
+    const was = itemsOf(orig);
+    const now = itemsOf(neu);
+    if (was.length !== now.length) return undefined;
+    const implicit = orig.kind === "div" ? (orig.lang ?? "") : c.implicit;
+    const ctx: Ctx = { ...c, implicit };
+    for (let n = 0; n < was.length; n++, at++) {
+      const a = (was[n] as Item).runs;
+      const b = (now[n] as Item).runs;
+      if (JSON.stringify(a) === JSON.stringify(b)) continue;
+      const source = sg.items[at];
+      if (!source || b.length === 0 || !isPatchKind(orig.kind)) return undefined;
+      const env: ItemEnv = {
+        kind: orig.kind,
+        start:
+          orig.kind === "heading"
+            ? "none"
+            : start === "first" && k === 0 && n === 0
+              ? "first"
+              : "line",
+        ...(orig.kind === "heading" ? { heading: true } : {}),
+      };
+      const cand: Cand = { kind: orig.kind, implicit, runs: a, src: source, used: false };
+      const fit = fitOf(cand, b);
+      if (!fit) return undefined;
+      const inline = patchRuns(fit, b, ctx, env, text, true);
+      if (inline === undefined) return undefined;
+      edits.push({ start: source.start, end: source.end, text: inline });
+    }
+  }
+  if (edits.length === 0) return undefined;
+  edits.sort((x, y) => x.start - y.start);
+  let out = "";
+  let pos = sg.start;
+  for (const e of edits) {
+    if (e.start < pos || e.end > sg.end) return undefined;
+    out += text.slice(pos, e.start) + e.text;
+    pos = e.end;
+  }
+  return out + text.slice(pos, sg.end);
+}
+
 /** The items of the stretches an edited block may come from, with the source of their runs. */
 function patchSource(src: SourceMap, segs: Set<number>): PatchSource {
   const cands: Cand[] = [];
@@ -1085,7 +1169,9 @@ function serializeLossless(doc: FwmdDocument, src: SourceMap, options: WriteOpti
   const c = context(doc, options);
   const text = src.text;
   const json = doc.blocks.map((b) => JSON.stringify(b));
-  type Item = { kind: "kept"; seg: number } | { kind: "new"; blocks: Block[]; segs: Set<number> };
+  type Item =
+    | { kind: "kept"; seg: number; text?: string }
+    | { kind: "new"; blocks: Block[]; segs: Set<number> };
   const items: Item[] = [];
   let seg = 0;
   let i = 0;
@@ -1115,6 +1201,28 @@ function serializeLossless(doc: FwmdDocument, src: SourceMap, options: WriteOpti
     } else {
       const last = items.at(-1);
       const b = doc.blocks[i] as Block;
+      // An edit of the block the reader made here: its own source with the changed runs written over.
+      const sg = src.segments[seg];
+      if (sg && sg.blocks.length > 0) {
+        const n = sg.blocks.length;
+        const next = json[i + n];
+        const spliced = spliceBlock(
+          doc.blocks.slice(i, i + n),
+          sg,
+          text,
+          c,
+          items.length === 0 ? "first" : "line",
+        );
+        if (
+          spliced !== undefined &&
+          !(next !== undefined && sg.blocks.every((j, o) => json[i + 1 + o] === j))
+        ) {
+          items.push({ kind: "kept", seg, text: spliced });
+          seg++;
+          i += n;
+          continue;
+        }
+      }
       // The stretches this block may be an edit of: the ones the reader made just ahead, whose runs it may still hold.
       const near = new Set<number>();
       for (let k = seg; k < Math.min(src.segments.length, seg + LOOKAHEAD); k++) near.add(k);
@@ -1156,7 +1264,7 @@ function serializeLossless(doc: FwmdDocument, src: SourceMap, options: WriteOpti
       } else if (prev.kind === "kept" && prev.seg === it.seg - 1) {
         out += text.slice((src.segments[prev.seg] as SourceMap["segments"][number]).end, s.start);
       } else out += "\n\n";
-      out += text.slice(s.start, s.end);
+      out += it.text ?? text.slice(s.start, s.end);
     } else {
       if (prev) out += "\n\n";
       else if (!fmEdited && src.frontMatterEnd > 0) out += "\n";
