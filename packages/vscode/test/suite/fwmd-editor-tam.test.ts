@@ -169,16 +169,21 @@ suite("vern live Guide editor on the tam sample", () => {
         await menu.first().waitFor({ timeout: 30_000 });
         const titles = await menu.allInnerTexts();
         console.log("FIXES", JSON.stringify(titles));
-        // The exact menu for a word the grammar rejects, in order: add it as a stem in each class PanGloss v0.40.0 ranks for it
-        // (one stem, up to three entries, best first), accept it as a word, edit the added words,
-        // show its analysis, then the lightbulb's own "Modify".
+        // The menu for a word the grammar rejects, in order: add it as a stem in each class PanGloss v0.41.0 ranks for it (one
+        // stem, up to three entries, best first, each named by PanGloss's class name and up to three of its roots, never
+        // an id), accept it as a word, edit the added words, show its analysis, then the lightbulb's own "Modify".
+        const adds = titles
+          .map((t) => t.trim())
+          .filter((t) => t.startsWith(`Add "${nonWord}" as a new word: `));
+        assert.ok(adds.length >= 1 && adds.length <= 3, `one to three add-word entries: ${adds}`);
+        for (const t of adds) {
+          assert.match(t, /^Add ".*" as a new word: .+ \(e\.g\. [^()]+\) \(for linguists\)$/);
+          assert.doesNotMatch(t, /sig_/);
+        }
         assert.deepStrictEqual(
-          titles.map((t) => t.trim()),
+          titles.map((t) => t.trim()).filter((t) => !adds.includes(t)),
           [
             `This word is fine: stop marking "${nonWord}" (kept in .pangloss/words.ta.txt)`,
-            `Add "${nonWord}" as a new word: n (for linguists)`,
-            `Add "${nonWord}" as a new word: n [Addressee (person, deity, kin, name or personified noun)] (for linguists)`,
-            `Add "${nonWord}" as a new word: n [LV-patu host] (for linguists)`,
             `Add "${nonWord}" with details (for linguists)...`,
             "Edit the words added to the grammar (for linguists)...",
             `Show the grammar's reading of "${nonWord}" (for linguists)`,
