@@ -72,6 +72,8 @@ interface Manifest {
     dir: string;
     mixed: { docx: string; odt: string; paragraphs: string[] };
     edited: { docx: string; paragraphs: string[] };
+    suggest: { docx: string; word: string };
+    markedEn: { docx: string; paragraphs: string[]; ignoredRuns: number };
     longMarked: { docx: string; paragraphs: number; misspelling: string };
   };
   notTextFiles: string[];
@@ -1713,6 +1715,63 @@ suite("vern integration on the tam sample", () => {
         await takeScreenshot("draft-view-spell", { theme: "both", settleMs: 3000 });
         await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       }
+    }
+
+    // A misspelling PanGloss has suggestions for: the quick fixes are Copy suggestion, never an edit (#405).
+    {
+      const editor = await shown(d.suggest.docx);
+      const doc = editor.document;
+      await until(
+        () => marked(doc.uri).includes(d.suggest.word),
+        "the misspelling to be marked",
+        120_000,
+      );
+      const at = doc.positionAt(
+        api.spellFindings(doc.uri).find((f) => f.word === d.suggest.word)?.start ?? 0,
+      );
+      editor.selection = new vscode.Selection(at, at);
+      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        doc.uri,
+        doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at),
+        vscode.CodeActionKind.QuickFix.value,
+      );
+      assert.ok(
+        actions.every((a) => a.edit === undefined),
+        "no quick fix edits the view",
+      );
+      const copies = actions.filter((a) => a.title.startsWith("Copy suggestion"));
+      assert.ok(copies.length > 0, `Copy suggestion entries for ${d.suggest.word}`);
+      const arg = copies[0]?.command?.arguments?.[0] as string;
+      await vscode.commands.executeCommand("vern.draft.copySuggestion", arg);
+      assert.strictEqual(
+        await vscode.env.clipboard.readText(),
+        arg,
+        "the suggestion is on the clipboard",
+      );
+      await vscode.commands.executeCommand("editor.action.quickFix");
+      await takeScreenshot("draft-copy-suggestion", { theme: "both", settleMs: 3000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+
+    // Tamil that Word marked en-US (its usual default) is not routed as English: the claim contradicts the script (#407).
+    {
+      const editor = await shown(d.markedEn.docx);
+      const doc = editor.document;
+      assert.strictEqual(doc.getText(), d.markedEn.paragraphs.join("\n"));
+      await until(() => marked(doc.uri).length > 0, "the Tamil misspelling to be marked", 120_000);
+      assert.deepStrictEqual(
+        marked(doc.uri),
+        [m.wordList.misspelling],
+        "Tamil marked en-US is checked as Tamil",
+      );
+      await until(() => api.draftLanguageStatus() !== "", "the ignored-language status", 30_000);
+      assert.strictEqual(
+        api.draftLanguageStatus(),
+        `$(info) ${d.markedEn.ignoredRuns} runs' language ignored: Tamil text marked en-US`,
+      );
+      await takeScreenshot("draft-language-ignored", { theme: "both", settleMs: 3000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
 
     // A draft of 4,000 paragraphs is checked in full: the misspelling on the last one is found (#214).

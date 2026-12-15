@@ -1,6 +1,6 @@
 import { OfficeRefused, readSource } from "@vern/extract";
 import * as vscode from "vscode";
-import { DRAFT_SCHEME, DraftReads, isDraftView } from "../draft-view.ts";
+import { DRAFT_SCHEME, DraftReads, ignoredText, isDraftView } from "../draft-view.ts";
 
 export const SHOW_DRAFT_COMMAND = "vern.draft.show";
 export const OPEN_DRAFT_EXTERNAL_COMMAND = "vern.draft.openExternal";
@@ -11,6 +11,8 @@ const REREAD_MS = 250;
 
 export interface DraftsFeature {
   reads: DraftReads;
+  /** The status bar line about ignored languages, for the integration test; empty when hidden. */
+  ignoredStatus(): string;
 }
 
 /** The view uri of a draft file, and the file of a view. */
@@ -51,6 +53,25 @@ export function register(
     watching.set(key, entry);
   }
 
+  // The runs whose declared language was not followed (it contradicts their script) are said on the status bar while
+  // the draft's view is the active editor.
+  const ignoredItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 90);
+  ignoredItem.name = "Vern draft languages";
+  let shownText = "";
+  function showIgnored(): void {
+    const uri = vscode.window.activeTextEditor?.document.uri;
+    const text =
+      uri && isDraftView(uri) ? ignoredText(reads.get(uri.toString())?.ignored) : undefined;
+    shownText = text ?? "";
+    if (text) {
+      ignoredItem.text = `$(info) ${text}`;
+      ignoredItem.tooltip =
+        "The draft marks this text with a language its letters are not written in (Word's default proofing language is often English). Vern checks it as your project's language instead. Set the proofing language in Word to change that.";
+      ignoredItem.show();
+    } else ignoredItem.hide();
+  }
+  context.subscriptions.push(ignoredItem, vscode.window.onDidChangeActiveTextEditor(showIgnored));
+
   const provider: vscode.TextDocumentContentProvider = {
     onDidChange: changed.event,
     async provideTextDocumentContent(view) {
@@ -61,7 +82,12 @@ export function register(
           fileOf(view).fsPath,
           await vscode.workspace.fs.readFile(fileOf(view)),
         );
-        reads.set(key, { text: read.text, languageRuns: read.languageRuns ?? [] });
+        reads.set(key, {
+          text: read.text,
+          languageRuns: read.languageRuns ?? [],
+          ...(read.languagesIgnored ? { ignored: read.languagesIgnored } : {}),
+        });
+        showIgnored();
         return read.text;
       } catch (e) {
         const reason =
@@ -83,6 +109,7 @@ export function register(
       w?.watcher.dispose();
       watching.delete(key);
       reads.delete(key);
+      showIgnored();
     }),
     {
       dispose() {
@@ -123,5 +150,5 @@ export function register(
       );
     }),
   );
-  return { reads };
+  return { reads, ignoredStatus: () => shownText };
 }
