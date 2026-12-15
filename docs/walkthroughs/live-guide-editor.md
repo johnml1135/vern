@@ -115,9 +115,12 @@ was converted; the file on disk is whatever you saved.
   can draw.
 - **The file is read-only** (a read-only file system, or a file VS Code will not edit). The page shows "This file is
   read-only" and does not take typing, instead of undoing every key.
-- **You type while a different editor changes the same lines.** The two sides are merged; if a change moves the very line
-  you are typing into at that instant, the page resets to the file and the last keystrokes are lost (the text editor
-  would have kept them; #275). This needs two editors changing one place within about a tenth of a second.
+- **You type while a different editor changes the same lines.** The two sides are merged. If another editor moves the
+  line you are typing into at that instant (a new line above it, say), VS Code turns your edit away because the text
+  changed under it; Vern takes the other change first, moves your typing over it and sends it again, so no keystroke is
+  lost and the page does not reset (#275). If the page does have to be reset (the two sides cannot be reconciled), what
+  you typed and had not yet sent is moved onto the new text instead of being thrown away.
+- **The same file is open in two live editors.** Each shows what the other types; neither loses a keystroke (#262).
 - **Something in the page breaks.** It is written to the **Vern Live Guide** output channel with the reason (blocked
   resource, script error), so a report can include it.
 - **A very long Guide.** A 1,650-line Guide opens in about half a second and a keystroke is drawn in about 15 to 25 ms;
@@ -130,7 +133,9 @@ for the `vernacular:` line at the top, and `.a` for the `analysis:` line. Text w
 A plain `.md` file counts as a Guide too when its front matter has `fwmd: 1`: it opens in the Guide language (checks, squiggles and the live editor's "Reopen With" menu), whatever its name. `.fw.md` is the name we recommend.
 Older Guides written with `ws=` need `lang=` instead; `ws=` is no longer understood (the Problems panel says so).
 
-Known gap: each keystroke is its own undo step (#272).
+Typing is sent to the file when you pause (about 0.4 s), when you leave the page and when you save, so a run of
+typing is one undo step and **Ctrl+S** never saves without the last characters (#272). The Linguist's check: type a
+word, press **Ctrl+Z** once, the whole word goes.
 
 ## Persona review
 

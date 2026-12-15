@@ -66,6 +66,8 @@ export interface FwmdEditorApi {
   receive(uri: vscode.Uri, msg: WebToHost): Promise<void>;
   /** The webview's replica of the document, as the host believes it (`\n` line ends). */
   authorityText(uri: vscode.Uri): string | undefined;
+  /** How many updates the host's authority for the document has had (a push is made against this). */
+  authorityVersion(uri: vscode.Uri): number | undefined;
   /** How many times the two sides could not be reconciled and the webview was reset. */
   resyncs(): number;
   /** Uncaught errors, rejected promises and blocked resources (CSP) the page reported, oldest first. */
@@ -99,7 +101,9 @@ async function renderHover(content: unknown): Promise<string> {
 
 export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps): FwmdEditorApi {
   const posted: HostToWeb[] = [];
-  const sessions = new Map<string, SyncSession>();
+  // One session per open live editor; a document can be open in several (each has its own page and authority, and
+  // another editor's change reaches a session as any outside change does).
+  const sessions = new Map<string, SyncSession[]>();
   const pageErrors: string[] = [];
   const log = vscode.window.createOutputChannel("Vern Live Guide", { log: true });
   context.subscriptions.push(log);
@@ -161,6 +165,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     return new SyncSession({
       port: {
         getText: () => document.getText(),
+        version: () => document.version,
         applyEdits: (edits) => {
           const edit = new vscode.WorkspaceEdit();
           for (const e of edits)
@@ -222,7 +227,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       });
       const session = sessionFor(document, panel.webview);
       const key = document.uri.toString();
-      sessions.set(key, session);
+      sessions.set(key, [...(sessions.get(key) ?? []), session]);
       const subs: vscode.Disposable[] = [
         panel.webview.onDidReceiveMessage((m: WebToHost) => void session.handle(m)),
         vscode.workspace.onDidChangeTextDocument((e) => {
@@ -234,6 +239,10 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
           }));
           session.onDocumentChange(changes);
         }),
+        // Ctrl+S must save what was just typed: the page pushes its pause-delayed typing first.
+        vscode.workspace.onWillSaveTextDocument((e) => {
+          if (e.document === document) e.waitUntil(session.flush());
+        }),
         deps.onQueriesChanged(() => void panel.webview.postMessage({ type: "queriesChanged" })),
         vscode.languages.onDidChangeDiagnostics((e) => {
           if (e.uris.some((u) => u.toString() === key)) session.sendDiagnostics();
@@ -244,7 +253,9 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       ];
       panel.onDidDispose(() => {
         for (const s of subs) s.dispose();
-        sessions.delete(key);
+        const rest = (sessions.get(key) ?? []).filter((x) => x !== session);
+        if (rest.length > 0) sessions.set(key, rest);
+        else sessions.delete(key);
       });
     },
   };
@@ -252,7 +263,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(LIVE_GUIDE_VIEW_TYPE, provider, {
       webviewOptions: { retainContextWhenHidden: true },
-      supportsMultipleEditorsPerDocument: false,
+      supportsMultipleEditorsPerDocument: true,
     }),
     vscode.commands.registerCommand("vern.fwmd.openLive", async (arg?: vscode.Uri) => {
       const uri = arg ?? vscode.window.activeTextEditor?.document.uri;
@@ -270,9 +281,10 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   return {
     posted: () => posted,
     receive: async (uri, msg) => {
-      await sessions.get(uri.toString())?.handle(msg);
+      await sessions.get(uri.toString())?.at(-1)?.handle(msg);
     },
-    authorityText: (uri) => sessions.get(uri.toString())?.authority?.text,
+    authorityText: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.text,
+    authorityVersion: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.version,
     resyncs: () => resyncs,
     pageErrors: () => pageErrors,
   };

@@ -27,7 +27,10 @@ document.addEventListener("securitypolicyviolation", (e) =>
 );
 
 if (root) {
-  const editor = createFwmdEditor(root, (m: WebToHost) => vscode.postMessage(m));
+  const editor = createFwmdEditor(root, (m: WebToHost) => vscode.postMessage(m), {
+    // Typing becomes one undo step per pause, as in VS Code's own editor (#272).
+    pushDelayMs: 400,
+  });
   window.addEventListener("message", (e: MessageEvent<HostToWeb>) => editor.receive(e.data));
   // The browser harness reads and drives the editor through this; VS Code never sets the flag.
   if ((window as { __FWMD_DEBUG__?: boolean }).__FWMD_DEBUG__)

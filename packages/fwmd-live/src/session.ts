@@ -8,6 +8,8 @@ import type { HostToWeb, Request, Response, WebToHost, WireDiagnostic } from "./
 /** What the session needs of the document it edits. */
 export interface DocumentPort {
   getText(): string;
+  /** Changes with every change of the document (`TextDocument.version`). */
+  version(): number;
   /** Applies the edits (all in the coordinates of the text before) as one undoable change. */
   applyEdits(edits: LineEdit[]): Promise<boolean>;
 }
@@ -155,6 +157,28 @@ export class SyncSession {
     if (this.#pending === 0 && normalizeEol(d.port.getText()) !== a.text) this.resync();
   }
 
+  #flushes = new Map<number, () => void>();
+  #flushCount = 0;
+
+  /**
+   * Asks the page to push what it has typed and waits until the document has it, so a save never leaves out the
+   * last characters. Gives up after `timeoutMs` (a page that is gone must not hold the save).
+   */
+  flush(timeoutMs = 2000): Promise<void> {
+    if (!this.ready || !this.authority) return Promise.resolve();
+    const token = ++this.#flushCount;
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.#flushes.delete(token);
+        resolve();
+      };
+      const timer = setTimeout(done, timeoutMs);
+      this.#flushes.set(token, done);
+      this.#deps.post({ type: "flush", token });
+    });
+  }
+
   handle(msg: WebToHost): Promise<void> {
     return this.run(async () => {
       switch (msg.type) {
@@ -164,6 +188,9 @@ export class SyncSession {
           return;
         case "push":
           await this.push(msg);
+          return;
+        case "flushed":
+          this.#flushes.get(msg.token)?.();
           return;
         case "error":
           this.#deps.report?.(msg.message);
