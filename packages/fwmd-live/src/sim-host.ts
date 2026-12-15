@@ -82,6 +82,9 @@ export class SimHost {
     return this.document.version;
   }
   /** How many changes the shared document has had. */
+  /** How many times the session copied the document's whole text. */
+  textReads = 0;
+
   get edits(): number {
     return this.document.edits;
   }
@@ -93,8 +96,12 @@ export class SimHost {
     this.applyDelayMs = opts.applyDelayMs ?? 0;
     this.session = new SyncSession({
       port: {
-        getText: () => this.text,
+        getText: () => {
+          this.textReads++;
+          return this.text;
+        },
         version: () => this.version,
+        lineCount: () => this.text.split("\n").length,
         applyEdits: async (edits) => {
           // The extension host stamps the edit with the version it knows; the workbench turns it away if the text moved.
           const stamped = this.version;

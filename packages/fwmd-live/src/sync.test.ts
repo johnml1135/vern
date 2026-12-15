@@ -387,6 +387,7 @@ describe("a reset caused by a push keeps the typing the host did not take", () =
     if (!view) throw new Error("no view");
     // The document changes with no event reaching the host: the next push finds the two texts differ and resets.
     host.document.text = `silent\n${SAMPLE}`;
+    host.document.version++; // VS Code counts every change
     view.dispatch({ changes: { from: view.state.doc.length - 1, insert: "K" } });
     await settle();
     expect(host.resyncs).toBe(1);
@@ -407,6 +408,7 @@ describe("a reset moves typing between distant outside edits to the right place"
     view.dispatch({ changes: { from: at, insert: "MID" } });
     // Two distant changes the host never reported, then a reset.
     host.document.text = `top\n${SAMPLE}END`;
+    host.document.version++; // VS Code counts every change
     host.session.resync();
     await settle();
     await host.session.flush();
@@ -425,6 +427,7 @@ describe("typing on a line an outside edit changed (#355)", () => {
     view.dispatch({ changes: { from: at, insert: "MID" } });
     // The same line is replaced from outside, and the two sides are reset before the typing was sent.
     host.document.text = SAMPLE.replace("second paragraph", "HOST line");
+    host.document.version++; // VS Code counts every change
     host.session.resync();
     await settle();
     await host.session.flush();
@@ -454,6 +457,7 @@ describe("a resync a push did not cause keeps the typing (#355)", () => {
     expect(host.text.startsWith("A---")).toBe(true);
     // Later the document changes without an event the host can follow, and an event finds the two texts differ.
     host.document.text = `silent\n${host.text}`;
+    host.document.version++; // VS Code counts every change
     host.session.onDocumentChange([
       { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "" },
     ]);
@@ -530,5 +534,42 @@ describe("a reveal from the host (a Problems click, #273)", () => {
   it("is refused before the page is up", () => {
     const host = new SimHost(SAMPLE);
     expect(host.session.reveal({ line: 1, character: 0 })).toBe(false);
+  });
+});
+
+describe("the cap on findings", () => {
+  const item = (i: number) => ({
+    start: { line: 0, character: 0 },
+    end: { line: 0, character: 1 },
+    severity: 1 as const,
+    message: `m${i}`,
+  });
+  it("says how many of how many findings are shown, and says nothing when all are", async () => {
+    const { editor, settle, parent } = open(SAMPLE);
+    await settle();
+    const note = () => parent.querySelector<HTMLElement>(".cm-fw-findings-note");
+    expect(note()?.hidden).toBe(true);
+    editor.receive({ type: "diagnostics", items: [item(1), item(2)] as never, total: 12345 });
+    expect(note()?.hidden).toBe(false);
+    expect(note()?.textContent).toBe("2 of 12,345 findings shown (errors first)");
+    editor.receive({ type: "diagnostics", items: [item(1), item(2)] as never, total: 2 });
+    expect(note()?.hidden).toBe(true);
+    editor.destroy();
+  });
+});
+
+describe("the cost of a key", () => {
+  it("never copies the document's whole text for a push or its echo (#264)", async () => {
+    const { host, editor, settle } = open(SAMPLE);
+    await settle();
+    const before = host.textReads;
+    for (let i = 0; i < 5; i++) {
+      editor.view?.dispatch({ changes: { from: 0, insert: "k" }, selection: { anchor: 1 } });
+      await settle();
+    }
+    expect(host.text.startsWith("kkkkk")).toBe(true);
+    expect(host.textReads).toBe(before);
+    expect(host.resyncs).toBe(0);
+    editor.destroy();
   });
 });
