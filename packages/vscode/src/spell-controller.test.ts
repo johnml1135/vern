@@ -609,6 +609,22 @@ describe("SpellController pre-screen (#234)", () => {
     expect(t.shares[0]?.[1]?.unknown).toBe(0);
   });
 
+  it("does not flag a word wholly in another script, even one that looks like one of ours (#198 waits)", async () => {
+    const t = setup({
+      words: [
+        // A Cyrillic look-alike of a Latin word, typed entirely in Cyrillic, in a Latin project.
+        word("\u043e\u0440", 0, "sw"),
+        // Latin transliteration in a Tamil project.
+        word("sellvaal", 4, "ta"),
+        word("kitabu", 13, "sw"),
+      ],
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked).toEqual(["kitabu"]);
+    expect(t.shares[0]?.[1]?.unknown).toBe(1);
+  });
+
   it("with no known script drops only the words that have no letter", async () => {
     const t = setup({ words: [word("hello", 0), word("2024", 6), word("___", 11)] });
     t.c.schedule(doc);

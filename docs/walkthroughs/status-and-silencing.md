@@ -8,7 +8,7 @@ For a Writer with a draft in the project's language. At the end you know how muc
 
 ## 1. Read the language item
 
-Open the file. The item at the bottom left (the globe) is first `ta 100% · not checked yet`: that is only the language your text declares. When **Spell: on** appears it changes.
+Open the file. The item at the bottom left (the globe) is first `ta · not checked yet` (no percentage: nothing was checked): that is only the language your text declares. When **Spell: on** appears it changes.
 
 ![One word of the story is unknown: the item says how many words were known](img/language-status-one-unknown.light.png)
 
@@ -21,9 +21,9 @@ Open the file. The item at the bottom left (the globe) is first `ta 100% · not 
 - `ta · 87% of words known` means 87 of every 100 checked words were known. 100% means every checked word was. Point at the item for the counts ("N words checked: K known, M not known").
 - With several languages in the file the item lists each one's share of the known words and then the known share.
 - `(assumed) ta · 0% of words known`: nothing was known, so Vern assumes the language the file declares.
-- Words you marked fine, and words with no letter in the language's script (English, numbers, code), are not counted.
+- The percentage counts word occurrences. Words you marked fine, and words with no letter in the language's script (English, numbers, code), are not counted. A word wholly in another script is not checked at all, even one that looks like one of yours (a Cyrillic look-alike of a Latin word, Latin transliteration in a Tamil file); only a word that mixes scripts is flagged, until whole-word look-alikes are handled ([#198](https://github.com/johnml1135/vern/issues/198)).
 
-**If it does not work:** `not checked yet` stays when Spell is off or the file is not read; click **Spell** on the status bar for the reason.
+**If it does not work:** `not checked yet` stays when the file is not read; with spell check off it says `spell check is off`; click **Spell** on the status bar for the reason.
 
 ## 2. Say a word is fine
 

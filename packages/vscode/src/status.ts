@@ -113,7 +113,7 @@ export function languageStatus(
   const missing = w !== undefined && w.unknown > 0;
   const total = w ? w.known + w.unknown : 0;
   const knownLine = w
-    ? `${plural(total, "word")} checked: ${w.known} known, ${w.unknown} not known (${knownPercent(w)}% known).`
+    ? `${plural(total, "word")} checked: ${w.known} known, ${w.unknown} not known (${knownPercent(w)}% known). Counts word occurrences, leaving out words in another script and words marked fine.`
     : undefined;
   if (view.basis === "assumed") {
     if (!view.assumed) return undefined;
@@ -132,7 +132,10 @@ export function languageStatus(
   const more = b.shares.length - SHOWN_LANGUAGES;
   // One language among the known words says nothing a Writer can misread, so with words missing it stands alone.
   const alone = missing && shownShares.length === 1 && more <= 0;
-  const shown = shownShares.map((s) => (alone ? s.language : `${s.language} ${percent(s)}`));
+  // Before a check the shares are only what the text declares, so no percentage is shown (#230).
+  const shown = shownShares.map((s) =>
+    alone || !checked ? s.language : `${s.language} ${percent(s)}`,
+  );
   if (more > 0) shown.push(`+${more}`);
   if (missing) shown.push(`${knownPercent(w)}% of words known`);
   else if (!checked) shown.push(view.spellOff ? "spell check is off" : "not checked yet");

@@ -83,12 +83,10 @@ describe("languageStatus", () => {
   });
   it("shows one language alone and caps a long list", () => {
     expect(languageStatus(languageBreakdown([sp("swh", 5)]))?.text).toBe(
-      "$(globe) swh 100% \u00b7 not checked yet",
+      "$(globe) swh \u00b7 not checked yet",
     );
     const many = languageBreakdown([sp("a", 40), sp("b", 30), sp("c", 20), sp("d", 10)]);
-    expect(languageStatus(many)?.text).toBe(
-      "$(globe) a 40% · b 30% · c 20% · +1 · not checked yet",
-    );
+    expect(languageStatus(many)?.text).toBe("$(globe) a · b · c · +1 · not checked yet");
     expect(languageStatus(many)?.tooltip).toContain("d 10%");
   });
   it("is hidden when there is no text", () => {
@@ -127,6 +125,7 @@ describe("languageStatus basis (O30)", () => {
     expect(v?.text).toBe("$(globe) ta \u00b7 50% of words known");
     expect(v?.text).not.toContain("100%");
     expect(v?.tooltip).toContain("100 words checked: 50 known, 50 not known (50% known).");
+    expect(v?.tooltip).toContain("leaving out words in another script and words marked fine");
   });
 
   it("rounds the known share down, so 100% means every word", () => {
@@ -162,7 +161,7 @@ describe("languageStatus basis (O30)", () => {
 
   it("says before any check that the text was not checked yet", () => {
     const v = languageStatus(languageBreakdown([sp("ta", 5)]), { basis: "declared" });
-    expect(v?.text).toBe("$(globe) ta 100% \u00b7 not checked yet");
+    expect(v?.text).toBe("$(globe) ta \u00b7 not checked yet");
     expect(v?.tooltip).toContain("Not checked yet");
   });
 
@@ -171,7 +170,7 @@ describe("languageStatus basis (O30)", () => {
       basis: "declared",
       spellOff: true,
     });
-    expect(v?.text).toBe("$(globe) ta 100% \u00b7 spell check is off");
+    expect(v?.text).toBe("$(globe) ta \u00b7 spell check is off");
     expect(v?.tooltip).toContain("Spell check is off");
     expect(v?.tooltip).not.toContain("Not checked yet");
   });
