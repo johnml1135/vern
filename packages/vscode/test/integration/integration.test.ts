@@ -1298,7 +1298,14 @@ suite("vern integration on the tam sample", () => {
       `${percentKnown}% of words known`,
       `the header names the share of ${knownTokens} known and ${unknownTokens} unknown tokens`,
     );
+    // The header sits beside the title, so the side bar is widened for the picture: at its default width the title
+    // alone fills it.
+    await vscode.commands.executeCommand("workbench.action.focusSideBar");
+    for (let i = 0; i < 8; i++)
+      await vscode.commands.executeCommand("workbench.action.increaseViewWidth");
     await takeScreenshot("words-known-share", { theme: "both", settleMs: 2500 });
+    for (let i = 0; i < 8; i++)
+      await vscode.commands.executeCommand("workbench.action.decreaseViewWidth");
     // With spell check off there is no percent.
     const spellCfg = vscode.workspace.getConfiguration("vern");
     await spellCfg.update("spell.enabled", false, vscode.ConfigurationTarget.Global);
