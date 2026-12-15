@@ -6,6 +6,7 @@
 !media/**
 !syntaxes/**
 !dist/extension.cjs
+!dist/guide-worker.cjs
 !dist/pangloss.pin.json
 !dist/vern-sample.pin.json
 !dist/webview/**

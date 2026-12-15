@@ -1,5 +1,8 @@
 // The Grammar Guide in VS Code (issues #12, #13): a read-only tree and `vern-guide:` documents (L12), working copies
 // in the workspace (O2, L14), and the `fwmd` editor: diagnostics, formatter and a live preview (O6).
+
+import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 import { SEARCHABLE_EXTENSIONS } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
@@ -19,6 +22,8 @@ import { clearOnProjectChange, GuideQueryMemo } from "../guide-query-memo.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
+import { LARGE_GUIDE_LINES, type LargeGuideAnalysis } from "./guide-large.ts";
+import { LargeGuideReader } from "./guide-large-client.ts";
 import { insertLink } from "./guide-link-command.ts";
 import { guideOutline, type OutlineSymbol, type SymbolKind } from "./guide-outline.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
@@ -125,8 +130,18 @@ const severity = (f: Finding) =>
       ? vscode.DiagnosticSeverity.Warning
       : vscode.DiagnosticSeverity.Hint;
 
+const LARGE_NOTE =
+  "This Guide is very large: it is read in the background, and its checks and queries are off.";
+
 const toRange = (r: Finding["range"]) =>
   new vscode.Range(r.start.line, r.start.character, r.end.line, r.end.character);
+
+const toDiagnostic = (f: Finding): vscode.Diagnostic => {
+  const d = new vscode.Diagnostic(toRange(f.range), f.message, severity(f));
+  d.code = f.id;
+  d.source = "fwmd";
+  return d;
+};
 
 export function register(context: vscode.ExtensionContext, deps: GuideDeps): GuideApi {
   const rpcCalls: string[] = [];
@@ -150,6 +165,25 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const outlines = new VersionCache<ReturnType<typeof guideOutline>>();
   const readDoc = (doc: vscode.TextDocument): GuideRead =>
     reads.get(doc.uri.toString(), doc.version, () => read(doc.getText()));
+  // A very large Guide is read in a worker thread, never on the host: one analysis per document version, shared by the
+  // diagnostics, the outline and the scroll map; the host gets a small summary back (#264).
+  const isLarge = (doc: vscode.TextDocument) => doc.lineCount >= LARGE_GUIDE_LINES;
+  const largeReader = new LargeGuideReader(
+    () => new Worker(join(context.extensionPath, "dist", "guide-worker.cjs")),
+  );
+  context.subscriptions.push({ dispose: () => largeReader.dispose() });
+  const largeRuns = new VersionCache<Promise<LargeGuideAnalysis | undefined>>();
+  const largeDone = new Map<string, { version: number; analysis: LargeGuideAnalysis }>();
+  const largeOf = (doc: vscode.TextDocument): Promise<LargeGuideAnalysis | undefined> => {
+    const key = doc.uri.toString();
+    const version = doc.version;
+    return largeRuns.get(key, version, () =>
+      largeReader.analyse(key, version, doc.getText(), project()).then((a) => {
+        if (a) largeDone.set(key, { version, analysis: a });
+        return a;
+      }),
+    );
+  };
   const nodes = (): GuideNode[] => {
     const g = guide();
     return g ? guideNodes(g, project().analysis) : [];
@@ -201,13 +235,29 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
     if (doc.languageId !== "fwmd") return;
+    if (isLarge(doc)) {
+      const version = doc.version;
+      void largeOf(doc).then((a) => {
+        if (!a || doc.isClosed || doc.version !== version) return;
+        const found = a.findings.map(toDiagnostic);
+        const note = new vscode.Diagnostic(
+          new vscode.Range(0, 0, 0, 0),
+          `${LARGE_NOTE} ${
+            a.total > a.findings.length
+              ? `Showing ${a.findings.length} of ${a.total} findings, errors first.`
+              : ""
+          }`.trim(),
+          vscode.DiagnosticSeverity.Hint,
+        );
+        note.code = "vern.guide-large";
+        note.source = "fwmd";
+        found.unshift(note);
+        diagnostics.set(doc.uri, found);
+      });
+      return;
+    }
     const { document, isExport } = readDoc(doc);
-    const found = document.findings.map((f) => {
-      const d = new vscode.Diagnostic(toRange(f.range), f.message, severity(f));
-      d.code = f.id;
-      d.source = "fwmd";
-      return d;
-    });
+    const found = document.findings.map(toDiagnostic);
     // Format Document does nothing on an export; say why where the user will look.
     if (isExport) {
       const d = new vscode.Diagnostic(
@@ -235,6 +285,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     // A document VS Code keeps after its tab closed is not "open"; only shown working copies are checked.
     if (doc.languageId !== "fwmd" || doc.uri.scheme !== "file") return;
     if (!deps.shown.isShown(doc)) return;
+    // A very large Guide is not checked: that needs its whole parse on the host (#264).
+    if (isLarge(doc)) {
+      problems.delete(doc.uri);
+      return;
+    }
     const key = doc.uri.toString();
     const version = doc.version;
     const run = (problemRuns.get(key) ?? 0) + 1;
@@ -327,14 +382,16 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   };
 
   // ---- outline, folding and run lenses (#251, #250) ----
-  const outline = (doc: vscode.TextDocument) =>
-    outlines.get(doc.uri.toString(), doc.version, () => guideOutline(doc.getText()));
+  const outline = async (doc: vscode.TextDocument) =>
+    isLarge(doc)
+      ? ((await largeOf(doc))?.outline ?? { symbols: [], folds: [] })
+      : outlines.get(doc.uri.toString(), doc.version, () => guideOutline(doc.getText()));
   const symbols: vscode.DocumentSymbolProvider = {
-    provideDocumentSymbols: (doc) => outline(doc).symbols.map(toSymbol),
+    provideDocumentSymbols: async (doc) => (await outline(doc)).symbols.map(toSymbol),
   };
   const folding: vscode.FoldingRangeProvider = {
-    provideFoldingRanges: (doc) =>
-      outline(doc).folds.map(
+    provideFoldingRanges: async (doc) =>
+      (await outline(doc)).folds.map(
         (f) =>
           new vscode.FoldingRange(
             f.start,
@@ -347,7 +404,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const lenses: vscode.CodeLensProvider = {
     onDidChangeCodeLenses: lensesChanged.event,
     provideCodeLenses(doc) {
-      if (doc.uri.scheme !== "file") return [];
+      if (doc.uri.scheme !== "file" || isLarge(doc)) return [];
       const known = lastQueries.get(doc.uri.toString());
       return readGuideLenses(readDoc(doc), known?.version === doc.version ? known.results : []).map(
         (l) =>
@@ -421,6 +478,10 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   let quietUntil = 0;
   const linesOf = (doc: vscode.TextDocument): number[] => {
     const key = doc.uri.toString();
+    if (isLarge(doc)) {
+      const done = largeDone.get(key);
+      return done?.version === doc.version ? done.analysis.startLines : (starts?.lines ?? []);
+    }
     if (starts?.uri !== key || starts.version !== doc.version) {
       const lines = readStartLines(readDoc(doc));
       starts = { uri: key, version: doc.version, lines };
@@ -586,6 +647,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       notify();
       queriesChanged.fire();
       reads.clear();
+      largeRuns.clear();
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));
     }),
@@ -595,6 +657,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     }),
     vscode.workspace.onDidCloseTextDocument((d) => {
       reads.forget(d.uri.toString());
+      largeRuns.forget(d.uri.toString());
+      largeDone.delete(d.uri.toString());
+      largeReader.forget(d.uri.toString());
       outlines.forget(d.uri.toString());
       diagnostics.delete(d.uri);
       problems.delete(d.uri);

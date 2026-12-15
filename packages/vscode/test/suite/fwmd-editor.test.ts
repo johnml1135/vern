@@ -514,6 +514,16 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       await sleep(25);
     }
     const keyMs = await live.frame.evaluate(() => (window as unknown as { __lat: number[] }).__lat);
+    // The idle refresh reads the whole Guide, in a worker: the host must stay free while it does.
+    await new Promise<void>((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error("no diagnostics after the typing")), 120_000);
+      const sub = vscode.languages.onDidChangeDiagnostics((e) => {
+        if (!e.uris.some((u) => u.toString() === live.doc.uri.toString())) return;
+        clearTimeout(t);
+        sub.dispose();
+        resolve();
+      });
+    });
     clearInterval(heart);
     const hostBlockedMs = Math.round(worstGap);
     // Jump to the far end: the preview there waits for the parse, says so, and then finishes.
@@ -545,7 +555,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     assert.ok(median(hostMs) < 1_000, `median key to document ${median(hostMs)} ms`);
     assert.ok(p95(hostMs) < 2_000, `p95 key to document ${p95(hostMs)} ms`);
     assert.ok(
-      hostBlockedMs < 1_000,
+      hostBlockedMs < 250,
       `the extension host was blocked ${hostBlockedMs} ms while typing`,
     );
     assert.ok(live.openMs < 20_000, `opened in ${live.openMs} ms`);

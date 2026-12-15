@@ -1,3 +1,5 @@
+import { LARGE_GUIDE_LINES } from "./guide-large.ts";
+
 export const DEBOUNCE_MS = 150;
 /** A continuous writer (a build) must not hold results back for ever. */
 export const MAX_WAIT_MS = 2000;
@@ -54,8 +56,6 @@ export function queryRefresher(
   };
 }
 
-/** A Guide this long has whole-document work too heavy to run during typing (#264). */
-export const LARGE_GUIDE_LINES = 50_000;
 /** How long a very large Guide must be left alone before its diagnostics and problems are refreshed. */
 export const LARGE_IDLE_MS = 1500;
 

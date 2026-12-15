@@ -34,6 +34,16 @@ if (tests) {
   // Tree-sitter WASM for the code extractors; esbuild cannot bundle .wasm usefully, so ship the files.
   copyGrammars("dist");
   copyFileSync("../../THIRD-PARTY-NOTICES.md", "dist/THIRD-PARTY-NOTICES.md");
+  // The worker thread that reads a very large Guide off the extension host (#264).
+  await build({
+    entryPoints: ["src/features/guide-large-worker.ts"],
+    outfile: "dist/guide-worker.cjs",
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    sourcemap: true,
+  });
   await build({
     entryPoints: ["src/extension.ts"],
     outfile: "dist/extension.cjs",
