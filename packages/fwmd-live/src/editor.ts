@@ -31,6 +31,7 @@ import type {
   WireDiagnostic,
 } from "./protocol.ts";
 import { queryResults, setQueryResults } from "./queries.ts";
+import { cardStats } from "./widgets.tsx";
 
 /**
  * Focus anywhere inside the editor's own DOM counts (the search panel is part of it): a match the search selects
@@ -59,6 +60,8 @@ export interface FwmdEditor {
   receive(msg: HostToWeb): void;
   /** Decoration rebuild counts and times, for the harness. */
   readonly stats: typeof liveStats;
+  /** Cards built (gloss, table, fence) and the time they took. */
+  readonly cards: typeof cardStats;
   readonly view: EditorView | undefined;
   destroy(): void;
 }
@@ -717,6 +720,7 @@ export function createFwmdEditor(
   return {
     receive,
     stats: liveStats,
+    cards: cardStats,
     get view() {
       return view;
     },

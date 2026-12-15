@@ -81,6 +81,7 @@ async function measure(label, dist) {
   const task = async () =>
     (await cdp.send("Performance.getMetrics")).metrics.find((x) => x.name === "TaskDuration").value;
   const task0 = await task();
+  await page.evaluate(() => Object.assign(window.__fwmd.cards, { built: 0, totalMs: 0, maxMs: 0 }));
   for (let i = 0; i < 60; i++) {
     await page.mouse.wheel(0, 1500);
     await page.waitForTimeout(16);
@@ -88,6 +89,7 @@ async function measure(label, dist) {
   await page.waitForTimeout(500);
   const scrollTaskMs = ((await task()) - task0) * 1000;
   const long = await page.evaluate(() => window.__long);
+  const cards = await page.evaluate(() => ({ ...window.__fwmd.cards }));
   const heap = await page.evaluate(() => performance.memory?.usedJSHeapSize / 1048576);
   await context.close();
   server.close();
@@ -102,6 +104,9 @@ async function measure(label, dist) {
     decoMsMax: r1(typed.s.maxMs),
     parseMsPerRebuild: r1((typed.s.parseMs ?? 0) / Math.max(1, typed.s.rebuilds)),
     scrollTaskMs: r1(scrollTaskMs),
+    cardsBuilt: cards.built,
+    cardMsTotal: r1(cards.totalMs),
+    cardMsMax: r1(cards.maxMs),
     scrollLongTasks: long.length,
     scrollLongestMs: r1(Math.max(0, ...long)),
     heapMB: r1(heap),

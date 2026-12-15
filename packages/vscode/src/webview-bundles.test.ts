@@ -1,0 +1,68 @@
+// #360: the live editor's page (CodeMirror, Lezer, the parser and React) is its own webview entry, so a Guide preview
+// or the extension host never loads it. The editor opens it only when a live editor opens (priority "option").
+import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
+import { build } from "esbuild";
+import { describe, expect, it } from "vitest";
+import { extractBundleOptions } from "../build-grammars.mjs";
+
+const root = fileURLToPath(new URL("../../..", import.meta.url));
+const EDITOR_ONLY = /node_modules\/@(codemirror|lezer)\/|packages\/fwmd-live\//;
+
+async function inputs(entry: string, web: boolean) {
+  const r = await build({
+    entryPoints: [entry],
+    bundle: true,
+    minify: web,
+    write: false,
+    metafile: true,
+    absWorkingDir: root,
+    logLevel: "silent",
+    ...(web
+      ? {
+          format: "iife",
+          platform: "browser",
+          loader: { ".css": "empty", ".ttf": "empty", ".woff2": "empty" },
+          jsx: "automatic",
+          define: { "process.env.NODE_ENV": '"production"' },
+        }
+      : {
+          format: "cjs",
+          platform: "node",
+          external: ["vscode", "playwright-core"],
+          ...extractBundleOptions,
+        }),
+  });
+  const out = Object.values(r.metafile.outputs)[0];
+  return {
+    files: Object.keys(out?.inputs ?? {}),
+    gzipKB: gzipSync(r.outputFiles[0]?.contents ?? new Uint8Array()).length / 1024,
+  };
+}
+
+describe("the live editor loads only when a live editor opens (#360)", () => {
+  it("the Guide preview page has none of the editor", async () => {
+    const guide = await inputs("packages/vscode/webview/guide.tsx", true);
+    expect(guide.files.filter((f) => EDITOR_ONLY.test(f))).toEqual([]);
+    // Budget: about 80 KB gzipped today; the editor page is about 235 KB.
+    expect(guide.gzipKB).toBeLessThan(110);
+  }, 30_000);
+
+  it("the extension host does not bundle the editor's page", async () => {
+    const host = await inputs("packages/vscode/src/extension.ts", false);
+    // The host keeps the document with @codemirror/state's changes; the view, the language layer and React are the page's.
+    expect(
+      host.files.filter((f) =>
+        /node_modules\/(@codemirror\/(view|language|commands|lint|search)|@lezer|react-dom)\//.test(
+          f,
+        ),
+      ),
+    ).toEqual([]);
+    expect(host.files.filter((f) => f.includes("webview/fwmd-editor"))).toEqual([]);
+  }, 60_000);
+
+  it("the editor page is the one that carries it, so the check above sees something", async () => {
+    const editor = await inputs("packages/vscode/webview/fwmd-editor.ts", true);
+    expect(editor.files.some((f) => EDITOR_ONLY.test(f))).toBe(true);
+  }, 30_000);
+});

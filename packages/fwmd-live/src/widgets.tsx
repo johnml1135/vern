@@ -12,6 +12,9 @@ import { glossElement } from "./gloss-dom.ts";
 
 const roots = new WeakMap<HTMLElement, Root>();
 
+/** What building the cards has cost since the page opened; read by the browser harness. */
+export const cardStats = { built: 0, totalMs: 0, maxMs: 0 };
+
 /** A gloss fence, a pipe table or a `motif-*` fence drawn by the Guide preview's components. */
 export class GuideBlockWidget extends WidgetType {
   readonly source: string;
@@ -47,6 +50,16 @@ export class GuideBlockWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
+    const t0 = performance.now();
+    const dom = this.build();
+    const ms = performance.now() - t0;
+    cardStats.built++;
+    cardStats.totalMs += ms;
+    cardStats.maxMs = Math.max(cardStats.maxMs, ms);
+    return dom;
+  }
+
+  private build(): HTMLElement {
     const dom = document.createElement("div");
     dom.className = `cm-fw-block cm-fw-block-${this.kind}`;
     const parsed = parse(this.source, {
