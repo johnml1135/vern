@@ -43,9 +43,9 @@ Spell checking reads a very long file in full, in small slices, and marks the la
 ![The last line of a 56,000-line file marked by the spell check, light](img/live-guide-spell-long.light.png)
 ![The same, dark](img/live-guide-spell-long.dark.png)
 
-A Guide of about 5 MB (about 166,000 lines) in the live editor, from the integration suite. The line under the toolbar says how many findings the page shows: Vern keeps the most serious 2,000 and says how many there are in all.
+A Guide of about 5 MB (about 166,000 lines) in the live editor, from the integration suite. The line under the toolbar says how many findings the page shows: Vern keeps the most serious 2,000 and says how many Guide findings there are in all, and how many come from other checks.
 
-![A 5 MB Guide in the live editor, "2,000 of 3,299 findings shown", light](img/live-guide-large-5mb.light.png)
+![A 5 MB Guide in the live editor, "2,000 of 46,698 Guide findings shown, plus 1,298 other", light](img/live-guide-large-5mb.light.png)
 ![The same, dark](img/live-guide-large-5mb.dark.png)
 
 If Vern's background reader of a large Guide crashes, Vern starts it again once; if that fails too, the first line of the Guide gets a warning ("Vern could not read this large Guide") and the details go to the **Vern** output channel. Your next edit tries again. While the next read is on its way, the outline, folds and Run lenses stay where they were, moved with your edits.
