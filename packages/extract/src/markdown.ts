@@ -5,7 +5,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { OffsetMapBuilder, spanFromUnits, type Unit } from "./offset-map.ts";
-import type { Diagnostic, Extractor, Span } from "./types.ts";
+import type { Diagnostic, Extraction, Extractor, Span } from "./types.ts";
 
 const TEXT = 0;
 const BREAK = 1;
@@ -160,9 +160,14 @@ class Collector {
   readonly blocks: Units[] = [];
   readonly diagnostics: Diagnostic[] = [];
   private readonly src: string;
+  private readonly base: number;
+  private readonly fileLength: number;
 
-  constructor(src: string) {
+  /** `src` is the part of the file this collector parses, which starts at file offset `base`. */
+  constructor(src: string, base: number, fileLength: number) {
     this.src = src;
+    this.base = base;
+    this.fileLength = fileLength;
   }
 
   private inline(node: PhrasingContent, out: Units): void {
@@ -177,11 +182,11 @@ class Collector {
             severity: "warning",
             code: "markdown.unpositioned-text",
             message: `Text skipped: the parser gave no position for "${node.value.slice(0, 40)}".`,
-            raw: [0, this.src.length],
+            raw: [0, this.fileLength],
           });
           return;
         }
-        alignText(this.src, start, end, 0, node.value, out);
+        alignText(this.src, start, end, this.base, node.value, out);
         return;
       }
       case "emphasis":
@@ -302,12 +307,7 @@ interface Marked {
 }
 
 /** Applies fwmd bracketed spans `[x]{lang=ar}` and trailing link attributes: marks the markup removed, tags languages. */
-function applyFwmdSpans(
-  u: Units,
-  lang: Lang,
-  base: SpanLang,
-  diagnostics: Diagnostic[],
-): Marked {
+function applyFwmdSpans(u: Units, lang: Lang, base: SpanLang, diagnostics: Diagnostic[]): Marked {
   const sc = new Uint16Array(u.n);
   let co = 0;
   for (let k = 0; k < u.n; k++) {
@@ -467,46 +467,106 @@ function glossTierSpans(raw: string, vernacular: string | undefined): Span[] {
   return spans;
 }
 
+/** Blocks of at least this many characters are parsed apart from the rest (#253). */
+const MIN_PART = 48_000;
+
+/**
+ * Where the text may be cut into parts that are parsed one at a time, so a host can yield between them: at a blank line
+ * followed by a line starting at column 0, which no block continues into except a list or a quote, whose text is the
+ * same cut or not. A text with block HTML, a link reference definition or a fenced code block is not cut: what they
+ * mean reaches across blank lines. A text with no blank line (one long paragraph) is one part.
+ */
+export function partsOf(text: string): [number, number][] {
+  const whole: [number, number][] = [[0, text.length]];
+  if (text.length < 2 * MIN_PART) return whole;
+  if (/^[ \t]*</m.test(text) || text.includes("]:") || /`{3}|~{3}/.test(text)) return whole;
+  const out: [number, number][] = [];
+  let from = 0;
+  let pos = 0;
+  let afterBlank = false;
+  while (pos < text.length) {
+    let eol = text.indexOf("\n", pos);
+    if (eol < 0) eol = text.length;
+    let blank = true;
+    for (let i = pos; i < eol; i++) {
+      const c = text.charCodeAt(i);
+      if (c !== 32 && c !== 9 && c !== 13) {
+        blank = false;
+        break;
+      }
+    }
+    if (!blank && afterBlank && pos - from >= MIN_PART) {
+      const c = text.charCodeAt(pos);
+      if (c !== 32 && c !== 9) {
+        out.push([from, pos]);
+        from = pos;
+      }
+    }
+    afterBlank = blank;
+    pos = eol + 1;
+  }
+  out.push([from, text.length]);
+  return out;
+}
+
+function* extractParts(raw: string, fwmd: boolean): Generator<Extraction> {
+  const masked = mask(raw, fwmd);
+  const lang: Lang = {};
+  let divs: DivRegion[] = [];
+  let gloss: Span[] = [];
+  if (fwmd) {
+    const fm = parseFrontMatter(raw.replace(/\r\n/g, "\n")).frontMatter;
+    lang.vernacular = fm?.vernacular;
+    lang.analysis = fm?.analysis;
+    divs = divRegions(raw, lang);
+    gloss = glossTierSpans(raw, lang.vernacular);
+  }
+  const parts = partsOf(masked);
+  let g = 0;
+  for (const [i, [from, to]] of parts.entries()) {
+    const text = parts.length === 1 ? masked : masked.slice(from, to);
+    const tree: Root = fromMarkdown(text, {
+      extensions: [gfmTable()],
+      mdastExtensions: [gfmTableFromMarkdown()],
+    });
+    const c = new Collector(text, from, masked.length);
+    c.walk(tree);
+    const spans: Span[] = [];
+    for (const items of c.blocks) {
+      if (fwmd) {
+        let k = 0;
+        while (k < items.n && items.kind[k] !== TEXT) k++;
+        const at = k < items.n ? items.raw[k] : undefined;
+        const div =
+          at === undefined ? undefined : divs.findLast((d) => d.start <= at && at < d.end);
+        for (const span of toSpans(items, applyFwmdSpans(items, lang, div?.lang, c.diagnostics)))
+          spans.push(span);
+      } else {
+        for (const span of toSpans(items)) spans.push(span);
+      }
+    }
+    // The gloss tiers that start in this part (the last part takes the rest).
+    while (g < gloss.length && (i === parts.length - 1 || (gloss[g] as Span).raw[0] < to))
+      spans.push(gloss[g++] as Span);
+    if (fwmd) spans.sort((a, b) => a.raw[0] - b.raw[0]);
+    yield { spans, diagnostics: c.diagnostics };
+  }
+}
+
 function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {
   return {
     id,
     kinds: [kind],
     extract(raw) {
-      const masked = mask(raw, fwmd);
-      const tree: Root = fromMarkdown(masked, {
-        extensions: [gfmTable()],
-        mdastExtensions: [gfmTableFromMarkdown()],
-      });
-      const c = new Collector(masked);
-      c.walk(tree);
-      const lang: Lang = {};
-      let divs: DivRegion[] = [];
-      if (fwmd) {
-        const fm = parseFrontMatter(raw.replace(/\r\n/g, "\n")).frontMatter;
-        lang.vernacular = fm?.vernacular;
-        lang.analysis = fm?.analysis;
-        divs = divRegions(raw, lang);
-      }
       const spans: Span[] = [];
-      for (const items of c.blocks) {
-        if (fwmd) {
-          let k = 0;
-          while (k < items.n && items.kind[k] !== TEXT) k++;
-          const at = k < items.n ? items.raw[k] : undefined;
-          const div =
-            at === undefined ? undefined : divs.findLast((d) => d.start <= at && at < d.end);
-          const marked = applyFwmdSpans(items, lang, div?.lang, c.diagnostics);
-          for (const span of toSpans(items, marked)) spans.push(span);
-        } else {
-          for (const span of toSpans(items)) spans.push(span);
-        }
+      const diagnostics: Diagnostic[] = [];
+      for (const part of extractParts(raw, fwmd)) {
+        for (const span of part.spans) spans.push(span);
+        for (const d of part.diagnostics) diagnostics.push(d);
       }
-      if (fwmd) {
-        spans.push(...glossTierSpans(raw, lang.vernacular));
-        spans.sort((a, b) => a.raw[0] - b.raw[0]);
-      }
-      return { spans, diagnostics: c.diagnostics };
+      return { spans, diagnostics };
     },
+    parts: (raw) => extractParts(raw, fwmd),
   };
 }
 

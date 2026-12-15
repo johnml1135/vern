@@ -70,7 +70,24 @@ export async function extractFiles(
       continue;
     }
     try {
-      out.push({ file, extraction: found.extractor.extract(file.text) });
+      const { extractor } = found;
+      if (!extractor.parts) {
+        out.push({ file, extraction: extractor.extract(file.text) });
+        continue;
+      }
+      // A large file comes in parts, and the event loop gets a turn between them (#253).
+      const extraction: Extraction = { spans: [], diagnostics: [] };
+      for (const part of extractor.parts(file.text)) {
+        for (const span of part.spans) extraction.spans.push(span);
+        for (const d of part.diagnostics) extraction.diagnostics.push(d);
+        // A file cut short is not a file read: it is left out, as an abort between files leaves out the rest.
+        if (opts.signal?.aborted) return out;
+        if (Date.now() - sliceStart >= slice) {
+          await yieldToLoop();
+          sliceStart = Date.now();
+        }
+      }
+      out.push({ file, extraction });
     } catch (e) {
       out.push({ file, error: `extraction failed: ${reason(e)}` });
     }

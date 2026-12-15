@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isSearchable, READABLE_DOCUMENT_SELECTOR, SEARCHABLE_EXTENSIONS } from "@vern/extract";
+import { isSearchable } from "@vern/extract";
 import { GUIDE_EXTENSION, isGuideFile } from "@vern/fwmd";
 import { describe, expect, it } from "vitest";
 
