@@ -50,6 +50,7 @@ try {
     [join(root, "scripts/check-picture-fonts.mjs"), join(work, "fixture")],
     {
       stdio: "inherit",
+      env: { ...process.env, VERN_REQUIRE_SCREENSHOTS: "1" },
     },
   );
   if (fonts.status !== 0) throw new Error("the font set cannot draw the picture text (see above)");

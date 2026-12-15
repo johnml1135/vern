@@ -43,6 +43,16 @@ if (bad.size)
     `${bad.size} corpus words start with a Tamil dependent sign (not words; fix the generator): ${[...bad.keys()].slice(0, 5).join(" ")}`,
   );
 
+// Every Tamil font a renderer may fall back to must be Noto Sans Tamil (.github/picture-fonts.conf rejects the serif ones).
+const families = new Set(
+  fc(":lang=ta", "family")
+    .split("\n")
+    .map((l) => l.split(",")[0].trim()),
+);
+for (const f of families)
+  if (f && !/^Noto Sans Tamil(?: Supplement)?$/.test(f) && process.env.VERN_REQUIRE_SCREENSHOTS)
+    fail(`another Tamil family is installed and a renderer may pick it: ${f}`);
+
 const hex = (cp) => cp.toString(16).toUpperCase();
 const missing = [];
 const missingBold = [];

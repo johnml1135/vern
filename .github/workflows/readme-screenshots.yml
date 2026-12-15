@@ -31,6 +31,11 @@ jobs:
       - run: node scripts/fetch-pangloss.mjs linux-x64
       - name: ImageMagick and one complete Tamil font set, fonts-noto-core (no boxes, one renderer)
         run: sudo apt-get update && sudo apt-get install -y imagemagick fonts-noto-core
+      - name: One Tamil font family for the pictures (Noto Sans Tamil only), and what fontconfig picks
+        run: |
+          mkdir -p ~/.config/fontconfig && cp .github/picture-fonts.conf ~/.config/fontconfig/fonts.conf && fc-cache -f
+          fc-list :lang=ta family style file | sort
+          fc-match -s "sans-serif:lang=ta" family style | head -3
       - name: render the pictures
         run: xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots
       - uses: actions/upload-artifact@v7
