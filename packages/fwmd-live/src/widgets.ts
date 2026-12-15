@@ -1,16 +1,23 @@
-// Block widgets of the live preview. The gloss, table and query cards are the Guide preview's own React
-// components (packages/ui GuideView) rendered from a one-block document, so the two views cannot drift.
+// Block widgets of the live preview. The gloss, table and query cards are plain DOM drawn from the same element
+// description the Guide preview draws (packages/ui guide-elements.ts), so the two views cannot drift and no card
+// builds a React root (#360, #390).
 
 import { type EditorView, WidgetType } from "@codemirror/view";
-import { GDR_TABLE_STYLES, type GlossBlock, parse } from "@vern/fwmd";
-import { GuideView } from "@vern/ui/guide-view";
+import { GDR_TABLE_STYLES, parse } from "@vern/fwmd";
+import {
+  fenceCardSpec,
+  glossSpec,
+  h,
+  paragraphSpec,
+  queryResultSpec,
+  type Spec,
+  tableSpec,
+  toDom,
+  unreadNoteSpec,
+} from "@vern/ui/guide-elements";
 import type { GuideQueryResult } from "@vern/ui/host";
-import { flushSync } from "react-dom";
-import { createRoot, type Root } from "react-dom/client";
 import type { LiveConfig } from "./config.ts";
-import { type GlossDefaults, glossElement, plainGloss } from "./gloss-dom.ts";
-
-const roots = new WeakMap<HTMLElement, Root>();
+import { plainGloss } from "./gloss-dom.ts";
 
 /** What building the cards has cost since the page opened; read by the browser harness. */
 export const cardStats = {
@@ -74,56 +81,40 @@ export class GuideBlockWidget extends WidgetType {
     const dom = document.createElement("div");
     dom.className = `cm-fw-block cm-fw-block-${this.kind}`;
     const defaults = { vernacular: this.config.vernacular, analysis: this.config.analysis };
-    // A gloss is plain DOM (#360): a React root per card, and the parser's full pass over the one fence, made a scroll
-    // over a long Guide a run of long tasks.
+    const systems = this.config.writingSystems;
+    const labels = new Map<string, string>();
+    const number = this.label ? `(${this.label})` : undefined;
+    // A gloss is read straight from its fence (#360): the parser's full pass over one fence was half of a card's cost.
     const plain = this.kind === "gloss" ? plainGloss(this.source, defaults) : undefined;
-    if (plain) return this.glossCard(dom, plain, defaults);
-    const parsed = parse(this.source, { tableStyles: GDR_TABLE_STYLES, ...defaults });
-    const only = parsed.blocks[0];
-    // A gloss with a problem the reader reports (the preview adds a note, which only the component draws) keeps the component.
-    if (
-      only?.kind === "gloss" &&
-      parsed.blocks.length === 1 &&
-      !parsed.findings.some((f) => f.severity === "error" || f.id.startsWith("fwmd.export."))
-    )
-      return this.glossCard(dom, only, defaults);
-    const root = createRoot(dom);
-    roots.set(dom, root);
-    // Synchronous: CodeMirror measures the widget right after toDOM, and an async React render would be 0 px high.
-    flushSync(() =>
-      root.render(
-        <GuideView
-          numbered={false}
-          firstLabel={this.label}
-          document={{
-            ...parsed,
-            frontMatter: { fwmd: 1, writingSystems: this.config.writingSystems },
-          }}
-          // The widget is a one-block document: its query, when it has one, is block 0.
-          {...(this.query ? { queries: [{ ...this.query, block: 0 }] } : {})}
-        />,
+    const parts: Spec[] = [];
+    let unread: Spec | undefined;
+    if (plain) parts.push(glossSpec(plain, defaults, systems, number));
+    else {
+      const parsed = parse(this.source, { tableStyles: GDR_TABLE_STYLES, ...defaults });
+      const only = parsed.blocks[0];
+      // The preview's note for text the reader could not keep, so nothing it did not show goes unsaid.
+      unread = unreadNoteSpec(parsed.findings);
+      if (only?.kind === "gloss") parts.push(glossSpec(only, defaults, systems, number));
+      else if (only?.kind === "table") parts.push(tableSpec(only, systems, labels));
+      else if (only?.kind === "fence") {
+        parts.push(fenceCardSpec(only));
+        if (this.query) parts.push(queryResultSpec(this.query));
+      } else if (only?.kind === "paragraph") parts.push(paragraphSpec(only.runs, systems, labels));
+      // Anything else (a card in a list item) is shown as written; a card widget is only made for a top-level fence or table.
+      else parts.push(h("pre", { class: "vern-guide-gloss-invalid" }, this.source));
+    }
+    // The preview's wrapper: an article holding the one block.
+    dom.append(
+      toDom(
+        h(
+          "article",
+          { class: "vern-guide", "aria-label": "Guide" },
+          unread,
+          h("div", { class: "vern-guide-block", "data-block": "0" }, ...parts),
+        ),
       ),
     );
     return dom;
-  }
-
-  /** The preview's wrapper (an article holding the one block) around the plain-DOM gloss. */
-  private glossCard(dom: HTMLElement, block: GlossBlock, defaults: GlossDefaults): HTMLElement {
-    const article = document.createElement("article");
-    article.className = "vern-guide";
-    article.setAttribute("aria-label", "Guide");
-    const wrap = document.createElement("div");
-    wrap.className = "vern-guide-block";
-    wrap.setAttribute("data-block", "0");
-    wrap.append(glossElement(block, defaults, this.config.writingSystems, this.label));
-    article.append(wrap);
-    dom.append(article);
-    return dom;
-  }
-
-  destroy(dom: HTMLElement): void {
-    roots.get(dom)?.unmount();
-    roots.delete(dom);
   }
 
   get estimatedHeight(): number {

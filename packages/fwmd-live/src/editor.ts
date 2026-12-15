@@ -45,7 +45,7 @@ import type {
   WireDiagnostic,
 } from "./protocol.ts";
 import { queryResults, setQueryResults } from "./queries.ts";
-import { cardStats } from "./widgets.tsx";
+import { cardStats } from "./widgets.ts";
 
 /**
  * Focus anywhere inside the editor's own DOM counts (the search panel is part of it): a match the search selects

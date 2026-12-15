@@ -16,6 +16,10 @@
       "types": "./src/sample.ts",
       "default": "./src/sample.ts"
     },
+    "./guide-elements": {
+      "types": "./src/guide-elements.ts",
+      "default": "./src/guide-elements.ts"
+    },
     "./guide-view": {
       "types": "./src/GuideView.tsx",
       "default": "./src/GuideView.tsx"

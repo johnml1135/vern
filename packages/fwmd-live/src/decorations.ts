@@ -32,7 +32,7 @@ import {
   HiddenFence,
   localPicturePath,
   PictureWidget,
-} from "./widgets.tsx";
+} from "./widgets.ts";
 
 const hidden = Decoration.replace({});
 const syntax = Decoration.mark({ class: "cm-fw-syntax" });

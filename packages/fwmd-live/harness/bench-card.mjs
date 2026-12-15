@@ -15,8 +15,8 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { createElement } from "react";
 import { DEFAULT_CONFIG } from ${JSON.stringify(join(here, "../src/config.ts"))};
-import { glossElement } from ${JSON.stringify(join(here, "../src/gloss-dom.ts"))};
-import { GuideBlockWidget } from ${JSON.stringify(join(here, "../src/widgets.tsx"))};
+import { glossSpec, toDom } from "@vern/ui/guide-elements";
+import { GuideBlockWidget } from ${JSON.stringify(join(here, "../src/widgets.ts"))};
 const cfg = { ...DEFAULT_CONFIG, vernacular: "qaa", analysis: "en", writingSystems: { qaa: { font: "Doulos SIL", direction: "ltr" }, en: { font: "Charis SIL", direction: "ltr" } } };
 const src = "\`\`\`{.gloss #g1}\\n\\\\tx-qaa  ndapalita wa\\n\\\\mb-qaa  nda-pal-it-a wa\\n\\\\ge-en   1SG-go-PST-FV of\\n\\\\ps-en   pro-v-v-v p\\n\\\\ft-en   I went\\n\`\`\`";
 const opts = { tableStyles: GDR_TABLE_STYLES, vernacular: "qaa", analysis: "en" };
@@ -30,7 +30,7 @@ const old = () => {
 const parsedPlain = () => {
   const dom = document.createElement("div");
   const parsed = parse(src, opts);
-  dom.append(glossElement(parsed.blocks[0], opts, cfg.writingSystems, "2"));
+  dom.append(toDom(glossSpec(parsed.blocks[0], opts, cfg.writingSystems, "(2)")));
   return [dom, () => {}];
 };
 const current = () => [new GuideBlockWidget(src, cfg, "gloss", undefined, "2").toDOM(), () => {}];

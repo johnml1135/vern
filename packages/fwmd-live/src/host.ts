@@ -1,5 +1,5 @@
 // What the extension host needs from this package, and nothing that draws: the sync session, the document authority
-// and the wire types. The package index also exports the editor, whose widgets pull React and the Guide view's CSS,
+// and the wire types. The package index also exports the editor, whose widgets pull the Guide view's CSS,
 // which the extension-host bundle must never see.
 export { DocAuthority, type DocChange, type LineEdit, normalizeEol } from "./authority.ts";
 export type { LiveConfig, VernacularMarks } from "./config.ts";
