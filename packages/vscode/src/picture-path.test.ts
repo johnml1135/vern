@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { OUTSIDE_NOTE, resolvePicture } from "./picture-path.ts";
+import { OUTSIDE_NOTE, pictureMarkup, pictureRef, resolvePicture } from "./picture-path.ts";
 
 let root: string;
 let ws: string;
@@ -60,5 +60,47 @@ describe("picture paths", () => {
       ok: false,
       note: OUTSIDE_NOTE,
     });
+  });
+});
+
+describe("insert picture: the text written for a picked file", () => {
+  const pick = (file: string) => pictureRef(file, guideDir, [ws]);
+  it("writes the path relative to the Guide's folder, with the file name as the alt text", async () => {
+    const a = await pick(join(guideDir, "hut.png"));
+    expect(a).toEqual({ ok: true, path: "hut.png", alt: "hut" });
+    const b = await pick(join(ws, "shared", "river.png"));
+    expect(b).toEqual({ ok: true, path: "../shared/river.png", alt: "river" });
+    if (a.ok) expect(pictureMarkup(a.path, a.alt)).toBe("![hut](hut.png)");
+    if (b.ok) expect(pictureMarkup(b.path, "The river")).toBe("![The river](../shared/river.png)");
+  });
+  it("refuses what a drawn picture would be refused: outside the workspace, or a symlink out of it", async () => {
+    expect(await pick(join(outside, "secret.png"))).toEqual({ ok: false, note: OUTSIDE_NOTE });
+    expect(await pick(join(guideDir, "link.png"))).toEqual({ ok: false, note: OUTSIDE_NOTE });
+  });
+  it("refuses a file that is not a picture, and never touches the file", async () => {
+    writeFileSync(join(guideDir, "notes.txt"), "x");
+    const r = await pick(join(guideDir, "notes.txt"));
+    expect(r.ok).toBe(false);
+    expect(readFileSync(join(guideDir, "notes.txt"), "utf8")).toBe("x");
+  });
+  it("accepts any of the picture extensions in either case", async () => {
+    writeFileSync(join(guideDir, "Map.JPG"), "x");
+    expect(await pick(join(guideDir, "Map.JPG"))).toEqual({
+      ok: true,
+      path: "Map.JPG",
+      alt: "Map",
+    });
+  });
+  it("puts a path with spaces or parentheses in angle brackets, and escapes the alt text", () => {
+    expect(pictureMarkup("my hut (1).png", "a [b] *c*_d_ \\ `e`")).toBe(
+      "![a \\[b\\] \\*c\\*\\_d\\_ \\\\ \\`e\\`](<my hut (1).png>)",
+    );
+    expect(pictureMarkup("a.png", "")).toBe("![](a.png)");
+    expect(pictureMarkup("a.png", "two\nlines")).toBe("![two lines](a.png)");
+  });
+  it("refuses a name with a character a picture path cannot hold", async () => {
+    writeFileSync(join(guideDir, "a>b.png"), "x");
+    const r = await pick(join(guideDir, "a>b.png"));
+    expect(r.ok).toBe(false);
   });
 });

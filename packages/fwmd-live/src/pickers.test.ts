@@ -14,6 +14,7 @@ import {
   morphemeGlossChange,
   pickerHint,
   pickerKeys,
+  pictureRefusal,
   SPANS_LINES,
   spansLines,
   type TextChange,
@@ -354,12 +355,28 @@ describe("changing a link keeps the Writer's words (#385)", () => {
     const doc = Text.of(esc.split("\n"));
     expect(linkWords(doc, esc.indexOf("b]"), esc.indexOf("b]"))?.text).toBe("a ] b");
   });
-  it("a selection over two lines is refused with a message, and the hint says so", () => {
+  it("a selection over two lines is refused with a message when a key is pressed, and the hint says nothing (#421: the refusal shows once)", () => {
     const two = Text.of(["first words", "second words"]);
     expect(spansLines(two, 2, 15)).toBe(true);
     expect(spansLines(two, 2, 6)).toBe(false);
     expect(spansLines(two, 2, 2)).toBe(false);
     const doc = Text.of(`${FM}Two lines\nof words.\n`.split("\n"));
-    expect(pickerHint(doc, FM.length + 4, FM.length + 14, pickerKeys(false))).toBe(SPANS_LINES);
+    expect(pickerHint(doc, FM.length + 4, FM.length + 14, pickerKeys(false))).toBe("");
+    expect(SPANS_LINES).toContain("must be on one line");
+    expect(linkRefusal(doc, FM.length + 4)).toBeUndefined();
+  });
+});
+
+describe("picture refusal", () => {
+  it("a caret in a code block or a gloss fence takes no picture; a paragraph does", () => {
+    const text = `${FM}Words.\n\n\`\`\`\nx\n\`\`\`\n\nMore.\n`;
+    const doc = Text.of(text.split("\n"));
+    expect(pictureRefusal(doc, text.indexOf("Words") + 2)).toBeUndefined();
+    expect(pictureRefusal(doc, text.indexOf("x\n"))).toContain("A picture cannot go inside");
+    expect(pictureRefusal(doc, text.indexOf("More"))).toBeUndefined();
+  });
+  it("the picture key is a chord beside the others", () => {
+    expect(pickerKeys(false).picture).toBe("Ctrl+K Ctrl+Shift+P");
+    expect(pickerKeys(true).picture).toBe("Cmd+K Cmd+Shift+P");
   });
 });
