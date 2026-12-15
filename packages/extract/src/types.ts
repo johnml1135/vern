@@ -51,4 +51,9 @@ export interface Extractor {
   /** File kinds handled, e.g. `markdown`. */
   readonly kinds: readonly string[];
   extract(raw: string): Extraction;
+  /**
+   * The same extraction in parts, made one at a time as the caller asks (spans in document order across parts), so a
+   * host can yield to its event loop between parts of a large file. Absent: `extract` is the only way.
+   */
+  parts?(raw: string): Iterable<Extraction>;
 }
