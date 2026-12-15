@@ -1,29 +1,46 @@
 // Times the Root finder's whole `stems` pass on the public tam sample for one PanGloss binary (the PanGloss #1256
-// comparison): every distinct word of the integration fixture's word list, in chunks of 40, `limit` 5, `timeoutMs`
-// 10000 (what `roots/propose.ts` sends), `serve --guess=false`. Reads both reply shapes: `choices[].class` (before
+// comparison): every distinct word of the input, in chunks of 40, `limit` 5, `timeoutMs` 10000 (what
+// `roots/propose.ts` sends), `serve --guess=false`. Default input: the REAL text the sample ships (its `corpus/*.txt`
+// when it has one, else its Grammar Guide `guide/*.fwmd`), Tamil letter runs, distinct. `--fixture`: the generated
+// integration word list instead, a size stress test only (lemmas with suffixes glued on, never what users see). Reads both reply shapes: `choices[].class` (before
 // v0.40.0) and `.classes`. A note in the PR, never a gate.
-// Usage: node scripts/time-stems.mjs <pangloss binary> [workspace dir]
-import { mkdtempSync, readFileSync } from "node:fs";
+// Usage: node scripts/time-stems.mjs <pangloss binary> [workspace dir] [--fixture]
+import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ServeClient } from "../packages/engine/src/serve-client.ts";
 import { prepareFixture } from "./integration-fixture.mjs";
 
-const bin = process.argv[2];
+const bin = process.argv.slice(2).find((a) => !a.startsWith("--"));
 if (!bin) {
   console.error("usage: node scripts/time-stems.mjs <pangloss binary> [workspace dir]");
   process.exit(2);
 }
-const dir = process.argv[3] ?? mkdtempSync(join(tmpdir(), "vern-stems-time-"));
+const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
+const stress = process.argv.includes("--fixture");
+const dir = args[1] ?? mkdtempSync(join(tmpdir(), "vern-stems-time-"));
 const fixture = await prepareFixture(dir);
-const words = [
-  ...new Set(
-    readFileSync(join(fixture.workspace, fixture.wordList.file), "utf8")
-      .split("\n")
-      .map((w) => w.trim())
-      .filter(Boolean),
-  ),
-];
+const sampleFiles = (d, want) =>
+  readdirSync(d).flatMap((n) => {
+    const f = join(d, n);
+    return statSync(f).isDirectory() ? sampleFiles(f, want) : want(f) ? [f] : [];
+  });
+let source;
+let texts;
+if (stress) {
+  source = "fixture word list (synthetic size stress)";
+  texts = [readFileSync(join(fixture.workspace, fixture.wordList.file), "utf8")];
+} else {
+  const root = join(dir, "sample");
+  const corpus = sampleFiles(root, (f) => /\/corpus\/.*\.txt$/.test(f));
+  const files = corpus.length ? corpus : sampleFiles(root, (f) => /\/guide\/.*\.fwmd$/.test(f));
+  source = corpus.length
+    ? "the sample's corpus/*.txt"
+    : "the sample's Grammar Guide text (it ships no corpus/)";
+  texts = files.map((f) => readFileSync(f, "utf8"));
+}
+const words = [...new Set(texts.flatMap((t) => t.match(/[\u0B80-\u0BFF]+/gu) ?? []))];
+console.log(`input: ${source}, ${words.length} distinct Tamil words`);
 const client = new ServeClient({
   command: bin,
   args: ["serve", "--project", fixture.project, "--guess=false"],
