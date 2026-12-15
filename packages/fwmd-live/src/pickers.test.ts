@@ -306,7 +306,6 @@ describe("changing a link keeps the Writer's words (#385)", () => {
   const own = `${FM}See [my road](/lexicon/palit(2)){guid=7d2c} and more.\n`;
   const named = `${FM}See [palit](/lexicon/palit(2)){.name guid=7d2c} and more.\n`;
   const markup = "[run](/lexicon/run){guid=11111111-2222-3333-4444-555555555555}";
-  const at = (t: string) => t.indexOf("palit(") + 2;
   it("a link with its own words offers them to the new target", () => {
     const doc = Text.of(own.split("\n"));
     const p = own.indexOf("road");
@@ -320,13 +319,35 @@ describe("changing a link keeps the Writer's words (#385)", () => {
     expect(
       linkWords(doc, named.indexOf("palit]") + 2, named.indexOf("palit]") + 2),
     ).toBeUndefined();
-    expect(at(named)).toBeGreaterThan(0);
+    // The attribute block, not the words, says the text is the name: the same link without `.name` keeps its text.
+    const own2 = named.replace("{.name guid", "{guid");
+    const d2 = Text.of(own2.split("\n"));
+    expect(linkWords(d2, own2.indexOf("palit]") + 2, own2.indexOf("palit]") + 2)?.text).toBe(
+      "palit",
+    );
   });
   it("selected words win over the link's text, and a bare caret outside a link keeps nothing", () => {
     const doc = Text.of(own.split("\n"));
     const from = own.indexOf("and");
     expect(linkWords(doc, from, from + 3)?.text).toBe("and");
     expect(linkWords(doc, from, from)).toBeUndefined();
+  });
+  it("a link whose text differs from the name only by case was written as the Writer's own words and is kept", () => {
+    // The writer marks `.name` only for an NFC-equal, case-sensitive match, so `Palit` has no `.name`.
+    const t = `${FM}See [Palit](/lexicon/palit(2)){guid=7d2c} here.\n`;
+    const p = t.indexOf("Palit]") + 2;
+    expect(linkWords(Text.of(t.split("\n")), p, p)?.text).toBe("Palit");
+  });
+  it("text that differs from the name only in NFC/NFD form: with .name it is the name, without it it is kept as typed", () => {
+    const nfd = "e\u0301"; // e + combining acute, NFC is \u00e9
+    const marked = `${FM}See [${nfd}](/lexicon/x){.name guid=7d2c} here.\n`;
+    const pm = marked.indexOf(nfd) + 1;
+    expect(linkWords(Text.of(marked.split("\n")), pm, pm)).toBeUndefined();
+    const plain = `${FM}See [${nfd}](/lexicon/x){guid=7d2c} here.\n`;
+    const pp = plain.indexOf(nfd) + 1;
+    const w = linkWords(Text.of(plain.split("\n")), pp, pp);
+    expect(w?.text).toBe(nfd);
+    expect(w?.text).not.toBe(nfd.normalize("NFC"));
   });
   it("an escaped ] in the words is unescaped for the writer", () => {
     const esc = `${FM}A [a \\] b](/lexicon/x){guid=7d2c} z.\n`;
