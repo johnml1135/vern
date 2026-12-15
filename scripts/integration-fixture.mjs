@@ -171,6 +171,17 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
   mkdirSync(join(dir, "wordlist"), { recursive: true });
   writeFileSync(join(dir, "wordlist/words-56k.txt"), `${list.join("\n")}\n`);
 
+  // English prose, JSON and code: files Words and Search read and spell check leaves alone (#224).
+  mkdirSync(join(dir, "notes"), { recursive: true });
+  writeFileSync(
+    join(dir, "notes/readme.ts"),
+    "// The quick brown fox jumps over the lazy dog.\nexport const greeting = 'hello world';\n",
+  );
+  writeFileSync(
+    join(dir, "notes/data.json"),
+    '{"title": "A short english title", "note": "nothing to see here"}\n',
+  );
+
   // A short passage for the walkthrough pictures: grammar words (checked) and one misspelling, on line 2.
   mkdirSync(join(dir, "stories"), { recursive: true });
   writeFileSync(join(dir, STORY.file), `${STORY.lines.join("\n")}\n`);
@@ -186,19 +197,32 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
   );
   // The word list again as Markdown, 20 lines to a paragraph, the misspelling on the last line: a 56,000-line
   // Markdown file read in parts (#253).
+  // Eight words to a line, as prose has, so the file is the size where reading it in one piece holds the host for
+  // more than a second (2.5 MB); the misspelling ends the last line.
+  const lineOf = (i) => {
+    const words = [];
+    for (let k = 0; k < 7; k++) words.push(list[(i * 7 + k * 131) % (list.length - 1)]);
+    words.push(list[i]);
+    return words.join(" ");
+  };
   const paragraphs = [];
-  for (let i = 0; i < list.length; i += 20) paragraphs.push(list.slice(i, i + 20).join("\n"));
+  for (let i = 0; i < list.length; i += 20) {
+    const lines = [];
+    for (let j = i; j < Math.min(i + 20, list.length); j++) lines.push(lineOf(j));
+    paragraphs.push(lines.join("\n"));
+  }
   writeFileSync(join(dir, "wordlist/words-56k.md"), `${paragraphs.join("\n\n")}\n`);
 
   return {
     seed,
-    files: sizes.files + 5,
+    files: sizes.files + 7,
     story: { ...STORY, misspellingLine: 1, misspellingColumn: STORY.lines[1].indexOf(MISSPELLING) },
     corpusFiles: sizes.files,
     corpusTokens: tokens,
     storyMd: { ...STORY_MD },
     storyUsfm: { ...STORY_USFM },
     wordListMd: { file: "wordlist/words-56k.md" },
+    notTextFiles: ["notes/readme.ts", "notes/data.json"],
     wordList: {
       file: "wordlist/words-56k.txt",
       lines: list.length,

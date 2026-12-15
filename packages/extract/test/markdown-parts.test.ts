@@ -1,49 +1,71 @@
 import { describe, expect, it } from "vitest";
 import { fwmdExtractor, markdownExtractor } from "../src/index.ts";
-import { partsOf } from "../src/markdown.ts";
+import { extractParts, partsOf } from "../src/markdown.ts";
 
-// A real-sized Markdown file (#253): 14,000 lines in paragraphs of 20 lines (the 56,000-line run is the PR's measurement), with escapes, entities, links and (in the
-// FWMD one) language spans, so the parts and the one-piece read are compared on text that has markup to decode.
-function bigMarkdown(fwmd: boolean): string {
-  const out: string[] = fwmd ? ["---", "fwmd: 1", "vernacular: ta", "analysis: en", "---", ""] : [];
-  for (let p = 0; p < 700; p++) {
-    for (let l = 0; l < 20; l++) {
-      const w = `வீடு${p}`;
-      out.push(
-        fwmd
-          ? `[${w} மரம்]{lang=ta} and the \\* house &amp; [link](http://x/${l}) end.`
-          : `${w} மரம் and the \\* house &amp; [link](http://x/${l}) end.`,
-      );
-    }
-    out.push("");
+// The parts of a large file against a reference that does not cut (`minPart` Infinity: the whole text is one piece),
+// and against what the test knows by itself: where each paragraph is in the file. Small parts (`minPart` 300) make
+// several parts of a short text, and the text puts the hard characters right after the cuts (#253).
+const spans = (raw: string, fwmd: boolean, minPart: number) =>
+  [...extractParts(raw, fwmd, minPart)].flatMap((p) => p.spans);
+
+/** Paragraphs separated by one blank line; the first line of each is `lead` + a word. */
+function paragraphs(eol: string, fwmd: boolean) {
+  const leads = ["😀 ", "கூ ", "&amp; ", "\\* ", "வீடு ", "𝒜 ", "க்ஷ ", "é "];
+  const paras: { text: string; at: number }[] = [];
+  let raw = fwmd ? `---${eol}fwmd: 1${eol}vernacular: ta${eol}---${eol}${eol}` : "";
+  for (let p = 0; p < 60; p++) {
+    const lead = leads[p % leads.length] as string;
+    const lines = [0, 1, 2, 3].map((l) => `${l === 0 ? lead : ""}மரம் ${p}-${l} house`);
+    const body = fwmd ? `[${lines.join(" ")}]{lang=ta}` : lines.join(eol);
+    paras.push({ text: body, at: raw.length });
+    raw += body + eol + eol;
   }
-  return out.join("\n");
+  return { raw, paras };
 }
 
 describe("a large Markdown file is read in parts that make the one-piece reading (#253)", () => {
-  for (const [name, ex, fwmd] of [
-    ["markdown", markdownExtractor, false],
-    ["fwmd", fwmdExtractor, true],
-  ] as const) {
-    it(`${name}: parts joined are what extract returns, and there are several`, () => {
-      const raw = bigMarkdown(fwmd);
-      expect(raw.split("\n").length).toBeGreaterThan(14_000);
-      const parts = [...(ex.parts?.(raw) ?? [])];
-      expect(parts.length).toBeGreaterThan(5);
-      const joined = parts.flatMap((p) => p.spans);
-      const whole = ex.extract(raw);
-      expect(joined).toEqual(whole.spans);
-      expect(joined.length).toBe(700 * (fwmd ? 20 * 2 : 1));
-      // Every span's raw range holds what its map says, so the offsets of a later part are the file's, not the part's.
-      for (const s of joined.slice(-40)) {
-        const [a, b] = s.map.rangeToRaw([0, s.text.length]);
-        expect(raw.slice(a, b).length).toBeGreaterThan(0);
-        expect([a, b]).toEqual([s.raw[0], s.raw[1]]);
-      }
-      const last = joined.at(-1);
-      expect(last && raw.slice(last.raw[0], last.raw[1])).toContain("end.");
-    }, 60_000);
+  for (const eol of ["\n", "\r\n"]) {
+    for (const [name, fwmd] of [
+      ["markdown", false],
+      ["fwmd", true],
+    ] as const) {
+      it(`${name}, ${eol === "\n" ? "LF" : "CRLF"}: parts equal the one-piece reading and the offsets the test computed`, () => {
+        const { raw, paras } = paragraphs(eol, fwmd);
+        expect(partsOf(raw, 300).length).toBeGreaterThan(5);
+        const cut = spans(raw, fwmd, 300);
+        const whole = spans(raw, fwmd, Number.POSITIVE_INFINITY);
+        expect(cut).toEqual(whole);
+        expect(cut).toHaveLength(60);
+        // Independent of both: each paragraph's span starts where the test wrote the paragraph.
+        for (const [i, s] of cut.entries()) {
+          const p = paras[i] as { text: string; at: number };
+          const inner = fwmd ? p.at + 1 : p.at;
+          expect(s.raw[0], `paragraph ${i} starts at its offset`).toBe(inner);
+          expect(raw.slice(...s.raw).startsWith(raw.slice(inner, inner + 3))).toBe(true);
+          // Decoded text comes back to the file: the first and last character of the span map to the raw ones.
+          const [a, b] = s.map.rangeToRaw([0, s.text.length]);
+          expect([a, b]).toEqual([s.raw[0], s.raw[1]]);
+        }
+        // The hard leads, decoded: emoji and mathematical A (astral), a combining mark, an entity and an escape.
+        const text = (i: number) => (cut[i] as { text: string }).text;
+        expect(text(0).startsWith("😀 மரம்")).toBe(true);
+        expect(text(1).startsWith("கூ மரம்")).toBe(true);
+        if (!fwmd) {
+          expect(text(2).startsWith("& மரம்")).toBe(true);
+          expect(text(3).startsWith("* மரம்")).toBe(true);
+        }
+        expect(text(5).startsWith("𝒜 மரம்")).toBe(true);
+      });
+    }
   }
+
+  it("the extractors' own parts() make the same spans as extract()", () => {
+    const { raw } = paragraphs("\n", false);
+    expect([...(markdownExtractor.parts?.(raw) ?? [])].flatMap((p) => p.spans)).toEqual(
+      markdownExtractor.extract(raw).spans,
+    );
+    expect(fwmdExtractor.parts).toBeDefined();
+  });
 
   it("is cut only where nothing reaches across: not at a definition, block HTML or a fence", () => {
     const body = `${"word word word.\n\n".repeat(7000)}`;
@@ -52,7 +74,13 @@ describe("a large Markdown file is read in parts that make the one-piece reading
     expect(partsOf(`${body}<div>\n`)).toHaveLength(1);
     expect(partsOf(`${body}\`\`\`\ncode\n\`\`\`\n`)).toHaveLength(1);
     expect(partsOf("short\n\ntext")).toHaveLength(1);
-    // One long paragraph has no blank line to cut at.
     expect(partsOf("word ".repeat(40_000))).toHaveLength(1);
+  });
+
+  it("no part is longer than the part size plus one paragraph, so no read holds the host for long", () => {
+    const { raw } = paragraphs("\n", false);
+    const cuts = partsOf(raw, 300);
+    const longest = Math.max(...cuts.map(([a, b]) => b - a));
+    expect(longest).toBeLessThan(300 + 400);
   });
 });

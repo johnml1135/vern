@@ -547,27 +547,6 @@
               "language": "plaintext"
             },
             {
-              "language": "json"
-            },
-            {
-              "language": "xml"
-            },
-            {
-              "language": "typescript"
-            },
-            {
-              "language": "javascript"
-            },
-            {
-              "language": "python"
-            },
-            {
-              "language": "csharp"
-            },
-            {
-              "language": "rust"
-            },
-            {
               "pattern": "**/*.fw.md"
             },
             {
@@ -584,39 +563,6 @@
             },
             {
               "pattern": "**/*.sfm"
-            },
-            {
-              "pattern": "**/*.json"
-            },
-            {
-              "pattern": "**/*.xml"
-            },
-            {
-              "pattern": "**/*.xlf"
-            },
-            {
-              "pattern": "**/*.xliff"
-            },
-            {
-              "pattern": "**/*.tmx"
-            },
-            {
-              "pattern": "**/*.resx"
-            },
-            {
-              "pattern": "**/*.ts"
-            },
-            {
-              "pattern": "**/*.js"
-            },
-            {
-              "pattern": "**/*.py"
-            },
-            {
-              "pattern": "**/*.cs"
-            },
-            {
-              "pattern": "**/*.rs"
             }
           ],
           "items": {
@@ -633,7 +579,7 @@
               }
             }
           },
-          "description": "Documents whose words are vernacular, as VS Code document filters. The analysis panel, hover, cursor tracking and spell check work on these. The default is every kind of file Words and Search read: Markdown, plain text, USFM, XML and JSON files and the code files whose comments and strings they read. In .fw.md files only [text]{.v}, [text]{lang=..} spans and ::: {lang=..} blocks count; unmarked text has no language. A {.v} span or a `vernacular:` in the front matter names the language; a {.v} span with no `vernacular:` there is an error and counts as no language."
+          "description": "Documents whose words are vernacular, as VS Code document filters. The analysis panel, hover, cursor tracking and spell check work on these. The default is prose and scripture: plain text, Markdown and USFM files (Words and Search also read XML, JSON and code files, which spell check leaves alone unless you add them here). In .fw.md files only [text]{.v}, [text]{lang=..} spans and ::: {lang=..} blocks count; unmarked text has no language. A {.v} span or a `vernacular:` in the front matter names the language; a {.v} span with no `vernacular:` there is an error and counts as no language."
         }
       }
     },

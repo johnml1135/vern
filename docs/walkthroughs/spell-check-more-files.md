@@ -11,7 +11,7 @@ The pictures use the public Tamil sample grammar (`tam-v0.1.0`) and the three-li
 
 ## Which files
 
-Plain text (`.txt`), Markdown (`.md`, `.markdown`, `.fw.md`), USFM (`.usfm`, `.sfm`), XML (`.xml`, `.xlf`, `.xliff`, `.tmx`, `.resx`), JSON, and the comments and strings of TypeScript, JavaScript, Python, C# and Rust. They are one list in the code, so Words, Search and Spell cannot disagree about it; a test fails if they do. To check fewer kinds, change `vern.analysis.documentSelector`.
+Plain text (`.txt`), Markdown (`.md`, `.markdown`, `.fw.md`) and USFM (`.usfm`, `.sfm`). Words and Search also read XML, JSON and the comments and strings of code, but Spell leaves those alone: an English `README` in a Tamil project, or JSON and code, would be a wall of squiggles. The list is one table in the code, so Words, Search and Spell cannot drift apart; a test fails if they do. To check more kinds, add them to `vern.analysis.documentSelector`.
 
 ## 1. Open a Markdown file
 
@@ -63,7 +63,7 @@ A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words 
 
 ### Linguist
 
-Markdown notes and XML or JSON files: checked in the language the file declares, or the project's default for unmarked text. Works. The markup of a language-tagged Guide is explained in [Work in a Guide](working-in-a-guide.md).
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text. XML, JSON and code are not checked unless she adds them to the setting. Works. The markup of a language-tagged Guide is explained in [Work in a Guide](working-in-a-guide.md).
 
 ### Academic
 

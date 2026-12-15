@@ -14,19 +14,32 @@ interface Format {
   extensions: string[];
   /** VS Code language ids that select this format when the file name does not. */
   languageIds?: string[];
+  /** Prose or scripture a Writer writes: spell check reads it by default. Data and code files are read by Words and Search only. */
+  prose?: true;
   reader: Reader;
 }
 
 /** The one table of readable formats: extension and language id to reader. */
 const FORMATS: Format[] = [
-  { extensions: [GUIDE_EXTENSION], languageIds: ["fwmd"], reader: { extractor: fwmdExtractor } },
+  {
+    extensions: [GUIDE_EXTENSION],
+    languageIds: ["fwmd"],
+    prose: true,
+    reader: { extractor: fwmdExtractor },
+  },
   {
     extensions: [".md", ".markdown"],
     languageIds: ["markdown"],
+    prose: true,
     reader: { extractor: markdownExtractor },
   },
-  { extensions: [".txt"], languageIds: ["plaintext"], reader: { extractor: plainTextExtractor } },
-  { extensions: [".usfm", ".sfm"], reader: { extractor: usfmExtractor } },
+  {
+    extensions: [".txt"],
+    languageIds: ["plaintext"],
+    prose: true,
+    reader: { extractor: plainTextExtractor },
+  },
+  { extensions: [".usfm", ".sfm"], prose: true, reader: { extractor: usfmExtractor } },
   { extensions: [".json"], languageIds: ["json"], reader: { extractor: jsonExtractor } },
   { extensions: [".xml"], languageIds: ["xml"], reader: { extractor: xmlExtractor } },
   { extensions: [".xlf", ".xliff"], reader: { extractor: xliffExtractor } },
@@ -50,17 +63,21 @@ export interface DocumentFilterSpec {
   pattern?: string;
 }
 
+const PROSE = FORMATS.filter((f) => f.prose);
+
 /**
- * The documents Vern reads as text, as VS Code document filters: every language id and every extension in `FORMATS`.
- * It is the default of `vern.analysis.documentSelector` (spell check, hover, the analysis panel), so they cover what
- * Words and Search read, from this one table (#224). `vscode/package.json` holds a copy a test compares with this.
+ * The prose and scripture Vern checks by default, as VS Code document filters: every language id and extension of the
+ * `prose` formats in `FORMATS` (plain text, Markdown, FWMD, USFM). Data and code files (JSON, XML, source code) are not
+ * in it: Words and Search read them, but a Writer's squiggles belong in prose (#224). It is the default of
+ * `vern.analysis.documentSelector` (spell check, hover, the analysis panel), from this one table. `vscode/package.json`
+ * holds a copy a test compares with this.
  */
-export const READABLE_DOCUMENT_SELECTOR: readonly DocumentFilterSpec[] = [
-  ...new Set(FORMATS.flatMap((f) => f.languageIds ?? [])),
+export const PROSE_DOCUMENT_SELECTOR: readonly DocumentFilterSpec[] = [
+  ...new Set(PROSE.flatMap((f) => f.languageIds ?? [])),
 ]
   .map((language): DocumentFilterSpec => ({ language }))
   .concat(
-    [...new Set(FORMATS.flatMap((f) => f.extensions))].map(
+    [...new Set(PROSE.flatMap((f) => f.extensions))].map(
       (e): DocumentFilterSpec => ({ pattern: `**/*${e}` }),
     ),
   );

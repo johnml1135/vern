@@ -432,12 +432,15 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const key = doc.uri.toString();
     const hit = reads.get(key);
     if (hit && hit.version === doc.version) return { ok: true, value: hit };
+    // The version is the one of the text read: the read yields (#253), and an edit can land meanwhile.
+    const version = doc.version;
     const file = sourceOf(doc);
     const got = await extractSource(file, { code, ...(signal ? { signal } : {}) });
     if (!got.ok) return got;
     // An aborted extraction is not kept.
     if (signal?.aborted) return { ok: false, error: { code: "cancelled", message: "cancelled" } };
-    reads.set(key, { version: doc.version, file, extraction: got.value });
+    // Nor is one of text that has changed since: it is not the document any more.
+    if (doc.version === version) reads.set(key, { version, file, extraction: got.value });
     return { ok: true, value: { file, extraction: got.value } };
   }
 

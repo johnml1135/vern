@@ -476,9 +476,9 @@ const MIN_PART = 48_000;
  * same cut or not. A text with block HTML, a link reference definition or a fenced code block is not cut: what they
  * mean reaches across blank lines. A text with no blank line (one long paragraph) is one part.
  */
-export function partsOf(text: string): [number, number][] {
+export function partsOf(text: string, minPart = MIN_PART): [number, number][] {
   const whole: [number, number][] = [[0, text.length]];
-  if (text.length < 2 * MIN_PART) return whole;
+  if (text.length < 2 * minPart) return whole;
   if (/^[ \t]*</m.test(text) || text.includes("]:") || /`{3}|~{3}/.test(text)) return whole;
   const out: [number, number][] = [];
   let from = 0;
@@ -495,7 +495,7 @@ export function partsOf(text: string): [number, number][] {
         break;
       }
     }
-    if (!blank && afterBlank && pos - from >= MIN_PART) {
+    if (!blank && afterBlank && pos - from >= minPart) {
       const c = text.charCodeAt(pos);
       if (c !== 32 && c !== 9) {
         out.push([from, pos]);
@@ -509,7 +509,12 @@ export function partsOf(text: string): [number, number][] {
   return out;
 }
 
-function* extractParts(raw: string, fwmd: boolean): Generator<Extraction> {
+/** `extractor.parts` with a chosen part size, for tests that need several parts in a small text (`Infinity`: one piece). */
+export function* extractParts(
+  raw: string,
+  fwmd: boolean,
+  minPart = MIN_PART,
+): Generator<Extraction> {
   const masked = mask(raw, fwmd);
   const lang: Lang = {};
   let divs: DivRegion[] = [];
@@ -521,7 +526,7 @@ function* extractParts(raw: string, fwmd: boolean): Generator<Extraction> {
     divs = divRegions(raw, lang);
     gloss = glossTierSpans(raw, lang.vernacular);
   }
-  const parts = partsOf(masked);
+  const parts = partsOf(masked, minPart);
   let g = 0;
   for (const [i, [from, to]] of parts.entries()) {
     const text = parts.length === 1 ? masked : masked.slice(from, to);
