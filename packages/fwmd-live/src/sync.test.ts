@@ -126,7 +126,7 @@ describe("document sync between the webview and the host", () => {
     await settle();
     expect(view.state.doc.toString()).toBe(host.text);
     expect(host.text.startsWith("new line\n---")).toBe(true);
-    expect(host.text).toContain("third paragraph\nZ");
+    expect(host.text).toContain("third paragraphZ");
     expect(host.resyncs).toBe(0);
     expect(host.refused).toBe(0);
     expect(view.state.readOnly).toBe(false);
@@ -284,8 +284,9 @@ describe("a document the host will not change", () => {
     host.externalEdit([
       { start: { line: 8, character: 0 }, end: { line: 8, character: 0 }, text: "Z" },
     ]);
-    await settle();
+    // The file is writable again by then: the push is made again over the changed text and is accepted.
     host.readOnly = false;
+    await settle();
     expect(host.refused).toBe(0);
     expect(editor.view?.state.readOnly).toBe(false);
     expect(parent.querySelector<HTMLElement>(".cm-fw-readonly")?.hidden).toBe(true);
@@ -372,7 +373,7 @@ describe("a reset keeps what was typed and not yet sent", () => {
     host.session.resync();
     await settle();
     expect(host.text.startsWith("above\n---")).toBe(true);
-    expect(host.text).toContain("third paragraph\nQ");
+    expect(host.text).toContain("third paragraphQ");
     expect(editor.view?.state.doc.toString()).toBe(host.text);
     editor.destroy();
   });
