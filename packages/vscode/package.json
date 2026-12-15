@@ -270,6 +270,10 @@
         "title": "Vern: Pick the gloss of a morpheme (live editor)"
       },
       {
+        "command": "vern.fwmd.pick.picture",
+        "title": "Vern: Insert a picture from a file (live editor)"
+      },
+      {
         "command": "vern.fwmd.openLive",
         "title": "Vern: Open Guide in the live editor (preview)"
       },
@@ -673,6 +677,12 @@
         "key": "ctrl+k ctrl+shift+e",
         "mac": "cmd+k cmd+shift+e",
         "when": "activeCustomEditorId == vern.fwmdLive"
+      },
+      {
+        "command": "vern.fwmd.pick.picture",
+        "key": "ctrl+k ctrl+shift+p",
+        "mac": "cmd+k cmd+shift+p",
+        "when": "activeCustomEditorId == vern.fwmdLive"
       }
     ],
     "menus": {
@@ -743,6 +753,10 @@
         },
         {
           "command": "vern.fwmd.pick.gloss",
+          "when": "activeCustomEditorId == vern.fwmdLive"
+        },
+        {
+          "command": "vern.fwmd.pick.picture",
           "when": "activeCustomEditorId == vern.fwmdLive"
         },
         {

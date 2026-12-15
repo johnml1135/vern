@@ -162,6 +162,27 @@ describe("custom-style divs", () => {
     const state = stateOf(doc, 0).update({ effects: setFocused.of(false) }).state;
     expect(drawn(decos(state), HIDDEN)).toHaveLength(2);
   });
+  it("labels the opening fence with the style's name, once, and not the closing one (#414)", () => {
+    const found = drawn(decos(stateOf(doc, 0)), HIDDEN);
+    const labels = found.map((f) => htmlOf(f).textContent);
+    expect(labels).toEqual(["Quote", ""]);
+    const open = htmlOf(found[0]);
+    expect(open.classList.contains("cm-fw-fence-label")).toBe(true);
+    // A screen reader reads it; the closing fence stays hidden from it.
+    expect(open.getAttribute("aria-hidden")).toBeNull();
+    expect(open.getAttribute("aria-label")).toBe("Style: Quote");
+    expect(htmlOf(found[1]).getAttribute("aria-hidden")).toBe("true");
+  });
+  it("reads a quoted name with spaces, and never puts the label in the text", () => {
+    const text = 'A\n\n::: {custom-style="Block Quote" lang=en}\nx\n:::\n';
+    const state = stateOf(text, 0);
+    expect(htmlOf(drawn(decos(state), HIDDEN)[0]).textContent).toBe("Block Quote");
+    expect(state.doc.toString()).toBe(text);
+  });
+  it("shows no label while the caret is on the fence line (the source shows instead)", () => {
+    const found = drawn(decos(stateOf(doc, doc.indexOf("custom-style") + 2)), HIDDEN);
+    expect(found.map((f) => htmlOf(f).textContent)).toEqual([""]);
+  });
 });
 
 describe("Backspace and Delete next to a hidden fence", () => {

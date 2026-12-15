@@ -45,15 +45,25 @@ export function linkAt(
   return undefined;
 }
 
-/** Why a link cannot be picked at `pos`, or undefined: a fence (a gloss tier, a query, code) takes no links. */
-export function linkRefusal(doc: Text, pos: number): string | undefined {
+/** Whether `pos` is on a fence line or between two (a gloss tier, a query, code): a fence's lines are not paragraph text. */
+function inFence(doc: Text, pos: number): boolean {
   const at = doc.lineAt(pos);
-  let open = FENCE.test(at.text);
   let inside = false;
   for (let n = at.number - 1; n >= 1; n--) if (FENCE.test(doc.line(n).text)) inside = !inside;
-  open = open || inside;
-  return open
+  return FENCE.test(at.text) || inside;
+}
+
+/** Why a link cannot be picked at `pos`, or undefined: a fence (a gloss tier, a query, code) takes no links. */
+export function linkRefusal(doc: Text, pos: number): string | undefined {
+  return inFence(doc, pos)
     ? "A link cannot go inside a gloss line or a code block: put the caret in a paragraph."
+    : undefined;
+}
+
+/** Why a picture cannot be inserted at `pos`, or undefined: a fence takes no pictures. */
+export function pictureRefusal(doc: Text, pos: number): string | undefined {
+  return inFence(doc, pos)
+    ? "A picture cannot go inside a gloss line or a code block: put the caret in a paragraph."
     : undefined;
 }
 
@@ -384,6 +394,7 @@ export interface PickerKeys {
   link: string;
   morphemes: string;
   gloss: string;
+  picture: string;
 }
 export function pickerHint(doc: Text, from: number, to: number, keys: PickerKeys): string {
   const at = doc.lineAt(from);
@@ -398,7 +409,8 @@ export function pickerHint(doc: Text, from: number, to: number, keys: PickerKeys
     return `Press ${keys.morphemes} to pick the morphemes of ${s.word}.`;
   }
   if (linkRefusal(doc, from)) return "";
-  if (spansLines(doc, from, to)) return SPANS_LINES;
+  // A selection over several lines is refused in the note when a picker key is pressed, once: the hint says nothing.
+  if (spansLines(doc, from, to)) return "";
   return linkSelection(doc, from, to)
     ? `Press ${keys.link} to link the selected words to a Guide section, text or entry.`
     : "";
@@ -411,7 +423,7 @@ export function pickerHint(doc: Text, from: number, to: number, keys: PickerKeys
 export function pickerKeys(mac: boolean): PickerKeys {
   const m = mac ? "Cmd" : "Ctrl";
   const chord = (k: string) => `${m}+K ${m}+Shift+${k}`;
-  return { link: chord("H"), morphemes: chord("M"), gloss: chord("E") };
+  return { link: chord("H"), morphemes: chord("M"), gloss: chord("E"), picture: chord("P") };
 }
 
 /** The key as `aria-keyshortcuts` names it (the chord's two strokes, written with a space between). */

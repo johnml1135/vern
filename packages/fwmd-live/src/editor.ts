@@ -32,6 +32,7 @@ import {
   morphemeGlossChange,
   pickerHint,
   pickerKeys,
+  pictureRefusal,
   SPANS_LINES,
   spansLines,
 } from "./pickers.ts";
@@ -225,6 +226,7 @@ export function createFwmdEditor(
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
   const KEYS = pickerKeys(mac);
   const LINK_TITLE = `Insert or change a link to a Guide section, text or lexicon entry (${KEYS.link})`;
+  const PICTURE_TITLE = `Insert a picture from a file in the workspace at the caret; the file is not copied (${KEYS.picture})`;
   const addButton = (
     label: string,
     key: string,
@@ -506,6 +508,39 @@ export function createFwmdEditor(
     return true;
   }
 
+  /** Insert picture (#413): the host's file picker and alt box answer with `![alt](path)`, written at the caret. */
+  function pickPicture(v: EditorView): boolean {
+    say("");
+    if (v.state.readOnly) {
+      say("This file cannot be edited here now.");
+      return true;
+    }
+    const refusal = pictureRefusal(v.state.doc, v.state.selection.main.head);
+    if (refusal) {
+      say(refusal);
+      return true;
+    }
+    void (async () => {
+      const r = await ask<Extract<Response, { method: "pictureMarkup" }>>({
+        method: "pictureMarkup",
+      });
+      if (view !== v) return;
+      if (r.note) return say(r.note);
+      if (!r.markup) return;
+      // The caret may have moved while the host's dialogs were open: the picture goes where it is now, never into a fence.
+      const at = v.state.selection.main.head;
+      const again = pictureRefusal(v.state.doc, at);
+      if (again) return say(again);
+      v.dispatch({
+        changes: { from: at, to: at, insert: r.markup },
+        selection: { anchor: at + r.markup.length },
+        userEvent: "input.pick",
+      });
+      v.focus();
+    })().catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
+    return true;
+  }
+
   function pickMorphemes(v: EditorView): boolean {
     say("");
     if (v.state.readOnly) {
@@ -650,6 +685,15 @@ export function createFwmdEditor(
       if (view) pickGloss(view);
     },
   );
+  const pictureButton = addButton(
+    "Insert picture…",
+    KEYS.picture,
+    ariaKeys(mac, "P"),
+    PICTURE_TITLE,
+    () => {
+      if (view) pickPicture(view);
+    },
+  );
   // What the keys do for the line the caret is on, so a new user is told where it matters (#374).
   const hint = document.createElement("span");
   hint.className = "cm-fw-toolbar-hint";
@@ -736,6 +780,9 @@ export function createFwmdEditor(
             const why = linkRefusal(u.state.doc, u.state.selection.main.head);
             linkButton.disabled = why !== undefined;
             linkButton.title = why ?? LINK_TITLE;
+            const noPicture = pictureRefusal(u.state.doc, u.state.selection.main.head);
+            pictureButton.disabled = noPicture !== undefined;
+            pictureButton.title = noPicture ?? PICTURE_TITLE;
             scheduleHint();
           }
           if (!u.docChanged) return;
@@ -850,6 +897,7 @@ export function createFwmdEditor(
         // A command of the host (Vern: Pick ...): the same as the button.
         if (!view) return;
         if (msg.picker === "link") pickLink(view);
+        else if (msg.picker === "picture") pickPicture(view);
         else if (msg.picker === "morphemes") pickMorphemes(view);
         else pickGloss(view);
         return;

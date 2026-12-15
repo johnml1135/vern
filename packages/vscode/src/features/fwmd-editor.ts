@@ -18,7 +18,7 @@ import {
 import type { GuideQueryResult } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
-import { resolvePicture } from "../picture-path.ts";
+import { IMAGE_EXTENSIONS, pictureMarkup, pictureRef, resolvePicture } from "../picture-path.ts";
 import { LIVE_GUIDE_VIEW_TYPE, pickCopy, replacesDirtyTextTab } from "../shown-documents.ts";
 import { pageRoot } from "../webview-panel.ts";
 import { linkItems, linkMarkupOf, morphemeSenses, wireAnalyses } from "./fwmd-pickers.ts";
@@ -93,8 +93,41 @@ function pictureFolders(document: vscode.TextDocument): vscode.Uri[] {
   return [...all, ...real];
 }
 
+/** The two dialogs Insert picture opens; a test replaces them (a native file dialog cannot be driven under xvfb). */
+export interface PictureDialogs {
+  /** The file the person picks, starting in the Guide's folder; undefined when they cancel. */
+  pickFile(folder: vscode.Uri): Promise<vscode.Uri | undefined>;
+  /** The alt text, starting with `initial`; undefined when they cancel. */
+  askAlt(initial: string): Promise<string | undefined>;
+}
+
+const realDialogs: PictureDialogs = {
+  pickFile: async (folder) =>
+    (
+      await vscode.window.showOpenDialog({
+        defaultUri: folder,
+        canSelectFiles: true,
+        canSelectFolders: false,
+        canSelectMany: false,
+        openLabel: "Insert picture",
+        title: "Insert picture",
+        filters: { Pictures: [...IMAGE_EXTENSIONS] },
+      })
+    )?.[0],
+  askAlt: (initial) =>
+    Promise.resolve(
+      vscode.window.showInputBox({
+        title: "Insert picture",
+        prompt: "Alt text: what the picture shows, for a reader who cannot see it",
+        value: initial,
+      }),
+    ),
+};
+
 /** What the integration test can observe and drive. */
 export interface FwmdEditorApi {
+  /** The dialogs of Insert picture; the test sets these two members to answer without a window. */
+  dialogs: PictureDialogs;
   /** Messages the host posted to the webview, newest last. */
   posted(): readonly HostToWeb[];
   /** Delivers a message as if the webview had sent it. */
@@ -151,6 +184,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   let sessionCounter = 0;
   let lastRevealColumn: vscode.ViewColumn | undefined;
   const panels = new WeakMap<SyncSession, vscode.WebviewPanel>();
+  const dialogs: PictureDialogs = { ...realDialogs };
 
   function sessionFor(document: vscode.TextDocument, webview: vscode.Webview): SyncSession {
     let actions: (vscode.CodeAction | vscode.Command)[] = [];
@@ -257,6 +291,26 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
                 uri: webview.asWebviewUri(vscode.Uri.file(found.file)).toString(),
               }
             : { method: "picture", note: found.note };
+        }
+        case "pictureMarkup": {
+          if (uri.scheme !== "file")
+            return {
+              method: "pictureMarkup",
+              note: "This file is not on disk, so a picture cannot be placed relative to it.",
+            };
+          const dir = vscode.Uri.joinPath(uri, "..");
+          const file = await dialogs.pickFile(dir);
+          if (!file) return { method: "pictureMarkup" };
+          // Only a picture the Guide could draw is written: the real file is inside the workspace bound (as for `picture`).
+          const ref = await pictureRef(
+            file.fsPath,
+            dir.fsPath,
+            (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+          );
+          if (!ref.ok) return { method: "pictureMarkup", note: ref.note };
+          const alt = await dialogs.askAlt(ref.alt);
+          if (alt === undefined) return { method: "pictureMarkup" };
+          return { method: "pictureMarkup", markup: pictureMarkup(ref.path, alt) };
         }
         case "runAction": {
           const action = actions[request.index];
@@ -518,7 +572,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     }),
     // The pickers from the Command Palette, for a user who has not found the toolbar (#374): the live page the person
     // last used for the file in the active tab opens the picker.
-    ...(["link", "morphemes", "gloss"] as const).map((picker) =>
+    ...(["link", "morphemes", "gloss", "picture"] as const).map((picker) =>
       vscode.commands.registerCommand(`vern.fwmd.pick.${picker}`, async () => {
         const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
         const uri = (input as { uri?: vscode.Uri } | undefined)?.uri;
@@ -545,6 +599,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   );
 
   return {
+    dialogs,
     posted: () => posted,
     receive: async (uri, msg) => {
       await sessions.get(uri.toString())?.at(-1)?.handle(msg);

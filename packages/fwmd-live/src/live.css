@@ -392,10 +392,18 @@
   width: 1em;
   text-align: center;
 }
-/* A hidden custom-style fence has no height. */
+/* A hidden custom-style fence has no height; the opening one shows the style's name as a small label (#414). */
 .cm-fw-fence-hidden {
   height: 0;
   overflow: hidden;
+}
+.cm-fw-fence-hidden.cm-fw-fence-label {
+  height: auto;
+  overflow: visible;
+  font-size: 0.75em;
+  line-height: 1.3;
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  user-select: none;
 }
 .cm-fw-picture img {
   display: block;
