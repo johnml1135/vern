@@ -84,7 +84,9 @@ export type Request =
   /** The number of each gloss fence, from the host's one read of the Guide: the page never parses the document itself. */
   | { method: "labels" }
   /** Where a picture's local file is, as the host will let the page read it (the host resolves the real path). */
-  | { method: "picture"; path: string };
+  | { method: "picture"; path: string }
+  /** Insert picture: the host opens its file picker (rooted at the Guide's folder) and asks the alt text; it answers with the markup. */
+  | { method: "pictureMarkup" };
 
 export type Response =
   | { method: "hover"; html: string[] }
@@ -102,7 +104,9 @@ export type Response =
   /** `line` is the zero-based line the fence opens on; `label` is `1`, `2b`, ... without brackets. */
   | { method: "labels"; current: boolean; labels: { line: number; label: string }[] }
   /** `uri` is a webview address; else `note` says why the picture is not shown (missing, or outside the workspace). */
-  | { method: "picture"; uri?: string; note?: string };
+  | { method: "picture"; uri?: string; note?: string }
+  /** `markup` is `![alt](path)`; neither field means the person cancelled; `note` says why a pick was refused (outside the workspace, not a picture). */
+  | { method: "pictureMarkup"; markup?: string; note?: string };
 
 export type HostToWeb =
   /** A fresh session: replace the document. Sent on open, and again whenever the two sides could not be reconciled. */
@@ -132,7 +136,7 @@ export type HostToWeb =
   /** Put the caret here and scroll it into view: a Problems row or a Find-in-Files hit was clicked (#273). */
   | { type: "reveal"; position: { line: number; character: number } }
   /** Open one of the pickers as the toolbar button would (a command from the palette, #374). */
-  | { type: "pick"; picker: "link" | "morphemes" | "gloss" }
+  | { type: "pick"; picker: "link" | "morphemes" | "gloss" | "picture" }
   | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };
 
 export type WebToHost =

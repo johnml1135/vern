@@ -1,5 +1,6 @@
 // The live preview: one decoration set from the syntax tree, the selection and the host's config. Markup is hidden
 // where the caret is not (Obsidian's rule: the caret's line, or the caret's block, shows its source).
+
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import {
   type EditorState,
@@ -19,6 +20,7 @@ import {
   showPanel,
   ViewPlugin,
 } from "@codemirror/view";
+import { scanAttributes } from "@vern/fwmd";
 import { effectiveConfig, type LiveConfig, liveConfig } from "./config.ts";
 import { glossLabels } from "./labels.ts";
 import { pictureLookup } from "./picture.ts";
@@ -75,6 +77,13 @@ interface Fence {
   from: number;
   to: number;
   attrs: string;
+}
+
+/** The `custom-style` of a div's attribute block, or undefined when it has none or an empty one. */
+function styleName(attrs: string): string | undefined {
+  const block = scanAttributes(attrs, 0, attrs.length);
+  const value = block.items.find((i) => i.kind === "pair" && i.name === "custom-style")?.value;
+  return value === undefined || value.trim() === "" ? undefined : value;
 }
 
 /** Pairs `:::` lines: a fence with attributes opens, a bare one closes (the format has no nesting). */
@@ -362,13 +371,14 @@ export function buildDecorations(
       // A styled div (`custom-style=`): the fences are hidden, and show as source on the caret's line like other markup.
       // Any other div (a language div) keeps its fences, dimmed.
       const styled = /(^|[\s{])custom-style=/.test(open.attrs);
+      const name = styled ? styleName(open.attrs) : undefined;
       for (const f of close ? [open, close] : [open]) {
         if (styled && !touches(doc, lines, f.from, f.to))
           out.push(
-            Decoration.replace({ widget: new HiddenFence(), block: true }).range(
-              doc.lineAt(f.from).from,
-              f.to,
-            ),
+            Decoration.replace({
+              widget: new HiddenFence(f === open ? name : undefined),
+              block: true,
+            }).range(doc.lineAt(f.from).from, f.to),
           );
         else lineDeco("cm-fw-div-src", f.from, f.to);
       }

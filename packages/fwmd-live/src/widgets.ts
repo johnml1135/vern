@@ -243,19 +243,35 @@ export class BulletWidget extends WidgetType {
   }
 }
 
-/** A fence line that is hidden (a `custom-style` div's): a block with no height, so the line is gone from the page. */
+/**
+ * A fence line that is hidden (a `custom-style` div's). The closing fence is a block with no height. The opening one
+ * carries the style's name as a small label (#414): plain text in the page, not in the document, in the editor's
+ * description colour; a screen reader reads it as "Style: Quote". It is never part of the text.
+ */
 export class HiddenFence extends WidgetType {
+  readonly label: string | undefined;
+  constructor(label?: string) {
+    super();
+    this.label = label;
+  }
   eq(other: HiddenFence): boolean {
-    return other instanceof HiddenFence;
+    return other instanceof HiddenFence && other.label === this.label;
   }
   toDOM(): HTMLElement {
     const dom = document.createElement("div");
     dom.className = "cm-fw-fence-hidden";
-    dom.setAttribute("aria-hidden", "true");
+    if (this.label === undefined) {
+      dom.setAttribute("aria-hidden", "true");
+      return dom;
+    }
+    dom.classList.add("cm-fw-fence-label");
+    dom.textContent = this.label;
+    dom.setAttribute("role", "note");
+    dom.setAttribute("aria-label", `Style: ${this.label}`);
     return dom;
   }
   get estimatedHeight(): number {
-    return 0;
+    return this.label === undefined ? 0 : 16;
   }
   ignoreEvent(): boolean {
     return false;
