@@ -207,7 +207,11 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
               const picker = await F.locator(".cm-fw-picker").count();
               const note = await F.locator(".cm-fw-picker-note").allInnerTexts();
               throw new Error(
-                `no sense rows for ${form}; the toolbar says "${bar}"; ${picker} pickers, note ${JSON.stringify(note)}; the line is ${JSON.stringify(docText().split("\n")[line])}: ${e}`,
+                `no sense rows for ${form}; the toolbar says "${bar}"; ${picker} pickers, note ${JSON.stringify(note)}; line ${line} of ${docText().split("\n").length}, around it ${JSON.stringify(
+                  docText()
+                    .split("\n")
+                    .slice(Math.max(0, line - 2), line + 3),
+                )}, the caret was put at ${from}..${to}: ${e}`,
               );
             });
           await sleep(600);
