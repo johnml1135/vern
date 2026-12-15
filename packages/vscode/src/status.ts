@@ -121,36 +121,45 @@ export function languageStatus(
 }
 
 /**
- * The status bar item that says the open project changed in FieldWorks (#327), or undefined (hidden) when it did
- * not. `time` is when the change was seen, already written for the person's clock. Plain words (#228, #313).
+ * The status bar item that says which grammar projects changed in FieldWorks (#327, #336), or undefined (hidden) when
+ * none did. Each entry's `time` is when its change was seen, already written for the person's clock. Plain words
+ * (#228, #313); one click reloads every project named.
  */
 export function grammarChangeStatus(
-  project: string,
-  change: GrammarChange,
-  time: string,
+  projects: readonly { project: string; change: GrammarChange; time: string }[],
 ): StatusView | undefined {
-  if (change.kind === "current") return undefined;
-  const name = baseName(project);
+  const pending = projects.filter((p) => p.change.kind !== "current");
+  if (pending.length === 0) return undefined;
+  const changed = pending
+    .filter((p) => p.change.kind === "changed")
+    .map((p) => baseName(p.project));
+  const writing = pending
+    .filter((p) => p.change.kind === "writing")
+    .map((p) => baseName(p.project));
   const what = [
     "Reloading builds the grammar again from the project as FieldWorks saved it, checks every open document,",
     "the Words list, Search, the analysis panel, the Root finder and the Guide again, and keeps no answer from before.",
     "Vern never reloads by itself.",
   ];
-  if (change.kind === "writing") {
+  const lines = pending.map((p) => {
+    const name = baseName(p.project);
+    return p.change.kind === "writing"
+      ? `You asked to reload at ${p.time}, but FieldWorks was still writing ${name}, so nothing was loaded for it. Click again when FieldWorks has finished saving.`
+      : `${name} changed in FieldWorks (seen at ${p.time}). Vern is still using the older grammar.`;
+  });
+  const tooltip = [...lines, ...what].join("\n");
+  if (changed.length === 0)
     return {
-      text: `$(sync) ${name}: FieldWorks is still saving, click to try again`,
-      tooltip: [
-        `You asked to reload at ${time}, but FieldWorks was still writing ${name}, so nothing was loaded.`,
-        "Click again when FieldWorks has finished saving.",
-        ...what,
-      ].join("\n"),
+      text: `$(sync) ${writing.join(", ")}: FieldWorks is still saving, click to try again`,
+      tooltip,
     };
-  }
+  if (writing.length === 0)
+    return {
+      text: `$(warning) ${changed.join(", ")}: changed in FieldWorks, click to reload`,
+      tooltip,
+    };
   return {
-    text: `$(warning) ${name}: changed in FieldWorks, click to reload`,
-    tooltip: [
-      `${name} changed in FieldWorks (seen at ${time}). Vern is still using the older grammar.`,
-      ...what,
-    ].join("\n"),
+    text: `$(warning) ${changed.join(", ")}: changed in FieldWorks; ${writing.join(", ")}: FieldWorks is still saving, click to reload`,
+    tooltip,
   };
 }

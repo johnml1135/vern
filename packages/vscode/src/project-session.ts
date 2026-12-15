@@ -4,13 +4,44 @@ import { type IndexOptions, openProject, type ProjectHandle, ProjectIndex } from
 import * as vscode from "vscode";
 import { type GrammarChange, GrammarChangeTracker, type ReloadAttempt } from "./grammar-change.ts";
 
-const POLL_MS = 5000;
+export const POLL_MS = 5000;
 /** FieldWorks must leave the files alone this long before a reload reads them. */
-const SETTLE_MS = 1000;
+export const SETTLE_MS = 1000;
 /** A burst of file events (a save writes several files) is looked at once. */
 const EVENT_DEBOUNCE_MS = 500;
 /** Folders of Vern's own storage whose projects cannot change: the downloaded sample and unpacked backups (#307). */
 const FIXED_FOLDERS = ["samples", "backups"];
+
+/**
+ * Watches a project's folder (outside the workspace, so a RelativePattern) for its project file and its
+ * writing-system files and calls `onChange` once per burst of events. Not for the downloaded sample or an unpacked
+ * backup: their copies cannot change. Shared by the open project and every extra grammar project (#336).
+ */
+export function watchProjectFolder(
+  source: string,
+  cacheDir: string,
+  onChange: () => void,
+): vscode.Disposable {
+  if (FIXED_FOLDERS.some((f) => source.startsWith(join(cacheDir, f)))) return { dispose() {} };
+  const folder = vscode.Uri.file(dirname(source));
+  let debounce: NodeJS.Timeout | undefined;
+  const again = () => {
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(onChange, EVENT_DEBOUNCE_MS);
+    debounce.unref();
+  };
+  const watchers: vscode.Disposable[] = [];
+  for (const glob of [basename(source), "WritingSystemStore/*"]) {
+    const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, glob));
+    watchers.push(w, w.onDidChange(again), w.onDidCreate(again), w.onDidDelete(again));
+  }
+  return {
+    dispose() {
+      if (debounce) clearTimeout(debounce);
+      for (const w of watchers) w.dispose();
+    },
+  };
+}
 
 /**
  * Holds the open project's cached copy and index. FieldWorks re-saves the source; we notice by file watcher and a
@@ -22,8 +53,7 @@ export class ProjectSession implements vscode.Disposable {
   index: ProjectIndex | undefined;
   reloadPending = false;
   private timer: NodeJS.Timeout | undefined;
-  private watchers: vscode.Disposable[] = [];
-  private debounce: NodeJS.Timeout | undefined;
+  private watcher: vscode.Disposable | undefined;
   private readonly tracker: GrammarChangeTracker;
   private readonly cacheDir: string;
   private readonly indexOpts: IndexOptions;
@@ -101,7 +131,9 @@ export class ProjectSession implements vscode.Disposable {
         await this.onReloaded?.(previous);
         return true;
       } catch (e) {
-        void vscode.window.showErrorMessage(`Vern: reload failed: ${String(e)}`);
+        void vscode.window.showErrorMessage(
+          `Vern: reload of ${basename(project.sourcePath, ".fwdata")} failed: ${String(e)}`,
+        );
         return false;
       }
     });
@@ -117,25 +149,9 @@ export class ProjectSession implements vscode.Disposable {
     await this.tracker.check();
   }
 
-  /**
-   * Watches the project's folder (outside the workspace, so a RelativePattern) for the project file and its
-   * writing-system files. Not for the downloaded sample or an unpacked backup: their copies cannot change.
-   */
   private watch(source: string): void {
-    for (const w of this.watchers) w.dispose();
-    this.watchers = [];
-    const fixed = FIXED_FOLDERS.some((f) => source.startsWith(join(this.cacheDir, f)));
-    if (fixed) return;
-    const folder = vscode.Uri.file(dirname(source));
-    const again = () => {
-      if (this.debounce) clearTimeout(this.debounce);
-      this.debounce = setTimeout(() => void this.checkForChanges(), EVENT_DEBOUNCE_MS);
-      this.debounce.unref();
-    };
-    for (const glob of [basename(source), "WritingSystemStore/*"]) {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, glob));
-      this.watchers.push(w, w.onDidChange(again), w.onDidCreate(again), w.onDidDelete(again));
-    }
+    this.watcher?.dispose();
+    this.watcher = watchProjectFolder(source, this.cacheDir, () => void this.checkForChanges());
   }
 
   private startPolling(): void {
@@ -150,8 +166,7 @@ export class ProjectSession implements vscode.Disposable {
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
-    if (this.debounce) clearTimeout(this.debounce);
-    for (const w of this.watchers) w.dispose();
-    this.watchers = [];
+    this.watcher?.dispose();
+    this.watcher = undefined;
   }
 }

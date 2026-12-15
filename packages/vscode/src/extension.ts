@@ -37,7 +37,7 @@ import { register as registerSpell } from "./features/spellcheck.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
-import type { GrammarChange } from "./grammar-change.ts";
+import { GrammarChangeSet, reloadChanged, reloadProblems } from "./grammar-change.ts";
 import { reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
@@ -50,7 +50,7 @@ import {
   openBackupFile,
   pickerRows,
 } from "./project-choice.ts";
-import { ProjectSession } from "./project-session.ts";
+import { POLL_MS, ProjectSession, SETTLE_MS, watchProjectFolder } from "./project-session.ts";
 import { defaultProjectsFolder, type ProjectEntry } from "./projects.ts";
 import type { RootFinderController } from "./root-finder-controller.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
@@ -97,6 +97,8 @@ export interface VernApi {
   statusText(): string;
   /** The "changed in FieldWorks" status item as shown now (text and tooltip), or undefined while it is hidden. For tests (#327). */
   grammarChangeStatus(): { text: string; tooltip: string } | undefined;
+  /** The extra grammar projects of `vern.grammarProjects` as last synced: each source and the cached copy Vern reads. For tests (#336). */
+  extraProjects(): { source: string; cachedPath: string }[];
   /** The last analysis `vern.showAnalysis` produced. */
   lastAnalysis(): WordAnalysis | undefined;
   /** The word list a selection or the whole-document command produced. */
@@ -156,14 +158,26 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // Says the open project changed in FieldWorks (#327); hidden otherwise. A click is the reload.
   const changeItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 51);
   changeItem.command = "vern.reloadProject";
-  const renderChange = (change: GrammarChange) => {
-    const v =
-      session.project &&
-      grammarChangeStatus(
-        session.project.sourcePath,
+  // The open project's tracker is the session's; the extras have a set of their own (#336). The item lists both.
+  const extraChanges = new GrammarChangeSet({
+    now: () => Date.now(),
+    settleMs: SETTLE_MS,
+    onChange: () => renderChanges(),
+  });
+  const renderChanges = () => {
+    const time = (since: number) => new Date(since).toLocaleTimeString();
+    const v = grammarChangeStatus(
+      [
+        ...(session.project
+          ? [{ source: session.project.sourcePath, change: session.change }]
+          : []),
+        ...extraChanges.changes,
+      ].map(({ source, change }) => ({
+        project: source,
         change,
-        new Date(change.kind === "current" ? 0 : change.since).toLocaleTimeString(),
-      );
+        time: change.kind === "current" ? "" : time(change.since),
+      })),
+    );
     if (!v) {
       changeItem.hide();
       return;
@@ -180,33 +194,34 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
     warn: (message) => void vscode.window.showWarningMessage(message),
   };
+  // A reload of any grammar project, the open one or an extra, is everything or nothing (#327, #336): the serve on
+  // the old copy is stopped before the reload returns, and before the views are told, so the two serves never run
+  // side by side; no answer from before is served after it. grammar-reload.ts lists what is forgotten; the views
+  // listening to projectChanged (Words, Root finder, Guide, languages) follow. An analysis still holding a handle on
+  // the old path may start it again; that serve is stopped by idleMinutes or eviction, and the pruned copy makes its
+  // load fail once the cache grace period (pruneGraceMs) has passed, which the user sees as an error on a request
+  // they had already superseded. Not worth a retire list in a demo.
+  const clearAnswersOf = (previousCachedPath: string) =>
+    reloadGrammar(
+      {
+        engine: engineSession,
+        lexiconNotices,
+        spell,
+        search,
+        analysis,
+        announce: () => projectChanged.fire(),
+      },
+      previousCachedPath,
+    );
   const session = new ProjectSession(
     context.globalStorageUri.fsPath,
     indexOptions,
     async (previousCachedPath) => {
-      // The reload made a new cached copy; the serve on the old one is of no further use. It is stopped before the
-      // reload returns, and before the views are told, so the two serves never run side by side and a caller that
-      // reloads can rely on the old process being gone.
-      // An analysis still holding a handle on the old path may start it again; that serve is
-      // stopped by idleMinutes or eviction, and the pruned copy makes its load fail once the cache
-      // grace period (pruneGraceMs) has passed (a quick restart often still loads), which the user sees
-      // as an error on a request they had already superseded. Not worth a retire list in a demo.
-      // The reload is everything or nothing (#327): no answer from before is served after it. grammar-reload.ts lists
-      // what is forgotten; the views listening to projectChanged (Words, Root finder, Guide, languages) follow.
-      await reloadGrammar(
-        {
-          engine: engineSession,
-          lexiconNotices,
-          spell,
-          search,
-          analysis,
-          announce: () => projectChanged.fire(),
-        },
-        previousCachedPath,
-      );
+      // The reload made a new cached copy; the serve on the old one is of no further use. See clearAnswersOf.
+      await clearAnswersOf(previousCachedPath);
     },
     (name, problems) => reportLoadProblems(name, problems, problemSink),
-    renderChange,
+    renderChanges,
   );
   context.subscriptions.push(session);
 
@@ -300,7 +315,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       return { handle, index };
     },
     reindex: (cached) => ProjectIndex.build(cached, indexOptions),
-    onReplaced: (previous) => void engineSession.release(previous),
+    onReplaced: clearAnswersOf,
     onRemoved: (cached) => void engineSession.release(cached),
     onError: (source, e) =>
       void vscode.window.showErrorMessage(
@@ -327,7 +342,41 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
     if (configured.length > 0 || extraProjects.length > 0)
       extraProjects = await grammarProjects.sync(configured);
+    trackExtras();
   }
+
+  // Each extra project is noted, named on the status bar and reloaded like the open one (#336).
+  const extraWatchers = new Map<string, vscode.Disposable>();
+  function trackExtras(): void {
+    extraChanges.sync(
+      extraProjects.map((p) => ({
+        source: p.source,
+        isStale: () => p.handle.isStale(),
+        settled: (ms) => p.handle.settled(ms),
+      })),
+    );
+    const open = new Set(extraProjects.map((p) => p.source));
+    for (const [source, w] of [...extraWatchers])
+      if (!open.has(source)) {
+        w.dispose();
+        extraWatchers.delete(source);
+      }
+    for (const p of extraProjects)
+      if (!extraWatchers.has(p.source))
+        extraWatchers.set(
+          p.source,
+          watchProjectFolder(
+            p.source,
+            context.globalStorageUri.fsPath,
+            () => void extraChanges.check(),
+          ),
+        );
+  }
+  // Where file events are unreliable (WSL, network drives) a light look while the window has focus catches the rest.
+  const extraPoll = setInterval(() => {
+    if (vscode.window.state.focused) void extraChanges.check();
+  }, POLL_MS);
+  extraPoll.unref();
 
   /**
    * The open project and the extras as last synced (at start, when the setting changes, and at each
@@ -431,6 +480,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     output,
     statusItem,
     changeItem,
+    {
+      dispose: () => {
+        clearInterval(extraPoll);
+        for (const w of extraWatchers.values()) w.dispose();
+      },
+    },
     { dispose: () => void engineSession.dispose() },
     // `vern.pickProject` takes an optional `{ path }` (or `{ backup }`, a .fwbackup to unpack) so tests can skip the QuickPick.
     vscode.commands.registerCommand(
@@ -446,17 +501,45 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       },
     ),
     vscode.commands.registerCommand("vern.reloadProject", async () => {
-      if (!session.project) {
+      await syncExtras();
+      if (!session.project && extraProjects.length === 0) {
         void vscode.window.showWarningMessage("Vern: no project is open. Run Pick Project first.");
         return;
       }
-      if (await session.reload()) {
-        const configured =
-          vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
-        if (configured.length > 0 || extraProjects.length > 0)
-          extraProjects = await grammarProjects.reload(configured);
+      // One click reloads every project that changed (all of them when none is noted), each waiting for its own
+      // files to settle and each on its own: one that fails is named and does not skip the others (#336).
+      const reports = await reloadChanged([
+        ...(session.project
+          ? [
+              {
+                source: session.project.sourcePath,
+                state: session.change,
+                reload: () => session.tryReload(),
+              },
+            ]
+          : []),
+        ...extraProjects.map((p) => ({
+          source: p.source,
+          state: extraChanges.stateOf(p.source),
+          reload: () =>
+            extraChanges.reload(p.source, async () => {
+              try {
+                await grammarProjects.reloadProject(p.source);
+                return true;
+              } catch (e) {
+                void vscode.window.showErrorMessage(
+                  `Vern: reload of ${basename(p.source, ".fwdata")} failed: ${String(e)}`,
+                );
+                return false;
+              }
+            }),
+        })),
+      ]);
+      renderChanges();
+      const problems = reloadProblems(reports);
+      if (problems) void vscode.window.showWarningMessage(problems);
+      if (reports.some((r) => r.attempt === "reloaded"))
         notifyUnsaved((m) => vscode.window.showInformationMessage(m));
-      }
     }),
   );
 
@@ -866,9 +949,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     getProject: project,
     getIndex: () => session.index,
     get reloadPending() {
-      return session.reloadPending;
+      return session.reloadPending || extraChanges.changes.length > 0;
     },
-    checkForChanges: () => session.checkForChanges(),
+    checkForChanges: async () => {
+      await session.checkForChanges();
+      await extraChanges.check();
+    },
+    extraProjects: () =>
+      extraProjects.map((p) => ({ source: p.source, cachedPath: p.handle.cachedPath })),
     rpcCalls,
     engineState,
     outputTrace: () => trace,
@@ -876,8 +964,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     loadedProjects: loadedStates,
     statusText: () => String(statusItem.text),
     grammarChangeStatus: () => {
-      const v =
-        session.project && grammarChangeStatus(session.project.sourcePath, session.change, "");
+      const v = grammarChangeStatus(
+        [
+          ...(session.project
+            ? [{ source: session.project.sourcePath, change: session.change }]
+            : []),
+          ...extraChanges.changes,
+        ].map(({ source, change }) => ({ project: source, change, time: "" })),
+      );
       return v ? { text: v.text, tooltip: v.tooltip } : undefined;
     },
     lastAnalysis: () => analysis?.lastAnalysis(),

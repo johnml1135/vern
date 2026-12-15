@@ -5,7 +5,7 @@ import type { ProjectHandle, ProjectIndex } from "@vern/fieldworks";
 export interface GrammarProject {
   /** Source `.fwdata` path as configured. */
   source: string;
-  handle: Pick<ProjectHandle, "cachedPath" | "refresh">;
+  handle: Pick<ProjectHandle, "cachedPath" | "refresh" | "isStale" | "settled">;
   index: ProjectIndex;
 }
 
@@ -13,8 +13,8 @@ export interface GrammarProjectsDeps {
   open(source: string): Promise<{ handle: GrammarProject["handle"]; index: ProjectIndex }>;
   /** Rebuilds an index after a refresh moved the cached copy. */
   reindex(cachedPath: string): Promise<ProjectIndex>;
-  /** Runs with the path of a cached copy a refresh replaced, so its serve can be stopped. */
-  onReplaced?(previousCachedPath: string): void;
+  /** Runs with the path of a cached copy a refresh replaced, so its serve can be stopped and its answers cleared; a reload waits for it. */
+  onReplaced?(previousCachedPath: string): void | Promise<void>;
   /** Runs with the cached path of a project dropped from the setting, so its serve can be stopped. */
   onRemoved?(cachedPath: string): void;
   /** A project that cannot be opened is reported here and left out; the others still route. */
@@ -23,7 +23,7 @@ export interface GrammarProjectsDeps {
 
 /**
  * The extra projects (`vern.grammarProjects`) a span can be routed to besides the open one (#21).
- * Each is opened once (a cached copy, L17, never the source) and kept on the copy it opened until the reload command makes a new one (#334).
+ * Each is opened once (a cached copy, L17, never the source) and kept on the copy it opened until the reload command makes a new one (#334, #336).
  */
 export class GrammarProjects {
   readonly #deps: GrammarProjectsDeps;
@@ -46,11 +46,12 @@ export class GrammarProjects {
   }
 
   /**
-   * The reload command: every open project moves to a new copy of its source (#334). Nothing else does; `sync`
-   * keeps the copy it opened, so a changed file loads only when the person asks.
+   * The reload command for one open project (#334, #336): it moves to a new copy of its source and is re-indexed;
+   * nothing else does, `sync` keeps the copy it opened, so a changed file loads only when the person asks. A failure
+   * is thrown for the caller to name; the other projects are untouched.
    */
-  reload(sources: readonly string[]): Promise<GrammarProject[]> {
-    const run = this.#chain.then(() => this.#reload(sources));
+  reloadProject(source: string): Promise<void> {
+    const run = this.#chain.then(() => this.#reloadProject(source));
     this.#chain = run.then(
       () => undefined,
       () => undefined,
@@ -58,20 +59,14 @@ export class GrammarProjects {
     return run;
   }
 
-  async #reload(sources: readonly string[]): Promise<GrammarProject[]> {
-    const out = await this.#sync(sources);
-    for (const p of out) {
-      try {
-        const previous = p.handle.cachedPath;
-        if (await p.handle.refresh({ fresh: true })) {
-          p.index = await this.#deps.reindex(p.handle.cachedPath);
-          this.#deps.onReplaced?.(previous);
-        }
-      } catch (e) {
-        this.#deps.onError?.(p.source, e);
-      }
+  async #reloadProject(source: string): Promise<void> {
+    const p = this.#open.get(source);
+    if (!p) throw new Error(`${source} is not open`);
+    const previous = p.handle.cachedPath;
+    if (await p.handle.refresh({ fresh: true })) {
+      p.index = await this.#deps.reindex(p.handle.cachedPath);
+      await this.#deps.onReplaced?.(previous);
     }
-    return out;
   }
 
   async #sync(sources: readonly string[]): Promise<GrammarProject[]> {

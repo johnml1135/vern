@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   utimesSync,
   writeFileSync,
@@ -1167,5 +1168,74 @@ suite("vern integration on the tam sample", () => {
     // Back to the sample project for anything that runs after.
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
     rmSync(dirname(copyDir), { recursive: true, force: true });
+  });
+  test("an extra grammar project changed in FieldWorks is named on the status bar and reloaded with the same click (#336)", async () => {
+    // Two COPIES of the sample project: one open, one an extra in vern.grammarProjects (never a real project).
+    const root = mkdtempSync(join(tmpdir(), "vern-extra-"));
+    const openCopy = join(root, "tam", basename(m.project));
+    cpSync(dirname(m.project), dirname(openCopy), { recursive: true });
+    const extraDir = join(root, "tamb");
+    cpSync(dirname(m.project), extraDir, { recursive: true });
+    const extra = join(extraDir, "tamb.fwdata");
+    renameSync(join(extraDir, basename(m.project)), extra);
+    const word = "சென்றான்";
+    const glossesOf = () =>
+      (api.lastAnalysis()?.analyses ?? []).flatMap((a) => a.morphs.map((x) => x.gloss));
+    const analyse = async (project: string | undefined, gloss: string, what: string) => {
+      await vscode.commands.executeCommand("vern.showAnalysis", { word, project });
+      await until(
+        () => api.lastAnalysis()?.word === word && glossesOf().includes(gloss),
+        what,
+        90_000,
+      );
+    };
+
+    await vscode.commands.executeCommand("vern.pickProject", { path: openCopy });
+    await setSetting("grammarProjects", [extra]);
+    await until(() => api.extraProjects().length === 1, "the extra project to open", 60_000);
+    const before = api.extraProjects()[0]?.cachedPath;
+    assert.ok(before);
+    await analyse(before, "go", "the extra's analysis, with the gloss go");
+    assert.strictEqual(api.grammarChangeStatus(), undefined, "nothing says a grammar changed yet");
+
+    // FieldWorks saves the EXTRA project: the gloss of செல் changes. The open project is not touched.
+    const xml = readFileSync(extra, "utf8");
+    const sense = xml.indexOf('<rt class="LexSense" guid="01a13b0d-e5dc-d97a-56da-6d8c3b11c28f"');
+    assert.ok(sense > 0, "the sense of the root செல் is in the copy");
+    const at = xml.indexOf('<AUni ws="en">go</AUni>', sense);
+    assert.ok(at > sense && at < sense + 400, "its gloss is go");
+    writeFileSync(
+      extra,
+      `${xml.slice(0, at)}<AUni ws="en">travel</AUni>${xml.slice(at + '<AUni ws="en">go</AUni>'.length)}`,
+    );
+    const later = new Date(Date.now() + 10_000);
+    utimesSync(extra, later, later);
+
+    await api.checkForChanges();
+    await until(() => api.grammarChangeStatus() !== undefined, "the status to appear", 30_000);
+    const status = api.grammarChangeStatus();
+    assert.strictEqual(status?.text, "$(warning) tamb: changed in FieldWorks, click to reload");
+    assert.doesNotMatch(status?.tooltip ?? "", /\btam changed/, "the open project is not named");
+    assert.strictEqual(api.reloadPending, true);
+    // Manual only: the extra still answers from the copy it opened.
+    await analyse(before, "go", "the extra's analysis, still from the old file");
+    assert.ok(!glossesOf().includes("travel"), `nothing reloaded by itself: ${glossesOf()}`);
+    await takeScreenshot("grammar-changed-extra", { theme: "both", settleMs: 2000 });
+
+    // The click on the status item is this command: it reloads the extra, and the open project stays correct.
+    await vscode.commands.executeCommand("vern.reloadProject");
+    await until(() => api.grammarChangeStatus() === undefined, "the status to go", 60_000);
+    assert.strictEqual(api.reloadPending, false);
+    const after = api.extraProjects()[0]?.cachedPath;
+    assert.ok(after && after !== before, "the extra moved to a new copy");
+    await analyse(after, "travel", "the extra's analysis to read travel");
+    assert.ok(!glossesOf().includes("go"), `the extra still says go: ${glossesOf()}`);
+    await analyse(undefined, "go", "the open project to still read go");
+    assert.ok(!glossesOf().includes("travel"), `the open project says travel: ${glossesOf()}`);
+    await takeScreenshot("grammar-changed-extra-reloaded", { theme: "both", settleMs: 2000 });
+
+    await setSetting("grammarProjects", []);
+    await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+    rmSync(root, { recursive: true, force: true });
   });
 });
