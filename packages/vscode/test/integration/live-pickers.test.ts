@@ -5,7 +5,7 @@ import { analyseGloss, glossBlocks, parse, serialize } from "@vern/fwmd";
 import type { Frame } from "playwright-core";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { linkMarkupOf, wireAnalyses } from "../../src/features/fwmd-pickers.ts";
+import { linkMarkupOf, morphemeSenses, wireAnalyses } from "../../src/features/fwmd-pickers.ts";
 import { projectOf } from "../../src/features/guide-source.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { setSetting } from "../suite/settings.ts";
@@ -59,7 +59,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         "the sample Guide is lossless to start",
       );
       const word = "சென்றான்";
-      const text = `${original.trimEnd()}\n\n## Picked by hand\n\n\`\`\`{.gloss #picked}\n\\tx-ta  ${word}\n\\ft-en  he went\n\`\`\`\n\nSee `;
+      const text = `${original.trimEnd()}\n\n## Picked by hand\n\n\`\`\`{.gloss #picked}\n\\tx-ta  ${word}\n\\ft-en  he went\n\`\`\`\n\n\`\`\`{.gloss #senses}\n\\tx-ta  வான்\n\\mb-ta  வா-ன்\n\\ge-en  ?-?\n\`\`\`\n\nThe old road to town.\n\nSee `;
       const file = join(mkdtempSync(join(dir, "g-")), "picked.fw.md");
       writeFileSync(file, text);
 
@@ -119,6 +119,22 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         assert.ok(txLine >= 0);
         await caretAt(txLine, 9, 11);
         await sleep(1000);
+        // #374: the keys are drawn on the buttons and the line says what the keys do for the word under the caret.
+        assert.strictEqual(
+          await F.locator(".cm-fw-toolbar .cm-fw-key").count(),
+          3,
+          "a key on each button",
+        );
+        await until(
+          async () =>
+            (
+              await F.locator(".cm-fw-toolbar-hint")
+                .innerText()
+                .catch(() => "")
+            ).includes("+M to pick the morphemes of"),
+          "the hint for a word of a gloss that has only \\tx",
+        );
+        await takeScreenshot("live-pick-hint", { theme: "both", settleMs: 800 });
         await hit(button("Morphemes"));
         await F.locator(".cm-fw-picker-item")
           .first()
@@ -135,6 +151,20 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
               `no picker rows; the toolbar says "${note}"; ${n} rows in ${frames} frames, picker at ${JSON.stringify(box)}: ${e}`,
             );
           });
+        // #375: every analysis is listed, and the count is said.
+        await sleep(600);
+        const all = wireAnalyses(last, index.ws(), index);
+        assert.strictEqual(
+          await F.locator(".cm-fw-picker-item").count(),
+          all.length,
+          "every analysis is a row",
+        );
+        assert.ok(
+          (await F.locator(".cm-fw-picker-note").innerText()).startsWith(
+            all.length === 1 ? "1 analysis" : `${all.length} analyses`,
+          ),
+          "the picker says how many analyses there are",
+        );
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
         // A click, not Enter: the theme switch for the picture may have moved the focus out of the page.
         await hit(F.locator(".cm-fw-picker-item").first());
@@ -152,6 +182,65 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           serialize(parse(after)),
           after,
           "the Guide stays lossless after the pick",
+        );
+
+        // 1b. #372: one morpheme's gloss from the senses of the entries that have its form, in \mb and \ge of a
+        // gloss written by hand (the engine is not asked): the caret in வா, then in ன்.
+        const rows = F.locator(".cm-fw-picker-item");
+        const glossPick = async (from: number, to: number, form: string, index_: number) => {
+          const line = docText()
+            .split("\n")
+            .findIndex((l) => l.startsWith("\\mb-ta  வா-ன்"));
+          assert.ok(line >= 0, "the hand-made gloss is in the document");
+          await caretAt(line, from, to);
+          const senses = morphemeSenses(index, project, form);
+          assert.ok(senses.length > index_, `${form} has ${senses.length} senses`);
+          await hit(button("Gloss"));
+          await rows.first().waitFor({ state: "attached", timeout: 30_000 });
+          await sleep(600);
+          assert.strictEqual(await rows.count(), senses.length, "every sense is a row");
+          assert.ok(
+            (await F.locator(".cm-fw-picker-note").innerText()).includes(`${senses.length} sense`),
+            "the picker says how many senses there are",
+          );
+          return senses;
+        };
+        const g0 = docText();
+        const first0 = await glossPick(8, 9, "வா", 1);
+        await takeScreenshot("live-pick-gloss", { theme: "both", settleMs: 1200 });
+        await hit(rows.nth(1));
+        const chosen0 = first0[1]?.gloss ?? "";
+        await until(
+          () => docText().includes(`\\ge-en  ${chosen0}-?`),
+          "the first morpheme's gloss",
+        );
+        assert.strictEqual(
+          docText(),
+          g0.replace("\\ge-en  ?-?", `\\ge-en  ${chosen0}-?`),
+          "only the first morpheme's gloss changed",
+        );
+        const g1 = docText();
+        const senses1 = await glossPick(11, 12, "ன்", 0);
+        await hit(rows.first());
+        const chosen1 = senses1[0]?.gloss ?? "";
+        await until(
+          () => docText().includes(`${chosen0}-${chosen1}`),
+          "the second morpheme's gloss",
+        );
+        assert.strictEqual(
+          docText(),
+          g1.replace(`\\ge-en  ${chosen0}-?`, `\\ge-en  ${chosen0}-${chosen1}`),
+          "only the second morpheme's gloss changed",
+        );
+        assert.strictEqual(
+          serialize(parse(docText())),
+          docText(),
+          "lossless after the gloss picks",
+        );
+        const sg = glossBlocks(parse(docText())).find((g) => g.gloss.id === "senses")?.gloss;
+        assert.ok(
+          sg && analyseGloss(sg, { vernacular: "ta", analysis: "en" }).alignment,
+          "aligned",
         );
 
         // The caret is still in the gloss tier, where a link cannot go: the button says so.
@@ -191,6 +280,54 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         assert.ok(!docText().includes(markup), "the old link is gone");
         assert.strictEqual(serialize(parse(docText())), docText(), "lossless after the change");
         await takeScreenshot("live-pick-result", { theme: "both", settleMs: 1200 });
+
+        // 3. #373: the selected words stay as the link's text.
+        const roadLine = docText()
+          .split("\n")
+          .findIndex((l) => l.startsWith("The old road"));
+        assert.ok(roadLine >= 0);
+        await caretAt(roadLine, 4, 5);
+        for (let i = 0; i < "old road".length; i++)
+          await driver.page.keyboard.press("Shift+ArrowRight");
+        await until(
+          async () =>
+            (
+              await F.locator(".cm-fw-toolbar-hint")
+                .innerText()
+                .catch(() => "")
+            ).includes("link the selected words"),
+          "the hint for selected words",
+        );
+        const beforeWords = docText();
+        await hit(button("Link"));
+        await F.locator(".cm-fw-picker input").fill("செல்");
+        await items.first().waitFor({ state: "attached", timeout: 30_000 });
+        await sleep(600);
+        const third = await items.first().getAttribute("data-key");
+        assert.ok(third, "the picker lists an item for the selected words");
+        await hit(items.first());
+        const withWords = linkMarkupOf(index, project, third, "old road");
+        assert.ok(withWords);
+        await until(() => docText().includes(withWords), "the link with the selected words");
+        assert.strictEqual(
+          docText(),
+          beforeWords.replace("The old road to town.", `The ${withWords} to town.`),
+          "only the selected words became the link",
+        );
+        assert.strictEqual(
+          serialize(parse(docText())),
+          docText(),
+          "lossless after the selected-words link",
+        );
+
+        // 4. #374: a command in the palette opens the picker, with no toolbar button used.
+        await vscode.commands.executeCommand("vern.fwmd.pick.link");
+        await F.locator(".cm-fw-picker").waitFor({ state: "attached", timeout: 30_000 });
+        await F.locator(".cm-fw-picker input").press("Escape");
+        await until(
+          async () => (await F.locator(".cm-fw-picker").count()) === 0,
+          "the picker closed",
+        );
       } finally {
         await driver.close();
       }
