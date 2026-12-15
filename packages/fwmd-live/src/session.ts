@@ -46,8 +46,6 @@ export class SyncSession {
   #chain: Promise<unknown> = Promise.resolve();
   #pending = 0;
   #inflight: LineEdit[] | undefined;
-  /** The page's push in flight was taken or refused: its typing is not to be merged after the next `init`. */
-  #drop = false;
 
   constructor(deps: SessionDeps) {
     this.#deps = deps;
@@ -60,10 +58,12 @@ export class SyncSession {
     return next;
   }
 
-  init(): void {
+  /**
+   * A fresh start for the page. `drop` is set only by the resync a push caused, when the host took or refused that
+   * push: the page then does not merge its typing over the new text. Any other reset leaves the typing to be merged.
+   */
+  init(drop = false): void {
     this.#inflight = undefined;
-    const drop = this.#drop;
-    this.#drop = false;
     const d = this.#deps;
     this.authority = new DocAuthority(d.port.getText(), d.nextSession());
     d.post({
@@ -76,9 +76,9 @@ export class SyncSession {
     this.sendDiagnostics();
   }
 
-  resync(): void {
+  resync(drop = false): void {
     this.#deps.onResync?.();
-    this.init();
+    this.init(drop);
   }
 
   sendDiagnostics(): void {
@@ -97,7 +97,6 @@ export class SyncSession {
     const a = this.authority;
     const d = this.#deps;
     if (!a || msg.session !== a.session) return;
-    this.#drop = false;
     // The document moved and its events are queued behind this push: let them go first (they bring the authority up
     // to date, so this push is then answered as "behind") instead of editing at stale positions.
     if (this.#pending > 0) {
@@ -136,19 +135,18 @@ export class SyncSession {
         return;
       }
       d.onRejected?.();
-      this.#drop = true;
-      this.resync();
+      this.resync(true);
       return;
     }
     prepared.commit();
-    this.#drop = true;
-    this.#sendSince(a, msg.version);
+    this.#sendSince(a, msg.version, true);
   }
 
-  #sendSince(a: DocAuthority, from: number): void {
+  /** `taken`: the answer is to a push the document took, so a fresh start it needs is the push-caused kind. */
+  #sendSince(a: DocAuthority, from: number, taken = false): void {
     const updates = a.updatesSince(from);
     if (!updates) {
-      this.resync();
+      this.resync(taken);
       return;
     }
     this.#deps.post({ type: "updates", session: a.session, from, updates });
