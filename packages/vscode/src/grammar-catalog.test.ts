@@ -24,6 +24,8 @@ function setup() {
           get cachedPath() {
             return cached;
           },
+          isStale: async () => stale.has(source),
+          settled: async () => true,
           refresh: async () => {
             refreshed.push(source);
             stale.delete(source);
@@ -69,7 +71,8 @@ describe("GrammarProjects", () => {
     const t = setup();
     await t.projects.sync(["swh"]);
     t.stale.add("swh");
-    const [p] = await t.projects.reload(["swh"]);
+    await t.projects.reloadProject("swh");
+    const [p] = await t.projects.sync(["swh"]);
     expect(p?.handle.cachedPath).toBe("swh#2");
     expect(t.replaced).toEqual(["swh#1"]);
     expect(catalogOf(undefined, p ? [p] : [])).toEqual([
@@ -77,6 +80,15 @@ describe("GrammarProjects", () => {
     ]);
     // And the next sync keeps the new copy.
     expect((await t.projects.sync(["swh"]))[0]?.handle.cachedPath).toBe("swh#2");
+  });
+
+  it("reloads one project and leaves the others on their copy; a failed refresh is thrown, not swallowed (#336)", async () => {
+    const t = setup();
+    await t.projects.sync(["swh", "ind"]);
+    await t.projects.reloadProject("ind");
+    expect(t.refreshed).toEqual(["ind"]);
+    expect(t.replaced).toEqual(["ind#1"]);
+    await expect(t.projects.reloadProject("never-opened")).rejects.toThrow(/not open/);
   });
 
   it("drops a project removed from the setting", async () => {
@@ -94,7 +106,7 @@ describe("GrammarProjects.sync serialization", () => {
     t.stale.add("swh");
     await Promise.all([
       t.projects.sync(["swh"]),
-      t.projects.reload(["swh"]),
+      t.projects.reloadProject("swh"),
       t.projects.sync(["swh"]),
     ]);
     expect(t.replaced).toEqual(["swh#1"]);

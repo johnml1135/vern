@@ -1,5 +1,6 @@
 import { languageBreakdown } from "@vern/engine";
 import { describe, expect, it } from "vitest";
+import type { GrammarChange } from "./grammar-change.ts";
 import { grammarChangeStatus, languageStatus, statusView } from "./status.ts";
 
 describe("statusView lexicon notices", () => {
@@ -120,13 +121,21 @@ describe("languageStatus basis (O30)", () => {
   });
 });
 
-describe("grammarChangeStatus (#327)", () => {
-  it("is hidden while the project is as Vern read it", () => {
-    expect(grammarChangeStatus("/p/tam/tam.fwdata", { kind: "current" }, "10:00")).toBeUndefined();
+describe("grammarChangeStatus (#327, #336)", () => {
+  const at = (project: string, change: GrammarChange, time = "10:00") => ({
+    project,
+    change,
+    time,
+  });
+  const changed: GrammarChange = { kind: "changed", since: 1 };
+
+  it("is hidden while every project is as Vern read it", () => {
+    expect(grammarChangeStatus([at("/p/tam/tam.fwdata", { kind: "current" })])).toBeUndefined();
+    expect(grammarChangeStatus([])).toBeUndefined();
   });
 
   it("says in plain words that the project changed in FieldWorks, and what a reload does", () => {
-    const v = grammarChangeStatus("/p/tam/tam.fwdata", { kind: "changed", since: 1 }, "10:05");
+    const v = grammarChangeStatus([at("/p/tam/tam.fwdata", changed, "10:05")]);
     expect(v?.text).toBe("$(warning) tam: changed in FieldWorks, click to reload");
     expect(v?.tooltip).toContain("seen at 10:05");
     expect(v?.tooltip).toContain("builds the grammar again");
@@ -135,8 +144,32 @@ describe("grammarChangeStatus (#327)", () => {
   });
 
   it("says FieldWorks is still saving when a reload was refused", () => {
-    const v = grammarChangeStatus("/p/tam/tam.fwdata", { kind: "writing", since: 1 }, "10:06");
+    const v = grammarChangeStatus([
+      at("/p/tam/tam.fwdata", { kind: "writing", since: 1 }, "10:06"),
+    ]);
     expect(v?.text).toBe("$(sync) tam: FieldWorks is still saving, click to try again");
     expect(v?.tooltip).toContain("nothing was loaded");
+  });
+
+  it("names every project that changed, an extra one among them (#336)", () => {
+    const v = grammarChangeStatus([
+      at("/p/tam/tam.fwdata", { kind: "current" }),
+      at("/p/swh/swh.fwdata", changed, "10:07"),
+      at("/p/ind/ind.fwdata", changed, "10:08"),
+    ]);
+    expect(v?.text).toBe("$(warning) swh, ind: changed in FieldWorks, click to reload");
+    expect(v?.tooltip).toContain("swh changed in FieldWorks (seen at 10:07)");
+    expect(v?.tooltip).toContain("ind changed in FieldWorks (seen at 10:08)");
+    expect(v?.tooltip).not.toContain("tam");
+  });
+
+  it("says which project is still being saved when only some are", () => {
+    const v = grammarChangeStatus([
+      at("/p/tam/tam.fwdata", changed),
+      at("/p/swh/swh.fwdata", { kind: "writing", since: 1 }),
+    ]);
+    expect(v?.text).toBe(
+      "$(warning) tam: changed in FieldWorks; swh: FieldWorks is still saving, click to reload",
+    );
   });
 });

@@ -13,8 +13,10 @@ const outcome = {
 
 function world() {
   const old = "/cache/old/tam.fwdata";
+  const extra = "/cache/old/swh.fwdata";
   const notices = new LexiconNotices();
   notices.set(old, "fingerprint mismatch");
+  notices.set(extra, "fingerprint mismatch");
   const spellCaches = new Map<string, { verdicts: number }>([[old, { verdicts: 3 }]]);
   const search = new SearchController(
     async (): Promise<Result<WorkspaceOutcome>> => ({ ok: true, value: outcome }),
@@ -30,32 +32,31 @@ function world() {
   });
   const released: string[] = [];
   let analysisKept = true;
+  const targets = () => ({
+    engine: { release: async (p: string) => void released.push(p) },
+    lexiconNotices: notices,
+    spell: { clearCaches: () => spellCaches.clear() },
+    search,
+    analysis: {
+      invalidate: () => {
+        analysisKept = false;
+      },
+    },
+    announce: () => {
+      for (const l of listeners) l();
+    },
+  });
   return {
     old,
+    extra,
+    runExtra: () => reloadGrammar(targets(), extra),
     notices,
     spellCaches,
     search,
     guide,
     released,
     analysisKept: () => analysisKept,
-    run: () =>
-      reloadGrammar(
-        {
-          engine: { release: async (p) => void released.push(p) },
-          lexiconNotices: notices,
-          spell: { clearCaches: () => spellCaches.clear() },
-          search,
-          analysis: {
-            invalidate: () => {
-              analysisKept = false;
-            },
-          },
-          announce: () => {
-            for (const l of listeners) l();
-          },
-        },
-        old,
-      ),
+    run: () => reloadGrammar(targets(), old),
   };
 }
 
@@ -68,6 +69,16 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
     ["the analysis panel", (w) => w.analysisKept()],
     ["the Guide's last query results (lens counts)", (w) => w.guide.size],
   ];
+  // The same table when an EXTRA project (vern.grammarProjects) is the one reloaded (#336).
+  const extraRows: [string, (w: ReturnType<typeof world>) => unknown][] = [
+    ["the extra's old serve is released", (w) => w.released],
+    ["lexicon notices of the extra's old copy", (w) => w.notices.get(w.extra)],
+    ["spell verdict caches after an extra reloads", (w) => w.spellCaches.size],
+    ["Search results after an extra reloads", (w) => w.search.state.outcome],
+    ["the analysis panel after an extra reloads", (w) => w.analysisKept()],
+    ["the Guide's query results after an extra reloads", (w) => w.guide.size],
+  ];
+  const extraEmpty: unknown[] = [["/cache/old/swh.fwdata"], undefined, 0, undefined, false, 0];
   const empty: Record<string, unknown> = {
     "the old serve (and its CachingEngine memo) is released": ["/cache/old/tam.fwdata"],
     "lexicon notices of the old copy": undefined,
@@ -94,4 +105,13 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
       expect(read(w)).toEqual(empty[name]);
     });
   }
+
+  extraRows.forEach(([name, read], i) => {
+    it(`empties ${name}`, async () => {
+      const w = world();
+      await w.search.start("x");
+      await w.runExtra();
+      expect(read(w)).toEqual(extraEmpty[i]);
+    });
+  });
 });
