@@ -64,6 +64,7 @@ function setup(
   const calls = { words: 0, check: 0, suggest: 0 };
   const suggestLanguages: (string[] | undefined)[] = [];
   const checkLanguages: (string[] | undefined)[] = [];
+  const asked: string[] = [];
   const banners: string[] = [];
   const refused: string[] = [];
   const signals: AbortSignal[] = [];
@@ -83,6 +84,7 @@ function setup(
       { ok: true; value: CheckVerdict[] } | { ok: false; error: { code: string; message: string } }
     > => {
       calls.check++;
+      asked.push(...words);
       checkLanguages.push(o?.languages);
       if (!caps.includes("check"))
         return { ok: false, error: { code: "unsupported_op", message: "no" } };
@@ -155,6 +157,7 @@ function setup(
     state,
     suggestLanguages,
     checkLanguages,
+    asked,
     banners,
     refused,
   };
@@ -580,6 +583,37 @@ describe("SpellController guess banner (L7)", () => {
     t.c.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.banners).toEqual([]);
+  });
+});
+
+describe("SpellController pre-screen (#234)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("never asks PanGloss for words with no letter in the language's script, and keeps a look-alike mix", async () => {
+    const t = setup({
+      words: [
+        word("\u0b85\u0b85", 0, "ta"),
+        word("hello", 5, "ta"),
+        word("user_id", 11, "ta"),
+        word("2024", 19, "ta"),
+        // Latin a inside Tamil letters: a wrong-script look-alike, which PanGloss reports.
+        word("\u0b85a\u0b85", 24, "ta"),
+      ],
+      verdict: () => ({ status: "accepted", language: "ta" }),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked.sort()).toEqual(["\u0b85\u0b85", "\u0b85a\u0b85"].sort());
+    // Words never asked are not unknown either.
+    expect(t.shares[0]?.[1]?.unknown).toBe(0);
+  });
+
+  it("with no known script drops only the words that have no letter", async () => {
+    const t = setup({ words: [word("hello", 0), word("2024", 6), word("___", 11)] });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked).toEqual(["hello"]);
   });
 });
 

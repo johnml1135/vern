@@ -6,6 +6,7 @@ import {
   extractFiles,
   type ReadError,
   type SourceFile,
+  scriptsOfTags,
   type VernacularFilter,
   type WordRouting,
 } from "../words/index.ts";
@@ -93,6 +94,8 @@ export async function workspaceWordforms(
     const found = await findWordformsIn(extracted, {
       segmenter: seg.value,
       vernacular,
+      // The shared pre-screen (#234): a word with no letter in the project's scripts never reaches `check` or the cap.
+      prescreenScripts: scriptsOfTags(vernacular.tags),
       ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
       ...(opts.signal ? { signal: opts.signal } : {}),
     });

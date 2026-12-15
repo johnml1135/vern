@@ -4,12 +4,14 @@ import {
   type ClassChoice,
   type ClassSignature,
   classPickerFromCatalog,
+  passesPrescreen,
   type Result,
   type RoutedWord,
   type SpellEngine,
   type SpellSource,
   type StemChoice,
   type StemClassEntry,
+  scriptsOfTags,
   UNCHECKED_NOTE,
   wordCharacters,
 } from "@vern/engine";
@@ -612,14 +614,27 @@ export class SpellController<D extends SpellDoc> {
     version: number,
   ): Promise<{ words: number; issue?: SpellOutcome } | undefined> {
     const words: RoutedWord[] = [];
+    // The shared pre-screen (#234): a token with no letter in its language's script (English or code in a Tamil
+    // document, numbers, punctuation) is not asked of PanGloss, so it costs no screen time and is no finding.
+    const scripts = new Map<string, string[]>();
+    const vernacular = (w: RoutedWord): boolean => {
+      const tags = w.languages ?? (w.lang ? [w.lang] : []);
+      const key = tags.join("\u0001");
+      let of = scripts.get(key);
+      if (!of) {
+        of = scriptsOfTags(tags);
+        scripts.set(key, of);
+      }
+      return passesPrescreen(w.text, of);
+    };
     if (need) {
       for (const r of need) {
         const got = await this.#deps.words(doc, signal, r);
         if (signal.aborted) return undefined;
         // A word cut by the range's edge belongs to the range that holds its start.
-        for (const w of got) if (w.start >= r[0]) words.push(w);
+        for (const w of got) if (w.start >= r[0] && vernacular(w)) words.push(w);
       }
-    } else words.push(...(await this.#deps.words(doc, signal)));
+    } else words.push(...(await this.#deps.words(doc, signal)).filter(vernacular));
     if (signal.aborted || !this.#runners.has(doc.key)) return undefined;
     const engines = new Map<string, SpellEngine>();
     for (const p of new Set(words.map((w) => w.project))) {
