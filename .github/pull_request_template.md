@@ -2,6 +2,10 @@ Closes #
 
 <!-- Lede first: what is now true, in a few lines. Then the sections below. -->
 
+## UI and plumbing only (ADR 0002)
+
+- [ ] This PR adds no logic beyond UI or plumbing: no cache of engine answers, no word, word-list, matching, ranking, cost or timing rule, no copy of a PanGloss rule. Anything near the line has a sillsdev/PanGloss issue, linked here: 
+
 ## Definition of done
 
 A PR that changes what a user sees or does ships all four (AGENTS.md, "Definition of done"); a reviewer holds one that lacks them. Tick each, or write why it does not apply (a refactor with no visible change, say).
