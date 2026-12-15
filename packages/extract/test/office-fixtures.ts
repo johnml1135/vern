@@ -183,3 +183,65 @@ export function makeMixedOdt(): Uint8Array {
     { name: "content.xml", data: content },
   ]);
 }
+
+/** A run of a draft and the language Word or LibreOffice marks it with. */
+export interface LangRunText {
+  text: string;
+  lang: string;
+}
+
+/**
+ * A `.docx` whose runs declare their language as Word does for the language it proofs in (`w:val` for Latin text,
+ * `w:bidi` for the complex scripts, Tamil among them), one paragraph per list of runs.
+ */
+export function makeLangDocx(paragraphs: LangRunText[][]): Uint8Array {
+  const body = paragraphs
+    .map(
+      (runs) =>
+        `<w:p>${runs
+          .map(
+            (r) =>
+              `<w:r><w:rPr><w:lang w:val="${r.lang}" w:bidi="${r.lang}"/></w:rPr><w:t xml:space="preserve">${esc(r.text)}</w:t></w:r>`,
+          )
+          .join("")}</w:p>`,
+    )
+    .join("");
+  return zipStored([
+    {
+      name: "word/document.xml",
+      data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ${W}><w:body>${body}<w:sectPr/></w:body></w:document>`,
+    },
+  ]);
+}
+
+/** An `.odt` whose spans carry an automatic text style per language (`fo:language` and `fo:country`), as LibreOffice writes it. */
+export function makeLangOdt(paragraphs: LangRunText[][]): Uint8Array {
+  const ns =
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" ' +
+    'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"';
+  const langs = [...new Set(paragraphs.flat().map((r) => r.lang))];
+  const styles = langs
+    .map((l) => {
+      const [language, country] = l.split("-");
+      return `<style:style style:name="L${l.replace("-", "_")}" style:family="text"><style:text-properties fo:language="${language}" fo:country="${country ?? "none"}"/></style:style>`;
+    })
+    .join("");
+  const body = paragraphs
+    .map(
+      (runs) =>
+        `<text:p>${runs
+          .map(
+            (r) =>
+              `<text:span text:style-name="L${r.lang.replace("-", "_")}">${esc(r.text)}</text:span>`,
+          )
+          .join("")}</text:p>`,
+    )
+    .join("");
+  return zipStored([
+    { name: "mimetype", data: "application/vnd.oasis.opendocument.text" },
+    {
+      name: "content.xml",
+      data: `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${ns}><office:automatic-styles>${styles}</office:automatic-styles><office:body><office:text>${body}</office:text></office:body></office:document-content>`,
+    },
+  ]);
+}
