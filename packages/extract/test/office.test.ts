@@ -226,8 +226,8 @@ describe("the language of a run in a draft (#407)", () => {
     // A cut piece still maps to the draft's text.
     for (const s of tagged) expect(text.slice(...s.raw)).toBe(s.text);
     const plain = await readSource("p.docx", makeDocx(["a b", "", "c"]));
-    // makeDocx marks every run ta-IN, but a document with no w:lang at all gives no runs.
-    expect(plain.languageRuns?.length).toBeGreaterThan(0);
+    // makeDocx marks Latin text ta-IN: a claim against the script, ignored (see the next test).
+    expect(plain.languageRuns).toBeUndefined();
     const bare = zipStored([
       {
         name: "word/document.xml",
@@ -261,5 +261,18 @@ describe("the language of a run in a draft (#407)", () => {
       ["a b", "en-US"],
       ["c", "fr-FR"],
     ]);
+  });
+
+  it("does not follow a language that contradicts the script of the text: Tamil marked en-US is routed by script (#407)", async () => {
+    const xml =
+      '<w:document xmlns:w="w"><w:body>' +
+      '<w:p><w:r><w:rPr><w:lang w:val="en-US" w:bidi="en-US"/></w:rPr><w:t>நான் வந்தேன்</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:lang w:val="en-US"/></w:rPr><w:t>an English line</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:lang w:val="en-US" w:bidi="en-US"/></w:rPr><w:t>மீண்டும் வந்தான்</w:t></w:r></w:p>' +
+      "</w:body></w:document>";
+    const r = await readSource("d.docx", zipStored([{ name: "word/document.xml", data: xml }]));
+    // Only the English text keeps its claim; the two Tamil runs have none, so they are the project's language.
+    expect(langsOf(r.text, r.languageRuns)).toEqual([["an English line", "en-US"]]);
+    expect(r.languagesIgnored).toEqual([{ script: "Tamil", lang: "en-US", count: 2 }]);
   });
 });

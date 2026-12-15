@@ -139,6 +139,8 @@ export interface VernApi {
   refreshSpell(): Promise<void>;
   /** The text of the spell status item (features/spell-status.ts), for the document in the active editor. For tests. */
   spellStatusText(): string;
+  /** The draft view's status line about runs whose language was not followed; empty when none. */
+  draftLanguageStatus(): string;
   /** The text and tooltip of the language status item (features/language-lens.ts) for the active editor. For tests. */
   languageStatusText(): string;
   languageStatusTooltip(): string;
@@ -1039,6 +1041,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     spellFindings: (uri) => spell.findings(uri),
     refreshSpell: () => spell.refreshAll(),
     spellStatusText: () => String(spellStatus.item.text),
+    draftLanguageStatus: () => drafts.ignoredStatus(),
     languageStatusText: () => languageLens.statusText(),
     languageStatusTooltip: () => languageLens.statusTooltip(),
     spellMarked: (uri) => spell.markedOf(uri),

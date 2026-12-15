@@ -62,7 +62,9 @@ Word and LibreOffice remember the language of each stretch of text. Vern reads i
 **What you should see**
 
 - The English sentence in the picture above has no squiggle.
-- If the Tamil of your draft is marked as unknown words *and* Vern says "other language" for it, Word has the wrong proofing language on that text: in Word, select it and choose Review, Language, Set Proofing Language (in LibreOffice, Tools, Language, For Selection), and save.
+- Vern does not follow a language that contradicts the letters. Word's usual proofing language is English even for Tamil typed into the draft; Tamil text marked `en-US` is checked as your project's language, as if it had no language, and the status bar says so: "2 runs' language ignored: Tamil text marked en-US" (picture below). Setting the proofing language in Word (Review, Language, Set Proofing Language; LibreOffice: Tools, Language, For Selection) and saving removes the line.
+
+![The status bar says two runs of Tamil marked en-US were not followed, and the Tamil is still checked](img/draft-language-ignored.light.png)
 - A draft with no language set anywhere is read as your project's language, as before.
 
 ## Persona review

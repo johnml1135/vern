@@ -19,6 +19,8 @@ export const ROOT_FORMS = ["சென்றான்", "செல்வான்
 /** The same grammar's words ending in the suffix ான் (3SG.M.RAT); the first three also use the root செல். */
 export const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "செல்கிறான்", "வருவான்", "பார்த்தான்", "நடந்தான்", "ஆடினான்"];
 /** Not a word of the grammar (checked: no parse). The spell check must flag it wherever it stands. */
+/** A misspelling with suggestions: செல்வா (செல்வான் with its last letter cut). */
+export const SUGGEST_WORD = "செல்வா";
 export const MISSPELLING = "தட்டச";
 /** Three words the grammar does not know, planted in several corpus files for the folder's Unknown list (#280). */
 export const UNKNOWN_FORMS = [MISSPELLING, `${MISSPELLING}ை`, `${MISSPELLING}ில்`];
@@ -245,6 +247,19 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
   const mixedText = mixedRuns.map((p) => p.map((r) => r.text).join(""));
   writeFileSync(join(drafts, "mixed.docx"), makeLangDocx(mixedRuns));
   writeFileSync(join(drafts, "mixed.odt"), makeLangOdt(mixedRuns));
+  // A misspelling PanGloss offers suggestions for (a known stem with its last letter cut), for the Copy suggestion
+  // picture; and Tamil that Word marked en-US, its usual default, with an English line that is really English.
+  writeFileSync(
+    join(drafts, "suggest.docx"),
+    makeLangDocx([[ta(`${STORY.lines[0]} ${SUGGEST_WORD} செல்வாள்.`)]]),
+  );
+  const marked = (text) => ({ text, lang: "en-US" });
+  const markedRuns = [
+    [marked(STORY.lines[0])],
+    [marked(STORY.lines[1])],
+    [en("This line really is English and keeps its language.")],
+  ];
+  writeFileSync(join(drafts, "tamil-marked-en.docx"), makeLangDocx(markedRuns));
   const editedRuns = [...mixedRuns, [ta(`${ROOT_FORMS[0]} ${MISSPELLING}`)]];
   writeFileSync(join(drafts, "mixed-edited.docx"), makeLangDocx(editedRuns));
   const markedLines = [...longLines.slice(0, -1), `${longLines.at(-1)} ${MISSPELLING}`];
@@ -282,6 +297,12 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
         docx: join(drafts, "mixed.docx"),
         odt: join(drafts, "mixed.odt"),
         paragraphs: mixedText,
+      },
+      suggest: { docx: join(drafts, "suggest.docx"), word: SUGGEST_WORD },
+      markedEn: {
+        docx: join(drafts, "tamil-marked-en.docx"),
+        paragraphs: markedRuns.map((p) => p.map((r) => r.text).join("")),
+        ignoredRuns: 2,
       },
       edited: {
         docx: join(drafts, "mixed-edited.docx"),

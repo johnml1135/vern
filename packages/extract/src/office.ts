@@ -49,6 +49,16 @@ export interface OfficeText {
 export interface SourceRead {
   readonly text: string;
   readonly languageRuns?: readonly LanguageRun[];
+  /** Runs whose declared language was not followed because the text is in another script (`trustRuns`). */
+  readonly languagesIgnored?: readonly IgnoredLanguage[];
+}
+
+/** Text of one script that a document marks with a language written in another: `count` runs of Tamil marked `en-US`. */
+export interface IgnoredLanguage {
+  /** The script of the text, in English (`Tamil`). */
+  readonly script: string;
+  readonly lang: string;
+  readonly count: number;
 }
 
 const OFFICE_EXTENSIONS = [".docx", ".odt"] as const;
@@ -71,10 +81,117 @@ export async function readSourceText(path: string, bytes: Uint8Array): Promise<s
 export async function readSource(path: string, bytes: Uint8Array): Promise<SourceRead> {
   if (!isOfficeFile(path)) return { text: new TextDecoder("utf-8").decode(bytes) };
   const doc = await officeText(path.toLowerCase().endsWith(".docx") ? "docx" : "odt", bytes);
+  const text = doc.paragraphs.join("\n");
+  const { runs, ignored } = trustRuns(text, doc.languageRuns);
   return {
-    text: doc.paragraphs.join("\n"),
-    ...(doc.languageRuns.length > 0 ? { languageRuns: doc.languageRuns } : {}),
+    text,
+    ...(runs.length > 0 ? { languageRuns: runs } : {}),
+    ...(ignored.length > 0 ? { languagesIgnored: ignored } : {}),
   };
+}
+
+// ISO 15924 codes of the scripts a run is sorted into; a letter in none of them counts for no script.
+const SCRIPT_CODES = [
+  "Latn",
+  "Taml",
+  "Arab",
+  "Hebr",
+  "Deva",
+  "Beng",
+  "Guru",
+  "Gujr",
+  "Orya",
+  "Telu",
+  "Knda",
+  "Mlym",
+  "Sinh",
+  "Thai",
+  "Laoo",
+  "Tibt",
+  "Mymr",
+  "Khmr",
+  "Hani",
+  "Hira",
+  "Kana",
+  "Hang",
+  "Cyrl",
+  "Grek",
+  "Armn",
+  "Geor",
+  "Ethi",
+  "Syrc",
+  "Thaa",
+] as const;
+const SCRIPT_TESTS = SCRIPT_CODES.map((c) => [c, new RegExp(`^\\p{Script=${c}}$`, "u")] as const);
+const NAMES = new Intl.DisplayNames(["en"], { type: "script" });
+
+/** The scripts a language is written in by default (`ta` is Tamil, `ja` Han, kana), as ISO 15924 codes; none when unknown. */
+function defaultScripts(lang: string): readonly string[] {
+  let script: string | undefined;
+  try {
+    script = new Intl.Locale(lang).maximize().script;
+  } catch {
+    return [];
+  }
+  switch (script) {
+    case undefined:
+      return [];
+    case "Hans":
+    case "Hant":
+      return ["Hani"];
+    case "Jpan":
+      return ["Hani", "Hira", "Kana"];
+    case "Kore":
+      return ["Hang", "Hani"];
+    default:
+      return [script];
+  }
+}
+
+/**
+ * Keeps the runs whose declared language agrees with the script of their text. Word's default proofing language is
+ * often `en-US` even for Tamil typed in a draft: a claim that contradicts the text's script is not followed (the run
+ * is routed as a span with no language, by script), and the ignored runs are counted per script and language. A run
+ * whose language has no known script, or with no letter, is kept.
+ */
+export function trustRuns(
+  text: string,
+  runs: readonly LanguageRun[],
+): { runs: LanguageRun[]; ignored: IgnoredLanguage[] } {
+  const kept: LanguageRun[] = [];
+  const counts = new Map<string, IgnoredLanguage>();
+  const wanted = new Map<string, readonly string[]>();
+  for (const run of runs) {
+    let scripts = wanted.get(run.lang);
+    if (!scripts) wanted.set(run.lang, (scripts = defaultScripts(run.lang)));
+    if (scripts.length === 0) {
+      kept.push(run);
+      continue;
+    }
+    const seen = new Map<string, number>();
+    let letters = 0;
+    for (const ch of text.slice(run.start, run.end)) {
+      if (!/\p{L}/u.test(ch)) continue;
+      letters++;
+      const hit = SCRIPT_TESTS.find(([, re]) => re.test(ch));
+      if (hit) seen.set(hit[0], (seen.get(hit[0]) ?? 0) + 1);
+    }
+    const agree = scripts.reduce((n, c) => n + (seen.get(c) ?? 0), 0);
+    if (letters === 0 || agree * 2 >= letters) {
+      kept.push(run);
+      continue;
+    }
+    const top = [...seen.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (top === undefined) {
+      kept.push(run);
+      continue;
+    }
+    const script = NAMES.of(top) ?? top;
+    const key = `${script}|${run.lang}`;
+    const c = counts.get(key);
+    counts.set(key, { script, lang: run.lang, count: (c?.count ?? 0) + 1 });
+  }
+  return { runs: kept, ignored: [...counts.values()] };
 }
 
 /**

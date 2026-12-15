@@ -1,4 +1,4 @@
-import type { LanguageRun } from "@vern/extract";
+import type { IgnoredLanguage, LanguageRun } from "@vern/extract";
 
 /**
  * The read-only view of a Word or OpenDocument draft (#405, #407, #408): a virtual text document whose uri is the
@@ -15,6 +15,16 @@ export interface DraftRead {
   readonly languageRuns: readonly LanguageRun[];
   /** The draft was not read: `text` is the reason, and there is nothing to check. */
   readonly refused?: true;
+  /** Runs whose declared language contradicted the script of their text and was not followed. */
+  readonly ignored?: readonly IgnoredLanguage[];
+}
+
+/** The status line for runs not followed, or undefined when there are none: "2 runs' language ignored: Tamil text marked en-US". */
+export function ignoredText(ignored: readonly IgnoredLanguage[] | undefined): string | undefined {
+  if (!ignored || ignored.length === 0) return undefined;
+  const n = ignored.reduce((a, i) => a + i.count, 0);
+  const what = ignored.map((i) => `${i.script} text marked ${i.lang}`).join(", ");
+  return `${n} ${n === 1 ? "run's" : "runs'"} language ignored: ${what}`;
 }
 
 /** The latest read of each open view, by view uri: spell check asks it for the languages of the text it holds. */
