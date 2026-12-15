@@ -386,11 +386,25 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       tab?.input instanceof vscode.TabInputCustom && tab.input.viewType === "vern.fwmdLive",
       "the live editor is the active tab",
     );
-    const box = await here.first().boundingBox();
-    const viewport = driver.page.viewportSize();
-    assert.ok(
-      box && viewport && box.y >= 0 && box.y + box.height <= viewport.height,
-      "the line is scrolled into view",
+    const placed = async () => {
+      const box = await here.first().boundingBox();
+      const scroller = await live.frame.locator(".cm-scroller").first().boundingBox();
+      return { box, scroller };
+    };
+    let seen = await placed();
+    await until(
+      async () => {
+        seen = await placed();
+        const { box, scroller } = seen;
+        return (
+          !!box &&
+          !!scroller &&
+          box.y >= scroller.y &&
+          box.y + box.height <= scroller.y + scroller.height
+        );
+      },
+      `the line in view (last: ${JSON.stringify(seen)})`,
+      8_000,
     );
     // The caret is on that line: a typed letter lands in it.
     await driver.page.keyboard.type("Q");
