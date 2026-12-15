@@ -315,6 +315,9 @@ export class SyncSession {
   }
 
   handle(msg: WebToHost): Promise<void> {
+    // A read-only request (hover, queries, labels, pickers) never waits in the chain: a query read of seconds must not
+    // hold the keys behind it (#422). `runAction` edits the document, so it goes through the chain like a push.
+    if (msg.type === "request" && msg.request.method !== "runAction") return this.#answer(msg);
     return this.run(async () => {
       switch (msg.type) {
         case "ready":
@@ -330,21 +333,31 @@ export class SyncSession {
         case "error":
           this.#deps.report?.(msg.message);
           return;
-        case "request": {
-          try {
-            const result = await this.#deps.answer(msg.request);
-            this.#deps.post({ type: "response", id: msg.id, ok: true, result });
-          } catch (e) {
-            this.#deps.post({
-              type: "response",
-              id: msg.id,
-              ok: false,
-              error: e instanceof Error ? e.message : String(e),
-            });
-          }
-        }
+        case "request":
+          await this.#answer(msg);
+          return;
       }
     });
+  }
+
+  async #answer(msg: Extract<WebToHost, { type: "request" }>): Promise<void> {
+    // The authority's state when the request came in. The document is never behind the authority, so a reply that
+    // read it later is at least this new, and the page can only take it as older than it is, never newer.
+    const at = this.authority
+      ? { session: this.authority.session, version: this.authority.version }
+      : {};
+    try {
+      const result = await this.#deps.answer(msg.request);
+      this.#deps.post({ type: "response", id: msg.id, ok: true, result, ...at });
+    } catch (e) {
+      this.#deps.post({
+        type: "response",
+        id: msg.id,
+        ok: false,
+        error: e instanceof Error ? e.message : String(e),
+        ...at,
+      });
+    }
   }
 }
 

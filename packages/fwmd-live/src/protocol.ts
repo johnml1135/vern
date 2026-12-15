@@ -137,7 +137,19 @@ export type HostToWeb =
   | { type: "reveal"; position: { line: number; character: number } }
   /** Open one of the pickers as the toolbar button would (a command from the palette, #374). */
   | { type: "pick"; picker: "link" | "morphemes" | "gloss" | "picture" }
-  | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };
+  /**
+   * The answer to a request. `session` and `version` say which text the host's authority held when the request came
+   * in: the page takes a `current` reply only when it has confirmed that version and has typed nothing since (#422).
+   */
+  | {
+      type: "response";
+      id: number;
+      ok: boolean;
+      result?: Response;
+      error?: string;
+      session?: number;
+      version?: number;
+    };
 
 export type WebToHost =
   | { type: "ready" }

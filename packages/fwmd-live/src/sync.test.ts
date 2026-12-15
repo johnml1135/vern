@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DocAuthority, MAX_LOG } from "./authority.ts";
 import { createFwmdEditor } from "./editor.ts";
+import { glossLabels } from "./labels.ts";
 import { SimDocument, SimHost } from "./sim-host.ts";
 
 const SAMPLE = [
@@ -671,6 +672,101 @@ describe("a document the authority does not mirror", () => {
     await host.session.flush(50);
     expect(host.resyncs).toBe(before + 1);
     expect(editor.view?.state.doc.toString()).toBe(host.text);
+    editor.destroy();
+  });
+});
+
+describe("a slow request does not hold up typing (#422)", () => {
+  it("takes a push while a request is still being answered", async () => {
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((r) => {
+      release = r;
+    });
+    const host = new SimHost(SAMPLE, {
+      answer: async () => {
+        await slow;
+        return { method: "hover", html: [] };
+      },
+    });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createFwmdEditor(parent, (m) => void host.receive(m), { pushDelayMs: 0 });
+    host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
+    await new Promise((r) => setTimeout(r, 20));
+    void host.receive({ type: "request", id: 99, request: { method: "queries" } });
+    editor.view?.dispatch({ changes: { from: 0, insert: "X" }, selection: { anchor: 1 } });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(host.text).toBe(`X${SAMPLE}`);
+    release();
+    editor.destroy();
+  });
+});
+
+describe("requests and pushes keep their order where it matters (#422)", () => {
+  it("an editing request (runAction) goes through the chain: both edits land, no reset, texts equal", async () => {
+    for (const delay of [0, 5, 20, 39, 41, 60]) {
+      const host: SimHost = new SimHost(SAMPLE, {
+        applyDelayMs: 40,
+        answer: async () => {
+          await new Promise((r) => setTimeout(r, delay));
+          host.externalEdit([
+            { start: { line: 8, character: 0 }, end: { line: 8, character: 6 }, text: "SECOND" },
+          ]);
+          return { method: "runAction", done: true };
+        },
+      });
+      const parent = document.createElement("div");
+      document.body.append(parent);
+      const editor = createFwmdEditor(parent, (m) => void host.receive(m), { pushDelayMs: 0 });
+      host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
+      await new Promise((r) => setTimeout(r, 30));
+      void host.receive({ type: "request", id: 1, request: { method: "runAction", index: 0 } });
+      const v = editor.view;
+      if (!v) throw new Error("no view");
+      v.dispatch({ changes: { from: v.state.doc.line(10).to, insert: "Z" } });
+      await new Promise((r) => setTimeout(r, 10));
+      v.dispatch({ changes: { from: v.state.doc.line(10).to, insert: "Y" } });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(v.state.doc.toString()).toBe(host.text);
+      expect(host.session.authority?.text).toBe(host.text);
+      expect(host.text).toContain("SECOND paragraph");
+      expect(host.text).toContain("third paragraphZY");
+      editor.destroy();
+    }
+  });
+
+  it("a labels reply the host read before a push the page has not confirmed is not taken, and is asked again", async () => {
+    let calls = 0;
+    let armed = false;
+    const host = new SimHost(SAMPLE, {
+      applyDelayMs: 900,
+      answer: async (r) => {
+        if (r.method !== "labels") return { method: "hover", html: [] };
+        if (!armed) return { method: "labels", current: true, labels: [] };
+        calls++;
+        return {
+          method: "labels",
+          current: true,
+          labels: [{ line: 0, label: calls === 1 ? "STALE" : "FRESH" }],
+        };
+      },
+    });
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    const editor = createFwmdEditor(parent, (m) => void host.receive(m), { pushDelayMs: 0 });
+    host.toWeb = (m) => queueMicrotask(() => editor.receive(m));
+    await new Promise((r) => setTimeout(r, 100));
+    armed = true;
+    const v = editor.view;
+    if (!v) throw new Error("no view");
+    // The push is on its way (900 ms) when the page's 800 ms label timer asks: that reply is for the text before it.
+    v.dispatch({ changes: { from: 0, insert: "X\n" } });
+    await new Promise((r) => setTimeout(r, 850));
+    expect(calls).toBe(1);
+    expect(v.state.field(glossLabels).get(0)).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(calls).toBeGreaterThan(1);
+    expect(v.state.field(glossLabels).get(0)).toBe("FRESH");
     editor.destroy();
   });
 });

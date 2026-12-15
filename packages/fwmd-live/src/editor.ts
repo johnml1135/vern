@@ -270,6 +270,13 @@ export function createFwmdEditor(
   let last: WireDiagnostic[] = [];
   const pending = new Map<number, { resolve(r: Response): void; reject(e: Error): void }>();
 
+  /** Whether a reply made when the host's authority was at `at` of `from` describes the text the page holds now. */
+  const replyIsCurrent = (from: number | undefined, at: number | undefined): boolean => {
+    if (!view || from === undefined || at === undefined) return true;
+    if (from !== session) return false;
+    return at >= getSyncedVersion(view.state) + sendableUpdates(view.state).length;
+  };
+
   const ask = <R extends Response>(request: Request): Promise<R> =>
     new Promise((resolve, reject) => {
       const id = nextId++;
@@ -914,8 +921,14 @@ export function createFwmdEditor(
         const p = pending.get(msg.id);
         pending.delete(msg.id);
         if (!p) return;
-        if (msg.ok && msg.result) p.resolve(msg.result);
-        else p.reject(new Error(msg.error ?? "request failed"));
+        if (msg.ok && msg.result) {
+          // A reply the host read before this page's latest typing (or before a push it has not confirmed) describes an
+          // older text: it is not current, and the caller asks again (#422).
+          const r = msg.result;
+          if (view && "current" in r && r.current && !replyIsCurrent(msg.session, msg.version))
+            p.resolve({ ...r, current: false });
+          else p.resolve(r);
+        } else p.reject(new Error(msg.error ?? "request failed"));
         return;
       }
     }
