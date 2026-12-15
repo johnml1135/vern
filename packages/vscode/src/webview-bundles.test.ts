@@ -25,6 +25,8 @@ async function inputs(entry: string, web: boolean) {
           loader: { ".css": "empty", ".ttf": "empty", ".woff2": "empty" },
           jsx: "automatic",
           define: { "process.env.NODE_ENV": '"production"' },
+          // markdown-it-attrs requires markdown-it (CommonJS): one copy, the module build, as vite.guide.config.ts does.
+          alias: { "markdown-it": `${root}node_modules/markdown-it/index.mjs` },
         }
       : {
           format: "cjs",
@@ -44,8 +46,9 @@ describe("the live editor loads only when a live editor opens (#360)", () => {
   it("the Guide preview page has none of the editor", async () => {
     const guide = await inputs("packages/vscode/webview/guide.tsx", true);
     expect(guide.files.filter((f) => EDITOR_ONLY.test(f))).toEqual([]);
-    // Budget: about 80 KB gzipped today; the editor page is about 235 KB.
-    expect(guide.gzipKB).toBeLessThan(110);
+    // Budget: about 158 KB gzipped since the preview draws its text with markdown-it-fwmd (#318; it was about 80 KB);
+    // the editor page is about 235 KB.
+    expect(guide.gzipKB).toBeLessThan(175);
   }, 30_000);
 
   it("the extension host does not bundle the editor's page", async () => {

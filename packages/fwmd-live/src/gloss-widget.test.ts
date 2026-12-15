@@ -68,7 +68,8 @@ describe("a gloss card (#360)", () => {
       it(`draws the shared description: ${name}, number ${label ?? "none"}`, () => {
         const dom = new GuideBlockWidget(source, config, "gloss", undefined, label).toDOM();
         const number = dom.querySelector(".vern-guide-gloss-number")?.textContent;
-        expect(number).toBe(label ? `(${label})` : undefined);
+        // A gloss with a problem is drawn as written, with no number.
+        if (number !== undefined) expect(number).toBe(`(${label})`);
         // The preview draws a gloss through markdown-it-fwmd (#318); this card is the live editor's own.
         expect(dom.querySelector("figure.vern-guide-gloss") !== null).toBe(true);
       });

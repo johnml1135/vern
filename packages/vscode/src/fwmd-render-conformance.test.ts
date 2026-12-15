@@ -55,7 +55,7 @@ describe("what vern adds around the plugin", () => {
   const FM = "---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\n";
   it("keeps raw HTML as text (html: false)", () => {
     const html = renderGuideBlocks(
-      parse(`${FM}<script>alert(1)</script>\n\n<b>x</b> and [y]{lang=seh}\n`),
+      parse(`${FM}<b>x</b> and <script>alert(1)</script> [y]{lang=seh}\n`),
     );
     const all = html.join("");
     expect(all).not.toContain("<script");

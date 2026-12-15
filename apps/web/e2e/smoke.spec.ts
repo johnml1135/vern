@@ -22,7 +22,7 @@ test("the analysis page renders the Arabic sample right to left", async ({ page 
 test("the guide page renders the sample Guide", async ({ page }) => {
   await page.goto("/?page=guide");
   await expect(page.getByRole("heading", { name: "GDR-7 Plural prefix" })).toBeVisible();
-  await expect(page.getByLabel("Interlinear gloss")).toContainText("bakhanhun");
+  await expect(page.locator("table.gloss").first()).toContainText("bakhanhun");
   await expect(page.getByLabel("Query definition")).toContainText("motif query forms");
   await expect(page.locator('span[lang="ar"]').first()).toHaveAttribute("dir", "rtl");
 });
