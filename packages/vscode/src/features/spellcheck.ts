@@ -37,7 +37,7 @@ import {
   type StemOption,
 } from "../spell-controller.ts";
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
-import { IgnoreLists, ignoreFilePath, wordsFilePath } from "../spell-ignore.ts";
+import { IgnoreLists, wordsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
 import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
@@ -45,10 +45,11 @@ import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
 import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
 import {
   addOtherTitle,
-  addToWordListTitle,
   EDIT_ADDED_TITLE,
-  ignoreTitle,
+  OPEN_A_FOLDER,
   showDetailsTitle,
+  wordIsFineNoFolderTitle,
+  wordIsFineTitle,
 } from "../spell-wording.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
@@ -211,9 +212,9 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
 
 /**
  * Squiggles on vernacular words PanGloss does not accept (`check`), a quick fix per suggestion (`suggest`, asked
- * only when the lightbulb is), "Ignore word" and "Add to word list" (per-language lists
- * `.pangloss/ignore.<lang>.txt` and `.pangloss/words.<lang>.txt`, applied after the verdict; FieldWorks' added words
- * are imported into the second) and, for wrong-script words, the fix that came with the verdict plus `source.fixAll`. Severity is per
+ * only when the lightbulb is), "This word is fine" (the word joins `.pangloss/words.<lang>.txt`, applied after the verdict, as does
+ * `.pangloss/ignore.<lang>.txt`, which the Words view and Root finder still write; FieldWorks' added words
+ * are imported into the first) and, for wrong-script words, the fix that came with the verdict plus `source.fixAll`. Severity is per
  * category (`vern.spell.severity.*`), all in the Problems panel. The logic is in
  * `SpellController`; this file is the vscode wiring.
  */
@@ -465,7 +466,23 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             a.edit.replace(doc.uri, d.range, fix.replacement);
             actions.push(a);
           }
-          // The plain entries first (new word, ignore, word list), then the ones for linguists below them.
+          // The plain entry first (this word is fine), then the ones for linguists below it.
+          const fine = new vscode.CodeAction(
+            root
+              ? wordIsFineTitle(
+                  r.finding.word,
+                  vscode.workspace.asRelativePath(wordsFilePath(root, r.finding.lang)),
+                )
+              : wordIsFineNoFolderTitle(r.finding.word),
+            vscode.CodeActionKind.QuickFix,
+          );
+          fine.diagnostics = [d];
+          fine.command = {
+            command: ADD_WORD_COMMAND,
+            title: "This word is fine",
+            arguments: [doc.uri, r.finding.lang, r.finding.word],
+          };
+          actions.push(fine);
           for (const o of r.stems) {
             const a = new vscode.CodeAction(o.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
@@ -473,38 +490,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
               command: ADD_STEM_COMMAND,
               title: "Add stem",
               arguments: [r.finding.project, o],
-            };
-            actions.push(a);
-          }
-          if (root) {
-            const a = new vscode.CodeAction(
-              ignoreTitle(
-                r.finding.word,
-                vscode.workspace.asRelativePath(ignoreFilePath(root, r.finding.lang)),
-              ),
-              vscode.CodeActionKind.QuickFix,
-            );
-            a.diagnostics = [d];
-            a.command = {
-              command: IGNORE_COMMAND,
-              title: "Ignore word",
-              arguments: [doc.uri, r.finding.lang, r.finding.word],
-            };
-            actions.push(a);
-          }
-          if (root) {
-            const a = new vscode.CodeAction(
-              addToWordListTitle(
-                r.finding.word,
-                vscode.workspace.asRelativePath(wordsFilePath(root, r.finding.lang)),
-              ),
-              vscode.CodeActionKind.QuickFix,
-            );
-            a.diagnostics = [d];
-            a.command = {
-              command: ADD_WORD_COMMAND,
-              title: "Add to word list",
-              arguments: [doc.uri, r.finding.lang, r.finding.word],
             };
             actions.push(a);
           }
@@ -582,7 +567,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   const addWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
     const root = rootOf(uri);
-    if (!root) return;
+    if (!root) {
+      const open = "Open Folder";
+      const pick = await vscode.window.showWarningMessage(`Vern: ${OPEN_A_FOLDER}`, open);
+      if (pick === open) await vscode.commands.executeCommand("workbench.action.files.openFolder");
+      return;
+    }
     try {
       await wordLists.add(root, lang, word);
     } catch (e) {

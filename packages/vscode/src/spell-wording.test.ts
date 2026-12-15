@@ -4,13 +4,13 @@ import { describe, expect, it } from "vitest";
 import {
   addOtherTitle,
   addStemTitle,
-  addToWordListTitle,
   EDIT_ADDED_TITLE,
   FOR_LINGUISTS,
-  ignoreTitle,
   jargonIn,
   LINGUIST_TERMS,
   showDetailsTitle,
+  wordIsFineNoFolderTitle,
+  wordIsFineTitle,
 } from "./spell-wording.ts";
 
 const word = "kitabu";
@@ -18,8 +18,8 @@ const titles = {
   addStem: addStemTitle("kitabu", "noun", "kitabu"),
   addStemParses: addStemTitle("kitab", "noun", "kitabu"),
   other: addOtherTitle(word),
-  ignore: ignoreTitle(word, ".pangloss/ignore.sw.txt"),
-  wordList: addToWordListTitle(word, ".pangloss/words.sw.txt"),
+  fine: wordIsFineTitle(word, ".pangloss/words.sw.txt"),
+  fineNoFolder: wordIsFineNoFolderTitle(word),
   editAdded: EDIT_ADDED_TITLE,
   show: showDetailsTitle(word),
 };
@@ -43,13 +43,13 @@ describe("spell Quick Fix titles for a Writer (#279)", () => {
   it("are these exact titles", () => {
     expect(titles).toMatchInlineSnapshot(`
       {
-        "addStem": "Add "kitabu" as a new word: noun",
-        "addStemParses": "Add "kitab" as a new word: noun (so "kitabu" is recognized)",
+        "addStem": "Add "kitabu" as a new word: noun (for linguists)",
+        "addStemParses": "Add "kitab" as a new word: noun (so "kitabu" is recognized) (for linguists)",
         "editAdded": "Edit the words added to the grammar (for linguists)...",
-        "ignore": "Ignore "kitabu" (stop marking it; kept in .pangloss/ignore.sw.txt)",
+        "fine": "This word is fine: stop marking "kitabu" (kept in .pangloss/words.sw.txt)",
+        "fineNoFolder": "This word is fine: stop marking "kitabu" (needs a folder open)",
         "other": "Add "kitabu" with details (for linguists)...",
         "show": "Show the grammar's reading of "kitabu" (for linguists)",
-        "wordList": "Add "kitabu" to the word list (.pangloss/words.sw.txt)",
       }
     `);
   });
@@ -65,9 +65,9 @@ describe("spell Quick Fix titles for a Writer (#279)", () => {
     for (const t of Object.values(titles)) {
       if (usesTerm(t).length > 0) expect(t).toContain(FOR_LINGUISTS);
     }
-    expect(usesTerm(titles.addStem)).toEqual([]);
-    expect(usesTerm(titles.ignore)).toEqual([]);
-    expect(usesTerm(titles.wordList)).toEqual([]);
+    expect(titles.addStem).toContain(FOR_LINGUISTS);
+    expect(usesTerm(titles.fine)).toEqual([]);
+    expect(usesTerm(titles.fineNoFolder)).toEqual([]);
   });
 });
 

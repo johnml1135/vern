@@ -216,8 +216,10 @@ describe("Add stem menu", () => {
   it("titles a proposal with its class and carries the gloss it would save", async () => {
     const t = await setup({ stems: { bad: [choice("bad", PROPER, true), choice("ba", NOUN)] } });
     const r = await t.c.fixesFor(doc, 0, "bad");
-    expect(r?.stems[0]?.title).toBe('Add "bad" as a new word: proper noun');
-    expect(r?.stems[1]?.title).toBe('Add "ba" as a new word: noun (so "bad" is recognized)');
+    expect(r?.stems[0]?.title).toBe('Add "bad" as a new word: proper noun (for linguists)');
+    expect(r?.stems[1]?.title).toBe(
+      'Add "ba" as a new word: noun (so "bad" is recognized) (for linguists)',
+    );
     // A name's gloss is the name; a common noun's is blank.
     expect(r?.stems.map((s) => s.gloss)).toEqual(["bad", ""]);
   });
@@ -669,5 +671,26 @@ describe("Other... form with the grammar's stem classes (#149)", () => {
     const { offered, r } = await offeredBy(t);
     expect(offered).toBeUndefined();
     expect(r).toMatchObject({ ok: false, error: { code: "no_classes" } });
+  });
+});
+
+describe("adding a stem with no folder open (#229)", () => {
+  it("says in plain words what is missing and what to do", async () => {
+    const { storeTarget } = await import("./added-stems.ts");
+    const r = storeTarget(
+      {
+        workspaceFolder: () => undefined,
+        indexOf: () => undefined,
+        sourceOf: () => undefined,
+        nameOf: () => "tam",
+        engineFor: async () => ({ ok: false, error: { code: "x", message: "x" } }),
+      },
+      "/p/tam.fwdata",
+    );
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toContain("Open the folder that holds it (File > Open Folder)");
+      expect(r.error.message).not.toMatch(/workspace|roots/i);
+    }
   });
 });

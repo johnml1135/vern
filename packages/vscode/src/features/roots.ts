@@ -79,7 +79,9 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         return undefined;
       }
       if (!ws) {
-        void vscode.window.showWarningMessage("Vern: open a workspace folder to keep added roots.");
+        void vscode.window.showWarningMessage(
+          "Vern: open a workspace folder to keep added roots (File > Open Folder), then add the root again.",
+        );
         return undefined;
       }
       const vern = ix.ws().find((w) => w.kind === "vern" && w.isDefault)?.id;

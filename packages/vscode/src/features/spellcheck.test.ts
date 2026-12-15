@@ -19,6 +19,7 @@ const h = vi.hoisted(() => {
     noEngine: false,
     maxSet: 0,
     messages: [] as string[],
+    warnings: [] as { message: string; buttons: string[] }[],
   };
   return { listeners, on, state };
 });
@@ -111,6 +112,10 @@ vi.mock("vscode", () => ({
     },
     showInformationMessage: (m: string) => {
       h.state.messages.push(m);
+      return Promise.resolve(undefined);
+    },
+    showWarningMessage: (m: string, ...buttons: string[]) => {
+      h.state.warnings.push({ message: m, buttons });
       return Promise.resolve(undefined);
     },
     visibleTextEditors: [],
@@ -395,7 +400,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(await shown(mkDoc("c.txt"))).toEqual([]);
   });
 
-  it("offers Ignore word in a workspace and fix-all for wrong-script words", async () => {
+  it("offers This word is fine in a workspace and fix-all for wrong-script words", async () => {
     const fix = { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] };
     const text = "kit\u0430bu kit\u0430bu";
     setup(
@@ -423,16 +428,18 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     const titles = acts.map((a) => a.title);
     expect(titles.flatMap(jargonIn)).toEqual([]);
     expect(titles[0]).toContain('Change to "kitabu"');
-    expect(titles.some((t) => t.startsWith('Ignore "kit\u0430bu"'))).toBe(true);
-    const ignore = acts.find((a) => a.command);
-    expect(ignore?.command?.command).toBe("vern.spell.ignoreWord");
-    expect(ignore?.command?.arguments?.[2]).toBe("kit\u0430bu");
+    expect(titles.some((t) => t.startsWith('This word is fine: stop marking "kit\u0430bu"'))).toBe(
+      true,
+    );
+    const fine = acts.find((a) => a.command);
+    expect(fine?.command?.command).toBe("vern.spell.addWord");
+    expect(fine?.command?.arguments?.[2]).toBe("kit\u0430bu");
     const all = acts.find((a) => a.kind === "source.fixAll");
     expect(all?.title).toBe("Fix all wrong-script letters");
     expect(all?.edit?.edits.map((e) => e[1])).toEqual(["kitabu", "kitabu"]);
   });
 
-  it("orders the menu: Fix to (5), Add stem (3), Other, Ignore word, Add to word list, Edit added words", async () => {
+  it("orders the menu: Fix to (5), This word is fine, Add stem (3), Other, Edit added words", async () => {
     const noun = {
       id: `sig_${"a".repeat(64)}`,
       pos: { id: "n", label: "noun" },
@@ -465,22 +472,19 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
           ? "stem"
           : a.title.includes("with details")
             ? "other"
-            : a.title.startsWith("Ignore")
-              ? "ignore"
-              : a.title.includes("to the word list")
-                ? "addword"
-                : a.title.startsWith("Edit the words added")
-                  ? "edit"
-                  : a.title.startsWith("Show the grammar's reading")
-                    ? "analysis"
-                    : a.title,
+            : a.title.startsWith("This word is fine")
+              ? "fine"
+              : a.title.startsWith("Edit the words added")
+                ? "edit"
+                : a.title.startsWith("Show the grammar's reading")
+                  ? "analysis"
+                  : a.title,
     );
     // The choices were asked for 3 and the fake answered 4: still at most 3 shown.
     expect(kinds).toEqual([
       ...Array(5).fill("fix"),
+      "fine",
       ...Array(3).fill("stem"),
-      "ignore",
-      "addword",
       "other",
       "edit",
       "analysis",
@@ -492,7 +496,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     });
   });
 
-  it("offers no Ignore word without a workspace folder", async () => {
+  it("offers This word is fine without a workspace folder, and says what to do when it is chosen (#229)", async () => {
     setup();
     const d = mkDoc("a.txt", 1, "bad");
     const diags = (await shown(d)) as never[];
@@ -501,10 +505,23 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       undefined,
       { diagnostics: diags, only: undefined },
       { onCancellationRequested: () => {} },
-    )) as { command?: unknown }[];
-    expect(acts.filter((a) => a.command).map((a) => a.command)).toEqual([
-      expect.objectContaining({ command: "vern.showAnalysis" }),
+    )) as { title: string; command?: { command: string; arguments: unknown[] } }[];
+    const fine = acts.find((a) => a.command?.command === "vern.spell.addWord");
+    expect(fine?.title).toBe('This word is fine: stop marking "bad" (needs a folder open)');
+    h.state.warnings.length = 0;
+    await (h.state.commands.get("vern.spell.addWord") as (...a: unknown[]) => Promise<void>)(
+      d.uri,
+      undefined,
+      "bad",
+    );
+    expect(h.state.warnings).toEqual([
+      {
+        message: expect.stringContaining("Open the folder that holds it (File > Open Folder)"),
+        buttons: ["Open Folder"],
+      },
     ]);
+    // Nothing was kept, so the squiggle stays.
+    expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
   });
 
   it("the Ignore word command removes the word's squiggles without a new check, and tells the Words view", async () => {
@@ -525,7 +542,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(toldWords).toEqual(["bad"]);
   });
 
-  it("offers Add to the word list next to Ignore, and its command accepts the word", async () => {
+  it("offers one This word is fine, not an Ignore beside an Add to word list, and its command accepts the word", async () => {
     setup();
     h.state.root = "/ws";
     const d = mkDoc("a.txt", 1, "bad");
@@ -538,7 +555,10 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       { onCancellationRequested: () => {} },
     )) as { title: string; command?: { command: string; arguments: unknown[] } }[];
     const add = acts.find((a) => a.command?.command === "vern.spell.addWord");
-    expect(add?.title).toBe('Add "bad" to the word list (/ws/.pangloss/words.default.txt)');
+    expect(add?.title).toBe(
+      'This word is fine: stop marking "bad" (kept in /ws/.pangloss/words.default.txt)',
+    );
+    expect(acts.filter((a) => a.command?.command === "vern.spell.ignoreWord")).toEqual([]);
     await (h.state.commands.get("vern.spell.addWord") as (...a: unknown[]) => Promise<void>)(
       d.uri,
       undefined,

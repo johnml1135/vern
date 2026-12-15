@@ -192,12 +192,18 @@ suite("vern integration on the tam sample", () => {
     );
     const titles = actions.map((a) => a.title).filter((t) => !t.startsWith("Change to"));
     const word = m.wordList.misspelling;
-    const tail = titles.slice(-5);
-    assert.match(tail[0] ?? "", new RegExp(`^Ignore "${word}" \\(stop marking it; kept in `));
-    assert.match(tail[1] ?? "", new RegExp(`^Add "${word}" to the word list \\(`));
-    assert.strictEqual(tail[2], `Add "${word}" with details (for linguists)...`);
-    assert.strictEqual(tail[3], "Edit the words added to the grammar (for linguists)...");
-    assert.strictEqual(tail[4], `Show the grammar's reading of "${word}" (for linguists)`);
+    const tail = titles.slice(-3);
+    assert.strictEqual(
+      titles.filter((t) => /^(Ignore|Add ".*" to the word list)/.test(t)).length,
+      0,
+      "one way to say a word is fine",
+    );
+    assert.ok(
+      titles.some((t) => t.startsWith(`This word is fine: stop marking "${word}" (kept in `)),
+    );
+    assert.strictEqual(tail[0], `Add "${word}" with details (for linguists)...`);
+    assert.strictEqual(tail[1], "Edit the words added to the grammar (for linguists)...");
+    assert.strictEqual(tail[2], `Show the grammar's reading of "${word}" (for linguists)`);
     for (const t of titles)
       if (/\b(stem|gloss|msa|analysis|class)\b/i.test(t))
         assert.ok(t.includes("(for linguists)"), `a linguist word without its mark: ${t}`);

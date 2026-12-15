@@ -24,20 +24,29 @@ export function jargonIn(text: string): string[] {
   return LINGUIST_TERMS.filter((t) => new RegExp(`\\b${t}(e?s)?\\b`, "i").test(text));
 }
 
-/** `Add "kitabu" as a new word: noun`, with `(so "vitabu" is recognized)` when the stem differs from the word. */
+/**
+ * `Add "kitabu" as a new word: noun (for linguists)`, with `(so "vitabu" is recognized)` when the stem differs from the
+ * word. Adding a stem changes the grammar's roots, which a Writer has no reason to do: it sits below "This word is fine".
+ */
 export function addStemTitle(stem: string, label: string, word: string): string {
   const parse = stem !== word ? ` (so "${word}" is recognized)` : "";
-  return `Add "${stem}" as a new word: ${label}${parse}`;
+  return `Add "${stem}" as a new word: ${label}${parse} ${FOR_LINGUISTS}`;
 }
 
 export const addOtherTitle = (word: string): string =>
   `Add "${word}" with details ${FOR_LINGUISTS}...`;
 
-export const ignoreTitle = (word: string, file: string): string =>
-  `Ignore "${word}" (stop marking it; kept in ${file})`;
+/** The one Writer action that silences a word: it joins the project's word list (`file`), so no later check marks it. */
+export const wordIsFineTitle = (word: string, file: string): string =>
+  `This word is fine: stop marking "${word}" (kept in ${file})`;
 
-export const addToWordListTitle = (word: string, file: string): string =>
-  `Add "${word}" to the word list (${file})`;
+/** Without a folder the word has nowhere to be kept; the entry stays so the Writer finds out why and what to do. */
+export const wordIsFineNoFolderTitle = (word: string): string =>
+  `This word is fine: stop marking "${word}" (needs a folder open)`;
+
+/** What the Writer is told when a word cannot be kept because the file is open without a folder. */
+export const OPEN_A_FOLDER =
+  "Vern keeps the words you mark fine in a folder, and this file was opened on its own. Open the folder that holds it (File > Open Folder), then try again.";
 
 export const EDIT_ADDED_TITLE = `Edit the words added to the grammar ${FOR_LINGUISTS}...`;
 

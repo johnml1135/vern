@@ -25,6 +25,10 @@ export interface StemStoreDeps {
   engineFor(project: string): Promise<Result<PanGlossEngine>>;
 }
 
+/** Said when a stem is added with no folder open: what is missing and the way forward, in a Writer's words. */
+export const OPEN_A_FOLDER_FOR_WORDS =
+  "Vern keeps the words you add in a folder, and this file was opened on its own. Open the folder that holds it (File > Open Folder), then add the word again.";
+
 /** The project's default vernacular tag: the roots file is `roots.<lang>.json`. */
 export function vernacularOf(ix: ProjectIndex | undefined): string | undefined {
   return ix?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id;
@@ -36,7 +40,7 @@ export function storeTarget(deps: StemStoreDeps, project: string): Result<Accept
   if (!folder)
     return {
       ok: false,
-      error: { code: "no_workspace", message: "open a workspace folder to keep added roots" },
+      error: { code: "no_workspace", message: OPEN_A_FOLDER_FOR_WORDS },
     };
   const ix = deps.indexOf(project);
   const lang = vernacularOf(ix);
