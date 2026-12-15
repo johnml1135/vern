@@ -1282,6 +1282,41 @@ suite("vern integration on the tam sample", () => {
       [],
       `${differ.length} words differ from a direct read`,
     );
+    // The header says the known share of the whole folder (#354): occurrences, rounded down, over the Accepted and
+    // Unknown tokens of every language (other-language and ignored words are left out, as in the language item).
+    const tokensOf = (key: string) =>
+      api
+        .wordsView()
+        .languages.flatMap((l) => l.groups.filter((g) => g.key === key))
+        .reduce((a, g) => a + g.tokens, 0);
+    const knownTokens = tokensOf("accepted");
+    const unknownTokens = tokensOf("unknown");
+    assert.ok(knownTokens > 0 && unknownTokens > 0, "the corpus has known and unknown tokens");
+    const percentKnown = Math.floor((knownTokens / (knownTokens + unknownTokens)) * 100);
+    assert.strictEqual(
+      api.wordsHeader(),
+      `${percentKnown}% of words known`,
+      `the header names the share of ${knownTokens} known and ${unknownTokens} unknown tokens`,
+    );
+    await takeScreenshot("words-known-share", { theme: "both", settleMs: 2500 });
+    // With spell check off there is no percent.
+    const spellCfg = vscode.workspace.getConfiguration("vern");
+    await spellCfg.update("spell.enabled", false, vscode.ConfigurationTarget.Global);
+    try {
+      await until(
+        () => api.wordsHeader() === "spell check is off",
+        "the header to say spell check is off",
+        30_000,
+      );
+    } finally {
+      await spellCfg.update("spell.enabled", undefined, vscode.ConfigurationTarget.Global);
+    }
+    await until(
+      () => api.wordsHeader() === `${percentKnown}% of words known`,
+      "the header to show the share again",
+      30_000,
+    );
+
     // The planted words: each planted file is a place, with at least the planted count (the misspelling itself
     // also occurs in the sample's own text, and the exact total is asserted against the direct read above).
     for (const u of m.unknown) {

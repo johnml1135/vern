@@ -85,6 +85,8 @@ export interface WordsDeps {
 
 export interface WordsFeature {
   controller: WordsController;
+  /** The view's header text beside its title (known share, language, filter). For tests (#354). */
+  header(): string | undefined;
   /**
    * Another controller over the same reading (workspace scan, verdicts, other languages, ignore lists) with its
    * own filter, for views that count words their own way (the Root finder). `changed` is called as it moves.
@@ -681,6 +683,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   render();
   return {
     controller,
+    header: () => treeView.description,
     scanStale: (stamp) => stamp.generation !== shared.generation,
     async provenance() {
       const cfg = vscode.workspace.getConfiguration("vern");
