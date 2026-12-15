@@ -415,6 +415,55 @@ describe("a reset moves typing between distant outside edits to the right place"
   });
 });
 
+describe("typing on a line an outside edit changed (#355)", () => {
+  it("the host's line wins and the typed text is kept once, at the line edge", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 60_000);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    const at = view.state.doc.toString().indexOf("second paragraph") + 6;
+    view.dispatch({ changes: { from: at, insert: "MID" } });
+    // The same line is replaced from outside, and the two sides are reset before the typing was sent.
+    host.document.text = SAMPLE.replace("second paragraph", "HOST line");
+    host.session.resync();
+    await settle();
+    await host.session.flush();
+    const lines = host.text.split("\n");
+    const i = lines.findIndex((l) => l.includes("HOST line"));
+    expect(i).toBeGreaterThan(-1);
+    // The host's line is whole and present once; the typing is present once, on that line's edge.
+    expect(host.text.split("HOST line").length - 1).toBe(1);
+    expect(host.text.split("MID").length - 1).toBe(1);
+    expect(host.text).not.toContain("second");
+    const edge = lines[i] === "HOST lineMID" || lines[i] === "MIDHOST line";
+    expect(edge).toBe(true);
+    expect(view.state.doc.toString()).toBe(host.text);
+    editor.destroy();
+  });
+});
+
+describe("a resync a push did not cause keeps the typing (#355)", () => {
+  it("does not tell the page to drop its typing after an earlier push was taken", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 0);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    view.dispatch({ changes: { from: 0, insert: "A" } });
+    await settle();
+    expect(host.text.startsWith("A---")).toBe(true);
+    // Later the document changes without an event the host can follow, and an event finds the two texts differ.
+    host.document.text = `silent\n${host.text}`;
+    host.session.onDocumentChange([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "" },
+    ]);
+    await settle();
+    const inits = host.posted.filter((m) => m.type === "init");
+    const last = inits[inits.length - 1];
+    expect(last?.type === "init" && last.drop).toBe(false);
+    editor.destroy();
+  });
+});
+
 describe("two live editors on one document", () => {
   it("each sees the other's typing, and neither loses a keystroke", async () => {
     const doc = new SimDocument(SAMPLE);
