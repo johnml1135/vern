@@ -83,17 +83,29 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         const hit = (l: ReturnType<typeof live.frame.locator>) =>
           l.click({ force: true, timeout: 60_000 });
         await sleep(3000);
-        await hit(live.frame.locator(".cm-content"));
-        await kb.press("Control+End");
-        await sleep(1500);
-        await hit(live.frame.locator(".cm-fw-block-gloss").last());
-        const tx = live.frame.locator(".cm-line", { hasText: "\\tx-ta" });
-        await hit(tx);
-        await kb.press("End");
+        // The way a Problems click lands in the live editor (#273): the page puts the caret in the \tx word and shows its source.
+        const txLine = text.split("\n").findIndex((l) => l.startsWith("\\tx-ta"));
+        assert.ok(txLine > 0);
+        const txLen = (text.split("\n")[txLine] ?? "").length;
+        const range = new vscode.Range(txLine, txLen - 1, txLine, txLen);
+        const marks = vscode.languages.createDiagnosticCollection("vern-test-pickers");
+        marks.set(vscode.Uri.file(file), [
+          new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning),
+        ]);
+        await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
+          selection: range,
+        });
+        marks.dispose();
+        await live.frame
+          .locator(".cm-line", { hasText: "\\tx-ta" })
+          .first()
+          .waitFor({ timeout: 60_000 });
+        await sleep(1000);
         await hit(button("Morphemes"));
         await live.frame.locator(".cm-fw-picker-item").first().waitFor({ timeout: 60_000 });
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
-        await kb.press("Enter");
+        // A click, not Enter: the theme switch for the picture may have moved the focus out of the page.
+        await hit(live.frame.locator(".cm-fw-picker-item").first());
         await until(() => docText().includes("\\mb-ta"), "the \\mb line in the document");
         const after = docText();
         assert.ok(after.includes(expected.tiers.mb), `\\mb has ${expected.tiers.mb}`);
@@ -122,7 +134,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         const first = await items.first().getAttribute("data-key");
         assert.ok(first, "the picker lists an item");
         await takeScreenshot("live-pick-link", { theme: "both", settleMs: 1200 });
-        await kb.press("Enter");
+        await hit(items.first());
         const markup = linkMarkupOf(index, project, first);
         assert.ok(markup, "the writer has the link text");
         await until(() => docText().endsWith(`See ${markup}`), "the link in the document");
