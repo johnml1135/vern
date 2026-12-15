@@ -348,6 +348,14 @@ describe("an edited block keeps the runs nobody touched (#325)", () => {
     const out = serialize(doc, { vernacular: "xx", analysis: "yy" });
     expect(out).toContain("Keep [a]{lang=seh} and edit. More");
   });
+  it("a block nobody edited is copied as read whatever the options of the call say", () => {
+    const text = `${fm}Keep [a [b]{bold}]{lang=seh} [c]{lang=ar}.\n\n| [a]{lang=seh} | c |\n|---|---|\n| d | e |\n`;
+    const tableStyles = { header: "Table Header", row: "Table Row" };
+    const doc = parse(text, { tableStyles });
+    expect(
+      serialize(doc, { vernacular: "xx", analysis: "yy", tableStyles: { header: "H", row: "R" } }),
+    ).toBe(text);
+  });
   it("the limit that stays: an edited table is written whole from its cells", () => {
     const text = `${fm}| [a]{lang=seh}[b]{lang=seh} | c |\n|---|---|\n| d | e |\n`;
     const doc = parse(text, { tableStyles: { header: "Table Header", row: "Table Row" } });

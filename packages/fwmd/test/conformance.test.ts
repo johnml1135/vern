@@ -28,8 +28,12 @@ const OLD_PROFILE = new Map<string, string>(
   ),
 );
 
-/** Other cases the reader no longer passes by design, with the reason. */
-const NOW_PASSED_THROUGH =
+/**
+ * Other cases the reader no longer passes by design, each with its own reason. The FWMD owner ruling of 2026-12-14:
+ * attributes FWMD does not define are kept verbatim (`Run.extraAttrs`, written back as they were) and never reported
+ * under `fwmd.*`.
+ */
+const KEPT =
   "FWMD owner ruling 2026-12-14: attributes FWMD does not define are kept and never reported under fwmd.*";
 const KNOWN_GAPS = new Map<string, string>();
 const RECORD_KEY =
@@ -67,14 +71,29 @@ const mapWs = (paras: Paragraph[], from: string, to: string): Paragraph[] =>
   }));
 
 const key = (c: Case) => `${c.file} | ${c.name}`;
-for (const name of [
-  "an unknown key is an error with a hint",
-  "an unknown class is an error",
-  "a bare word of the old spelling is an error that names the class",
-  "a key written as a class is an error",
-  "an identifier is not part of the notation",
-]) {
-  KNOWN_GAPS.set(`02-attributes.json | ${name}`, NOW_PASSED_THROUGH);
+for (const [name, reason] of [
+  [
+    "an unknown key is an error with a hint",
+    `\`wss=ceb\` is not a key FWMD defines, so it is kept verbatim as an extra attribute; Motif reported it as fwmd.syntax.unknown-attribute with a hint toward \`ws\`. ${KEPT}`,
+  ],
+  [
+    "an unknown class is an error",
+    `\`.vern\` is not a class FWMD defines, so it is kept verbatim as an extra attribute; Motif reported it as fwmd.syntax.unknown-attribute. ${KEPT}`,
+  ],
+  [
+    "a bare word of the old spelling is an error that names the class",
+    `The bare word \`v\` (the old spelling of \`.v\`) is kept verbatim as an extra attribute and the language is not set; Motif reported it as fwmd.syntax.unknown-attribute and named the class. ${KEPT}`,
+  ],
+  [
+    "a key written as a class is an error",
+    `\`.ws\` is an unknown class to FWMD (\`ws\` has no alias), so it is kept verbatim as an extra attribute; Motif reported it as fwmd.syntax.unknown-attribute. ${KEPT}`,
+  ],
+  [
+    "an identifier is not part of the notation",
+    `\`#id\` is kept verbatim as an extra attribute (Pandoc reads it as the span's identifier); Motif reported it as fwmd.syntax.malformed-attribute. ${KEPT}`,
+  ],
+] as const) {
+  KNOWN_GAPS.set(`02-attributes.json | ${name}`, reason);
 }
 const clean = (v: unknown) =>
   JSON.parse(

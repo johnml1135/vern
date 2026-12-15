@@ -1021,13 +1021,17 @@ function frontMatterText(c: Ctx, blocks: Block[], fm: FrontMatter | null): strin
 /**
  * Writes a document: what the reader saw and nobody edited comes back as it was; the rest is written canonically.
  *
- * The limit (#325): the unit of "edited" is the block. A block whose model changed is written whole from its runs, so
- * the author's span structure inside it is not kept: nested spans split into flat runs (`&#x20;` where a run starts or
- * ends in a space and outer attributes are copied inward), adjacent spans with the same attributes merge, and the
- * project, vernacular and tableStyles options apply to it. A run carries no source range, so only whole blocks can be
- * copied. Every caller today is canonical-only (guideText, guide-link inline mode, canonicalize); a feature that
- * edits a parsed block and serializes it rewrites that block's markup, and must say so to the user or keep the
- * block's runs untouched. `lossless.test.ts` pins this behaviour, so lifting the limit shows as a changed test.
+ * An edited block (#325) is written as its own source with only the changed runs written over: each run records the
+ * source extent of the top-level construct it came from, the runs an edit left alone (nested spans, adjacent spans,
+ * attributes, links) and the block's frame (markers, fences, attributes, the gaps between blocks) are copied byte for
+ * byte, and the construct of a changed run is written again from the model.
+ *
+ * What stays a limit, each in its own place: a table cell, and a block whose frame the edit changed (a heading's level,
+ * a list's items, a div's language) or whose runs have no recorded source, is written whole from the model, so its
+ * markup is canonical. The `project`, `vernacular`, `analysis` and `tableStyles` options apply to what is written from
+ * the model; a block or run copied from the source stays as the author wrote it, whatever the options say. The writer
+ * also leaves a run whole when copying would put markup next to markup the reader would read together (`]` then `(`).
+ * `lossless.test.ts` pins both sides.
  */
 export function serialize(doc: FwmdDocument, options: WriteOptions = {}): string {
   if (doc.source && options.canonical !== true && options.mode !== "inline") {
