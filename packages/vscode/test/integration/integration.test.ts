@@ -300,6 +300,18 @@ suite("vern integration on the tam sample", () => {
     assert.ok(morphs.length >= 3, `root, tense and person: ${JSON.stringify(morphs)}`);
     // The picture for docs/walkthroughs: hover then the panel beside the text.
     await vscode.commands.executeCommand("editor.action.showHover");
+    // The status bar's warning count in the picture: nothing earlier in the run may leave a warning behind (#391).
+    assert.deepStrictEqual(
+      vscode.languages
+        .getDiagnostics()
+        .flatMap(([u, ds]) =>
+          ds
+            .filter((d) => d.severity === vscode.DiagnosticSeverity.Warning)
+            .map((d) => [vscode.workspace.asRelativePath(u), d.source, String(d.code)]),
+        ),
+      [],
+      "no warning before the hover picture",
+    );
     await takeScreenshot("hover-tamil-word", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
