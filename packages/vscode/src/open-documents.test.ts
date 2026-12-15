@@ -265,9 +265,11 @@ describe("OpenDocuments", () => {
     const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
     const published: number[] = [];
     const seen: number[] = [];
+    const finished = new Set<(typeof calls)[number]>();
     // Typing every 200 ms for 35 s. Each keystroke asks for the outline's read (the newest ask replaces the older).
     let older: Promise<unknown> = Promise.resolve();
     for (let t = 0; t < 175; t++) {
+      const startedBefore = calls.length;
       older = docs.read("a", doc.version);
       doc.edit(`${body}\n${t}`);
       docs.change(doc);
@@ -279,16 +281,22 @@ describe("OpenDocuments", () => {
         seen.push(r.version);
         if (r.version === rec.version) rec.publish(r.version, () => published.push(r.version));
       });
-      vi.advanceTimersByTime(200);
-      // Each read takes 2 s: the worker finishes the oldest running one.
-      const running = calls.find((c) => !c.signal.aborted && c.text !== "done");
-      if (running && t % 10 === 9) running.finish("outline");
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(200);
+      // Each read takes about 2 s: the worker finishes the one still running.
+      const running = calls.slice(0, startedBefore).find((c) => !c.signal.aborted && !finished.has(c));
+      if (running && t % 10 === 9) {
+        finished.add(running);
+        running.finish("outline");
+      }
+      await vi.advanceTimersByTimeAsync(0);
     }
     await older;
     // Reads started on the maximum wait, not on a pause that never came.
     expect(calls.length).toBeGreaterThanOrEqual(3);
-    expect(calls.every((c) => !c.signal.aborted)).toBe(true);
+    // (The very first read, made before any typing, started at once and the first keystroke aborted it; every later one
+    // started on the maximum wait and survives the typing.)
+    expect(calls[0]?.signal.aborted).toBe(true);
+    expect(calls.slice(1).every((c) => !c.signal.aborted)).toBe(true);
     // The outline got newer data again and again while the user typed (each from an older version) ...
     expect(seen.length).toBeGreaterThanOrEqual(3);
     expect(new Set(seen).size).toBe(seen.length);
@@ -296,11 +304,12 @@ describe("OpenDocuments", () => {
     expect(published).toEqual([]);
     expect(rec.latest()?.version).toBeLessThan(rec.version);
     // The user stops: one current-version read follows, and it publishes.
-    vi.advanceTimersByTime(1500);
-    for (const c of calls.filter((c) => !c.signal.aborted)) c.finish("final");
-    await Promise.resolve();
     const last = docs.read("a", rec.version);
-    for (const c of calls) c.finish("final");
+    for (const c of calls.filter((c) => !finished.has(c))) c.finish("late"); // a read still running ends
+    await vi.advanceTimersByTimeAsync(1500);
+    const current = calls.filter((c) => !finished.has(c) && c.text === doc.text);
+    expect(current.length).toBeGreaterThan(0);
+    for (const c of current) c.finish("final");
     const r = await last;
     expect(r?.version).toBe(rec.version);
     expect(rec.publish(rec.version, () => published.push(rec.version))).toBe(true);
