@@ -21,14 +21,26 @@ export interface TextChange {
 // `[text](url){attrs}`; the text may hold an escaped `\]`; a url may hold one level of parentheses (`/lexicon/palit(2)`); an image is not a link.
 const LINK = /(!?)\[((?:\\.|[^\]\\\n])*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)(\{[^}\n]*\})?/g;
 
-/** The inline link on the caret's line that holds `pos` (edges count), with its attribute block. */
-export function linkAt(doc: Text, pos: number): { from: number; to: number } | undefined {
+/**
+ * The inline link on the caret's line that holds `pos` (edges count), with its attribute block, its text as written
+ * (without the `\]` escapes) and whether the writer marked the text as the target's own name (`.name`).
+ */
+export function linkAt(
+  doc: Text,
+  pos: number,
+): { from: number; to: number; text: string; followsName: boolean } | undefined {
   const line = doc.lineAt(pos);
   for (const m of line.text.matchAll(LINK)) {
     if (m[1] === "!") continue;
     const from = line.from + (m.index ?? 0);
     const to = from + m[0].length;
-    if (pos >= from && pos <= to) return { from, to };
+    if (pos >= from && pos <= to)
+      return {
+        from,
+        to,
+        text: (m[2] ?? "").replace(/\\(.)/g, "$1"),
+        followsName: /(?:^|[\s{])\.name(?=[\s}])/.test(m[4] ?? ""),
+      };
   }
   return undefined;
 }
@@ -47,8 +59,8 @@ export function linkRefusal(doc: Text, pos: number): string | undefined {
 
 /**
  * The words a selection hands to a link as its text (#373): the selected text without the spaces at its ends, and
- * where that is in the document. Undefined for no selection, only spaces, or a selection over more than one line
- * (a link's text is one line), where the link keeps the entry's name.
+ * where that is in the document. Undefined for no selection or only spaces; a selection over more than one line is
+ * refused before the picker opens (`spansLines`).
  */
 export function linkSelection(
   doc: Text,
@@ -62,6 +74,33 @@ export function linkSelection(
   if (text === "") return undefined;
   return { from: from + lead, to: from + lead + text.length, text };
 }
+
+/**
+ * The words a link keeps as its text when it is picked again (#385): the selected words if there are any, else the text
+ * of the link the caret is in, unless that text is only the old target's name (`.name`), which belongs to the old
+ * target. `was` is what the document holds over `from`..`to` now, to check it has not moved before the edit is made.
+ * Undefined: the new link takes its target's name.
+ */
+export function linkWords(
+  doc: Text,
+  from: number,
+  to: number,
+): { from: number; to: number; text: string; was: string } | undefined {
+  const sel = linkSelection(doc, from, to);
+  if (sel) return { ...sel, was: sel.text };
+  if (from !== to) return undefined;
+  const link = linkAt(doc, from);
+  if (!link || link.followsName || link.text.trim() === "") return undefined;
+  return { from: link.from, to: link.to, text: link.text, was: doc.sliceString(link.from, link.to) };
+}
+
+/** True for a selection over more than one line: a link's text is one line, so there is nothing to link it with (#385). */
+export const spansLines = (doc: Text, from: number, to: number): boolean =>
+  from !== to && doc.lineAt(from).number !== doc.lineAt(to).number;
+
+/** What is said for a selection over several lines. */
+export const SPANS_LINES =
+  "A link's words must be on one line. Select words on one line, or put the caret where the link goes.";
 
 /**
  * The change that puts `markup` (a link the host's writer produced) where the person is: over the selection, else over
@@ -354,6 +393,7 @@ export function pickerHint(doc: Text, from: number, to: number, keys: PickerKeys
     return `Press ${keys.morphemes} to pick the morphemes of ${s.word}.`;
   }
   if (linkRefusal(doc, from)) return "";
+  if (spansLines(doc, from, to)) return SPANS_LINES;
   return linkSelection(doc, from, to)
     ? `Press ${keys.link} to link the selected words to a Guide section, text or entry.`
     : "";

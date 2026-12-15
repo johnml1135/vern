@@ -103,7 +103,9 @@ function entriesByForm(index: ProjectIndex): Map<string, string[]> {
 
 /**
  * The senses of every entry that has `form`, each with the gloss `\ge` would hold for it: one morpheme, no space and
- * no inner joiner (#372). Read only. A sense with no gloss in the analysis language is left out.
+ * no inner joiner (#372). Read only. A sense with no gloss in the analysis language is left out. Senses of one entry
+ * that write the same gloss are one row with every part of speech and definition they have (#384): the page would
+ * write the same word for each.
  */
 export function morphemeSenses(index: ProjectIndex, project: Project, form: string): WireSense[] {
   const ws = index.ws();
@@ -112,18 +114,24 @@ export function morphemeSenses(index: ProjectIndex, project: Project, form: stri
     const e = index.entry(id);
     if (!e) continue;
     const entry = piecesOf(e.headword, ws, "vern")[0]?.text ?? form;
+    const byGloss = new Map<string, WireSense>();
     for (const s of e.senses) {
       const gloss = plainMorph(piecesOf(s.gloss, ws, "analysis", project.analysis)[0]?.text ?? "");
       if (gloss === "") continue;
       const pos = piecesOf(s.posAbbr, ws, "analysis", project.analysis)[0]?.text;
       const definition = piecesOf(s.definition, ws, "analysis", project.analysis)[0]?.text;
-      out.push({
-        key: s.id,
-        gloss,
-        entry,
-        ...(pos ? { pos } : {}),
-        ...(definition ? { definition } : {}),
-      });
+      const row = byGloss.get(gloss);
+      if (!row) {
+        const made: WireSense = { key: s.id, gloss, entry };
+        if (pos) made.pos = [pos];
+        if (definition) made.definitions = [definition];
+        byGloss.set(gloss, made);
+        out.push(made);
+        continue;
+      }
+      if (pos && !row.pos?.includes(pos)) row.pos = [...(row.pos ?? []), pos];
+      if (definition && !row.definitions?.includes(definition))
+        row.definitions = [...(row.definitions ?? []), definition];
     }
   }
   return out;

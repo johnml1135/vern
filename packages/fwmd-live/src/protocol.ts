@@ -47,16 +47,20 @@ export interface WireWordAnalysis {
   tiers: { mb: string; ge: string; ps: string };
 }
 
-/** One sense of an entry that has the morpheme's form: the gloss it would write into `\ge` (already one morpheme). */
+/**
+ * One gloss of an entry that has the morpheme's form: the gloss it would write into `\ge` (already one morpheme).
+ * Senses of the entry that write the same gloss are this one row (#384).
+ */
 export interface WireSense {
-  /** Sense id, unique in the list. */
+  /** The id of the first sense with this gloss, unique in the list. */
   key: string;
   gloss: string;
   /** The entry's headword, with its homograph number. */
   entry: string;
-  /** Part of speech abbreviation, when the sense has one. */
-  pos?: string;
-  definition?: string;
+  /** The parts of speech (abbreviations) of the senses that write this gloss, each once. */
+  pos?: string[];
+  /** Their definitions, each once. */
+  definitions?: string[];
 }
 
 export type Request =

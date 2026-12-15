@@ -9,10 +9,13 @@ import {
   linkChange,
   linkRefusal,
   linkSelection,
+  linkWords,
   morphemeAt,
   morphemeGlossChange,
   pickerHint,
   pickerKeys,
+  SPANS_LINES,
+  spansLines,
   type TextChange,
 } from "./pickers.ts";
 
@@ -296,5 +299,44 @@ describe("picker keys", () => {
       expect(new Set([k.link, k.morphemes, k.gloss]).size).toBe(3);
       expect(ariaKeys(mac, "M")).not.toMatch(/Alt/);
     }
+  });
+});
+
+describe("changing a link keeps the Writer's words (#385)", () => {
+  const own = `${FM}See [my road](/lexicon/palit(2)){guid=7d2c} and more.\n`;
+  const named = `${FM}See [palit](/lexicon/palit(2)){.name guid=7d2c} and more.\n`;
+  const markup = "[run](/lexicon/run){guid=11111111-2222-3333-4444-555555555555}";
+  const at = (t: string) => t.indexOf("palit(") + 2;
+  it("a link with its own words offers them to the new target", () => {
+    const doc = Text.of(own.split("\n"));
+    const p = own.indexOf("road");
+    const w = linkWords(doc, p, p);
+    expect(w?.text).toBe("my road");
+    expect(own.slice(w?.from, w?.to)).toBe("[my road](/lexicon/palit(2)){guid=7d2c}");
+    expect(w?.was).toBe("[my road](/lexicon/palit(2)){guid=7d2c}");
+  });
+  it("a link whose text is only the old target's name takes the new target's name", () => {
+    const doc = Text.of(named.split("\n"));
+    expect(linkWords(doc, named.indexOf("palit]") + 2, named.indexOf("palit]") + 2)).toBeUndefined();
+    expect(at(named)).toBeGreaterThan(0);
+  });
+  it("selected words win over the link's text, and a bare caret outside a link keeps nothing", () => {
+    const doc = Text.of(own.split("\n"));
+    const from = own.indexOf("and");
+    expect(linkWords(doc, from, from + 3)?.text).toBe("and");
+    expect(linkWords(doc, from, from)).toBeUndefined();
+  });
+  it("an escaped ] in the words is unescaped for the writer", () => {
+    const esc = `${FM}A [a \\] b](/lexicon/x){guid=7d2c} z.\n`;
+    const doc = Text.of(esc.split("\n"));
+    expect(linkWords(doc, esc.indexOf("b]"), esc.indexOf("b]"))?.text).toBe("a ] b");
+  });
+  it("a selection over two lines is refused with a message, and the hint says so", () => {
+    const two = Text.of(["first words", "second words"]);
+    expect(spansLines(two, 2, 15)).toBe(true);
+    expect(spansLines(two, 2, 6)).toBe(false);
+    expect(spansLines(two, 2, 2)).toBe(false);
+    const doc = Text.of(`${FM}Two lines\nof words.\n`.split("\n"));
+    expect(pickerHint(doc, FM.length + 4, FM.length + 14, pickerKeys(false))).toBe(SPANS_LINES);
   });
 });

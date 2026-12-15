@@ -27,11 +27,13 @@ import {
   glossSiteAt,
   linkChange,
   linkRefusal,
-  linkSelection,
+  linkWords,
   morphemeAt,
   morphemeGlossChange,
   pickerHint,
   pickerKeys,
+  SPANS_LINES,
+  spansLines,
 } from "./pickers.ts";
 import type {
   HostToWeb,
@@ -443,7 +445,12 @@ export function createFwmdEditor(
       return true;
     }
     const picked = v.state.selection.main;
-    const words = linkSelection(v.state.doc, picked.from, picked.to);
+    if (spansLines(v.state.doc, picked.from, picked.to)) {
+      say(SPANS_LINES);
+      return true;
+    }
+    // The words the link keeps (#385): the selection, else the text of the link the caret is in.
+    const words = linkWords(v.state.doc, picked.from, picked.to);
     openPicker(v, {
       title: "Link to a Guide section, text or lexicon entry",
       placeholder: "Type to search the project",
@@ -467,7 +474,7 @@ export function createFwmdEditor(
             ...(words ? { text: words.text } : {}),
           });
           if (!r.markup || view !== v) return say("That item is no longer in the project.");
-          if (words && v.state.sliceDoc(words.from, words.to) !== words.text)
+          if (words && v.state.sliceDoc(words.from, words.to) !== words.was)
             return say("The text changed while the list was open. Select the words and try again.");
           const sel = v.state.selection.main;
           v.dispatch({
@@ -574,8 +581,10 @@ export function createFwmdEditor(
           items: r.senses.map((x) => ({
             key: x.key,
             label: x.gloss,
-            detail: [x.entry, x.pos].filter(Boolean).join("  "),
-            ...(x.definition ? { rows: [{ label: "Definition", cells: [x.definition] }] } : {}),
+            detail: [x.entry, x.pos?.join(", ")].filter(Boolean).join("  "),
+            ...(x.definitions?.length
+              ? { rows: [{ label: "Definition", cells: x.definitions }] }
+              : {}),
           })),
           note:
             r.note ??
