@@ -223,58 +223,6 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("letters outside the alphabet are named by PanGloss and outlined inside the word, with UTF-16 ranges (#198)", async () => {
-    // A Tamil word with a Latin x after it, one with an astral letter (U+10780, a Latin letter of two UTF-16 units), and English
-    // wholly in another script, which stays unflagged (the prescreen of #353 stays until PanGloss can say "another language").
-    const text = `${ROOT_FORMS[0]} ${ROOT_FORMS[1]}x hello ${ROOT_FORMS[2]}\u{10780} ${ROOT_FORMS[3]}\n`;
-    const path = join(m.workspace, "wrong-script-letters.txt");
-    writeFileSync(path, text);
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
-    const editor = await vscode.window.showTextDocument(doc);
-    await until(
-      () =>
-        api.spellFindings(doc.uri).length >= 2 &&
-        api.spellStatusText().startsWith("$(check) Spell:"),
-      "the two findings",
-      120_000,
-    );
-    const found = api.spellFindings(doc.uri);
-    assert.deepStrictEqual(
-      found.map((f) => f.word),
-      [`${ROOT_FORMS[1]}x`, `${ROOT_FORMS[2]}\u{10780}`],
-      "only the two words with a foreign letter are marked; hello is another language",
-    );
-    for (const f of found) {
-      assert.strictEqual(f.category, "invalidShape");
-      assert.strictEqual(f.marks?.length, 1, `${f.word}: one letter named by PanGloss`);
-      const mark = f.marks?.[0];
-      assert.ok(mark);
-      // The range in the document is exactly the letter, whatever its width in UTF-16 units.
-      assert.strictEqual(
-        doc.getText(new vscode.Range(doc.positionAt(mark.start), doc.positionAt(mark.end))),
-        mark.letter,
-      );
-      assert.strictEqual(mark.script, "Latn");
-      assert.strictEqual(mark.end, f.end, "the foreign letter ends each of these words");
-    }
-    assert.strictEqual(
-      (found[1]?.marks?.[0]?.end ?? 0) - (found[1]?.marks?.[0]?.start ?? 0),
-      2,
-      "the astral letter is two UTF-16 units",
-    );
-    const at = doc.positionAt(found[0]?.start ?? 0);
-    editor.selection = new vscode.Selection(at, at);
-    const messages = vscode.languages.getDiagnostics(doc.uri).map((d) => d.message);
-    assert.ok(
-      messages.some((t) => /has a letter Tamil does not use: x \(Latin\)/.test(t)),
-      `the Problems text names the letter: ${messages.join(" | ")}`,
-    );
-    await vscode.commands.executeCommand("workbench.actions.view.problems");
-    await takeScreenshot("wrong-script-letters", { theme: "both", settleMs: 3000 });
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    unlinkSync(path);
-  });
-
   test("the add-word menu and the class picker name each class and show up to three of its roots (PanGloss classInfo, #1262)", async () => {
     const doc = await vscode.workspace.openTextDocument(file(m.story.file));
     const editor = await vscode.window.showTextDocument(doc);
@@ -1856,5 +1804,60 @@ suite("vern integration on the tam sample", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  test("letters outside the alphabet are named by PanGloss and outlined inside the word, with UTF-16 ranges (#198)", async () => {
+    // A Tamil word with a Latin x after it, one with an astral letter (U+10780, a Latin letter of two UTF-16 units), and English
+    // wholly in another script, which stays unflagged (the prescreen of #353 stays until PanGloss can say "another language").
+    const text = `${ROOT_FORMS[0]} ${ROOT_FORMS[1]}x hello ${ROOT_FORMS[2]}\u{10780} ${ROOT_FORMS[3]}\n`;
+    const path = join(m.workspace, "wrong-script-letters.txt");
+    writeFileSync(path, text);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
+    const editor = await vscode.window.showTextDocument(doc);
+    await until(
+      () =>
+        api.spellFindings(doc.uri).length >= 2 &&
+        api.spellStatusText().startsWith("$(check) Spell:"),
+      "the two findings",
+      120_000,
+    );
+    const found = api.spellFindings(doc.uri);
+    assert.deepStrictEqual(
+      found.map((f) => f.word),
+      [`${ROOT_FORMS[1]}x`, `${ROOT_FORMS[2]}\u{10780}`],
+      "only the two words with a foreign letter are marked; hello is another language",
+    );
+    for (const f of found) {
+      assert.strictEqual(f.category, "invalidShape");
+      assert.strictEqual(f.marks?.length, 1, `${f.word}: one letter named by PanGloss`);
+      const mark = f.marks?.[0];
+      assert.ok(mark);
+      // The range in the document is exactly the letter, whatever its width in UTF-16 units.
+      assert.strictEqual(
+        doc.getText(new vscode.Range(doc.positionAt(mark.start), doc.positionAt(mark.end))),
+        mark.letter,
+      );
+      assert.strictEqual(mark.script, "Latn");
+      assert.strictEqual(mark.end, f.end, "the foreign letter ends each of these words");
+    }
+    assert.strictEqual(
+      (found[1]?.marks?.[0]?.end ?? 0) - (found[1]?.marks?.[0]?.start ?? 0),
+      2,
+      "the astral letter is two UTF-16 units",
+    );
+    const at = doc.positionAt(found[0]?.start ?? 0);
+    editor.selection = new vscode.Selection(at, at);
+    const messages = vscode.languages.getDiagnostics(doc.uri).map((d) => d.message);
+    assert.ok(
+      messages.some((t) => /has a letter Tamil does not use: x \(Latin\)/.test(t)),
+      `the Problems text names the letter: ${messages.join(" | ")}`,
+    );
+    await vscode.commands.executeCommand("workbench.actions.view.problems");
+    await takeScreenshot("wrong-script-letters", { theme: "both", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // Through VS Code, so the Words view hears of the deletion; it counts the folder's files and must not keep this one.
+    const gone = new vscode.WorkspaceEdit();
+    gone.deleteFile(doc.uri);
+    await vscode.workspace.applyEdit(gone);
   });
 });
