@@ -612,6 +612,27 @@ describe("a document the authority does not mirror", () => {
     expect(host.text.startsWith("sYilent ---")).toBe(true);
     editor.destroy();
   });
+  it("compares the whole text when two events arrive in one tick and the first is not mirrored", async () => {
+    const { host, editor, settle } = open(SAMPLE);
+    await settle();
+    host.document.text = `silent ${SAMPLE}`;
+    host.document.version++;
+    host.session.onDocumentChange([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "" },
+    ]);
+    // The second event is a real change on a later line, so a line compare of it alone would pass.
+    const at = host.document.text.indexOf("third");
+    host.document.text = `${host.document.text.slice(0, at)}X${host.document.text.slice(at)}`;
+    host.document.version++;
+    const line = host.document.text.slice(0, at).split("\n").length - 1;
+    host.session.onDocumentChange([
+      { start: { line, character: 0 }, end: { line, character: 0 }, text: "X" },
+    ]);
+    await settle();
+    expect(host.resyncs).toBe(1);
+    expect(editor.view?.state.doc.toString()).toBe(host.text);
+    editor.destroy();
+  });
   it("compares the whole text once the document is quiet, and before a save", async () => {
     const { host, editor, settle } = open(SAMPLE);
     await settle();

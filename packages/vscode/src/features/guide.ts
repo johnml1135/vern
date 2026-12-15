@@ -206,6 +206,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       d.source = "fwmd";
       d.code = "vern.guide-read-failed";
       diagnostics.set(uri, [d]);
+      omittedFindings.delete(key);
     },
   );
   context.subscriptions.push({ dispose: () => largeReader.dispose() });

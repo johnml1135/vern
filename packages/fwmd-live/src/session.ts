@@ -227,7 +227,9 @@ export class SyncSession {
       this.resync();
       return;
     }
-    if (d.port.version() === this.#synced + this.#seen) {
+    // One event for one version step is the case the line compare covers; two or more at once (an earlier one may not be
+    // mirrored) get the whole compare.
+    if (this.#seen === 1 && d.port.version() === this.#synced + 1) {
       this.#synced = d.port.version();
       this.#seen = 0;
     } else if (normalizeEol(d.port.getText()) !== a.text) {
