@@ -19,7 +19,7 @@ import { focused, livePreview, liveStats, setFocused } from "./decorations.ts";
 import { safeHoverPosition, sanitizeHoverHtml } from "./hover-guard.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import { openPicker } from "./picker.ts";
-import { glossChanges, glossSiteAt, linkChange } from "./pickers.ts";
+import { glossChanges, glossSiteAt, linkChange, linkRefusal } from "./pickers.ts";
 import type {
   HostToWeb,
   Request,
@@ -202,6 +202,8 @@ export function createFwmdEditor(
   const say = (text: string) => {
     flash.textContent = text;
   };
+  const LINK_TITLE =
+    "Insert or change a link to a Guide section, text or lexicon entry (Ctrl+Alt+L)";
   const addButton = (label: string, title: string, run: () => void) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -211,6 +213,7 @@ export function createFwmdEditor(
     b.addEventListener("mousedown", (e) => e.preventDefault());
     b.addEventListener("click", run);
     toolbar.append(b);
+    return b;
   };
   const accessOf = (readOnly: boolean) => [
     EditorState.readOnly.of(readOnly),
@@ -374,6 +377,11 @@ export function createFwmdEditor(
       say("This file cannot be edited here now.");
       return true;
     }
+    const refusal = linkRefusal(v.state.doc, v.state.selection.main.head);
+    if (refusal) {
+      say(refusal);
+      return true;
+    }
     openPicker(v, {
       title: "Link to a Guide section, text or lexicon entry",
       placeholder: "Type to search the project",
@@ -461,13 +469,9 @@ export function createFwmdEditor(
     return true;
   }
 
-  addButton(
-    "Link…",
-    "Insert or change a link to a Guide section, text or lexicon entry (Ctrl+Alt+L)",
-    () => {
-      if (view) pickLink(view);
-    },
-  );
+  const linkButton = addButton("Link…", LINK_TITLE, () => {
+    if (view) pickLink(view);
+  });
   addButton(
     "Morphemes…",
     "Pick the morphemes and glosses of the word at the caret in an interlinear gloss (Ctrl+Alt+M)",
@@ -539,6 +543,11 @@ export function createFwmdEditor(
           },
         }),
         EditorView.updateListener.of((u) => {
+          if (u.selectionSet || u.docChanged) {
+            const why = linkRefusal(u.state.doc, u.state.selection.main.head);
+            linkButton.disabled = why !== undefined;
+            linkButton.title = why ?? LINK_TITLE;
+          }
           if (!u.docChanged) return;
           // Typing waits for a pause; what the host sent (a remote transaction) must not restart the wait.
           if (u.transactions.some((t) => t.docChanged && !t.annotation(Transaction.remote)))

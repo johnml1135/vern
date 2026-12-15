@@ -154,6 +154,9 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           "the Guide stays lossless after the pick",
         );
 
+        // The caret is still in the gloss tier, where a link cannot go: the button says so.
+        assert.ok(await button("Link").isDisabled(), "Link is disabled inside a gloss tier");
+
         // 2. Link: caret at the end of the last paragraph, pick a lexicon entry, then change it to another one.
         const lastLine = docText().split("\n").length - 1;
         await caretAt(lastLine, 0, 4);

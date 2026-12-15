@@ -1,7 +1,14 @@
 import { Text } from "@codemirror/state";
 import { analyseGloss, glossBlocks, parse, serialize } from "@vern/fwmd";
 import { describe, expect, it } from "vitest";
-import { glossChanges, glossSiteAt, linkAt, linkChange, type TextChange } from "./pickers.ts";
+import {
+  glossChanges,
+  glossSiteAt,
+  linkAt,
+  linkChange,
+  linkRefusal,
+  type TextChange,
+} from "./pickers.ts";
 
 const FM = "---\nfwmd: 1\nvernacular: ta\nanalysis: en\n---\n\n";
 const apply = (text: string, changes: TextChange[]) => {
@@ -38,6 +45,45 @@ describe("link picker edits", () => {
     const bare = md.indexOf("more");
     expect(apply(md, [linkChange(doc, bare, bare, markup)])).toContain(`and ${markup}more`);
     expect(apply(md, [linkChange(doc, bare, bare + 4, markup)])).toContain(`and ${markup}.`);
+  });
+});
+
+describe("link picker: whole-document results", () => {
+  const md = `${FM}See [palit](/lexicon/palit(2)){.name guid=7d2c} and more.\n`;
+  const doc = Text.of(md.split("\n"));
+  const markup = "[run](/lexicon/run){guid=11111111-2222-3333-4444-555555555555}";
+  it("a changed link differs from the old document only where the old link was", () => {
+    const at = md.indexOf("palit]") + 2;
+    expect(apply(md, [linkChange(doc, at, at, markup)])).toBe(`${FM}See ${markup} and more.\n`);
+  });
+  it("an inserted link and a replaced selection change only that spot", () => {
+    const bare = md.indexOf("more");
+    expect(apply(md, [linkChange(doc, bare, bare, markup)])).toBe(
+      `${FM}See [palit](/lexicon/palit(2)){.name guid=7d2c} and ${markup}more.\n`,
+    );
+    expect(apply(md, [linkChange(doc, bare, bare + 4, markup)])).toBe(
+      `${FM}See [palit](/lexicon/palit(2)){.name guid=7d2c} and ${markup}.\n`,
+    );
+  });
+  it("finds a link whose text holds an escaped ]", () => {
+    const esc = `${FM}A [a \\] b](/lexicon/x){.name} z.\n`;
+    const d = Text.of(esc.split("\n"));
+    const l = linkAt(d, esc.indexOf("b]"));
+    expect(esc.slice(l?.from, l?.to)).toBe("[a \\] b](/lexicon/x){.name}");
+    expect(apply(esc, [linkChange(d, l?.from ?? 0, l?.from ?? 0, markup)])).toBe(
+      `${FM}A ${markup} z.\n`,
+    );
+  });
+  it("is refused inside a gloss tier or any fence, and allowed after it", () => {
+    const g = `${FM}Before.\n\n\`\`\`{.gloss #g1}\n\\tx-ta  a b\n\\ft-en  free\n\`\`\`\n\nAfter.\n`;
+    const d = Text.of(g.split("\n"));
+    expect(linkRefusal(d, g.indexOf("Before"))).toBeUndefined();
+    expect(linkRefusal(d, g.indexOf("a b"))).toMatch(/gloss line or a code block/);
+    expect(linkRefusal(d, g.indexOf("{.gloss"))).toBeDefined();
+    expect(linkRefusal(d, g.lastIndexOf("```"))).toBeDefined();
+    expect(linkRefusal(d, g.indexOf("After"))).toBeUndefined();
+    const code = `${FM}\`\`\`\nx\n\`\`\`\n`;
+    expect(linkRefusal(Text.of(code.split("\n")), code.indexOf("x"))).toBeDefined();
   });
 });
 
@@ -92,5 +138,42 @@ describe("interlinear picker edits", () => {
     expect(glossSiteAt(Text.of(["plain", "text"]), 2)).toHaveProperty("problem");
     const bad = block(["\\tx-ta  a b", "\\mb-ta  a", "\\ge-en  x"]);
     expect(glossSiteAt(Text.of(bad.split("\n")), at(bad, "\\tx-ta", 8))).toHaveProperty("problem");
+  });
+});
+
+describe("interlinear picker: whole-document results", () => {
+  const block = (lines: string[]) => `${FM}\`\`\`{.gloss #g1}\n${lines.join("\n")}\n\`\`\`\n`;
+  it("picking a word changes only that word in mb, ge and ps", () => {
+    const text = block([
+      "\\tx-ta  வந்தான் சென்றான்",
+      "\\mb-ta  vantu-aan sel-ntu-aan",
+      "\\ge-en  come-3SG go-PST-3SG",
+      "\\ps-en  v-sfx v-v-sfx",
+      "\\ft-en  he came, he went",
+    ]);
+    const f = glossSiteAt(Text.of(text.split("\n")), text.indexOf("சென்றான்") + 3);
+    if (!("site" in f)) throw new Error("no site");
+    expect(apply(text, glossChanges(f.site, TIERS, TAGS))).toBe(
+      block([
+        "\\tx-ta  வந்தான் சென்றான்",
+        "\\mb-ta  vantu-aan nda-pa-lit-a",
+        "\\ge-en  come-3SG 1SG-PST-eat-FV",
+        "\\ps-en  v-sfx pro-t-v-fv",
+        "\\ft-en  he came, he went",
+      ]),
+    );
+  });
+  it("adding mb and ge to a lone tx changes nothing else", () => {
+    const text = block(["\\tx-ta  a-b சென்றான்", "\\ft-en  free"]);
+    const f = glossSiteAt(Text.of(text.split("\n")), text.indexOf("சென்றான்") + 2);
+    if (!("site" in f)) throw new Error("no site");
+    expect(apply(text, glossChanges(f.site, TIERS, TAGS))).toBe(
+      block([
+        "\\tx-ta  a-b சென்றான்",
+        "\\mb-ta   a.b nda-pa-lit-a",
+        "\\ge-en   ? 1SG-PST-eat-FV",
+        "\\ft-en  free",
+      ]),
+    );
   });
 });

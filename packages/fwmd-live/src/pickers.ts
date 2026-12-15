@@ -18,8 +18,8 @@ export interface TextChange {
 
 // ---- links ----
 
-// `[text](url){attrs}`; a url may hold one level of parentheses (`/lexicon/palit(2)`); an image is not a link.
-const LINK = /(!?)\[([^\]\n]*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)(\{[^}\n]*\})?/g;
+// `[text](url){attrs}`; the text may hold an escaped `\]`; a url may hold one level of parentheses (`/lexicon/palit(2)`); an image is not a link.
+const LINK = /(!?)\[((?:\\.|[^\]\\\n])*)\]\(((?:[^()\n]|\([^()\n]*\))*)\)(\{[^}\n]*\})?/g;
 
 /** The inline link on the caret's line that holds `pos` (edges count), with its attribute block. */
 export function linkAt(doc: Text, pos: number): { from: number; to: number } | undefined {
@@ -31,6 +31,18 @@ export function linkAt(doc: Text, pos: number): { from: number; to: number } | u
     if (pos >= from && pos <= to) return { from, to };
   }
   return undefined;
+}
+
+/** Why a link cannot be picked at `pos`, or undefined: a fence (a gloss tier, a query, code) takes no links. */
+export function linkRefusal(doc: Text, pos: number): string | undefined {
+  const at = doc.lineAt(pos);
+  let open = FENCE.test(at.text);
+  let inside = false;
+  for (let n = at.number - 1; n >= 1; n--) if (FENCE.test(doc.line(n).text)) inside = !inside;
+  open = open || inside;
+  return open
+    ? "A link cannot go inside a gloss line or a code block: put the caret in a paragraph."
+    : undefined;
 }
 
 /**
