@@ -73,7 +73,6 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
       const driver = await WebviewDriver.connect();
       try {
         const live = await openLive(driver, vscode.Uri.file(file));
-        const kb = driver.page.keyboard;
         const button = (name: string) =>
           live.frame.locator(".cm-fw-toolbar button", { hasText: name });
         const docText = () => live.doc.getText();
@@ -83,26 +82,23 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         const hit = (l: ReturnType<typeof live.frame.locator>) =>
           l.click({ force: true, timeout: 60_000 });
         await sleep(3000);
-        // From the end of the Guide, two lines up is the start of the gloss; the caret there opens its source, and one
-        // line down is the \tx line (a click on the card only reaches the block's far edge).
-        await hit(live.frame.locator(".cm-content"));
-        await kb.press("Control+End");
-        await kb.press("ArrowUp");
-        await kb.press("ArrowUp");
-        const txSource = live.frame.locator(".cm-line", { hasText: "\\tx-ta" }).first();
-        const shown = (ms: number) =>
-          txSource.waitFor({ state: "visible", timeout: ms }).then(
-            () => true,
-            () => false,
-          );
-        if (!(await shown(15_000))) {
-          await takeScreenshot("live-pick-debug", { theme: "light", settleMs: 500 });
-          assert.fail(
-            `the \\tx line never showed its source; the page shows ${(await live.contentText()).slice(-300)}`,
-          );
-        }
-        await kb.press("ArrowDown");
-        await kb.press("End");
+        // A click on a Problems row puts the caret in the \tx word. The reveal sets the selection whether or not the
+        // window has focus (the source lines show only for a focused page, and a picker needs only the caret).
+        const caretAt = async (line: number, from: number, to: number) => {
+          const range = new vscode.Range(line, from, line, to);
+          const marks = vscode.languages.createDiagnosticCollection("vern-test-pick");
+          marks.set(vscode.Uri.file(file), [
+            new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning),
+          ]);
+          await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
+            selection: range,
+          });
+          marks.dispose();
+          await sleep(3000);
+        };
+        const txLine = text.split("\n").findIndex((l) => l.startsWith("\\tx-ta"));
+        assert.ok(txLine >= 0);
+        await caretAt(txLine, 9, 11);
         await sleep(1000);
         await hit(button("Morphemes"));
         await live.frame.locator(".cm-fw-picker-item").first().waitFor({ timeout: 60_000 });
@@ -126,8 +122,8 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         );
 
         // 2. Link: caret at the end of the last paragraph, pick a lexicon entry, then change it to another one.
-        await hit(live.frame.locator(".cm-content"));
-        await kb.press("Control+End");
+        const lastLine = docText().split("\n").length - 1;
+        await caretAt(lastLine, 4, 4);
         await hit(button("Link"));
         const input = live.frame.locator(".cm-fw-picker input");
         await input.fill(m.entries.root);
@@ -144,6 +140,8 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         assert.strictEqual(serialize(parse(docText())), docText(), "lossless after the link");
 
         // Change it: with the caret in the link the picker replaces it.
+        const linkLine = docText().split("\n").length - 1;
+        await caretAt(linkLine, 8, 9);
         await hit(button("Link"));
         await live.frame.locator(".cm-fw-picker input").fill("");
         await items.nth(1).waitFor({ timeout: 30_000 });
