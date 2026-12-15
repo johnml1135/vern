@@ -7,7 +7,15 @@ import { largeDoc } from "./large-doc.mjs";
 import { launch, open } from "./lib.mjs";
 
 const [bytesArg, roundsArg, ...builds] = process.argv.slice(2);
-const text = largeDoc(Number(bytesArg));
+// "gloss:N" is a Guide of N lines of numbered glosses, five words each (what a tam Guide is mostly made of).
+const text = bytesArg.startsWith("gloss:") ? glossDoc(Number(bytesArg.slice(6))) : largeDoc(Number(bytesArg));
+function glossDoc(lineCount) {
+  const out = ["---", "fwmd: 1", 'vernacular: "qaa"', 'analysis: "en"', "---", ""];
+  for (let i = 0; out.length < lineCount; i++) {
+    out.push(`Example ${i}.`, "", "```{.gloss #g" + i + "}", `\\tx-qaa  ndapalita wa kitabu changu ${i}`, "\\mb-qaa  nda-pal-it-a wa kitab-u chang-u " + i, "\\ge-en   1SG-go-PST-FV of book-NOM mine-NOM x", "\\ft-en   I went", "```", "");
+  }
+  return out.join("\n");
+}
 const lines = text.split("\n");
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
 const r1 = (n) => Math.round(n * 10) / 10;
@@ -27,7 +35,8 @@ async function measure(label, dist) {
   });
   // Decorations are kept by the editor after the first parse; let the idle parse and the first rebuilds settle.
   await page.waitForTimeout(3000);
-  const target = lines.findIndex((l, i) => i > lines.length * 0.4 && /\]\{\.v\}/.test(l)) + 1;
+  const found = lines.findIndex((l, i) => i > lines.length * 0.4 && /\]\{\.v\}/.test(l)) + 1;
+  const target = found > 0 ? found : Math.floor(lines.length * 0.4);
   await page.evaluate((n) => {
     const v = window.__fwmd.view;
     v.scrollDOM.scrollTop = v.lineBlockAt(v.state.doc.line(n).from).top - 20;
