@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   LIVE_GUIDE_VIEW_TYPE,
   pickCopy,
+  replacesDirtyTextTab,
   shownIn,
   type TabGroupView,
   type TabInputView,
@@ -58,5 +59,21 @@ describe("which live copy takes a reveal (#273)", () => {
   });
   it("is nothing without a copy", () => {
     expect(pickCopy([], col, 1)).toBeUndefined();
+  });
+});
+
+describe("which hosts replace a dirty text tab without a prompt (#399)", () => {
+  it("is 1.119 and later", () => {
+    expect(replacesDirtyTextTab("1.119.0")).toBe(true);
+    expect(replacesDirtyTextTab("1.150.2")).toBe(true);
+    expect(replacesDirtyTextTab("2.0.0")).toBe(true);
+  });
+  it("is not 1.118 and earlier, including the oldest supported 1.100", () => {
+    expect(replacesDirtyTextTab("1.118.9")).toBe(false);
+    expect(replacesDirtyTextTab("1.100.0")).toBe(false);
+  });
+  it("is not a version it cannot read", () => {
+    expect(replacesDirtyTextTab("")).toBe(false);
+    expect(replacesDirtyTextTab("insiders")).toBe(false);
   });
 });

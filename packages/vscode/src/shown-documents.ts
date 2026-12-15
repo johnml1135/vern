@@ -55,3 +55,17 @@ export function pickCopy<T>(
     (column === undefined ? undefined : copies.find((c) => columnOf(c) === column)) ?? copies.at(-1)
   );
 }
+
+/**
+ * Whether the host replaces a dirty text tab with another editor of the same document without the "Save changes?"
+ * prompt (#399). VS Code's `reopenActiveEditorWith` sets `forceReplaceDirty` for a text document with unsaved changes
+ * from microsoft/vscode commit "Don't show extra save dialog when switching dirty editor to md preview" (2026-05-05),
+ * first released in 1.119.0; 1.118.0 and older do not, and there "Don't Save" reverts the document the live editor
+ * shares. `engines.vscode` stays ^1.100.
+ */
+export function replacesDirtyTextTab(version: string): boolean {
+  const [major, minor] = version.split(".").map((n) => Number.parseInt(n, 10));
+  if (major === undefined || minor === undefined || Number.isNaN(major) || Number.isNaN(minor))
+    return false;
+  return major > 1 || (major === 1 && minor >= 119);
+}

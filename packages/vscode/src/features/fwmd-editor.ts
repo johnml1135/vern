@@ -17,7 +17,7 @@ import {
 import type { GuideQueryResult } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
-import { LIVE_GUIDE_VIEW_TYPE, pickCopy } from "../shown-documents.ts";
+import { LIVE_GUIDE_VIEW_TYPE, pickCopy, replacesDirtyTextTab } from "../shown-documents.ts";
 import { pageRoot } from "../webview-panel.ts";
 import { linkItems, linkMarkupOf, wireAnalyses } from "./fwmd-pickers.ts";
 import { projectOf } from "./guide-source.ts";
@@ -386,29 +386,58 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     const text = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
       .find((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
-    // Closing the text tab of a document with unsaved typing asks "Save changes?" and "Don't Save" reverts the
-    // document, which the live editor shares, so its typing is lost (#387, #399). Reopening the text tab with the
-    // live editor replaces it in place: VS Code skips the prompt and the revert for a text document, whose dirty
-    // state outlives the editor, and a tab already open on the Guide in that group is reused.
-    if (text && editor.document.isDirty) {
-      await vscode.window.showTextDocument(editor.document, {
-        viewColumn: text.group.viewColumn,
-        preserveFocus: false,
+    const openLive = (column: vscode.ViewColumn | undefined) =>
+      vscode.commands.executeCommand("vscode.openWith", editor.document.uri, LIVE_GUIDE_VIEW_TYPE, {
+        viewColumn: column,
       });
-      await vscode.commands.executeCommand("reopenActiveEditorWith", LIVE_GUIDE_VIEW_TYPE);
+    const liveColumn = panels.get(session)?.viewColumn ?? live.group.viewColumn;
+    let target = session;
+    if (text && editor.document.isDirty) {
+      // Closing the text tab of a document with unsaved typing asks "Save changes?" and "Don't Save" reverts the
+      // document, which the live editor shares, so its typing is lost (#387, #399). Where the host supports it
+      // (replacesDirtyTextTab), the live editor takes the text tab's place instead, with no prompt and no revert,
+      // and a live tab already in that group is reused. Otherwise, or if that fails, the text tab stays open as a
+      // background tab (#395); it is never closed here.
+      let replaced = false;
+      if (replacesDirtyTextTab(vscode.version)) {
+        try {
+          await vscode.window.showTextDocument(editor.document, {
+            viewColumn: text.group.viewColumn,
+            preserveFocus: false,
+          });
+          await vscode.commands.executeCommand("reopenActiveEditorWith", LIVE_GUIDE_VIEW_TYPE);
+          replaced = true;
+        } catch {
+          replaced = false;
+        }
+      }
+      if (replaced) {
+        // The reveal goes to the copy in the text tab's group, which the replace may have just made.
+        target = (await liveCopyIn(key, text.group.viewColumn)) ?? session;
+      } else {
+        await openLive(liveColumn);
+      }
     } else {
       if (text) await vscode.window.tabGroups.close(text);
-      await vscode.commands.executeCommand(
-        "vscode.openWith",
-        editor.document.uri,
-        LIVE_GUIDE_VIEW_TYPE,
-        {
-          viewColumn: panels.get(session)?.viewColumn ?? live.group.viewColumn,
-        },
-      );
+      await openLive(liveColumn);
     }
-    lastRevealColumn = panels.get(session)?.viewColumn;
-    session.reveal(wirePos(at));
+    lastRevealColumn = panels.get(target)?.viewColumn;
+    target.reveal(wirePos(at));
+  }
+  /** The ready live copy of a Guide in a column, waiting a few seconds for one that was just opened. */
+  async function liveCopyIn(
+    key: string,
+    column: vscode.ViewColumn,
+  ): Promise<SyncSession | undefined> {
+    const until = Date.now() + 5_000;
+    while (Date.now() < until) {
+      const found = (sessions.get(key) ?? []).find(
+        (c) => c.ready && panels.get(c)?.viewColumn === column,
+      );
+      if (found) return found;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return undefined;
   }
 
   context.subscriptions.push(

@@ -504,16 +504,19 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await vscode.commands.executeCommand("workbench.action.files.revert");
   });
 
-  test("a Problems click on a Guide with unsaved typing leaves no text tab, and closing a text tab by hand keeps the typing (#399)", async function () {
-    this.timeout(120_000);
+  /** Types into a Guide in the live editor, clicks a Problems row the way `open` says, and checks #399. */
+  async function dirtyProblemsClick(
+    file: string,
+    typed: string,
+    open: { viewColumn?: vscode.ViewColumn; preview?: boolean },
+  ) {
     const text = bigGuide();
     const lines = text.split("\n");
     const wanted = lines.findIndex((l, i) => i >= 40 && /^[A-Za-z][^|\\`]{30,}$/.test(l));
-    const uri = scratch("dirty399.fw.md", text);
+    const uri = scratch(file, text);
     const live = await openLive(driver, uri);
     await live.focusEditor();
     await driver.page.keyboard.press("Control+End");
-    const typed = "UNSAVEDTYPING399";
     await driver.page.keyboard.type(typed);
     await until(() => live.doc.getText().includes(typed), "typing in the page");
     assert.ok(live.doc.isDirty, "the typing made the document dirty");
@@ -530,7 +533,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const marks = vscode.languages.createDiagnosticCollection("vern-test-399");
     marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
     try {
-      await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
+      await vscode.commands.executeCommand("vscode.open", uri, { selection: range, ...open });
       await sleep(3000);
       // What the person does with a text tab they find: bring it up and close it. VS Code's save prompt is
       // answered "Don't Save" in this host (it never shows a dialog under test), which is the worst answer.
@@ -555,10 +558,48 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       );
       assert.strictEqual(closed, 0, "a Problems click left no text tab to close");
       assert.strictEqual(textTabs().length, 0, "no text tab is open for the Guide");
+      if (open.viewColumn !== undefined) {
+        assert.ok(
+          liveTabs(uri).some((t) => t.group.viewColumn === open.viewColumn),
+          "a live copy is open in the group the text tab was in",
+        );
+        assert.strictEqual(
+          api.fwmdEditor.lastRevealColumn(),
+          open.viewColumn,
+          "the reveal went to the live copy in that group",
+        );
+      }
     } finally {
       marks.dispose();
     }
     await vscode.commands.executeCommand("workbench.action.files.revert");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  }
+  const liveTabs = (uri: vscode.Uri) =>
+    vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .filter(
+        (t) =>
+          t.input instanceof vscode.TabInputCustom &&
+          t.input.viewType === "vern.fwmdLive" &&
+          t.input.uri.toString() === uri.toString(),
+      );
+
+  test("a Problems click on a Guide with unsaved typing leaves no text tab, and closing a text tab by hand keeps the typing (#399)", async function () {
+    this.timeout(120_000);
+    await dirtyProblemsClick("dirty399.fw.md", "UNSAVEDTYPING399", {});
+  });
+
+  test("the same click when the text tab opens as a preview tab (#399)", async function () {
+    this.timeout(120_000);
+    await dirtyProblemsClick("dirty399p.fw.md", "UNSAVEDPREVIEW399", { preview: true });
+  });
+
+  test("the same click when the text tab opens in another group than the live editor: the reveal goes to the live copy there (#399)", async function () {
+    this.timeout(120_000);
+    await dirtyProblemsClick("dirty399g.fw.md", "UNSAVEDGROUP399", {
+      viewColumn: vscode.ViewColumn.Two,
+    });
   });
 
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
