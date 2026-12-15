@@ -48,6 +48,10 @@ export const wordIsFineNoFolderTitle = (word: string): string =>
 export const OPEN_A_FOLDER =
   "Vern keeps the words you mark fine in a folder, and this file was opened on its own. Open the folder that holds it (File > Open Folder), then try again.";
 
+/** The quick fix of a suggestion in a draft shown read-only: it copies the text to paste into the draft (#405). */
+export const copySuggestionTitle = (replacement: string): string =>
+  `Copy suggestion "${replacement}" (the draft is read-only)`;
+
 export const EDIT_ADDED_TITLE = `Edit the words added to the grammar ${FOR_LINGUISTS}...`;
 
 export const showDetailsTitle = (word: string): string =>

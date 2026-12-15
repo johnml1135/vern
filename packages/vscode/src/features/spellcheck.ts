@@ -17,6 +17,7 @@ import {
   saveStems,
   storeTarget,
 } from "../added-stems.ts";
+import { DRAFT_SCHEME, isDraftView } from "../draft-view.ts";
 import {
   DEFAULT_SEVERITY,
   messageOf,
@@ -45,6 +46,7 @@ import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
 import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
 import {
   addOtherTitle,
+  copySuggestionTitle,
   EDIT_ADDED_TITLE,
   OPEN_A_FOLDER,
   showDetailsTitle,
@@ -52,6 +54,7 @@ import {
   wordIsFineTitle,
 } from "../spell-wording.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import { COPY_SUGGESTION_COMMAND } from "./drafts.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
@@ -240,9 +243,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const follow = new Map<string, ReturnType<typeof setTimeout>>();
   const lists = new IgnoreLists("ignore");
   const wordLists = new IgnoreLists("words");
-  const rootOf = (uri: vscode.Uri): string | undefined =>
-    (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
+  const rootOf = (view: vscode.Uri): string | undefined => {
+    // A draft view belongs to the folder of its file.
+    const uri = isDraftView(view) ? view.with({ scheme: "file" }) : view;
+    return (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
       .fsPath;
+  };
 
   const ignoreChanged = new vscode.EventEmitter<string>();
   context.subscriptions.push(ignoreChanged);
@@ -386,7 +392,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
     eligible: (doc) =>
       deps.hasProject() &&
-      (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
+      (doc.uri.scheme === "file" || doc.uri.scheme === "untitled" || isDraftView(doc.uri)) &&
       deps.analysis()?.isVernDocument(doc) === true,
     words: async (doc, signal, range) =>
       (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
@@ -460,6 +466,21 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           );
           if (!r) continue;
           for (const fix of r.fixes) {
+            if (isDraftView(doc.uri)) {
+              // A draft is shown read-only and never written: the fix is the text to paste into the draft (#405).
+              const a = new vscode.CodeAction(
+                copySuggestionTitle(fix.replacement),
+                vscode.CodeActionKind.QuickFix,
+              );
+              a.diagnostics = [d];
+              a.command = {
+                command: COPY_SUGGESTION_COMMAND,
+                title: "Copy suggestion",
+                arguments: [fix.replacement],
+              };
+              actions.push(a);
+              continue;
+            }
             const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];
             a.edit = new vscode.WorkspaceEdit();
@@ -529,7 +550,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           actions.push(show);
         }
       }
-      const all = controller.scriptFixes(asDoc(doc));
+      const all = isDraftView(doc.uri) ? [] : controller.scriptFixes(asDoc(doc));
       if (all.length > 0 && wants(vscode.CodeActionKind.SourceFixAll)) {
         const a = new vscode.CodeAction(
           "Fix all wrong-script letters",
@@ -735,10 +756,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     return f;
   };
 
-  const selector = () =>
-    vscode.workspace
+  const selector = (): vscode.DocumentFilter[] => [
+    ...(vscode.workspace
       .getConfiguration("vern")
-      .get<vscode.DocumentFilter[]>("analysis.documentSelector") ?? [];
+      .get<vscode.DocumentFilter[]>("analysis.documentSelector") ?? []),
+    { scheme: DRAFT_SCHEME },
+  ];
   let registration: vscode.Disposable | undefined;
   const registerActions = () => {
     registration?.dispose();

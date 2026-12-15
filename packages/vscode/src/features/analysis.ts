@@ -23,6 +23,7 @@ import {
 import * as vscode from "vscode";
 import { AnalysisController, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
+import { DRAFT_SCHEME, type DraftReads, isDraftView } from "../draft-view.ts";
 import { hoverHtml, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
@@ -49,6 +50,8 @@ export interface AnalysisDeps {
   dictionaryTagOf?(languages: readonly string[]): string | undefined;
   /** PanGloss can take dictionary packs; false keeps those spans unread (no engine starts for them) and says so once. */
   dictionaryReady?(): Promise<boolean>;
+  /** The reads of the open Word and OpenDocument draft views: their text is checked, with the languages the draft declares (#405, #407). */
+  drafts?: DraftReads;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
 }
@@ -116,12 +119,18 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }
   }
 
+  /** The configured selector, and the draft views (read-only text of a .docx or .odt, whatever the selector says). */
   function selector(): vscode.DocumentSelector {
-    return (
-      vscode.workspace.getConfiguration("vern").get<vscode.DocumentFilter[]>(SELECTOR_KEY) ?? []
-    );
+    return [
+      ...(vscode.workspace.getConfiguration("vern").get<vscode.DocumentFilter[]>(SELECTOR_KEY) ??
+        []),
+      { scheme: DRAFT_SCHEME },
+    ];
   }
-  const isVernDoc = (doc: vscode.TextDocument) => vscode.languages.match(selector(), doc) > 0;
+  const isVernDoc = (doc: vscode.TextDocument) =>
+    isDraftView(doc.uri)
+      ? deps.drafts?.checkable(doc.uri.toString()) === true
+      : vscode.languages.match(selector(), doc) > 0;
 
   // The words of a document are search's words (extractors, language resolution, `segment`).
   const code = loadCodeExtractors(context.extensionPath);
@@ -160,11 +169,17 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       },
     };
   }
-  const sourceOf = (doc: vscode.TextDocument) => ({
-    path: doc.uri.fsPath,
-    text: doc.getText(),
-    languageId: doc.languageId,
-  });
+  const sourceOf = (doc: vscode.TextDocument): SourceFile => {
+    const text = doc.getText();
+    // A draft view's declared languages (#407), while the text is the one they were read with.
+    const runs = isDraftView(doc.uri) ? deps.drafts?.runsFor(doc.uri.toString(), text) : undefined;
+    return {
+      path: doc.uri.fsPath,
+      text,
+      languageId: doc.languageId,
+      ...(runs ? { languageRuns: runs } : {}),
+    };
+  };
   const rangeOf = (doc: vscode.TextDocument, w: RoutedWord) =>
     new vscode.Range(doc.positionAt(w.start), doc.positionAt(w.end));
 
