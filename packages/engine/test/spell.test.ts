@@ -228,7 +228,10 @@ describe("ServeEngine check and suggest", () => {
 });
 
 describe("wrong-script (feature-detected, PanGloss #1051)", () => {
-  const fix = { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] };
+  const fix = {
+    word: "kitabu",
+    changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+  };
 
   it("maps a wrong-script verdict with its fix, and a source", async () => {
     const e = await serve(
@@ -254,6 +257,64 @@ describe("wrong-script (feature-detected, PanGloss #1051)", () => {
         { status: "wrong-script", language: "swh", fix },
         { status: "misspelled", source: "dictionary" },
       ],
+    });
+  });
+
+  it("maps foreignLetters on a rejected word, and none when the field is absent", async () => {
+    const e = await serve(
+      ["check"],
+      [
+        {
+          request: { op: "check", checks: [{ word: "\u0b9a\u0bc6x" }, { word: "zz" }] },
+          response: {
+            type: "result",
+            op: "check",
+            results: [
+              {
+                status: "incomplete",
+                limits: ["invalid_shape"],
+                foreignLetters: [{ at: 2, letter: "x", script: "Latn" }],
+              },
+              { status: "misspelled" },
+            ],
+            wordforms: 2,
+          },
+        },
+      ],
+    );
+    expect(await e.check(["\u0b9a\u0bc6x", "zz"])).toEqual({
+      ok: true,
+      value: [
+        {
+          status: "incomplete",
+          limits: ["invalid_shape"],
+          foreignLetters: [{ at: 2, letter: "x", script: "Latn" }],
+        },
+        { status: "misspelled" },
+      ],
+    });
+  });
+
+  it("degrades a wrong-script verdict whose changes lack the scripts", async () => {
+    const e = await serve(
+      ["check"],
+      [
+        {
+          request: { op: "check", checks: [{ word: "x" }] },
+          response: {
+            type: "result",
+            op: "check",
+            results: [
+              { status: "wrong-script", fix: { word: "kitabu", changes: [{ at: 3, from: "\u0430", to: "a" }] } },
+            ],
+            wordforms: 1,
+          },
+        },
+      ],
+    );
+    expect(await e.check(["x"])).toEqual({
+      ok: true,
+      value: [{ status: "misspelled", degraded: "malformed-wrong-script-fix" }],
     });
   });
 
@@ -506,8 +567,9 @@ describe("suggest settings and slow mode", () => {
     expect(r).toMatchObject({ ok: true, value: { screen: "used", maxEditsApplied: 2 } });
   });
 
-  it("refuses a script suggestion kind: the wire has case, diacritic, edit and phonetic only", async () => {
-    // Hand-written: a real binary never says `script`.
+  it("maps the script suggestion first with its changes, in the order PanGloss sends it", async () => {
+    // The shape of the real v0.42.0 answer for a swh word with a Cyrillic а (probed 2026-12-15).
+    const changes = [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }];
     const e = await serve(
       ["suggest", "screen"],
       [
@@ -522,7 +584,11 @@ describe("suggest settings and slow mode", () => {
                 language: "swh",
                 status: "suggestions",
                 complete: true,
-                suggestions: [{ word: "kitabu", kind: "script", edits: 0 }],
+                suggestions: [
+                  { word: "kitabu", kind: "script", edits: 0, cost: 0, changes },
+                  { word: "kiabu", kind: "edit", edits: 1, cost: 1, changes },
+                  { word: "vitabu", kind: "case", edits: 0, cost: 0 },
+                ],
               },
             ],
           },
@@ -530,8 +596,42 @@ describe("suggest settings and slow mode", () => {
       ],
     );
     expect(await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({
-      ok: false,
+      ok: true,
+      value: {
+        suggestions: [
+          { word: "kitabu", kind: "script", edits: 0, changes },
+          { word: "kiabu", kind: "edit", edits: 1, changes },
+          { word: "vitabu", kind: "case", edits: 0 },
+        ],
+      },
     });
+  });
+
+  it("refuses a suggestion whose changes lack the scripts", async () => {
+    const e = await serve(
+      ["suggest", "screen"],
+      [
+        {
+          request: { op: "suggest", word: "q", maxSuggestions: 10, timeoutMs: 1000 },
+          response: {
+            type: "result",
+            op: "suggest",
+            word: "q",
+            results: [
+              {
+                language: "swh",
+                status: "suggestions",
+                complete: true,
+                suggestions: [
+                  { word: "kitabu", kind: "script", edits: 0, changes: [{ at: 3, from: "\u0430", to: "a" }] },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    );
+    expect(await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 })).toMatchObject({ ok: false });
   });
 
   it("maps phonetic suggestions in the returned order, with a numeric cost field ignored", async () => {
@@ -728,33 +828,22 @@ function lazyEngine(capabilities: string[]) {
   return { engine, calls };
 }
 
-describe("SpellEngine.suggestions asks only for a word PanGloss accepts", () => {
+describe("SpellEngine.suggestions leaves a word PanGloss refuses to PanGloss (#448)", () => {
   it.each([
     ["a word over 64 characters", "a".repeat(65)],
     ["a word with a space", "kit bu"],
-    ["a word with a tab", "kit\tbu"],
-    ["a word with U+0085, which Rust counts as whitespace", "kit\u0085bu"],
-    ["a word with a no-break space", "kit\u00a0bu"],
-  ])("sends no request for %s", async (_n, word) => {
-    const { engine, calls } = lazyEngine(["check", "suggest"]);
-    expect(await new SpellEngine(engine).suggestions(word)).toEqual({
-      kind: "ok",
-      outcome: { status: "none", suggestions: [], complete: true },
-      slow: false,
-    });
-    expect(calls).toEqual([]);
-  });
-
-  it("asks for a word with U+FEFF, which Rust does not count as whitespace", async () => {
-    const { engine, calls } = lazyEngine(["check", "suggest"]);
-    await new SpellEngine(engine).suggestions("kit\ufeffbu");
-    expect(calls).toEqual(["suggest"]);
-  });
-
-  it("still asks for a word of exactly 64 characters", async () => {
-    const { engine, calls } = lazyEngine(["check", "suggest"]);
-    await new SpellEngine(engine).suggestions("a".repeat(64));
-    expect(calls).toEqual(["suggest"]);
+  ])("sends %s and reports PanGloss's bad_request as an error answer, not a throw", async (_n, word) => {
+    const calls: string[] = [];
+    const engine = {
+      state: { kind: "ready", capabilities: ["check", "suggest"], grammar: { grammarId: "g", cacheable: true } },
+      suggest: async (w: string) => {
+        calls.push(w);
+        return { ok: false, error: { code: "bad_request", message: `"word" must be one word of at most 64 characters; it has ${w.length}` } };
+      },
+    } as unknown as PanGlossEngine;
+    const got = await new SpellEngine(engine).suggestions(word);
+    expect(calls).toEqual([word]);
+    expect(got).toMatchObject({ kind: "error", error: { code: "bad_request" } });
   });
 });
 

@@ -4,7 +4,9 @@ import type {
   CheckStatus,
   CheckVerdict,
   EngineError,
+  ForeignLetter,
   Result,
+  ScriptChange,
   ScriptFix,
   Suggestion,
   SuggestOutcome,
@@ -27,21 +29,45 @@ const CHECK_STATUSES: readonly string[] = [
   "wrong-script",
 ];
 
-function mapFix(raw: unknown): ScriptFix | undefined {
-  if (!isObj(raw) || typeof raw.word !== "string" || raw.word === "") return undefined;
-  if (!Array.isArray(raw.changes)) return undefined;
-  const changes: ScriptFix["changes"] = [];
-  for (const c of raw.changes) {
+/** The swaps of a `fix` or a suggestion's `changes`; undefined when one lacks a field the protocol always sends. */
+function mapChanges(raw: unknown): ScriptChange[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const changes: ScriptChange[] = [];
+  for (const c of raw) {
     if (
       !isObj(c) ||
       typeof c.at !== "number" ||
       typeof c.from !== "string" ||
-      typeof c.to !== "string"
+      typeof c.to !== "string" ||
+      typeof c.fromScript !== "string" ||
+      typeof c.toScript !== "string"
     )
       return undefined;
-    changes.push({ at: c.at, from: c.from, to: c.to });
+    changes.push({
+      at: c.at,
+      from: c.from,
+      to: c.to,
+      fromScript: c.fromScript,
+      toScript: c.toScript,
+    });
   }
-  return { word: raw.word, changes };
+  return changes;
+}
+
+function mapFix(raw: unknown): ScriptFix | undefined {
+  if (!isObj(raw) || typeof raw.word !== "string" || raw.word === "") return undefined;
+  const changes = mapChanges(raw.changes);
+  return changes && changes.length > 0 ? { word: raw.word, changes } : undefined;
+}
+
+/** `foreignLetters` is absent when empty; a malformed entry is left out, since the word is still rejected without it. */
+function mapForeign(raw: unknown): ForeignLetter[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((l): ForeignLetter[] =>
+    isObj(l) && typeof l.at === "number" && typeof l.letter === "string" && typeof l.script === "string"
+      ? [{ at: l.at, letter: l.letter, script: l.script }]
+      : [],
+  );
 }
 
 /** The verdicts of a `check` reply, one per asked check. A cancel that stopped the request is the error `cancelled`. */
@@ -59,9 +85,11 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
     // One without a usable fix is still a wrong word, so only that word degrades to `misspelled`.
     const fix = raw.status === "wrong-script" ? mapFix(raw.fix) : undefined;
     const degraded = raw.status === "wrong-script" && !fix;
+    const foreign = mapForeign(raw.foreignLetters);
     out.push({
       status: (degraded ? "misspelled" : raw.status) as CheckStatus,
       ...(fix ? { fix } : {}),
+      ...(foreign.length > 0 ? { foreignLetters: foreign } : {}),
       ...(degraded ? { degraded: "malformed-wrong-script-fix" as const } : {}),
       ...(raw.source === "grammar" || raw.source === "dictionary" || raw.source === "fieldworks"
         ? { source: raw.source }
@@ -76,13 +104,15 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
   return { ok: true, value: out };
 }
 
-const KINDS = ["case", "diacritic", "edit", "phonetic"] as const;
+const KINDS = ["script", "case", "diacritic", "edit", "phonetic"] as const;
 
 function mapSuggestion(raw: unknown): Suggestion | undefined {
   if (!isObj(raw) || typeof raw.word !== "string" || raw.word === "") return undefined;
   const kind = KINDS.find((k) => k === raw.kind);
   if (!kind || typeof raw.edits !== "number") return undefined;
-  return { word: raw.word, kind, edits: raw.edits };
+  const changes = raw.changes === undefined ? [] : mapChanges(raw.changes);
+  if (!changes) return undefined;
+  return { word: raw.word, kind, edits: raw.edits, ...(changes.length > 0 ? { changes } : {}) };
 }
 
 /** The groups of a `suggest` reply, flattened in language order with repeats dropped. */

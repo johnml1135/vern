@@ -352,10 +352,34 @@ export type CheckStatus =
   | "skipped"
   | "wrong-script";
 
-/** A look-alike fix PanGloss attaches to a `wrong-script` verdict (#1051): the corrected word and each changed letter. */
+/**
+ * One look-alike swap (serve-protocol.md, "Wrong-script letters", ADR 0021). `at` counts CODE POINTS from 0 in the
+ * word as sent (an NFD word counts its marks), not UTF-16 code units: `utf16Range` in `spell/positions.ts` maps it
+ * to an editor range. The scripts are ISO 15924 codes.
+ */
+export interface ScriptChange {
+  at: number;
+  from: string;
+  to: string;
+  fromScript: string;
+  toScript: string;
+}
+
+/** A look-alike fix PanGloss attaches to a `wrong-script` verdict (#1051): the corrected word (NFC) and each changed letter. */
 export interface ScriptFix {
   word: string;
-  changes: { at: number; from: string; to: string }[];
+  changes: ScriptChange[];
+}
+
+/**
+ * A letter of a rejected word that is outside the language's alphabet and has no single look-alike in it
+ * (serve-protocol.md, "Wrong-script letters"): "contains Greek λ". `at` counts code points like `ScriptChange.at`.
+ */
+export interface ForeignLetter {
+  at: number;
+  letter: string;
+  /** ISO 15924. */
+  script: string;
 }
 
 export interface CheckVerdict {
@@ -375,6 +399,8 @@ export interface CheckVerdict {
   degraded?: "malformed-wrong-script-fix";
   /** Only on `wrong-script`: the word with its look-alike letters replaced. */
   fix?: ScriptFix;
+  /** On a rejected word: its letters outside the alphabet with no single look-alike. Absent when there are none. */
+  foreignLetters?: ForeignLetter[];
 }
 
 export interface CheckOptions extends RequestOptions {
@@ -387,8 +413,13 @@ export interface CheckOptions extends RequestOptions {
 /** `kind` and `edits` as PanGloss `suggest` reports them (serve-protocol.md, Op `suggest`, v0.39.25). */
 export interface Suggestion {
   word: string;
-  kind: "case" | "diacritic" | "edit" | "phonetic";
+  kind: "script" | "case" | "diacritic" | "edit" | "phonetic";
   edits: number;
+  /**
+   * The look-alike swaps PanGloss made first: on the `script` suggestion, and on every other suggestion found from the
+   * swapped word (`edits` then counts from it). Absent when there were none.
+   */
+  changes?: ScriptChange[];
 }
 
 /**

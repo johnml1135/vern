@@ -1,5 +1,6 @@
 export * from "./dictionaries.ts";
 export { mapCheck, mapSuggest } from "./map.ts";
+export { utf16Range } from "./positions.ts";
 export {
   BACKGROUND_BATCH,
   DEFAULT_BATCH,
