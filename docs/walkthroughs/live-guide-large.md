@@ -88,13 +88,11 @@ The live editor's page (CodeMirror, the parser and React, about 235 KB gzipped) 
 
 Every card of the live editor is plain DOM now, and the Guide preview and the live editor draw them from one description of the elements (`packages/ui/src/guide-elements.ts`: a gloss, a table, a definition card, a query result, a run of text). The preview turns the description into React elements and the live editor into DOM, so neither has a renderer of its own, and the live editor's page no longer carries React at all (the Guide preview page and the Search, Roots and analysis panels still do). A test renders the preview next to each card (tables, each fence kind, every state of a query result) and compares the markup; another builds the live editor's bundle and fails if React is in it; and an integration test scrolls the whole 1,650-line Guide in real VS Code and checks that every card it meets is the same element the preview draws and none has a React root.
 
-What you see does not change: same layout, fonts, colours, keyboard and screen-reader labels. The pictures come from the CI `screens` artifact of this change (light and dark: a gloss card, a table, a query card with its live result, and a claim card).
+What you see does not change: same layout, fonts, colours, keyboard and screen-reader labels. The pictures come from the CI `screens` artifact of this change.
 
-![A table card, light](img/live-table-card.light.png)
-![A table card, dark](img/live-table-card.dark.png)
-![A query card with its live result, light](img/live-query-card.light.png)
-![A query card with its live result, dark](img/live-query-card.dark.png)
-![A claim card, light](img/live-claim-card.light.png)
-![A claim card, dark](img/live-claim-card.dark.png)
+A gloss, a table, a query card with its live result (here "Cannot run this query", the plain words for a query Vern cannot run) and a claim card in the live editor:
+
+![Gloss, table, query and claim cards in the live editor, light](img/live-cards.light.png)
+![The same, dark](img/live-cards.dark.png)
 
 Persona review, #390 (Linguist): the Guide she scrolls has tables of paradigms and query cards; the cards look and read as before, and a long Guide of them draws sooner (numbers in the pull request). Writer, Translator, Academic: no change they can see; the Academic's multi-MB export scrolls with fewer long tasks.
