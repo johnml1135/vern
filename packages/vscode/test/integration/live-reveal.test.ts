@@ -21,9 +21,11 @@ suite("vern live editor reveal", () => {
       .split("\n")
       .findIndex((l) => l.includes("numbers 1234"));
     assert.ok(at >= 0);
-    await vscode.commands.executeCommand("vscode.open", uri, {
-      selection: new vscode.Range(at, 0, at, 8),
-    });
+    // The Problems panel opens the file with the finding's range selected.
+    const range = new vscode.Range(at, 0, at, 8);
+    const marks = vscode.languages.createDiagnosticCollection("vern-test-reveal");
+    marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
+    await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
     await new Promise((r) => setTimeout(r, 2500));
     assert.strictEqual(
       vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString())
@@ -32,5 +34,6 @@ suite("vern live editor reveal", () => {
       "no text editor was left open",
     );
     await takeScreenshot("live-reveal", { theme: "both", settleMs: 1500 });
+    marks.dispose();
   });
 });

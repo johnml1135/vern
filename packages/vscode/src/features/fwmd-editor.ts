@@ -72,6 +72,8 @@ export interface FwmdEditorApi {
   retries(): number;
   /** How many times the two sides could not be reconciled and the webview was reset. */
   resyncs(): number;
+  /** The editor column of the live page the last reveal went to (the active or most recently focused copy). */
+  lastRevealColumn(): vscode.ViewColumn | undefined;
   /** Uncaught errors, rejected promises and blocked resources (CSP) the page reported, oldest first. */
   pageErrors(): readonly string[];
 }
@@ -112,6 +114,8 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   let resyncs = 0;
   let retries = 0;
   let sessionCounter = 0;
+  let lastRevealColumn: vscode.ViewColumn | undefined;
+  const panels = new WeakMap<SyncSession, vscode.WebviewPanel>();
 
   function sessionFor(document: vscode.TextDocument, webview: vscode.Webview): SyncSession {
     let actions: (vscode.CodeAction | vscode.Command)[] = [];
@@ -234,6 +238,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       const session = sessionFor(document, panel.webview);
       const key = document.uri.toString();
       sessions.set(key, [...(sessions.get(key) ?? []), session]);
+      panels.set(session, panel);
       const subs: vscode.Disposable[] = [
         panel.webview.onDidReceiveMessage((m: WebToHost) => void session.handle(m)),
         vscode.workspace.onDidChangeTextDocument((e) => {
@@ -248,6 +253,12 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         // Ctrl+S must save what was just typed: the page pushes its pause-delayed typing first.
         vscode.workspace.onWillSaveTextDocument((e) => {
           if (e.document === document) e.waitUntil(session.flush());
+        }),
+        // The copy last focused is last in the list: a reveal goes to it.
+        panel.onDidChangeViewState((e) => {
+          if (!e.webviewPanel.active) return;
+          const list = sessions.get(key) ?? [];
+          sessions.set(key, [...list.filter((x) => x !== session), session]);
         }),
         deps.onQueriesChanged(() => void panel.webview.postMessage({ type: "queriesChanged" })),
         vscode.languages.onDidChangeDiagnostics((e) => {
@@ -266,11 +277,11 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     },
   };
 
-  // A Problems row or a Find-in-Files hit opens the file with a selection, and a custom editor cannot take one: VS Code
-  // opens a text editor for it (#273, #268). The reveal belongs in the live editor the person is already in, so the
-  // new text editor is closed and its selection goes to the live page. `vern.fwmd.openText` and a text editor already
-  // open are left alone, as is a plain open with the caret at the start.
-  const textAllowed = new Map<string, number>();
+  // A Problems row opens the file with the diagnostic's range selected, and a custom editor cannot take a selection:
+  // VS Code opens a text editor for it (#273, #268). Only that case is redirected: the new text editor's selection is
+  // exactly the range of one of the document's diagnostics, so the reveal goes to the live editor the person is in
+  // and the new text editor is closed. A text editor opened on purpose (Open With, Reopen Closed Editor, the
+  // `vern.fwmd.openText` command) has no such selection and stays.
   let knownTexts = new Set<vscode.TextEditor>(vscode.window.visibleTextEditors);
   const liveTabOf = (key: string) =>
     vscode.window.tabGroups.all
@@ -281,31 +292,37 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
           t.input.viewType === LIVE_GUIDE_VIEW_TYPE &&
           t.input.uri.toString() === key,
       );
+  const clickedDiagnostic = (editor: vscode.TextEditor) =>
+    !editor.selection.isEmpty &&
+    vscode.languages
+      .getDiagnostics(editor.document.uri)
+      .some((d) => d.range.isEqual(editor.selection));
+  /** Resolves when the editor's selection is known: now, on its first change, or never if the editor goes away. */
+  const selectionKnown = (editor: vscode.TextEditor) =>
+    new Promise<boolean>((resolve) => {
+      if (clickedDiagnostic(editor)) return resolve(true);
+      const subs: vscode.Disposable[] = [];
+      const done = (v: boolean) => {
+        for (const d of subs) d.dispose();
+        resolve(v);
+      };
+      subs.push(
+        vscode.window.onDidChangeTextEditorSelection((e) => {
+          if (e.textEditor === editor) done(clickedDiagnostic(editor));
+        }),
+        vscode.window.onDidChangeVisibleTextEditors((eds) => {
+          if (!eds.includes(editor)) done(false);
+        }),
+      );
+    });
   async function redirectReveal(editor: vscode.TextEditor): Promise<void> {
     const key = editor.document.uri.toString();
     const session = sessions.get(key)?.at(-1);
     if (!session?.ready) return;
-    if ((textAllowed.get(key) ?? 0) > Date.now()) return;
-    if (
-      vscode.window.visibleTextEditors.some((e) => e !== editor && e.document === editor.document)
-    )
-      return;
-    // The selection arrives just after the editor does.
-    await new Promise<void>((resolve) => {
-      const sub = vscode.window.onDidChangeTextEditorSelection((e) => {
-        if (e.textEditor === editor) done();
-      });
-      const timer = setTimeout(done, 150);
-      function done() {
-        clearTimeout(timer);
-        sub.dispose();
-        resolve();
-      }
-    });
-    const at = editor.selection.active;
-    if (editor.selection.isEmpty && at.line === 0 && at.character === 0) return;
+    if (!(await selectionKnown(editor))) return;
     const live = liveTabOf(key);
     if (!live) return;
+    const at = editor.selection.active;
     const text = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
       .find((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
@@ -315,10 +332,12 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       editor.document.uri,
       LIVE_GUIDE_VIEW_TYPE,
       {
-        viewColumn: live.group.viewColumn,
+        viewColumn: panels.get(session)?.viewColumn ?? live.group.viewColumn,
       },
     );
-    session.reveal(wirePos(at));
+    const target = sessions.get(key)?.at(-1) ?? session;
+    lastRevealColumn = panels.get(target)?.viewColumn;
+    target.reveal(wirePos(at));
   }
 
   context.subscriptions.push(
@@ -341,7 +360,6 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       const target =
         uri instanceof vscode.Uri ? uri : (uri as { uri?: vscode.Uri } | undefined)?.uri;
       if (!target) return;
-      textAllowed.set(target.toString(), Date.now() + 5_000);
       await vscode.commands.executeCommand("vscode.openWith", target, "default");
     }),
   );
@@ -353,6 +371,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     },
     authorityText: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.text,
     authorityVersion: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.version,
+    lastRevealColumn: () => lastRevealColumn,
     retries: () => retries,
     resyncs: () => resyncs,
     pageErrors: () => pageErrors,

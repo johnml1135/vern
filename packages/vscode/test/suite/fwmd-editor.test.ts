@@ -372,9 +372,10 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     // What the Problems panel and Find in Files do: open the file with a selection.
     const word = lines[wanted]?.trim().split(/\s+/)[0] ?? "";
     const start = (lines[wanted] ?? "").indexOf(word);
-    await vscode.commands.executeCommand("vscode.open", uri, {
-      selection: new vscode.Range(wanted, start, wanted, start + word.length),
-    });
+    const range = new vscode.Range(wanted, start, wanted, start + word.length);
+    const marks = vscode.languages.createDiagnosticCollection("vern-test-reveal");
+    marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
+    await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
     const here = live.frame.locator(".cm-line", {
       hasText: (lines[wanted] ?? "").trim().slice(0, 20),
     });
@@ -419,11 +420,46 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       )}`,
     );
     await driver.page.keyboard.press("Backspace");
-    // "Open With Text Editor" still opens the text editor, and a second reveal then goes to it.
+    // A text editor opened on purpose stays, even with the caret away from the start (Reopen Closed Editor does that).
     await vscode.commands.executeCommand("vern.fwmd.openText", uri);
     await until(() => textEditorsOf().length === 1, "the text editor opened by request");
     await sleep(800);
-    assert.strictEqual(textEditorsOf().length, 1, "a text editor opened on purpose stays");
+    assert.strictEqual(textEditorsOf().length, 1, "Open With Text Editor stays");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await until(() => textEditorsOf().length === 0, "the text editor to close");
+    await vscode.window.showTextDocument(live.doc, {
+      selection: new vscode.Range(wanted, 3, wanted, 9),
+      viewColumn: vscode.ViewColumn.Beside,
+    });
+    await sleep(1200);
+    assert.strictEqual(
+      textEditorsOf().length,
+      1,
+      "a text editor with a caret that is no finding stays",
+    );
+    marks.dispose();
+  });
+
+  test("with two live copies open, a Problems click goes to the one in the active column (#273)", async function () {
+    this.timeout(90_000);
+    const text = bigGuide();
+    const uri = scratch("two.fw.md", text);
+    const live = await openLive(driver, uri);
+    await sleep(600);
+    await vscode.commands.executeCommand("workbench.action.splitEditorRight");
+    await until(() => vscode.window.tabGroups.all.length === 2, "the second copy");
+    await sleep(1500);
+    const column = vscode.window.tabGroups.activeTabGroup.viewColumn;
+    const lines = text.split("\n");
+    const at = lines.length - 30;
+    const marks = vscode.languages.createDiagnosticCollection("vern-test-reveal2");
+    const range = new vscode.Range(at, 0, at, 4);
+    marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
+    await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
+    await until(() => api.fwmdEditor.lastRevealColumn() !== undefined, "the reveal");
+    assert.strictEqual(api.fwmdEditor.lastRevealColumn(), column, "the active copy took it");
+    marks.dispose();
+    void live;
   });
 
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
@@ -585,11 +621,15 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       const at = read("mixed-scripts.fw.md")
         .split("\n")
         .findIndex((l) => l.includes("numbers 1234"));
-      await vscode.commands.executeCommand("vscode.open", clicked, {
-        selection: new vscode.Range(at, 0, at, 8),
-      });
+      const shown = new vscode.Range(at, 0, at, 8);
+      const marks = vscode.languages.createDiagnosticCollection("vern-test-reveal");
+      marks.set(clicked, [
+        new vscode.Diagnostic(shown, "a finding", vscode.DiagnosticSeverity.Warning),
+      ]);
+      await vscode.commands.executeCommand("vscode.open", clicked, { selection: shown });
       await sleep(1200);
       await reveal.shot(join(dir, `reveal-${name}.png`));
+      marks.dispose();
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
       const phon = await openLive(driver, scratch("phonology.fw.md", read("phonology.fw.md")));
