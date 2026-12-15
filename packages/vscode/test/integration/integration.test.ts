@@ -93,6 +93,8 @@ const BUDGET_S = {
   spell: 60,
   guide: 30,
   words: 150,
+  // A 4,000-paragraph .docx unpacked and read: about 0.1 s locally (#231); 10 s is a hundredfold, for a loaded runner.
+  office: 10,
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -1488,6 +1490,18 @@ suite("vern integration on the tam sample", () => {
         .wordPlaces(project, m.office.odt.rootWord)
         .some((p) => p.path.endsWith(m.office.odt.file)),
       "a word of the OpenDocument draft is a place too",
+    );
+
+    // A long Word draft is read quickly (#231): 4,000 paragraphs, the time recorded in integration-timings.txt.
+    const longDraft = await timed(
+      "office",
+      `the ${m.office.long.paragraphs}-paragraph draft is read`,
+      () => readSourceText(m.office.long.file, readFileSync(join(m.workspace, m.office.long.file))),
+    );
+    assert.strictEqual(
+      longDraft.split("\n").length,
+      m.office.long.paragraphs,
+      "one line per paragraph",
     );
 
     // A word with thousands of places lists them at once (#324): the places behind the Words view come back well
