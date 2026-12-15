@@ -98,6 +98,25 @@ const stat = (a) => {
   const x = [...a].sort((p, q) => p - q);
   return `n ${x.length} median ${x[x.length >> 1]} max ${x.at(-1)}`;
 };
+if (process.env.SCAN_ONLY) {
+  // The scan alone, nothing interactive: what the smaller batches cost in wall time.
+  for (let r = 1; r <= ROUNDS; r++) {
+    for (const batch of [DEFAULT_BATCH, BACKGROUND_BATCH]) {
+      const t0 = process.hrtime.bigint();
+      const chunks = [];
+      for (let i = 0; i < words.length; i += batch) chunks.push(words.slice(i, i + batch));
+      let next = 0;
+      await Promise.all(
+        Array.from({ length: CHAINS }, async () => {
+          while (next < chunks.length) await engine.check(chunks[next++], { lane: "background" });
+        }),
+      );
+      console.log(`round ${r} scan alone, batch ${batch}: ${ms(t0)} ms`);
+    }
+  }
+  await engine.dispose();
+  process.exit(0);
+}
 const idle = [];
 for (let k = 0; k < 6; k++) {
   const t = process.hrtime.bigint();
