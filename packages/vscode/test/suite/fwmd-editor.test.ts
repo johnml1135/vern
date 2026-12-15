@@ -581,9 +581,43 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
         }
       }
     };
+    // DIAG2: profile the webview's own process (an out-of-process iframe), from when its frame appears.
+    type WProf = { nodes: { id: number; callFrame: { functionName: string; url: string; lineNumber: number } }[]; samples: number[]; timeDeltas: number[] };
+    let wvSession: Awaited<ReturnType<typeof driver.page.context().newCDPSession>> | undefined;
+    const wvStarted = (async () => {
+      for (let i = 0; i < 600 && !wvSession; i++) {
+        await sleep(100);
+        const f = driver.page.frames().find((x) => x.url().includes("vscode-webview") && x.url().includes("fake.html"));
+        if (!f) continue;
+        try {
+          const ss = await driver.page.context().newCDPSession(f);
+          await ss.send("Profiler.enable");
+          await ss.send("Profiler.setSamplingInterval", { interval: 1000 });
+          await ss.send("Profiler.start");
+          wvSession = ss;
+          console.log(`DIAGWV profiler started at ${Date.now() - dt0}ms`);
+        } catch (e) {
+          console.log(`DIAGWV session failed ${e}`);
+        }
+      }
+    })();
+    const wvDump = async (label: string, restart: boolean) => {
+      await wvStarted;
+      if (!wvSession) return console.log("DIAGWV no session");
+      try {
+        const { profile } = (await Promise.race([wvSession.send("Profiler.stop"), sleep(120_000).then(() => { throw new Error("wv stop timeout"); })])) as { profile: WProf };
+        summarise(`webview-${label}`, profile);
+        if (restart) await wvSession.send("Profiler.start");
+      } catch (e) {
+        console.log(`DIAGWV stop failed ${e}`);
+      }
+    };
     try {
       live = await openLive(driver, scratch("huge.fw.md", chunks.join("\n")));
+      console.log(`DIAG openLive ok at ${Date.now() - dt0}ms`);
+      await wvDump("open", true);
     } catch (e) {
+      await wvDump("open-failed", false);
       console.log(`DIAG openLive failed at ${Date.now() - dt0}ms`);
       // let the stall run for a minute so the profile covers the unresponsive stretches
       await sleep(60_000);
@@ -607,14 +641,22 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       worstGap = Math.max(worstGap, now - beat - 50);
       beat = now;
     }, 50);
-    for (const ch of "the quick fox") {
-      const before = live.doc.version;
-      await driver.page.keyboard.type(ch);
-      const t0 = performance.now();
-      await until(() => live.doc.version > before, "the key to reach the document", 60_000);
-      hostMs.push(performance.now() - t0);
-      await sleep(25);
+    try {
+      for (const ch of "the quick fox") {
+        const before = live.doc.version;
+        const k0 = Date.now();
+        await driver.page.keyboard.type(ch);
+        const t0 = performance.now();
+        await until(() => live.doc.version > before, "the key to reach the document", 60_000);
+        console.log(`DIAGKEY ${ch} typeAwait=${t0 - 0 > 0 ? Date.now() - k0 : 0}ms`);
+        hostMs.push(performance.now() - t0);
+        await sleep(25);
+      }
+    } catch (e) {
+      await wvDump("typing-failed", false);
+      throw e;
     }
+    await wvDump("typing-ok", false);
     const keyMs = await live.frame.evaluate(() => (window as unknown as { __lat: number[] }).__lat);
     // The idle refresh reads the whole Guide, in a worker: the host must stay free while it does.
     await new Promise<void>((resolve, reject) => {
