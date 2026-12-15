@@ -220,6 +220,46 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
+  test("the add-word menu and the class picker name each class and show up to three of its roots (PanGloss classInfo, #1262)", async () => {
+    const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+    const editor = await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
+    editor.selection = new vscode.Selection(at, at);
+    const wordRange = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
+    const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+      "vscode.executeCodeActionProvider",
+      doc.uri,
+      wordRange,
+      vscode.CodeActionKind.QuickFix.value,
+    );
+    const adds = actions.map((a) => a.title).filter((t) => /^Add ".*" as a new word: /.test(t));
+    console.log(`[integration] add-word entries: ${JSON.stringify(adds)}`);
+    assert.ok(adds.length > 0, "the sample grammar proposes classes for the unknown word");
+    assert.ok(adds.length <= 3, "at most three add-word entries");
+    for (const t of adds) {
+      assert.doesNotMatch(t, /sig_/, `an id in a menu line: ${t}`);
+      assert.match(t, /\(e\.g\. [^()]+\)/, `sample roots in the line: ${t}`);
+      const roots = /\(e\.g\. ([^()]+)\)/.exec(t)?.[1]?.split(", ") ?? [];
+      assert.ok(roots.length >= 1 && roots.length <= 3, `up to three roots: ${t}`);
+    }
+    await vscode.commands.executeCommand("editor.action.quickFix");
+    await takeScreenshot("add-word-menu-roots", { theme: "both", settleMs: 3000 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await vscode.commands.executeCommand("hideCodeActionWidget");
+    // The Other... form's first step is the class picker: names, then roots, never an id.
+    const other = actions.find((a) => a.command?.command === "vern.spell.addStemOther");
+    assert.ok(other?.command, "the Other... entry");
+    void vscode.commands.executeCommand(
+      "vern.spell.addStemOther",
+      ...(other.command.arguments ?? []),
+    );
+    await sleep(3000);
+    await takeScreenshot("class-picker-roots", { theme: "both", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
   test("the sample is the real size the personas work at, and the generated workspace is on disk", async () => {
     // Facts about the fixture, so a smaller one cannot make the other tests pass by being easy.
     assert.ok(
