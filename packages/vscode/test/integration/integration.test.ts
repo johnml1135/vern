@@ -10,6 +10,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  unlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -1830,7 +1831,42 @@ suite("vern integration on the tam sample", () => {
       "the new paragraph to be checked",
       120_000,
     );
+    // Word saves by deleting the file and creating it again: the view must end on the saved draft, not on "gone".
+    unlinkSync(live);
+    await until(
+      () => editor.document.getText().startsWith("Vern cannot show live.docx"),
+      "the view to say the draft is gone",
+      30_000,
+    );
+    copyFileSync(d.mixed.docx, live);
+    await until(
+      () => editor.document.getText() === d.mixed.paragraphs.join("\n"),
+      "the view to show the draft created again",
+      30_000,
+    );
+    assert.ok(api.draftWatchers() >= 1, "the open view is watched");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await until(
+      () => api.draftWatchers() === 0,
+      "the closed view's watcher to be disposed",
+      60_000,
+    );
+
+    // A draft over Search's file size cap is refused before it is read, in the words of the other refusals.
+    await setSetting("search.maxFileSizeMB", 0.001);
+    try {
+      const bigFile = join(mkdtempSync(join(tmpdir(), "vern-draft-big-")), "big.docx");
+      copyFileSync(d.mixed.docx, bigFile);
+      const big = await shown(bigFile);
+      assert.match(
+        big.document.getText(),
+        /^Vern cannot show big\.docx: it is [\d.]+ MB, over the limit of 0\.001 MB \(vern\.search\.maxFileSizeMB\)\.$/,
+      );
+      assert.strictEqual(marked(big.document.uri).length, 0, "a refused draft is not checked");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await setSetting("search.maxFileSizeMB", 10);
+    }
 
     assert.deepStrictEqual(
       [d.mixed.docx, d.mixed.odt, d.longMarked.docx].map(sha),

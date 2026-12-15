@@ -1,6 +1,7 @@
 import { OfficeRefused, readSource } from "@vern/extract";
 import * as vscode from "vscode";
 import { DRAFT_SCHEME, DraftReads, ignoredText, isDraftView } from "../draft-view.ts";
+import { searchLimits } from "./search.ts";
 
 export const SHOW_DRAFT_COMMAND = "vern.draft.show";
 export const OPEN_DRAFT_EXTERNAL_COMMAND = "vern.draft.openExternal";
@@ -13,11 +14,16 @@ export interface DraftsFeature {
   reads: DraftReads;
   /** The status bar line about ignored languages, for the integration test; empty when hidden. */
   ignoredStatus(): string;
+  /** How many draft views have a file watcher, for the integration test: a closed view must leave none. */
+  watchers(): number;
 }
 
 /** The view uri of a draft file, and the file of a view. */
 export const viewOf = (file: vscode.Uri): vscode.Uri => file.with({ scheme: DRAFT_SCHEME });
 export const fileOf = (view: vscode.Uri): vscode.Uri => view.with({ scheme: "file" });
+
+/** Megabytes in plain digits: 12.5, 10, 0.001. */
+const mb = (bytes: number) => String(Number((bytes / 1e6).toFixed(3)));
 
 const baseName = (uri: vscode.Uri) => uri.path.slice(uri.path.lastIndexOf("/") + 1);
 
@@ -53,6 +59,22 @@ export function register(
     watching.set(key, entry);
   }
 
+  function unwatch(key: string): void {
+    const w = watching.get(key);
+    if (w?.timer) clearTimeout(w.timer);
+    w?.watcher.dispose();
+    watching.delete(key);
+  }
+
+  const draftOf = (tab: vscode.Tab): vscode.Uri | undefined =>
+    tab.input instanceof vscode.TabInputText && isDraftView(tab.input.uri)
+      ? tab.input.uri
+      : undefined;
+  const shownIn = (uri: vscode.Uri): boolean =>
+    vscode.window.tabGroups.all.some((g) =>
+      g.tabs.some((t) => draftOf(t)?.toString() === uri.toString()),
+    );
+
   // The runs whose declared language was not followed (it contradicts their script) are said on the status bar while
   // the draft's view is the active editor.
   const ignoredItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 90);
@@ -78,6 +100,13 @@ export function register(
       watch(view);
       const key = view.toString();
       try {
+        // The size cap of Search: a draft over it is refused before its bytes are read, in the words of a refused draft.
+        const { size } = await vscode.workspace.fs.stat(fileOf(view));
+        const cap = searchLimits().maxFileBytes;
+        if (size > cap)
+          throw new OfficeRefused(
+            `it is ${mb(size)} MB, over the limit of ${mb(cap)} MB (vern.search.maxFileSizeMB)`,
+          );
         const read = await readSource(
           fileOf(view).fsPath,
           await vscode.workspace.fs.readFile(fileOf(view)),
@@ -103,13 +132,23 @@ export function register(
     vscode.workspace.registerTextDocumentContentProvider(DRAFT_SCHEME, provider),
     vscode.workspace.onDidCloseTextDocument((doc) => {
       if (!isDraftView(doc.uri)) return;
-      const key = doc.uri.toString();
-      const w = watching.get(key);
-      if (w?.timer) clearTimeout(w.timer);
-      w?.watcher.dispose();
-      watching.delete(key);
-      reads.delete(key);
+      unwatch(doc.uri.toString());
+      reads.delete(doc.uri.toString());
       showIgnored();
+    }),
+    // VS Code keeps a closed virtual document for a while, so the watcher goes with the last tab showing the view and
+    // comes back, with a fresh read, when a tab shows it again (the document is then not asked for again).
+    vscode.window.tabGroups.onDidChangeTabs((e) => {
+      for (const tab of e.closed) {
+        const uri = draftOf(tab);
+        if (uri && !shownIn(uri)) unwatch(uri.toString());
+      }
+      for (const tab of e.opened) {
+        const uri = draftOf(tab);
+        if (!uri || watching.has(uri.toString())) continue;
+        watch(uri);
+        if (reads.get(uri.toString())) changed.fire(uri);
+      }
     }),
     {
       dispose() {
@@ -150,5 +189,5 @@ export function register(
       );
     }),
   );
-  return { reads, ignoredStatus: () => shownText };
+  return { reads, ignoredStatus: () => shownText, watchers: () => watching.size };
 }
