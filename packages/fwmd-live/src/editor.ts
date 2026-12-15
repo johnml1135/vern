@@ -432,6 +432,8 @@ export function createFwmdEditor(
       say(refusal);
       return true;
     }
+    const picked = v.state.selection.main;
+    const words = linkSelection(v.state.doc, picked.from, picked.to);
     openPicker(v, {
       title: "Link to a Guide section, text or lexicon entry",
       placeholder: "Type to search the project",
@@ -447,23 +449,21 @@ export function createFwmdEditor(
       },
       choose: (item) => {
         void (async () => {
-          // The words that were selected stay as the link's text (#373); the range is read again after the answer.
-          const before = v.state.selection.main;
-          const words = linkSelection(v.state.doc, before.from, before.to);
+          // `words` is what was selected when the list opened (#373): the range is not read again from the selection,
+          // which the list's own focus changes may have moved; the words must still be where they were.
           const r = await ask<Extract<Response, { method: "linkMarkup" }>>({
             method: "linkMarkup",
             guid: item.key,
             ...(words ? { text: words.text } : {}),
           });
           if (!r.markup || view !== v) return say("That item is no longer in the project.");
+          if (words && v.state.sliceDoc(words.from, words.to) !== words.text)
+            return say("The text changed while the list was open. Select the words and try again.");
           const sel = v.state.selection.main;
-          const now = linkSelection(v.state.doc, sel.from, sel.to);
-          if (words && now?.text !== words.text)
-            return say(
-              "The selection changed while the list was open. Select the words and try again.",
-            );
           v.dispatch({
-            changes: linkChange(v.state.doc, now?.from ?? sel.from, now?.to ?? sel.to, r.markup),
+            changes: words
+              ? { from: words.from, to: words.to, insert: r.markup }
+              : linkChange(v.state.doc, sel.from, sel.to, r.markup),
             userEvent: "input.pick",
           });
         })().catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
