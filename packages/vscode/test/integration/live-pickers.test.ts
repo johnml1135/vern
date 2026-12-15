@@ -79,13 +79,18 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         const docText = () => live.doc.getText();
 
         // 1. Morphemes and glosses: caret in the \tx word of the gloss at the end, pick the first analysis.
-        await live.focusEditor();
+        // The real Guide keeps re-measuring while its blocks draw, so Playwright never sees it "stable": click anyway.
+        const hit = (l: ReturnType<typeof live.frame.locator>) =>
+          l.click({ force: true, timeout: 60_000 });
+        await sleep(3000);
+        await hit(live.frame.locator(".cm-content"));
         await kb.press("Control+End");
-        await live.frame.locator(".cm-fw-block-gloss").last().click();
+        await sleep(1500);
+        await hit(live.frame.locator(".cm-fw-block-gloss").last());
         const tx = live.frame.locator(".cm-line", { hasText: "\\tx-ta" });
-        await tx.click();
+        await hit(tx);
         await kb.press("End");
-        await button("Morphemes").click();
+        await hit(button("Morphemes"));
         await live.frame.locator(".cm-fw-picker-item").first().waitFor({ timeout: 60_000 });
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
         await kb.press("Enter");
@@ -106,9 +111,9 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         );
 
         // 2. Link: caret at the end of the last paragraph, pick a lexicon entry, then change it to another one.
-        await live.focusEditor();
+        await hit(live.frame.locator(".cm-content"));
         await kb.press("Control+End");
-        await button("Link").click();
+        await hit(button("Link"));
         const input = live.frame.locator(".cm-fw-picker input");
         await input.fill(m.entries.root);
         const items = live.frame.locator(".cm-fw-picker-item");
@@ -124,13 +129,13 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         assert.strictEqual(serialize(parse(docText())), docText(), "lossless after the link");
 
         // Change it: with the caret in the link the picker replaces it.
-        await button("Link").click();
+        await hit(button("Link"));
         await live.frame.locator(".cm-fw-picker input").fill("");
         await items.nth(1).waitFor({ timeout: 30_000 });
         await sleep(600);
         const second = await items.nth(1).getAttribute("data-key");
         assert.ok(second && second !== first);
-        await items.nth(1).click();
+        await hit(items.nth(1));
         const other = linkMarkupOf(index, project, second);
         assert.ok(other);
         await until(() => docText().endsWith(`See ${other}`), "the changed link in the document");
