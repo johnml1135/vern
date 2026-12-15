@@ -35,6 +35,8 @@ export interface FwmdEditorDeps {
   analyze(
     word: string,
   ): Promise<{ ok: true; value: WordAnalysis } | { ok: false; message: string }>;
+  /** The number of each gloss fence (`GuideApi.glossLabels`): the host's one read numbers the examples, the page does not parse. */
+  glossLabels(doc: vscode.TextDocument): Promise<{ line: number; label: string }[] | undefined>;
   /** Fires when results may have changed under an unchanged Guide; the page asks again. */
   onQueriesChanged: vscode.Event<void>;
 }
@@ -194,6 +196,10 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
             ...(analyses.length === 0 ? { note: `${request.word} has no analysis to pick.` } : {}),
           };
         }
+        case "labels": {
+          const found = await deps.glossLabels(document);
+          return { method: "labels", current: found !== undefined, labels: found ?? [] };
+        }
         case "runAction": {
           const action = actions[request.index];
           if (!action) return { method: "runAction", done: false };
@@ -212,6 +218,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       port: {
         getText: () => document.getText(),
         version: () => document.version,
+        lineCount: () => document.lineCount,
         applyEdits: (edits) => {
           const edit = new vscode.WorkspaceEdit();
           for (const e of edits)

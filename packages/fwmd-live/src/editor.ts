@@ -16,7 +16,9 @@ import {
 } from "@codemirror/view";
 import { DEFAULT_CONFIG, type LiveConfig, liveConfig, setLiveConfig } from "./config.ts";
 import { focused, livePreview, liveStats, setFocused } from "./decorations.ts";
+import { findingsNote } from "./diagnostics-cap.ts";
 import { safeHoverPosition, sanitizeHoverHtml } from "./hover-guard.ts";
+import { glossLabels, setGlossLabels } from "./labels.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import { openPicker } from "./picker.ts";
 import { glossChanges, glossSiteAt, linkChange, linkRefusal } from "./pickers.ts";
@@ -215,6 +217,12 @@ export function createFwmdEditor(
     toolbar.append(b);
     return b;
   };
+  // "N of M findings shown": the host sends at most a screenful of the findings and the full count (#264).
+  const findings = document.createElement("div");
+  findings.className = "cm-fw-findings-note";
+  findings.setAttribute("role", "status");
+  findings.hidden = true;
+  notice.after(findings);
   const accessOf = (readOnly: boolean) => [
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
@@ -270,6 +278,30 @@ export function createFwmdEditor(
     v.dispatch({
       effects: setQueryResults.of(new Map(reply.results.map((r) => [r.line, r.result]))),
     });
+  }
+
+  /** The host numbers the gloss fences from its one read of the Guide; the page keeps the list on the fences through edits. */
+  let labelTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleLabels(delay: number): void {
+    clearTimeout(labelTimer);
+    labelTimer = setTimeout(() => void refreshLabels(), delay);
+  }
+  async function refreshLabels(): Promise<void> {
+    const v = view;
+    if (!v) return;
+    const doc = v.state.doc;
+    let reply: Extract<Response, { method: "labels" }>;
+    try {
+      reply = await ask<Extract<Response, { method: "labels" }>>({ method: "labels" });
+    } catch {
+      return;
+    }
+    // The text moved on (or the host's did) while the host read: ask again, the list is mapped through edits meanwhile.
+    if (view !== v || v.state.doc !== doc || !reply.current) {
+      scheduleLabels(500);
+      return;
+    }
+    v.dispatch({ effects: setGlossLabels.of(new Map(reply.labels.map((l) => [l.line, l.label]))) });
   }
 
   /** Typing is pushed once it pauses; changes that arrive from the host leave a waiting push alone. */
@@ -515,6 +547,7 @@ export function createFwmdEditor(
         focusWithin,
         safeHoverPosition,
         queryResults,
+        glossLabels,
         livePreview,
         collab({ startVersion: 0, clientID: id }),
         drawSelection(),
@@ -553,6 +586,7 @@ export function createFwmdEditor(
           if (u.transactions.some((t) => t.docChanged && !t.annotation(Transaction.remote)))
             schedulePush();
           scheduleQueries(800);
+          scheduleLabels(800);
         }),
       ],
     });
@@ -588,6 +622,7 @@ export function createFwmdEditor(
         baseVersion = 0;
         if (last.length) view.dispatch(setDiagnostics(view.state, toDiagnostics(view, last)));
         scheduleQueries(0);
+        scheduleLabels(0);
         // A reset drops what was unconfirmed: nothing is left to wait for.
         settleFlushes();
         performance.mark("fwmd:init:end");
@@ -634,6 +669,7 @@ export function createFwmdEditor(
         return;
       case "queriesChanged":
         scheduleQueries(300);
+        scheduleLabels(300);
         return;
       case "config":
         notice.hidden = !msg.config.readOnly;
@@ -646,6 +682,11 @@ export function createFwmdEditor(
         return;
       case "diagnostics":
         last = msg.items;
+        {
+          const text = findingsNote(msg.items.length, msg.total);
+          findings.hidden = text === undefined;
+          findings.textContent = text ?? "";
+        }
         if (view) view.dispatch(setDiagnostics(view.state, toDiagnostics(view, last)));
         return;
       case "reveal": {
@@ -682,6 +723,7 @@ export function createFwmdEditor(
     destroy() {
       clearTimeout(pushTimer);
       notice.remove();
+      findings.remove();
       clearTimeout(queryTimer);
       view?.destroy();
       view = undefined;

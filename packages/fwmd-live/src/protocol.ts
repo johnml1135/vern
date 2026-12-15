@@ -58,7 +58,9 @@ export type Request =
   /** The canonical fwmd link text for one picked item, from the writer, so the page never builds markup. */
   | { method: "linkMarkup"; guid: string }
   /** Morpheme and gloss picker: the analyses of one word, as interlinear models. */
-  | { method: "wordAnalyses"; word: string };
+  | { method: "wordAnalyses"; word: string }
+  /** The number of each gloss fence, from the host's one read of the Guide: the page never parses the document itself. */
+  | { method: "labels" };
 
 export type Response =
   | { method: "hover"; html: string[] }
@@ -70,7 +72,9 @@ export type Response =
   /** `markup` is undefined when no project is open or the item is gone. */
   | { method: "linkMarkup"; markup?: string }
   /** `note` says why there is nothing to pick (no project, no engine, the word does not parse). */
-  | { method: "wordAnalyses"; analyses: WireWordAnalysis[]; note?: string };
+  | { method: "wordAnalyses"; analyses: WireWordAnalysis[]; note?: string }
+  /** `line` is the zero-based line the fence opens on; `label` is `1`, `2b`, ... without brackets. */
+  | { method: "labels"; current: boolean; labels: { line: number; label: string }[] };
 
 export type HostToWeb =
   /** A fresh session: replace the document. Sent on open, and again whenever the two sides could not be reconciled. */
@@ -89,7 +93,11 @@ export type HostToWeb =
   | { type: "queriesChanged" }
   /** Push what is typed now and say `flushed` once the document has it (the host is about to save). */
   | { type: "flush"; token: number }
-  | { type: "diagnostics"; items: WireDiagnostic[] }
+  | {
+      type: "diagnostics";
+      items: WireDiagnostic[] /** All findings; `items` holds at most the first screenful of them. */;
+      total?: number;
+    }
   /** Put the caret here and scroll it into view: a Problems row or a Find-in-Files hit was clicked (#273). */
   | { type: "reveal"; position: { line: number; character: number } }
   | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };

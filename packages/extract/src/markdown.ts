@@ -433,12 +433,17 @@ function toSpans(u: Units, marked?: Marked): Span[] {
  * span in the tag's language (a bare `\tx` takes the front matter's `vernacular:`), as the word line of the old
  * `{.interlinear}` div was. Morpheme, gloss and translation tiers are not wordforms and are not read here.
  */
-function glossTierSpans(raw: string, vernacular: string | undefined): Span[] {
+function glossTierSpans(
+  raw: string,
+  vernacular: string | undefined,
+  from = 0,
+  to = raw.length,
+): Span[] {
   const spans: Span[] = [];
   const open = /^[ \t>]*(`{3,}|~{3,})[ \t]*\{[^}\n]*\.gloss(?=[\s}])[^}\n]*\}[ \t]*$/;
-  let at = 0;
+  let at = from;
   let fence: string | undefined;
-  for (const line of raw.split("\n")) {
+  for (const line of (from === 0 && to === raw.length ? raw : raw.slice(from, to)).split("\n")) {
     const text = line.endsWith("\r") ? line.slice(0, -1) : line;
     if (fence === undefined) {
       const m = open.exec(text);
@@ -468,7 +473,7 @@ function glossTierSpans(raw: string, vernacular: string | undefined): Span[] {
 }
 
 /** Blocks of at least this many characters are parsed apart from the rest (#253). */
-const MIN_PART = 48_000;
+const MIN_PART = 4_000;
 
 /**
  * Where the text may be cut into parts that are parsed one at a time, so a host can yield between them: at a blank line
@@ -476,10 +481,14 @@ const MIN_PART = 48_000;
  * same cut or not. A text with block HTML, a link reference definition or a fenced code block is not cut: what they
  * mean reaches across blank lines. A text with no blank line (one long paragraph) is one part.
  */
-export function partsOf(text: string, minPart = MIN_PART): [number, number][] {
+export function partsOf(text: string, minPart = MIN_PART, fencesOk = false): [number, number][] {
   const whole: [number, number][] = [[0, text.length]];
   if (text.length < 2 * minPart) return whole;
-  if (/^[ \t]*</m.test(text) || text.includes("]:") || /`{3}|~{3}/.test(text)) return whole;
+  // A fenced block is code or a gloss, and a blank line inside it does not end it: with `fencesOk` (a FWMD Guide, which
+  // is full of them) the scan below keeps track of the fence it is in and never cuts inside one. Otherwise a fence stops the cut.
+  if (/^[ \t]*</m.test(text) || text.includes("]:") || (!fencesOk && /`{3}|~{3}/.test(text)))
+    return whole;
+  let fence: { ch: string; len: number } | undefined;
   const out: [number, number][] = [];
   let from = 0;
   let pos = 0;
@@ -495,11 +504,19 @@ export function partsOf(text: string, minPart = MIN_PART): [number, number][] {
         break;
       }
     }
-    if (!blank && afterBlank && pos - from >= minPart) {
+    if (!blank && afterBlank && !fence && pos - from >= minPart) {
       const c = text.charCodeAt(pos);
       if (c !== 32 && c !== 9) {
         out.push([from, pos]);
         from = pos;
+      }
+    }
+    if (fencesOk) {
+      const m = /^[ \t]*(`{3,}|~{3,})/.exec(text.slice(pos, Math.min(eol, pos + 200)));
+      if (m) {
+        const mark = m[1] as string;
+        if (!fence) fence = { ch: mark.charAt(0), len: mark.length };
+        else if (mark.charAt(0) === fence.ch && mark.length >= fence.len) fence = undefined;
       }
     }
     afterBlank = blank;
@@ -518,17 +535,16 @@ export function* extractParts(
   const masked = mask(raw, fwmd);
   const lang: Lang = {};
   let divs: DivRegion[] = [];
-  let gloss: Span[] = [];
   if (fwmd) {
-    const fm = parseFrontMatter(raw.replace(/\r\n/g, "\n")).frontMatter;
+    // Only the head is parsed: the front matter is the file's first lines, and the rest is not read here.
+    const head = FRONT_MATTER.exec(raw)?.[0] ?? "";
+    const fm = parseFrontMatter(head.replace(/\r\n/g, "\n")).frontMatter;
     lang.vernacular = fm?.vernacular;
     lang.analysis = fm?.analysis;
     divs = divRegions(raw, lang);
-    gloss = glossTierSpans(raw, lang.vernacular);
   }
-  const parts = partsOf(masked, minPart);
-  let g = 0;
-  for (const [i, [from, to]] of parts.entries()) {
+  const parts = partsOf(masked, minPart, fwmd);
+  for (const [from, to] of parts) {
     const text = parts.length === 1 ? masked : masked.slice(from, to);
     const tree: Root = fromMarkdown(text, {
       extensions: [gfmTable()],
@@ -550,9 +566,8 @@ export function* extractParts(
         for (const span of toSpans(items)) spans.push(span);
       }
     }
-    // The gloss tiers that start in this part (the last part takes the rest).
-    while (g < gloss.length && (i === parts.length - 1 || (gloss[g] as Span).raw[0] < to))
-      spans.push(gloss[g++] as Span);
+    // The gloss tiers of this part: a cut never falls inside a fence, so each fence is read whole in one part.
+    if (fwmd) for (const span of glossTierSpans(raw, lang.vernacular, from, to)) spans.push(span);
     if (fwmd) spans.sort((a, b) => a.raw[0] - b.raw[0]);
     yield { spans, diagnostics: c.diagnostics };
   }

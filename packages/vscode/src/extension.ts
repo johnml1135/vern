@@ -930,6 +930,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   const guide = registerGuide(context, {
     shown,
+    log: (line) => output.appendLine(line),
     index: () => session.index,
     grammars: () => ({
       // Only what is already open: a Guide check never opens a project or starts a serve.
@@ -967,6 +968,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const r = await engine.value.analyze(word, { detail: "full" });
       return r.ok ? { ok: true, value: r.value } : { ok: false, message: r.error.message };
     },
+    glossLabels: (doc) => guide.glossLabels(doc),
     onQueriesChanged: guide.onQueriesChanged,
   });
 

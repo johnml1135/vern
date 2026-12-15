@@ -10,9 +10,16 @@ import {
   type Text,
   type Transaction,
 } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
-import { GDR_TABLE_STYLES, type GlossBlock, numberExamples, parse } from "@vern/fwmd";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  type Panel,
+  showPanel,
+  ViewPlugin,
+} from "@codemirror/view";
 import { effectiveConfig, type LiveConfig, liveConfig } from "./config.ts";
+import { glossLabels } from "./labels.ts";
 import { queryResults } from "./queries.ts";
 import { divLook, spanLook } from "./spans.ts";
 import { EntityWidget, FieldEdge, FrontMatterCard, GuideBlockWidget } from "./widgets.tsx";
@@ -80,13 +87,78 @@ function pairFences(fences: Fence[]): { open: Fence; close: Fence | undefined }[
 
 /** Milliseconds a rebuild may spend finishing the parse: the whole 1,650-line sample parses in about 45 ms. */
 const PARSE_BUDGET_MS = 150;
+/** Lines kept decorated beyond the lines on screen, each side. */
+const MARGIN_LINES = 150;
+/** How far a div fence is looked for beyond the window, so a field that crosses the window's edge is paired. */
+const FENCE_SCAN_LINES = 2000;
 
-/** The gloss numbers of a document text, by the configuration that read it: a caret move keeps the same text, so it costs no parse. */
-const labelCache = new WeakMap<Text, Map<string, Map<number, string>>>();
+/** The part of the document that has decorations: [from, to) in document positions. */
+export interface DecoWindow {
+  from: number;
+  to: number;
+}
 
-export function buildDecorations(state: EditorState): DecorationSet {
-  // The editor's own parse runs in idle time and stops at the viewport; a preview that hides markup must see every block.
-  const tree = ensureSyntaxTree(state, state.doc.length, PARSE_BUDGET_MS) ?? syntaxTree(state);
+/** A line that is a div fence: `null` for no, `"open"` with attributes, `"close"` bare. */
+function fenceKind(text: string): "open" | "close" | null {
+  if (!text.startsWith(":::")) return null;
+  return text.replace(/^:+\s*/, "").trim() === "" ? "close" : "open";
+}
+
+/**
+ * The window of `lines` lines either side of the visible range, widened so no div is cut: a field's fences are
+ * paired from the text, so a window that starts inside a field starts at its opening fence and one that ends
+ * inside it ends at its closing fence (looking no further than FENCE_SCAN_LINES).
+ */
+export function windowAround(
+  doc: Text,
+  from: number,
+  to: number,
+  margin = MARGIN_LINES,
+): DecoWindow {
+  const first = Math.max(1, doc.lineAt(from).number - margin);
+  const last = Math.min(doc.lines, doc.lineAt(Math.min(to, doc.length)).number + margin);
+  let a = first;
+  for (let n = first; n >= Math.max(1, first - FENCE_SCAN_LINES); n--) {
+    const kind = fenceKind(doc.line(n).text);
+    if (kind === "close") break;
+    if (kind === "open") {
+      a = n;
+      break;
+    }
+  }
+  let b = last;
+  for (let n = last; n <= Math.min(doc.lines, last + FENCE_SCAN_LINES); n++) {
+    const kind = fenceKind(doc.line(n).text);
+    if (kind === "open") break;
+    if (kind === "close") {
+      b = n;
+      break;
+    }
+  }
+  return { from: doc.line(a).from, to: doc.line(b).to };
+}
+
+/** The window that covers the first lines: what an editor shows before it has a view to ask. */
+const initialWindow = (doc: Text): DecoWindow => windowAround(doc, 0, 0);
+
+/**
+ * The decorations for `win` (the whole document when omitted). `partial` is true when the syntax tree did not reach
+ * the end of the window within the budget: what is decorated is right, what lies beyond the tree is still source.
+ */
+export function buildDecorations(
+  state: EditorState,
+  win?: DecoWindow,
+  budgetMs = PARSE_BUDGET_MS,
+): { set: DecorationSet; partial: boolean } {
+  const doc0 = state.doc;
+  const range = win ?? { from: 0, to: doc0.length };
+  // The editor's own parse runs in idle time and stops at the viewport; a preview that hides markup must see its window.
+  const p0 = performance.now();
+  let tree = ensureSyntaxTree(state, range.to, budgetMs);
+  liveStats.parseMs += performance.now() - p0;
+  const partial = tree === null;
+  tree ??= syntaxTree(state);
+  const reach = Math.min(range.to, tree.length);
   const cfg = effectiveConfig(state);
   const doc = state.doc;
   const lines = selectedLines(state);
@@ -112,42 +184,9 @@ export function buildDecorations(state: EditorState): DecorationSet {
       .join("\n");
   };
 
-  /** The number of each gloss fence, by the line it opens on, from one parse of the whole document (the Guide view's numbering). */
-  let glossLabels: Map<number, string> | undefined;
-  const glossLabel = (at: number): string | undefined => {
-    const cacheKey = `${cfg.vernacular}\u0000${cfg.analysis}`;
-    glossLabels ??= labelCache.get(doc)?.get(cacheKey);
-    if (!glossLabels) {
-      glossLabels = new Map();
-      const perDoc = labelCache.get(doc) ?? new Map<string, Map<number, string>>();
-      perDoc.set(cacheKey, glossLabels);
-      labelCache.set(doc, perDoc);
-      const text = doc.toString();
-      const parsed = parse(text, {
-        tableStyles: GDR_TABLE_STYLES,
-        vernacular: cfg.vernacular,
-        analysis: cfg.analysis,
-      });
-      const n = numberExamples(parsed);
-      const lineOf = (offset: number | undefined) =>
-        offset === undefined ? undefined : doc.lineAt(Math.min(offset, doc.length)).number;
-      const put = (g: GlossBlock, label: string | undefined) => {
-        const line = lineOf(g.range?.start);
-        if (label !== undefined && line !== undefined) glossLabels?.set(line, label);
-      };
-      parsed.blocks.forEach((b, i) => {
-        if (b.kind === "gloss") put(b, n.blocks[i]);
-        else if (b.kind === "example")
-          b.children.forEach((c, k) => {
-            const letter = n.members[i]?.[k];
-            if (c.kind === "gloss" && letter && n.blocks[i]) put(c, `${n.blocks[i]}${letter}`);
-          });
-        else if (b.kind === "list")
-          for (const it of b.items) for (const g of it.glosses ?? []) put(g, n.inItems.get(g));
-      });
-    }
-    return glossLabels.get(doc.lineAt(at).number);
-  };
+  /** The number of the gloss fence that opens on this line, as the host numbered it (a list that is carried through edits, never parsed here). */
+  const glossLabel = (at: number): string | undefined =>
+    (state.field(glossLabels, false) ?? new Map<number, string>()).get(doc.lineAt(at).number - 1);
 
   /** A gloss fence with the caret in it is source: the fence lines dimmed, each tier's marker marked and its text in the tier's language. */
   const glossSource = (from: number, to: number) => {
@@ -201,6 +240,8 @@ export function buildDecorations(state: EditorState): DecorationSet {
 
   // Pass 1: block-level constructs whose widgets replace their source, and the div fences.
   tree.iterate({
+    from: range.from,
+    to: reach,
     enter(node) {
       switch (node.name) {
         case "FrontMatter": {
@@ -325,6 +366,8 @@ export function buildDecorations(state: EditorState): DecorationSet {
 
   // Pass 2: inline constructs and headings, outside what a widget replaced.
   tree.iterate({
+    from: range.from,
+    to: reach,
     enter(node) {
       if (isCovered(node.from, node.to)) return false;
       const onCaret = () => touches(doc, lines, node.from, node.to);
@@ -413,41 +456,127 @@ export function buildDecorations(state: EditorState): DecorationSet {
       return undefined;
     },
   });
-  return Decoration.set(out, true);
+  return { set: Decoration.set(out, true), partial };
 }
 
 /** What the preview has spent rebuilding decorations; read by the browser harness. */
-export const liveStats = { rebuilds: 0, lastMs: 0, maxMs: 0, totalMs: 0 };
+export const liveStats = {
+  rebuilds: 0,
+  lastMs: 0,
+  maxMs: 0,
+  totalMs: 0,
+  /** Of totalMs, what the parse took (the rest is the decoration pass). */
+  parseMs: 0,
+  partialRebuilds: 0,
+};
 
-function timedBuild(state: EditorState): DecorationSet {
+/** The editor tells the preview which part of the document to decorate (see `windowWatcher`). */
+export const setWindow = StateEffect.define<DecoWindow>();
+/** Ask for another rebuild: the parse was cut short by its budget and may now reach further. */
+const retryParse = StateEffect.define<null>();
+
+interface Preview {
+  set: DecorationSet;
+  key: string;
+  window: DecoWindow;
+  /** The tree did not cover the window when this was built. */
+  partial: boolean;
+}
+
+function timedBuild(state: EditorState, window: DecoWindow, key: string): Preview {
   const t0 = performance.now();
-  const set = buildDecorations(state);
+  const { set, partial } = buildDecorations(state, window);
   const ms = performance.now() - t0;
   liveStats.rebuilds++;
+  if (partial) liveStats.partialRebuilds++;
   liveStats.lastMs = ms;
   liveStats.totalMs += ms;
   liveStats.maxMs = Math.max(liveStats.maxMs, ms);
-  return set;
+  return { set, key, window, partial };
 }
 
-/** Recompute only when the document, the config or the caret's lines change. Needs `liveConfig` before it. */
-export const livePreview: Extension = [
-  StateField.define<{ set: DecorationSet; key: string }>({
-    create(state) {
-      return { set: timedBuild(state), key: keyOf(state) };
+const previewField = StateField.define<Preview>({
+  create(state) {
+    return timedBuild(state, initialWindow(state.doc), keyOf(state));
+  },
+  update(value, tr) {
+    const key = keyOf(tr.state);
+    let window = value.window;
+    if (tr.docChanged)
+      window = { from: tr.changes.mapPos(window.from, -1), to: tr.changes.mapPos(window.to, 1) };
+    let moved = false;
+    let retry = false;
+    for (const e of tr.effects) {
+      if (e.is(setWindow)) {
+        window = e.value;
+        moved = true;
+      } else if (e.is(retryParse)) retry = true;
+    }
+    const config =
+      tr.startState.field(liveConfig) !== tr.state.field(liveConfig) ||
+      tr.startState.field(queryResults) !== tr.state.field(queryResults) ||
+      tr.startState.field(glossLabels, false) !== tr.state.field(glossLabels, false) ||
+      tr.startState.field(focused) !== tr.state.field(focused);
+    if (!tr.docChanged && !config && !moved && !retry && key === value.key && !treeChanged(tr))
+      return value;
+    return timedBuild(tr.state, window, key);
+  },
+  provide: (f) => EditorView.decorations.from(f, (v) => v.set),
+});
+
+/**
+ * Keeps the decorated window around what is on screen: when the viewport nears the window's edge the window is
+ * moved (the view cannot dispatch while it updates, so after the update). While the parse is partial, tries again
+ * a moment later so the preview catches up without waiting for a keystroke.
+ */
+const windowWatcher = ViewPlugin.define((view) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const check = () => {
+    timer = undefined;
+    const p = view.state.field(previewField);
+    const { doc } = view.state;
+    const vp = view.viewport;
+    const lineNo = (pos: number) => doc.lineAt(Math.min(pos, doc.length)).number;
+    const w = p.window;
+    const nearStart = w.from > 0 && lineNo(vp.from) - lineNo(w.from) < MARGIN_LINES / 3;
+    const nearEnd = w.to < doc.length && lineNo(w.to) - lineNo(vp.to) < MARGIN_LINES / 3;
+    if (nearStart || nearEnd || vp.from < w.from || vp.to > w.to) {
+      view.dispatch({ effects: setWindow.of(windowAround(doc, vp.from, vp.to)) });
+    } else if (p.partial) {
+      view.dispatch({ effects: retryParse.of(null) });
+    }
+  };
+  const schedule = () => {
+    if (timer === undefined)
+      timer = setTimeout(check, view.state.field(previewField).partial ? 60 : 0);
+  };
+  return {
+    update(u) {
+      const p = u.state.field(previewField);
+      if (u.viewportChanged || u.docChanged || p.partial) schedule();
     },
-    update(value, tr) {
-      const key = keyOf(tr.state);
-      const config =
-        tr.startState.field(liveConfig) !== tr.state.field(liveConfig) ||
-        tr.startState.field(queryResults) !== tr.state.field(queryResults) ||
-        tr.startState.field(focused) !== tr.state.field(focused);
-      if (!tr.docChanged && !config && key === value.key && !treeChanged(tr)) return value;
-      return { set: timedBuild(tr.state), key };
+    destroy() {
+      if (timer !== undefined) clearTimeout(timer);
     },
-    provide: (f) => EditorView.decorations.from(f, (v) => v.set),
-  }),
-];
+  };
+});
+
+/** A note under the page while the preview is still reading a very large document. */
+const partialNote = showPanel.from(previewField, (p): ((view: EditorView) => Panel) | null =>
+  p.partial
+    ? () => {
+        const dom = document.createElement("div");
+        dom.className = "cm-fw-partial-note";
+        dom.setAttribute("role", "status");
+        dom.textContent =
+          "Still reading this large document: the preview is partial, and parts below show their source until it finishes.";
+        return { dom };
+      }
+    : null,
+);
+
+/** Recompute only when the document, the config, the caret's lines or the window change. Needs `liveConfig` before it. */
+export const livePreview: Extension = [previewField, windowWatcher, partialNote];
 
 const keyOf = (state: EditorState): string =>
   selectedLines(state)

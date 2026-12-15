@@ -36,10 +36,28 @@ interface SourceLine {
   text: string;
 }
 
+/** The offsets of the newlines of the text last asked about: a Guide's checks ask about many blocks of one text (#264). */
+let newlines: { text: string; at: number[] } | undefined;
+function lineBefore(text: string, offset: number): number {
+  if (newlines?.text !== text) {
+    const at: number[] = [];
+    for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) at.push(i);
+    newlines = { text, at };
+  }
+  // How many newlines lie before `offset`.
+  let lo = 0;
+  let hi = newlines.at.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if ((newlines.at[mid] ?? 0) < offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 function linesOf(text: string, from: number, to: number): SourceLine[] {
   const out: SourceLine[] = [];
-  let line = 0;
-  for (let i = text.indexOf("\n"); i >= 0 && i < from; i = text.indexOf("\n", i + 1)) line++;
+  let line = lineBefore(text, from);
   // A block starts at its first character, which is the start of its line.
   let start = text.lastIndexOf("\n", from - 1) + 1;
   while (start <= to && start < text.length) {

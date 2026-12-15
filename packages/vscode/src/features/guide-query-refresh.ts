@@ -1,3 +1,5 @@
+import { LARGE_GUIDE_LINES } from "./guide-large.ts";
+
 export const DEBOUNCE_MS = 150;
 /** A continuous writer (a build) must not hold results back for ever. */
 export const MAX_WAIT_MS = 2000;
@@ -52,4 +54,14 @@ export function queryRefresher(
       if (e.affectsConfiguration("vern") || e.affectsConfiguration("files")) workspaceChanged();
     },
   };
+}
+
+/** How long a very large Guide must be left alone before its diagnostics and problems are refreshed. */
+export const LARGE_IDLE_MS = 1500;
+
+/** Refresh timing for a document: the usual debounce with a maximum wait, or idle-only for a very large one. */
+export function refreshTimings(lineCount: number): { delayMs: number; maxWaitMs: number } {
+  return lineCount >= LARGE_GUIDE_LINES
+    ? { delayMs: LARGE_IDLE_MS, maxWaitMs: Number.POSITIVE_INFINITY }
+    : { delayMs: DEBOUNCE_MS, maxWaitMs: MAX_WAIT_MS };
 }

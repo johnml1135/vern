@@ -1,0 +1,51 @@
+# A very large Guide in the live editor
+
+For: the Linguist who keeps a long Grammar Guide (thousands of lines, or a file of several megabytes) and opens it in the live editor.
+Status: Preview. Issue #264. See [Writing in the live Guide editor](live-guide-editor.md) first.
+Files used: the Guides in `packages/fwmd/test/guides/`, repeated as records until the file is about 5 MB (public text only).
+
+## What you get
+
+The live editor draws its preview (hidden markup, vernacular fonts, cards, interlinear and table blocks) only for the lines on screen and a margin around them. A keystroke costs the same in a 5 MB file as in a small one. Lines far from the screen are not drawn until you scroll to them.
+
+The extension host (the part of VS Code that runs Vern) also stays free. A Guide of 50,000 lines or more is read in a background thread after you pause typing for 1.5 seconds, never while you type, and the squiggles, checks, queries, lenses, outline, preview and Run checks all use that one read. A very large Guide shows at most 2,000 squiggles, errors first.
+
+## Steps
+
+### 1. Open the big file
+
+Open the file, then **Reopen Editor With... > Vern: Live Guide editor (preview)**. The first screen appears at once.
+
+### 2. Type
+
+Click a line and type. The page answers as it does in a small file, and the line you are on shows its markup.
+
+### 3. Stop typing
+
+Wait two seconds. Squiggles, the outline and the Problems list refresh from a background read; VS Code stays responsive while it runs (other tabs, menus and the cursor keep working).
+
+### 4. Jump to the end
+
+Press **Ctrl+End**. The editor reads the file in short slices so the page never freezes. While it is still reading, a note under the text says **Still reading this large document: the preview is partial, and parts below show their source until it finishes.** Lines the reading has not reached show their markup as plain text. The note goes away by itself and the page fills in.
+
+
+**If it does not look right:** the text is never lost or changed by the note; it is only the preview. If the note stays for minutes, the file is very large; use the text editor for that file and tell us the size.
+
+### What it looks like
+
+The example numbers on the cards come from the host's one read of the Guide, not from the page, so they are right on a Guide of any size (this one is a 1,650-line Guide, the real size; a multi-MB one draws the same):
+
+![Numbered example cards in the live editor, light](img/live-guide-numbers.light.png)
+![The same, dark](img/live-guide-numbers.dark.png)
+
+Spell checking reads a very long file in full, in small slices, and marks the last line too (a 56,000-line word list):
+
+![The last line of a 56,000-line file marked by the spell check, light](img/live-guide-spell-long.light.png)
+![The same, dark](img/live-guide-spell-long.dark.png)
+
+## Who this is for
+
+- **Linguist:** at the keyboard with a Guide of 1,650 lines (270 KB) up to a few MB; the walkthrough works, and a long Guide no longer slows typing.
+- **Writer, Translator:** do not use Guides; not affected.
+- **Academic:** may export a Guide of several MB from a corpus; sees the note once on a jump to the end. Gap filed as a follow-up: widget scroll cost and loading the editor on demand.
+- **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late.

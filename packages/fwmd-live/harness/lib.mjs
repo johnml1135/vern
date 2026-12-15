@@ -5,7 +5,9 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "harness");
+const root =
+  process.env.HARNESS_DIST ??
+  join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "harness");
 const TYPES = {
   ".html": "text/html",
   ".js": "text/javascript",

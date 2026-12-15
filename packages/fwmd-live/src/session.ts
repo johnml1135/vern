@@ -1,8 +1,10 @@
 // One open live editor, from the host's side, without vscode: the handshake, the push/edit/ack cycle, the
 // echo of our own edits, and the resync when the two texts cannot be reconciled. The extension gives it a
 // TextDocument port; the tests and the browser harness give it a simulated document.
+
 import { DocAuthority, type DocChange, type LineEdit, normalizeEol } from "./authority.ts";
 import type { LiveConfig } from "./config.ts";
+import { capDiagnostics } from "./diagnostics-cap.ts";
 import type { HostToWeb, Request, Response, WebToHost, WireDiagnostic } from "./protocol.ts";
 
 /** What the session needs of the document it edits. */
@@ -10,6 +12,8 @@ export interface DocumentPort {
   getText(): string;
   /** Changes with every change of the document (`TextDocument.version`). */
   version(): number;
+  /** How many lines the document has (`TextDocument.lineCount`): the cheap check that the two texts still agree. */
+  lineCount(): number;
   /** Applies the edits (all in the coordinates of the text before) as one undoable change. */
   applyEdits(edits: LineEdit[]): Promise<boolean>;
 }
@@ -46,6 +50,12 @@ export class SyncSession {
   #chain: Promise<unknown> = Promise.resolve();
   #pending = 0;
   #inflight: LineEdit[] | undefined;
+  /**
+   * The document version at which the authority's text last equalled the document's. A push for the same version needs
+   * no comparison of the whole text (5 MB copied and joined per key, #264): the document's events keep the authority
+   * level, and the line counts are checked as they arrive.
+   */
+  #synced = -1;
 
   constructor(deps: SessionDeps) {
     this.#deps = deps;
@@ -66,6 +76,7 @@ export class SyncSession {
     this.#inflight = undefined;
     const d = this.#deps;
     this.authority = new DocAuthority(d.port.getText(), d.nextSession());
+    this.#synced = d.port.version();
     d.post({
       type: "init",
       session: this.authority.session,
@@ -82,7 +93,8 @@ export class SyncSession {
   }
 
   sendDiagnostics(): void {
-    if (this.ready) this.#deps.post({ type: "diagnostics", items: this.#deps.diagnostics() });
+    if (this.ready)
+      this.#deps.post({ type: "diagnostics", ...capDiagnostics(this.#deps.diagnostics()) });
   }
 
   /** Asks the page to put its caret at `position` and scroll to it; false when the page is not up yet. */
@@ -110,9 +122,13 @@ export class SyncSession {
       void this.run(() => this.push(msg, attempt));
       return;
     }
-    if (normalizeEol(d.port.getText()) !== a.text) {
-      this.resync();
-      return;
+    if (d.port.version() !== this.#synced) {
+      // The document moved without an event of ours: compare the texts once and carry on from there.
+      if (normalizeEol(d.port.getText()) !== a.text) {
+        this.resync();
+        return;
+      }
+      this.#synced = d.port.version();
     }
     let prepared: ReturnType<DocAuthority["prepare"]>;
     try {
@@ -182,7 +198,10 @@ export class SyncSession {
     }
     // Only when nothing else is queued is the document's text the state after this event: compare then. A push the
     // workbench turned away for a moved document never reached the authority, so the two still agree.
-    if (this.#pending === 0 && normalizeEol(d.port.getText()) !== a.text) this.resync();
+    if (this.#pending === 0) {
+      if (d.port.lineCount() !== a.lines) this.resync();
+      else this.#synced = d.port.version();
+    }
   }
 
   #flushes = new Map<number, () => void>();

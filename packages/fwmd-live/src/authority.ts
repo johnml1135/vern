@@ -40,6 +40,11 @@ export class DocAuthority {
     return this.#base + this.#log.length;
   }
 
+  /** How many lines the text has. */
+  get lines(): number {
+    return this.#doc.lines;
+  }
+
   get text(): string {
     return this.#doc.toString();
   }

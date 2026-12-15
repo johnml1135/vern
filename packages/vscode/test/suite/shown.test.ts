@@ -203,6 +203,63 @@ suite("vern shown documents", () => {
     await until(() => spell().length === 0, "the squiggles to go when the tab closes");
   });
 
+  test("a 5 MB Guide in a custom editor is spell checked whole, to the last line, without the host stopping for 250 ms (#264), on the witness", async function () {
+    if (!bin || !witness) return this.skip();
+    this.timeout(300_000);
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    const api = await ext.activate();
+    await setSetting("pangloss.path", bin);
+    await vscode.commands.executeCommand("vern.pickProject", { path: witness });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    // 10,400 sections is about 5 MB and 166,000 lines; every fourth has the word the witness grammar rejects, the last included.
+    const guide = guideWithMisspelledWords(10_400, 4);
+    assert.ok(guide.text.length >= 4_500_000, `a 5 MB Guide, got ${guide.text.length} bytes`);
+    // The test runs in the extension host: a timer that fires late is the host being blocked.
+    // A CPU profile of the host while the Guide opens, so a gap can be put on a function.
+    const inspector = await import("node:inspector");
+    const prof = new inspector.Session();
+    prof.connect();
+    const post = <T>(m: string, p?: object) =>
+      new Promise<T>((res, rej) => prof.post(m, p, (e, r) => (e ? rej(e) : res(r as T))));
+    await post("Profiler.enable");
+    await post("Profiler.start");
+    let beat = performance.now();
+    let worstGap = 0;
+    const gaps: string[] = [];
+    const t0 = performance.now();
+    const heart = setInterval(() => {
+      const now = performance.now();
+      const gap = now - beat - 50;
+      if (gap > 150) gaps.push(`${Math.round(gap)}ms at ${Math.round((now - t0) / 1000)}s`);
+      worstGap = Math.max(worstGap, gap);
+      beat = now;
+    }, 50);
+    let uri: vscode.Uri;
+    try {
+      uri = await openInCustomEditor(guide.text);
+      const lastWord = guide.text.lastIndexOf("[tada]{.v}") + 1;
+      // Squiggles follow the view (#283), so the last line is proved by the finding the whole-document check made there.
+      await until(
+        () => api.spellFindings(uri).some((f) => f.start >= lastWord),
+        "a spell finding on the last planted line",
+        240_000,
+      ).catch((e) => {
+        const found = api.spellFindings(uri);
+        throw new Error(
+          `${e.message}: ${found.length} findings, last at ${Math.max(-1, ...found.map((f) => f.start))} of ${lastWord}`,
+        );
+      });
+    } finally {
+      clearInterval(heart);
+    }
+    console.log(
+      `METRIC spell-5mb ${JSON.stringify({ bytes: guide.text.length, hostBlockedMs: Math.round(worstGap) })}`,
+    );
+    assert.ok(worstGap < 250, `the extension host was blocked ${Math.round(worstGap)} ms`);
+    assert.ok(api.spellFindings(uri).length > 0);
+  });
+
   test("the tam Guide in a custom editor is spell checked as it is in a text editor, on the tam sample", async function () {
     if (!bin) return this.skip();
     this.timeout(480_000);

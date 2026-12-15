@@ -356,3 +356,19 @@
 .cm-fw-picker-note:empty {
   display: none;
 }
+
+.cm-fw-partial-note {
+  padding: 3px 10px;
+  font-size: 0.85em;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  border-top: 1px solid var(--vscode-editorWidget-border, #454545);
+}
+
+.cm-fw-findings-note {
+  padding: 3px 12px;
+  font-size: 0.85em;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  border-bottom: 1px solid var(--vscode-editorWidget-border, #454545);
+}

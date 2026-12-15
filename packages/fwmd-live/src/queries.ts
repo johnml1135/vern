@@ -8,9 +8,9 @@ export type QueryResults = ReadonlyMap<number, GuideQueryResult>;
 export const setQueryResults = StateEffect.define<QueryResults>();
 
 /** Keeps each result on its fence when lines are inserted or removed above it; a fence that is gone loses its result. */
-function remap(value: QueryResults, tr: Transaction): QueryResults {
+export function remapLines<T>(value: ReadonlyMap<number, T>, tr: Transaction): Map<number, T> {
   const before = tr.startState.doc;
-  const out = new Map<number, GuideQueryResult>();
+  const out = new Map<number, T>();
   for (const [line, result] of value) {
     if (line + 1 > before.lines) continue;
     const moved = tr.changes.mapPos(before.line(line + 1).from, 1);
@@ -23,6 +23,6 @@ export const queryResults = StateField.define<QueryResults>({
   create: () => new Map(),
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setQueryResults)) return e.value;
-    return tr.docChanged && value.size > 0 ? remap(value, tr) : value;
+    return tr.docChanged && value.size > 0 ? remapLines(value, tr) : value;
   },
 });
