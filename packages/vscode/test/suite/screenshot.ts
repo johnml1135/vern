@@ -51,17 +51,6 @@ export async function takeScreenshot(
   }
   const dir = options.dir ?? process.env.VERN_SCREENS_DIR ?? join(repoRoot, "test-results/screens");
   mkdirSync(dir, { recursive: true });
-  // TEMP #391 dump
-  writeFileSync(
-    join(dir, `${name}.problems.json`),
-    JSON.stringify(
-      vscode.languages.getDiagnostics().flatMap(([u, ds]) =>
-        ds.map((d) => [vscode.workspace.asRelativePath(u), d.source, String(d.code), d.severity, d.range.start.line, d.message.slice(0, 80)]),
-      ),
-      null,
-      0,
-    ).replace(/\],\[/g, "],\n["),
-  );
   const cfg = vscode.workspace.getConfiguration();
   const settle = options.settleMs ?? 1500;
   const shoot = async (file: string) => {
@@ -72,6 +61,17 @@ export async function takeScreenshot(
       await vscode.commands.executeCommand("notifications.hideToasts");
     }
     await sleep(400);
+    // TEMP #391 dump
+    writeFileSync(
+      file.replace(/\.png$/, ".problems.json"),
+      JSON.stringify(
+        vscode.languages.getDiagnostics().flatMap(([u, ds]) =>
+          ds.map((d) => [vscode.workspace.asRelativePath(u), d.source, String(d.code), d.severity, d.range.start.line, d.message.slice(0, 80)]),
+        ),
+        null,
+        0,
+      ).replace(/\],\[/g, "],\n["),
+    );
     const r = spawnSync("import", ["-window", "root", file]);
     if (r.status !== 0) throw new Error(`import failed for ${file}: ${r.stderr?.toString()}`);
     return file;
