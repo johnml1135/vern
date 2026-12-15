@@ -21,7 +21,16 @@ import { safeHoverPosition, sanitizeHoverHtml } from "./hover-guard.ts";
 import { glossLabels, setGlossLabels } from "./labels.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import { openPicker } from "./picker.ts";
-import { glossChanges, glossSiteAt, linkChange, linkRefusal } from "./pickers.ts";
+import {
+  glossChanges,
+  glossSiteAt,
+  linkChange,
+  linkRefusal,
+  linkSelection,
+  morphemeAt,
+  morphemeGlossChange,
+  pickerHint,
+} from "./pickers.ts";
 import type {
   HostToWeb,
   Request,
@@ -207,12 +216,18 @@ export function createFwmdEditor(
   const say = (text: string) => {
     flash.textContent = text;
   };
-  const LINK_TITLE =
-    "Insert or change a link to a Guide section, text or lexicon entry (Ctrl+Alt+L)";
-  const addButton = (label: string, title: string, run: () => void) => {
+  // The modifier the keys use here: Cmd+Alt on a Mac, Ctrl+Alt elsewhere (CodeMirror's `Mod`).
+  const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "Cmd+Alt" : "Ctrl+Alt";
+  const LINK_TITLE = `Insert or change a link to a Guide section, text or lexicon entry (${MOD}+L)`;
+  const addButton = (label: string, key: string, title: string, run: () => void) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
+    // The key is drawn on the button, so a new user sees it without hovering (#374).
+    const k = document.createElement("span");
+    k.className = "cm-fw-key";
+    k.textContent = `${MOD}+${key}`;
+    b.append(" ", k);
     b.title = title;
     // Keep the caret and selection where they are: the pick is made for them.
     b.addEventListener("mousedown", (e) => e.preventDefault());
@@ -432,14 +447,23 @@ export function createFwmdEditor(
       },
       choose: (item) => {
         void (async () => {
+          // The words that were selected stay as the link's text (#373); the range is read again after the answer.
+          const before = v.state.selection.main;
+          const words = linkSelection(v.state.doc, before.from, before.to);
           const r = await ask<Extract<Response, { method: "linkMarkup" }>>({
             method: "linkMarkup",
             guid: item.key,
+            ...(words ? { text: words.text } : {}),
           });
           if (!r.markup || view !== v) return say("That item is no longer in the project.");
           const sel = v.state.selection.main;
+          const now = linkSelection(v.state.doc, sel.from, sel.to);
+          if (words && now?.text !== words.text)
+            return say(
+              "The selection changed while the list was open. Select the words and try again.",
+            );
           v.dispatch({
-            changes: linkChange(v.state.doc, sel.from, sel.to, r.markup),
+            changes: linkChange(v.state.doc, now?.from ?? sel.from, now?.to ?? sel.to, r.markup),
             userEvent: "input.pick",
           });
         })().catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
@@ -476,7 +500,11 @@ export function createFwmdEditor(
             label: `${a.tab}${a.guessed ? " (guessed)" : ""}   ${a.tiers.mb}`,
             rows: a.rows,
           })),
-          ...(r.note ? { note: r.note } : {}),
+          note:
+            r.note ??
+            (r.analyses.length > 1
+              ? `${r.analyses.length} analyses. Scroll for the others.`
+              : "1 analysis."),
         };
       },
       choose: (item) => {
@@ -504,17 +532,100 @@ export function createFwmdEditor(
     return true;
   }
 
-  const linkButton = addButton("Link…", LINK_TITLE, () => {
+  /** One morpheme's gloss, from the senses of the entries that have its form (#372). */
+  function pickGloss(v: EditorView): boolean {
+    say("");
+    if (v.state.readOnly) {
+      say("This file cannot be edited here now.");
+      return true;
+    }
+    const found = glossSiteAt(v.state.doc, v.state.selection.main.head);
+    if (!("site" in found)) {
+      say(found.problem);
+      return true;
+    }
+    const at = morphemeAt(found.site);
+    if (!("morpheme" in at)) {
+      say(at.problem);
+      return true;
+    }
+    const m = at.morpheme;
+    openPicker(v, {
+      title: `Gloss of ${m.form} (now ${m.gloss})`,
+      placeholder: "Choose a sense",
+      empty: `No entry in the project has the form ${m.form}.`,
+      typing: false,
+      search: async () => {
+        const r = await ask<Extract<Response, { method: "morphemeSenses" }>>({
+          method: "morphemeSenses",
+          form: m.form,
+        });
+        return {
+          items: r.senses.map((x) => ({
+            key: x.key,
+            label: x.gloss,
+            detail: [x.entry, x.pos].filter(Boolean).join("  "),
+            ...(x.definition ? { rows: [{ label: "Definition", cells: [x.definition] }] } : {}),
+          })),
+          note:
+            r.note ??
+            `${r.senses.length} ${r.senses.length === 1 ? "sense" : "senses"} of entries spelled ${m.form}.`,
+        };
+      },
+      choose: (item) => {
+        // The gloss is the item's own label; the text may have moved on while the list was open.
+        const now = glossSiteAt(v.state.doc, v.state.selection.main.head);
+        const again = "site" in now ? morphemeAt(now.site) : undefined;
+        if (
+          view !== v ||
+          !again ||
+          !("morpheme" in again) ||
+          again.morpheme.form !== m.form ||
+          again.morpheme.j !== m.j
+        )
+          return say("The text changed while the list was open. Place the caret and try again.");
+        v.dispatch({
+          changes: morphemeGlossChange(v.state.doc, again.morpheme, item.label),
+          userEvent: "input.pick",
+        });
+      },
+    });
+    return true;
+  }
+
+  const linkButton = addButton("Link…", "L", LINK_TITLE, () => {
     if (view) pickLink(view);
   });
   addButton(
     "Morphemes…",
-    "Pick the morphemes and glosses of the word at the caret in an interlinear gloss (Ctrl+Alt+M)",
+    "M",
+    `Pick the morphemes and glosses of the word at the caret in an interlinear gloss (${MOD}+M)`,
     () => {
       if (view) pickMorphemes(view);
     },
   );
-  toolbar.append(flash);
+  addButton(
+    "Gloss…",
+    "G",
+    `Pick the gloss of the morpheme at the caret in \\mb or \\ge from the senses of its entry (${MOD}+G)`,
+    () => {
+      if (view) pickGloss(view);
+    },
+  );
+  // What the keys do for the line the caret is on, so a new user is told where it matters (#374).
+  const hint = document.createElement("span");
+  hint.className = "cm-fw-toolbar-hint";
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  const scheduleHint = () => {
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      const v = view;
+      if (!v) return;
+      const sel = v.state.selection.main;
+      hint.textContent = pickerHint(v.state.doc, sel.from, sel.to, MOD);
+    }, 150);
+  };
+  toolbar.append(hint, flash);
 
   const hover = hoverTooltip(async (v, pos): Promise<Tooltip | null> => {
     const line = v.state.doc.lineAt(pos);
@@ -562,6 +673,7 @@ export function createFwmdEditor(
         keymap.of([
           { key: "Mod-Alt-l", run: pickLink },
           { key: "Mod-Alt-m", run: pickMorphemes },
+          { key: "Mod-Alt-g", run: pickGloss },
         ]),
         keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
         EditorView.lineWrapping,
@@ -583,6 +695,7 @@ export function createFwmdEditor(
             const why = linkRefusal(u.state.doc, u.state.selection.main.head);
             linkButton.disabled = why !== undefined;
             linkButton.title = why ?? LINK_TITLE;
+            scheduleHint();
           }
           if (!u.docChanged) return;
           // Typing waits for a pause; what the host sent (a remote transaction) must not restart the wait.
@@ -692,6 +805,14 @@ export function createFwmdEditor(
         }
         if (view) view.dispatch(setDiagnostics(view.state, toDiagnostics(view, last)));
         return;
+      case "pick": {
+        // A command of the host (Vern: Pick ...): the same as the button.
+        if (!view) return;
+        if (msg.picker === "link") pickLink(view);
+        else if (msg.picker === "morphemes") pickMorphemes(view);
+        else pickGloss(view);
+        return;
+      }
       case "reveal": {
         if (!view) return;
         const line = view.state.doc.line(Math.min(msg.position.line + 1, view.state.doc.lines));
@@ -729,6 +850,7 @@ export function createFwmdEditor(
       notice.remove();
       findings.remove();
       clearTimeout(queryTimer);
+      clearTimeout(hintTimer);
       view?.destroy();
       view = undefined;
     },

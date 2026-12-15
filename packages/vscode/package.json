@@ -258,6 +258,18 @@
         "title": "Vern: Configure Vernacular Font"
       },
       {
+        "command": "vern.fwmd.pick.link",
+        "title": "Vern: Link to a Guide section, text or entry (live editor)"
+      },
+      {
+        "command": "vern.fwmd.pick.morphemes",
+        "title": "Vern: Pick the morphemes of a word (live editor)"
+      },
+      {
+        "command": "vern.fwmd.pick.gloss",
+        "title": "Vern: Pick the gloss of a morpheme (live editor)"
+      },
+      {
         "command": "vern.fwmd.openLive",
         "title": "Vern: Open Guide in the live editor (preview)"
       },
@@ -701,6 +713,18 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "vern.fwmd.pick.link",
+          "when": "activeCustomEditorId == vern.fwmdLive"
+        },
+        {
+          "command": "vern.fwmd.pick.morphemes",
+          "when": "activeCustomEditorId == vern.fwmdLive"
+        },
+        {
+          "command": "vern.fwmd.pick.gloss",
+          "when": "activeCustomEditorId == vern.fwmdLive"
+        },
         {
           "command": "vern.guide.open",
           "when": "false"

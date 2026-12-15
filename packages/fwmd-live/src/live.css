@@ -288,6 +288,16 @@
 .cm-fw-toolbar button:focus-visible {
   background: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground));
 }
+.cm-fw-key {
+  margin-left: 4px;
+  opacity: 0.7;
+  font-size: 0.85em;
+}
+.cm-fw-toolbar-hint {
+  align-self: center;
+  opacity: 0.85;
+  font-size: 0.9em;
+}
 .cm-fw-toolbar button:disabled {
   opacity: 0.5;
   cursor: default;

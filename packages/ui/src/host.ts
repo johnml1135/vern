@@ -11,8 +11,10 @@ export {
   interlinearModels,
   interlinearOf,
   NULL_MARK,
+  plainMorph,
   type RowKey,
 } from "./interlinear.ts";
+export { piecesOf } from "./multistr.ts";
 export type {
   Api,
   EntryChoice,

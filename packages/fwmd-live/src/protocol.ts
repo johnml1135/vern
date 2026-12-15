@@ -47,6 +47,18 @@ export interface WireWordAnalysis {
   tiers: { mb: string; ge: string; ps: string };
 }
 
+/** One sense of an entry that has the morpheme's form: the gloss it would write into `\ge` (already one morpheme). */
+export interface WireSense {
+  /** Sense id, unique in the list. */
+  key: string;
+  gloss: string;
+  /** The entry's headword, with its homograph number. */
+  entry: string;
+  /** Part of speech abbreviation, when the sense has one. */
+  pos?: string;
+  definition?: string;
+}
+
 export type Request =
   | { method: "hover"; position: WirePosition }
   | { method: "codeActions"; start: WirePosition; end: WirePosition }
@@ -56,7 +68,13 @@ export type Request =
   /** Link picker: what the project index lists that matches `query` (read only; never writes the project). */
   | { method: "linkCandidates"; query: string }
   /** The canonical fwmd link text for one picked item, from the writer, so the page never builds markup. */
-  | { method: "linkMarkup"; guid: string }
+  | {
+      method: "linkMarkup";
+      guid: string /** The selected words, to be the link's text (#373); else the entry's name. */;
+      text?: string;
+    }
+  /** Gloss picker: the senses of the entries whose form is `form` (a `\mb` morpheme), from the project index (#372). */
+  | { method: "morphemeSenses"; form: string }
   /** Morpheme and gloss picker: the analyses of one word, as interlinear models. */
   | { method: "wordAnalyses"; word: string }
   /** The number of each gloss fence, from the host's one read of the Guide: the page never parses the document itself. */
@@ -71,6 +89,8 @@ export type Response =
   | { method: "linkCandidates"; items: WireLinkItem[] }
   /** `markup` is undefined when no project is open or the item is gone. */
   | { method: "linkMarkup"; markup?: string }
+  /** `note` says why there is nothing to pick (no project, no entry with that form). */
+  | { method: "morphemeSenses"; senses: WireSense[]; note?: string }
   /** `note` says why there is nothing to pick (no project, no engine, the word does not parse). */
   | { method: "wordAnalyses"; analyses: WireWordAnalysis[]; note?: string }
   /** `line` is the zero-based line the fence opens on; `label` is `1`, `2b`, ... without brackets. */
@@ -101,6 +121,8 @@ export type HostToWeb =
     }
   /** Put the caret here and scroll it into view: a Problems row or a Find-in-Files hit was clicked (#273). */
   | { type: "reveal"; position: { line: number; character: number } }
+  /** Open one of the pickers as the toolbar button would (a command from the palette, #374). */
+  | { type: "pick"; picker: "link" | "morphemes" | "gloss" }
   | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };
 
 export type WebToHost =

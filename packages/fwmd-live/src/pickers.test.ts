@@ -7,6 +7,10 @@ import {
   linkAt,
   linkChange,
   linkRefusal,
+  linkSelection,
+  morphemeAt,
+  morphemeGlossChange,
+  pickerHint,
   type TextChange,
 } from "./pickers.ts";
 
@@ -174,6 +178,109 @@ describe("interlinear picker: whole-document results", () => {
         "\\ge-en   ? 1SG-PST-eat-FV",
         "\\ft-en  free",
       ]),
+    );
+  });
+});
+
+describe("link picker: the selected words stay as the link's text (#373)", () => {
+  const md = `${FM}See the old road to town and more.\n`;
+  const doc = Text.of(md.split("\n"));
+  const words = "old road";
+  const from = md.indexOf(words);
+  const markup = `[${words}](/lexicon/road){guid=11111111-2222-3333-4444-555555555555}`;
+  it("the selection without the spaces at its ends is the text and the range", () => {
+    expect(linkSelection(doc, from - 1, from + words.length + 1)).toEqual({
+      from,
+      to: from + words.length,
+      text: words,
+    });
+    expect(linkSelection(doc, from, from)).toBeUndefined();
+    expect(linkSelection(doc, from - 1, from)).toBeUndefined();
+    const two = Text.of(["a b", "c d"]);
+    expect(linkSelection(two, 0, 6)).toBeUndefined();
+  });
+  it("the document differs from the old one only by the link over the selected words", () => {
+    const sel = linkSelection(doc, from - 1, from + words.length + 1);
+    if (!sel) throw new Error("no selection");
+    const out = apply(md, [linkChange(doc, sel.from, sel.to, markup)]);
+    expect(out).toBe(`${FM}See the ${markup} to town and more.\n`);
+    roundTrips(out);
+  });
+});
+
+describe("morpheme gloss picker (#372)", () => {
+  const block = (lines: string[], indent = "") =>
+    `${FM}${indent}\`\`\`{.gloss #g1}\n${lines.map((l) => indent + l).join("\n")}\n${indent}\`\`\`\n`;
+  const lines = [
+    "\\tx-ta  வந்தான் சென்றான்",
+    "\\mb-ta  vantu-aan sel-ntu-aan",
+    "\\ge-en  come-3SG go-PST-3SG",
+    "\\ps-en  v-sfx v-v-sfx",
+    "\\ft-en  he came, he went",
+  ];
+  const text = block(lines);
+  const find = (t: string, at: number) => {
+    const d = Text.of(t.split("\n"));
+    const f = glossSiteAt(d, at);
+    if (!("site" in f)) throw new Error(f.problem);
+    return { d, m: morphemeAt(f.site) };
+  };
+  it("finds the morpheme under the caret in mb or ge, with its form and gloss", () => {
+    const inMb = find(text, text.indexOf("sel-ntu") + 5);
+    expect(inMb.m).toMatchObject({ morpheme: { j: 1, form: "ntu", gloss: "PST" } });
+    const inGe = find(text, text.indexOf("go-PST") + 4);
+    expect(inGe.m).toMatchObject({ morpheme: { j: 1, form: "ntu", gloss: "PST" } });
+    const first = find(text, text.indexOf("vantu"));
+    expect(first.m).toMatchObject({ morpheme: { j: 0, form: "vantu", gloss: "come" } });
+  });
+  it("replacing one gloss changes only that morpheme in the whole document", () => {
+    const { d, m } = find(text, text.indexOf("sel-ntu") + 5);
+    if (!("morpheme" in m)) throw new Error(m.problem);
+    const out = apply(text, [morphemeGlossChange(d, m.morpheme, "PFV")]);
+    expect(out).toBe(block(lines.map((l) => l.replace("go-PST-3SG", "go-PFV-3SG"))));
+    roundTrips(out);
+    alignedGlosses(out);
+  });
+  it("keeps edge joiners and works in a list item", () => {
+    const item = block(["\\tx-ta  a", "\\mb-ta  pa-lit=ku", "\\ge-en  PFX-eat=1SG"], "  ");
+    const { d, m } = find(item, item.indexOf("lit=") + 1);
+    if (!("morpheme" in m)) throw new Error(m.problem);
+    expect(m.morpheme).toMatchObject({ j: 1, form: "lit", gloss: "eat" });
+    const out = apply(item, [morphemeGlossChange(d, m.morpheme, "devour")]);
+    expect(out).toBe(block(["\\tx-ta  a", "\\mb-ta  pa-lit=ku", "\\ge-en  PFX-devour=1SG"], "  "));
+    const clitic = find(
+      block(["\\tx-ta  a", "\\mb-ta  -a", "\\ge-en  -FV"]),
+      block(["\\tx-ta  a", "\\mb-ta  -a", "\\ge-en  -FV"]).indexOf("-FV"),
+    );
+    if (!("morpheme" in clitic.m)) throw new Error(clitic.m.problem);
+    expect(clitic.m.morpheme).toMatchObject({ form: "a", gloss: "FV" });
+  });
+  it("says why it cannot: no mb and ge, caret on tx, or a different count of morphemes", () => {
+    const lone = block(["\\tx-ta  a b", "\\ft-en  free"]);
+    expect(find(lone, lone.indexOf("a b")).m).toHaveProperty("problem");
+    expect(find(text, text.indexOf("சென்றான்")).m).toHaveProperty("problem");
+    const odd = block(["\\tx-ta  a", "\\mb-ta  x-y", "\\ge-en  X"]);
+    expect(find(odd, odd.indexOf("x-y")).m).toMatchObject({
+      problem: expect.stringContaining("2 morphemes in \\mb and 1 in \\ge"),
+    });
+  });
+});
+
+describe("picker hint (#374)", () => {
+  const md = `${FM}Words here.\n\n\`\`\`{.gloss #g1}\n\\tx-ta  a b\n\\ft-en  free\n\`\`\`\n`;
+  const d = Text.of(md.split("\n"));
+  it("tells a new user what the keys do where it matters, and nothing elsewhere", () => {
+    expect(pickerHint(d, md.indexOf("a b"), md.indexOf("a b"), "Ctrl+Alt")).toMatch(
+      /Ctrl\+Alt\+M to pick the morphemes of a/,
+    );
+    expect(pickerHint(d, md.indexOf("Words"), md.indexOf("Words") + 5, "Ctrl+Alt")).toMatch(
+      /Ctrl\+Alt\+L to link the selected words/,
+    );
+    expect(pickerHint(d, md.indexOf("Words"), md.indexOf("Words"), "Ctrl+Alt")).toBe("");
+    const full = `${FM}\`\`\`{.gloss #g1}\n\\tx-ta  a\n\\mb-ta  x-y\n\\ge-en  X-Y\n\`\`\`\n`;
+    const fd = Text.of(full.split("\n"));
+    expect(pickerHint(fd, full.indexOf("x-y"), full.indexOf("x-y"), "Cmd+Alt")).toMatch(
+      /Cmd\+Alt\+G picks another gloss/,
     );
   });
 });

@@ -130,8 +130,11 @@ export function linkCandidates(
   return out;
 }
 
-/** The fwmd link for a candidate, in the canonical form the writer produces (form A, or E without a path). */
-export function linkMarkup(c: LinkCandidate, project: Project): string {
+/**
+ * The fwmd link for a candidate, in the canonical form the writer produces (form A, or E without a path). `text`
+ * replaces the entry's name as the link text.
+ */
+export function linkMarkup(c: LinkCandidate, project: Project, text?: string): string {
   const doc: FwmdDocument = {
     frontMatter: null,
     analysis: projectTag(project, project.analysis),
@@ -142,8 +145,9 @@ export function linkMarkup(c: LinkCandidate, project: Project): string {
         kind: "paragraph",
         runs: [
           {
-            text: c.name,
-            ...runLanguage(project, c.ws),
+            // Words the person selected are the link's text (#373); a Guide paragraph's own language is the analysis one.
+            text: text ?? c.name,
+            ...runLanguage(project, text === undefined ? c.ws : project.analysis),
             props: { s133: "Hyperlink" },
             link: { guid: c.guid },
           },

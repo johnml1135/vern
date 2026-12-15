@@ -4,14 +4,12 @@ import type { WordAnalysis } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import type { WsInfo } from "@vern/fieldworks/types";
 import type { Project } from "@vern/fwmd";
-import type { WireLinkItem, WireWordAnalysis } from "@vern/fwmd-live/host";
-import { glossTiersOf, headwordsOf, interlinearModels } from "@vern/ui/host";
+import type { WireLinkItem, WireSense, WireWordAnalysis } from "@vern/fwmd-live/host";
+import { glossTiersOf, headwordsOf, interlinearModels, piecesOf, plainMorph } from "@vern/ui/host";
 import { type LinkCandidate, linkCandidates, linkMarkup } from "./guide-link.ts";
 
 /** The most links the picker lists for one query. */
 const LIMIT = 50;
-/** The most analyses the interlinear picker lists; the hover and panel show the rest. */
-const MAX_ANALYSES = 8;
 
 export function linkItems(index: ProjectIndex, project: Project, query: string): WireLinkItem[] {
   return linkCandidates(index, project, query, LIMIT).map((c) => ({
@@ -27,6 +25,7 @@ export function linkMarkupOf(
   index: ProjectIndex,
   project: Project,
   guid: string,
+  text?: string,
 ): string | undefined {
   const c: LinkCandidate | undefined = linkCandidates(
     index,
@@ -34,10 +33,10 @@ export function linkMarkupOf(
     "",
     Number.POSITIVE_INFINITY,
   ).find((x) => x.guid === guid);
-  return c && linkMarkup(c, project);
+  return c && linkMarkup(c, project, text);
 }
 
-/** The analyses of a word as the interlinear model lays them out, with the tier words each would write. */
+/** All the analyses of a word as the interlinear model lays them out, with the tier words each would write. */
 export function wireAnalyses(
   a: WordAnalysis,
   ws: readonly WsInfo[],
@@ -45,7 +44,7 @@ export function wireAnalyses(
 ): WireWordAnalysis[] {
   const headwords = index ? headwordsOf(a, (id) => index.entry(id), ws) : {};
   const out: WireWordAnalysis[] = [];
-  for (const m of interlinearModels(a, ws, headwords).slice(0, MAX_ANALYSES)) {
+  for (const m of interlinearModels(a, ws, headwords)) {
     const tiers = glossTiersOf(m);
     if (!tiers) continue;
     out.push({
@@ -56,6 +55,65 @@ export function wireAnalyses(
         .map((r) => ({ label: r.label, cells: r.cells.map((c) => c.text) })),
       tiers: { mb: tiers.mb, ge: tiers.ge, ps: tiers.ps },
     });
+  }
+  return out;
+}
+
+/** What a form and a lexicon form are compared on: NFC, case folded, without the `-`/`=` markers at the edges. */
+const formKey = (s: string) =>
+  s
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/^[-=\s]+|[-=\s]+$/g, "");
+
+const byForm = new WeakMap<ProjectIndex, Map<string, string[]>>();
+
+/** Entry ids by every form they have (lexeme form, citation form, allomorphs), built once per index. */
+function entriesByForm(index: ProjectIndex): Map<string, string[]> {
+  const hit = byForm.get(index);
+  if (hit) return hit;
+  const out = new Map<string, string[]>();
+  for (const id of index.entryIds()) {
+    const e = index.entry(id);
+    if (!e) continue;
+    const forms = new Set<string>();
+    for (const ms of [e.lexemeForm, e.citationForm, ...e.allomorphs.map((a) => a.form)])
+      for (const f of Object.values(ms ?? {})) if (f) forms.add(formKey(f));
+    for (const f of forms) {
+      if (f === "") continue;
+      const ids = out.get(f);
+      if (ids) ids.push(id);
+      else out.set(f, [id]);
+    }
+  }
+  byForm.set(index, out);
+  return out;
+}
+
+/**
+ * The senses of every entry that has `form`, each with the gloss `\ge` would hold for it: one morpheme, no space and
+ * no inner joiner (#372). Read only. A sense with no gloss in the analysis language is left out.
+ */
+export function morphemeSenses(index: ProjectIndex, project: Project, form: string): WireSense[] {
+  const ws = index.ws();
+  const out: WireSense[] = [];
+  for (const id of entriesByForm(index).get(formKey(form)) ?? []) {
+    const e = index.entry(id);
+    if (!e) continue;
+    const entry = piecesOf(e.headword, ws, "vern")[0]?.text ?? form;
+    for (const s of e.senses) {
+      const gloss = plainMorph(piecesOf(s.gloss, ws, "analysis", project.analysis)[0]?.text ?? "");
+      if (gloss === "") continue;
+      const pos = piecesOf(s.posAbbr, ws, "analysis", project.analysis)[0]?.text;
+      const definition = piecesOf(s.definition, ws, "analysis", project.analysis)[0]?.text;
+      out.push({
+        key: s.id,
+        gloss,
+        entry,
+        ...(pos ? { pos } : {}),
+        ...(definition ? { definition } : {}),
+      });
+    }
   }
   return out;
 }

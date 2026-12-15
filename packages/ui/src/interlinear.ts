@@ -169,7 +169,7 @@ export interface GlossTiers {
 
 const isJoin = (c: string | undefined) => c === "-" || c === "=";
 /** A form, gloss or category as one gloss-tier morpheme: no space and no inner `-`/`=`, which would split it. */
-const plainMorph = (s: string) => s.trim().replace(/[\s\-=]+/g, ".");
+export const plainMorph = (s: string) => s.trim().replace(/[\s\-=]+/g, ".");
 
 /** Joins morphemes into one tier word; a joiner at an edge (`pa-`, `-a`) is the separator, else a `-` goes between. */
 function joinMorphs(parts: readonly string[], bare: boolean): string {

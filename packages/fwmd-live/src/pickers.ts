@@ -46,6 +46,24 @@ export function linkRefusal(doc: Text, pos: number): string | undefined {
 }
 
 /**
+ * The words a selection hands to a link as its text (#373): the selected text without the spaces at its ends, and
+ * where that is in the document. Undefined for no selection, only spaces, or a selection over more than one line
+ * (a link's text is one line), where the link keeps the entry's name.
+ */
+export function linkSelection(
+  doc: Text,
+  from: number,
+  to: number,
+): { from: number; to: number; text: string } | undefined {
+  if (from === to || doc.lineAt(from).number !== doc.lineAt(to).number) return undefined;
+  const raw = doc.sliceString(from, to);
+  const lead = raw.length - raw.trimStart().length;
+  const text = raw.trim();
+  if (text === "") return undefined;
+  return { from: from + lead, to: from + lead + text.length, text };
+}
+
+/**
  * The change that puts `markup` (a link the host's writer produced) where the person is: over the selection, else over
  * the link the caret is in (a changed link), else at the caret.
  */
@@ -85,6 +103,9 @@ export interface GlossSite {
   ps?: TierLine;
   /** A tag on an analysis-language tier (`\ft-en`), to reuse on lines the pick adds. */
   analysisTag?: string;
+  /** The tier line the caret is in and how far into that word the caret is (UTF-16 units, clamped to the word). */
+  caretMarker: Pickable;
+  caretCol: number;
 }
 
 export type GlossFind = { site: GlossSite } | { problem: string };
@@ -147,6 +168,10 @@ export function glossSiteAt(doc: Text, pos: number): GlossFind {
   spans.forEach((s, i) => {
     if (col >= s.start) k = i;
   });
+  const caretSpan = spans[k];
+  const caretCol = caretSpan
+    ? Math.max(0, Math.min(col - caretSpan.start, caretSpan.end - caretSpan.start))
+    : 0;
   const txWords = tierWordSpans("tx", tx.text).map((s) => tx.text.slice(s.start, s.end));
   const word = txWords[k];
   if (word === undefined) return { problem: "There is no word at the caret in the \\tx line." };
@@ -171,6 +196,8 @@ export function glossSiteAt(doc: Text, pos: number): GlossFind {
       word,
       txWords,
       tx,
+      caretMarker: here.marker,
+      caretCol,
       ...(mb ? { mb } : {}),
       ...(ge ? { ge } : {}),
       ...(ps ? { ps } : {}),
@@ -220,4 +247,109 @@ export function glossChanges(
     insert: `\n${line("mb", vtag, mb)}\n${line("ge", atag, ge)}`,
   });
   return out;
+}
+
+// ---- one morpheme's gloss (#372) ----
+
+/** A tier word split at its `-` and `=` joiners: the morphemes (an empty piece is a joiner at an edge) and the joiners. */
+const pieces = (word: string) => word.split(/([\s\-=]+)/);
+
+export interface MorphemeSite {
+  /** Zero-based morpheme of the word under the caret (the caret on a joiner belongs to the morpheme before it). */
+  j: number;
+  /** Its form in `\mb`, joiners at the edges removed. */
+  form: string;
+  /** Its gloss now in `\ge`. */
+  gloss: string;
+  /** The word's `\ge` span in the document. */
+  geFrom: number;
+  geTo: number;
+}
+
+export type MorphemeFind = { morpheme: MorphemeSite } | { problem: string };
+
+/** The morphemes of a word that carry text, with their index in `pieces`. */
+function morphemeIndexes(word: string): number[] {
+  const out: number[] = [];
+  pieces(word).forEach((p, i) => {
+    if (i % 2 === 0 && p !== "") out.push(i);
+  });
+  return out;
+}
+
+/** The morpheme under the caret in a gloss's `\mb` or `\ge` word, with the gloss it has now. */
+export function morphemeAt(site: GlossSite): MorphemeFind {
+  const { mb, ge } = site;
+  if (!mb || !ge)
+    return {
+      problem: "This gloss has no \\mb and \\ge line yet: pick the word's morphemes first.",
+    };
+  if (site.caretMarker !== "mb" && site.caretMarker !== "ge")
+    return { problem: "Put the caret on a morpheme in the \\mb or \\ge line." };
+  const mbSpan = tierWordSpans("mb", mb.text)[site.k];
+  const geSpan = tierWordSpans("ge", ge.text)[site.k];
+  if (!mbSpan || !geSpan) return { problem: "There is no word at the caret in \\mb and \\ge." };
+  const mbWord = mb.text.slice(mbSpan.start, mbSpan.end);
+  const geWord = ge.text.slice(geSpan.start, geSpan.end);
+  const mbMorphs = morphemeIndexes(mbWord);
+  const geMorphs = morphemeIndexes(geWord);
+  if (mbMorphs.length !== geMorphs.length)
+    return {
+      problem: `The word has ${mbMorphs.length} morphemes in \\mb and ${geMorphs.length} in \\ge. Align them first.`,
+    };
+  // The caret's column is in the word it is on; the other tier's word has its own offsets, so go by the morpheme number.
+  const caretWord = site.caretMarker === "mb" ? mbWord : geWord;
+  const caretMorphs = site.caretMarker === "mb" ? mbMorphs : geMorphs;
+  const parts = pieces(caretWord);
+  let at = 0;
+  let j = 0;
+  parts.forEach((p, i) => {
+    const start = at;
+    at += p.length;
+    if (!caretMorphs.includes(i)) return;
+    const idx = caretMorphs.indexOf(i);
+    if (site.caretCol >= start) j = idx;
+  });
+  const mbIndex = mbMorphs[j] as number;
+  const geIndex = geMorphs[j] as number;
+  return {
+    morpheme: {
+      j,
+      form: pieces(mbWord)[mbIndex] as string,
+      gloss: pieces(geWord)[geIndex] as string,
+      geFrom: ge.from + ge.textStart + geSpan.start,
+      geTo: ge.from + ge.textStart + geSpan.end,
+    },
+  };
+}
+
+/** The change that replaces the gloss of morpheme `j` in a `\ge` word, leaving its joiners and the other morphemes alone. */
+export function morphemeGlossChange(doc: Text, m: MorphemeSite, gloss: string): TextChange {
+  const parts = pieces(doc.sliceString(m.geFrom, m.geTo));
+  const at = morphemeIndexes(doc.sliceString(m.geFrom, m.geTo))[m.j];
+  if (at === undefined) throw new Error("the morpheme is gone");
+  parts[at] = gloss;
+  return { from: m.geFrom, to: m.geTo, insert: parts.join("") };
+}
+
+/**
+ * A line saying what the pickers do where the caret is, for the toolbar (#374): empty when nothing applies. `mod` is the
+ * modifier the keys use here (`Ctrl+Alt` or `Cmd+Alt`).
+ */
+export function pickerHint(doc: Text, from: number, to: number, mod: string): string {
+  const at = doc.lineAt(from);
+  if (/^\s*\\/.test(at.text)) {
+    const found = glossSiteAt(doc, from);
+    if (!("site" in found)) return "";
+    const s = found.site;
+    if (!s.mb || !s.ge)
+      return `Press ${mod}+M to pick the morphemes of ${s.word}; \\mb and \\ge are added for you.`;
+    if (s.caretMarker === "mb" || s.caretMarker === "ge")
+      return `${mod}+G picks another gloss for this morpheme; ${mod}+M picks all of ${s.word}.`;
+    return `Press ${mod}+M to pick the morphemes of ${s.word}.`;
+  }
+  if (linkRefusal(doc, from)) return "";
+  return linkSelection(doc, from, to)
+    ? `Press ${mod}+L to link the selected words to a Guide section, text or entry.`
+    : "";
 }

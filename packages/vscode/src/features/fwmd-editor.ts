@@ -19,7 +19,7 @@ import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
 import { LIVE_GUIDE_VIEW_TYPE, pickCopy, replacesDirtyTextTab } from "../shown-documents.ts";
 import { pageRoot } from "../webview-panel.ts";
-import { linkItems, linkMarkupOf, wireAnalyses } from "./fwmd-pickers.ts";
+import { linkItems, linkMarkupOf, morphemeSenses, wireAnalyses } from "./fwmd-pickers.ts";
 import { projectOf } from "./guide-source.ts";
 
 export interface FwmdEditorDeps {
@@ -178,8 +178,27 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         }
         case "linkMarkup": {
           const ix = deps.index();
-          const markup = ix ? linkMarkupOf(ix, projectOf(ix), request.guid) : undefined;
+          const markup = ix
+            ? linkMarkupOf(ix, projectOf(ix), request.guid, request.text)
+            : undefined;
           return { method: "linkMarkup", ...(markup !== undefined ? { markup } : {}) };
+        }
+        case "morphemeSenses": {
+          const ix = deps.index();
+          if (!ix)
+            return {
+              method: "morphemeSenses",
+              senses: [],
+              note: "Open a FieldWorks project first.",
+            };
+          const senses = morphemeSenses(ix, projectOf(ix), request.form);
+          return {
+            method: "morphemeSenses",
+            senses,
+            ...(senses.length === 0
+              ? { note: `No entry in the project has the form ${request.form}.` }
+              : {}),
+          };
         }
         case "wordAnalyses": {
           const ix = deps.index();
@@ -455,6 +474,23 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       if (!uri) return;
       await vscode.commands.executeCommand("vscode.openWith", uri, LIVE_GUIDE_VIEW_TYPE);
     }),
+    // The pickers from the Command Palette, for a user who has not found the toolbar (#374): the live page the person
+    // last used for the file in the active tab opens the picker.
+    ...(["link", "morphemes", "gloss"] as const).map((picker) =>
+      vscode.commands.registerCommand(`vern.fwmd.pick.${picker}`, async () => {
+        const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+        const uri = (input as { uri?: vscode.Uri } | undefined)?.uri;
+        const session = uri ? sessions.get(uri.toString())?.at(-1) : undefined;
+        const panel = session ? panels.get(session) : undefined;
+        if (!panel) {
+          void vscode.window.showInformationMessage(
+            "Open a Guide in the live editor first (Vern: Open Guide in the live editor).",
+          );
+          return;
+        }
+        await panel.webview.postMessage({ type: "pick", picker } satisfies HostToWeb);
+      }),
+    ),
     vscode.commands.registerCommand("vern.fwmd.openText", async (arg?: vscode.Uri) => {
       const uri = arg ?? vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       const target =
