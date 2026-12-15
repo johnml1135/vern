@@ -30,4 +30,16 @@ describe.skipIf(!have)("the Pandoc export read by Pandoc", () => {
     expect(out.stdout).toContain(`Before: ${want}.`);
     expect(out.stdout).toContain(`After: ${want}.`);
   });
+  it("prints a pointer to a group member as its number and letter, and ids Pandoc cannot use as numbers", () => {
+    const t = `${FM}::: {.example #grp}\n\n${G("m1")}\n\n${G("m2")}\n\n:::\n\n${G("a.b")}\n\n${G("é1")}\n\nSee [(1b)](#m2), [(2)](#a.b), [(3)](#é1).\n`;
+    const doc = parse(t);
+    const n = numberExamples(doc);
+    const out = spawnSync("pandoc", ["-f", "markdown", "-t", "plain", "--wrap=none"], {
+      input: exportExamples(doc),
+      encoding: "utf8",
+    });
+    expect(out.status).toBe(0);
+    const want = ["m2", "a.b", "é1"].map((id) => `(${n.byId.get(id)})`).join(", ");
+    expect(out.stdout).toContain(`See ${want}.`);
+  });
 });

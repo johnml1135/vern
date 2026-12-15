@@ -15,6 +15,11 @@ describe("exportExamples", () => {
       `${NOFW(FM)}(@one)\n\n    ${G("one").split("\n").join("\n    ")}\n\nText.\n\n(@two)\n\n    ${G("two").split("\n").join("\n    ")}\n\nSee (@one) and (@two).\n`,
     );
   });
+  it("front matter whose only key was fwmd is dropped whole, leaving no empty block", () => {
+    const out = exportExamples(parse(`---\nfwmd: 1\n---\n\n${G("one")}\n\nSee [(1)](#one).\n`));
+    expect(out.startsWith("(@one)")).toBe(true);
+    expect(out).not.toContain("---\n---");
+  });
   it("writes a group as one item holding its lettered members, and a pointer to a member as its number", () => {
     const t = `${FM}::: {.example #grp}\n\n${G("a1")}\n\n${G("b1")}\n\n:::\n\nSee [(1b)](#b1).\n`;
     const out = exportExamples(parse(t));

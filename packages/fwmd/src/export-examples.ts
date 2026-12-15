@@ -91,5 +91,7 @@ export function exportExamples(doc: FwmdDocument): string {
   out += src.text.slice(at);
   // The result is Pandoc Markdown, no longer FWMD: without its `fwmd:` key no reader takes it for a Guide.
   out = out.replace(/^(---\n(?:(?!---\n)[\s\S])*?)fwmd:[^\n]*\n/, "$1");
+  // Front matter that held only that key is now empty: drop the block.
+  out = out.replace(/^---\n---\n\n?/, "");
   return src.eol === "\r\n" ? out.replace(/\n/g, "\r\n") : out;
 }

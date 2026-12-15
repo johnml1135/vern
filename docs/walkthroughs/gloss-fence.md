@@ -68,7 +68,8 @@ In the new file every numbered example is a Pandoc example item, `(@ex-went)`, w
 
 - A member of a group is exported inside its group's item with its letter (`a.`, `b.`), and a pointer to a member becomes its plain number, `(2b)`: Pandoc numbers items, not letters.
 - A gloss that does not line up has no number and is left as you wrote it.
-- A gloss inside a quote is left where it is and not numbered by Pandoc, so the numbers after it can differ from the Guide view. Keep examples out of quotes if you export.
+- A gloss inside a quote is exported as an example item inside the quote, so Pandoc numbers it as the Guide view does.
+- The export is generated: re-export after a change, and do not reorder the examples in the exported file, because its pointers (`(@id)`) follow the order the examples had when it was written.
 - The command needs a Guide that is a file; it says so otherwise.
 - The export is Pandoc Markdown, not a Guide: its front matter loses the `fwmd: 1` line, so Vern opens it as plain Markdown and does not mark the indented fences.
 
@@ -90,4 +91,4 @@ At the keyboard with a Guide of 1,600 lines and a few hundred examples. The step
 
 ### Academic
 
-Cites examples in a paper by number. The numbers and `[(2b)](#id)` pointers work in the Guide view. The export writes Pandoc example lists, so a paper made through Pandoc keeps the numbers and the pointers (#333). Gap: Pandoc does not number the glosses of a quote, and it numbers group members by item, not by letter.
+Cites examples in a paper by number. The numbers and `[(2b)](#id)` pointers work in the Guide view. The export writes Pandoc example lists, so a paper made through Pandoc keeps the numbers and the pointers (#333). Gap: Pandoc numbers group members by item, not by letter, so a pointer to `2b` is written as the plain text `(2b)`.
