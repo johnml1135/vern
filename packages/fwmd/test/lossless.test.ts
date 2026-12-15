@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { type FwmdDocument, parse, serialize } from "../src/index.ts";
+import { type FwmdDocument, parse, type Run, serialize } from "../src/index.ts";
 import { itemsOf } from "../src/items.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -92,6 +92,20 @@ describe("serialize(parse(x)) is x", () => {
     }
   });
 });
+
+/** The reader merges neighbours that say the same thing and an edited model has not been through it; `via` is only how the language was spelled. */
+function normRuns(runs: Run[]) {
+  const merged: Record<string, unknown>[] = [];
+  for (const run of runs) {
+    const { via: _via, ...rest } = run;
+    const last = merged.at(-1);
+    const plain = (x: Record<string, unknown>) => JSON.stringify({ ...x, text: "" });
+    if (last && !run.link && run.picture === undefined && plain(last) === plain(rest))
+      last.text = `${last.text}${run.text}`;
+    else merged.push({ ...rest });
+  }
+  return merged;
+}
 
 // A small, seeded generator of the shapes that broke the model-based writer.
 function rng(seed: number) {
@@ -372,14 +386,39 @@ describe("an edited block keeps the runs nobody touched (#325)", () => {
       serialize(doc, { vernacular: "xx", analysis: "yy", tableStyles: { header: "H", row: "R" } }),
     ).toBe(text);
   });
-  it("the limit that stays: an edited table is written whole from its cells", () => {
-    const text = `${fm}| [a]{lang=seh}[b]{lang=seh} | c |\n|---|---|\n| d | e |\n`;
-    const doc = parse(text, { tableStyles: { header: "Table Header", row: "Table Row" } });
+  it("an edited table cell is written alone: the other cells, the pipes and the padding stay (#419)", () => {
+    const tableStyles = { header: "Table Header", row: "Table Row" };
+    const text = `${fm}|  [a]{lang=seh}[b]{lang=seh}  |   c |\n| :---: |---|\n|  d    | e |\n`;
+    const doc = parse(text, { tableStyles });
     const t = doc.blocks[0];
-    if (t?.kind === "table" && t.rows[0]) t.rows[0][0] = [{ text: "z", ws: "" }];
-    const out = serialize(doc, { tableStyles: { header: "Table Header", row: "Table Row" } });
-    expect(out).toContain("| z | e |");
-    expect(out).toContain("[ab]{lang=seh}");
+    if (t?.kind === "table" && t.rows[0]) t.rows[0][0] = [{ text: "zzzzzzzzzz", ws: "" }];
+    expect(serialize(doc, { tableStyles })).toBe(text.replace("  d    |", "  zzzzzzzzzz    |"));
+  });
+  it("an edit inside a cell keeps the cell's other constructs, an escaped pipe and a wider column ragged", () => {
+    const tableStyles = { header: "Table Header", row: "Table Row" };
+    const text = `${fm}| h1 | h2 |\n|----|----|\n| [a]{lang=seh} x \\| y [b]{.v} | e |\n`;
+    const doc = parse(text, { tableStyles });
+    const t = doc.blocks[0];
+    const cell = t?.kind === "table" ? t.rows[0]?.[0] : undefined;
+    const run = cell?.find((r) => r.text.includes("x"));
+    if (run) run.text = run.text.replace("x", "x|z");
+    expect(serialize(doc, { tableStyles })).toBe(text.replace("x \\| y", "x\\|z \\| y"));
+  });
+  it("an empty cell that gets text is written between its pipes, and the rest of the row stays", () => {
+    const tableStyles = { header: "Table Header", row: "Table Row" };
+    const text = `${fm}|a|b|\n|---|---|\n|  |  c  |\n`;
+    const doc = parse(text, { tableStyles });
+    const t = doc.blocks[0];
+    if (t?.kind === "table" && t.rows[0]) t.rows[0][0] = [{ text: "n", ws: "" }];
+    expect(serialize(doc, { tableStyles })).toBe(text.replace("|  |  c  |", "| n |  c  |"));
+  });
+  it("a change of shape writes the table whole", () => {
+    const tableStyles = { header: "Table Header", row: "Table Row" };
+    const text = `${fm}|a  |b|\n|---|---|\n|  c  | d |\n`;
+    const doc = parse(text, { tableStyles });
+    const t = doc.blocks[0];
+    if (t?.kind === "table") t.rows.push([[{ text: "x", ws: "" }], [{ text: "y", ws: "" }]]);
+    expect(serialize(doc, { tableStyles })).toContain("| a | b |");
   });
 });
 
@@ -471,24 +510,7 @@ describe("edit one run, and everything outside its construct is byte for byte th
 
   /** The runs of every item of a document, in order: what a reader must give back for the text we wrote. */
   const allRuns = (doc: FwmdDocument) =>
-    JSON.stringify(
-      doc.blocks.flatMap((b) =>
-        itemsOf(b).map((it) => {
-          // The reader merges neighbours that say the same thing and the edited model has not been through it;
-          // `via` is only how the language was spelled.
-          const merged: Record<string, unknown>[] = [];
-          for (const run of it.runs) {
-            const { via: _via, ...rest } = run;
-            const last = merged.at(-1);
-            const plain = (x: Record<string, unknown>) => JSON.stringify({ ...x, text: "" });
-            if (last && !run.link && run.picture === undefined && plain(last) === plain(rest))
-              last.text = `${last.text}${run.text}`;
-            else merged.push({ ...rest });
-          }
-          return merged;
-        }),
-      ),
-    );
+    JSON.stringify(doc.blocks.flatMap((b) => itemsOf(b).map((it) => normRuns(it.runs))));
 
   /** One edit of a run's text: append, prepend, insert in the middle, delete a space, or add punctuation. */
   function edit(text: string, r: () => number): string {
@@ -567,6 +589,129 @@ describe("edit one run, and everything outside its construct is byte for byte th
     // A run beside markup the reader would read differently is written whole instead (a canonical block).
     console.log(
       `odd shapes: ${kept} of ${edited} edits kept every other byte and read back as the model (${((100 * kept) / edited).toFixed(1)}%)`,
+    );
+    expect(kept / edited).toBeGreaterThan(0.95);
+  });
+});
+
+describe("edit one table cell, and every byte outside the cell is the same (#419)", () => {
+  const tableStyles = { header: "Table Header", row: "Table Row" };
+  const cellWords = ["a", "word", "x y", "**b**", "*i*", "kitabu", "كتاب", "1234", "a_b", "p\\|q"];
+  const cellSpans = ["[a]{lang=seh}", "[x y]{.v}", "[b [c]{q=1}]{lang=seh}", "[w]{zzz=1}"];
+  function cellText(r: () => number, odd: boolean): string {
+    if (odd && r() < 0.12) return "";
+    const n = 1 + Math.floor(r() * 3);
+    return Array.from({ length: n }, () =>
+      r() < 0.4
+        ? (cellSpans[Math.floor(r() * cellSpans.length)] as string)
+        : (cellWords[Math.floor(r() * cellWords.length)] as string),
+    ).join(r() < 0.3 ? "" : " ");
+  }
+  function tableDoc(r: () => number, odd: boolean): string {
+    const cols = 1 + Math.floor(r() * 4);
+    const rows = 1 + Math.floor(r() * 3);
+    const style = Math.floor(r() * (odd ? 4 : 3));
+    const grid = Array.from({ length: rows + 1 }, () =>
+      Array.from({ length: cols }, () => cellText(r, odd)),
+    );
+    const widths = Array.from({ length: cols }, (_, c) =>
+      Math.max(3, ...grid.map((row) => (row[c] as string).length)),
+    );
+    const pad = (txt: string, c: number) =>
+      style === 0
+        ? ` ${txt} `
+        : style === 1
+          ? txt
+          : style === 2
+            ? ` ${txt.padEnd(widths[c] as number)} `
+            : `${" ".repeat(Math.floor(r() * 3))}${txt}${" ".repeat(Math.floor(r() * 4))}`;
+    const row = (cells: string[]) => `|${cells.map(pad).join("|")}|`;
+    const delim = Array.from({ length: cols }, (_, c) => {
+      const d = odd && r() < 0.3 ? ":---:" : "-".repeat(3);
+      return style === 2 ? ` ${d.padEnd(widths[c] as number, "-")} ` : d;
+    });
+    const lines = [row(grid[0] as string[]), `|${delim.join("|")}|`, ...grid.slice(1).map(row)];
+    const fm = r() < 0.5 ? "---\nfwmd: 1\nvernacular: seh\n---\n\n" : "";
+    return `${fm}${r() < 0.5 ? `Before ${line(r)}\n\n` : ""}${lines.join("\n")}\n${r() < 0.5 ? `\nAfter ${line(r)}\n` : ""}`;
+  }
+  const cellsOf = (doc: FwmdDocument) =>
+    JSON.stringify(
+      doc.blocks.flatMap((b) =>
+        b.kind === "table" ? [...b.header, ...b.rows.flat()].map(normRuns) : [],
+      ),
+    );
+  function run(count: number, seed: number, odd: boolean) {
+    const r = rng(seed);
+    const bad: string[] = [];
+    let edited = 0;
+    let kept = 0;
+    let narrow = 0;
+    for (let i = 0; i < count; i++) {
+      const text = tableDoc(r, odd);
+      const doc = parse(text, { tableStyles });
+      const src = doc.source;
+      if (!src) continue;
+      const cands: { runs: Run[]; cell: [number, number]; start: number; end: number }[] = [];
+      let b = 0;
+      for (const sg of src.segments) {
+        let at = 0;
+        for (let k = 0; k < sg.blocks.length; k++) {
+          const block = doc.blocks[b++];
+          if (block?.kind === "table") {
+            for (const cell of [...block.header, ...block.rows.flat()]) {
+              const s = sg.items[at++];
+              if (s?.cell && cell.length > 0)
+                cands.push({ runs: cell, cell: s.cell, start: s.start, end: s.end });
+            }
+          } else at += block ? itemsOf(block).length : 0;
+        }
+      }
+      if (cands.length === 0) continue;
+      const pick = cands[Math.floor(r() * cands.length)] as (typeof cands)[number];
+      const target = pick.runs[Math.floor(r() * pick.runs.length)] as Run;
+      const k = Math.floor(r() * 4);
+      target.text =
+        k === 0
+          ? `${target.text}Z`
+          : k === 1
+            ? `Z${target.text}`
+            : k === 2
+              ? `${target.text}|`
+              : `${target.text}\\`;
+      edited++;
+      const out = serialize(doc, { tableStyles });
+      const bytes =
+        out.startsWith(text.slice(0, pick.cell[0])) &&
+        out.endsWith(text.slice(pick.cell[1])) &&
+        out !== text;
+      const reads = cellsOf(parse(out, { tableStyles })) === cellsOf(doc);
+      if (bytes && reads) {
+        kept++;
+        if (out.startsWith(text.slice(0, pick.start)) && out.endsWith(text.slice(pick.end)))
+          narrow++;
+      } else if (bad.length < 6)
+        bad.push(
+          `${bytes ? "reads differently" : "bytes moved"}: ${JSON.stringify(text)} -> ${JSON.stringify(out)}`,
+        );
+    }
+    return { bad, edited, kept, narrow };
+  }
+  it("2,000 well-formed tables, one cell edited in each", { timeout: 120_000 }, () => {
+    const { bad, edited, kept, narrow } = run(2000, 20261217, false);
+    console.log(
+      `tables: ${kept} of ${edited} edits kept every byte outside the cell (${narrow} outside the construct)`,
+    );
+    expect(bad).toEqual([]);
+    expect(kept).toBe(edited);
+    expect(edited).toBeGreaterThan(1500);
+  });
+  it("2,000 tables of every odd shape: most keep every byte outside the cell", {
+    timeout: 120_000,
+  }, () => {
+    const { edited, kept, narrow } = run(2000, 20261218, true);
+    expect(edited).toBeGreaterThan(1000);
+    console.log(
+      `odd table shapes: ${kept} of ${edited} edits kept every other byte (${((100 * kept) / edited).toFixed(1)}%), ${narrow} even outside the construct`,
     );
     expect(kept / edited).toBeGreaterThan(0.95);
   });

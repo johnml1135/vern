@@ -642,6 +642,8 @@ type ItemEnv = {
   start?: "line" | "first" | "none";
   heading?: boolean;
   kind?: PatchKind;
+  /** The text is a table cell: a pipe is escaped. */
+  table?: boolean;
 };
 
 function itemText(it: Item, c: Ctx, env: ItemEnv = {}): string {
@@ -826,7 +828,7 @@ function patchRuns(
     mid.length === 0
       ? ""
       : writeInline(mid, c, {
-          table: false,
+          table: env.table === true,
           start: pre.runs > 0 ? "none" : env.start,
           nextBracket: tail.startsWith("["),
           joinedLeft: head !== "",
@@ -861,6 +863,36 @@ function patchRuns(
 
 function cellText(cell: Cell, c: Ctx): string {
   return writeInline(cell, c, { table: true, start: "none" });
+}
+
+/**
+ * The edit of one table cell (#419): the changed runs written over their own extent in the cell, so the cell's other
+ * runs, its padding, the other cells and the rows stay as written. A cell whose runs cannot be spliced is written whole
+ * between its pipes (` text `), still only that cell. A wider cell leaves its column ragged, which is valid.
+ */
+function patchCell(
+  was: Run[],
+  now: Run[],
+  src: ItemSource,
+  c: Ctx,
+  text: string,
+): { start: number; end: number; text: string } | undefined {
+  if (!src.cell) return undefined;
+  const whole = { start: src.cell[0], end: src.cell[1], text: ` ${cellText(now, c)} ` };
+  if (was.length === 0 || now.length === 0 || src.extents.length !== was.length) return whole;
+  const fit = fitOf({ kind: "paragraph", implicit: c.implicit, runs: was, src, used: false }, now);
+  if (!fit) return whole;
+  const spliced = patchRuns(
+    fit,
+    now,
+    c,
+    { kind: "paragraph", start: "none", table: true },
+    text,
+    true,
+  );
+  // A copied or written `\` before the next pipe would escape it.
+  if (spliced === undefined || (spliced.endsWith("\\") && text[src.end] === "|")) return whole;
+  return { start: src.start, end: src.end, text: spliced };
 }
 
 // ---- blocks ----
@@ -1033,7 +1065,12 @@ function frontMatterText(c: Ctx, blocks: Block[], fm: FrontMatter | null): strin
  * attributes, links) and the block's frame (markers, fences, attributes, the gaps between blocks) are copied byte for
  * byte, and the construct of a changed run is written again from the model.
  *
- * What stays a limit, each in its own place: a table cell, and a block whose frame the edit changed (a heading's level,
+ * An edited pipe-table cell (#419) is written the same way: only its changed runs, or at worst only that cell between
+ * its pipes; the other cells, the pipes, the padding and the delimiter row stay as written, so a cell that grows leaves
+ * its column ragged (valid commonmark_x). Grid tables are not read, so they have no counterpart; the table has no
+ * attribute line. A change of shape (a cell, row or column added or removed) writes the table whole.
+ *
+ * What stays a limit, each in its own place: a block whose frame the edit changed (a heading's level,
  * a list's items, a div's language) or whose runs have no recorded source, is written whole from the model, so its
  * markup is canonical. The `project`, `vernacular`, `analysis` and `tableStyles` options apply to what is written from
  * the model; a block or run copied from the source stays as the author wrote it, whatever the options say. The writer
@@ -1087,6 +1124,25 @@ function spliceBlock(
   for (let k = 0; k < blocks.length; k++) {
     const neu = blocks[k] as Block;
     const orig = JSON.parse(sg.blocks[k] as string) as Block;
+    if (orig.kind === "table" && neu.kind === "table") {
+      const shape = (t: typeof orig) =>
+        JSON.stringify([t.header.length, t.rows.map((r) => r.length)]);
+      if (shape(orig) !== shape(neu)) return undefined;
+      const was = [...orig.header, ...orig.rows.flat()];
+      const now = [...neu.header, ...neu.rows.flat()];
+      for (let n = 0; n < was.length; n++) {
+        const a = was[n] as Cell;
+        const b = now[n] as Cell;
+        if (JSON.stringify(a) === JSON.stringify(b)) continue;
+        const source = sg.items[at + n];
+        if (!source) return undefined;
+        const edit = patchCell(a, b, source, c, text);
+        if (!edit) return undefined;
+        edits.push(edit);
+      }
+      at += was.length;
+      continue;
+    }
     if (orig.kind !== neu.kind || withoutRuns(orig) !== withoutRuns(neu)) return undefined;
     const was = itemsOf(orig);
     const now = itemsOf(neu);
@@ -1139,6 +1195,8 @@ function patchSource(src: SourceMap, segs: Set<number>): PatchSource {
     for (const json of sg.blocks) {
       const block = JSON.parse(json) as Block;
       const implicit = block.kind === "div" ? (block.lang ?? "") : "";
+      // A table's cells took their places in `items` too; none is an item an edited block can copy from.
+      if (block.kind === "table") at += block.header.length + block.rows.flat().length;
       for (const it of itemsOf(block)) {
         const source = sg.items[at++];
         if (source && it.runs.length > 0 && isPatchKind(block.kind))

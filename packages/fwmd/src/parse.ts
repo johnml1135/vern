@@ -31,6 +31,7 @@ import type {
   FwmdDocument,
   GlossBlock,
   Item,
+  ItemSource,
   ListBlock,
   ListItem,
   ParseOptions,
@@ -587,15 +588,34 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
     });
   }
 
-  const cellRuns = (raw: string): Cell => {
+  /** Where each table cell's runs came from, so an edit of one cell writes only that cell (#419). */
+  const cellExtent = (start: number, end: number) => ({ cell: [start, end] as [number, number] });
+  const cellSources = new Map<Cell, ItemSource>();
+  const cellRuns = (raw: string, start: number, end: number): Cell => {
     const t = raw.trim();
-    if (t === "") return [];
-    const root = fromMarkdown(t.replace(/\t/g, " "));
-    const first = root.children[0];
-    if (first?.type !== "paragraph") return [{ text: t, ws: conv.implicit }];
-    return conv.convert(first.children as PhrasingContent[]);
+    // The cell's extent is what lies between its pipes; its runs' extents, when the reader knows them, sit inside it.
+    const whole: ItemSource = { start, end, extents: [], ...cellExtent(start, end) };
+    let runs: Cell;
+    if (t === "") runs = [];
+    else {
+      const root = fromMarkdown(t.replace(/\t/g, " "));
+      const first = root.children[0];
+      if (first?.type !== "paragraph") runs = [{ text: t, ws: conv.implicit }];
+      else {
+        // The cell is parsed on its own: its offsets start at the cell's first non-blank character.
+        conv.base = start + (raw.length - raw.trimStart().length);
+        runs = conv.convert(first.children as PhrasingContent[], true);
+        conv.base = 0;
+        const src = conv.sources.get(runs);
+        if (src) {
+          cellSources.set(runs, { ...src, ...cellExtent(start, end) });
+          return runs;
+        }
+      }
+    }
+    cellSources.set(runs, whole);
+    return runs;
   };
-
   const splitRow = (a: number, b: number): { raw: string; start: number; end: number }[] => {
     const line = pre.masked.slice(a, b);
     const s = line.search(/\S/);
@@ -660,7 +680,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       }
     }
     const toCells = (cells: typeof headerCells): Cell[] =>
-      cells.map((c) => cellRuns(pre.masked.slice(c.start, c.end)));
+      cells.map((c) => cellRuns(pre.masked.slice(c.start, c.end), c.start, c.end));
     const checkTabs = (cells: typeof headerCells) => {
       for (const c of cells) {
         const rawSrc = pre.work.slice(c.start, c.end);
@@ -755,7 +775,11 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       blocks: blocks.slice(t.first, t.first + t.count).map((b) => JSON.stringify(b)),
       items: blocks
         .slice(t.first, t.first + t.count)
-        .flatMap((b) => itemsOf(b).map((it) => conv.sources.get(it.runs) ?? null)),
+        .flatMap((b) =>
+          b.kind === "table"
+            ? [...b.header, ...b.rows.flat()].map((cell) => cellSources.get(cell) ?? null)
+            : itemsOf(b).map((it) => conv.sources.get(it.runs) ?? null),
+        ),
     })),
   };
   const doc: FwmdDocument = {
