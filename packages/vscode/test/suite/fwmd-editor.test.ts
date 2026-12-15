@@ -425,6 +425,13 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await until(() => textEditorsOf().length === 1, "the text editor opened by request");
     await sleep(800);
     assert.strictEqual(textEditorsOf().length, 1, "Open With Text Editor stays");
+    // Double-clicking a finding later selects exactly its range: the editor was opened on purpose and stays.
+    await sleep(1500);
+    const mine = textEditorsOf()[0];
+    assert.ok(mine);
+    mine.selection = new vscode.Selection(range.start, range.end);
+    await sleep(1000);
+    assert.strictEqual(textEditorsOf().length, 1, "a double-click on a finding does not move it");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await until(() => textEditorsOf().length === 0, "the text editor to close");
     await vscode.window.showTextDocument(live.doc, {

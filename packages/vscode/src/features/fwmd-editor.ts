@@ -307,7 +307,11 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         for (const d of subs) d.dispose();
         resolve(v);
       };
+      // Only the selection the open itself makes counts: the first change, within a second. A later click or
+      // double-click in a text editor opened on purpose must not be taken for a Problems click.
+      const timer = setTimeout(() => done(false), 1_000);
       subs.push(
+        { dispose: () => clearTimeout(timer) },
         vscode.window.onDidChangeTextEditorSelection((e) => {
           if (e.textEditor === editor) done(clickedDiagnostic(editor));
         }),
@@ -320,11 +324,11 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     const key = editor.document.uri.toString();
     const copies = sessions.get(key) ?? [];
     // The click opened its text editor in the active group: the copy there takes the reveal, else the one last focused.
-    const session =
-      copies.find((c) => panels.get(c)?.viewColumn === editor.viewColumn) ?? copies.at(-1);
+    const session = pickCopy(copies, (c) => panels.get(c)?.viewColumn, editor.viewColumn);
     if (!session?.ready) return;
     if ((textAllowed.get(key) ?? 0) > Date.now()) return;
     if (!(await selectionKnown(editor))) return;
+    if ((textAllowed.get(key) ?? 0) > Date.now()) return;
     const live = liveTabOf(key);
     if (!live) return;
     const at = editor.selection.active;
