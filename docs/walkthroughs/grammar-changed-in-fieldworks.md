@@ -48,6 +48,19 @@ Reloading does three things, and does them all:
 2. Checks everything again: the words in every open document, the Words list, Search, the analysis panel, the Root finder and the Guide's checks.
 3. Throws away every answer of the old grammar, so no answer from before the reload is shown after it.
 
+## When the project is one of your extra grammar projects
+
+Projects you list in the `vern.grammarProjects` setting (a second language's project, for example) are watched the same way as the open one. Say the Swahili project is listed and you fix it in FieldWorks.
+
+- The item names the project that changed, not the open one: **tamb: changed in FieldWorks, click to reload**. If two projects changed it lists both, for example **swh, ind: changed in FieldWorks, click to reload**.
+- Nothing about the open project changes, and the extra keeps answering from the older grammar until you click.
+- One click reloads every project that changed. Each waits for FieldWorks to finish writing its own files, so a project that is still being saved is left alone and named in a message ("not reloaded: swh (FieldWorks is still saving it, click again later)") while the others reload. A project that cannot be reloaded is named the same way, and the others are not skipped.
+- After the reload every answer that came from that project is new: its words in Search, the spell check, the analysis panel, the Words list and the Guide's checks. The open project's answers are the ones they were.
+
+![The status bar naming the extra project that changed](img/grammar-changed-extra.light.png)
+
+![After one click: the extra project is reloaded and the item is gone](img/grammar-changed-extra-reloaded.light.png)
+
 ## In the dark theme
 
 ![The change warning in the dark theme](img/grammar-changed-after.dark.png)
@@ -59,3 +72,5 @@ The pictures show only the status bar, cropped from the integration test's scree
 **The Linguist** (a project of 3,000 or more entries, a corpus of thousands of files): this is her loop, edit the grammar in FieldWorks, save, click, look at the same word again. It works for her when the word reads the new way in the hover, the analysis panel and Search after one click, which the integration test checks on the full tam sample. She would like the reload to be quicker on a very large project; the load time is PanGloss's.
 
 **The Writer** (one draft, no FieldWorks): she normally never sees this item, because the project does not change under her. If a linguist updates the project folder she was given, the item reads in plain words and she can ignore it: her spell check keeps working with the grammar she has, and a click is all it takes to catch up. Nothing in the item says "fwdata" or any code word.
+
+**The Translator** (two projects, a language of wider communication beside the local language): she lists the second project in `vern.grammarProjects` so words in that language are checked too. Before this change a linguist's fix to that second project was invisible to her until she restarted; now the status bar names it, in the language's own project name, and one click brings it up to date. The walkthrough works for her: nothing in it asks for a setting beyond the list she already has.

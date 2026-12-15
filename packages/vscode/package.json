@@ -523,7 +523,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Further FieldWorks projects (.fwdata paths), each with its own grammar. A span goes to the project whose vernacular writing systems include the span's language (its first language, then the rest of its set); the open project is the default. Spans in a language no project has are skipped. At most vern.engine.maxResident projects stay loaded; the least recently used is stopped. Morpheme search routes this way; the analysis panel and hover use the open project."
+          "description": "Further FieldWorks projects (.fwdata paths), each with its own grammar. A span goes to the project whose vernacular writing systems include the span's language (its first language, then the rest of its set); the open project is the default. Spans in a language no project has are skipped. At most vern.engine.maxResident projects stay loaded; the least recently used is stopped. Morpheme search routes this way; the analysis panel and hover use the open project. A project that changes in FieldWorks is named on the status bar and loads again only when you click it or run Vern: Reload Project."
         },
         "vern.guide.workingCopyFolder": {
           "type": "string",
