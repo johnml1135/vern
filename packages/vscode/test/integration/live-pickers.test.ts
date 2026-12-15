@@ -168,7 +168,10 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
         // A click, not Enter: the theme switch for the picture may have moved the focus out of the page.
         await hit(F.locator(".cm-fw-picker-item").first());
-        await until(() => docText().includes("\\mb-ta"), "the \\mb line in the document");
+        await until(
+          () => docText().includes(expected.tiers.mb),
+          "the picked \\mb word in the document",
+        );
         const after = docText();
         assert.ok(after.includes(expected.tiers.mb), `\\mb has ${expected.tiers.mb}`);
         assert.ok(after.includes(expected.tiers.ge), `\\ge has ${expected.tiers.ge}`);
