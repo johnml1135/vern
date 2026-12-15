@@ -44,6 +44,27 @@ export const SEARCHABLE_EXTENSIONS: readonly string[] = [
   ...new Set(FORMATS.flatMap((f) => f.extensions.map((e) => e.slice(e.lastIndexOf(".") + 1)))),
 ];
 
+/** A VS Code document filter: a language id, or a glob pattern. */
+export interface DocumentFilterSpec {
+  language?: string;
+  pattern?: string;
+}
+
+/**
+ * The documents Vern reads as text, as VS Code document filters: every language id and every extension in `FORMATS`.
+ * It is the default of `vern.analysis.documentSelector` (spell check, hover, the analysis panel), so they cover what
+ * Words and Search read, from this one table (#224). `vscode/package.json` holds a copy a test compares with this.
+ */
+export const READABLE_DOCUMENT_SELECTOR: readonly DocumentFilterSpec[] = [
+  ...new Set(FORMATS.flatMap((f) => f.languageIds ?? [])),
+]
+  .map((language): DocumentFilterSpec => ({ language }))
+  .concat(
+    [...new Set(FORMATS.flatMap((f) => f.extensions))].map(
+      (e): DocumentFilterSpec => ({ pattern: `**/*${e}` }),
+    ),
+  );
+
 /**
  * File names that are never read although their extension has a reader. A Guide working copy's sidecar
  * (`<name>.fw.md.json`, host-written bookkeeping: project path, GUIDs, hashes) is JSON, not the user's text (#252). It

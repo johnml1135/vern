@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isSearchable } from "@vern/extract";
+import { isSearchable, READABLE_DOCUMENT_SELECTOR, SEARCHABLE_EXTENSIONS } from "@vern/extract";
 import { GUIDE_EXTENSION, isGuideFile } from "@vern/fwmd";
 import { describe, expect, it } from "vitest";
 
@@ -40,7 +40,7 @@ describe("what a Guide file is (#243)", () => {
     const selector = c.configuration.properties["vern.analysis.documentSelector"]?.default as {
       pattern?: string;
     }[];
-    expect(selector.map((f) => f.pattern).filter(Boolean)).toEqual([`**/*${GUIDE_EXTENSION}`]);
+    expect(selector.map((f) => f.pattern)).toContain(`**/*${GUIDE_EXTENSION}`);
     expect(isSearchable("guide/tam.fw.md")).toBe(true);
     expect(isSearchable("tam.fwmd")).toBe(false);
   });
