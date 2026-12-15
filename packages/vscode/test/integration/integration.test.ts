@@ -897,7 +897,11 @@ suite("vern integration on the tam sample", () => {
       assert.ok(problems(doc).length > 0, "Problems stays through the edit");
       await new Promise((r) => setTimeout(r, 250));
     }
-    assert.ok((await symbols()).includes("Edit marker 454"), "the outline shows the new heading");
+    const shown = await symbols();
+    assert.ok(
+      shown.includes("Edit marker 454"),
+      `the outline shows the new heading (document v${doc.version}, ${doc.lineCount} lines, text has it: ${doc.getText().includes("Edit marker 454")}, ${shown.length} characters of symbols, first ${shown.slice(0, 200)})`,
+    );
     await until(() => problems(doc).length >= problemsBefore, "Problems after the edit", 60_000);
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await vscode.commands.executeCommand("outline.focus");

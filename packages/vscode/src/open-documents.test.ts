@@ -283,7 +283,9 @@ describe("OpenDocuments", () => {
       });
       await vi.advanceTimersByTimeAsync(200);
       // Each read takes about 2 s: the worker finishes the one still running.
-      const running = calls.slice(0, startedBefore).find((c) => !c.signal.aborted && !finished.has(c));
+      const running = calls
+        .slice(0, startedBefore)
+        .find((c) => !c.signal.aborted && !finished.has(c));
       if (running && t % 10 === 9) {
         finished.add(running);
         running.finish("outline");
