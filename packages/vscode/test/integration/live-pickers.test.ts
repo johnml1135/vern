@@ -101,7 +101,15 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await caretAt(txLine, 9, 11);
         await sleep(1000);
         await hit(button("Morphemes"));
-        await live.frame.locator(".cm-fw-picker-item").first().waitFor({ timeout: 60_000 });
+        await live.frame
+          .locator(".cm-fw-picker-item")
+          .first()
+          .waitFor({ timeout: 30_000 })
+          .catch(async (e) => {
+            await takeScreenshot("live-pick-debug", { theme: "light", settleMs: 500 });
+            const note = await live.frame.locator(".cm-fw-toolbar").innerText();
+            throw new Error(`no picker rows; the toolbar says "${note}": ${e}`);
+          });
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
         // A click, not Enter: the theme switch for the picture may have moved the focus out of the page.
         await hit(live.frame.locator(".cm-fw-picker-item").first());
