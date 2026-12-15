@@ -8,7 +8,6 @@ import {
   fenceCardSpec,
   glossSpec,
   h,
-  paragraphSpec,
   queryResultSpec,
   type Spec,
   tableSpec,
@@ -99,9 +98,7 @@ export class GuideBlockWidget extends WidgetType {
       else if (only?.kind === "fence") {
         parts.push(fenceCardSpec(only));
         if (this.query) parts.push(queryResultSpec(this.query));
-      } else if (only?.kind === "paragraph") parts.push(paragraphSpec(only.runs, systems, labels));
-      // Anything else (a card in a list item) is shown as written; a card widget is only made for a top-level fence or table.
-      else parts.push(h("pre", { class: "vern-guide-gloss-invalid" }, this.source));
+      }
     }
     // The preview's wrapper: an article holding the one block.
     dom.append(

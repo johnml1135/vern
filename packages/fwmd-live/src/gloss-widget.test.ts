@@ -80,12 +80,6 @@ describe("a gloss card (#360)", () => {
     expect(dom.className).toBe("cm-fw-block cm-fw-block-gloss");
   });
 
-  it("shows a gloss it cannot read as a block as written", () => {
-    const source = "- ```{.gloss}\n  \\tx-qaa  a\n  ```";
-    const dom = new GuideBlockWidget(source, config, "gloss").toDOM();
-    expect(dom.querySelector("pre")?.textContent).toBe(source);
-  });
-
   it("reads a plain closed gloss fence without the full parse, and leaves the rest to it", () => {
     const d = { vernacular: "qaa", analysis: "en" };
     expect(plainGloss(GLOSSES.simple ?? "", d)?.lines.length).toBe(4);
