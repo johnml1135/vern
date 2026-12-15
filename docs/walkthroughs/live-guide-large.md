@@ -71,7 +71,7 @@ After:
 ![Numbered gloss cards, after, light](img/live-guide-cards-after.light.png)
 ![After, dark](img/live-guide-cards-after.dark.png)
 
-Measured in headless Chromium (`packages/fwmd-live/harness/bench-card.mjs`, one gloss of five words, 400 builds, median): building one card took 1.8 ms and now takes 0.4 ms (2.3 ms and 0.8 ms with layout). Scrolling a 1,650-line Guide of glosses (`measure-large.mjs gloss:1650`, interleaved with the old build, three rounds on a loaded machine): the main thread spent 408, 941 and 429 ms in the old build and 375, 407 and 297 ms in the new one. Tables, query and claim cards still use the preview's components.
+Measured in headless Chromium (`packages/fwmd-live/harness/bench-card.mjs`, one gloss of five words, 400 builds, median): building one card took 1.8 ms and now takes 0.4 ms (2.3 ms and 0.8 ms with layout). Scrolling a 1,650-line Guide of glosses (`measure-large.mjs gloss:1650`, interleaved with the old build, three rounds on a loaded machine): the main thread spent 408, 941 and 429 ms in the old build and 375, 407 and 297 ms in the new one.
 
 The live editor's page (CodeMirror, the parser and React, about 235 KB gzipped) is its own bundle, loaded only when you open a Guide in the live editor; the Guide preview page is about 80 KB gzipped and has none of it. A test builds the preview and the extension host and fails if either takes in the editor.
 
@@ -82,4 +82,19 @@ The live editor's page (CodeMirror, the parser and React, about 235 KB gzipped) 
 - **Academic:** may export a Guide of several MB from a corpus; sees the note once on a jump to the end. Scrolling through a long Guide builds interlinear cards faster (#360, below).
 - **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late, and since #381 the status bar and the live page say "Checking this large Guide..." until they do, so an empty list is no longer mistaken for "no findings".
 - **Persona review, #381 (Academic, Linguist):** opens a 5 MB export and wants to know whether Vern has found nothing or has not looked yet. The walkthrough works for both: the words are plain, the status is in the same two places a finding would be (page and status bar), and it goes by itself. A person who never looks at the status bar still sees the line under the toolbar. Gaps: the status gives no percentage or time left (the read is one step; no issue, it cannot be measured honestly); a later read after an edit shows no status, because the old outline and findings stay on screen, moved with the edits (by design, said above).
-- **Persona review, #360 (Linguist):** scrolling a long Guide of glosses draws its cards sooner, with the same layout, fonts, numbers and screen-reader labels as before; nothing to learn or set. Gap: a long Guide full of tables or query cards still builds those through React (follow-up: #390).
+- **Persona review, #360 (Linguist):** scrolling a long Guide of glosses draws its cards sooner, with the same layout, fonts, numbers and screen-reader labels as before; nothing to learn or set. Table, query, claim and show cards are plain DOM too since #390 (below).
+
+### Tables, query, claim and show cards (#390)
+
+Every card of the live editor is plain DOM now, and the Guide preview and the live editor draw them from one description of the elements (`packages/ui/src/guide-elements.ts`: a gloss, a table, a definition card, a query result, a run of text). The preview turns the description into React elements and the live editor into DOM, so neither has a renderer of its own, and the live editor's page no longer carries React at all (the Guide preview page and the Search, Roots and analysis panels still do). A test renders the preview next to each card (tables, each fence kind, every state of a query result) and compares the markup; another builds the live editor's bundle and fails if React is in it; and an integration test scrolls the whole 1,650-line Guide in real VS Code and checks that every card it meets is the same element the preview draws and none has a React root.
+
+What you see does not change: same layout, fonts, colours, keyboard and screen-reader labels. The pictures come from the CI `screens` artifact of this change (light and dark: a gloss card, a table, a query card with its live result, and a claim card).
+
+![A table card, light](img/live-table-card.light.png)
+![A table card, dark](img/live-table-card.dark.png)
+![A query card with its live result, light](img/live-query-card.light.png)
+![A query card with its live result, dark](img/live-query-card.dark.png)
+![A claim card, light](img/live-claim-card.light.png)
+![A claim card, dark](img/live-claim-card.dark.png)
+
+Persona review, #390 (Linguist): the Guide she scrolls has tables of paradigms and query cards; the cards look and read as before, and a long Guide of them draws sooner (numbers in the pull request). Writer, Translator, Academic: no change they can see; the Academic's multi-MB export scrolls with fewer long tasks.
