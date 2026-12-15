@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -313,6 +314,47 @@ suite("vern guide", () => {
       vscode.languages
         .getDiagnostics(doc.uri)
         .map((d) => [d.source, d.code]),
+      [],
+      "a closed file keeps no findings",
+    );
+  });
+
+  test("an edit followed at once by a close leaves no findings behind for the closed file (#391)", async () => {
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    await ext.activate();
+    const dir = mkdtempSync(join(tmpdir(), "vern-guide-closed-"));
+    const file = join(dir, "removed.fw.md");
+    writeFileSync(
+      file,
+      '---\nfwmd: 1\nanalysis: "en"\nvernacular: "id"\n---\n\n::: {.interlinear}\nword: a\n:::\n',
+    );
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    const editor = await vscode.window.showTextDocument(doc);
+    const mine = () => vscode.languages.getDiagnostics(doc.uri).filter((d) => d.source === "fwmd");
+    await until(() => mine().length > 0, "the removed-syntax finding");
+    // The edit queues a debounced re-check; the close comes before it runs.
+    await editor.edit((b) => b.insert(new vscode.Position(8, 0), "\nmore\n"));
+    await doc.save();
+    const stray = new Promise<boolean>((resolve) => {
+      const sub = vscode.languages.onDidChangeDiagnostics((e) => {
+        if (doc.isClosed && e.uris.some((u) => u.toString() === doc.uri.toString())) {
+          sub.dispose();
+          resolve(true);
+        }
+      });
+      // Bounded wait for the event a stray re-check would raise; the fixed code never raises it.
+      setTimeout(() => {
+        sub.dispose();
+        resolve(false);
+      }, 2500);
+    });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    rmSync(dir, { recursive: true, force: true });
+    await until(() => doc.isClosed, "the document to close");
+    await stray;
+    assert.deepStrictEqual(
+      vscode.languages.getDiagnostics(doc.uri).map((d) => [d.source, d.code]),
       [],
       "a closed file keeps no findings",
     );
