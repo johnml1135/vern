@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { WordAnalysis } from "@vern/engine";
-import { ProjectIndex } from "@vern/fieldworks";
+import { type Entry, ProjectIndex } from "@vern/fieldworks";
+import type { WsInfo } from "@vern/fieldworks/types";
 import { parse, serialize } from "@vern/fwmd";
 import { indonesianWs, membaca } from "@vern/ui/sample";
 import { describe, expect, test } from "vitest";
@@ -120,5 +121,61 @@ describe("the senses of the entries that have a morpheme's form (#372)", () => {
       morphemeSenses(ix, project, "me").map((s) => s.key),
     );
     expect(morphemeSenses(ix, project, "zzzz")).toEqual([]);
+  });
+});
+
+describe("a gloss is listed once per entry, with every part of speech (#384)", () => {
+  const ws: WsInfo[] = [
+    { id: "ta", kind: "vern", isDefault: true },
+    { id: "en", kind: "analysis", isDefault: true },
+  ] as WsInfo[];
+  const sense = (id: string, gloss: string, pos: string, definition?: string) => ({
+    id,
+    gloss: { en: gloss },
+    posAbbr: { en: pos },
+    ...(definition ? { definition: { en: definition } } : {}),
+  });
+  const entry = (id: string, form: string, senses: Entry["senses"]): Entry => ({
+    id,
+    headword: { ta: form },
+    lexemeForm: { ta: form },
+    morphType: {},
+    allomorphs: [],
+    senses,
+    entryRefs: [],
+  });
+  // The tam sample's -ன்: GEN as a noun, verb and pronoun sense of one entry, and PST of another entry.
+  const entries = [
+    entry("e1", "-ன்", [
+      sense("s1", "GEN", "n", "genitive"),
+      sense("s2", "GEN", "v", "genitive"),
+      sense("s3", "GEN", "pro", "of"),
+      sense("s4", "MASC", "n"),
+    ]),
+    entry("e2", "-ன்", [sense("s5", "GEN", "n")]),
+  ];
+  const ix = {
+    ws: () => ws,
+    entryIds: () => entries.map((e) => e.id),
+    entry: (id: string) => entries.find((e) => e.id === id),
+  } as unknown as ProjectIndex;
+  const project = {
+    analysis: "en",
+    vernacular: "ta",
+    writingSystems: {
+      en: { lang: "en", dir: "ltr" as const, font: "Charis SIL" },
+      ta: { lang: "ta", dir: "ltr" as const, font: "Noto Sans Tamil" },
+    },
+  };
+  test("the senses of one entry that write the same gloss are one row", () => {
+    const rows = morphemeSenses(ix, project, "ன்");
+    expect(rows.map((r) => `${r.entry}:${r.gloss}`)).toEqual(["-ன்:GEN", "-ன்:MASC", "-ன்:GEN"]);
+    expect(rows[0]?.pos).toEqual(["n", "v", "pro"]);
+    expect(rows[0]?.definitions).toEqual(["genitive", "of"]);
+    expect(rows[0]?.key).toBe("s1");
+    expect(new Set(rows.map((r) => r.key)).size).toBe(rows.length);
+  });
+  test("the same gloss in two entries stays two rows", () => {
+    expect(morphemeSenses(ix, project, "ன்").filter((r) => r.gloss === "GEN")).toHaveLength(2);
   });
 });

@@ -43,6 +43,7 @@ import {
   validateLexiconDocument,
   writeRoots,
 } from "../src/roots/index.ts";
+import type { ClassInfo } from "../src/types.ts";
 
 // biome-ignore lint/suspicious/noExplicitAny: tests poke a raw JSON document at any depth
 type Raw = any;
@@ -336,6 +337,54 @@ describe("class picker", () => {
     // A class with no roots reads as its name alone.
     const [bare] = classPickerFromCatalog([s]);
     expect(classText(bare as ClassChoice)).toBe("Noun [class-1]");
+  });
+
+  test("classes that share a part of speech lead with what sets them apart, roots second (#398)", () => {
+    const noun = (
+      id: string,
+      extra: Partial<ClassSignature>,
+      entryCount: number,
+    ): ClassSignature => ({
+      ...sig(NOUN, "n"),
+      id,
+      entryCount,
+      ...extra,
+    });
+    const pos = (id: string) => ({ id, kind: "pos" as const, name: "n" });
+    const info = (roots: string[], parts: ClassInfo["parts"] = [pos("posN")]): ClassInfo => ({
+      name: "n",
+      parts,
+      sampleRoots: roots,
+    });
+    const a = noun("sig_a", { mpr: [{ id: "m1", label: "animate" }] }, 5);
+    const b = noun("sig_b", {}, 9);
+    const c = noun("sig_c", {}, 2);
+    const ic: ClassSignature = noun("sig_d", {}, 4);
+    const items = classPickerFromCatalog([a, b, c, ic], {
+      sig_a: info(["amma", "appa"]),
+      sig_b: info(["maram", "pul"]),
+      sig_c: info(["kal"], [pos("posN"), { kind: "ruleFeature", id: "rf1", name: "human" }]),
+      sig_d: {
+        name: "class 3",
+        parts: [{ kind: "inflectionClass", id: "ic3", name: "class 3" }],
+        sampleRoots: ["x"],
+      },
+    });
+    const text = Object.fromEntries(items.map((i) => [i.signature.id, classText(i)]));
+    expect(text.sig_a).toBe("n [animate] (e.g. amma, appa)");
+    expect(text.sig_c).toBe("n [human] (e.g. kal)");
+    expect(text.sig_d).toBe("class 3 (e.g. x)");
+    // The bare part of speech has nothing to add: its line is the part of speech and its roots.
+    expect(text.sig_b).toBe("n (e.g. maram, pul)");
+    // Two lines that read alike say how many entries each has.
+    const twins = classPickerFromCatalog([b, noun("sig_e", {}, 1)], {
+      sig_b: info(["maram"]),
+      sig_e: info(["pul"]),
+    });
+    expect(twins.map(classText).sort()).toEqual([
+      "n, 1 entry (e.g. pul)",
+      "n, 9 entries (e.g. maram)",
+    ]);
   });
 
   test("posSignature carries the __pos__ feature as PanGloss encodes a POS-only class", () => {

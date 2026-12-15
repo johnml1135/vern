@@ -243,6 +243,13 @@ suite("vern integration on the tam sample", () => {
       const roots = /\(e\.g\. ([^()]+)\)/.exec(t)?.[1]?.split(", ") ?? [];
       assert.ok(roots.length >= 1 && roots.length <= 3, `up to three roots: ${t}`);
     }
+    // #398: the lines are told apart by the class itself (its name, features or entry count), not only by their roots.
+    const classNames = adds.map((t) => t.replace(/\s*\(e\.g\. [^()]+\)/, ""));
+    assert.strictEqual(
+      new Set(classNames).size,
+      classNames.length,
+      `the add-word lines differ before their roots: ${JSON.stringify(classNames)}`,
+    );
     await vscode.commands.executeCommand("editor.action.quickFix");
     await takeScreenshot("add-word-menu-roots", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");

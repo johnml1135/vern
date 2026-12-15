@@ -300,6 +300,22 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         );
         const g1 = docText();
         const senses1 = await glossPick(11, 12, "ன்", 0);
+        // #384: a gloss is one row per entry, with the parts of speech beside it.
+        assert.strictEqual(
+          new Set(senses1.map((x) => `${x.entry}|${x.gloss}`)).size,
+          senses1.length,
+          "no entry lists a gloss twice",
+        );
+        const manyPos = senses1.find((x) => (x.pos?.length ?? 0) > 1);
+        assert.ok(manyPos, "a gloss of ன் has more than one part of speech in the sample");
+        const rowTexts = await rows.allInnerTexts();
+        assert.ok(
+          rowTexts.some(
+            (t) => t.includes(manyPos.gloss) && t.includes(manyPos.pos?.join(", ") ?? ""),
+          ),
+          `a row shows ${manyPos.gloss} with ${manyPos.pos?.join(", ")}: ${JSON.stringify(rowTexts)}`,
+        );
+        await takeScreenshot("live-pick-gloss-merged", { theme: "both", settleMs: 1000 });
         await hit(rows.first());
         const chosen1 = senses1[0]?.gloss ?? "";
         await until(
@@ -409,6 +425,54 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           docText(),
           "lossless after the selected-words link",
         );
+
+        // 3b. #385: the caret in a link the Writer gave her own words, and another target picked: her words stay.
+        const ownLine = docText()
+          .split("\n")
+          .findIndex((l) => l.includes(withWords));
+        assert.ok(ownLine >= 0, "the link with her words is in the document");
+        await caretAt(ownLine, 6, 7);
+        const beforeChange = docText();
+        await hit(button("Link"));
+        await F.locator(".cm-fw-picker input").fill("");
+        await items.nth(2).waitFor({ state: "attached", timeout: 30_000 });
+        await sleep(600);
+        const fourth = await items.nth(2).getAttribute("data-key");
+        assert.ok(fourth && fourth !== third, "another target is listed");
+        await hit(items.nth(2));
+        const changedWords = linkMarkupOf(index, project, fourth, "old road");
+        assert.ok(changedWords);
+        await until(() => docText().includes(changedWords), "the link to the other target");
+        sameText(
+          docText(),
+          replaceLast(beforeChange, withWords, changedWords),
+          "only the link's target changed; her words stayed",
+        );
+        assert.strictEqual(serialize(parse(docText())), docText(), "lossless after the change");
+
+        // 3c. #385: words over two lines have no one line to be a link's text: the picker says so and the text is untouched.
+        await caretAt(ownLine, 0, 1);
+        await driver.page.keyboard.press("Shift+ArrowDown");
+        await driver.page.keyboard.press("Shift+ArrowDown");
+        const beforeTwo = docText();
+        await until(
+          async () =>
+            (
+              await F.locator(".cm-fw-toolbar-hint")
+                .innerText()
+                .catch(() => "")
+            ).includes("must be on one line"),
+          "the hint for a selection over two lines",
+        );
+        await hit(button("Link"));
+        await sleep(800);
+        assert.strictEqual(await F.locator(".cm-fw-picker").count(), 0, "no picker opens");
+        assert.ok(
+          (await F.locator(".cm-fw-toolbar").innerText()).includes("must be on one line"),
+          "the toolbar says why",
+        );
+        sameText(docText(), beforeTwo, "the two lines are untouched");
+        await takeScreenshot("live-pick-link-two-lines", { theme: "both", settleMs: 1000 });
 
         // 4. #374 and #375: the keys. The caret goes in a plain paragraph.
         const pickerOpen = async () => (await F.locator(".cm-fw-picker").count()) > 0;
