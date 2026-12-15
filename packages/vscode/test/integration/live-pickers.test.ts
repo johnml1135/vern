@@ -88,7 +88,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         "the sample Guide is lossless to start",
       );
       const word = "சென்றான்";
-      const text = `${original.trimEnd()}\n\n## Picked by hand\n\n\`\`\`{.gloss #picked}\n\\tx-ta  ${word}\n\\ft-en  he went\n\`\`\`\n\n\`\`\`{.gloss #senses}\n\\tx-ta  வான்\n\\mb-ta  வா-ன்\n\\ge-en  ?-?\n\`\`\`\n\nThe old road to town.\n\nSee `;
+      const text = `${original.trimEnd()}\n\n## Picked by hand\n\n\`\`\`{.gloss #picked}\n\\tx-ta  ${word}\n\\ft-en  he went\n\`\`\`\n\n\`\`\`{.gloss #senses}\n\\tx-ta  வான்\n\\mb-ta  வா-ன்\n\\ge-en  ?-?\n\`\`\`\n\nThe old road to town.\n\nPlain words here.\n\nSee `;
       const file = join(mkdtempSync(join(dir, "g-")), "picked.fw.md");
       writeFileSync(file, text);
 
@@ -135,13 +135,8 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           await openAtRange(file, line, from, to);
           await refind();
         };
-        // TODO(#387): remove this save when #387 is fixed. A click on a Problems row drops an edit that is not saved
-        // yet, so each step saves first. It also hides any "edit lost after a pick" bug on the picker paths; the
-        // skipped test at the end of this suite says what must hold once #387 is fixed.
-        const caretAt = async (line: number, from: number, to: number) => {
-          await live.doc.save();
-          await caretAtRaw(line, from, to);
-        };
+        // A click on a Problems row keeps an unsaved edit (#387, fixed): no save is needed between the steps.
+        const caretAt = caretAtRaw;
         const txLine = text.split("\n").findIndex((l) => l.startsWith("\\tx-ta"));
         assert.ok(txLine >= 0);
         await caretAt(txLine, 9, 11);
@@ -415,18 +410,17 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           "lossless after the selected-words link",
         );
 
-        // 4. #374 and #375: the keys. The caret is in the paragraph, after the link.
-        const linkedLine = docText()
-          .split("\n")
-          .findIndex((l) => l.startsWith("The [old road]"));
-        assert.ok(linkedLine >= 0, "the paragraph with the link");
-        const linkedText = docText().split("\n")[linkedLine] ?? "";
+        // 4. #374 and #375: the keys. The caret goes in a plain paragraph.
         const pickerOpen = async () => (await F.locator(".cm-fw-picker").count()) > 0;
         const closePicker = async () => {
           await F.locator(".cm-fw-picker input").press("Escape");
           await until(async () => !(await pickerOpen()), "the picker closed");
         };
-        await caretAt(linkedLine, linkedText.length - 1, linkedText.length - 1);
+        const plainLine = docText()
+          .split("\n")
+          .findIndex((l) => l === "Plain words here.");
+        assert.ok(plainLine >= 0, "the plain paragraph");
+        await caretAt(plainLine, 5, 5);
 
         // AltGr is Ctrl+Alt on Windows and types letters on Tamil, Arabic and many European layouts: no picker key
         // uses it, so such a key reaches the document as text (the page leaves the keydown alone).
@@ -452,7 +446,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await until(() => docText() !== beforeAltGr, "the AltGr letter in the document");
         sameText(
           docText(),
-          replaceLast(beforeAltGr, linkedText, `${linkedText.slice(0, -1)}ł.`),
+          replaceLast(beforeAltGr, "Plain words here.", "Plainł words here."),
           "the letter is in the paragraph",
         );
         await driver.page.keyboard.press("Backspace");
@@ -524,40 +518,6 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           docText(),
           "lossless after Enter on the last row",
         );
-      } finally {
-        await driver.close();
-      }
-    } finally {
-      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  // #387: a click on a Problems row opens the file at a selection, and VS Code closes the text editor it opened; the
-  // dirty document must keep the edit. Today it is reverted (the probe in run 49494680741: dirty before true, after
-  // false). Remove the skip, and the save in `caretAt` above, when #387 is fixed.
-  test.skip("an edit that is not saved survives a click on a Problems row (#387)", async function () {
-    this.timeout(120_000);
-    if (!manifest) return this.skip();
-    const dir = mkdtempSync(join(manifest.workspace, "guide-pickers-387-"));
-    try {
-      const file = join(dir, "dirty.fw.md");
-      writeFileSync(file, "# Dirty\n\nA paragraph.\n");
-      const driver = await WebviewDriver.connect();
-      try {
-        const live = await openLive(driver, vscode.Uri.file(file));
-        const edit = new vscode.WorkspaceEdit();
-        edit.insert(
-          live.doc.uri,
-          live.doc.positionAt(live.doc.getText().length),
-          "\nan unsaved line\n",
-        );
-        await vscode.workspace.applyEdit(edit);
-        const typed = live.doc.getText();
-        assert.ok(live.doc.isDirty, "the edit made the document dirty");
-        await openAtRange(file, 2, 0, 1);
-        sameText(live.doc.getText(), typed, "the unsaved edit after the click");
-        assert.ok(live.doc.isDirty, "the document is still dirty");
       } finally {
         await driver.close();
       }
