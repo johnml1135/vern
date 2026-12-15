@@ -51,6 +51,9 @@ interface Manifest {
   guideLines: number;
   wordList: { file: string; lines: number; distinct: number; misspelling: string };
   story: { file: string; lines: string[]; misspellingLine: number; misspellingColumn: number };
+  storyMd: { file: string };
+  storyUsfm: { file: string };
+  wordListMd: { file: string };
   planted: Planted[];
   unknown: { word: string; tokens: number; files: { file: string; count: number }[] }[];
   entries: { root: string; suffix: string };
@@ -368,6 +371,88 @@ suite("vern integration on the tam sample", () => {
     assert.deepStrictEqual(s.notes, [
       "This grammar can't propose roots (no lexical pattern entry).",
     ]);
+  });
+
+  test("spell check reads Markdown and USFM files like plain text, with the markup left alone (#224)", async () => {
+    for (const [kind, rel] of [
+      ["Markdown", m.storyMd.file],
+      ["USFM", m.storyUsfm.file],
+    ] as const) {
+      const doc = await vscode.workspace.openTextDocument(file(rel));
+      await vscode.window.showTextDocument(doc);
+      await timed("spell", `the short passage as ${kind}`, async () => {
+        await until(
+          () => api.spellStatusText() === "$(check) Spell: on",
+          `${kind}: Spell: on`,
+          120_000,
+        );
+      });
+      const found = api.spellFindings(doc.uri);
+      assert.deepStrictEqual(
+        found.map((f) => f.word),
+        [m.wordList.misspelling],
+        `${kind}: only the misspelling is marked, not the markup`,
+      );
+      const f = found[0];
+      assert.strictEqual(
+        doc.getText().slice(f?.start, f?.end),
+        m.wordList.misspelling,
+        `${kind}: the mark sits on the word in the file`,
+      );
+      if (kind === "Markdown")
+        await takeScreenshot("spell-markdown", { theme: "both", settleMs: 3000 });
+      else await takeScreenshot("spell-usfm", { theme: "both", settleMs: 3000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
+
+  test("a 56,000-line Markdown file is spell checked in full and the extension host stays free while it is read (#253)", async () => {
+    const doc = await vscode.workspace.openTextDocument(file(m.wordListMd.file));
+    assert.strictEqual(
+      doc.lineCount > 56_000,
+      true,
+      "56,000 lines and the blank lines between paragraphs",
+    );
+    // This test runs in the extension host: a timer that fires late is a host that was busy.
+    let worst = 0;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      worst = Math.max(worst, now - last - 20);
+      last = now;
+    }, 20);
+    try {
+      await vscode.window.showTextDocument(doc);
+      const lastLine = doc.lineAt(doc.lineCount - 2);
+      const lastStart = doc.offsetAt(lastLine.range.start);
+      await timed("spell", "56,000 lines of Markdown", async () => {
+        await until(
+          () =>
+            api.spellFindings(doc.uri).some((f) => f.start >= lastStart) &&
+            api.spellStatusText().startsWith("$(check) Spell: "),
+          "the last paragraph found and the check over",
+          400_000,
+        );
+      });
+    } finally {
+      clearInterval(timer);
+    }
+    console.log(
+      `[integration] longest host block while reading the 56,000-line Markdown file: ${worst} ms`,
+    );
+    appendFileSync(
+      join(resultsDir, "integration-timings.txt"),
+      `${worst} ms\tlongest host block, Markdown 56k\n`,
+    );
+    const found = api.spellFindings(doc.uri);
+    assert.strictEqual(
+      found.at(-1)?.word,
+      m.wordList.misspelling,
+      "the sentinel on the last line is marked",
+    );
+    assert.ok(found.length > 5_000, `${found.length} findings`);
+    assert.ok(worst < 1500, `the host was blocked for ${worst} ms`);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
   test("a 56,000-line word list is spell checked in full: every finding is counted, the squiggles follow the view and Next misspelling reaches the last line (#283)", async () => {
