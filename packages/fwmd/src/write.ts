@@ -39,7 +39,11 @@ interface Ctx {
 }
 
 const _isPlainRun = (r: Run) =>
-  !r.props && !r.link && r.objData === undefined && r.picture === undefined;
+  !r.props &&
+  !r.link &&
+  r.objData === undefined &&
+  r.picture === undefined &&
+  r.newPicture === undefined;
 const sameProps = (a: Props | undefined, b: Props | undefined) => {
   const ka = Object.keys(a ?? {});
   const kb = Object.keys(b ?? {});
@@ -65,12 +69,20 @@ function mergeRuns(runs: Run[]): Run[] {
       last.objData === undefined &&
       r.objData === undefined &&
       last.picture === undefined &&
-      r.picture === undefined
+      r.picture === undefined &&
+      last.newPicture === undefined &&
+      r.newPicture === undefined
     ) {
       last.text += r.text;
     } else out.push({ ...r });
   }
-  return out.filter((r) => r.text !== "" || r.picture !== undefined || r.objData !== undefined);
+  return out.filter(
+    (r) =>
+      r.text !== "" ||
+      r.picture !== undefined ||
+      r.newPicture !== undefined ||
+      r.objData !== undefined,
+  );
 }
 
 const ref = (cp: number) => `&#x${hex(cp)};`;
@@ -514,7 +526,7 @@ function writeInline(
   // classify
   const loneSurrogate = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
   const forms: Form[] = runs.map((r) => {
-    if (r.picture !== undefined) return "picture";
+    if (r.picture !== undefined || r.newPicture !== undefined) return "picture";
     if (r.link) return "link";
     if (
       r.objData?.startsWith("\u0004") &&
@@ -607,6 +619,12 @@ function writeInline(
         out += esc(false);
         return;
       case "picture": {
+        if (r.newPicture && r.picture === undefined) {
+          const cap = esc(true, r.newPicture.caption).replace(/^\[|\]$/g, "");
+          delete attrs.props.s6;
+          out += `![${cap}](${destination(r.newPicture.file, env.table)})${renderAttrs(attrs, env.table)}`;
+          return;
+        }
         const obj = r.picture ? findByGuid(c.project, r.picture) : undefined;
         if (obj?.kind === "picture" && obj.file) {
           const cap = esc(true, obj.caption ?? "").replace(/^\[|\]$/g, "");
@@ -691,6 +709,7 @@ function sameRun(a: Run, b: Run): boolean {
     a.via === b.via &&
     a.dir === b.dir &&
     a.picture === b.picture &&
+    JSON.stringify(a.newPicture ?? null) === JSON.stringify(b.newPicture ?? null) &&
     a.objData === b.objData &&
     sameStrings(a.extraAttrs, b.extraAttrs) &&
     sameProps(a.props, b.props) &&

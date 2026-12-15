@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { canonicalize } from "@vern/fwmd";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { OUTSIDE_NOTE, pictureMarkup, pictureRef, resolvePicture } from "./picture-path.ts";
 
@@ -102,5 +103,19 @@ describe("insert picture: the text written for a picked file", () => {
     writeFileSync(join(guideDir, "a>b.png"), "x");
     const r = await pick(join(guideDir, "a>b.png"));
     expect(r.ok).toBe(false);
+  });
+  it("what is written is read back by fwmd and kept by canonicalize: path, caption and all", () => {
+    const fm = "---\nfwmd: 1\nanalysis: en\nvernacular: ta\n---\n\n";
+    for (const [path, alt] of [
+      ["hut.png", "A hut"],
+      ["my hut (1) \u00e9.png", "A [hut] *on* a_hill"],
+      ["../shared/river.png", ""],
+    ] as const) {
+      const text = `${fm}First ${pictureMarkup(path, alt)} last.\n`;
+      const out = canonicalize(text);
+      expect(out).toContain(`](${/[\s()]/.test(path) ? `<${path}>` : path})`);
+      expect(out).not.toContain("&#xFFFC;");
+      expect(canonicalize(out)).toBe(out);
+    }
   });
 });

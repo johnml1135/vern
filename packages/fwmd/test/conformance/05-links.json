@@ -334,6 +334,28 @@
     "canonical": null
   },
   {
+    "name": "a picture with no guid is a new picture: its file and caption are kept (vern, FWMD owner ruling 2026-12-15, Fieldworks-Linguistic-Markdown#1)",
+    "markdown": "A hut: ![A hut on a hill](pictures/hut.png) and more.\n",
+    "paragraphs": [ { "style": "Normal", "runs": [
+      { "text": "A hut: ", "ws": "en" },
+      { "text": "￼", "ws": "en", "newPicture": { "file": "pictures/hut.png", "caption": "A hut on a hill" } },
+      { "text": " and more.", "ws": "en" }
+    ] } ],
+    "canonical": null
+  },
+  {
+    "name": "a new picture whose file has spaces and parentheses is written in angle brackets and keeps its caption",
+    "markdown": "![A hut (1)](<my pictures/hut (1) \u00e9.png>)\n",
+    "paragraphs": [ { "style": "Normal", "runs": [ { "text": "￼", "ws": "en", "newPicture": { "file": "my pictures/hut (1) \u00e9.png", "caption": "A hut (1)" } } ] } ],
+    "canonical": null
+  },
+  {
+    "name": "a new picture keeps the attributes it was written with, and a picture without a caption stays one",
+    "markdown": "![](hut.png){width=30}\n",
+    "paragraphs": [ { "style": "Normal", "runs": [ { "text": "￼", "ws": "en", "newPicture": { "file": "hut.png", "caption": "" }, "extraAttrs": [ "width=30" ] } ] } ],
+    "canonical": null
+  },
+  {
     "name": "a picture that is not in the project is an error",
     "project": "standard",
     "markdown": "![A hut](/files/pictures/no.jpg){guid=aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa}\n",

@@ -35,6 +35,11 @@ export interface Run {
   link?: LinkData;
   /** Picture GUID: the run is one U+FFFC. */
   picture?: string;
+  /**
+   * A picture with no `guid=`: a new picture, written `![caption](file)`. The run is one U+FFFC; the file is the
+   * destination as written (a path, relative to the file the text is in, or absolute), the caption its alt text.
+   */
+  newPicture?: { file: string; caption: string };
   /** Raw FieldWorks object data (external links carry U+0004 + address). */
   objData?: string;
 }

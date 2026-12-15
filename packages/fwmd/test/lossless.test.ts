@@ -100,7 +100,13 @@ function normRuns(runs: Run[]) {
     const { via: _via, ...rest } = run;
     const last = merged.at(-1);
     const plain = (x: Record<string, unknown>) => JSON.stringify({ ...x, text: "" });
-    if (last && !run.link && run.picture === undefined && plain(last) === plain(rest))
+    if (
+      last &&
+      !run.link &&
+      run.picture === undefined &&
+      !run.newPicture &&
+      plain(last) === plain(rest)
+    )
       last.text = `${last.text}${run.text}`;
     else merged.push({ ...rest });
   }
@@ -525,8 +531,12 @@ describe("edit one run, and everything outside its construct is byte for byte th
             } else windows.push({ from: i, to: i + 1, start: s, end: e });
           });
           for (const w of windows)
-            for (let i = w.from; i < w.to; i++)
-              out.push({ run: it.runs[i] as { text: string }, start: w.start, end: w.end });
+            for (let i = w.from; i < w.to; i++) {
+              // A picture's run is the object character; its text is not a thing to edit.
+              const run = it.runs[i] as Run;
+              if (run.picture !== undefined || run.newPicture !== undefined) continue;
+              out.push({ run, start: w.start, end: w.end });
+            }
         }
       }
     }

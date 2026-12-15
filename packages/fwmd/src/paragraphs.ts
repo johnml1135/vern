@@ -28,6 +28,7 @@ const isPlain = (r: Run) =>
   !r.link &&
   r.objData === undefined &&
   r.picture === undefined &&
+  r.newPicture === undefined &&
   !r.extraAttrs &&
   !r.dir;
 
