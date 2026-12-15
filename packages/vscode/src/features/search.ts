@@ -26,12 +26,13 @@ import {
   type WorkspaceDeps,
   type WorkspaceOutcome,
 } from "@vern/engine";
-import type { CodeExtractors, Diagnostic } from "@vern/extract";
+import { type CodeExtractors, type Diagnostic, isOfficeFile, readSourceText } from "@vern/extract";
 import type { Api, Handlers, HostPush, SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import type { LanguageHost } from "../language-host.ts";
+import { openPlace } from "../open-place.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
 import { entryChoices, SearchController } from "../search-controller.ts";
@@ -184,10 +185,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     into: { uris: Map<string, vscode.Uri>; open: Set<string> },
     only?: ReadonlySet<string>,
   ): AsyncGenerator<FileCandidate> {
-    const decoder = new TextDecoder("utf-8");
     const openDocs = new Map<string, vscode.TextDocument>();
     for (const d of vscode.workspace.textDocuments) {
-      if (d.uri.scheme === "file" && !d.isClosed && isSearchable(d.fileName, d.languageId)) {
+      if (
+        d.uri.scheme === "file" &&
+        !d.isClosed &&
+        !isOfficeFile(d.fileName) &&
+        isSearchable(d.fileName, d.languageId)
+      ) {
         openDocs.set(d.uri.toString(), d);
       }
     }
@@ -217,9 +222,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         size,
         ...(doc ? { languageId: doc.languageId } : {}),
         async read() {
+          // Bytes go through the one reader: UTF-8 for text, the paragraphs for a .docx or .odt (#231).
           const text = doc
             ? doc.getText()
-            : decoder.decode(await vscode.workspace.fs.readFile(uri));
+            : await readSourceText(uri.fsPath, await vscode.workspace.fs.readFile(uri));
           into.uris.set(path, uri);
           if (doc) into.open.add(path);
           return text;
@@ -453,10 +459,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       occurrence.line,
       occurrence.column + (occurrence.end - occurrence.start),
     );
-    await vscode.window.showTextDocument(uri, {
-      selection: range,
-      viewColumn: vscode.ViewColumn.One,
-    });
+    await openPlace(uri, range);
   }
 
   const handlers: Handlers = {

@@ -19,6 +19,14 @@ export {
 export { jsonExtractor } from "./json.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown.ts";
 export {
+  isOfficeFile,
+  OFFICE_LIMITS,
+  OfficeRefused,
+  officeParagraphs,
+  officeTextExtractor,
+  readSourceText,
+} from "./office.ts";
+export {
   AnnotatedTextBuilder,
   identityMap,
   OffsetMapBuilder,

@@ -2,6 +2,7 @@ import { GUIDE_EXTENSION, isFwmdFile } from "@vern/fwmd";
 import type { CodeLanguage } from "./code.ts";
 import { jsonExtractor } from "./json.ts";
 import { fwmdExtractor, markdownExtractor } from "./markdown.ts";
+import { officeTextExtractor } from "./office.ts";
 import { plainTextExtractor } from "./plain.ts";
 import type { Extractor } from "./types.ts";
 import { usfmExtractor } from "./usfm.ts";
@@ -39,6 +40,9 @@ const FORMATS: Format[] = [
     prose: true,
     reader: { extractor: plainTextExtractor },
   },
+  // Word and OpenDocument drafts, read-only (#231): not text documents in the editor, so spell check, hover and the
+  // analysis panel never see them (no `prose`); Search, Words and the Word Report read them through `readSourceText`.
+  { extensions: [".docx", ".odt"], reader: { extractor: officeTextExtractor } },
   { extensions: [".usfm", ".sfm"], prose: true, reader: { extractor: usfmExtractor } },
   { extensions: [".json"], languageIds: ["json"], reader: { extractor: jsonExtractor } },
   { extensions: [".xml"], languageIds: ["xml"], reader: { extractor: xmlExtractor } },

@@ -25,6 +25,7 @@ import {
 import * as vscode from "vscode";
 import { plural } from "../format.ts";
 import type { LanguageHost } from "../language-host.ts";
+import { openPlace } from "../open-place.ts";
 import {
   inScope,
   type ProvenanceProject,
@@ -547,12 +548,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     const uri = uris.get(arg.path);
     if (!uri) return;
     const o = arg.occurrence;
-    await vscode.window.showTextDocument(uri, {
-      ...(o
-        ? { selection: new vscode.Range(o.line, o.column, o.line, o.column + (o.end - o.start)) }
-        : {}),
-      viewColumn: vscode.ViewColumn.One,
-    });
+    await openPlace(
+      uri,
+      o ? new vscode.Range(o.line, o.column, o.line, o.column + (o.end - o.start)) : undefined,
+    );
   }
 
   /** A quick fix from the tree: the same commands the squiggle's lightbulb runs, on one of the word's files. */
