@@ -220,6 +220,8 @@ export interface ItemSource {
   end: number;
   /** One `[start, end]` per run of the item as the reader built it. */
   extents: [number, number][];
+  /** A table cell only: what lies between its pipes, which is written whole when its runs cannot be spliced. */
+  cell?: [number, number];
 }
 
 /**

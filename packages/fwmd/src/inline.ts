@@ -339,6 +339,8 @@ export class InlineConverter {
   private sourceOk = true;
   /** Where each converted item's runs came from, keyed by the runs array the reader returned. */
   readonly sources = new Map<Run[], ItemSource>();
+  /** Where the text being converted starts in the document: a table cell is parsed on its own, so its offsets need it. */
+  base = 0;
 
   private readonly ctx: InlineContext;
   /** The language of unmarked text: "" (none), or the `lang` of the div being read. */
@@ -357,6 +359,10 @@ export class InlineConverter {
     this.walk(children);
     const runs = this.finish(record ? children : undefined);
     return runs;
+  }
+
+  private pos(offset: number | undefined): number {
+    return (offset ?? 0) + this.base;
   }
 
   private beginNode(start: number): boolean {
@@ -394,7 +400,7 @@ export class InlineConverter {
           break;
         case "strong":
         case "emphasis": {
-          const top = this.beginNode(node.position?.start.offset ?? 0);
+          const top = this.beginNode(this.pos(node.position?.start.offset));
           this.emph.push(
             node.type === "strong"
               ? { bold: true, depth: this.frames.length }
@@ -402,7 +408,7 @@ export class InlineConverter {
           );
           this.walk(node.children);
           this.emph.pop();
-          if (top) this.endNode(node.position?.end.offset ?? 0);
+          if (top) this.endNode(this.pos(node.position?.end.offset));
           break;
         }
         case "break":
@@ -423,16 +429,16 @@ export class InlineConverter {
               next.value = next.value.slice(k);
             }
           }
-          const top = this.beginNode(node.position?.start.offset ?? 0);
+          const top = this.beginNode(this.pos(node.position?.start.offset));
           this.link(node, attrTok);
-          if (top) this.endNode(attrTok?.attrs?.end ?? node.position?.end.offset ?? 0);
+          if (top) this.endNode(attrTok?.attrs?.end ?? this.pos(node.position?.end.offset));
           break;
         }
         case "inlineCode":
           this.ctx.report(
             "fwmd.syntax.unsupported-markup",
-            node.position?.start.offset ?? 0,
-            node.position?.end.offset ?? 0,
+            this.pos(node.position?.start.offset),
+            this.pos(node.position?.end.offset),
             "A code span has no counterpart.",
           );
           this.add(node.value);
@@ -440,8 +446,8 @@ export class InlineConverter {
         case "html":
           this.ctx.report(
             "fwmd.syntax.unsupported-markup",
-            node.position?.start.offset ?? 0,
-            node.position?.end.offset ?? 0,
+            this.pos(node.position?.start.offset),
+            this.pos(node.position?.end.offset),
             "Raw HTML has no counterpart.",
           );
           this.add(node.value);
@@ -607,8 +613,8 @@ export class InlineConverter {
     const at = tok?.attrs
       ? interpretAttributes(tok.attrs, ctx.pre.work, ctx.report, this.attrOpts(tok.inTable))
       : null;
-    const start = node.position?.start.offset ?? 0;
-    const end = tok?.attrs?.end ?? node.position?.end.offset ?? 0;
+    const start = this.pos(node.position?.start.offset);
+    const end = tok?.attrs?.end ?? this.pos(node.position?.end.offset);
     const res = resolveLink(node.url, at, ctx, start, end, node.type === "image");
     if (node.type === "link" && ctx.exampleRef && node.url.length > 1 && node.url.startsWith("#")) {
       const label = textOf(node);
@@ -655,8 +661,9 @@ export class InlineConverter {
   private finish(record?: PhrasingContent[]): Run[] {
     const runs: Run[] = [];
     const extents: [number, number][] = [];
-    const first = record?.[0]?.position?.start.offset;
-    const lastEnd = record?.at(-1)?.position?.end.offset;
+    const rel = (o: number | undefined) => (o === undefined ? undefined : o + this.base);
+    const first = rel(record?.[0]?.position?.start.offset);
+    const lastEnd = rel(record?.at(-1)?.position?.end.offset);
     const known = first !== undefined && lastEnd !== undefined;
     const done = this.constructs;
     // The constructs must follow one another; if they do not (a span that crosses an emphasis), keep no source.
