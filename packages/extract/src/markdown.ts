@@ -478,6 +478,7 @@ const MIN_PART = 48_000;
  */
 export function partsOf(text: string, minPart = MIN_PART): [number, number][] {
   const whole: [number, number][] = [[0, text.length]];
+  return whole;
   if (text.length < 2 * minPart) return whole;
   if (/^[ \t]*</m.test(text) || text.includes("]:") || /`{3}|~{3}/.test(text)) return whole;
   const out: [number, number][] = [];
