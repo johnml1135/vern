@@ -386,17 +386,27 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     const text = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
       .find((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
-    // Closing the text tab of a document with unsaved typing reverts it, so the typing is lost (#387): a dirty
-    // document keeps its (hidden) text tab, and the live editor takes the reveal.
-    if (text && !editor.document.isDirty) await vscode.window.tabGroups.close(text);
-    await vscode.commands.executeCommand(
-      "vscode.openWith",
-      editor.document.uri,
-      LIVE_GUIDE_VIEW_TYPE,
-      {
-        viewColumn: panels.get(session)?.viewColumn ?? live.group.viewColumn,
-      },
-    );
+    // Closing the text tab of a document with unsaved typing asks "Save changes?" and "Don't Save" reverts the
+    // document, which the live editor shares, so its typing is lost (#387, #399). Reopening the text tab with the
+    // live editor replaces it in place: VS Code skips the prompt and the revert for a text document, whose dirty
+    // state outlives the editor, and a tab already open on the Guide in that group is reused.
+    if (text && editor.document.isDirty) {
+      await vscode.window.showTextDocument(editor.document, {
+        viewColumn: text.group.viewColumn,
+        preserveFocus: false,
+      });
+      await vscode.commands.executeCommand("reopenActiveEditorWith", LIVE_GUIDE_VIEW_TYPE);
+    } else {
+      if (text) await vscode.window.tabGroups.close(text);
+      await vscode.commands.executeCommand(
+        "vscode.openWith",
+        editor.document.uri,
+        LIVE_GUIDE_VIEW_TYPE,
+        {
+          viewColumn: panels.get(session)?.viewColumn ?? live.group.viewColumn,
+        },
+      );
+    }
     lastRevealColumn = panels.get(session)?.viewColumn;
     session.reveal(wirePos(at));
   }
