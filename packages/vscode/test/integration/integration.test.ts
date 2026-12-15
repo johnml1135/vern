@@ -1244,4 +1244,52 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
     rmSync(root, { recursive: true, force: true });
   });
+  test("pictures: the preview's Run checks button and the Problems note that lists the skipped queries (#270, #271)", async () => {
+    const dir = join(m.workspace, "guide-pictures");
+    mkdirSync(dir, { recursive: true });
+    try {
+      const corpus = (i: number) =>
+        `\`\`\`motif-query\nid: q${i}\nrun: motif query corpus forms --group-by parse.state\n\`\`\``;
+      const file = join(dir, "queries.fw.md");
+      writeFileSync(
+        file,
+        [
+          "---",
+          "fwmd: 1",
+          'analysis: "en"',
+          'vernacular: "ta"',
+          "---",
+          "",
+          "# GDR-1 Corpus queries",
+          "",
+          "These queries are Motif's; Vern shows them as written.",
+          "",
+          ...Array.from({ length: 6 }, (_, i) => `${corpus(i + 1)}\n`),
+        ].join("\n"),
+      );
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+      await vscode.window.showTextDocument(doc);
+      await vscode.commands.executeCommand("vern.guide.openPreview");
+      await until(() => api.guide.rpcCalls.includes("guide.current"), "the preview", 60_000);
+      await takeScreenshot("guide-preview-run-checks", { theme: "both", settleMs: 3000 });
+      // Run checks from the preview, as the button does: nothing here runs, and the note lists the six blocks.
+      await api.guide.pressRunChecks();
+      await vscode.commands.executeCommand("workbench.actions.view.problems");
+      await until(
+        () =>
+          vscode.languages
+            .getDiagnostics(doc.uri)
+            .some((d) => d.code === "vern.query-unsupported" && d.relatedInformation?.length === 6),
+        "the note with six related locations",
+        60_000,
+      );
+      // Expand the note's related information in the Problems list.
+      for (const key of ["list.focusFirst", "list.expand"])
+        await vscode.commands.executeCommand(key).then(undefined, () => undefined);
+      await takeScreenshot("guide-problems-skipped-queries", { theme: "both", settleMs: 2500 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -15,6 +15,7 @@ import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { type FixtureEntry, writeZip } from "../fixtures/zip-fixture.ts";
+import { takeScreenshot } from "../suite/screenshot.ts";
 import { setSetting } from "../suite/settings.ts";
 
 // #307: "Open a FieldWorks backup..." on the public tam sample (vern-sample.pin.json) and the pinned PanGloss. The
@@ -104,6 +105,12 @@ suite("vern backup on the tam sample", () => {
       p.slice(join(api.globalStorage, "backups").length + 1).split(/[\\/]/)[0] ?? "";
     const outside = join(api.globalStorage, "must-survive.txt");
     writeFileSync(outside, "mine");
+    // The picture of the list the command shows (no path in it: the file name, size and date).
+    const listing = vscode.commands.executeCommand("vern.removeBackups");
+    await new Promise((r) => setTimeout(r, 2000));
+    await takeScreenshot("backup-remove-list", { theme: "both", settleMs: 1500 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await listing;
     type Removed = { removed: string[]; kept: { name: string; reason: string }[] };
     const result = await vscode.commands.executeCommand<Removed>("vern.removeBackups", {
       names: [folder(opened), folder(second), "../must-survive.txt"],
