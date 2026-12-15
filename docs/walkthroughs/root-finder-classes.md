@@ -5,7 +5,7 @@ For the Linguist who has a corpus with words the grammar does not know and wants
 ## Before you start
 
 - A grammar is open (the sample grammar is fine: **Vern: Download sample grammar...**).
-- The Vern bar on the side shows **Root finder**. It needs the bundled PanGloss (v0.40.0 or later); with an older one it says it cannot offer root proposals yet.
+- The Vern bar on the side shows **Root finder**. It needs the bundled PanGloss (v0.41.0 or later); with an older one it says it cannot offer root proposals yet.
 
 ## 1. Find roots
 
@@ -34,6 +34,23 @@ Press the check mark on a row to add the stem in its best class. To use another 
 
 - A note saying how many roots were added, and the words they explain leave the list once the grammar accepts them.
 
+## Which class is which
+
+Each class is named the way the grammar names it (for example `class 9/10`; a class with no inflection class is named by its part of speech) and shows up to three roots that are already in it, so you can tell a noun class from another by the words in it. The Edit form's **Class** list and the **Other...** class picker both read this way, and no internal id is ever shown.
+
+![The Quick Fix menu for an unknown word: Add "x" as a new word, each line naming the class and up to three of its roots](img/add-word-menu-roots.light.png)
+
+![The same in the dark theme](img/add-word-menu-roots.dark.png)
+
+![The class picker of Other...: each class with its roots](img/class-picker-roots.light.png)
+
+![The same in the dark theme](img/class-picker-roots.dark.png)
+
+**What you should see**
+
+- Each line reads `Add "stem" as a new word: <class name> (e.g. root, root, root) (for linguists)`; a class with no roots yet reads as its name alone.
+- In the class picker the roots come first in each line's detail, then the number of entries.
+
 ## Quick Fix
 
 On a word the spell checker marks, **Add stem...** lines in the Quick Fix menu (up to three) now name the stem in each of its best classes, in PanGloss's order. The menu is unchanged otherwise.
@@ -41,7 +58,7 @@ On a word the spell checker marks, **Add stem...** lines in the Quick Fix menu (
 ## Who this is for
 
 ### Linguist
-At the keyboard with a tam-sized grammar and tens of thousands of words: the list fills in chunks of 40 words and each row shows its classes at once, so choosing a class needs no second step. Works. Gap: PanGloss's rank is not explained in the row; the order is only described here.
+At the keyboard with a tam-sized grammar and tens of thousands of words: the list fills in chunks of 40 words and each row shows its classes at once, and the sample roots say what a class holds, so choosing a class needs no second step. Works. Gap: PanGloss's rank is not explained in the row; the order is only described here.
 
 ### Writer, Translator
 Not touched. The Quick Fix menu has the same shape (a few "Add stem" lines marked "for linguists").

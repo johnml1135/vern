@@ -14,7 +14,10 @@ const row = (i: number): RootRowState => ({
   stem: `stem${i}`,
   classId: "sig_n",
   classLabel: "noun",
-  classes: [{ id: "sig_n", label: "noun" }, ...(i === 0 ? [{ id: "sig_v", label: "verb" }] : [])],
+  classes: [
+    { id: "sig_n", label: "noun", sampleRoots: [] },
+    ...(i === 0 ? [{ id: "sig_v", label: "verb", sampleRoots: [] }] : []),
+  ],
   wordCount: 3,
   tokens: 9,
   words: [
@@ -42,8 +45,8 @@ const base = (over: Partial<RootFinderState> = {}): RootFinderState => ({
   progress: { done: 12, total: 12 },
   rows: [row(0), row(1), row(2)],
   classes: [
-    { id: "sig_n", label: "noun" },
-    { id: "sig_v", label: "verb" },
+    { id: "sig_n", label: "noun", sampleRoots: [] },
+    { id: "sig_v", label: "verb", sampleRoots: [] },
   ],
   notes: [],
   ...over,
@@ -188,6 +191,25 @@ describe("RootFinderView", () => {
     expect(p.onAccept).toHaveBeenCalledWith([
       { key: "k1", stem: "stemX", classId: "sig_v", gloss: "thing" },
     ]);
+  });
+
+  it("lists each class in the Edit form with up to three of its roots", () => {
+    const nine = { id: "sig_n", label: "class 9/10", sampleRoots: ["nyumba", "ndege", "mbwa"] };
+    const verb = { id: "sig_v", label: "verb", sampleRoots: [] };
+    const p = props(
+      base({
+        rows: [{ ...row(0), classId: "sig_n", classLabel: "class 9/10", classes: [nine, verb] }],
+        classes: [nine, verb],
+      }),
+    );
+    render(<RootFinderView {...p} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit root stem0" }));
+    const form = screen.getByRole("form", { name: "Edit root" });
+    const options = within(form)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(options).toContain("class 9/10 (e.g. nyumba, ndege, mbwa)");
+    expect(options).toContain("verb");
   });
 
   it("names every root a batch accept could not take, never silently", () => {

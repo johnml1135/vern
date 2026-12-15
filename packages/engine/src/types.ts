@@ -426,6 +426,23 @@ export interface StemParse {
   rootIndex: number;
 }
 
+/** One part of a class's name: its part of speech, an inflection class or a rule feature (PanGloss #1262, v0.41.0). */
+export interface ClassPart {
+  kind: "pos" | "inflectionClass" | "ruleFeature";
+  id: string;
+  name: string;
+}
+
+/**
+ * What names a stem class for a person (PanGloss #1262): `name` is the inflection-class name users know (else the part
+ * of speech), `parts` what it is made of, `sampleRoots` at most three citation forms of roots in the class.
+ */
+export interface ClassInfo {
+  name: string;
+  parts: ClassPart[];
+  sampleRoots: string[];
+}
+
 /**
  * One proposed root for a word: the stem (one choice per stem), the classes that fit it best first (each a
  * `ClassSignature`, whose `id` is the key), and the parse the word gets with the first class.
@@ -436,6 +453,8 @@ export interface StemChoice {
   classes: ClassSignature[];
   /** Ids of the `classes` PanGloss flags `properNoun` (from the GOLD ProperNoun POS): the gloss defaults to the name. Absent: none said. */
   properNoun?: string[];
+  /** The naming info of each of `classes`, by class id (the reply's `classInfo`, one entry per class of this choice). */
+  info: Record<string, ClassInfo>;
   parse: StemParse;
 }
 
@@ -483,6 +502,8 @@ export interface StemClassEntry {
   entryCount: number;
   /** From the project's POS catalog; absent means unknown or not a proper noun. */
   properNoun?: true;
+  /** What names the class for a person: its name, parts and sample roots. */
+  info: ClassInfo;
 }
 
 /**

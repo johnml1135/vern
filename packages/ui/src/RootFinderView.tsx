@@ -105,6 +105,10 @@ interface Draft {
   gloss: string;
 }
 
+/** A class as the Edit form lists it: its name, then up to three roots it holds (`class 9/10 (e.g. mtu, mti)`). */
+const classText = (c: { label: string; sampleRoots: string[] }): string =>
+  c.sampleRoots.length > 0 ? `${c.label} (e.g. ${c.sampleRoots.join(", ")})` : c.label;
+
 /** The edit form for one root. The draft lives in the view, so scrolling the row out of the window keeps it. */
 function RowEditor({
   row,
@@ -137,7 +141,7 @@ function RowEditor({
           {[...row.classes, ...classes.filter((c) => !row.classes.some((r) => r.id === c.id))].map(
             (c) => (
               <option key={c.id} value={c.id}>
-                {c.label}
+                {classText(c)}
               </option>
             ),
           )}
@@ -248,7 +252,7 @@ const RootRowItem = memo(function RootRowItem({
           <span className="vern-roots-explains">
             <Chip>{row.classLabel}</Chip>
             {row.classes.length > 1 ? (
-              <span className="vern-roots-also" title={row.classes.map((c) => c.label).join("\n")}>
+              <span className="vern-roots-also" title={row.classes.map(classText).join("\n")}>
                 {`also ${row.classes
                   .slice(1)
                   .map((c) => c.label)

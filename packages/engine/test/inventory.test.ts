@@ -15,6 +15,7 @@ const cls = (over: Record<string, unknown> = {}) => ({
   mpr: [{ id: "m", label: "irreg" }],
   canonicalEncoding: "enc",
   entryCount: 4,
+  info: { name: "noun", parts: [], sampleRoots: ["a", "b"] },
   ...over,
 });
 
@@ -33,6 +34,7 @@ describe("mapInventory", () => {
             mpr: cls().mpr,
             canonicalEncoding: "enc",
             entryCount: 4,
+            info: { name: "noun", parts: [], sampleRoots: ["a", "b"] },
           },
         ],
       },

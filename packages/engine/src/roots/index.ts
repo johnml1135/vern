@@ -34,6 +34,7 @@ export {
   type ClassChoice,
   classPickerFromCatalog,
   classPickerFromIndex,
+  classText,
   UNCHECKED_NOTE,
 } from "./picker.ts";
 export { type ProposeOptions, type ProposeOutcome, proposeStems, STEMS_CHUNK } from "./propose.ts";

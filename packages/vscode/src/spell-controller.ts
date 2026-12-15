@@ -2,8 +2,10 @@ import {
   type AcceptedCount,
   type AcceptItem,
   type ClassChoice,
+  type ClassInfo,
   type ClassSignature,
   classPickerFromCatalog,
+  classText,
   passesPrescreen,
   type Result,
   type RoutedWord,
@@ -91,7 +93,11 @@ export interface StemFormUi {
 export const glossOf = (stem: string, properNoun: boolean, typed = ""): string =>
   typed !== "" ? typed : properNoun ? stem : "";
 
-const classLabel = (c: ClassSignature): string => classPickerFromCatalog([c])[0]?.label ?? c.id;
+/** A stem's class as the add-word menu words it: PanGloss's name for it and up to three of its roots, never an id. */
+const classLabel = (c: ClassSignature, info: Record<string, ClassInfo>): string => {
+  const [pick] = classPickerFromCatalog([c], info);
+  return pick ? classText(pick) : c.id;
+};
 
 /** The accepted words of one finished run, and whether the run covered the whole document. */
 export interface AcceptedShare {
@@ -858,13 +864,17 @@ export class SpellController<D extends SpellDoc> {
   }
 
   // Per project, the classes (and which are names') PanGloss has proposed: the grammar's own, for the Other... picker.
-  readonly #seen = new Map<string, { classes: Map<string, ClassSignature>; proper: Set<string> }>();
+  readonly #seen = new Map<
+    string,
+    { classes: Map<string, ClassSignature>; info: Record<string, ClassInfo>; proper: Set<string> }
+  >();
 
   #remember(project: string, choices: readonly StemChoice[]): void {
-    const seen = this.#seen.get(project) ?? { classes: new Map(), proper: new Set() };
+    const seen = this.#seen.get(project) ?? { classes: new Map(), info: {}, proper: new Set() };
     this.#seen.set(project, seen);
     for (const c of choices) {
       for (const k of c.classes) seen.classes.set(k.id, k);
+      Object.assign(seen.info, c.info);
       for (const id of c.properNoun ?? []) seen.proper.add(id);
     }
   }
@@ -874,7 +884,8 @@ export class SpellController<D extends SpellDoc> {
    * project's parts of speech the grammar did not show (not yet checked against the grammar).
    */
   #classChoices(project: string, port: AddedStemsPort): ClassChoice[] {
-    const grammar = classPickerFromCatalog([...(this.#seen.get(project)?.classes.values() ?? [])]);
+    const seen = this.#seen.get(project);
+    const grammar = classPickerFromCatalog([...(seen?.classes.values() ?? [])], seen?.info);
     const have = new Set(grammar.map((g) => g.signature.pos?.id));
     return [...grammar, ...port.classes(project).filter((c) => !have.has(c.signature.pos?.id))];
   }
@@ -885,10 +896,15 @@ export class SpellController<D extends SpellDoc> {
    * them are remembered for the gloss.
    */
   #rankedClasses(project: string, classes: readonly StemClassEntry[]): ClassChoice[] {
-    const seen = this.#seen.get(project) ?? { classes: new Map(), proper: new Set() };
+    const seen = this.#seen.get(project) ?? {
+      classes: new Map(),
+      info: {} as Record<string, ClassInfo>,
+      proper: new Set<string>(),
+    };
     this.#seen.set(project, seen);
     for (const c of classes) {
       if (c.properNoun) seen.proper.add(c.id);
+      seen.info[c.id] = c.info;
     }
     // An explicit pick: `properNoun` is not part of the signature and must not reach the saved roots file.
     const signatures = classes.map(
@@ -901,7 +917,7 @@ export class SpellController<D extends SpellDoc> {
         entryCount,
       }),
     );
-    return classPickerFromCatalog(signatures).sort(
+    return classPickerFromCatalog(signatures, seen.info).sort(
       (a, b) =>
         b.entryCount - a.entryCount ||
         a.label.localeCompare(b.label) ||
@@ -912,7 +928,7 @@ export class SpellController<D extends SpellDoc> {
   /** One menu option for a stem in one of its ranked classes. */
   #stemOption(c: StemChoice, cls: ClassSignature, word: string): StemOption {
     return {
-      title: addStemTitle(c.stem, classLabel(cls), word),
+      title: addStemTitle(c.stem, classLabel(cls, c.info), word),
       stem: c.stem,
       class: cls,
       gloss: glossOf(c.stem, c.properNoun?.includes(cls.id) === true),

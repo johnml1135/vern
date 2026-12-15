@@ -1,3 +1,4 @@
+import { mapClassInfo } from "./class-info.ts";
 import { isObj } from "./internal/util.ts";
 import type { AuthoredRef, CanonicalFeature } from "./roots/types.ts";
 import type { ServeResult } from "./serve-client.ts";
@@ -38,6 +39,8 @@ function mapClass(raw: unknown): StemClassEntry | undefined {
     !raw.mpr.every(isRef)
   )
     return undefined;
+  const info = mapClassInfo(raw.info);
+  if (!info) return undefined;
   return {
     id: raw.id,
     pos: raw.pos ?? null,
@@ -45,6 +48,7 @@ function mapClass(raw: unknown): StemClassEntry | undefined {
     mpr: raw.mpr,
     canonicalEncoding: raw.canonicalEncoding,
     entryCount: raw.entryCount,
+    info,
     // Present only when the POS catalog says so; absent is "unknown or not a proper noun".
     ...(raw.properNoun === true ? { properNoun: true as const } : {}),
   };

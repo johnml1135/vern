@@ -30,6 +30,21 @@ import type {
 } from "./types.ts";
 import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
 
+/** A fake proposal: `info` (the reply's `classInfo` entries) is derived from each class's part of speech when left out. */
+export type FakeStemChoice = Omit<StemChoice, "info"> & { info?: StemChoice["info"] };
+
+const withInfo = (c: FakeStemChoice): StemChoice => ({
+  ...c,
+  info:
+    c.info ??
+    Object.fromEntries(
+      c.classes.map((k) => [
+        k.id,
+        { name: k.pos?.label ?? "(no part of speech)", parts: [], sampleRoots: [] },
+      ]),
+    ),
+});
+
 export interface FakeEngineData {
   analyses: Record<string, WordAnalysis>;
   known: string[];
@@ -43,7 +58,7 @@ export interface FakeEngineData {
    * Root proposals per unknown word (`stems`). Present means the fake lists `stems` and `lexicon`; a word with
    * choices is rejected by `check` until a `lexicon` document holds one of its (stem, class) choices.
    */
-  stems?: Record<string, StemChoice[]>;
+  stems?: Record<string, FakeStemChoice[]>;
   /** Most words one `stems` call answers before it stops with `deadline` (the finished prefix). Absent: all. */
   stemsPerCall?: number;
   /**
@@ -245,7 +260,7 @@ export class FakeEngine implements PanGlossEngine {
       ok: true,
       value: {
         results: done.map((word, i) => {
-          const found = (table[word] ?? []).slice(0, opts.limit);
+          const found = (table[word] ?? []).slice(0, opts.limit).map(withInfo);
           const cut = cap === 0 && i === 0;
           return {
             word,

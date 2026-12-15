@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { buildCostTable, bundledLayout, ServeEngine } from "../../src/index.ts";
 
-// Integration: the public tam sample grammar (vern-sample.pin.json) with the pinned PanGloss (v0.40.0). Root finder
+// Integration: the public tam sample grammar (vern-sample.pin.json) with the pinned PanGloss (v0.41.0). Root finder
 // proposals read one choice per stem with its ranked `classes`, and the keyboard cost table is accepted (no bad_request).
 // VERN_TEST_TAM is a COPY of the sample's project .fwdata; skipped when it or PANGLOSS_BIN is unset.
 const bin = process.env.PANGLOSS_BIN;
@@ -61,6 +61,13 @@ describe.skipIf(!bin || !tam)(
             expect(c.classes.length).toBeGreaterThan(0);
             expect(new Set(c.classes.map((k) => k.id)).size).toBe(c.classes.length);
             expect(c.classes.every((k) => /^sig_[0-9a-f]{64}$/.test(k.id))).toBe(true);
+            // v0.41.0 (#1262): every class names itself for a person, with at most three sample roots, never an id.
+            for (const k of c.classes) {
+              const info = c.info[k.id];
+              expect(info?.name, `a name for ${k.id}`).toBeTruthy();
+              expect(info?.name).not.toMatch(/sig_/);
+              expect(info?.sampleRoots.length).toBeLessThanOrEqual(3);
+            }
           }
         }
       } finally {

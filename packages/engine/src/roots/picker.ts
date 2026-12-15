@@ -1,4 +1,5 @@
 import type { ProjectIndex } from "@vern/fieldworks";
+import type { ClassInfo } from "../types.ts";
 import { posSignature } from "./document.ts";
 import type { ClassSignature } from "./types.ts";
 
@@ -12,6 +13,13 @@ export interface ClassChoice {
    * the grammar may have no such class, and then the root is inactive.
    */
   checkedAgainstGrammar: boolean;
+  /** Up to three citation forms of roots in the class (PanGloss `classInfo`); none for a project-derived class. */
+  sampleRoots: string[];
+}
+
+/** The label with its sample roots, as a person reads it: `class 9/10 (e.g. mtu, mti)`. Never an id. */
+export function classText(c: Pick<ClassChoice, "label" | "sampleRoots">): string {
+  return c.sampleRoots.length > 0 ? `${c.label} (e.g. ${c.sampleRoots.join(", ")})` : c.label;
 }
 
 export const UNCHECKED_NOTE = "not yet checked against the grammar";
@@ -44,6 +52,7 @@ export function classPickerFromIndex(
       signature: posSignature({ id, label }, n),
       entryCount: n,
       checkedAgainstGrammar: false,
+      sampleRoots: [],
     });
   }
   return out.sort((a, b) => (a.signature.pos?.id ?? "").localeCompare(b.signature.pos?.id ?? ""));
@@ -57,16 +66,29 @@ const featureText = (f: ClassSignature["features"][number]): string => {
   return `${f.feature.label}=${v}`;
 };
 
-/** Classes from the grammar's ClassCatalog: POS, then features and MPR in brackets. */
-export function classPickerFromCatalog(signatures: readonly ClassSignature[]): ClassChoice[] {
+/**
+ * Classes from the grammar's ClassCatalog. A class PanGloss named (`info`, its `classInfo`: v0.41.0) is labelled with
+ * that name and carries its sample roots; one it did not name is POS, then features and MPR in brackets.
+ */
+export function classPickerFromCatalog(
+  signatures: readonly ClassSignature[],
+  info: Readonly<Record<string, ClassInfo>> = {},
+): ClassChoice[] {
   return signatures
     .map((s) => {
+      const named = info[s.id];
       const extra = [
         ...s.features.filter((f) => f.feature.id !== "__pos__").map(featureText),
         ...s.mpr.map((m) => m.label),
       ];
       const label = `${s.pos?.label ?? "(no part of speech)"}${extra.length ? ` [${extra.join(", ")}]` : ""}`;
-      return { label, signature: s, entryCount: s.entryCount, checkedAgainstGrammar: true };
+      return {
+        label: named?.name ?? label,
+        signature: s,
+        entryCount: s.entryCount,
+        checkedAgainstGrammar: true,
+        sampleRoots: named?.sampleRoots ?? [],
+      };
     })
     .sort((a, b) => a.label.localeCompare(b.label) || (a.signature.id < b.signature.id ? -1 : 1));
 }

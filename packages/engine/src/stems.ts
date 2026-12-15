@@ -1,8 +1,10 @@
+import { mapClassInfo } from "./class-info.ts";
 import { isObj } from "./internal/util.ts";
 import { isClassSignature } from "./roots/document.ts";
 import type { ClassSignature } from "./roots/types.ts";
 import type { ServeResult } from "./serve-client.ts";
 import type {
+  ClassInfo,
   EngineError,
   Result,
   StemChoice,
@@ -44,7 +46,8 @@ function mapParse(raw: unknown): StemParse | undefined {
 const isWireClass = (c: unknown): c is ClassSignature & { properNoun?: boolean } =>
   isClassSignature(c) && /^sig_[0-9a-f]{64}$/.test(c.id);
 
-function mapChoices(raw: unknown[], who: string): Result<StemChoice[]> {
+function mapChoices(raw: unknown[], who: string, classInfo: unknown): Result<StemChoice[]> {
+  if (!isObj(classInfo)) return bad("classInfo must be an object");
   const choices: StemChoice[] = [];
   for (const c of raw) {
     const parse = isObj(c) ? mapParse(c.parse) : undefined;
@@ -62,16 +65,22 @@ function mapChoices(raw: unknown[], who: string): Result<StemChoice[]> {
     // signature that is saved, so the ids it flags are lifted onto the choice.
     const classes: ClassSignature[] = [];
     const names: string[] = [];
+    const info: Record<string, ClassInfo> = {};
     for (const w of c.classes as (ClassSignature & { properNoun?: boolean })[]) {
       const { properNoun: flag, ...signature } = w;
       if (classes.some((k) => k.id === signature.id))
         return bad(`a choice for ${who} lists class ${signature.id} twice`);
       classes.push(signature);
+      const named = mapClassInfo(classInfo[signature.id]);
+      if (!named)
+        return bad(`a choice for ${who} has no valid classInfo for class ${signature.id}`);
+      info[signature.id] = named;
       if (flag === true) names.push(signature.id);
     }
     choices.push({
       stem: c.stem,
       classes,
+      info,
       parse,
       ...(names.length > 0 ? { properNoun: names } : {}),
     });
@@ -80,7 +89,7 @@ function mapChoices(raw: unknown[], who: string): Result<StemChoice[]> {
 }
 
 /** One per-word answer, as a batch result and as the preview both give it. */
-function mapWord(raw: unknown, asked: string | undefined): Result<WordStems> {
+function mapWord(raw: unknown, asked: string | undefined, classInfo: unknown): Result<WordStems> {
   const who = JSON.stringify(asked);
   if (
     !isObj(raw) ||
@@ -91,7 +100,7 @@ function mapWord(raw: unknown, asked: string | undefined): Result<WordStems> {
     typeof raw.complete !== "boolean"
   )
     return bad(`a result is not the answer for ${who}`);
-  const choices = mapChoices(raw.choices, who);
+  const choices = mapChoices(raw.choices, who, classInfo);
   if (!choices.ok) return choices;
   return {
     ok: true,
@@ -123,7 +132,7 @@ export function mapStems(reply: ServeResult, asked: readonly string[]): Result<S
     );
   const out: WordStems[] = [];
   for (const [i, raw] of results.entries()) {
-    const w = mapWord(raw, asked[i]);
+    const w = mapWord(raw, asked[i], reply.classInfo);
     if (!w.ok) return w;
     out.push(w.value);
   }
@@ -151,7 +160,11 @@ export function describeHasStemsBatch(describe: unknown): boolean {
  * parse, none is a no; a stopped answer (`complete: false`) is an error, never a "no".
  */
 export function mapStemPreview(reply: ServeResult): Result<StemPreview> {
-  const word = mapWord(reply, typeof reply.word === "string" ? reply.word : undefined);
+  const word = mapWord(
+    reply,
+    typeof reply.word === "string" ? reply.word : undefined,
+    reply.classInfo,
+  );
   if (!word.ok) return word;
   if (!word.value.complete)
     return {

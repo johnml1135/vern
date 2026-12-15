@@ -14,12 +14,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
 import { afterEach, describe, expect, test } from "vitest";
-import type { ClassSignature, LexiconDocument, SuppliedEntry } from "../src/roots/index.ts";
+import type {
+  ClassChoice,
+  ClassSignature,
+  LexiconDocument,
+  SuppliedEntry,
+} from "../src/roots/index.ts";
 import {
   addRoot,
   checkAgainstProject,
   classPickerFromCatalog,
   classPickerFromIndex,
+  classText,
   emptyDocument,
   encodeSignature,
   fieldWorksLocationProblem,
@@ -313,6 +319,23 @@ describe("class picker", () => {
       signature: s,
       checkedAgainstGrammar: true,
     });
+  });
+
+  test("from a grammar catalog with PanGloss's classInfo: the label is its name and the roots are up to three sample roots, never an id", () => {
+    const s: ClassSignature = { ...sig(NOUN, "Noun"), mpr: [{ id: "m1", label: "class-1" }] };
+    const [one] = classPickerFromCatalog([s], {
+      [s.id]: {
+        name: "class 9/10",
+        parts: [{ kind: "inflectionClass", id: "ic9", name: "class 9/10" }],
+        sampleRoots: ["nyumba", "ndege", "mbwa"],
+      },
+    });
+    expect(one).toMatchObject({ label: "class 9/10", sampleRoots: ["nyumba", "ndege", "mbwa"] });
+    expect(classText(one as ClassChoice)).toBe("class 9/10 (e.g. nyumba, ndege, mbwa)");
+    expect(classText(one as ClassChoice)).not.toMatch(/sig_/);
+    // A class with no roots reads as its name alone.
+    const [bare] = classPickerFromCatalog([s]);
+    expect(classText(bare as ClassChoice)).toBe("Noun [class-1]");
   });
 
   test("posSignature carries the __pos__ feature as PanGloss encodes a POS-only class", () => {

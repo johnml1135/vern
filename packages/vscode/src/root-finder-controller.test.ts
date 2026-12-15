@@ -20,6 +20,9 @@ const VERB = posSignature({ id: "v", label: "verb" }, 2);
 const choice = (stem: string, cls = NOUN, ...more: (typeof NOUN)[]): StemChoice => ({
   stem,
   classes: [cls, ...more],
+  info: Object.fromEntries(
+    [cls, ...more].map((k) => [k.id, { name: k.pos?.label ?? "", parts: [], sampleRoots: [] }]),
+  ),
   parse: { morphemes: [stem], rootIndex: 0 },
 });
 

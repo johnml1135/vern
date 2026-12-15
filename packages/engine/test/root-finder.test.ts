@@ -35,6 +35,9 @@ const choice = (
 ): StemChoice => ({
   stem,
   classes: [cls, ...more],
+  info: Object.fromEntries(
+    [cls, ...more].map((k) => [k.id, { name: k.pos?.label ?? "", parts: [], sampleRoots: [] }]),
+  ),
   parse: { morphemes: [tag], rootIndex: 0 },
 });
 const prop = (word: string, count: number, ...choices: StemChoice[]): WordProposal => ({
@@ -238,6 +241,10 @@ describe("unavailable words", () => {
   });
 });
 
+const INFOS = Object.fromEntries(
+  [NOUN, VERB].map((k) => [k.id, { name: k.pos?.label ?? "", parts: [], sampleRoots: [] }]),
+);
+
 describe("mapStems", () => {
   const reply = (extra: Record<string, unknown>): ServeResult => ({
     id: "1",
@@ -246,6 +253,7 @@ describe("mapStems", () => {
     word: "a",
     form: "written",
     complete: true,
+    classInfo: INFOS,
     ...extra,
   });
   const raw = (word: string, extra: Record<string, unknown> = {}) => ({
@@ -389,7 +397,7 @@ describe("ServeEngine stems and lexicon", () => {
 console.log(JSON.stringify({type:"ready",schema:"pangloss.serve",schemaVersion:4,loadMs:1,diagnostics:[],capabilities:${JSON.stringify(caps)}}));
 require("readline").createInterface({input:process.stdin}).on("line",l=>{
   const r=JSON.parse(l);fs.appendFileSync(${JSON.stringify(log)},l+"\\n");
-  if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,
+  if(r.op==="stems")console.log(JSON.stringify({id:r.id,type:"result",op:"stems",complete:true,classInfo:{[${JSON.stringify(NOUN.id)}]:{name:"noun",parts:[],sampleRoots:[]}},
     results:r.words.map(w=>({word:w,form:"written",status:"choices",complete:true,choices:[{stem:w.slice(0,2),classes:[${JSON.stringify(NOUN)}],parse:{morphemes:[w.slice(0,2)],rootIndex:0}}]}))}));
   else if(r.op==="lexicon")console.log(JSON.stringify({id:r.id,type:"result",op:"lexicon",revision:"rev_1",changed:true,exactMatch:true,compatibleMigration:false,inactiveEntries:[],supersededEntries:[],grammarFingerprint:"sha256_x",entryCount:0,inactive:[]}));
   else console.log(JSON.stringify({id:r.id,type:"result",op:r.op}))})`;
@@ -691,6 +699,7 @@ describe("stems preview (the Other... form)", () => {
     word: "kitabu",
     form: "written",
     complete: true,
+    classInfo: INFOS,
     ...extra,
   });
   it("reads the per-word answer: one choice is a parse, none is a no, a stop is an error", () => {
@@ -743,6 +752,7 @@ describe("mapStems properNoun", () => {
         id: "1",
         type: "result",
         complete: true,
+        classInfo: INFOS,
         results: [
           {
             word: "w",

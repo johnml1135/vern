@@ -1,6 +1,7 @@
 import {
   type AcceptTarget,
   type CheckVerdict,
+  type ClassInfo,
   type ClassSignature,
   classPickerFromCatalog,
   type EngineError,
@@ -421,9 +422,14 @@ export class RootFinderController {
     for (const r of rows) for (const k of r.classes) classes.set(k.id, k);
     for (const p of this.#proposals.values())
       for (const c of p.choices) for (const k of c.classes) classes.set(k.id, k);
-    const labels = new Map(
-      classPickerFromCatalog([...classes.values()]).map((c) => [c.signature.id, c.label]),
+    const info: Record<string, ClassInfo> = {};
+    for (const p of this.#proposals.values())
+      for (const c of p.choices) Object.assign(info, c.info);
+    const picked = new Map(
+      classPickerFromCatalog([...classes.values()], info).map((c) => [c.signature.id, c]),
     );
+    const labels = new Map([...picked].map(([id, c]) => [id, c.label]));
+    const rootsOf = (id: string): string[] => picked.get(id)?.sampleRoots ?? [];
     const projects = this.#deps.projects();
     const matching = this.#matching;
     const refusal = this.#project ? this.#deps.lexiconRefusal(this.#project) : undefined;
@@ -448,7 +454,11 @@ export class RootFinderController {
           classId: (r.classes[0] as ClassSignature).id,
           classLabel:
             labels.get((r.classes[0] as ClassSignature).id) ?? (r.classes[0] as ClassSignature).id,
-          classes: r.classes.map((k) => ({ id: k.id, label: labels.get(k.id) ?? k.id })),
+          classes: r.classes.map((k) => ({
+            id: k.id,
+            label: labels.get(k.id) ?? k.id,
+            sampleRoots: rootsOf(k.id),
+          })),
           wordCount: r.wordCount,
           tokens: r.tokens,
           words: r.words.map((w) => ({
@@ -466,7 +476,7 @@ export class RootFinderController {
           })),
         }),
       ),
-      classes: [...labels].map(([id, label]) => ({ id, label })),
+      classes: [...labels].map(([id, label]) => ({ id, label, sampleRoots: rootsOf(id) })),
       notes: [...this.#notes],
       ...(refusal ? { lexiconRefused: refusal } : {}),
       docsUrl: ROOT_FINDER_DOCS,

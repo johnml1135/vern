@@ -38,6 +38,9 @@ const choice = (
   ...(properNoun ? { properNoun: [cls.id] } : {}),
   stem,
   classes: [cls, ...more],
+  info: Object.fromEntries(
+    [cls, ...more].map((k) => [k.id, { name: k.pos?.label ?? "", parts: [], sampleRoots: [] }]),
+  ),
   parse: { morphemes: [stem], rootIndex: 0 },
 });
 const pick = (c: typeof NOUN): ClassChoice => ({
@@ -45,6 +48,7 @@ const pick = (c: typeof NOUN): ClassChoice => ({
   signature: c,
   entryCount: 1,
   checkedAgainstGrammar: false,
+  sampleRoots: [],
 });
 
 /** A view of an engine with some members replaced; the rest are bound to the original (it has private fields). */
@@ -68,6 +72,7 @@ const entry = (
   features: [],
   mpr: [],
   canonicalEncoding: label,
+  info: { name: label, parts: [], sampleRoots: [] },
   entryCount,
   ...(properNoun ? { properNoun: true as const } : {}),
 });
@@ -227,6 +232,20 @@ describe("Add stem menu", () => {
     );
     // A name's gloss is the name; a common noun's is blank.
     expect(r?.stems.map((s) => s.gloss)).toEqual(["bad", ""]);
+  });
+});
+
+describe("the add-word menu names a class by PanGloss's name and its sample roots", () => {
+  it("shows the name and up to three roots in the title, never an id", async () => {
+    const info = { name: "class 9/10", parts: [], sampleRoots: ["nyumba", "ndege", "mbwa"] };
+    const t = await setup({
+      stems: { bad: [{ ...choice("bad", NOUN), info: { [NOUN.id]: info } }] },
+    });
+    const r = await t.c.fixesFor(doc, 0, "bad");
+    expect(r?.stems[0]?.title).toBe(
+      'Add "bad" as a new word: class 9/10 (e.g. nyumba, ndege, mbwa) (for linguists)',
+    );
+    expect(r?.stems[0]?.title).not.toMatch(/sig_/);
   });
 });
 
@@ -590,10 +609,20 @@ describe("Other... form with the grammar's stem classes (#149)", () => {
     expect(offered).toHaveLength(3);
   });
 
+  it("names each inventory class by PanGloss's name and lists up to three sample roots", async () => {
+    const info = { name: "class 9/10", parts: [], sampleRoots: ["nyumba", "ndege", "mbwa"] };
+    const t = await setup({ stemClasses: [{ ...entry("a", "noun", 3), info }] });
+    const { offered } = await offeredBy(t);
+    expect(offered?.map((c) => [c.label, c.sampleRoots])).toEqual([
+      ["class 9/10", ["nyumba", "ndege", "mbwa"]],
+    ]);
+  });
+
   it("never shows a sig_ id as a label", async () => {
     const t = await setup({ stemClasses: [{ ...entry("a", "noun", 3), pos: null }] });
     const { offered } = await offeredBy(t);
-    expect(offered?.map((c) => c.label)).toEqual(["(no part of speech)"]);
+    expect(offered?.map((c) => c.label)).toEqual(["noun"]);
+    expect(offered?.some((c) => /sig_/.test(c.label))).toBe(false);
   });
 
   it("saves into the picked class and glosses a properNoun class with the name", async () => {

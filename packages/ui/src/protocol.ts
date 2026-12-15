@@ -210,7 +210,7 @@ export interface RootRowState {
   classId: string;
   classLabel: string;
   /** Every class that fits the stem, best first. */
-  classes: { id: string; label: string }[];
+  classes: { id: string; label: string; sampleRoots: string[] }[];
   /** Distinct words explained, and their tokens. */
   wordCount: number;
   tokens: number;
@@ -235,7 +235,7 @@ export interface RootFinderState {
   /** Ranked by words explained, then tokens. */
   rows: RootRowState[];
   /** Classes seen in the proposals, for the Edit form. */
-  classes: { id: string; label: string }[];
+  classes: { id: string; label: string; sampleRoots: string[] }[];
   /** Quiet lines: words PanGloss could not decide, what an accept did. */
   notes: string[];
   /** PanGloss refused the roots file it was handed at start (a grammar-fingerprint mismatch): the added stems are not in use. */

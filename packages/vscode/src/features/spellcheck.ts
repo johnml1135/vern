@@ -667,7 +667,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       const pick = await vscode.window.showQuickPick(
         choices.map((c) => ({
           label: c.label,
-          description: `${c.entryCount} entries${c.checkedAgainstGrammar ? "" : `, ${UNCHECKED_NOTE}`}`,
+          description: `${c.sampleRoots.length > 0 ? `e.g. ${c.sampleRoots.join(", ")}; ` : ""}${c.entryCount} entries${c.checkedAgainstGrammar ? "" : `, ${UNCHECKED_NOTE}`}`,
           choice: c,
         })),
         { placeHolder: "Word class of the stem" },
