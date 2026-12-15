@@ -15,6 +15,7 @@ import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, EntryChoice, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import {
+  anyInside,
   listUnpackedBackups,
   openBackup,
   type RemoveResult,
@@ -810,10 +811,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         void vscode.window.showInformationMessage("Vern: there are no unpacked backups to remove.");
         return none;
       }
-      const open = openProjectPaths().map((p) => resolve(p));
+      const open = openProjectPaths();
+      const inUseNames = new Set<string>();
+      for (const c of copies)
+        if (await anyInside(open, join(backupsFolder, c.name))) inUseNames.add(c.name);
       const picked = await vscode.window.showQuickPick(
         copies.map((c) => {
-          const inUse = open.some((p) => p.startsWith(join(backupsFolder, c.name) + sep));
+          const inUse = inUseNames.has(c.name);
           return {
             label: c.file,
             description: `${formatMegabytes(c.bytes)}, last used ${c.lastUsed.toLocaleDateString()}${inUse ? " (open now, kept)" : ""}`,

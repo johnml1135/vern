@@ -16,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { writeZip } from "../test/fixtures/zip-fixture.ts";
 import {
   DEFAULT_MAX_UNPACKED_BYTES,
+  isInside,
   listBackupProjects,
   listUnpackedBackups,
   openBackup,
@@ -330,7 +331,9 @@ describe("removing unpacked backups and sweeping orphan partial folders (#312)",
       mkdirSync(join(d, "inner"), { recursive: true });
       writeFileSync(join(d, "inner", "x"), "x");
     }
-    utimesSync(old, new Date(Date.now() - 2 * 3600_000), new Date(Date.now() - 2 * 3600_000));
+    const longAgo = new Date(Date.now() - 2 * 3600_000);
+    for (const p of [join(old, "inner", "x"), join(old, "inner"), old])
+      utimesSync(p, longAgo, longAgo);
     expect(await sweepPartialBackups(root)).toEqual(["Crashed-abc123def456.partial-1a2b3c4d"]);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
@@ -339,5 +342,49 @@ describe("removing unpacked backups and sweeping orphan partial folders (#312)",
     // With no age guard a fresh one goes too; a missing root is nothing to sweep.
     expect(await sweepPartialBackups(root, 0)).toEqual(["Busy-abc123def456.partial-5e6f7a8b"]);
     expect(await sweepPartialBackups(join(root, "missing"))).toEqual([]);
+  });
+
+  it("compares the open project's path normalised: a drive-letter case mismatch still counts as inside (Windows)", async () => {
+    expect(
+      await isInside("c:\\Users\\a\\backups\\x-1\\p.fwdata", "C:\\Users\\a\\Backups\\x-1", "win32"),
+    ).toBe(true);
+    expect(
+      await isInside(
+        "C:\\Users\\a\\backups\\x-10\\p.fwdata",
+        "c:\\users\\a\\backups\\x-1",
+        "win32",
+      ),
+    ).toBe(false);
+    // On Linux case matters, and a link to the copy counts as the copy.
+    expect(await isInside("/a/B/p.fwdata", "/a/b", "linux")).toBe(false);
+    const { root, a } = await two();
+    const link = join(tmp(), "link");
+    symlinkSync(a.dir, link, "dir");
+    expect(await isInside(join(link, "My Project.fwdata"), a.dir)).toBe(true);
+    const r = await removeBackups(root, [basename(a.dir)], [join(link, "My Project.fwdata")]);
+    expect(r.removed).toEqual([]);
+    expect(existsSync(a.dir)).toBe(true);
+    // removeBackups with a faked Windows platform and a mismatched drive-letter case keeps the copy.
+    const win = await removeBackups(root, [basename(a.dir)], [a.fwdata.toUpperCase()], "win32");
+    expect(win.removed).toEqual([]);
+  });
+
+  it("does not sweep a partial folder that is being written deep inside, whatever its own time says", async () => {
+    const root = tmp();
+    const partial = join(root, "Slow-abc123def456.partial-1a2b3c4d");
+    mkdirSync(join(partial, "LinkedFiles", "Pictures"), { recursive: true });
+    writeFileSync(join(partial, "LinkedFiles", "Pictures", "big.bin"), "x");
+    const old = new Date(Date.now() - 3 * 3600_000);
+    for (const d of [
+      partial,
+      join(partial, "LinkedFiles"),
+      join(partial, "LinkedFiles", "Pictures"),
+    ])
+      utimesSync(d, old, old);
+    // The file inside was written a minute ago (a slow unpack): the folder is live.
+    expect(await sweepPartialBackups(root)).toEqual([]);
+    expect(existsSync(partial)).toBe(true);
+    utimesSync(join(partial, "LinkedFiles", "Pictures", "big.bin"), old, old);
+    expect(await sweepPartialBackups(root)).toEqual(["Slow-abc123def456.partial-1a2b3c4d"]);
   });
 });

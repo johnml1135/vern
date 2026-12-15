@@ -5,6 +5,7 @@ import {
   mkdir,
   readdir,
   readFile,
+  realpath,
   rename,
   rm,
   stat,
@@ -12,7 +13,7 @@ import {
   utimes,
   writeFile,
 } from "node:fs/promises";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, posix, resolve, sep, win32 } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
@@ -357,6 +358,37 @@ export async function listUnpackedBackups(root: string): Promise<UnpackedBackup[
   );
 }
 
+/** A path as one comparable string: absolute, links resolved where the file exists, case folded on Windows. */
+async function comparable(path: string, platform: NodeJS.Platform): Promise<string> {
+  const p = platform === "win32" ? win32 : posix;
+  let out = p.resolve(path);
+  // A real path only on this machine's own platform (a faked platform has no such files).
+  if (platform === process.platform) out = await realpath(out).catch(() => out);
+  return platform === "win32" ? out.toLowerCase() : out;
+}
+
+/** Is `path` inside the folder `dir`? Both are normalised: resolved, real, and case-folded on Windows (`C:` is `c:`). */
+export async function isInside(
+  path: string,
+  dir: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<boolean> {
+  const p = platform === "win32" ? win32 : posix;
+  return (await comparable(path, platform)).startsWith(
+    `${await comparable(dir, platform)}${p.sep}`,
+  );
+}
+
+/** Is any of `paths` inside `dir`? */
+export async function anyInside(
+  paths: readonly string[],
+  dir: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<boolean> {
+  for (const p of paths) if (await isInside(p, dir, platform)) return true;
+  return false;
+}
+
 export interface RemoveResult {
   removed: string[];
   /** Names left alone, each with the reason in plain words. */
@@ -372,6 +404,7 @@ export async function removeBackups(
   root: string,
   names: readonly string[],
   inUse: readonly string[] = [],
+  platform: NodeJS.Platform = process.platform,
 ): Promise<RemoveResult> {
   const result: RemoveResult = { removed: [], kept: [] };
   const base = resolve(root);
@@ -391,7 +424,7 @@ export async function removeBackups(
       keep("not a finished unpacked backup");
       continue;
     }
-    if (inUse.some((p) => resolve(p).startsWith(dir + sep))) {
+    if (await anyInside(inUse, dir, platform)) {
       keep("it is the project that is open now");
       continue;
     }
@@ -403,9 +436,22 @@ export async function removeBackups(
 
 const PARTIAL = /\.partial-[0-9a-f]{8}$/;
 
+/** The newest modification time anywhere inside `dir` (itself included), so a slow unpack into a subfolder counts. */
+async function newestMtime(dir: string): Promise<number> {
+  const info = await stat(dir).catch(() => undefined);
+  let newest = info?.mtimeMs ?? 0;
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) newest = Math.max(newest, await newestMtime(p));
+    else newest = Math.max(newest, (await lstat(p).catch(() => undefined))?.mtimeMs ?? 0);
+  }
+  return newest;
+}
+
 /**
  * Removes the `<name>.partial-<hex>` folders a crash left in `root`. One touched within `minAgeMs` (default an
- * hour) may be another window's unpack in progress, so it stays. Returns the names removed.
+ * hour, anywhere inside it) may be another window's unpack in progress, so it stays. Returns the names removed.
  */
 export async function sweepPartialBackups(
   root: string,
@@ -422,8 +468,8 @@ export async function sweepPartialBackups(
   for (const d of dirs) {
     if (!d.isDirectory() || d.isSymbolicLink() || !PARTIAL.test(d.name)) continue;
     const dir = join(root, d.name);
-    const info = await stat(dir).catch(() => undefined);
-    if (!info || now - info.mtimeMs < minAgeMs) continue;
+    const newest = await newestMtime(dir);
+    if (newest === 0 || now - newest < minAgeMs) continue;
     await rm(dir, { recursive: true, force: true });
     swept.push(d.name);
   }
