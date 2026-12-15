@@ -85,7 +85,7 @@ suite("vern large Guide in the live editor", () => {
         for (let i = 0; i < 100 && !started; i++) await new Promise((r) => setTimeout(r, 20));
         sub.dispose();
         if (!started) continue;
-        await takeScreenshot("live-guide-large-checking", { theme, settleMs: 300 });
+        await takeScreenshot(`live-guide-large-checking.${theme}`, { theme, settleMs: 300 });
         const open = vscode.workspace.textDocuments.find(
           (d) => d.uri.toString() === uri.toString(),
         );
