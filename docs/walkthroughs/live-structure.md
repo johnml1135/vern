@@ -8,6 +8,9 @@ For: the Writer and the Translator who read and edit a Grammar Guide (`*.fw.md`)
 - A picture (`![alt text](pictures/hut.png)`) is drawn as the image, from a file next to the Guide or inside the workspace (the file's real location, after `..` and links are followed, must be inside the workspace folder). The alt text is read out by a screen reader and shows as a tooltip. A picture is never fetched from the web: an address that starts with `http:`, `https:`, `file:` or `data:` stays as text.
 - A paragraph style (a `::: {custom-style=Quote}` fence) shows only its paragraph. The two fence lines are hidden, and show again, dimmed, on the line the caret is on, like every other piece of markup.
 
+- The style's name (`Quote`) shows as a small label above the paragraph, in the description colour. It is part of the page, not of the file, and a screen reader reads it as "Style: Quote".
+- **Insert picture…** (Ctrl+K Ctrl+Shift+P, Cmd on a Mac; also in the Command Palette as **Vern: Insert a picture from a file (live editor)**) opens a file picker in the Guide's folder that lists only picture files, then asks for the alt text (it starts as the file name without its extension). It writes `![alt](relative/path)` at the caret. A file outside the workspace, or a link that leads out of it, is refused with a note, because the Guide could not draw it; a path with spaces is written as `![alt](<my pictures/hut on hill.png>)`. The file is never copied or moved.
+
 Nothing here changes the file. Typing in a list works as it does in the text editor: Enter on an item starts the next `- ` item.
 
 ## Before you start
