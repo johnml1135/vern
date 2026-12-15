@@ -12,6 +12,7 @@ import {
   placesOf,
   ScanInvalidator,
   SharedScan,
+  shareLabel,
   visibleLanguages,
   WordsController,
   type WordsDeps,
@@ -581,5 +582,43 @@ describe("folder unknown words (#280)", () => {
       ["c.md", undefined, 2],
       ["a.md", 0, 1],
     ]);
+  });
+});
+
+describe("the known share of the Words header (#354)", () => {
+  it("counts the occurrences of Accepted and Unknown words over every language, whatever the filter", async () => {
+    const { c } = setup();
+    await c.refresh();
+    // kitabu is unknown (5), nyumba accepted (2); kalamu ignored, livre and bonjour another language: left out.
+    expect(c.view().share).toEqual({ known: 2, unknown: 5 });
+    await c.setFilter({ pattern: "^k" });
+    expect(c.view().share).toEqual({ known: 2, unknown: 5 });
+  });
+
+  it("rounds down, so 100% only ever means every word", () => {
+    const view = (known: number, unknown: number) => ({
+      status: "done" as const,
+      share: { known, unknown },
+    });
+    expect(shareLabel(view(2, 5), false)).toBe("28% of words known");
+    expect(shareLabel(view(999, 1), false)).toBe("99% of words known");
+    expect(shareLabel(view(7, 0), false)).toBe("100% of words known");
+  });
+
+  it("gives no percent before the words are checked, with nothing to count, or when spell check is off", () => {
+    const share = { known: 2, unknown: 5 };
+    expect(shareLabel({ status: "idle" }, false)).toBeUndefined();
+    expect(shareLabel({ status: "scanning", share }, false)).toBeUndefined();
+    expect(shareLabel({ status: "checking", share }, false)).toBeUndefined();
+    expect(shareLabel({ status: "done", share: { known: 0, unknown: 0 } }, false)).toBeUndefined();
+    expect(shareLabel({ status: "done", share }, true)).toBe("spell check is off");
+  });
+
+  it("names a share over a cut scan partial, N of M words", async () => {
+    const { c } = setup({
+      scan: async () => ({ ok: true, value: { ...scan, truncated: 4 } }),
+    });
+    await c.refresh();
+    expect(shareLabel(c.view(), false)).toBe("Partial: 28% of words known, 5 of 9 words");
   });
 });

@@ -1,6 +1,7 @@
 import {
   type CoverageShare,
   compileWordPattern,
+  coverageComplete,
   coverageText,
   type EngineError,
   type Occurrence,
@@ -198,6 +199,32 @@ export function coverageMessage(c: NonNullable<WordsView["coverage"]>, truncated
   return `${coverageText(c)}${raise.length > 0 ? `; ${raise.join("; ")}` : ""}.`;
 }
 
+/** Tokens of the whole folder the grammar knew and did not know, whatever the filter (#354). */
+export interface KnownShare {
+  known: number;
+  unknown: number;
+}
+
+/**
+ * The Words header's known share, the same rules as the language item (#230): occurrences, rounded down, no
+ * percent before the words are checked or when spell check is off, words in another script left out. A cut scan
+ * says the share is partial and how many of the words it covers (N of M).
+ */
+export function shareLabel(
+  v: Pick<WordsView, "status" | "share" | "coverage">,
+  spellOff: boolean,
+): string | undefined {
+  if (spellOff) return "spell check is off";
+  if (v.status !== "done" || !v.share) return undefined;
+  const total = v.share.known + v.share.unknown;
+  if (total === 0) return undefined;
+  const text = `${Math.floor((v.share.known / total) * 100)}% of words known`;
+  const c = v.coverage;
+  if (!c || coverageComplete(c)) return text;
+  const n = (x: number) => x.toLocaleString("en-US");
+  return `Partial: ${text}, ${n(c.words.searched)} of ${n(c.words.total)} words`;
+}
+
 export interface WordsView {
   status: WordsStatus;
   /** Why the filter or the run failed, shown in the view; never thrown. */
@@ -208,6 +235,8 @@ export interface WordsView {
   languages: LanguageView[];
   /** Distinct wordforms the cap left out. */
   truncated: number;
+  /** Known and unknown tokens of every language; absent before a scan. */
+  share?: KnownShare;
   /** The scan's coverage, the denominator of every count in the view and the report (#220); absent before a scan. */
   coverage?: { words: CoverageShare; files: CoverageShare };
   /** Words classified so far of those the filter keeps, for a progress line. */
@@ -594,12 +623,15 @@ export class WordsController {
   view(): WordsView {
     const test = compileWordPattern(this.#filter);
     const languages: LanguageView[] = [];
+    const share: KnownShare = { known: 0, unknown: 0 };
     for (const g of this.#scan?.groups ?? []) {
       const known = this.#classes.get(g.project ?? "");
       const by = new Map<WordGroupKey, GroupView>();
       for (const key of WORD_GROUPS) by.set(key, { key, words: [], tokens: 0 });
       for (const [word, occ] of g.wordforms) {
         const c = known?.get(word);
+        if (c === "accepted") share.known += occ.count;
+        else if (c === "unknown") share.unknown += occ.count;
         if (!c || (test.ok && !test.value(word))) continue;
         const group = by.get(c) as GroupView;
         group.words.push({ word, count: occ.count, files: occ.perFile.size });
@@ -621,6 +653,7 @@ export class WordsController {
       filter: this.#filter,
       languages,
       truncated: this.#scan?.truncated ?? 0,
+      ...(this.#scan ? { share } : {}),
       ...(this.#scan ? { coverage: scanCoverage(this.#scan) } : {}),
       checked: this.#checked,
       toCheck: this.#toCheck,

@@ -48,6 +48,7 @@ import {
   placesOf,
   ScanInvalidator,
   SharedScan,
+  shareLabel,
   visibleLanguages,
   type WordGroupKey,
   type WordRow,
@@ -85,6 +86,8 @@ export interface WordsDeps {
 
 export interface WordsFeature {
   controller: WordsController;
+  /** The view's header text beside its title (known share, language, filter). For tests (#354). */
+  header(): string | undefined;
   /**
    * Another controller over the same reading (workspace scan, verdicts, other languages, ignore lists) with its
    * own filter, for views that count words their own way (the Root finder). `changed` is called as it moves.
@@ -510,13 +513,17 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     showCollapseAll: true,
   });
 
+  const spellOn = () =>
+    vscode.workspace.getConfiguration("vern").get<boolean>("spell.enabled") !== false;
+
   /** The view's message line: progress, the filter, and any error; an invalid regex is shown here, never thrown. */
   function render(): void {
     const v = controller.view();
     const shown = visibleLanguages(v.languages, language);
     const name = language !== ALL_LANGUAGES && shown.length === 1 ? shown[0]?.label : undefined;
     treeView.description =
-      [name, filterLabel(filter)].filter(Boolean).join(" \u00b7 ") || undefined;
+      [shareLabel(v, !spellOn()), name, filterLabel(filter)].filter(Boolean).join(" \u00b7 ") ||
+      undefined;
     treeView.message = v.error
       ? `Error: ${v.error}`
       : v.status === "scanning"
@@ -678,9 +685,15 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       decide(n, "vern.spell.ignoreWord"),
     ),
   );
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("vern.spell.enabled")) render();
+    }),
+  );
   render();
   return {
     controller,
+    header: () => treeView.description,
     scanStale: (stamp) => stamp.generation !== shared.generation,
     async provenance() {
       const cfg = vscode.workspace.getConfiguration("vern");
