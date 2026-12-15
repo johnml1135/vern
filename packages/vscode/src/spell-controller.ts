@@ -821,10 +821,10 @@ export class SpellController<D extends SpellDoc> {
     const spell = await this.#deps.spellOf(f.project);
     if (!spell) return { finding: f, fixes: [], ...none };
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
-    const [lookup, stems] = await Promise.all([
-      spell.suggestions(word, signal, await this.#suggestLanguages(f, spell)),
-      port ? spell.stemChoices(word, signal) : Promise.resolve(undefined),
-    ]);
+    // One after the other, the stems first: both go through one serial serve with their own deadline, and a
+    // suggest on a busy serve can take longer than VS Code waits for the menu (a cancel then drops the stems too).
+    const stems = port ? await spell.stemChoices(word, signal) : undefined;
+    const lookup = await spell.suggestions(word, signal, await this.#suggestLanguages(f, spell));
     const fixes = quickFixes(lookup, word, (line) => this.#logOnce(line)).slice(0, MAX_FIXES);
     if (lookup.kind === "error" && lookup.error.code === "bad_request") {
       const line = `Vern spell: PanGloss refused the suggest request: ${lookup.error.message}`;
