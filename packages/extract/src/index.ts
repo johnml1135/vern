@@ -12,7 +12,7 @@ export {
   type DocumentFilterSpec,
   formatFor,
   isSearchable,
-  READABLE_DOCUMENT_SELECTOR,
+  PROSE_DOCUMENT_SELECTOR,
   type Reader,
   SEARCHABLE_EXTENSIONS,
 } from "./formats.ts";

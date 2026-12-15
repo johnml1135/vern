@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isSearchable, READABLE_DOCUMENT_SELECTOR, SEARCHABLE_EXTENSIONS } from "@vern/extract";
+import { isSearchable, PROSE_DOCUMENT_SELECTOR, SEARCHABLE_EXTENSIONS } from "@vern/extract";
 import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -12,32 +12,37 @@ const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) a
 };
 const shipped = pkg.contributes.configuration.properties["vern.analysis.documentSelector"]
   ?.default as { language?: string; pattern?: string }[];
+const patterns = shipped.flatMap((f) => (f.pattern ? [f.pattern] : []));
+const ids = shipped.flatMap((f) => (f.language ? [f.language] : []));
 
-// Spell check, hover and the analysis panel work on `vern.analysis.documentSelector`; Words and Search read what the
-// extract package's one table of formats lists. The manifest is static JSON, so these keep the two lists one (#224).
-describe("the default document selector is the list of files Vern reads (#224)", () => {
+// Spell check, hover and the analysis panel work on `vern.analysis.documentSelector`. Its default is the prose and
+// scripture formats of the extract package's one table (a Writer's files); Words and Search read more, data and code
+// among them. The manifest is static JSON, so these keep it equal to the table (#224).
+describe("the default document selector is the prose Vern reads (#224)", () => {
   it("is the manifest's default, entry for entry", () => {
-    expect(shipped).toEqual(READABLE_DOCUMENT_SELECTOR);
+    expect(shipped).toEqual(PROSE_DOCUMENT_SELECTOR);
   });
 
-  it("has a pattern for every extension Words and Search read, and none besides", () => {
-    const patterns = shipped.flatMap((f) => (f.pattern ? [f.pattern] : []));
-    const bare = patterns.map((p) => p.slice(p.lastIndexOf(".") + 1));
-    expect(new Set(bare)).toEqual(new Set(SEARCHABLE_EXTENSIONS));
+  it("has only formats Words and Search read, so the lists cannot drift apart", () => {
+    const bare = new Set(patterns.map((p) => p.slice(p.lastIndexOf(".") + 1)));
+    for (const e of bare) expect(SEARCHABLE_EXTENSIONS, e).toContain(e);
     for (const p of patterns) expect(isSearchable(p.replace("**/*", "x"))).toBe(true);
-  });
-
-  it("has a language id that selects a reader for each of its entries", () => {
-    const ids = shipped.flatMap((f) => (f.language ? [f.language] : []));
-    expect(ids.length).toBeGreaterThan(0);
     for (const id of ids) expect(isSearchable("untitled", id), id).toBe(true);
   });
 
-  it("covers the kinds the issue names: plain text, Markdown, USFM, XML", () => {
-    for (const name of ["a.txt", "a.md", "a.fw.md", "a.usfm", "a.sfm", "a.xml", "a.json"])
-      expect(isSearchable(name), name).toBe(true);
-    const patterns = shipped.map((f) => f.pattern);
-    for (const e of ["txt", "md", "usfm", "sfm", "xml", "json"])
+  it("takes plain text, Markdown, Guide and USFM files", () => {
+    for (const e of ["txt", "md", "fw.md", "usfm", "sfm"])
       expect(patterns, e).toContain(`**/*.${e}`);
+    for (const id of ["plaintext", "markdown", "fwmd"]) expect(ids, id).toContain(id);
+  });
+
+  it("leaves data and code files out: an English .ts or .json file gets no squiggles", () => {
+    for (const e of ["json", "ts", "js", "py", "cs", "rs", "xml", "xlf", "xliff", "tmx", "resx"])
+      expect(patterns, e).not.toContain(`**/*.${e}`);
+    for (const id of ["json", "typescript", "javascript", "python", "csharp", "rust", "xml"])
+      expect(ids, id).not.toContain(id);
+    // Words and Search still read them.
+    expect(isSearchable("app.ts")).toBe(true);
+    expect(isSearchable("data.json")).toBe(true);
   });
 });

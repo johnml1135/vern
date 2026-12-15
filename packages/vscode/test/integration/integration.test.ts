@@ -54,6 +54,7 @@ interface Manifest {
   storyMd: { file: string };
   storyUsfm: { file: string };
   wordListMd: { file: string };
+  notTextFiles: string[];
   planted: Planted[];
   unknown: { word: string; tokens: number; files: { file: string; count: number }[] }[];
   entries: { root: string; suffix: string };
@@ -69,6 +70,9 @@ const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "�
 /** Seconds a step may take on a CI runner (2 cores); several times what it takes on a developer machine. */
 // About five times what a CI runner takes (spell 9.5 s, Search 16 s and 12.6 s, Root finder 4.2 s, hover 0.1 s warm and
 // 4 s on a cold engine locally): a tenfold slowdown, the kind of bug #218 is about, fails; a loaded runner does not.
+/** The longest the extension host may be held while a 56,000-line Markdown file is read (#253). */
+const HOST_BLOCK_LIMIT_MS = 600;
+
 const BUDGET_S = {
   open: 20,
   hover: 15,
@@ -406,6 +410,26 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  test("English prose in a .ts file and a .json file is not spell checked: no findings, not a vernacular document (#224)", async () => {
+    for (const rel of m.notTextFiles) {
+      const doc = await vscode.workspace.openTextDocument(file(rel));
+      await vscode.window.showTextDocument(doc);
+      await sleep(3000);
+      assert.deepStrictEqual(api.spellFindings(doc.uri), [], `${rel}: no findings`);
+      assert.match(
+        api.spellStatusText(),
+        /Spell: off/,
+        `${rel}: the status says spell check is off`,
+      );
+      assert.strictEqual(
+        vscode.languages.getDiagnostics(doc.uri).length,
+        0,
+        `${rel}: no squiggles`,
+      );
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
+
   test("a 56,000-line Markdown file is spell checked in full and the extension host stays free while it is read (#253)", async () => {
     const doc = await vscode.workspace.openTextDocument(file(m.wordListMd.file));
     assert.strictEqual(
@@ -451,7 +475,12 @@ suite("vern integration on the tam sample", () => {
       "the sentinel on the last line is marked",
     );
     assert.ok(found.length > 5_000, `${found.length} findings`);
-    assert.ok(worst < 1500, `the host was blocked for ${worst} ms`);
+    // The reader read the whole file in one piece before #253, holding the host for over a second at this size
+    // (1,225 ms measured on 2.5 MB), so a limit under that proves the parts. CI measured 361 ms with the fix.
+    assert.ok(
+      worst < HOST_BLOCK_LIMIT_MS,
+      `the host was blocked for ${worst} ms (limit ${HOST_BLOCK_LIMIT_MS})`,
+    );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
