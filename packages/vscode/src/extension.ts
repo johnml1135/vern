@@ -49,6 +49,8 @@ import { reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
+import { OpenDocuments } from "./open-documents.ts";
+import { connectOpenDocuments } from "./open-documents-adapter.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import {
   type ChoiceInput,
@@ -928,8 +930,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       )?.[0]?.fsPath,
   };
 
+  // The open documents: one record each, fed by the one adapter (#468). Only Grammar Guides for now; spell, hover and
+  // the language lens widen what is accepted when they move onto it.
+  const openDocuments = new OpenDocuments<vscode.TextDocument>({
+    log: (line) => output.appendLine(line),
+  });
+  context.subscriptions.push({ dispose: () => openDocuments.dispose() });
   const guide = registerGuide(context, {
     shown,
+    docs: openDocuments,
     log: (line) => output.appendLine(line),
     index: () => session.index,
     grammars: () => ({
@@ -956,6 +965,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onProjectChanged: projectChanged.event,
     onEngineReady: engineReady.event,
   });
+
+  // After the readers are registered: opening the documents already open runs their consumers.
+  context.subscriptions.push(
+    connectOpenDocuments(openDocuments, shown, (d) => d.languageId === "fwmd"),
+  );
 
   registerFwmdMarkdown(context);
   const fwmdEditor = registerFwmdEditor(context, {

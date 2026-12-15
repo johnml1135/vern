@@ -19,7 +19,7 @@ import {
 import { CHECKING_NOTE } from "@vern/fwmd-live/host";
 import type { GuidePreview, GuideQueryResult, GuideRunResult, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { type Doc, OpenDocuments, type Read } from "../open-documents.ts";
+import type { Doc, OpenDocuments, Read } from "../open-documents.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
@@ -50,6 +50,8 @@ export interface GuideDeps {
   index(): ProjectIndex | undefined;
   /** One line to the Vern output channel. */
   log(line: string): void;
+  /** The open documents, fed by the adapter (`open-documents-adapter.ts`); the Guide reads those of language `fwmd`. */
+  docs: OpenDocuments<vscode.TextDocument>;
   /** The source `.fwdata` path of the open project (kept in the working copy sidecar, never written to). */
   projectPath(): string | undefined;
   /** The projects an example may be checked against (#95): the open one and the `vern.grammarProjects` already opened. */
@@ -193,13 +195,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       stateOf(rec).omitted = 0;
     },
   );
-  const docs = new OpenDocuments<vscode.TextDocument>({ log: deps.log });
+  const docs = deps.docs;
   const guideReads = docs.reader(guideReader<vscode.TextDocument>(largeWorker, project));
   type GuideDoc = Doc<vscode.TextDocument>;
   const stateOf = (rec: GuideDoc): GuideState => guideReads.state(rec);
   context.subscriptions.push({
     dispose: () => {
-      docs.dispose();
       largeWorker.dispose();
     },
   });
@@ -724,12 +725,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));
     }),
-    vscode.workspace.onDidOpenTextDocument((d) => {
-      if (d.languageId === "fwmd") docs.open(d);
-    }),
-    vscode.workspace.onDidCloseTextDocument((d) => {
-      docs.close(d);
-    }),
     // The files a query searches: a file on disk, another document's unsaved text, or the language settings changed.
     // The Guide's own edits are not a change (its words would only chase themselves); its save is.
     corpusWatcher,
@@ -739,14 +734,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern") || e.affectsConfiguration("files")) workspaceChanged();
     }),
+    // A change to a document that is not a Guide may change what the queries search.
     vscode.workspace.onDidChangeTextDocument((e) => {
-      const doc = e.document;
-      if (e.contentChanges.length === 0) return;
-      if (doc.languageId !== "fwmd") return workspaceChanged();
-      docs.change(
-        doc,
-        e.contentChanges.map((c) => ({ start: c.range.start, end: c.range.end, text: c.text })),
-      );
+      if (e.contentChanges.length > 0 && e.document.languageId !== "fwmd") workspaceChanged();
     }),
     // The outline and lenses on screen move with the edit until the next read arrives; the squiggles VS Code moves itself.
     docs.onChange((rec, changes) => {
@@ -784,7 +774,6 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     vscode.commands.registerCommand("vern.guide.exportExamples", () => exportExamplesCommand()),
     vscode.window.onDidChangeTextEditorVisibleRanges(onVisibleRanges),
   );
-  for (const d of vscode.workspace.textDocuments) if (d.languageId === "fwmd") docs.open(d);
 
   return {
     rpcCalls,
