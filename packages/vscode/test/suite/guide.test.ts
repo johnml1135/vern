@@ -569,6 +569,23 @@ suite("vern guide", () => {
         assert.ok(folds.length >= big.headings, `${folds.length} folds`);
       }
 
+      // #454: a heading the person types appears in the outline (nested, where it was typed) after the next read.
+      const total = count(symbols);
+      const typed = new vscode.WorkspaceEdit();
+      typed.insert(doc.uri, new vscode.Position(doc.lineCount, 0), "\n### Heading typed in 454\n");
+      assert.ok(await vscode.workspace.applyEdit(typed));
+      const outlineCount = async () =>
+        count(
+          await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+            "vscode.executeDocumentSymbolProvider",
+            doc.uri,
+          ),
+        );
+      const limit = Date.now() + 15_000;
+      while ((await outlineCount()) !== total + 1 && Date.now() < limit)
+        await new Promise((r) => setTimeout(r, 100));
+      assert.strictEqual(await outlineCount(), total + 1, "the typed heading is in the outline");
+
       const lenses = await vscode.commands.executeCommand<vscode.CodeLens[]>(
         "vscode.executeCodeLensProvider",
         doc.uri,

@@ -54,15 +54,16 @@ function fakeReader(settle = 0, maxWait = Number.POSITIVE_INFINITY) {
 function setup(settle = 0, maxWait = Number.POSITIVE_INFINITY) {
   const { reader, calls } = fakeReader(settle, maxWait);
   const closed: string[] = [];
+  const logged: string[] = [];
   const docs = new OpenDocuments<FakeDoc, string, { n: number }>({
     reader,
     newState: () => ({ n: 0 }),
-    log: () => {},
+    log: (l) => logged.push(l),
   });
   docs.onClose((d) => closed.push(`${d.key}@${d.version}`));
   const quiet: string[] = [];
   docs.onQuiet((d) => quiet.push(`${d.key}@${d.version}`));
-  return { docs, calls, closed, quiet };
+  return { docs, calls, closed, quiet, logged };
 }
 
 beforeEach(() => {
@@ -207,6 +208,48 @@ describe("OpenDocuments", () => {
     calls.at(-1)?.finish("read of again");
     expect(await read).toEqual({ value: "read of again", version: 2 });
     expect(old.publish(old.version, () => expect.unreachable())).toBe(false);
+  });
+
+  it("a late change from the old document of a reopened file does not reach the new record (#454)", () => {
+    const { docs, quiet } = setup();
+    const first = new FakeDoc("a", "one");
+    docs.open(first);
+    const second = new FakeDoc("a", "again");
+    docs.open(second);
+    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
+    first.edit("one, late");
+    docs.change(first);
+    expect(rec.view).toBe(second);
+    expect(rec.version).toBe(1);
+    expect(rec.signal.aborted).toBe(false);
+    vi.advanceTimersByTime(10_000);
+    expect(quiet).toEqual(["a@1", "a@1"]);
+  });
+
+  it("a consumer that throws is logged and the other consumers still run; a publish that throws is logged too", () => {
+    const { docs, quiet, logged } = setup();
+    docs.onQuiet(() => {
+      throw new Error("consumer broke");
+    });
+    const seen: string[] = [];
+    docs.onQuiet((d) => seen.push(d.key));
+    const doc = new FakeDoc("a", "one");
+    docs.open(doc);
+    expect(quiet).toEqual(["a@1"]);
+    expect(seen).toEqual(["a"]);
+    expect(logged.join("\n")).toContain("consumer broke");
+    doc.edit("two");
+    docs.change(doc);
+    vi.advanceTimersByTime(quietMs(1));
+    expect(seen).toEqual(["a", "a"]);
+    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
+    expect(
+      rec.publish(rec.version, () => {
+        throw new Error("publish broke");
+      }),
+    ).toBe(true);
+    expect(logged.join("\n")).toContain("publish broke");
+    expect(rec.isCurrent(rec.version)).toBe(true);
   });
 
   it("a document opened again without a close replaces the record", () => {

@@ -69,6 +69,37 @@ suite("vern large Guide in the live editor", () => {
     assert.ok(doc && !guide.checking(doc));
     const shown = vscode.languages.getDiagnostics(uri).filter((d) => d.source === "fwmd");
     assert.ok(shown.length <= 2_001, `the Guide's findings are capped, got ${shown.length}`);
+    // #454: edits to a Guide this size (over 160,000 lines) keep its findings, and the outline, read in the worker,
+    // gains what the edits added: three edits in a row, no pause between them, then the new record is in the outline.
+    const findings = () => vscode.languages.getDiagnostics(uri).filter((d) => d.source === "fwmd");
+    const before = findings().length;
+    assert.ok(before > 0);
+    const record = (n: number) =>
+      `\n---\nfwmd: 1\nrecord: "/lists/GDR/GDR-${n}"\nguid: 0a0a0a0a-0000-4000-8000-00000000${n}\nparent: ""\nposition: ${n}\n---\n\n# Edit ${n}\n`;
+    for (const n of [9001, 9002, 9003]) {
+      const edit = new vscode.WorkspaceEdit();
+      edit.insert(uri, new vscode.Position(doc.lineCount, 0), record(n));
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      assert.ok(findings().length > 0, "Problems keeps the last findings while typing");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const names = async () =>
+      JSON.stringify(
+        await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+          "vscode.executeDocumentSymbolProvider",
+          uri,
+        ),
+      );
+    const deadline = Date.now() + 120_000;
+    while (!(await names()).includes("GDR-9003") && Date.now() < deadline) {
+      assert.ok(findings().length > 0, "Problems keeps the last findings until a newer read ends");
+      await new Promise((r) => setTimeout(r, 500));
+    }
+    assert.ok(
+      (await names()).includes("GDR-9003"),
+      "the outline shows the record the last edit added",
+    );
+    assert.ok(findings().length > 0, "Problems has findings after the edits");
     await takeScreenshot("live-guide-large", { theme: "both", settleMs: 1500 });
 
     // The pictures of the wait itself: close the Guide, open it again in each theme and shoot while the status shows.

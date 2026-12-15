@@ -241,6 +241,35 @@ describe("guideQueriesReply and GuideQueryRuns", () => {
     expect(await old).toBeUndefined();
   });
 
+  test("a caller's signal cancels the run; with another caller waiting, one leaving leaves the run going", async () => {
+    const { d } = deps({ search: await loaded() });
+    const doc = guide(text);
+    const gated = () => {
+      let open!: () => void;
+      const gate = new Promise<void>((r) => {
+        open = r;
+      });
+      return { open, d: { ...d, corpus: async (s: AbortSignal) => (await gate, d.corpus(s)) } };
+    };
+    // Alone: the abort cancels the run, nothing half-read comes back.
+    const one = gated();
+    const a = new AbortController();
+    const alone = new GuideQueryRuns().run(key, 1, doc, one.d, a.signal);
+    a.abort();
+    one.open();
+    expect(await alone).toBeUndefined();
+    // Shared: the preview's signal aborts, the Problems panel's run (no signal of its own) finishes.
+    const two = gated();
+    const runs = new GuideQueryRuns();
+    const preview = new AbortController();
+    const first = runs.run(key, 1, doc, two.d, preview.signal);
+    const second = runs.run(key, 1, doc, two.d);
+    preview.abort();
+    two.open();
+    expect(await second).toHaveLength(1);
+    expect(await first).toHaveLength(1);
+  });
+
   test("a search that throws becomes an error result, not a rejection", async () => {
     const { d } = deps({ search: await loaded() });
     const bad = { ...d, corpus: async () => Promise.reject(new Error("disk gone")) };

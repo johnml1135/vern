@@ -64,6 +64,8 @@ export interface GuideCheckDeps {
   loadedEngine(project: string): Pick<PanGlossEngine, "analyze"> | undefined;
   indexOf(project: string): IndexLike | undefined;
   isCurrent?: () => boolean;
+  /** Passed to every engine call: aborting it (an edit, a close) cancels the request in PanGloss. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -83,7 +85,13 @@ export function runGuideChecks(doc: FwmdDocument, deps: GuideCheckDeps): Promise
       return {
         scope: project,
         ...(engine
-          ? { analyze: (w: string) => engine.analyze(w, { detail: "full" }) }
+          ? {
+              analyze: (w: string) =>
+                engine.analyze(w, {
+                  detail: "full",
+                  ...(deps.signal ? { signal: deps.signal } : {}),
+                }),
+            }
           : { unavailable: "engine-not-loaded" as const }),
         ...(index ? { idsOf: formIds(index) } : {}),
       };

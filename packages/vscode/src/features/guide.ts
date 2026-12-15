@@ -315,9 +315,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       checkingChanged.fire();
     }
     void docs.read(rec.key, version).then((r) => {
-      // The findings are positions in this version's text: a read made for an older one is not published.
-      if (r?.version === version) rec.publish(version, () => publishDiagnostics(rec, r.value));
-      stopChecking(rec, version);
+      try {
+        // The findings are positions in this version's text: a read made for an older one is not published.
+        if (r?.version === version) rec.publish(version, () => publishDiagnostics(rec, r.value));
+      } finally {
+        stopChecking(rec, version);
+      }
     });
   };
 
@@ -332,6 +335,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     // A document VS Code keeps after its tab closed is not "open"; only shown working copies are checked.
     if (doc.uri.scheme !== "file" || !deps.shown.isShown(doc)) return;
     const version = rec.version;
+    // An edit or a close aborts this version's signal: the checks' engine calls and the query search stop with it.
+    const signal = rec.signal;
     const run = ++rec.state.problemRuns;
     // One run per document: an engine that became ready or a tab that was shown starts a newer one over the same version.
     const current = () =>
@@ -347,9 +352,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     }
     const [checks, queries] = await Promise.all([
       hasExamples
-        ? runGuideChecks(document, { ...deps.grammars(), isCurrent: current })
+        ? runGuideChecks(document, { ...deps.grammars(), isCurrent: current, signal })
         : undefined,
-      hasQueries ? queryRuns.run(rec.key, version, document, deps.queries()) : undefined,
+      hasQueries ? queryRuns.run(rec.key, version, document, deps.queries(), signal) : undefined,
     ]);
     if (checks?.state === "cancelled" || !current()) return;
     rec.state.queries = queries ? { version, results: queries } : undefined;
@@ -429,8 +434,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const outline = async (doc: vscode.TextDocument): Promise<GuideOutline> => {
     const rec = recordOf(doc);
     const r = await readOf(doc);
-    if (rec && r) rec.state.outline = r.value.outline;
-    return r?.value.outline ?? rec?.state.outline ?? { symbols: [], folds: [] };
+    // A read made on the maximum wait can be for an older version: its lines are not this text's, so the outline
+    // carried through the edits stays until a read of this version arrives.
+    const current = r && rec?.isCurrent(r.version) ? r.value.outline : undefined;
+    if (rec && current) rec.state.outline = current;
+    return current ?? rec?.state.outline ?? { symbols: [], folds: [] };
   };
   const symbols: vscode.DocumentSymbolProvider = {
     provideDocumentSymbols: async (doc) => (await outline(doc)).symbols.map(toSymbol),
@@ -804,7 +812,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       const isQuery = (b: GuideRead["document"]["blocks"][number]) =>
         b.kind === "fence" && b.fence === "motif-query";
       if (!document.blocks.some(isQuery)) return [];
-      const results = await queryRuns.run(rec.key, r.version, document, deps.queries());
+      const results = await queryRuns.run(rec.key, r.version, document, deps.queries(), rec.signal);
       if (!results || !rec.isCurrent(r.version)) return undefined;
       return results.flatMap((result) =>
         document.blocks[result.block]?.range

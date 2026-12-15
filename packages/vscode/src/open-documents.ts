@@ -74,6 +74,8 @@ interface Wanted<R> {
 }
 
 class Entry<V extends DocumentView, R, S> implements OpenDocument<V, R, S> {
+  /** Where a throw from a publish is reported. */
+  log: (line: string) => void = () => {};
   view: V;
   version: number;
   lineCount: number;
@@ -110,7 +112,13 @@ class Entry<V extends DocumentView, R, S> implements OpenDocument<V, R, S> {
   }
   publish(version: number, fn: () => void): boolean {
     if (!this.isCurrent(version)) return false;
-    fn();
+    try {
+      fn();
+    } catch (e) {
+      this.log(
+        `Vern: publishing ${this.key} failed: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
     return true;
   }
 }
@@ -133,6 +141,7 @@ export class OpenDocuments<V extends DocumentView, R, S> {
     const key = view.uri.toString();
     if (this.#records.has(key)) this.close(key);
     const rec = new Entry<V, R, S>(view, this.#opts.newState(view));
+    rec.log = this.#opts.log;
     this.#records.set(key, rec);
     this.#run(rec);
   }
@@ -144,6 +153,8 @@ export class OpenDocuments<V extends DocumentView, R, S> {
       this.open(view);
       return;
     }
+    // A late event from the document of an earlier open of this file is not this record's.
+    if (rec.view !== view) return;
     rec.controller.abort();
     rec.controller = new AbortController();
     rec.view = view;
@@ -196,7 +207,6 @@ export class OpenDocuments<V extends DocumentView, R, S> {
     if (rec.done?.version === version) return Promise.resolve(rec.done);
     if (rec.running?.version === version) return rec.running.promise;
     if (rec.wanted?.version === version) return rec.wanted.promise;
-    rec.wanted?.resolve(undefined);
     let resolve!: (r: Read<R> | undefined) => void;
     const promise = new Promise<Read<R> | undefined>((r) => {
       resolve = r;
@@ -254,7 +264,16 @@ export class OpenDocuments<V extends DocumentView, R, S> {
 
   #run(rec: Entry<V, R, S>): void {
     if (!rec.alive) return;
-    for (const fn of this.#consumers) fn(rec);
+    // One consumer's throw is logged and does not stop the others (or the timer or the event that ran them).
+    for (const fn of this.#consumers) {
+      try {
+        fn(rec);
+      } catch (e) {
+        this.#opts.log(
+          `Vern: a reader of ${rec.key} failed: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+    }
   }
 
   /** Starts the wanted read when the document is quiet (or has waited the maximum), else sets a timer for when it will be. */

@@ -18,7 +18,7 @@ docs.defer(name, fn); docs.invalidate(); docs.dispose();
 
 The central call is `read(key, version)`. The brief's `read(uri, ranges, version, signal)` has no `ranges` here
 because the Guide reads a whole document; the record's own `signal` is the cancel scope, so no caller passes one.
-Block ranges and the engine-facing signal arrive with the spell consumer, whose unit is a paragraph or line batch.
+Block ranges arrive with the spell consumer, whose unit is a paragraph or line batch.
 
 ## What it hides
 
@@ -31,7 +31,12 @@ Block ranges and the engine-facing signal arrive with the spell consumer, whose 
   that is not one document's (a workspace change).
 - **One abort scope per version.** `record.signal` aborts on the next edit and on close. A running read is aborted
   with it, except a read started on the reader's maximum wait (typing that never pauses still gets a read every 10 s
-  on a very large Guide): that one survives edits and says which version it was made for.
+  on a very large Guide): that one survives edits and says which version it was made for. The same signal goes
+  to the Guide's engine calls: the example checks pass it to every `analyze`, and the query search takes it as a
+  caller of a shared run (`GuideQueryRuns.run`), which stops only when every caller has left, so the preview going
+  away does not cancel the Problems panel's search.
+- **A throw is contained.** A consumer or a publish that throws is logged; the other consumers still run. A late
+  event from the old document of a reopened file is ignored.
 - **Small or large.** The reader decides (`features/guide-reader.ts`): a small Guide is parsed on the host, a large
   one in the worker thread after a quiet time. Features see one `GuideAnalysis` (parse, outline, block lines, gloss
   numbers) for one version. `LargeGuideWorker` only runs a job and ends the worker when its signal aborts.
@@ -47,6 +52,4 @@ version is plumbing and the state is a render memo.
 
 ## Not here yet
 
-Slicing a read into caret, visible and idle batches with a time budget and a coverage count (spell's unit); passing
-the signal into `ServeClient` cancel from the Guide's example checks (`checkInterlinears` in `@vern/fwmd` takes
-`isCurrent`, not a signal).
+Slicing a read into caret, visible and idle batches with a time budget and a coverage count (spell's unit).

@@ -88,6 +88,14 @@ describe("guideOutline of a whole-Guide export", () => {
     ]);
   });
 
+  test("a heading typed after the last record is a child of that record's part (#454)", () => {
+    const typed = guideOutline(`${EXPORT}\n# Added heading\n`).symbols;
+    const last = typed[typed.length - 1];
+    expect(last?.name).toBe("GDR-3 Second part");
+    expect(last?.children.map((c) => c.name)).toContain("Added heading");
+    expect(JSON.stringify(typed)).toContain("Added heading");
+  });
+
   test("a heading in a div ends where the div closes, so folds never cross a div's edge", () => {
     expect(spans(folds)).toEqual([
       "0-45", // part GDR-1, which covers its section

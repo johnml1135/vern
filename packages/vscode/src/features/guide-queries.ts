@@ -234,6 +234,8 @@ interface Slot {
   revision: number;
   generation: number;
   abort: AbortController;
+  /** Callers still waiting on the run: one that never passes a signal always counts. The run stops when none is left. */
+  holders: number;
   done: Promise<GuideQueryResult[] | undefined>;
 }
 
@@ -275,14 +277,26 @@ export class GuideQueryRuns {
     for (const s of this.#slots.values()) s.abort.abort();
   }
 
+  /**
+   * A caller that gives a `signal` leaves the run when it aborts (an edit or a close); the run itself stops only when
+   * every caller has left, so the preview going away does not cancel the Problems panel's search.
+   */
   run(
     uri: string,
     revision: number,
     doc: FwmdDocument,
     deps: QueryRunDeps,
+    signal?: AbortSignal,
   ): Promise<GuideQueryResult[] | undefined> {
     const have = this.#slots.get(uri);
-    if (have?.revision === revision && have.generation === this.#generation) return have.done;
+    if (
+      have?.revision === revision &&
+      have.generation === this.#generation &&
+      !have.abort.signal.aborted
+    ) {
+      this.#hold(have, signal);
+      return have.done;
+    }
     have?.abort.abort();
     const abort = new AbortController();
     const done = runGuideQueries(doc, {
@@ -302,8 +316,23 @@ export class GuideQueryRuns {
         );
       },
     );
-    this.#slots.set(uri, { revision, generation: this.#generation, abort, done });
+    const slot: Slot = { revision, generation: this.#generation, abort, holders: 0, done };
+    this.#slots.set(uri, slot);
+    this.#hold(slot, signal);
     return done;
+  }
+
+  #hold(slot: Slot, signal: AbortSignal | undefined): void {
+    if (!signal) {
+      slot.holders++;
+      return;
+    }
+    const leave = () => {
+      if (--slot.holders <= 0) slot.abort.abort();
+    };
+    slot.holders++;
+    if (signal.aborted) leave();
+    else signal.addEventListener("abort", leave, { once: true });
   }
 
   invalidate(): void {

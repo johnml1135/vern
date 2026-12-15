@@ -101,6 +101,24 @@ describe("runGuideChecks", () => {
   });
 });
 
+describe("runGuideChecks signal", () => {
+  test("the signal reaches every engine call, so an abort cancels the request", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const real = await engine();
+    const spy = {
+      analyze: (w: string, o?: { signal?: AbortSignal }) => {
+        seen.push(o?.signal);
+        return real.analyze(w, o);
+      },
+    };
+    const c = new AbortController();
+    const r = await runGuideChecks(DOC, { ...one(spy as never, index(LEX)), signal: c.signal });
+    expect(r.state).toBe("checked");
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((s) => s === c.signal)).toBe(true);
+  });
+});
+
 describe("guideChecksReply", () => {
   const shown = { document: DOC, revision: 3, uri: "file:///a.fw.md" };
   const live =
