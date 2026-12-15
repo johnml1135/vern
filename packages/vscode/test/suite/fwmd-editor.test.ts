@@ -448,6 +448,60 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     marks.dispose();
   });
 
+  test("unsaved typing in the live editor survives a Problems click, a double-click on a finding and Open With Text Editor (#387)", async function () {
+    this.timeout(120_000);
+    const text = bigGuide();
+    const lines = text.split("\n");
+    const wanted = lines.findIndex((l, i) => i >= 40 && /^[A-Za-z][^|\\`]{30,}$/.test(l));
+    const uri = scratch("dirty.fw.md", text);
+    const live = await openLive(driver, uri);
+    await live.focusEditor();
+    await driver.page.keyboard.press("Control+End");
+    const typed = "UNSAVEDTYPING387";
+    await driver.page.keyboard.type(typed);
+    await until(() => live.doc.getText().includes(typed), "typing in the page");
+    assert.ok(live.doc.isDirty, "the typing made the document dirty");
+    const textEditorsOf = () =>
+      vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString());
+    const intact = async (what: string) => {
+      assert.ok(live.doc.getText().includes(typed), `${what}: the typed text is in the document`);
+      assert.ok(live.doc.isDirty, `${what}: the document is still dirty`);
+      assert.strictEqual(
+        vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString())?.getText(),
+        live.doc.getText(),
+        `${what}: one document`,
+      );
+    };
+    const word = lines[wanted]?.trim().split(/\s+/)[0] ?? "";
+    const start = (lines[wanted] ?? "").indexOf(word);
+    const range = new vscode.Range(wanted, start, wanted, start + word.length);
+    const marks = vscode.languages.createDiagnosticCollection("vern-test-dirty");
+    marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
+    try {
+      // 1. A Problems click.
+      await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
+      await sleep(3000);
+      await intact("after a Problems click");
+      assert.strictEqual(textEditorsOf().length, 0, "no text editor was left open");
+      await pageShows(live, typed.slice(0, 8));
+      // 2. A second click on the same row (a double-click).
+      await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
+      await sleep(3000);
+      await intact("after a second click");
+      // 3. Open With > Text Editor, then back.
+      await vscode.commands.executeCommand("vern.fwmd.openText", uri);
+      await until(() => textEditorsOf().length === 1, "the text editor opened by request");
+      await sleep(1500);
+      await intact("after Open With Text Editor");
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      await sleep(1500);
+      await intact("after closing the text editor");
+    } finally {
+      marks.dispose();
+    }
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+  });
+
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
     this.timeout(60_000);
     const uri = scratch("frame.fw.md", read("frame.fw.md"));
