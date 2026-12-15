@@ -881,7 +881,18 @@ suite("vern integration on the tam sample", () => {
         .filter((x) => x.code === "fwmd.syntax.unsupported-markup");
     // Raw HTML is not fwmd: the Guide's diagnostics (and so Problems) get a finding for it.
     await editor.edit((b) => b.insert(new vscode.Position(doc.lineCount, 0), "\n<div>raw</div>\n"));
-    await until(() => rawHtml(doc).length > 0, "the raw HTML's finding", 60_000);
+    const seen = () =>
+      JSON.stringify({
+        lang: doc.languageId,
+        lines: doc.lineCount,
+        version: doc.version,
+        found: vscode.languages.getDiagnostics(doc.uri).map((x) => [x.code, x.source]),
+      });
+    try {
+      await until(() => rawHtml(doc).length > 0, "the raw HTML's finding", 60_000);
+    } catch (e) {
+      throw new Error(`${(e as Error).message} ${seen()}`);
+    }
     assert.ok((await outlineOf(doc)) >= before, "the outline survives the edit");
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await vscode.commands.executeCommand("outline.focus");
