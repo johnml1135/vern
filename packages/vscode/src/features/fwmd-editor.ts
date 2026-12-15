@@ -386,7 +386,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     const text = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
       .find((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
-    if (text) await vscode.window.tabGroups.close(text);
+    if (text && !editor.document.isDirty) await vscode.window.tabGroups.close(text);
     await vscode.commands.executeCommand(
       "vscode.openWith",
       editor.document.uri,
