@@ -274,6 +274,9 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
     const real = { ...api.fwmdEditor.dialogs };
     const driver = await WebviewDriver.connect();
     try {
+      // The first test's live tab is still open and `openLive` takes the first page with lines: close it so this is the one.
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await sleep(1500);
       const live = await openLive(driver, vscode.Uri.file(file));
       const frame = live.frame;
       const before = readdirNames(dir);

@@ -148,15 +148,14 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           "a key on each button",
         );
         const beforeTwo = docText();
-        await sleep(500);
         // #421: the refusal shows once, in the note a pressed key or button gives; the hint beside the buttons says nothing.
-        assert.strictEqual(
-          (
-            await F.locator(".cm-fw-toolbar-hint")
-              .innerText()
-              .catch(() => "")
-          ).trim(),
-          "",
+        await until(
+          async () =>
+            (
+              await F.locator(".cm-fw-toolbar-hint")
+                .innerText()
+                .catch(() => "x")
+            ).trim() === "",
           "no hint for a selection over two lines",
         );
         await hit(button("Link"));
