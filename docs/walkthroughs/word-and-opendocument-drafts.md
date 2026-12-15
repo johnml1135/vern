@@ -11,7 +11,7 @@ For a Writer or a Translator whose drafts are `.docx` (Word) or `.odt` (LibreOff
 
 Open **Words** in the Vern side bar. The words of every draft are counted with the words of the text files, and each word's places list the draft by its file name.
 
-![The Words view with a word that stands in a Word draft: its places list stories/draft.odt](img/words-office-drafts.light.png)
+![The Words view: the word செல்வாள் opened into its places, among them draft.docx:4, paragraph 4 of a Word draft](img/words-office-drafts.light.png)
 
 **What you should see**
 
