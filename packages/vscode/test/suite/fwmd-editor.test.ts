@@ -552,6 +552,20 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       await mixed.shot(join(dir, `caret-on-line-${name}.png`));
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
+      // A Problems click or Find-in-Files hit opens the file at a selection: the caret lands in the live editor (#273).
+      const clicked = scratch("mixed.fw.md", read("mixed-scripts.fw.md"));
+      const reveal = await openLive(driver, clicked);
+      await sleep(800);
+      const at = read("mixed-scripts.fw.md")
+        .split("\n")
+        .findIndex((l) => l.includes("numbers 1234"));
+      await vscode.commands.executeCommand("vscode.open", clicked, {
+        selection: new vscode.Range(at, 0, at, 8),
+      });
+      await sleep(1200);
+      await reveal.shot(join(dir, `reveal-${name}.png`));
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
       const phon = await openLive(driver, scratch("phonology.fw.md", read("phonology.fw.md")));
       await sleep(1200);
       await phon.frame.locator(".cm-fw-block-gloss").first().scrollIntoViewIfNeeded();
