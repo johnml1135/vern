@@ -332,7 +332,7 @@
           "default": 1000,
           "minimum": 1,
           "maximum": 10000,
-          "description": "Total milliseconds PanGloss may spend finding corrections for one word."
+          "description": "Total milliseconds PanGloss may spend finding corrections for one word. Used only with a PanGloss that does not advertise its own times (ready.suggestStaging); a newer PanGloss gives a first answer and then the final one at the times it recommends."
         },
         "vern.spell.suggest.maxSuggestions": {
           "type": "number",
