@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
+import { pictureFontsEnv } from "./picture-fonts.mjs";
 
 if (!process.env.DISPLAY) {
   console.error("DISPLAY is not set: run this under xvfb-run (never on a real desktop).");
@@ -34,8 +35,10 @@ console.log(
   `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );
 // Boxes in a picture are a font-set problem (#362): stop before the run when its text needs a glyph no font has.
+const fontEnv = pictureFontsEnv(Boolean(process.env.VERN_REQUIRE_SCREENSHOTS));
 const fonts = spawnSync("node", [join(root, "scripts/check-picture-fonts.mjs"), resolve(out)], {
   stdio: "inherit",
+  env: { ...process.env, ...fontEnv },
 });
 if (process.env.VERN_REQUIRE_SCREENSHOTS && fonts.status !== 0) process.exit(fonts.status ?? 1);
 const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
@@ -43,6 +46,7 @@ const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
   stdio: "inherit",
   env: {
     ...process.env,
+    ...fontEnv,
     PANGLOSS_BIN: bin,
     VERN_INTEGRATION_WORKSPACE: m.workspace,
     VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),

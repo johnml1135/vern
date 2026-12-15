@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
+import { pictureFontsEnv } from "./picture-fonts.mjs";
 import { changeLimit, maskArgs } from "./readme-compare.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -42,6 +43,7 @@ if (!magick) {
 // masked per picture (`mask` in readme-shots.json) instead of widening the limit.
 const work = mkdtempSync(join(tmpdir(), "vern-readme-shots-"));
 const raw = join(work, "raw");
+const fontEnv = pictureFontsEnv(true);
 try {
   const m = await prepareFixture(join(work, "fixture"), defaultCache());
   // Boxes in a picture are a font-set problem (#362): stop when its text needs a glyph no installed font has.
@@ -50,7 +52,7 @@ try {
     [join(root, "scripts/check-picture-fonts.mjs"), join(work, "fixture")],
     {
       stdio: "inherit",
-      env: { ...process.env, VERN_REQUIRE_SCREENSHOTS: "1" },
+      env: { ...process.env, ...fontEnv, VERN_REQUIRE_SCREENSHOTS: "1" },
     },
   );
   if (fonts.status !== 0) throw new Error("the font set cannot draw the picture text (see above)");
@@ -62,6 +64,7 @@ try {
       stdio: "inherit",
       env: {
         ...process.env,
+        ...fontEnv,
         PANGLOSS_BIN: bin,
         VERN_INTEGRATION_WORKSPACE: m.workspace,
         VERN_INTEGRATION_MANIFEST: join(work, "fixture", "manifest.json"),
