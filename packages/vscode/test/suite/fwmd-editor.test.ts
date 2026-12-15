@@ -393,20 +393,31 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       const scroller = await live.frame.locator(".cm-scroller").first().boundingBox();
       return { box, scroller };
     };
+    // In view and staying there: what the page decorates and measures around the new view settles after the reveal and
+    // moved the line off the top on a slow host (#424), so the line must be in view twice, a settling time apart.
+    const inView = async () => {
+      const { box, scroller } = await placed();
+      return (
+        !!box &&
+        !!scroller &&
+        box.y >= scroller.y &&
+        box.y + box.height <= scroller.y + scroller.height
+      );
+    };
     let seen = await placed();
     await until(
       async () => {
         seen = await placed();
-        const { box, scroller } = seen;
-        return (
-          !!box &&
-          !!scroller &&
-          box.y >= scroller.y &&
-          box.y + box.height <= scroller.y + scroller.height
-        );
+        return inView();
       },
       `the line in view (last: ${JSON.stringify(seen)})`,
       8_000,
+    );
+    await sleep(2_000);
+    seen = await placed();
+    assert.ok(
+      await inView(),
+      `the line stayed in view after the page settled (${JSON.stringify(seen)})`,
     );
     // The caret is on that line: a typed letter lands in it.
     await driver.page.keyboard.type("Q");
