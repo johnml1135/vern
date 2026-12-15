@@ -76,17 +76,15 @@ async function rootFinder(fwdata: string, workspace: string) {
 describe.skipIf(!bin || !tam)(
   "the Root finder on a tam sample copy with a lexical pattern entry (#281)",
   () => {
-    it("without the entry the sample proposes nothing and says why; with it, rows appear, Accept writes them and the words parse", async () => {
+    it("without the entry the sample proposes from its wildcard roots (v0.39.32 and later); with it, rows appear, Accept writes them and the words parse", async () => {
       // The sample as shipped: no pattern entry.
       const plain = copyProject(false);
       const none = await rootFinder(plain.fwdata, join(plain.dir, "ws"));
       try {
         await none.c.open();
         await none.c.run();
-        expect(none.c.state().rows).toEqual([]);
-        expect(none.c.state().notes).toEqual([
-          "This grammar can't propose roots (no lexical pattern entry).",
-        ]);
+        expect(none.c.state().rows.length).toBeGreaterThan(0);
+        expect(none.c.state().notes.join()).not.toContain("can't propose roots");
       } finally {
         await none.engine.dispose();
       }
