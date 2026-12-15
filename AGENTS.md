@@ -16,7 +16,7 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
   The host reaches it through the typed RPC in `ui/src/protocol.ts` and `rpc.ts`.
 - No migrations, no legacy shims, no compat aliases. Delete the old thing.
 - Heavy commands (npm install, builds, tests) run capped:
-  `systemd-run --user --scope -p MemoryMax=8G nice -n 10 <cmd>` (4G for the real binary).
+  `stile run --class normal -- nice -n 10 <cmd>` (stile waits for room itself; `--class urgent` only for a release blocker).
 
 ## Layout
 - `packages/engine`  `PanGlossEngine` + types, `FakeEngine`, `CachingEngine` (the one in-session memo of word analyses, keyed by the grammarId + configHash the engine reports and honouring `cacheable`; the extension wraps every pool engine in it, so panel, hover, Guide checks and search share it; not the persistent O21/O47 verdict store, which lives in PanGloss), `ServeClient` (JSONL over stdio, serial queue; a request takes an AbortSignal and an abort sends serve `cancel`; a line over serve's 1,048,576 bytes is refused before sending), `ServeEngine`, `fake-pangloss.ts`
