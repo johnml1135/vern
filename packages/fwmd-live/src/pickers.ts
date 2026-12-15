@@ -60,8 +60,18 @@ export function linkRefusal(doc: Text, pos: number): string | undefined {
     : undefined;
 }
 
-/** Why a picture cannot be inserted at `pos`, or undefined: a fence takes no pictures. */
+/** Whether `pos` is on a line of the front matter (the `---` block that opens the document). */
+function inFrontMatter(doc: Text, pos: number): boolean {
+  if (doc.line(1).text.trimEnd() !== "---") return false;
+  const at = doc.lineAt(pos).number;
+  for (let n = 2; n <= doc.lines; n++) if (doc.line(n).text.trimEnd() === "---") return at <= n;
+  return false;
+}
+
+/** Why a picture cannot be inserted at `pos`, or undefined: the front matter and a fence take no pictures. */
 export function pictureRefusal(doc: Text, pos: number): string | undefined {
+  if (inFrontMatter(doc, pos))
+    return "A picture cannot go in the file properties at the top: put the caret in a paragraph.";
   return inFence(doc, pos)
     ? "A picture cannot go inside a gloss line or a code block: put the caret in a paragraph."
     : undefined;
