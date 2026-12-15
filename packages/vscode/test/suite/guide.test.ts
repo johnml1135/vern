@@ -291,6 +291,8 @@ suite("vern guide", () => {
     await until(() => mine().length > 0, "the removed-syntax finding");
     // The edit queues a debounced re-check; the close comes before it runs.
     await editor.edit((b) => b.insert(new vscode.Position(8, 0), "\nmore\n"));
+    // Saved, so closing the editor closes the document instead of asking to save it.
+    await doc.save();
     const stray = new Promise<boolean>((resolve) => {
       const sub = vscode.languages.onDidChangeDiagnostics((e) => {
         if (doc.isClosed && e.uris.some((u) => u.toString() === doc.uri.toString())) {
