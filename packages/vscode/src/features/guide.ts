@@ -313,7 +313,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     diagnostics.set(doc.uri, found);
   };
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
-    if (doc.languageId !== "fwmd") return;
+    // A re-check queued by an edit can run after the file closed; publishing then would leave findings for a closed file (#391).
+    if (doc.languageId !== "fwmd" || doc.isClosed) return;
     const version = doc.version;
     if (!isLarge(doc)) return publishDiagnostics(doc, readDoc(doc));
     void readAsync(doc).then((read) => {
