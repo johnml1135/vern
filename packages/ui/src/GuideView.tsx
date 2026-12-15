@@ -1,30 +1,36 @@
 import {
-  analyseGloss,
   type Block,
   blockLinkGuids,
-  type Cell,
-  type FenceBlock,
   type FwmdDocument,
-  findWritingSystem,
-  type GlossBlock,
   type GuideChecks,
   type InterlinearCheck,
   numberExamples,
   type Run,
-  safeHref,
-  tierTag,
   type WritingSystem,
 } from "@vern/fwmd";
 import {
-  type CSSProperties,
   createContext,
+  createElement,
   Fragment,
   type ReactNode,
   useContext,
   useState,
 } from "react";
+import {
+  fenceCardSpec,
+  glossSpec,
+  h,
+  paragraphSpec,
+  queryResultSpec,
+  runSpec,
+  runStyle,
+  type Spec,
+  systemOf,
+  tableSpec,
+  unreadNoteSpec,
+  withBreaks,
+} from "./guide-elements.ts";
 import type { GuideQueryResult, GuideReference } from "./protocol.ts";
-import { reasonText } from "./reasons.ts";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
@@ -33,93 +39,30 @@ type Systems = Record<string, WritingSystem>;
 /** The labels of the document's numbered examples by id (`2`, `2b`): a link written `(2)` to one shows its number (R-L2-8). */
 const ExampleLabels = createContext<ReadonlyMap<string, string>>(new Map());
 
-/** What a view paints for a tag: the language, the direction and the font the front matter gives it. */
-interface SystemLook {
-  lang?: string;
-  dir?: "ltr" | "rtl";
-  font: string;
+/**
+ * A card from the shared element description (guide-elements.ts), as React elements. The live editor draws the same
+ * description as plain DOM, so this file holds no markup of a gloss, a table, a query or a definition card of its own.
+ */
+function Described({ spec }: { spec: Spec }): ReactNode {
+  return describe(spec);
 }
 
-/** An empty tag is text in no declared language (FWMD L1); an explicit `dir` beats the front matter (R-L1-9). */
-function systemOf(systems: Systems, tag: string, dir?: "ltr" | "rtl"): SystemLook {
-  const entry = findWritingSystem(systems, tag);
-  const look: SystemLook = { font: entry?.font ?? "" };
-  if (tag !== "") look.lang = tag;
-  const direction = dir ?? entry?.direction;
-  if (direction) look.dir = direction;
-  return look;
-}
+const camel = (p: string) =>
+  p.startsWith("--") ? p : p.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 
-function runStyle(ws: SystemLook, run: Run): CSSProperties {
-  const style: CSSProperties = {};
-  // A quote or backslash in a font name would end the CSS string early.
-  const font = ws.font.replace(/["\\\p{Cc}]/gu, "");
-  if (font) style.fontFamily = `"${font}", var(--vern-font)`;
-  if (run.props?.bold === "on") style.fontWeight = "bold";
-  if (run.props?.italic === "on") style.fontStyle = "italic";
-  return style;
-}
-
-/** Splits text at hard line breaks (U+2028) into pieces and `<br>`s. */
-function withBreaks(text: string): ReactNode {
-  const parts = text.split(String.fromCharCode(0x2028));
-  return parts.map((p, i) => (
-    // biome-ignore lint/suspicious/noArrayIndexKey: the pieces of one text are positional
-    <Fragment key={i}>
-      {i > 0 ? <br /> : null}
-      {p}
-    </Fragment>
-  ));
+function describe(spec: Spec | string): ReactNode {
+  if (typeof spec === "string") return spec;
+  const props: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(spec.attrs)) {
+    if (v === undefined) continue;
+    if (typeof v === "string") props[k === "class" ? "className" : k] = v;
+    else props.style = Object.fromEntries(Object.entries(v).map(([p, x]) => [camel(p), x]));
+  }
+  return createElement(spec.tag, props, ...spec.children.map(describe));
 }
 
 function RunView({ run, systems }: { run: Run; systems: Systems }) {
-  const labels = useContext(ExampleLabels);
-  const ws = systemOf(systems, run.ws, run.dir);
-  let node: ReactNode = withBreaks(run.text);
-  if (run.props?.superscript === "super") node = <sup>{node}</sup>;
-  else if (run.props?.superscript === "sub") node = <sub>{node}</sub>;
-  const span = (
-    <span
-      className="vern-guide-run"
-      lang={ws.lang}
-      dir={ws.dir}
-      data-ws={run.ws}
-      data-style={run.props?.s133}
-      style={runStyle(ws, run)}
-    >
-      {node}
-    </span>
-  );
-  const exampleId = run.objData?.startsWith("\u0004#") ? run.objData.slice(2) : undefined;
-  const exampleLabel = exampleId !== undefined ? labels.get(exampleId) : undefined;
-  if (exampleId !== undefined && exampleLabel !== undefined) {
-    return (
-      <a className="vern-guide-link vern-guide-example-ref" href={`#${exampleId}`}>
-        ({exampleLabel})
-      </a>
-    );
-  }
-  if (run.link?.guid) {
-    return (
-      <a
-        className="vern-guide-link"
-        href={`#guid-${run.link.guid}`}
-        data-guid={run.link.guid}
-        data-tool={run.link.tool}
-      >
-        {span}
-      </a>
-    );
-  }
-  const href = run.objData?.startsWith("\u0004") ? safeHref(run.objData.slice(1)) : undefined;
-  if (href) {
-    return (
-      <a className="vern-guide-link" href={href} rel="noreferrer noopener">
-        {span}
-      </a>
-    );
-  }
-  return span;
+  return <Described spec={runSpec(run, systems, useContext(ExampleLabels))} />;
 }
 
 function Runs({ runs, systems }: { runs: Run[]; systems: Systems }) {
@@ -134,29 +77,10 @@ function Runs({ runs, systems }: { runs: Run[]; systems: Systems }) {
 }
 
 function Paragraph({ runs, systems }: { runs: Run[]; systems: Systems }) {
-  if (runs.length === 0) return <p className="vern-guide-empty" aria-hidden="true" />;
-  return (
-    <p>
-      <Runs runs={runs} systems={systems} />
-    </p>
-  );
+  return <Described spec={paragraphSpec(runs, systems, useContext(ExampleLabels))} />;
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  agrees: "agrees with the engine",
-  "morphemes-differ": "no analysis uses these morphemes",
-  "glosses-differ": "morphemes found, glosses differ",
-  "not-parsing": "no analysis",
-  unchecked: "not checked",
-};
-const statusLabel = (s: string) => STATUS_LABEL[s] ?? s;
-
-const TIERS_BELOW = ["lt", "ft", "nt"];
-
-/**
- * One gloss (FWMD R-L2-6): a grid with one column per morpheme, the `tx` words spanning their morphemes, and the
- * translation tiers below. An invalid gloss is the text as written (R-L2-5).
- */
+/** A gloss from the shared description; the label is the number as shown. */
 function Gloss({
   block,
   doc,
@@ -164,109 +88,14 @@ function Gloss({
   label,
   check,
 }: {
-  block: GlossBlock;
+  block: Parameters<typeof glossSpec>[0];
   doc: FwmdDocument;
   systems: Systems;
-  /** The example's number, `(2)`, or its letter in a group. */
   label: string | undefined;
   check: InterlinearCheck | undefined;
 }) {
-  const { alignment } = analyseGloss(block, doc);
-  const idProps = block.id ? { id: block.id } : {};
-  if (!alignment) {
-    return (
-      <figure
-        className="vern-guide-gloss"
-        aria-label="Interlinear gloss"
-        data-invalid="true"
-        {...idProps}
-      >
-        <pre className="vern-guide-gloss-invalid">
-          {block.lines
-            .map((l) =>
-              l.marker === ""
-                ? l.text
-                : `\\${l.marker}${l.tag !== undefined ? `-${l.tag}` : ""}  ${l.text}`,
-            )
-            .join("\n")}
-        </pre>
-      </figure>
-    );
-  }
   const defaults = { vernacular: doc.vernacular, analysis: doc.analysis };
-  const tagOf = (l: GlossBlock["lines"][number]) => tierTag(l, defaults) ?? "";
-  const line = (marker: string) => block.lines.find((l) => l.marker === marker);
-  const rowMarkers = ["tx", "mb", "ge", "ps"].filter((m) => line(m) !== undefined);
-  const width = Math.max(
-    1,
-    alignment.words.reduce((n, w) => n + Math.max(1, w.morphs.length), 0),
-  );
-  const starts: number[] = [];
-  let at = 0;
-  for (const w of alignment.words) {
-    starts.push(at);
-    at += Math.max(1, w.morphs.length);
-  }
-  const cell = (marker: string, text: string, col: number, span: number, key: string) => {
-    const l = line(marker);
-    return (
-      <span
-        key={key}
-        className={`vern-guide-il-cell vern-guide-il-${marker}`}
-        data-line={marker}
-        style={{ gridRow: rowMarkers.indexOf(marker) + 1, gridColumn: `${col + 1} / span ${span}` }}
-      >
-        <RunView run={{ text, ws: l ? tagOf(l) : "" }} systems={systems} />
-      </span>
-    );
-  };
-  return (
-    <figure className="vern-guide-gloss" aria-label="Interlinear gloss" {...idProps}>
-      {label ? <span className="vern-guide-gloss-number">{label}</span> : null}
-      <div
-        className="vern-guide-interlinear-grid"
-        style={{ gridTemplateColumns: `repeat(${width}, max-content)` }}
-      >
-        {alignment.words.flatMap((w, wi) => {
-          const col = starts[wi] ?? 0;
-          const out = [cell("tx", w.text, col, Math.max(1, w.morphs.length), `tx${wi}`)];
-          w.morphs.forEach((m, mi) => {
-            out.push(cell("mb", m.mb, col + mi, 1, `mb${wi}.${mi}`));
-            out.push(cell("ge", m.ge, col + mi, 1, `ge${wi}.${mi}`));
-            if (m.ps !== undefined) out.push(cell("ps", m.ps, col + mi, 1, `ps${wi}.${mi}`));
-          });
-          return out;
-        })}
-        {check?.columns.map((c) => (
-          <span
-            key={`check${c.index}`}
-            className="vern-guide-il-check"
-            data-line="check"
-            data-status={c.status}
-            style={{
-              gridRow: rowMarkers.length + 1,
-              gridColumn: `${(starts[c.index] ?? 0) + 1} / span ${Math.max(1, alignment.words[c.index]?.morphs.length ?? 1)}`,
-            }}
-            title={c.reason ?? statusLabel(c.status)}
-            role="img"
-            aria-label={statusLabel(c.status)}
-          />
-        ))}
-      </div>
-      {block.lines
-        .filter((l) => TIERS_BELOW.includes(l.marker))
-        .map((l, i) => (
-          <figcaption
-            // biome-ignore lint/suspicious/noArrayIndexKey: tier lines are positional
-            key={i}
-            className={`vern-guide-il-${l.marker}`}
-            data-line={l.marker}
-          >
-            <RunView run={{ text: l.text, ws: tagOf(l) }} systems={systems} />
-          </figcaption>
-        ))}
-    </figure>
-  );
+  return <Described spec={glossSpec(block, defaults, systems, label, check)} />;
 }
 
 const joinMorphs = (r: { morphemes: string[]; glosses: string[] }) =>
@@ -345,152 +174,6 @@ function EngineCheck({ check }: { check: InterlinearCheck }) {
   );
 }
 
-const ANSWER_LABEL = {
-  confirmed: "uses it",
-  maybe: "maybe",
-  undecided: "undecided",
-  no: "no",
-} as const;
-
-const NOT_RUN: Record<Extract<GuideQueryResult, { state: "not-loaded" }>["reason"], string> = {
-  "no-project": "No FieldWorks project is open.",
-  "no-grammar": "No Vern project has this Guide's language.",
-  "engine-not-loaded":
-    "The project's engine is not started yet. Use Run checks at the top of the Guide in the editor to start it.",
-};
-
-/**
- * The live result of a `motif-query` block (#14): read only, drawn apart from the Guide text, with the counts of
- * every answer the search gave and the first few words. A query vern cannot run says why; nothing is hidden.
- */
-function QueryResultView({ result }: { result: GuideQueryResult }) {
-  return (
-    <aside
-      className="vern-guide-check vern-guide-query"
-      aria-label="Query result"
-      data-source="engine"
-      data-state={result.state}
-    >
-      <strong>Live result</strong> (searched in the workspace files; read only, not Guide text)
-      {result.ignored && result.ignored.length > 0 ? (
-        <p className="vern-guide-check-note">Ignored in Vern: {result.ignored.join(", ")}</p>
-      ) : null}
-      {result.state === "done" ? (
-        <>
-          <p className="vern-guide-query-counts">
-            {result.counts.confirmed} use it, {result.counts.maybe} maybe, {result.counts.undecided}{" "}
-            undecided, {result.counts.no} no, in {result.wordforms} distinct words of {result.files}{" "}
-            file(s).
-            {result.truncated > 0
-              ? ` ${result.truncated} words were not searched (word limit).`
-              : ""}
-            {result.readErrors > 0 ? ` ${result.readErrors} file(s) could not be read.` : ""}
-          </p>
-          {result.hits.length > 0 ? (
-            <table className="vern-guide-query-hits">
-              <thead>
-                <tr>
-                  <th>Word</th>
-                  <th>Answer</th>
-                  <th>Found</th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.hits.map((h) => (
-                  <tr key={h.wordform} data-answer={h.answer}>
-                    <td>{h.wordform}</td>
-                    <td>
-                      {ANSWER_LABEL[h.answer]}
-                      {h.reason ? ` (${reasonText(h.reason)})` : ""}
-                    </td>
-                    <td>
-                      {h.occurrences}
-                      {h.first ? ` (${h.first.path}:${h.first.line + 1})` : ""}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p>No word matched.</p>
-          )}
-          {result.hitsOmitted > 0 ? <p>{result.hitsOmitted} more word(s) not listed.</p> : null}
-        </>
-      ) : result.state === "refused" ? (
-        <p role="alert">
-          <strong>Refused.</strong> {result.message}
-        </p>
-      ) : result.state === "error" ? (
-        <p role="alert">
-          <strong>Cannot run this query.</strong> {result.message}
-        </p>
-      ) : result.state === "not-loaded" ? (
-        <p>
-          <strong>Not run.</strong> {NOT_RUN[result.reason]}
-        </p>
-      ) : (
-        <p>
-          <strong>Not run.</strong> {result.message}
-        </p>
-      )}
-    </aside>
-  );
-}
-
-const FENCE_TITLE: Record<FenceBlock["fence"], string> = {
-  "motif-query": "Query",
-  "motif-claim": "Claim",
-  "motif-show": "Show",
-};
-
-/** A read-only definition card: the block's own text, never run. */
-function FenceCard({ block }: { block: FenceBlock }) {
-  const name = block.entries.find(
-    (e) => e.key === "title" || e.key === "id" || e.key === "query",
-  )?.value;
-  return (
-    <section
-      className="vern-guide-card"
-      data-kind={block.fence}
-      aria-label={`${FENCE_TITLE[block.fence]} definition`}
-    >
-      <header>
-        <span className="vern-guide-card-kind">{FENCE_TITLE[block.fence]}</span>
-        {name ? <span className="vern-guide-card-name">{name}</span> : null}
-      </header>
-      <dl>
-        {block.entries.map((e, i) =>
-          e.key === "" ? (
-            // biome-ignore lint/suspicious/noArrayIndexKey: entries repeat keys (expect) and keep their order
-            <dd key={i} className="vern-guide-card-raw">
-              {e.value}
-            </dd>
-          ) : (
-            // biome-ignore lint/suspicious/noArrayIndexKey: entries repeat keys (expect) and keep their order
-            <div key={i} className="vern-guide-card-entry" data-key={e.key}>
-              <dt>{e.key}</dt>
-              <dd>{e.key === "run" ? <code>{e.value}</code> : e.value}</dd>
-            </div>
-          ),
-        )}
-      </dl>
-    </section>
-  );
-}
-
-function Cells({ cells, systems, as: Tag }: { cells: Cell[]; systems: Systems; as: "th" | "td" }) {
-  return (
-    <>
-      {cells.map((c, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: cells are positional
-        <Tag key={i}>
-          <Runs runs={c} systems={systems} />
-        </Tag>
-      ))}
-    </>
-  );
-}
-
 function BlockView({
   block,
   systems,
@@ -508,6 +191,7 @@ function BlockView({
   checks: GuideChecks | undefined;
   query: GuideQueryResult | undefined;
 }) {
+  const labels = useContext(ExampleLabels);
   switch (block.kind) {
     case "paragraph":
       return <Paragraph runs={block.runs} systems={systems} />;
@@ -574,23 +258,7 @@ function BlockView({
         </div>
       );
     case "table":
-      return (
-        <table className="vern-guide-table">
-          <thead>
-            <tr>
-              <Cells cells={block.header} systems={systems} as="th" />
-            </tr>
-          </thead>
-          <tbody>
-            {block.rows.map((row, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: rows are positional
-              <tr key={i}>
-                <Cells cells={row} systems={systems} as="td" />
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      );
+      return <Described spec={tableSpec(block, systems, labels)} />;
     case "gloss": {
       const check = checks?.interlinears.find((c) => c.block === index && c.member === undefined);
       const n = numbering.blocks[index];
@@ -639,8 +307,8 @@ function BlockView({
       const why = checks?.unsupported.find((u) => u.block === index);
       return (
         <>
-          <FenceCard block={block} />
-          {query ? <QueryResultView result={query} /> : null}
+          <Described spec={fenceCardSpec(block)} />
+          {query ? <Described spec={queryResultSpec(query)} /> : null}
           {why ? (
             <aside className="vern-guide-check" aria-label="Not run in Vern" data-source="engine">
               <strong>Not run in Vern.</strong> {why.reason}
@@ -674,16 +342,18 @@ function ReferenceView({ reference, systems }: { reference: GuideReference; syst
           {p.runs.map((r, j) => {
             const ws = systemOf(systems, r.ws);
             return (
-              <span
+              <Fragment
                 // biome-ignore lint/suspicious/noArrayIndexKey: runs are positional
                 key={j}
-                data-ws={r.ws}
-                lang={ws.lang}
-                dir={ws.dir}
-                style={runStyle(ws, { ...r })}
               >
-                {withBreaks(r.text)}
-              </span>
+                <Described
+                  spec={h(
+                    "span",
+                    { "data-ws": r.ws, lang: ws.lang, dir: ws.dir, style: runStyle(ws, { ...r }) },
+                    ...withBreaks(r.text),
+                  )}
+                />
+              </Fragment>
             );
           })}
         </p>
@@ -691,32 +361,6 @@ function ReferenceView({ reference, systems }: { reference: GuideReference; syst
       {reference.omitted > 0 ? (
         <p className="vern-guide-fw-more">{reference.omitted} more paragraph(s) not shown</p>
       ) : null}
-    </aside>
-  );
-}
-
-/**
- * A line above the Guide when the reader found errors or left part of an export out, so nothing it did not show goes
- * unsaid (#246). The wording holds for a working copy as well as an export.
- */
-function UnreadNote({ findings }: { findings: FwmdDocument["findings"] }) {
-  const unread = findings.filter((f) => f.severity === "error" || f.id.startsWith("fwmd.export."));
-  const first = unread[0];
-  if (!first) return null;
-  return (
-    <aside
-      className="vern-guide-check"
-      aria-label="Could not be read"
-      data-source="reader"
-      role="status"
-    >
-      <strong>
-        {unread.length === 1
-          ? "1 problem in this file."
-          : `${unread.length} problems in this file.`}
-      </strong>{" "}
-      Text the reader could not keep may be missing below or shown as plain text. First:{" "}
-      {first.message} (line {first.range.start.line + 1}). The editor marks each one.
     </aside>
   );
 }
@@ -786,6 +430,7 @@ export function GuideView({
   queries?: readonly GuideQueryResult[] | undefined;
 }) {
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
+  const unread = unreadNoteSpec(document.findings);
   const numbering = numberExamples(document);
   if (!numbered) {
     numbering.byId.clear();
@@ -796,7 +441,7 @@ export function GuideView({
     <ExampleLabels.Provider value={numbering.byId}>
       <article className="vern-guide" aria-label="Guide">
         {onRunChecks ? <RunChecksButton run={onRunChecks} /> : null}
-        <UnreadNote findings={document.findings} />
+        {unread ? <Described spec={unread} /> : null}
         {checks?.note ? (
           <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">
             {checks.note}

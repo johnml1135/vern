@@ -6,7 +6,7 @@ import { liveConfig } from "./config.ts";
 import { buildDecorations, focused, setFocused } from "./decorations.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import { pictureLookup } from "./picture.ts";
-import type { PictureLookup } from "./widgets.tsx";
+import type { PictureLookup } from "./widgets.ts";
 
 const ROOT = "https://file+.vscode-resource.example/ws/";
 /** The host's answer: the file under ROOT, or a note for a path it refuses. */

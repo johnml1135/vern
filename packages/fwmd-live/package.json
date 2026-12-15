@@ -27,10 +27,6 @@
     "@vern/fwmd": "*",
     "@vern/ui": "*"
   },
-  "peerDependencies": {
-    "react": "^19",
-    "react-dom": "^19"
-  },
   "devDependencies": {
     "@types/react": "^19",
     "@types/react-dom": "^19",

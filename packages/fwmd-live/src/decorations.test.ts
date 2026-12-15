@@ -18,7 +18,7 @@ import { liveConfig } from "./config.ts";
 import { buildDecorations, focused } from "./decorations.ts";
 import { glossLabels, setGlossLabels } from "./labels.ts";
 import { fwmdMarkdown } from "./lezer.ts";
-import type { GuideBlockWidget } from "./widgets.tsx";
+import type { GuideBlockWidget } from "./widgets.ts";
 
 const G = (id: string) => `\`\`\`{.gloss #${id}}\n\\tx-seh  ndapalita\n\\ft-en   'x'\n\`\`\``;
 const BAD = "```{.gloss #bad}\n\\tx-seh  a b\n\\xx-en   c\n```";
