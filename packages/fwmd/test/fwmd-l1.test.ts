@@ -42,12 +42,8 @@ describe("FWMD check fixtures: the same code on the same line", () => {
         code: string;
         line: number;
       }[];
-      // A list item holds one paragraph in vern, so a gloss fence inside one is read for its findings and then
-      // reported as unsupported markup, which FWMD does not (VENDORED.md).
-      const inListItem = name === "l2-check-gloss-in-list-item";
       const got = parse(input(name))
         .findings.filter((f) => !f.id.startsWith("vern.")) // Motif's layer, not FWMD's checker
-        .filter((f) => !(inListItem && f.id === "fwmd.syntax.unsupported-markup"))
         .map((f) => ({
           severity: f.severity,
           code: f.id,
