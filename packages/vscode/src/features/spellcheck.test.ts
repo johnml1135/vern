@@ -33,7 +33,10 @@ const h = vi.hoisted(() => {
 vi.mock("vscode", () => ({
   Uri: { parse: (s: string) => ({ toString: () => s }) },
   ThemeColor: class {
-    constructor(readonly id: string) {}
+    id: string;
+    constructor(id: string) {
+      this.id = id;
+    }
   },
   DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
   Diagnostic: class {
@@ -426,10 +429,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     );
     const d = mkDoc("marks.txt", 1, text);
     h.state.editors = [{ document: d, setDecorations: (_t, r) => void h.state.painted.push(r) }];
-    const diags = (await shown(d)) as {
-      range: { start: { character: number }; end: { character: number } };
-      message: string;
-    }[];
+    const diags = (await shown(d)) as unknown as { message: string }[];
     expect(diags).toHaveLength(1);
     expect(diags[0]?.message).toContain("\u0436 (Cyrillic)");
     const last = h.state.painted.at(-1) as {
