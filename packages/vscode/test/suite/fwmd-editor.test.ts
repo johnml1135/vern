@@ -504,6 +504,63 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await vscode.commands.executeCommand("workbench.action.files.revert");
   });
 
+  test("a Problems click on a Guide with unsaved typing leaves no text tab, and closing a text tab by hand keeps the typing (#399)", async function () {
+    this.timeout(120_000);
+    const text = bigGuide();
+    const lines = text.split("\n");
+    const wanted = lines.findIndex((l, i) => i >= 40 && /^[A-Za-z][^|\\`]{30,}$/.test(l));
+    const uri = scratch("dirty399.fw.md", text);
+    const live = await openLive(driver, uri);
+    await live.focusEditor();
+    await driver.page.keyboard.press("Control+End");
+    const typed = "UNSAVEDTYPING399";
+    await driver.page.keyboard.type(typed);
+    await until(() => live.doc.getText().includes(typed), "typing in the page");
+    assert.ok(live.doc.isDirty, "the typing made the document dirty");
+    const textTabs = () =>
+      vscode.window.tabGroups.all
+        .flatMap((g) => g.tabs)
+        .filter(
+          (t) =>
+            t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri.toString(),
+        );
+    const word = lines[wanted]?.trim().split(/\s+/)[0] ?? "";
+    const start = (lines[wanted] ?? "").indexOf(word);
+    const range = new vscode.Range(wanted, start, wanted, start + word.length);
+    const marks = vscode.languages.createDiagnosticCollection("vern-test-399");
+    marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
+    try {
+      await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
+      await sleep(3000);
+      // What the person does with a text tab they find: bring it up and close it. VS Code's save prompt is
+      // answered "Don't Save" in this host (it never shows a dialog under test), which is the worst answer.
+      let closed = 0;
+      for (const tab of textTabs()) {
+        await vscode.window.showTextDocument(live.doc, {
+          viewColumn: tab.group.viewColumn,
+          preserveFocus: false,
+        });
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+        closed++;
+      }
+      await sleep(1500);
+      assert.ok(
+        live.doc.getText().includes(typed),
+        `closing the text tab by hand kept the typing (${closed} text tab(s) closed by hand)`,
+      );
+      assert.ok(live.doc.isDirty, "the document is still dirty");
+      assert.ok(
+        api.fwmdEditor.authorityText(uri)?.includes(typed),
+        "the page's copy of the document still has the typing",
+      );
+      assert.strictEqual(closed, 0, "a Problems click left no text tab to close");
+      assert.strictEqual(textTabs().length, 0, "no text tab is open for the Guide");
+    } finally {
+      marks.dispose();
+    }
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+  });
+
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
     this.timeout(60_000);
     const uri = scratch("frame.fw.md", read("frame.fw.md"));
