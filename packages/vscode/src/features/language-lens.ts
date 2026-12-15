@@ -38,6 +38,7 @@ import {
   type VernacularMarks,
 } from "../vernacular-style.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import { LARGE_GUIDE_LINES } from "./guide-large.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 
 export interface LanguageLensDeps {
@@ -184,6 +185,8 @@ export function register(
     debounceMs: () => settings().debounceMs,
     eligible: (doc) =>
       deps.hasProject() &&
+      // A very large file is not read whole on the host: that froze it for tens of seconds on 5 MB (#264).
+      doc.lineCount < LARGE_GUIDE_LINES &&
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
       deps.analysis()?.isVernDocument(doc) === true,
     async spans(doc, signal) {
