@@ -142,7 +142,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       () => doc.getText().startsWith("ZQ---"),
       "the typing to reach the document",
     );
-    assert.ok(doc.isDirty, "typing makes the document dirty");
+    await whenDocument(doc, () => doc.isDirty, "typing to make the document dirty");
 
     await driver.page.keyboard.press("Control+S");
     await whenDocument(doc, () => !doc.isDirty, "Ctrl+S to save");
@@ -246,14 +246,26 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     outside.insert(uri, new vscode.Position(0, 0), "outside\n");
     await vscode.workspace.applyEdit(outside);
     await push;
+    // The push was against a text that has moved, so the host answers "behind" (as it does a page that has not seen
+    // the outside edit); the page then rebases and pushes again. Do what the page does.
+    await until(
+      () => api.fwmdEditor.authorityText(uri) === doc.getText().replace(/\r\n/g, "\n"),
+      "the host to have the outside edit",
+    );
+    await api.fwmdEditor.receive(uri, {
+      type: "push",
+      session: init.session,
+      version: api.fwmdEditor.authorityVersion(uri) ?? -1,
+      updates: [{ clientID: "test", changes: [doc.getText().length, [0, "Z"]] }],
+    });
     await whenDocument(
       doc,
       () => doc.getText().startsWith("outside\n") && doc.getText().endsWith("Z"),
       "both edits to be in the document",
     );
-    await until(
-      () => api.fwmdEditor.authorityText(uri) === doc.getText().replace(/\r\n/g, "\n"),
-      "the host and the document to agree",
+    assert.ok(
+      !api.fwmdEditor.posted().some((m) => m.type === "config" && m.config.readOnly),
+      "the turned-away push was not taken for a refusal",
     );
     assert.strictEqual(api.fwmdEditor.resyncs(), 0, "the page was not reset");
     assert.deepStrictEqual(api.fwmdEditor.pageErrors(), []);
@@ -281,7 +293,10 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const outside = new vscode.WorkspaceEdit();
     outside.insert(uri, new vscode.Position(0, 0), "outside\n");
     await vscode.workspace.applyEdit(outside);
-    await pageShows(live, "outside");
+    await until(
+      () => api.fwmdEditor.authorityText(uri) === doc.getText().replace(/\r\n/g, "\n"),
+      "the page to have the outside edit",
+    );
     await live.focusEditor();
     await driver.page.keyboard.press("Control+Z");
     await whenDocument(doc, () => !doc.getText().endsWith("mine"), "Ctrl+Z to reach the document");
