@@ -1,7 +1,7 @@
 // #263 slice 2: list bullets, pictures and custom-style fences in the live preview. The text is never changed by drawing.
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CONFIG, liveConfig, setLiveConfig } from "./config.ts";
+import { DEFAULT_CONFIG, type LiveConfig, liveConfig, setLiveConfig } from "./config.ts";
 import { buildDecorations, focused, setFocused } from "./decorations.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 
@@ -17,7 +17,10 @@ function stateOf(doc: string, caret = 0, roots = ROOTS): EditorState {
     extensions: [focused, liveConfig, fwmdMarkdown()],
   });
   state = state.update({
-    effects: [setFocused.of(true), setLiveConfig.of({ ...DEFAULT_CONFIG, imageRoots: roots })],
+    effects: [
+      setFocused.of(true),
+      setLiveConfig.of({ ...DEFAULT_CONFIG, imageRoots: roots } as LiveConfig),
+    ],
   }).state;
   return state;
 }
