@@ -26,6 +26,9 @@ export const STORY = {
   lines: ["அவன் சென்றான்.", "அவள் தட்டச செல்வாள்.", "வருவான் பார்த்தான் நடந்தான்."],
 };
 
+export const STORY_MD = { file: "stories/story.md" };
+export const STORY_USFM = { file: "stories/story.usfm" };
+
 export const SIZES = {
   files: 3000,
   filesPerFolder: 20,
@@ -171,13 +174,31 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
   // A short passage for the walkthrough pictures: grammar words (checked) and one misspelling, on line 2.
   mkdirSync(join(dir, "stories"), { recursive: true });
   writeFileSync(join(dir, STORY.file), `${STORY.lines.join("\n")}\n`);
+  // The same passage as a Markdown file (with an escape, a link and a code span around it) and as USFM, for the
+  // kinds of file spell check reads besides plain text (#224).
+  writeFileSync(
+    join(dir, STORY_MD.file),
+    `# கதை\n\n${STORY.lines.join("  \n")}\n\nSee [the notes](notes.md) and \`code\` \\* here.\n`,
+  );
+  writeFileSync(
+    join(dir, STORY_USFM.file),
+    `\\id GEN story\n\\c 1\n\\p\n${STORY.lines.map((l, i) => `\\v ${i + 1} ${l}`).join("\n")}\n`,
+  );
+  // The word list again as Markdown, 20 lines to a paragraph, the misspelling on the last line: a 56,000-line
+  // Markdown file read in parts (#253).
+  const paragraphs = [];
+  for (let i = 0; i < list.length; i += 20) paragraphs.push(list.slice(i, i + 20).join("\n"));
+  writeFileSync(join(dir, "wordlist/words-56k.md"), `${paragraphs.join("\n\n")}\n`);
 
   return {
     seed,
-    files: sizes.files + 2,
+    files: sizes.files + 5,
     story: { ...STORY, misspellingLine: 1, misspellingColumn: STORY.lines[1].indexOf(MISSPELLING) },
     corpusFiles: sizes.files,
     corpusTokens: tokens,
+    storyMd: { ...STORY_MD },
+    storyUsfm: { ...STORY_USFM },
+    wordListMd: { file: "wordlist/words-56k.md" },
     wordList: {
       file: "wordlist/words-56k.txt",
       lines: list.length,
