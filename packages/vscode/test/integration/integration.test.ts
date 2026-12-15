@@ -287,9 +287,10 @@ suite("vern integration on the tam sample", () => {
     );
     // A search settles every word untraced; a row is traced when the page shows it (#284). Open the page, and the
     // rows it lists get their morph lines.
+    // With the page open while the search runs, a screenful (40) of the shown rows may be traced early (#322).
     assert.ok(
-      o.hits.filter((h) => h.answer === "confirmed").every((h) => h.untraced),
-      "no hit was traced during the search",
+      o.hits.filter((h) => h.answer === "confirmed" && !h.untraced).length <= 40,
+      "at most a screenful of hits was traced during the search",
     );
     await vscode.commands.executeCommand("vern.searchView.focus");
     await until(
@@ -329,12 +330,65 @@ suite("vern integration on the tam sample", () => {
   });
 
   test("morpheme Search for the suffix ான் finds forms of several roots", async () => {
-    const state = await timed("search", "suffix ான் over 3,000 files", async () =>
-      vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
-        query: `entry:${m.entries.suffix}`,
-      }),
-    );
+    // The page is open while this search runs: the rows it shows get their morph lines before the search ends (#322).
+    // The other Vern views step aside so the pictures show the Search rows in the sidebar's whole height.
+    const others = ["vern.words", "vern.rootFinder", "vern.guide"];
+    for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    // A wide sidebar, so the pictures show the rows and not a narrow column.
+    for (let i = 0; i < 10; i++)
+      await vscode.commands.executeCommand("workbench.action.increaseViewWidth");
+    let early = 0;
+    let sawRunning = false;
+    // The page asked for traces while the search ran (this search settles in seconds, so the answers can land just after).
+    let askedWhileRunning = 0;
+    const traceCalls = () => api.rpcCalls.filter((c) => c === "search.trace").length;
+    const callsBefore = traceCalls();
+    const watch = setInterval(() => {
+      const st = api.searchState();
+      if (st.status !== "running") return;
+      sawRunning = true;
+      askedWhileRunning = Math.max(askedWhileRunning, traceCalls() - callsBefore);
+      early = Math.max(
+        early,
+        (st.outcome?.hits ?? []).filter((h) => h.answer === "confirmed" && !h.untraced).length,
+      );
+    }, 200);
+    // A slow search is what the early rows are for (the real one took 96 s): each parse waits 250 ms here, so the
+    // search runs for tens of seconds and the traces have the time to land.
+    api.slowSearchParses(250);
+    const state = await timed("search", "suffix ான் over 3,000 files", async () => {
+      const running = vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>(
+        "vern.searchMorphemes",
+        { query: `entry:${m.entries.suffix}` },
+      );
+      let finished = false;
+      void running.then(() => {
+        finished = true;
+      });
+      // The picture: the running search with its first rows already carrying their morph lines.
+      const give = Date.now() + 240_000;
+      while (!finished && early === 0 && Date.now() < give) await sleep(200);
+      if (!finished && early > 0)
+        await takeScreenshot("search-running-morph-lines", { theme: "both", settleMs: 1500 });
+      return running;
+    }).finally(() => {
+      clearInterval(watch);
+      api.slowSearchParses(0);
+    });
     assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
+    assert.ok(sawRunning, "the search was seen running");
+    console.log(`[integration] rows traced before the search ended: ${early}`);
+    assert.ok(early <= 40, `${early} rows traced while the search ran: at most 40`);
+    assert.ok(
+      early > 0,
+      `no row had its morph line before the search ended (the page asked ${askedWhileRunning} times)`,
+    );
+    await takeScreenshot("search-suffix-rows", { theme: "both", settleMs: 2000 });
+    for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
+    await vscode.commands.executeCommand("workbench.action.decreaseViewSize");
+    for (let i = 0; i < 10; i++)
+      await vscode.commands.executeCommand("workbench.action.decreaseViewWidth");
     const confirmed = new Set(
       (state.outcome?.hits ?? []).filter((h) => h.answer === "confirmed").map((h) => h.wordform),
     );
@@ -343,10 +397,7 @@ suite("vern integration on the tam sample", () => {
     assert.ok(confirmed.size >= SUFFIX_FORMS.length, `${confirmed.size} forms use ான்`);
     // The rows the page shows are traced when it opens (#284); the unit tests pin that rows past the first 200 wait.
     const hits = state.outcome?.hits.filter((h) => h.answer === "confirmed") ?? [];
-    assert.ok(
-      hits.length > 0 && hits.every((h) => h.untraced),
-      "found, and untraced by the search",
-    );
+    assert.ok(hits.length > 0, "confirmed hits found");
     await vscode.commands.executeCommand("vern.searchView.focus");
     await until(
       () =>
@@ -1182,6 +1233,17 @@ suite("vern integration on the tam sample", () => {
     const project = found.l.project;
     assert.ok(project, "the unknown words belong to the tam project");
 
+    // The prescreen sends no foreign-script word to PanGloss (#282), yet they all still show, counted, in the Other
+    // language group: the fixture's English words are in it, each with the tokens and files of a direct read.
+    const otherLanguage = found.l.groups.find((g) => g.key === "other-language");
+    const english = [...direct.keys()].filter((w) => /^[A-Za-z]+$/.test(w));
+    assert.ok(english.length > 0, "the corpus has English words");
+    for (const w of english) {
+      const row = otherLanguage?.words.find((r) => r.word === w);
+      assert.ok(row, `${w} is in the Other language group`);
+      assert.ok(row.count > 0 && row.files > 0, `${w} has its counts`);
+    }
+
     // Every word the view lists, in every group of the language, has exactly the tokens and files a direct read counts.
     assert.ok(found.g.words.length >= m.unknown.length);
     const differ: string[] = [];
@@ -1230,6 +1292,34 @@ suite("vern integration on the tam sample", () => {
       }
     }
 
+    // A word with thousands of places lists them at once (#324): the places behind the Words view come back well
+    // inside a second, and revealing the word does not hang the extension host.
+    const widest = found.l.groups
+      .flatMap((g) => g.words.map((row) => ({ g, row })))
+      .reduce((a, b) => (b.row.files > a.row.files ? b : a));
+    assert.ok(
+      widest.row.files >= 1000,
+      `the widest word is in ${widest.row.files} files, thousands`,
+    );
+    const t0 = performance.now();
+    const places = api.wordPlaces(project, widest.row.word);
+    const listed = performance.now() - t0;
+    assert.strictEqual(places.length, widest.row.files, "one place per file");
+    assert.ok(
+      listed < 1000,
+      `${places.length} places listed in ${Math.round(listed)} ms, under 1 s`,
+    );
+    const t1 = performance.now();
+    await vscode.commands.executeCommand("vern.words.reveal", { project, word: widest.row.word });
+    const revealed = performance.now() - t1;
+    assert.ok(
+      revealed < 5000,
+      `revealing a word with ${places.length} places took ${Math.round(revealed)} ms`,
+    );
+    console.log(
+      `[integration] ${places.length} places: listed ${Math.round(listed)} ms, revealed ${Math.round(revealed)} ms`,
+    );
+
     // Open the first planted word so the picture shows its files and lines.
     await vscode.commands.executeCommand("vern.words.reveal", {
       project,
@@ -1246,6 +1336,22 @@ suite("vern integration on the tam sample", () => {
     });
     const [, toIgnore, toAdd] = m.unknown;
     assert.ok(toIgnore && toAdd);
+    // A planted file of each decided word is open, so its spell marks are there to lose (#324).
+    const openDocs: { word: string; uri: vscode.Uri }[] = [];
+    for (const u of [toIgnore, toAdd]) {
+      const planted = u.files[0];
+      assert.ok(planted, `${u.word} has a planted file`);
+      const doc = await vscode.workspace.openTextDocument(file(planted.file));
+      await vscode.window.showTextDocument(doc, { preview: false });
+      openDocs.push({ word: u.word, uri: doc.uri });
+    }
+    const markedIn = (uri: vscode.Uri, word: string) =>
+      api.spellFindings(uri).some((f) => f.word === word);
+    await until(
+      () => openDocs.every((d) => markedIn(d.uri, d.word)),
+      "the open files to mark the words still unknown",
+      90_000,
+    );
     await vscode.commands.executeCommand("vern.words.ignoreWord", nodeOf(toIgnore.word));
     await vscode.commands.executeCommand("vern.words.addWord", nodeOf(toAdd.word));
     await until(
@@ -1256,6 +1362,17 @@ suite("vern integration on the tam sample", () => {
       "the decided words to leave Unknown",
       60_000,
     );
+    // The spell marks of the open files go with them: Ignore stops marking, Add makes the grammar know the word.
+    await until(
+      () => openDocs.every((d) => !markedIn(d.uri, d.word)),
+      "the open files to stop marking the decided words",
+      90_000,
+    );
+    for (const d of openDocs)
+      assert.ok(
+        !vscode.languages.getDiagnostics(d.uri).some((x) => x.message.includes(d.word)),
+        `${d.word}: no diagnostic is left in ${d.uri.path}`,
+      );
     assert.ok(
       unknownOf()?.g.words.some((w) => w.word === m.unknown[0]?.word),
       "the undecided word stays",

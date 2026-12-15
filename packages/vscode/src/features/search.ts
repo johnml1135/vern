@@ -14,9 +14,11 @@ import {
   type RoutedSearchDeps,
   type SearchLimits,
   type SourceFile,
+  type StreamControl,
   type StreamProgress,
   searchFiles,
   searchFilesRouted,
+  searchMostFrequent,
   searchWorkspaceStream,
   searchWorkspaceStreamRouted,
   traceHits,
@@ -55,6 +57,8 @@ export interface SearchDeps {
 
 export interface SearchFeature {
   state(): SearchState;
+  /** Test only: each untraced parse of the next searches waits this long (ms), so a test can watch a slow search. 0 ends it. */
+  slowParses(ms: number): void;
   /** Forgets the last search: its results, its places and its Problems. For a reload of the grammar (#327). */
   reset(): void;
   /**
@@ -71,6 +75,7 @@ export interface SearchFeature {
     files: SourceFile[],
     uris: ReadonlyMap<string, vscode.Uri>,
     signal: AbortSignal,
+    onProgress?: (p: StreamProgress) => void,
   ): Promise<Result<WorkspaceOutcome>>;
   /**
    * The same files with the uri each was read from, for views that open a place in one (the Words view). Like
@@ -354,7 +359,14 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       openPaths = into.open;
       const limits = searchLimits();
       const candidates = candidatesOf(signal, into);
+      // The run's own hook for tracing shown rows while it parses (#322); gone with the run.
+      const control: StreamControl = {};
+      live = { control, traced: 0 };
+      signal.addEventListener("abort", () => {
+        if (live?.control === control) live = undefined;
+      });
       const shared = {
+        control,
         signal,
         code,
         limits,
@@ -388,11 +400,16 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
           text: file.text,
         });
       if (routing) {
-        const r = await searchWorkspaceStreamRouted(
-          { ...routing, sources: sourcesOf },
-          q.value,
-          candidates,
-          { ...shared, onUnrouted: (path, n) => unrouted.set(path, n) },
+        // The most frequent words when the word limit cuts (#282): a second pass reads the files again.
+        const r = await searchMostFrequent(
+          (extra) =>
+            searchWorkspaceStreamRouted(
+              { ...routing, sources: sourcesOf },
+              q.value,
+              extra.admit ? candidatesOf(signal, into) : candidates,
+              { ...shared, ...extra, onUnrouted: (path, n) => unrouted.set(path, n) },
+            ),
+          limits.maxWordforms,
         );
         showUnrouted();
         return finish(r);
@@ -401,16 +418,21 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ?.ws()
         .filter((w) => w.kind === "vern")
         .map((w) => w.id);
-      const r = await searchWorkspaceStream(
-        (search as Extract<typeof search, { ok: true }>).value,
-        q.value,
-        candidates,
-        {
-          ...shared,
-          ...(vernacular?.length && sources
-            ? { vernacular: vernacularFilter(vernacular, sourcesOf) }
-            : {}),
-        },
+      const r = await searchMostFrequent(
+        (extra) =>
+          searchWorkspaceStream(
+            slowed((search as Extract<typeof search, { ok: true }>).value),
+            q.value,
+            extra.admit ? candidatesOf(signal, into) : candidates,
+            {
+              ...shared,
+              ...extra,
+              ...(vernacular?.length && sources
+                ? { vernacular: vernacularFilter(vernacular, sourcesOf) }
+                : {}),
+            },
+          ),
+        limits.maxWordforms,
       );
       return finish(r);
     },
@@ -474,6 +496,32 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     if (routing && project) return routing.depsFor(project);
     return deps.ensureSearch();
   };
+  /** A VS Code cancellation token as an abort signal, so the engine's one cancel type serves both. */
+  function tokenSignal(token: vscode.CancellationToken): AbortSignal {
+    const c = new AbortController();
+    if (token.isCancellationRequested) c.abort();
+    else token.onCancellationRequested(() => c.abort());
+    return c.signal;
+  }
+  /** Test only (`slowParses`): waits before each untraced parse so a test can see a slow search. */
+  let parseDelayMs = 0;
+  const slowed = (d: WorkspaceDeps): WorkspaceDeps =>
+    parseDelayMs === 0
+      ? d
+      : {
+          ...d,
+          engine: new Proxy(d.engine, {
+            get(target, key) {
+              if (key === "readings")
+                return async (...a: Parameters<typeof target.readings>) => {
+                  await new Promise((r) => setTimeout(r, parseDelayMs));
+                  return target.readings(...a);
+                };
+              const v = Reflect.get(target, key);
+              return typeof v === "function" ? v.bind(target) : v;
+            },
+          }),
+        };
   /** Traces go one after another, and a new search or a closed view cancels them (#284). */
   const traces = new TraceQueue();
 
@@ -481,8 +529,29 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
    * Traces the finished search's hits that are named (their rows are shown), or all of them for an export (#284).
    * A new search, a cancel or a failed trace leaves the rest untraced; a hit never traced is shown without its morph line.
    */
-  function traceShown(named?: readonly { wordform: string; project?: string }[]): Promise<void> {
-    return traces.run(async (signal) => {
+  /** The running search's hook and how many hits it traced early; only the most recent run's. */
+  let live: { control: StreamControl; traced: number } | undefined;
+  /** Rows traced while a search runs, as the page asks (#322); a second cap here in case it asks more. */
+  const LIVE_TRACE_MAX = 40;
+
+  function traceShown(
+    named?: readonly { wordform: string; project?: string }[],
+    progress?: { onProgress(done: number, total: number): void; token: vscode.CancellationToken },
+  ): Promise<void> {
+    if (controller.state.status === "running") {
+      // Shown rows are traced in the running search itself, between its parses (#322).
+      const run = live;
+      if (!run?.control.trace || !named) return Promise.resolve();
+      const some = named.slice(0, Math.max(0, LIVE_TRACE_MAX - run.traced));
+      run.traced += some.length;
+      if (some.length === 0) return Promise.resolve();
+      return run.control.trace(some).then(() => {
+        if (live === run) controller.changed();
+      });
+    }
+    return traces.run(async (queued) => {
+      // The pass stops for the queue (a new search, a closed view) and for the toast's Cancel.
+      const signal = progress ? AbortSignal.any([queued, tokenSignal(progress.token)]) : queued;
       const { status, outcome, query } = controller.state;
       if (status !== "done" || !outcome) return;
       const want = named
@@ -494,7 +563,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       if (hits.length === 0) return;
       const q = parseQueryText(query);
       if (!q.ok) return;
-      await traceHits(depsOfProject, q.value, hits, signal);
+      await traceHits(depsOfProject, q.value, hits, signal, progress?.onProgress);
       // Only the state the traces were made for is told of them.
       if (controller.state.outcome === outcome) controller.changed();
     });
@@ -513,15 +582,38 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         {
           location: vscode.ProgressLocation.Notification,
           title: "Vern: tracing the hits to export",
+          cancellable: true,
         },
-        () => traceShown(),
+        (reporter, token) => {
+          let last = 0;
+          return traceShown(undefined, {
+            token,
+            onProgress: (done, total) => {
+              const pct = Math.floor((done / total) * 100);
+              reporter.report({
+                increment: pct - last,
+                message: `${done.toLocaleString("en")} of ${total.toLocaleString("en")} (${pct}%)`,
+              });
+              last = pct;
+            },
+          });
+        },
       );
-      // A new search cancelled the traces: an export now would lack morph lines.
       if (outcome.hits.some(needsTrace)) {
-        void vscode.window.showInformationMessage(
-          "Vern: the search changed before the export; export again.",
+        // Cancel keeps what was traced; the file then has a morph line for those hits only.
+        if (controller.state.outcome !== outcome) {
+          void vscode.window.showInformationMessage(
+            "Vern: the search changed before the export; export again.",
+          );
+          return;
+        }
+        const left = outcome.hits.filter(needsTrace).length;
+        const pick = await vscode.window.showWarningMessage(
+          `Vern: ${left.toLocaleString("en")} hits are not traced, so the file would lack their morph lines. Export anyway?`,
+          { modal: false },
+          "Export anyway",
         );
-        return;
+        if (pick !== "Export anyway") return;
       }
     }
     const rows = outcome.hits.filter((h) => h.answer !== "no").length;
@@ -676,6 +768,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     }),
   );
   return {
+    slowParses: (ms) => {
+      parseDelayMs = ms;
+    },
     state: () => controller.state,
     reset() {
       controller.reset();
@@ -685,7 +780,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       unrouted.clear();
       problems.clear();
     },
-    async morphemeWords(text, files, read, signal) {
+    async morphemeWords(text, files, read, signal, onProgress) {
       const q = parseQueryText(text);
       if (!q.ok) return q;
       const sources = await deps.languages.sourcesResolver();
@@ -697,6 +792,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         return searchFilesRouted({ ...routing, sources: sourcesOf }, q.value, files, {
           signal,
           code,
+          ...(onProgress ? { onProgress } : {}),
         });
       const search = await deps.ensureSearch();
       if (!search.ok) return search;
@@ -707,6 +803,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return searchFiles(search.value, q.value, files, {
         signal,
         code,
+        ...(onProgress ? { onProgress } : {}),
         ...(vernacular?.length ? { vernacular: vernacularFilter(vernacular, sourcesOf) } : {}),
       });
     },

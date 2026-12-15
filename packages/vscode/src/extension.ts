@@ -124,6 +124,8 @@ export interface VernApi {
   searchExamples(): EntryChoice[] | null;
   /** The morpheme search page's state (features/search.ts). */
   searchState(): SearchState;
+  /** Test only: waits this long (ms) before each untraced parse of the next searches; 0 ends it. */
+  slowSearchParses(ms: number): void;
   /** The Words view's current groups, filter and error (features/words.ts). */
   wordsView(): WordsView;
   /** One word's places in the Words view, one row per file (what the tree lists under the word). */
@@ -1007,6 +1009,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     globalStorage: context.globalStorageUri.fsPath,
     searchExamples: () => entryChoices(session.index, { sample: true }),
     searchState: () => search.state(),
+    slowSearchParses: (ms) => search.slowParses(ms),
     wordsView: () => words.controller.view(),
     wordPlaces: (project, word) => {
       const found = words.controller.wordform(project, word);

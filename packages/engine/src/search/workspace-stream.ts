@@ -12,7 +12,7 @@ import {
 import { type FileCandidate, type FileOmissions, noOmissions } from "./files.ts";
 import { findWordformsIn, type Occurrence, routeSpans } from "./occurrences.ts";
 import { type Lexicon, type ResolvedQuery, type ResolvedToken, resolveQuery } from "./resolve.ts";
-import { confirmWord, type SearchCounts, screenMorphemes } from "./search.ts";
+import { confirmWord, type SearchCounts, screenMorphemes, traceWord } from "./search.ts";
 import {
   lowerCase,
   ORDER,
@@ -70,8 +70,23 @@ export interface StreamOptions {
   partialMs?: number;
   /** Words screened together; default `STREAM_BATCH`. */
   batch?: number;
+  /** Filled with the tokens of every distinct word seen (up to four times the word limit), for `searchMostFrequent`. */
+  countWords?: Map<string, number>;
+  /** Only these words are admitted past the word limit's gate; the others count as omitted (`searchMostFrequent`'s second pass). */
+  admit?: ReadonlySet<string>;
+  /** Set by the stream while it runs, for the host to trace shown rows early (#322). */
+  control?: StreamControl;
   /** What the host's own limits left out before the candidates were offered; added to the outcome's. */
   omitted?: FileOmissions;
+}
+
+/**
+ * What a running search lets its host do (#322): `trace` fills in the morph lines of confirmed hits whose rows are on
+ * screen while the search is still parsing. The stream sets it when it starts; it traces the run's own hits (a partial
+ * outcome only holds copies), one serve call each between the parses, and then pushes a partial at once.
+ */
+export interface StreamControl {
+  trace?: (hits: readonly { wordform: string; project?: string }[]) => Promise<void>;
 }
 
 /** One project's share of a run: its grammar, its words, and the hits found so far. */
@@ -273,6 +288,34 @@ async function runStream(
     return { ok: true, value: undefined };
   }
 
+  /** Traces the named confirmed hits now (#322), each at most once: the hit itself is updated, so the final outcome keeps it. */
+  async function traceLive(want: readonly { wordform: string; project?: string }[]): Promise<void> {
+    let any = false;
+    for (const w of want) {
+      if (signal?.aborted) break;
+      const lane = lanes.get(w.project);
+      const hit = lane?.hits.get(w.wordform);
+      const untraced = hit?.untraced;
+      if (!lane || !hit || !untraced || hit.answer !== "confirmed" || !lane.objects) continue;
+      const r = await traceWord(lane.deps, lane.objects, untraced.form, {
+        ...(signal ? { signal } : {}),
+        restrict: lane.resolved.restrict,
+      });
+      if (!r.ok) break;
+      // The hit may have been traced meanwhile by an earlier, overlapping request.
+      if (hit.untraced) {
+        hit.analyses = r.value;
+        delete hit.untraced;
+        any = true;
+      }
+    }
+    if (any) {
+      lastPartial = Date.now();
+      opts.onPartial?.(outcome(true));
+    }
+  }
+  if (opts.control) opts.control.trace = traceLive;
+
   function partial(): void {
     const now = Date.now();
     if (opts.onPartial && now - lastPartial >= (opts.partialMs ?? 750)) {
@@ -371,6 +414,9 @@ async function runStream(
   /** Adds one file's words to a lane; the text of the file is not needed after this. */
   function take(lane: Lane, found: Awaited<ReturnType<typeof findWordformsIn>>["wordforms"]): void {
     for (const [w, f] of found) {
+      const counts = opts.countWords;
+      if (counts && (counts.has(w) || counts.size < limits.maxWordforms * 4))
+        counts.set(w, (counts.get(w) ?? 0) + f.count);
       const hit = lane.hits.get(w);
       if (hit) {
         hit.occurrenceCount += f.count;
@@ -394,7 +440,7 @@ async function runStream(
       }
       // Screened before and ruled out: nothing to keep.
       if (lane.seen.has(w)) continue;
-      if (distinct >= limits.maxWordforms) {
+      if (distinct >= limits.maxWordforms || (opts.admit && !opts.admit.has(w))) {
         truncated += f.count;
         lane.omitted.add(w);
         continue;
@@ -605,4 +651,24 @@ export async function searchWorkspaceStreamRouted(
   };
   // `onUnrouted` fires as files are routed, so a host can show each file's note while the run goes on.
   return runStream(source, candidates, opts);
+}
+
+/**
+ * A search that, when the word limit cuts words, keeps the most frequent ones instead of the first in file order
+ * (#282). `run` is one search over the same files with the extra options given (it must build its candidates afresh
+ * each call). The first pass counts every word; only when it was cut, a second pass admits the `maxWordforms`
+ * most frequent words (ties by the word). So the common case costs one pass and the capped one costs two.
+ */
+export async function searchMostFrequent(
+  run: (extra: Pick<StreamOptions, "countWords" | "admit">) => Promise<Result<WorkspaceOutcome>>,
+  maxWordforms: number = DEFAULT_SEARCH_LIMITS.maxWordforms,
+): Promise<Result<WorkspaceOutcome>> {
+  const counts = new Map<string, number>();
+  const first = await run({ countWords: counts });
+  if (!first.ok || first.value.truncated === 0) return first;
+  const top = [...counts]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .slice(0, maxWordforms)
+    .map(([w]) => w);
+  return run({ admit: new Set(top) });
 }

@@ -103,12 +103,13 @@ export function scriptsOfTags(tags: readonly string[]): string[] {
 const LETTER = /\p{L}/u;
 const SCRIPT_CACHE = new Map<string, RegExp>();
 
-function inScript(script: string): RegExp {
-  let re = SCRIPT_CACHE.get(script);
+/** One test per word: is any letter of it in `scripts`? (`v` flag: letters intersected with the scripts' class.) */
+function letterIn(scripts: readonly string[]): RegExp {
+  const key = scripts.join(",");
+  let re = SCRIPT_CACHE.get(key);
   if (!re) {
-    // Common and Inherited letters (digits, marks, ZWJ) belong to every script.
-    re = new RegExp(`[^\\p{L}]|[${scriptClass([script])}]`, "u");
-    SCRIPT_CACHE.set(script, re);
+    re = new RegExp(`[\\p{L}&&[${scriptClass(scripts)}]]`, "v");
+    SCRIPT_CACHE.set(key, re);
   }
   return re;
 }
@@ -116,16 +117,11 @@ function inScript(script: string): RegExp {
 /**
  * True when the word has letters and none of them is in one of `scripts`. A word that mixes scripts is
  * not outside (it is a look-alike case, `wrong-script`, which PanGloss reports); no scripts means no
- * answer, so false.
+ * answer, so false. Marks, digits and ZWJ are not letters and decide nothing.
  */
 export function outsideScript(word: string, scripts: readonly string[]): boolean {
   if (scripts.length === 0 || !LETTER.test(word)) return false;
-  const res = scripts.map(inScript);
-  for (const ch of word) {
-    if (!LETTER.test(ch)) continue;
-    if (res.some((re) => re.test(ch))) return false;
-  }
-  return true;
+  return !letterIn(scripts).test(word);
 }
 
 /**

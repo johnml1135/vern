@@ -486,19 +486,25 @@ describe("SearchView results", () => {
     expect(onTrace.mock.calls[1]?.[0][0]).toEqual({ wordform: "w200" });
   });
 
-  it("does not trace while the search runs, or hits already traced (#284)", () => {
-    const o = many(5);
+  it("traces a screenful of the shown rows while the search runs, the rest once it ends, and never a hit already traced (#322)", () => {
+    const o = many(100);
+    const untraced = (n: number) => ({
+      ...o,
+      hits: o.hits.map((h, i) => (i < n ? { ...h, untraced: { form: h.wordform } } : h)),
+    });
     const onTrace = vi.fn();
-    view(
-      {
-        status: "running",
-        outcome: { ...o, hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform } })) },
-      },
-      { onTrace },
-    );
+    view({ status: "running", outcome: untraced(100) }, { onTrace });
+    expect(onTrace).toHaveBeenCalledTimes(1);
+    expect(onTrace.mock.calls[0]?.[0]).toHaveLength(40);
     cleanup();
-    view({ status: "done", outcome: o }, { onTrace });
-    expect(onTrace).not.toHaveBeenCalled();
+    // Once done, the rest of the shown rows are asked for (a fresh view: the host caps what a run traced early).
+    const done = vi.fn();
+    view({ status: "done", outcome: untraced(100) }, { onTrace: done });
+    expect(done.mock.calls[0]?.[0]).toHaveLength(100);
+    cleanup();
+    const none = vi.fn();
+    view({ status: "done", outcome: o }, { onTrace: none });
+    expect(none).not.toHaveBeenCalled();
   });
 
   it("a hit row carries its full analysis text as a tooltip", () => {

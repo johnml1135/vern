@@ -9,6 +9,7 @@ import {
   type ReportLanguage,
   type ReportProvenance,
   type Result,
+  type StreamProgress,
   type WorkspaceOutcome,
   type WorkspaceWords,
 } from "@vern/engine";
@@ -91,7 +92,19 @@ export function scopeLabel(scope: ReportScope, nameOf: (p: string) => string = (
 /** The morpheme section's source: one morpheme query over the same scope, run after the words. */
 export interface MorphemeSection {
   query: string;
-  run(signal: AbortSignal): Promise<Result<{ confirmed: MorphemeWord[]; maybe: number }>>;
+  run(
+    signal: AbortSignal,
+    /** Told as the search goes (#282): words screened, then the survivors parsed. */
+    onProgress?: (p: StreamProgress) => void,
+  ): Promise<Result<{ confirmed: MorphemeWord[]; maybe: number }>>;
+}
+
+/** What the word report's notification says while the morpheme search runs: the survivors parsed so far, once there are any. */
+export function morphemeProgressText(p: StreamProgress): string {
+  const n = (x: number) => x.toLocaleString("en");
+  if (p.confirming)
+    return `Parsing the words that may use the morpheme, ${n(p.confirming.done)} of ${n(p.confirming.total)}`;
+  return `Searching for the morpheme, ${n(p.screened)} of ${n(p.wordforms)} words screened`;
 }
 
 export interface WordReportOptions {
@@ -107,6 +120,8 @@ export interface WordReportOptions {
   morpheme?: MorphemeSection;
   /** The grammars and settings the verdicts came from, read when the report is made (#223). */
   provenance?(): Promise<ReportProvenance>;
+  /** Called as the morpheme search advances (#282). */
+  onMorphemeProgress?(p: StreamProgress): void;
   /** Called as the scan and the checks advance. */
   onProgress?(view: WordsView): void;
 }
@@ -267,7 +282,7 @@ export async function generateWordReport(
     // Cancelled before or during the search: the finished word report stays, marked, with the section skipped.
     const r = opts.signal.aborted
       ? ({ ok: false, error: { code: "cancelled", message: "cancelled" } } as const)
-      : await opts.morpheme.run(opts.signal);
+      : await opts.morpheme.run(opts.signal, opts.onMorphemeProgress);
     if (!r.ok && r.error.code === "cancelled" && !input.incomplete)
       input.incomplete = "cancelled during the morpheme search";
     input.morpheme = r.ok

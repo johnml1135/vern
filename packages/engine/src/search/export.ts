@@ -1,3 +1,4 @@
+import { formulaSafe } from "../internal/util.ts";
 import type { Analysis } from "../types.ts";
 import { coverageText } from "./coverage.ts";
 import type { WorkspaceHit, WorkspaceOutcome } from "./workspace.ts";
@@ -36,8 +37,11 @@ export function exportRow(hit: WorkspaceHit): string[] {
   ];
 }
 
-const tsvCell = (s: string) => s.replace(/[\t\r\n]+/g, " ");
-const csvCell = (s: string) => (/[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s);
+const tsvCell = (s: string) => formulaSafe(s).replace(/[\t\r\n]+/g, " ");
+const csvCell = (s: string) => {
+  const t = formulaSafe(s);
+  return /[",\r\n]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t;
+};
 
 /**
  * What the export covers, as one comment line above the header: the coverage ("Partial: searched ... of ..."), and

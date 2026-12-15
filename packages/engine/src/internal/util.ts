@@ -14,3 +14,9 @@ export const primary = (tag: string): string => tag.toLowerCase().split("-")[0] 
 
 /** Lets timers and I/O run; used between files so a large workspace cannot freeze the host. */
 export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+/**
+ * A cell of an export a spreadsheet will open: one starting with `=`, `+`, `-`, `@` is read as a formula, so it gets a
+ * leading apostrophe (the OWASP guard) and shows as text (#284).
+ */
+export const formulaSafe = (cell: string): string => (/^[=+\-@]/.test(cell) ? `'${cell}` : cell);

@@ -1,6 +1,6 @@
 # Every unrecognized word of a folder
 
-For a Translator or a Writer who has a whole book (27 to 66 files) or a folder of drafts and wants one list of every word the grammar does not recognise, with where each one is. At the end you have gone through the list, fixed the typos in the files, and told Vern which words are fine. The pictures use the public Tamil sample grammar and a generated folder of 3,000 files.
+For a Translator or a Writer who has a whole book (27 to 66 files) or a folder of drafts and wants one list of every word the grammar does not recognize, with where each one is. At the end you have gone through the list, fixed the typos in the files, and told Vern which words are fine. The pictures use the public Tamil sample grammar and a generated folder of 3,000 files.
 
 Spell check marks the file you have open. This list covers every file in the folder, open or not.
 
@@ -20,6 +20,10 @@ Under your language you will see the groups **Unknown**, **Accepted**, **Other l
 - **Unknown** says how many words and how many occurrences it holds.
 - Each word shows its count and its files: `3 in 2 files`. The most frequent words come first. Typos are usually the words with 1 or 2 occurrences; names and new words are the ones that come back.
 - The line under the list says how many words and files Vern read. If it says "raise vern.words.maxWordforms" or "raise vern.search.maxFiles", the folder was bigger than the limits, and the list is not complete.
+
+## One book at a time
+
+The Unknown group is one list for the whole folder. To see the unrecognized words of one book, right-click the book's folder in the Explorer and choose **Vern: Word Report**. It lists that folder's unknown words, with their first places, and its counts file (**Save counts as TSV**) has every word of the folder with its tokens and files, so a book's words can be sorted and filtered in a spreadsheet. If your book is in one folder with the others, move or copy its files into their own folder first. Vern does not group the Words list by file: a Translator who needs it files an issue with the folder layout they have.
 
 **If it does not work**
 
@@ -57,7 +61,7 @@ Both are the same choices as in the spell check's quick fix menu, and the word l
 
 ### Translator
 
-At the keyboard: finishing a book before the consultant check, 27 to 66 files, 30,000 to 150,000 tokens, 5,000 to 15,000 distinct words. The steps work: one list for the whole folder, counts to tell a typo (1 or 2 occurrences, one file) from a new name (many), and a click to the place. Gap: the list is not grouped by book file ([#311](https://github.com/johnml1135/vern/issues/311)); the Word Report scopes by folder (right-click a folder in the Explorer).
+At the keyboard: finishing a book before the consultant check, 27 to 66 files, 30,000 to 150,000 tokens, 5,000 to 15,000 distinct words. The steps work: one list for the whole folder, counts to tell a typo (1 or 2 occurrences, one file) from a new name (many), and a click to the place. To ask "which unrecognized words are in Mark?", put each book in its own folder and use the Word Report for that folder (the next section); the list here is one list for the whole folder, on purpose ([#311](https://github.com/johnml1135/vern/issues/311)).
 
 ### Writer
 

@@ -1,3 +1,4 @@
+import { formulaSafe } from "../internal/util.ts";
 import { languageBreakdown, wordCharacters } from "../language/breakdown.ts";
 import { coverageText } from "../search/coverage.ts";
 import type { SearchCoverage } from "../search/workspace.ts";
@@ -334,7 +335,7 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
   return `${out.join("\n").trimEnd()}\n`;
 }
 
-const tsvCell = (v: string | number) => String(v).replace(/[\t\r\n]+/g, " ");
+const tsvCell = (v: string | number) => formulaSafe(String(v)).replace(/[\t\r\n]+/g, " ");
 
 /**
  * Every word of every language with its status, tokens and files, one row each (#223): the full counts the

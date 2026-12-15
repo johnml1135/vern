@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   generateWordReport,
   inScope,
+  morphemeProgressText,
   morphemeSectionOf,
   provenanceOf,
   REPORT_PLACES,
@@ -171,6 +172,36 @@ describe("generateWordReport", () => {
     });
     expect(ran).toBe(1);
     expect(withM.ok && withM.value.markdown).toContain("- `vitabu` (2)");
+  });
+
+  it("passes the morpheme search's progress to the report's caller, and says the parsed count in words (#282)", async () => {
+    const seen: string[] = [];
+    const r = await generateWordReport({
+      ...base,
+      controllerFor: controllerFor(),
+      onMorphemeProgress: (p) => seen.push(morphemeProgressText(p)),
+      morpheme: {
+        query: "PL",
+        async run(_signal, onProgress) {
+          const p = {
+            files: 3,
+            wordforms: 12_000,
+            screened: 12_000,
+            confirmed: 0,
+            maybe: 0,
+            prescreened: 0,
+          };
+          onProgress?.({ ...p, screened: 4_000 });
+          onProgress?.({ ...p, confirming: { done: 250, total: 1_200 } });
+          return { ok: true, value: { confirmed: [], maybe: 0 } };
+        },
+      },
+    });
+    expect(r.ok).toBe(true);
+    expect(seen).toEqual([
+      "Searching for the morpheme, 4,000 of 12,000 words screened",
+      "Parsing the words that may use the morpheme, 250 of 1,200",
+    ]);
   });
 
   it("turns a morpheme search that cannot run into a skipped section and keeps the rest", async () => {

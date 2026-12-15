@@ -14,14 +14,16 @@ export const needsTrace = (h: WorkspaceHit): boolean => h.answer === "confirmed"
  * `depsFor` gives the engine and lexicon of a hit's project (the routed search's `depsFor`, or the one open
  * project when `project` is undefined). Hits already traced are skipped. A failed trace leaves the hit confirmed with
  * no morph line, as at the search's end before. Returns how many were traced; a cancel is the `cancelled` error
- * and keeps what was traced so far.
+ * and keeps what was traced so far. `onProgress(done, total)` is told after each trace (#322).
  */
 export async function traceHits(
   depsFor: (project: string | undefined) => Promise<Result<WorkspaceDeps>>,
   query: unknown,
   hits: readonly WorkspaceHit[],
   signal?: AbortSignal,
+  onProgress?: (done: number, total: number) => void,
 ): Promise<Result<number>> {
+  const total = hits.filter(needsTrace).length;
   const lanes = new Map<
     string | undefined,
     { deps: WorkspaceDeps; objects: ScreenObject[]; restrict: MsaRestriction }
@@ -50,6 +52,7 @@ export async function traceHits(
     hit.analyses = r.value;
     delete hit.untraced;
     traced++;
+    onProgress?.(traced, total);
   }
   return { ok: true, value: traced };
 }

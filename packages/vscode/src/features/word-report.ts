@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import {
   generateWordReport,
   type MorphemeSection,
+  morphemeProgressText,
   morphemeSectionOf,
   type ReportScope,
   type ScanStamp,
@@ -130,7 +131,7 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
                 ? undefined
                 : {
                     query: morpheme.trim(),
-                    async run(signal) {
+                    async run(signal, onProgress) {
                       progress.report({ message: "Searching for the morpheme..." });
                       const scoped = await deps.words.filesIn(scope, signal);
                       if (!scoped)
@@ -143,6 +144,7 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
                         scoped.files,
                         scoped.uris,
                         signal,
+                        onProgress,
                       );
                       return r.ok ? { ok: true, value: morphemeSectionOf(r.value) } : r;
                     },
@@ -156,6 +158,7 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
               controllerFor: (changed) => deps.words.reportController(scope, changed, stamp),
               provenance: () => deps.words.provenance(),
               ...(section ? { morpheme: section } : {}),
+              onMorphemeProgress: (p) => progress.report({ message: morphemeProgressText(p) }),
               onProgress(view) {
                 if (view.status === "scanning") {
                   progress.report({ message: "Reading files..." });

@@ -101,4 +101,19 @@ describe("exportSearch (#227)", () => {
       "# Partial: searched 20,000 of 30,188 words in 450 of 450 files; stopped after parsing 312 of 700 words, the rest are maybe.",
     );
   });
+
+  it("keeps a form that starts with = + - or @ from being read as a spreadsheet formula (#284)", () => {
+    const forms = ["=1+1", "+x", "-y", "@z", "ok-"];
+    const hs = forms.map((wordform) => hit({ wordform }));
+    const tsv = exportSearch({ hits: hs, ...whole }, "tsv")
+      .trimEnd()
+      .split("\n")
+      .slice(2);
+    expect(tsv.map((r) => r.split("\t")[0])).toEqual(["'=1+1", "'+x", "'-y", "'@z", "ok-"]);
+    const csv = exportSearch({ hits: hs, ...whole }, "csv")
+      .trimEnd()
+      .split("\r\n")
+      .slice(2);
+    expect(csv.map((r) => r.split(",")[0])).toEqual(["'=1+1", "'+x", "'-y", "'@z", "ok-"]);
+  });
 });

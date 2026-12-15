@@ -66,10 +66,12 @@ export {
   filesAsCandidates,
   STREAM_BATCH,
   STREAM_MAX_OCCURRENCES,
+  type StreamControl,
   type StreamOptions,
   type StreamProgress,
   searchFiles,
   searchFilesRouted,
+  searchMostFrequent,
   searchWorkspaceStream,
   searchWorkspaceStreamRouted,
 } from "./workspace-stream.ts";

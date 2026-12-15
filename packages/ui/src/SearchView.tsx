@@ -237,6 +237,9 @@ const HitRow = memo(function HitRow({
   );
 });
 
+/** Rows traced while a search runs, so the parses are not held up by hundreds of traces (#322). */
+export const LIVE_TRACE_ROWS = 40;
+
 /** How many hit rows show before "Show more". */
 export const ROW_CAP = 200;
 
@@ -245,11 +248,14 @@ function FileTree({
   needles,
   onOpen,
   onTrace,
+  running,
 }: {
   groups: FileGroup[];
   needles: string[];
   onOpen: (o: Occurrence) => void;
-  /** Called with the shown hits that still need a trace; undefined while the search runs (the serve is busy parsing). */
+  /** The search still runs: only a screenful of rows is traced now (#322), the rest once it ends. */
+  running: boolean;
+  /** Called with the shown hits that still need a trace, also while the search runs (the host caps those, #322). */
   onTrace: ((hits: { wordform: string; project?: string }[]) => void) | undefined;
 }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -275,6 +281,7 @@ function FileTree({
   });
   // A row is traced when it is shown (#284): the first rows, and each batch "Show more" adds. Asked once per hit.
   const asked = useRef(new Set<string>());
+  const askedLive = useRef(0);
   const trace = useRef(onTrace);
   trace.current = onTrace;
   const need = shownGroups.flatMap(({ rows }) =>
@@ -284,13 +291,17 @@ function FileTree({
   // biome-ignore lint/correctness/useExhaustiveDependencies: needKey stands for need
   useEffect(() => {
     if (!trace.current) return;
-    const fresh = need.filter((h) => !asked.current.has(`${h.project ?? ""}\u0000${h.wordform}`));
+    let fresh = need.filter((h) => !asked.current.has(`${h.project ?? ""}\u0000${h.wordform}`));
+    if (running) {
+      fresh = fresh.slice(0, Math.max(0, LIVE_TRACE_ROWS - askedLive.current));
+      askedLive.current += fresh.length;
+    }
     if (fresh.length === 0) return;
     for (const h of fresh) asked.current.add(`${h.project ?? ""}\u0000${h.wordform}`);
     trace.current(
       fresh.map((h) => ({ wordform: h.wordform, ...(h.project ? { project: h.project } : {}) })),
     );
-  }, [needKey, onTrace !== undefined]);
+  }, [needKey, onTrace !== undefined, running]);
   useLayoutEffect(() => {
     const at = focusAt.current;
     focusAt.current = undefined;
@@ -735,7 +746,8 @@ export function SearchView({
             groups={groups}
             needles={needles}
             onOpen={open}
-            onTrace={running ? undefined : onTrace}
+            onTrace={onTrace}
+            running={running}
           />
           <section aria-label="No">
             <h3>No ({o.counts.no})</h3>

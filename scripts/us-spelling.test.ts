@@ -15,6 +15,31 @@ function* sources(dir: string): Generator<string> {
   }
 }
 
+// Prose is held to the same rule: the docs and every README, here and in the packages.
+function* prose(dir: string): Generator<string> {
+  for (const name of readdirSync(dir)) {
+    if (["node_modules", "dist", ".tsc", ".vscode-test", "test-results", ".git"].includes(name))
+      continue;
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) yield* prose(p);
+    else if (/\.md$/.test(name)) yield p;
+  }
+}
+
+it("has no British spelling of recognize in the docs or any README", () => {
+  const files = [...prose(join(root, "docs"))];
+  for (const f of readdirSync(root)) if (/^README.*\.md$/.test(f)) files.push(join(root, f));
+  for (const pkg of readdirSync(join(root, "packages")))
+    if (statSync(join(root, "packages", pkg)).isDirectory())
+      for (const f of prose(join(root, "packages", pkg)))
+        if (/(^|\/)README[^/]*\.md$/.test(f)) files.push(f);
+  for (const f of readdirSync(join(root, "apps"), { recursive: true, encoding: "utf8" }))
+    if (/(^|\/)README[^/]*\.md$/.test(f) && !f.includes("node_modules"))
+      files.push(join(root, "apps", f));
+  expect(files.length).toBeGreaterThan(10);
+  expect(files.filter((f) => BRITISH.test(readFileSync(f, "utf8")))).toEqual([]);
+});
+
 it("has no British spelling of recognize in any package source or test", () => {
   const bad: string[] = [];
   for (const pkg of readdirSync(join(root, "packages"))) {

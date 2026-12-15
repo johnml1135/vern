@@ -91,7 +91,7 @@ Mwajuma-style: one draft, 500 to 5,000 words, sometimes a pasted 50,000-word lis
 
 ### Translator
 
-A book is 27 to 66 files. The steps above are per file; to see every word of the whole folder that the grammar does not recognise in one list, use the Words view: [Every unrecognized word of a folder](folder-unknown-words.md).
+A book is 27 to 66 files. The steps above are per file; to see every word of the whole folder that the grammar does not recognize in one list, use the Words view: [Every unrecognized word of a folder](folder-unknown-words.md).
 
 ### Linguist
 

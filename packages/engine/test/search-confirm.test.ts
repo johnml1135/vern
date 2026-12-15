@@ -6,10 +6,13 @@ import {
   needsTrace,
   type PanGlossEngine,
   type QueryAnswer,
+  type StreamControl,
   type StreamProgress,
+  searchMostFrequent,
   searchWorkspaceStream,
   traceHits,
   vernacularFilter,
+  type WorkspaceHit,
 } from "../src/index.ts";
 import { segmenter } from "./segmenter.ts";
 
@@ -52,7 +55,7 @@ const usesRoot = (word: string): Analysis => ({
  */
 function engineWith(
   decide: (word: string) => "uses" | "no" | "fail" = () => "uses",
-  hooks: { onParse?: (n: number) => void } = {},
+  hooks: { onParse?: (n: number) => unknown } = {},
 ) {
   const parses: string[] = [];
   const traces: string[] = [];
@@ -199,6 +202,104 @@ describe("confirming every survivor (#221)", () => {
     await traceHits(async () => ({ ok: true, value: deps }), QUERY, r.value.hits);
     expect(traces).toHaveLength(10);
     expect(r.value.hits.every((h) => h.analyses.length === 1 && !needsTrace(h))).toBe(true);
+  });
+
+  it("traceHits reports progress after each trace, and a cancel part way keeps the traced hits (#322)", async () => {
+    const { engine } = engineWith();
+    const deps = { engine, lexicon };
+    const r = await searchWorkspaceStream(deps, QUERY, files(forms(10)), { vernacular: tamil() });
+    if (!r.ok) throw new Error("search failed");
+    const stop = new AbortController();
+    const seen: [number, number][] = [];
+    const done = await traceHits(
+      async () => ({ ok: true, value: deps }),
+      QUERY,
+      r.value.hits,
+      stop.signal,
+      (n, total) => {
+        seen.push([n, total]);
+        if (n === 4) stop.abort();
+      },
+    );
+    expect(done.ok).toBe(false);
+    expect(seen).toEqual([1, 2, 3, 4].map((n) => [n, 10]));
+    expect(r.value.hits.filter((h) => !needsTrace(h))).toHaveLength(4);
+  });
+
+  it("control.trace gives a running search's shown hits their morph lines before it ends, and the final outcome keeps them (#322)", async () => {
+    const list = forms(40);
+    const control: StreamControl = {};
+    let asked: string[] = [];
+    let tracedBefore = 0;
+    let partialsWithLine = 0;
+    const { engine, traces } = engineWith(() => "uses", {
+      onParse: (n) => {
+        // Ask once, part way through the parsing, for the first partial's first three confirmed hits.
+        if (n !== 15 || asked.length > 0) return;
+        asked = latest
+          .filter((h) => h.answer === "confirmed" && h.untraced)
+          .slice(0, 3)
+          .map((h) => h.wordform);
+        void control.trace?.(asked.map((wordform) => ({ wordform })));
+      },
+    });
+    let latest: WorkspaceHit[] = [];
+    const r = await searchWorkspaceStream({ engine, lexicon }, QUERY, files(list), {
+      vernacular: tamil(),
+      partialMs: 0,
+      control,
+      onPartial: (o) => {
+        latest = o.hits;
+        if (asked.length > 0 && o.hits.some((h) => h.analyses.length > 0)) partialsWithLine++;
+        if (asked.length > 0 && tracedBefore === 0) tracedBefore = traces.length;
+      },
+    });
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(asked).toHaveLength(3);
+    // The three were traced while the search ran: a partial shows their lines, and the final hits (the stream's own
+    // objects) hold them, with every other confirmed hit still untraced.
+    expect(tracedBefore).toBeGreaterThan(0);
+    expect(partialsWithLine).toBeGreaterThan(0);
+    for (const w of asked) {
+      const h = r.value.hits.find((x) => x.wordform === w);
+      expect(h?.analyses).toHaveLength(1);
+      expect(h?.untraced).toBeUndefined();
+    }
+    expect(r.value.hits.filter(needsTrace)).toHaveLength(37);
+    expect(traces).toHaveLength(3);
+  });
+
+  it("at the word limit the search keeps the most frequent words, not the first in file order, and says what it left out (#282)", async () => {
+    const list = forms(30);
+    const { engine } = engineWith();
+    // The last 10 files hold the most tokens; file order alone would keep the first 10.
+    const tokens = (i: number) => (i >= 20 ? 5 : 1);
+    const run = (extra: Parameters<Parameters<typeof searchMostFrequent>[0]>[0]) =>
+      searchWorkspaceStream({ engine, lexicon }, QUERY, files(list, tokens), {
+        vernacular: tamil(),
+        limits: { maxWordforms: 10 },
+        ...extra,
+      });
+    const plain = await run({});
+    expect(plain.ok && plain.value.hits.map((h) => h.wordform).sort()).toEqual(
+      list.slice(0, 10).sort(),
+    );
+    const r = await searchMostFrequent(run, 10);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.hits.map((h) => h.wordform).sort()).toEqual(list.slice(20).sort());
+    expect(r.value.coverage.words).toEqual({ searched: 10, total: 30 });
+    // Nothing was cut: one pass, the first outcome.
+    const roomy = await searchMostFrequent(
+      (extra) =>
+        searchWorkspaceStream({ engine, lexicon }, QUERY, files(list), {
+          vernacular: tamil(),
+          ...extra,
+        }),
+      100,
+    );
+    expect(roomy.ok && roomy.value.hits).toHaveLength(30);
   });
 
   it("traceHits stops on a cancel and keeps what it traced (#284)", async () => {
