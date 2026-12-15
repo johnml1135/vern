@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import {
   type CatalogProject,
   CONFIG_FILE,
@@ -14,7 +14,13 @@ import {
 import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, EntryChoice, SearchState, SelectionState } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { openBackup } from "./backup.ts";
+import {
+  listUnpackedBackups,
+  openBackup,
+  type RemoveResult,
+  removeBackups,
+  sweepPartialBackups,
+} from "./backup.ts";
 import { locateBinary, resolveBinary } from "./binary.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
@@ -776,6 +782,64 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   /** Unpacked FieldWorks backups: Vern's own copies, one folder per backup (#307). */
   const backupsFolder = join(context.globalStorageUri.fsPath, "backups");
+
+  // A crash mid-unpack leaves a `.partial-*` folder; the next start sweeps the old ones (#312).
+  void sweepPartialBackups(backupsFolder).catch(() => undefined);
+
+  const formatMegabytes = (bytes: number) =>
+    bytes >= 1024 * 1024 * 1024
+      ? `${(bytes / 1024 ** 3).toFixed(1)} GB`
+      : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+
+  /** Projects open now (the picked one and the grammar projects): their copies are never removed. */
+  const openProjectPaths = () => [
+    ...(project() ? [project() as string] : []),
+    ...extraProjects.map((p) => p.source),
+  ];
+
+  /**
+   * "Vern: Remove Unpacked Backups...": lists each unpacked copy with its size and last use, removes the chosen ones.
+   * `{ names }` skips the list, for tests. Returns what was removed and what was kept, and why.
+   */
+  async function removeUnpackedBackups(arg?: { names?: string[] }): Promise<RemoveResult> {
+    const none: RemoveResult = { removed: [], kept: [] };
+    let names = arg?.names;
+    if (!names) {
+      const copies = await listUnpackedBackups(backupsFolder);
+      if (copies.length === 0) {
+        void vscode.window.showInformationMessage("Vern: there are no unpacked backups to remove.");
+        return none;
+      }
+      const open = openProjectPaths().map((p) => resolve(p));
+      const picked = await vscode.window.showQuickPick(
+        copies.map((c) => {
+          const inUse = open.some((p) => p.startsWith(join(backupsFolder, c.name) + sep));
+          return {
+            label: c.file,
+            description: `${formatMegabytes(c.bytes)}, last used ${c.lastUsed.toLocaleDateString()}${inUse ? " (open now, kept)" : ""}`,
+            detail: c.name,
+            name: c.name,
+          };
+        }),
+        {
+          canPickMany: true,
+          placeHolder: "Remove unpacked backups (the .fwbackup files are not touched)",
+        },
+      );
+      if (!picked || picked.length === 0) return none;
+      names = picked.map((p) => p.name);
+    }
+    const result = await removeBackups(backupsFolder, names, openProjectPaths());
+    if (!arg?.names) {
+      void vscode.window.showInformationMessage(
+        `Vern: removed ${result.removed.length} unpacked ${result.removed.length === 1 ? "backup" : "backups"}${result.kept.length > 0 ? `; kept ${result.kept.length} (${result.kept.map((k) => k.reason).join("; ")})` : ""}.`,
+      );
+    }
+    return result;
+  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand("vern.removeBackups", removeUnpackedBackups),
+  );
 
   const unpackWithProgress: ChoiceInput["openBackup"] = (file) =>
     Promise.resolve(

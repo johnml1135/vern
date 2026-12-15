@@ -1,6 +1,14 @@
 import * as assert from "node:assert";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as vscode from "vscode";
@@ -81,6 +89,34 @@ suite("vern backup on the tam sample", () => {
       }
     }
     assert.ok(word, "a tam word of the unpacked backup is analysed");
+
+    // #312: a second backup (a newer one of the same project) is a second copy; Remove keeps the one that is open,
+    // removes the other, and refuses a name that points out of Vern's backups folder.
+    const newer = writeZip(join(keep, "tam 2026-12-15 0900.fwbackup"), [
+      ...entries,
+      { name: "newer.txt", data: "x" },
+    ]);
+    const second = await vscode.commands.executeCommand<string>("vern.pickProject", {
+      backup: newer,
+    });
+    assert.ok(second && second !== opened, "the newer backup is a second copy");
+    const folder = (p: string) =>
+      p.slice(join(api.globalStorage, "backups").length + 1).split(/[\\/]/)[0] ?? "";
+    const outside = join(api.globalStorage, "must-survive.txt");
+    writeFileSync(outside, "mine");
+    type Removed = { removed: string[]; kept: { name: string; reason: string }[] };
+    const result = await vscode.commands.executeCommand<Removed>("vern.removeBackups", {
+      names: [folder(opened), folder(second), "../must-survive.txt"],
+    });
+    assert.deepStrictEqual(result.removed, [folder(opened)]);
+    assert.deepStrictEqual(
+      result.kept.map((k) => k.name),
+      [folder(second), "../must-survive.txt"],
+    );
+    assert.ok(!existsSync(dirname(opened)) || !existsSync(opened), "the older copy is gone");
+    assert.ok(existsSync(second), "the open project's copy stays");
+    assert.strictEqual(readFileSync(outside, "utf8"), "mine");
+    assert.ok(existsSync(backup), "the backup files are untouched");
   });
 
   test("an unsafe backup is refused with nothing written, and a backup with no project says so, on the tam sample host", async () => {

@@ -1,6 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  statfs,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -169,6 +180,9 @@ export async function openBackup(input: OpenBackupInput): Promise<BackupResult> 
   const final = join(input.root, folder);
   const known = await readManifest(final);
   if (known && (await isFile(join(final, ...known.fwdata.split("/"))))) {
+    // "Last used" for the remove list (#312): the manifest's time moves when the copy is opened again.
+    const now = new Date();
+    await utimes(join(final, MANIFEST), now, now).catch(() => undefined);
     return {
       kind: "opened",
       dir: final,
@@ -282,3 +296,136 @@ const depth = (e: yauzl.Entry) => e.fileName.split("/").length;
 
 const unsafeMessage = (name: string, entry: string) =>
   `Vern: "${name}" holds an unsafe entry (${JSON.stringify(entry)}), so nothing was unpacked.`;
+
+// ---- Cleaning up (#312) ----
+// The copies pile up (hundreds of MB each). The two things below only ever touch DIRECT children of the backups
+// folder `root`, and never follow a link out of it.
+
+export interface UnpackedBackup {
+  /** The folder's name under `root`: the handle `removeBackups` takes. */
+  name: string;
+  /** The backup file it came from. */
+  file: string;
+  bytes: number;
+  /** When the copy was unpacked or last opened again. */
+  lastUsed: Date;
+  /** The `.fwdata` inside, for the "in use" test. */
+  fwdata: string;
+}
+
+async function treeBytes(dir: string): Promise<number> {
+  let n = 0;
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch {
+    return 0;
+  }
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) n += await treeBytes(p);
+    else if (e.isFile()) n += (await stat(p).catch(() => undefined))?.size ?? 0;
+  }
+  return n;
+}
+
+/** Every finished unpacked copy under `root`, newest use first. */
+export async function listUnpackedBackups(root: string): Promise<UnpackedBackup[]> {
+  let dirs: import("node:fs").Dirent[];
+  try {
+    dirs = await readdir(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const out: UnpackedBackup[] = [];
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    const dir = join(root, d.name);
+    const m = await readManifest(dir);
+    if (!m) continue;
+    const used = await stat(join(dir, MANIFEST)).catch(() => undefined);
+    out.push({
+      name: d.name,
+      file: m.file,
+      bytes: await treeBytes(dir),
+      lastUsed: used?.mtime ?? new Date(0),
+      fwdata: join(dir, ...m.fwdata.split("/")),
+    });
+  }
+  return out.sort(
+    (a, b) => b.lastUsed.getTime() - a.lastUsed.getTime() || a.name.localeCompare(b.name),
+  );
+}
+
+export interface RemoveResult {
+  removed: string[];
+  /** Names left alone, each with the reason in plain words. */
+  kept: { name: string; reason: string }[];
+}
+
+/**
+ * Removes the named copies. A name is a folder directly under `root`: anything else (a path, `..`, a link, a
+ * folder that is not a finished copy) is kept and said so, so nothing outside `root` can be deleted. A copy that
+ * holds a project in `inUse` (project paths) is kept too.
+ */
+export async function removeBackups(
+  root: string,
+  names: readonly string[],
+  inUse: readonly string[] = [],
+): Promise<RemoveResult> {
+  const result: RemoveResult = { removed: [], kept: [] };
+  const base = resolve(root);
+  for (const name of names) {
+    const keep = (reason: string) => result.kept.push({ name, reason });
+    const dir = resolve(base, name);
+    if (name === "" || basename(name) !== name || dirname(dir) !== base) {
+      keep("not a folder directly in Vern's backups folder");
+      continue;
+    }
+    const info = await lstat(dir).catch(() => undefined);
+    if (!info?.isDirectory()) {
+      keep(info ? "not a folder (a link or a file)" : "already gone");
+      continue;
+    }
+    if (!(await readManifest(dir))) {
+      keep("not a finished unpacked backup");
+      continue;
+    }
+    if (inUse.some((p) => resolve(p).startsWith(dir + sep))) {
+      keep("it is the project that is open now");
+      continue;
+    }
+    await rm(dir, { recursive: true, force: true });
+    result.removed.push(name);
+  }
+  return result;
+}
+
+const PARTIAL = /\.partial-[0-9a-f]{8}$/;
+
+/**
+ * Removes the `<name>.partial-<hex>` folders a crash left in `root`. One touched within `minAgeMs` (default an
+ * hour) may be another window's unpack in progress, so it stays. Returns the names removed.
+ */
+export async function sweepPartialBackups(
+  root: string,
+  minAgeMs = 60 * 60 * 1000,
+  now = Date.now(),
+): Promise<string[]> {
+  let dirs: import("node:fs").Dirent[];
+  try {
+    dirs = await readdir(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const swept: string[] = [];
+  for (const d of dirs) {
+    if (!d.isDirectory() || d.isSymbolicLink() || !PARTIAL.test(d.name)) continue;
+    const dir = join(root, d.name);
+    const info = await stat(dir).catch(() => undefined);
+    if (!info || now - info.mtimeMs < minAgeMs) continue;
+    await rm(dir, { recursive: true, force: true });
+    swept.push(d.name);
+  }
+  return swept;
+}

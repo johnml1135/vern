@@ -6,13 +6,22 @@ import {
   readdirSync,
   readFileSync,
   statSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeZip } from "../test/fixtures/zip-fixture.ts";
-import { DEFAULT_MAX_UNPACKED_BYTES, listBackupProjects, openBackup } from "./backup.ts";
+import {
+  DEFAULT_MAX_UNPACKED_BYTES,
+  listBackupProjects,
+  listUnpackedBackups,
+  openBackup,
+  removeBackups,
+  sweepPartialBackups,
+} from "./backup.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "vern-backup-"));
 const sha = (path: string) => createHash("sha256").update(readFileSync(path)).digest("hex");
@@ -225,5 +234,110 @@ describe("opening a FieldWorks backup (#307)", () => {
       expect((r as { message: string }).message).toMatch(/free space/);
       expect(readdirSync(root)).toEqual([]);
     });
+  });
+});
+
+describe("removing unpacked backups and sweeping orphan partial folders (#312)", () => {
+  async function two() {
+    const root = tmp();
+    const a = (await openBackup({ file: backup(tmp(), "Alpha 1.fwbackup"), root })) as {
+      dir: string;
+      fwdata: string;
+    };
+    const b = (await openBackup({ file: backup(tmp(), "Beta 2.fwbackup"), root })) as {
+      dir: string;
+      fwdata: string;
+    };
+    return { root, a, b };
+  }
+
+  it("lists each copy with its size and last use, the most recently used first", async () => {
+    const { root, a, b } = await two();
+    utimesSync(join(a.dir, ".vern-backup.json"), new Date(2020, 0, 1), new Date(2020, 0, 1));
+    const rows = await listUnpackedBackups(root);
+    expect(rows.map((r) => r.file)).toEqual(["Beta 2.fwbackup", "Alpha 1.fwbackup"]);
+    expect(rows[0]?.bytes).toBeGreaterThan("<languageproject/>".length);
+    expect(rows[1]?.lastUsed.getFullYear()).toBe(2020);
+    expect(rows[0]?.fwdata).toBe(b.fwdata);
+  });
+
+  it("opening a copy again counts as using it", async () => {
+    const root = tmp();
+    const file = backup(tmp());
+    const first = (await openBackup({ file, root })) as { dir: string };
+    utimesSync(join(first.dir, ".vern-backup.json"), new Date(2020, 0, 1), new Date(2020, 0, 1));
+    await openBackup({ file, root });
+    const [row] = await listUnpackedBackups(root);
+    expect(row?.lastUsed.getFullYear()).toBeGreaterThan(2020);
+  });
+
+  it("removes the chosen copies and leaves the others, and never the one in use", async () => {
+    const { root, a, b } = await two();
+    const r = await removeBackups(root, [basename(a.dir), basename(b.dir)], [b.fwdata]);
+    expect(r.removed).toEqual([basename(a.dir)]);
+    expect(r.kept).toEqual([
+      { name: basename(b.dir), reason: "it is the project that is open now" },
+    ]);
+    expect(existsSync(a.dir)).toBe(false);
+    expect(existsSync(b.fwdata)).toBe(true);
+    expect((await listBackupProjects(root)).map((p) => p.backup)).toEqual(["Beta 2.fwbackup"]);
+  });
+
+  it("never deletes anything outside the backups folder, whatever the name says", async () => {
+    const outer = tmp();
+    const root = join(outer, "backups");
+    mkdirSync(root);
+    const victim = join(outer, "precious");
+    mkdirSync(victim);
+    writeFileSync(join(victim, "keep.txt"), "mine");
+    writeFileSync(join(outer, "sibling.txt"), "mine");
+    const copy = (await openBackup({ file: backup(tmp()), root })) as { dir: string };
+    // A link inside the backups folder that points out of it, and a folder whose name only looks like a sibling.
+    symlinkSync(victim, join(root, "linked"), "dir");
+    mkdirSync(join(outer, "backups-evil"));
+    const names = [
+      "..",
+      ".",
+      "",
+      "../precious",
+      join("..", "backups-evil"),
+      join(root, "..", "precious"),
+      victim,
+      "linked",
+      "nope",
+      "sub/dir",
+    ];
+    const r = await removeBackups(root, names);
+    expect(r.removed).toEqual([]);
+    expect(r.kept.map((k) => k.name)).toEqual(names);
+    expect(readFileSync(join(victim, "keep.txt"), "utf8")).toBe("mine");
+    expect(existsSync(join(outer, "sibling.txt"))).toBe(true);
+    expect(existsSync(join(outer, "backups-evil"))).toBe(true);
+    expect(existsSync(copy.dir)).toBe(true);
+    // A folder in the backups folder that is not a finished copy (no manifest) is not Vern's to delete either.
+    mkdirSync(join(root, "someone-elses"));
+    expect((await removeBackups(root, ["someone-elses"])).removed).toEqual([]);
+    expect(existsSync(join(root, "someone-elses"))).toBe(true);
+  });
+
+  it("sweeps orphan .partial-* folders, keeping fresh ones, finished copies and other folders", async () => {
+    const root = tmp();
+    const copy = (await openBackup({ file: backup(tmp()), root })) as { dir: string };
+    const old = join(root, "Crashed-abc123def456.partial-1a2b3c4d");
+    const fresh = join(root, "Busy-abc123def456.partial-5e6f7a8b");
+    const other = join(root, "notes.partial-zz");
+    for (const d of [old, fresh, other]) {
+      mkdirSync(join(d, "inner"), { recursive: true });
+      writeFileSync(join(d, "inner", "x"), "x");
+    }
+    utimesSync(old, new Date(Date.now() - 2 * 3600_000), new Date(Date.now() - 2 * 3600_000));
+    expect(await sweepPartialBackups(root)).toEqual(["Crashed-abc123def456.partial-1a2b3c4d"]);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(fresh)).toBe(true);
+    expect(existsSync(other)).toBe(true);
+    expect(existsSync(copy.dir)).toBe(true);
+    // With no age guard a fresh one goes too; a missing root is nothing to sweep.
+    expect(await sweepPartialBackups(root, 0)).toEqual(["Busy-abc123def456.partial-5e6f7a8b"]);
+    expect(await sweepPartialBackups(join(root, "missing"))).toEqual([]);
   });
 });

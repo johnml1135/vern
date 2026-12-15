@@ -81,6 +81,10 @@
         "title": "Vern: Pick FieldWorks Project"
       },
       {
+        "command": "vern.removeBackups",
+        "title": "Vern: Remove Unpacked Backups..."
+      },
+      {
         "command": "vern.addRoot",
         "title": "Vern: Add a Root"
       },
