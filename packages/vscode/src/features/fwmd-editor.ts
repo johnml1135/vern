@@ -74,6 +74,7 @@ export interface FwmdEditorApi {
   resyncs(): number;
   /** The editor column of the live page the last reveal went to (the active or most recently focused copy). */
   lastRevealColumn(): vscode.ViewColumn | undefined;
+  lastInfo(): string;
   /** Uncaught errors, rejected promises and blocked resources (CSP) the page reported, oldest first. */
   pageErrors(): readonly string[];
 }
@@ -115,6 +116,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   let retries = 0;
   let sessionCounter = 0;
   let lastRevealColumn: vscode.ViewColumn | undefined;
+  let lastInfo = "";
   const panels = new WeakMap<SyncSession, vscode.WebviewPanel>();
 
   function sessionFor(document: vscode.TextDocument, webview: vscode.Webview): SyncSession {
@@ -341,6 +343,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       },
     );
     lastRevealColumn = panels.get(session)?.viewColumn;
+    lastInfo = `editor col ${editor.viewColumn}, panels ${copies.map((c) => panels.get(c)?.viewColumn)}, tabs ${vscode.window.tabGroups.all.map((g) => `${g.viewColumn}${g.isActive ? "*" : ""}`)}`;
     session.reveal(wirePos(at));
   }
 
@@ -378,6 +381,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     authorityText: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.text,
     authorityVersion: (uri) => sessions.get(uri.toString())?.at(-1)?.authority?.version,
     lastRevealColumn: () => lastRevealColumn,
+    lastInfo: () => lastInfo,
     retries: () => retries,
     resyncs: () => resyncs,
     pageErrors: () => pageErrors,

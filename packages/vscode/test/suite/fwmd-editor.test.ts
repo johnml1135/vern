@@ -457,7 +457,11 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
     await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
     await until(() => api.fwmdEditor.lastRevealColumn() !== undefined, "the reveal");
-    assert.strictEqual(api.fwmdEditor.lastRevealColumn(), column, "the active copy took it");
+    assert.strictEqual(
+      api.fwmdEditor.lastRevealColumn(),
+      column,
+      `the active copy (column ${column}) took it: ${api.fwmdEditor.lastInfo()}`,
+    );
     marks.dispose();
     void live;
   });
