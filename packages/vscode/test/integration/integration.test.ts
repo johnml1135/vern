@@ -1293,33 +1293,33 @@ suite("vern integration on the tam sample", () => {
     const unknownTokens = tokensOf("unknown");
     assert.ok(knownTokens > 0 && unknownTokens > 0, "the corpus has known and unknown tokens");
     const percentKnown = Math.floor((knownTokens / (knownTokens + unknownTokens)) * 100);
-    assert.strictEqual(
-      api.wordsHeader(),
-      `${percentKnown}% of words known`,
-      `the header names the share of ${knownTokens} known and ${unknownTokens} unknown tokens`,
-    );
-    // At the side bar's default width the title fills the header, so the message line under it leads with the share too.
+    // At the side bar's default width the title and its buttons fill the header, so it carries nothing (#378): the
+    // message line is the one place for the share, and it says nothing twice.
+    assert.strictEqual(api.wordsHeader(), undefined, "the header shows no description");
+    const lead = `${percentKnown}% of words known`;
+    const message = api.wordsMessage() ?? "";
     assert.match(
-      api.wordsMessage() ?? "",
-      new RegExp(`^${percentKnown}% of words known\\. Searched `),
+      message,
+      new RegExp(`^${lead}\\. Searched `),
       "the message line leads with the share",
     );
+    assert.strictEqual(message.split(lead).length, 2, "the share is said once");
     await takeScreenshot("words-known-share", { theme: "both", settleMs: 2500 });
     // With spell check off there is no percent.
     const spellCfg = vscode.workspace.getConfiguration("vern");
     await spellCfg.update("spell.enabled", false, vscode.ConfigurationTarget.Global);
     try {
       await until(
-        () => api.wordsHeader() === "spell check is off",
-        "the header to say spell check is off",
+        () => api.wordsMessage()?.startsWith("spell check is off. ") === true,
+        "the message line to say spell check is off",
         30_000,
       );
     } finally {
       await spellCfg.update("spell.enabled", undefined, vscode.ConfigurationTarget.Global);
     }
     await until(
-      () => api.wordsHeader() === `${percentKnown}% of words known`,
-      "the header to show the share again",
+      () => api.wordsMessage()?.startsWith(`${percentKnown}% of words known. `) === true,
+      "the message line to show the share again",
       30_000,
     );
 
