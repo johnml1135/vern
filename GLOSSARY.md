@@ -29,3 +29,19 @@ Terms as docs/design uses them. Terms only, no implementation.
 **engine**: PanGloss, the parser and checker vern asks for every verdict. Avoid: "backend", "server" for this.
 
 **Added stem**: A stem a person adds for a word the grammar does not recognize, with a word class from the grammar and an optional gloss. A name is an Added stem in a proper-noun class. All of a grammar's Added stems are kept in one roots file, the file handed to Motif. Avoid: "name list", "supplied root", "user dictionary".
+
+## Lexicon and words
+
+**sense**: One meaning of a lexicon entry, with its own **gloss** and its own grammatical analysis (category, slot, **features**). Avoid: "entry" when one meaning is meant.
+
+**morpheme pick**: The choice of one **sense** of one lexicon entry in a picker: the form, the gloss and the analysis come together. A picker lists one row per sense. Avoid: "entry pick", "MSA pick".
+
+**gloss**: The text a linguist wrote for a **sense**, such as "go" or "3SG.M". Avoid: using it for a **feature**.
+
+**feature**: A value from the grammar's feature system, such as first person or singular, shown by its abbreviation and always drawn differently from a **gloss**. Its full form comes from the engine's standard set. Avoid: "label", "tag".
+
+**Build a Word**: Making one word from a root and then inflectional affixes, chosen one at a time, with the engine giving the surface form after each step. Derivation and compounds are not part of it. Avoid: "word generator".
+
+**collect**: To keep words and data in the workspace for a person to take into Motif, where they may become a **Draft**. vern never changes the **project** or the **grammar pack**. Avoid: "save to the lexicon", "add to the project".
+
+**grammar pack**: The compiled **grammar** file the **engine** reads (`.pgpack`). Built from a **project**, never written by vern. Avoid: "pack" alone, "dictionary".
