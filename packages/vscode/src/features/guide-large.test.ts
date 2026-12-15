@@ -65,6 +65,7 @@ class FakeWorker implements WorkerLike {
   sent: LargeRequest[] = [];
   #msg: ((m: LargeReply) => void) | undefined;
   #err: ((e: Error) => void) | undefined;
+  #exit: ((code: number) => void) | undefined;
   terminated = false;
   postMessage(m: LargeRequest) {
     this.sent.push(m);
@@ -72,9 +73,13 @@ class FakeWorker implements WorkerLike {
   on(event: string, fn: never) {
     if (event === "message") this.#msg = fn;
     if (event === "error") this.#err = fn;
+    if (event === "exit") this.#exit = fn;
   }
   terminate() {
     this.terminated = true;
+  }
+  exit(code = 1) {
+    this.#exit?.(code);
   }
   crash(message = "boom") {
     this.#err?.(new Error(message));
@@ -166,5 +171,23 @@ describe("LargeGuideReader", () => {
     expect(made).toHaveLength(3);
     made[2]?.answer(3, 9);
     expect((await q)?.startLines[0]).toBe(9);
+  });
+  it("treats a worker that exits without an error as a failed read", async () => {
+    const made: FakeWorker[] = [];
+    const failures: string[] = [];
+    const r = new LargeGuideReader(
+      () => {
+        const w = new FakeWorker();
+        made.push(w);
+        return w;
+      },
+      (key, message) => failures.push(`${key}: ${message}`),
+    );
+    const p = r.analyse("a", 1, "t", project);
+    made[0]?.exit(1);
+    expect(made).toHaveLength(2);
+    made[1]?.exit(2);
+    expect(await p).toBeUndefined();
+    expect(failures).toEqual(["a: the worker exited (code 2)"]);
   });
 });

@@ -96,7 +96,8 @@ export type HostToWeb =
   | {
       type: "diagnostics";
       items: WireDiagnostic[] /** All findings; `items` holds at most the first screenful of them. */;
-      total?: number;
+      guideTotal?: number;
+      otherTotal?: number;
     }
   /** Put the caret here and scroll it into view: a Problems row or a Find-in-Files hit was clicked (#273). */
   | { type: "reveal"; position: { line: number; character: number } }

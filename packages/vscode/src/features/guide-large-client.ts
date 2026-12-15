@@ -6,6 +6,7 @@ export interface WorkerLike {
   postMessage(m: LargeRequest): void;
   on(event: "message", fn: (m: LargeReply) => void): unknown;
   on(event: "error", fn: (e: Error) => void): unknown;
+  on(event: "exit", fn: (code: number) => void): unknown;
   terminate(): unknown;
 }
 
@@ -136,6 +137,13 @@ export class LargeGuideReader {
       // A crashed worker answers nothing for the job it had.
       const id = this.#running?.id;
       if (id !== undefined && this.#worker === w) this.#fail(id, e.message);
+      else if (this.#worker === w) this.#worker = undefined;
+    });
+    // A worker that ends without an error leaves its job unanswered: that is a failure like a crash.
+    w.on("exit", (code: number) => {
+      const id = this.#running?.id;
+      if (id !== undefined && this.#worker === w)
+        this.#fail(id, `the worker exited (code ${code})`);
       else if (this.#worker === w) this.#worker = undefined;
     });
     this.#worker = w;

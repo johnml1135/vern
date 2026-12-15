@@ -45,6 +45,11 @@ export class DocAuthority {
     return this.#doc.lines;
   }
 
+  /** The text of a zero-based line (without its line end); empty outside the document. */
+  lineText(line: number): string {
+    return line >= 0 && line < this.#doc.lines ? this.#doc.line(line + 1).text : "";
+  }
+
   get text(): string {
     return this.#doc.toString();
   }

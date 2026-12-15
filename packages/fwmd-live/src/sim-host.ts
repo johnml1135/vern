@@ -102,6 +102,7 @@ export class SimHost {
         },
         version: () => this.version,
         lineCount: () => this.text.split("\n").length,
+        lineText: (line) => this.text.split("\n")[line] ?? "",
         applyEdits: async (edits) => {
           // The extension host stamps the edit with the version it knows; the workbench turns it away if the text moved.
           const stamped = this.version;

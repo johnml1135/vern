@@ -4,7 +4,7 @@
 
 import { DocAuthority, type DocChange, type LineEdit, normalizeEol } from "./authority.ts";
 import type { LiveConfig } from "./config.ts";
-import { capDiagnostics } from "./diagnostics-cap.ts";
+import { capDiagnostics, MAX_PAGE_DIAGNOSTICS } from "./diagnostics-cap.ts";
 import type { HostToWeb, Request, Response, WebToHost, WireDiagnostic } from "./protocol.ts";
 
 /** What the session needs of the document it edits. */
@@ -12,8 +12,10 @@ export interface DocumentPort {
   getText(): string;
   /** Changes with every change of the document (`TextDocument.version`). */
   version(): number;
-  /** How many lines the document has (`TextDocument.lineCount`): the cheap check that the two texts still agree. */
+  /** How many lines the document has (`TextDocument.lineCount`). */
   lineCount(): number;
+  /** The text of one line, without its line end (`TextDocument.lineAt(line).text`). */
+  lineText(line: number): string;
   /** Applies the edits (all in the coordinates of the text before) as one undoable change. */
   applyEdits(edits: LineEdit[]): Promise<boolean>;
 }
@@ -36,6 +38,13 @@ export interface SessionDeps {
   onExternalChange?(): boolean;
   /** A push was turned away because the document moved, and is made again. */
   onRetry?(): void;
+  /** How long the document is quiet before the session compares the whole text once (default 1500 ms). */
+  idleCompareMs?: number;
+  /**
+   * How many of the Guide's own findings the host left out before they reached the diagnostics (a large Guide shows
+   * the most serious 2,000), so the page can say how many there are in all.
+   */
+  omittedGuideFindings?(): number;
   /** The page reported an uncaught error or a blocked resource. */
   report?(message: string): void;
 }
@@ -52,10 +61,13 @@ export class SyncSession {
   #inflight: LineEdit[] | undefined;
   /**
    * The document version at which the authority's text last equalled the document's. A push for the same version needs
-   * no comparison of the whole text (5 MB copied and joined per key, #264): the document's events keep the authority
-   * level, and the line counts are checked as they arrive.
+   * no comparison of the whole text (5 MB copied and joined per key, #264). Each event compares the lines it touched,
+   * and moves this only when the version advanced by exactly the events seen; anything else gets one whole compare.
    */
   #synced = -1;
+  /** Events handled since `#synced` was set. */
+  #seen = 0;
+  #idle: ReturnType<typeof setTimeout> | undefined;
 
   constructor(deps: SessionDeps) {
     this.#deps = deps;
@@ -77,6 +89,7 @@ export class SyncSession {
     const d = this.#deps;
     this.authority = new DocAuthority(d.port.getText(), d.nextSession());
     this.#synced = d.port.version();
+    this.#seen = 0;
     d.post({
       type: "init",
       session: this.authority.session,
@@ -94,7 +107,14 @@ export class SyncSession {
 
   sendDiagnostics(): void {
     if (this.ready)
-      this.#deps.post({ type: "diagnostics", ...capDiagnostics(this.#deps.diagnostics()) });
+      this.#deps.post({
+        type: "diagnostics",
+        ...capDiagnostics(
+          this.#deps.diagnostics(),
+          MAX_PAGE_DIAGNOSTICS,
+          this.#deps.omittedGuideFindings?.() ?? 0,
+        ),
+      });
   }
 
   /** Asks the page to put its caret at `position` and scroll to it; false when the page is not up yet. */
@@ -129,6 +149,7 @@ export class SyncSession {
         return;
       }
       this.#synced = d.port.version();
+      this.#seen = 0;
     }
     let prepared: ReturnType<DocAuthority["prepare"]>;
     try {
@@ -198,10 +219,69 @@ export class SyncSession {
     }
     // Only when nothing else is queued is the document's text the state after this event: compare then. A push the
     // workbench turned away for a moved document never reached the authority, so the two still agree.
-    if (this.#pending === 0) {
-      if (d.port.lineCount() !== a.lines) this.resync();
-      else this.#synced = d.port.version();
+    this.#seen++;
+    if (this.#pending > 0) return;
+    // Only when nothing else is queued is the document's text the state after this event. Compare the lines it touched
+    // (both sides); one whole compare when the version moved by more than the events we saw.
+    if (!this.#sameLines(a, changes)) {
+      this.resync();
+      return;
     }
+    if (d.port.version() === this.#synced + this.#seen) {
+      this.#synced = d.port.version();
+      this.#seen = 0;
+    } else if (normalizeEol(d.port.getText()) !== a.text) {
+      this.resync();
+      return;
+    } else {
+      this.#synced = d.port.version();
+      this.#seen = 0;
+    }
+    this.#scheduleIdleCompare();
+  }
+
+  /** The lines an event touched, after it, are the same text in the document and in the authority, and so is the line count. */
+  #sameLines(a: DocAuthority, changes: DocChange[]): boolean {
+    const d = this.#deps;
+    if (d.port.lineCount() !== a.lines) return false;
+    let lo = Number.POSITIVE_INFINITY;
+    let hiBefore = 0;
+    let delta = 0;
+    for (const c of changes) {
+      lo = Math.min(lo, c.start.line);
+      hiBefore = Math.max(hiBefore, c.end.line);
+      delta += newlines(c.text) - (c.end.line - c.start.line);
+    }
+    const hi = Math.min(Math.max(hiBefore + delta, lo), a.lines - 1);
+    for (let l = Math.max(lo, 0); l <= hi; l++) {
+      if (normalizeEol(d.port.lineText(l)) !== a.lineText(l)) return false;
+    }
+    return true;
+  }
+
+  /** The document is quiet: the one whole compare, so a text that drifted is never saved. */
+  #scheduleIdleCompare(): void {
+    clearTimeout(this.#idle);
+    this.#idle = setTimeout(() => {
+      this.#idle = undefined;
+      void this.run(() => this.#compareWhole());
+    }, this.#deps.idleCompareMs ?? 1500);
+    (this.#idle as unknown as { unref?: () => void }).unref?.();
+  }
+
+  #compareWhole(): void {
+    const a = this.authority;
+    if (!a || this.#pending > 0) return;
+    if (normalizeEol(this.#deps.port.getText()) !== a.text) this.resync();
+    else {
+      this.#synced = this.#deps.port.version();
+      this.#seen = 0;
+    }
+  }
+
+  dispose(): void {
+    clearTimeout(this.#idle);
+    this.#idle = undefined;
   }
 
   #flushes = new Map<number, () => void>();
@@ -214,6 +294,8 @@ export class SyncSession {
    */
   flush(timeoutMs = 1000): Promise<void> {
     if (!this.ready || !this.authority) return Promise.resolve();
+    // Before a save: a text that drifted is made level now, so it is never written.
+    if (this.#pending === 0) this.#compareWhole();
     const token = ++this.#flushCount;
     return new Promise<void>((resolve) => {
       const done = () => {
@@ -260,6 +342,12 @@ export class SyncSession {
     });
   }
 }
+
+const newlines = (s: string): number => {
+  let n = 0;
+  for (let i = s.indexOf("\n"); i >= 0; i = s.indexOf("\n", i + 1)) n++;
+  return n;
+};
 
 /** Whether a document event is exactly the edits we asked for (same ranges and text, in any order). */
 function sameEdits(ours: LineEdit[], event: DocChange[]): boolean {

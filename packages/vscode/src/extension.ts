@@ -969,6 +969,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       return r.ok ? { ok: true, value: r.value } : { ok: false, message: r.error.message };
     },
     glossLabels: (doc) => guide.glossLabels(doc),
+    omittedFindings: (doc) => guide.omittedFindings(doc),
     onQueriesChanged: guide.onQueriesChanged,
   });
 

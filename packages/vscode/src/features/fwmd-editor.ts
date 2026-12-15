@@ -37,6 +37,8 @@ export interface FwmdEditorDeps {
   ): Promise<{ ok: true; value: WordAnalysis } | { ok: false; message: string }>;
   /** The number of each gloss fence (`GuideApi.glossLabels`): the host's one read numbers the examples, the page does not parse. */
   glossLabels(doc: vscode.TextDocument): Promise<{ line: number; label: string }[] | undefined>;
+  /** How many of the Guide's findings the host left out of the document's diagnostics (a large Guide shows 2,000). */
+  omittedFindings(doc: vscode.TextDocument): number;
   /** Fires when results may have changed under an unchanged Guide; the page asks again. */
   onQueriesChanged: vscode.Event<void>;
 }
@@ -219,6 +221,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         getText: () => document.getText(),
         version: () => document.version,
         lineCount: () => document.lineCount,
+        lineText: (line) => document.lineAt(line).text,
         applyEdits: (edits) => {
           const edit = new vscode.WorkspaceEdit();
           for (const e of edits)
@@ -243,6 +246,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
             ? { code: String(typeof d.code === "object" ? d.code.value : d.code) }
             : {}),
         })),
+      omittedGuideFindings: () => deps.omittedFindings(document),
       answer,
       nextSession: () => ++sessionCounter,
       onRejected: () => {
@@ -315,6 +319,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         }),
       ];
       panel.onDidDispose(() => {
+        session.dispose();
         for (const s of subs) s.dispose();
         const rest = (sessions.get(key) ?? []).filter((x) => x !== session);
         if (rest.length > 0) sessions.set(key, rest);

@@ -683,7 +683,7 @@ export function createFwmdEditor(
       case "diagnostics":
         last = msg.items;
         {
-          const text = findingsNote(msg.items.length, msg.total);
+          const text = findingsNote(msg.items, msg.guideTotal, msg.otherTotal);
           findings.hidden = text === undefined;
           findings.textContent = text ?? "";
         }

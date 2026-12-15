@@ -538,21 +538,29 @@ describe("a reveal from the host (a Problems click, #273)", () => {
 });
 
 describe("the cap on findings", () => {
-  const item = (i: number) => ({
+  const item = (i: number, source: string) => ({
     start: { line: 0, character: 0 },
     end: { line: 0, character: 1 },
     severity: 1 as const,
     message: `m${i}`,
+    source,
   });
-  it("says how many of how many findings are shown, and says nothing when all are", async () => {
+  it("says how many of how many findings are shown, by source, and says nothing when all are", async () => {
     const { editor, settle, parent } = open(SAMPLE);
     await settle();
     const note = () => parent.querySelector<HTMLElement>(".cm-fw-findings-note");
     expect(note()?.hidden).toBe(true);
-    editor.receive({ type: "diagnostics", items: [item(1), item(2)] as never, total: 12345 });
+    editor.receive({
+      type: "diagnostics",
+      items: [item(1, "fwmd"), item(2, "fwmd"), item(3, "vern")],
+      guideTotal: 12345,
+      otherTotal: 1,
+    });
     expect(note()?.hidden).toBe(false);
-    expect(note()?.textContent).toBe("2 of 12,345 findings shown (errors first)");
-    editor.receive({ type: "diagnostics", items: [item(1), item(2)] as never, total: 2 });
+    expect(note()?.textContent).toBe(
+      "2 of 12,345 Guide findings shown (errors first), plus 1 other",
+    );
+    editor.receive({ type: "diagnostics", items: [item(1, "fwmd")], guideTotal: 1, otherTotal: 0 });
     expect(note()?.hidden).toBe(true);
     editor.destroy();
   });
@@ -570,6 +578,50 @@ describe("the cost of a key", () => {
     expect(host.text.startsWith("kkkkk")).toBe(true);
     expect(host.textReads).toBe(before);
     expect(host.resyncs).toBe(0);
+    editor.destroy();
+  });
+});
+
+describe("a document the authority does not mirror", () => {
+  /** An event the host cannot follow: the document gained text, and the event says nothing of it. */
+  async function drift(text: string) {
+    const { host, editor, settle } = open(SAMPLE);
+    await settle();
+    host.document.text = text;
+    host.document.version++;
+    host.session.onDocumentChange([
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 0 }, text: "" },
+    ]);
+    await settle();
+    return { host, editor, settle };
+  }
+  it("resyncs when only one line differs and the line count is the same (a single line, no newline)", async () => {
+    const { host, editor } = await drift(`silent ${SAMPLE}`);
+    expect(host.resyncs).toBe(1);
+    expect(editor.view?.state.doc.toString()).toBe(host.text);
+    editor.destroy();
+  });
+  it("never types over a different text: the next page edit lands where the page typed it", async () => {
+    const { host, editor, settle } = await drift(`silent ${SAMPLE}`);
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    // Where the document and the page disagree: the first line.
+    view.dispatch({ changes: { from: 1, insert: "Y" } });
+    await settle();
+    expect(view.state.doc.toString()).toBe(host.text);
+    expect(host.text.startsWith("sYilent ---")).toBe(true);
+    editor.destroy();
+  });
+  it("compares the whole text once the document is quiet, and before a save", async () => {
+    const { host, editor, settle } = open(SAMPLE);
+    await settle();
+    // A change the host never heard of, on a line no event touches.
+    host.document.text = SAMPLE.replace("third paragraph", "THIRD paragraph");
+    host.document.version++;
+    const before = host.resyncs;
+    await host.session.flush(50);
+    expect(host.resyncs).toBe(before + 1);
+    expect(editor.view?.state.doc.toString()).toBe(host.text);
     editor.destroy();
   });
 });

@@ -110,6 +110,8 @@ export interface GuideApi {
    * every feature shares. `undefined` when the document changed during the read.
    */
   glossLabels(doc: vscode.TextDocument): Promise<{ line: number; label: string }[] | undefined>;
+  /** How many of the document's findings the cap on a large Guide left out of its diagnostics (0 for a small one). */
+  omittedFindings(doc: vscode.TextDocument): number;
   /** What the preview's "Run checks" button does (the `guide.run` call it makes). */
   pressRunChecks(): Promise<GuideRunResult>;
   /** Fires when query results may have changed under an unchanged Guide (the engine loaded, the project or the searched files changed). */
@@ -288,11 +290,14 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
 
   // ---- diagnostics and formatter ----
   const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
+  /** How many of a document's findings the cap left out of its diagnostics, for the live editor's count. */
+  const omittedFindings = new Map<string, number>();
   const publishDiagnostics = (doc: vscode.TextDocument, read: GuideRead) => {
     const { document, isExport } = read;
     // A very large Guide shows its most serious findings: tens of thousands of squiggles cost more than they tell.
     const shown = isLarge(doc) ? capFindings(document.findings) : document.findings;
     const found = shown.map(toDiagnostic);
+    omittedFindings.set(doc.uri.toString(), document.findings.length - shown.length);
     // Format Document does nothing on an export; say why where the user will look.
     if (isExport) {
       const d = new vscode.Diagnostic(
@@ -723,6 +728,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       largeDone.delete(d.uri.toString());
       largeReader.forget(d.uri.toString());
       lastOutline.delete(d.uri.toString());
+      omittedFindings.delete(d.uri.toString());
       lastLenses.delete(d.uri.toString());
       outlines.forget(d.uri.toString());
       diagnostics.delete(d.uri);
@@ -820,6 +826,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       rpcCalls.push("guide.run");
       return handlers["guide.run"]?.(undefined) ?? { state: "nothing" };
     },
+    omittedFindings: (doc) => omittedFindings.get(doc.uri.toString()) ?? 0,
     glossLabels: async (doc) => {
       const version = doc.version;
       const labels = await labelsOf(doc);
