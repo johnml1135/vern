@@ -31,7 +31,8 @@ import {
   type Diagnostic,
   isOfficeFile,
   OfficeRefused,
-  readSourceText,
+  readSource,
+  type SourceRead,
 } from "@vern/extract";
 import type { Api, Handlers, HostPush, SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
@@ -233,11 +234,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         ...(doc ? { languageId: doc.languageId } : {}),
         async read() {
           // Bytes go through the one reader: UTF-8 for text, the paragraphs for a .docx or .odt (#231).
-          let text: string;
+          let text: SourceRead;
           try {
             text = doc
-              ? doc.getText()
-              : await readSourceText(uri.fsPath, await vscode.workspace.fs.readFile(uri));
+              ? { text: doc.getText() }
+              : await readSource(uri.fsPath, await vscode.workspace.fs.readFile(uri));
           } catch (e) {
             // A draft Vern refuses is named: a warning on the file in Problems (it cannot be opened as text, so
             // this is the one place it shows), and a read error in the results. The count is capped.

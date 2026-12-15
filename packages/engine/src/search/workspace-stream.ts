@@ -467,9 +467,12 @@ async function runStream(
     }
     let file: SourceFile;
     try {
+      const got = await c.read();
+      const read = typeof got === "string" ? { text: got } : got;
       file = {
         path: c.path,
-        text: await c.read(),
+        text: read.text,
+        ...(read.languageRuns ? { languageRuns: read.languageRuns } : {}),
         ...(c.languageId ? { languageId: c.languageId } : {}),
       };
     } catch (e) {
