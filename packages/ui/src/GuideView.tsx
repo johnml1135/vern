@@ -15,7 +15,14 @@ import {
   tierTag,
   type WritingSystem,
 } from "@vern/fwmd";
-import { type CSSProperties, createContext, Fragment, type ReactNode, useContext } from "react";
+import {
+  type CSSProperties,
+  createContext,
+  Fragment,
+  type ReactNode,
+  useContext,
+  useState,
+} from "react";
 import type { GuideQueryResult, GuideReference } from "./protocol.ts";
 import { reasonText } from "./reasons.ts";
 import "./primitives/theme.css";
@@ -699,13 +706,53 @@ function UnreadNote({ findings }: { findings: FwmdDocument["findings"] }) {
  * Renders a Guide: the typed fwmd model with the language, direction and font of each writing system taken
  * from the front matter. Query, claim and show blocks are definition cards; nothing here runs a query. `checks` and `queries` add read-only engine verdicts and live results.
  */
+const NOT_RUN_BUTTON: Record<string, string> = {
+  nothing: "This Guide has no example or query that Vern runs.",
+  "no-project": "Open a FieldWorks project first (Vern: Pick FieldWorks Project).",
+  "no-grammar": "No open project has this Guide's language.",
+};
+
+/**
+ * "Run checks" in the preview (#270): the lens and title button live in the editor, so a reader of the preview
+ * needs one here. It starts the engines the Guide needs on the person's say-so; the results follow in the view.
+ */
+function RunChecksButton({ run }: { run: () => Promise<{ state: string }> }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+  const press = () => {
+    setBusy(true);
+    setNote(undefined);
+    run().then(
+      (r) => {
+        setBusy(false);
+        setNote(NOT_RUN_BUTTON[r.state]);
+      },
+      (e: Error) => {
+        setBusy(false);
+        setNote(`Run checks failed: ${e.message}`);
+      },
+    );
+  };
+  return (
+    <div className="vern-guide-runbar">
+      <button type="button" className="vern-guide-runchecks" disabled={busy} onClick={press}>
+        {busy ? "Running checks..." : "Run checks"}
+      </button>
+      {note ? <span role="status">{note}</span> : null}
+    </div>
+  );
+}
+
 export function GuideView({
   document,
   checks,
   references,
   queries,
   numbered = true,
+  onRunChecks,
 }: {
+  /** Shows a "Run checks" button that starts the engines and checks again (the preview passes it; a one-block widget does not). */
+  onRunChecks?: (() => Promise<{ state: string }>) | undefined;
   document: FwmdDocument;
   /** False for a one-block view (the live editor's widget), where a number counted from 1 would be wrong. */
   numbered?: boolean;
@@ -725,6 +772,7 @@ export function GuideView({
   return (
     <ExampleLabels.Provider value={numbering.byId}>
       <article className="vern-guide" aria-label="Guide">
+        {onRunChecks ? <RunChecksButton run={onRunChecks} /> : null}
         <UnreadNote findings={document.findings} />
         {checks?.note ? (
           <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">

@@ -12,6 +12,7 @@ export type {
   GuideQueryOutcome,
   GuideQueryResult,
   GuideReference,
+  GuideRunResult,
   HostPush,
   Method,
   PanelState,

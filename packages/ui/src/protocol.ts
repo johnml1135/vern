@@ -52,6 +52,11 @@ export interface PanelState {
 }
 
 /** Typed RPC between a webview and its host. Types only: every host reuses them. */
+/** What `guide.run` did: it ran, or why it could not (nothing to run, no open project, no project with the Guide's language). */
+export interface GuideRunResult {
+  state: "ran" | "nothing" | "no-project" | "no-grammar";
+}
+
 export interface Api {
   /** The state the host last computed for this panel. */
   "analysis.current": { params: undefined; result: PanelState };
@@ -73,6 +78,8 @@ export interface Api {
     params: { revision: number; uri: string };
     result: GuideQueriesReply | undefined;
   };
+  /** The "Run checks" button of the preview: the same action as `vern.guide.run` (starts the engines the Guide needs, then checks and queries again; the person was told in the editor when there is nothing to run). The host posts `guide.changed` when the results are in. */
+  "guide.run": { params: undefined; result: GuideRunResult };
   /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the working copy is not visible in an editor. */
   "guide.reveal": { params: { block: number }; result: null };
   /** What the search view shows now. */

@@ -116,6 +116,7 @@ function App() {
         checks={current}
         references={preview.references}
         queries={queriesForRevision(queries, preview)}
+        onRunChecks={() => rpc.call("guide.run", undefined)}
       />
     </>
   );

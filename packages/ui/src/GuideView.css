@@ -219,3 +219,13 @@
   font-size: 0.85em;
   color: var(--vern-muted);
 }
+
+/* The preview's own "Run checks" (#270); the editor has the lens and the title button. */
+.vern-guide-runbar {
+  display: flex;
+  align-items: center;
+  gap: 0.8em;
+  margin: 0 0 0.8em;
+  font-family: var(--vern-font);
+  font-size: 0.85em;
+}

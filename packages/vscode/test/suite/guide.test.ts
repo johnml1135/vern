@@ -447,13 +447,19 @@ suite("vern guide", () => {
       assert.strictEqual(notes.length, 1, `one note for the corpus query; Problems are ${seen()}`);
       assert.strictEqual(notes[0]?.severity, vscode.DiagnosticSeverity.Information);
 
-      // Run checks starts the engine, then the query has a result and the "not started" note is gone.
+      // The preview's own Run checks button (#270) does what the lens does: it starts the engine, then the query has
+      // a result and the "not started" note is gone. The button is in the preview's DOM (GuideView.test.tsx); this is its call.
+      await vscode.commands.executeCommand("vern.guide.openPreview");
+      await until(() => api.guide.rpcCalls.includes("guide.current"), "the preview");
+      const pressed = await api.guide.pressRunChecks();
+      assert.strictEqual(pressed.state, "ran");
+      assert.strictEqual(api.guide.rpcCalls.at(-1), "guide.run");
+      // The lens and the title button run the same command.
       const report = await vscode.commands.executeCommand<GuideRunReport>(
         "vern.guide.run",
         doc.uri,
       );
       assert.strictEqual(report?.state, "ran");
-      assert.strictEqual(report.state === "ran" && report.started.length, 1);
       // The fixture's PanGloss lists no `screen` capability, so the query cannot finish here (`done` is proven with
       // a fake engine in guide-run.test.ts). What this proves is that the engine is running and answered the query:
       // the row is the engine's refusal, not "not run".

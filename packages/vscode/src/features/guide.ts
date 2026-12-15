@@ -11,7 +11,7 @@ import {
   type Project,
   readGuide,
 } from "@vern/fwmd";
-import type { GuidePreview, GuideQueryResult, Handlers } from "@vern/ui/host";
+import type { GuidePreview, GuideQueryResult, GuideRunResult, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { clearOnProjectChange, GuideQueryMemo } from "../guide-query-memo.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
@@ -77,6 +77,8 @@ export interface GuideApi {
   queryResults(
     doc: vscode.TextDocument,
   ): Promise<{ line: number; result: GuideQueryResult }[] | undefined>;
+  /** What the preview's "Run checks" button does (the `guide.run` call it makes). */
+  pressRunChecks(): Promise<GuideRunResult>;
   /** Fires when query results may have changed under an unchanged Guide (the engine loaded, the project or the searched files changed). */
   readonly onQueriesChanged: vscode.Event<void>;
 }
@@ -436,6 +438,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       revealBlock(block);
       return null;
     },
+    // The preview's "Run checks" button: the same action as the lens and the title button.
+    "guide.run": async () => {
+      const report = await runGuide(previewDoc?.uri.toString());
+      return { state: report?.state ?? "nothing" };
+    },
     // Read only: checks the revision the view rendered, and stops when the buffer moves on.
     "guide.checks": (req) =>
       guideChecksReply(
@@ -632,6 +639,10 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     reveal: revealBlock,
     scrollsPosted: () => scrollsPosted,
     onQueriesChanged: queriesChanged.event,
+    pressRunChecks: async () => {
+      rpcCalls.push("guide.run");
+      return handlers["guide.run"]?.(undefined) ?? { state: "nothing" };
+    },
     queryResults: async (doc) => {
       const version = doc.version;
       const { document, text, sourceLine } = read(doc.getText());
