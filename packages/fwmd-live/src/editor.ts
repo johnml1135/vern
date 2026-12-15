@@ -13,6 +13,7 @@ import {
   showPanel,
   type Tooltip,
   ViewPlugin,
+  type ViewUpdate,
 } from "@codemirror/view";
 import { DEFAULT_CONFIG, type LiveConfig, liveConfig, setLiveConfig } from "./config.ts";
 import { focused, livePreview, liveStats, setFocused } from "./decorations.ts";
@@ -79,6 +80,9 @@ export interface FwmdEditor {
   readonly view: EditorView | undefined;
   destroy(): void;
 }
+
+/** How long a revealed line is held in view while the page settles (#424). */
+const REVEAL_HOLD_MS = 4_000;
 
 const SEVERITY = { 1: "error", 2: "warning", 3: "info", 4: "hint" } as const;
 
@@ -726,12 +730,18 @@ export function createFwmdEditor(
           autocorrect: "off",
         }),
         EditorView.domEventHandlers({
+          // The person took over the scroll: the line a reveal asked for is no longer held in view.
+          wheel: releaseReveal,
+          mousedown: releaseReveal,
+          touchstart: releaseReveal,
+          keydown: releaseReveal,
           blur: () => {
             // Leaving the page: what was typed goes to the document now, not after the pause.
             if (pushTimer) push();
           },
         }),
         EditorView.updateListener.of((u) => {
+          keepRevealed(u);
           if (u.selectionSet || u.docChanged) {
             const why = linkRefusal(u.state.doc, u.state.selection.main.head);
             linkButton.disabled = why !== undefined;
@@ -747,6 +757,39 @@ export function createFwmdEditor(
         }),
       ],
     });
+  }
+
+  // A reveal (a Problems click) scrolls far, and what is then decorated or measured around the new view changes the
+  // heights above the line, so the one scroll can leave it off screen on a slow host (#424). The line is kept in view
+  // until the person scrolls, clicks or types, or a few seconds have passed.
+  let revealed: { at: number; until: number } | undefined;
+  let revealTimer: ReturnType<typeof setTimeout> | undefined;
+  function releaseReveal(): void {
+    revealed = undefined;
+    clearTimeout(revealTimer);
+    revealTimer = undefined;
+  }
+  function keepRevealed(u: ViewUpdate): void {
+    const r = revealed;
+    if (!r) return;
+    if (Date.now() > r.until) {
+      releaseReveal();
+      return;
+    }
+    if (u.docChanged) r.at = u.changes.mapPos(r.at);
+    if (!(u.heightChanged || u.geometryChanged || u.viewportChanged || u.docChanged)) return;
+    if (revealTimer !== undefined) return;
+    // The view cannot dispatch while it updates.
+    revealTimer = setTimeout(() => {
+      revealTimer = undefined;
+      const v = view;
+      const now = revealed;
+      if (!v || !now) return;
+      const box = v.coordsAtPos(now.at);
+      const scroller = v.scrollDOM.getBoundingClientRect();
+      if (box && box.top >= scroller.top && box.bottom <= scroller.bottom) return;
+      v.dispatch({ effects: EditorView.scrollIntoView(now.at, { y: "center" }) });
+    }, 0);
   }
 
   function receive(msg: HostToWeb): void {
@@ -862,6 +905,8 @@ export function createFwmdEditor(
           selection: { anchor: at },
           effects: EditorView.scrollIntoView(at, { y: "center" }),
         });
+        releaseReveal();
+        revealed = { at, until: Date.now() + REVEAL_HOLD_MS };
         // After this update has finished: focusing inside it re-enters the view's own update.
         const v = view;
         setTimeout(() => v.focus(), 0);
