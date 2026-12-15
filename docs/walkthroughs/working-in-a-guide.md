@@ -32,6 +32,10 @@ What you should see, and the cases that look odd:
 - **No project open, or no project for the Guide's language.** Run checks tells you which, and starts nothing. Use `Vern: Pick FieldWorks Project`, or the sample grammar.
 - **Nothing to run.** A Guide with no example and no runnable query shows no lens.
 - **The engine will not start.** You get Vern's usual error message; the Guide stays "not run yet".
+![The preview with its Run checks button above the Guide](img/guide-preview-run-checks-light.png)
+
+![Problems: the note "6 queries use Motif queries Vern does not run" opened to one line per skipped block](img/guide-problems-skipped-queries-light.png)
+
 - **Run checks in the preview.** The preview shows a **Run checks** button above the Guide. It does what the lens does: it starts the engine and the results appear in the preview and in Problems. While it works it reads "Running checks..."; if there is nothing to run, no project is open, or no project has the Guide's language, a line beside the button says which (the same words as the editor's message).
 - **Edits.** Problems from the earlier text are cleared as you type. Press Run checks again to run on the new text.
 

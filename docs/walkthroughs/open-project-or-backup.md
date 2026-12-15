@@ -60,6 +60,8 @@ Choose **Open a FieldWorks backup…** and pick the `.fwbackup` file. Vern unpac
 
 The unpacked copy holds the whole backup (the `.fwdata`, `WritingSystemStore` and the other folders), which is what PanGloss needs. Copies pile up (each is the size of the project, often hundreds of megabytes). Run **Vern: Remove Unpacked Backups...**: it lists each copy by the backup file it came from, its size and when it was last opened; tick the ones to remove. The copy of the project that is open is kept (its row says "open now, kept"), and the `.fwbackup` files are never touched. Vern removes only folders directly inside its own `backups` storage folder, nothing else. If a crash stopped an unpack half way, the leftover `.partial-*` folder is removed the next time Vern starts (when it is more than an hour old).
 
+![The list of Remove Unpacked Backups: two copies with their size and date; the one that is open says "open now, kept"](img/backup-remove-list-light.png)
+
 ## Persona review
 
 - **Writer.** Mwajuma has a backup a linguist emailed, a few megabytes to a few hundred. She runs one command, picks the file and sees progress; no word on the screen needs FieldWorks knowledge, and the failure messages say what to do. The walkthrough works for her.
