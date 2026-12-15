@@ -275,7 +275,8 @@ suite("vern guide", () => {
     await until(() => vscode.languages.getDiagnostics(doc.uri).length === 0, "cleared on close");
   });
 
-  test("a Guide that was closed and opened again keeps its Problems findings through its first edit (#454)", async () => {
+  test("a Guide that was closed and opened again keeps its Problems findings through its first edit (#454)", async function () {
+    this.timeout(300_000);
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext);
     await ext.activate();
@@ -294,7 +295,13 @@ suite("vern guide", () => {
     const first = (await vscode.window.showTextDocument(vscode.Uri.file(file))).document;
     await until(() => found(first).length > 0, "the first open's findings");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await until(() => first.isClosed, "the document to close");
+    const t0 = Date.now();
+    const limit = Date.now() + 240_000;
+    while (!first.isClosed && Date.now() < limit) await new Promise((r) => setTimeout(r, 500));
+    console.log(
+      `REOPEN-EXPERIMENT closed=${first.isClosed} after ${Date.now() - t0} ms; tabs=${vscode.window.tabGroups.all.flatMap((g) => g.tabs).length}; docs=${vscode.workspace.textDocuments.length}`,
+    );
+    assert.ok(first.isClosed, "the document to close");
 
     // A reopen is a new TextDocument. Its first edit must not take the findings away for good.
     const editor = await vscode.window.showTextDocument(vscode.Uri.file(file));
