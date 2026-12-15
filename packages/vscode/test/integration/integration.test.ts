@@ -875,18 +875,13 @@ suite("vern integration on the tam sample", () => {
     };
     const before = await outlineOf(doc);
     assert.ok(before > 0, "the sample's Guide has an outline");
-    const misaligned = (d: vscode.TextDocument) =>
+    const rawHtml = (d: vscode.TextDocument) =>
       vscode.languages
         .getDiagnostics(d.uri)
-        .filter((x) => x.code === "guide.interlinear-misaligned");
-    // An example whose gloss line does not line up: Problems has one finding of Vern's own for it.
-    await editor.edit((b) =>
-      b.insert(
-        new vscode.Position(doc.lineCount, 0),
-        "\n```{.gloss}\n\\tx-ta  ஒன்று இரண்டு\n\\mb-ta  ஒன்று இரண்டு\n\\ge-en  one\n```\n",
-      ),
-    );
-    await until(() => misaligned(doc).length > 0, "the new example's Problems finding", 60_000);
+        .filter((x) => x.code === "fwmd.syntax.unsupported-markup");
+    // Raw HTML is not fwmd: the Guide's diagnostics (and so Problems) get a finding for it.
+    await editor.edit((b) => b.insert(new vscode.Position(doc.lineCount, 0), "\n<div>raw</div>\n"));
+    await until(() => rawHtml(doc).length > 0, "the raw HTML's finding", 60_000);
     assert.ok((await outlineOf(doc)) >= before, "the outline survives the edit");
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await vscode.commands.executeCommand("outline.focus");
