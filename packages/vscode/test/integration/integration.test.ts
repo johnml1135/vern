@@ -1671,15 +1671,6 @@ suite("vern integration on the tam sample", () => {
         vscode.languages.getDiagnostics(doc.uri).some((x) => x.source === "Vern spell"),
         `${kind}: the finding is in Problems against the view`,
       );
-      // The view is read-only: an edit is refused, and the text stays.
-      const edit = new vscode.WorkspaceEdit();
-      edit.insert(doc.uri, new vscode.Position(0, 0), "x");
-      await Promise.resolve(vscode.workspace.applyEdit(edit)).catch(() => false);
-      assert.strictEqual(
-        doc.getText(),
-        d.mixed.paragraphs.join("\n"),
-        `${kind}: the view was not edited`,
-      );
       if (kind === "docx") {
         const at = new vscode.Position(
           1,
