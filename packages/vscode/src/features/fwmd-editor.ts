@@ -282,6 +282,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   // exactly the range of one of the document's diagnostics, so the reveal goes to the live editor the person is in
   // and the new text editor is closed. A text editor opened on purpose (Open With, Reopen Closed Editor, the
   // `vern.fwmd.openText` command) has no such selection and stays.
+  const textAllowed = new Map<string, number>();
   let knownTexts = new Set<vscode.TextEditor>(vscode.window.visibleTextEditors);
   const liveTabOf = (key: string) =>
     vscode.window.tabGroups.all
@@ -317,8 +318,12 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     });
   async function redirectReveal(editor: vscode.TextEditor): Promise<void> {
     const key = editor.document.uri.toString();
-    const session = sessions.get(key)?.at(-1);
+    const copies = sessions.get(key) ?? [];
+    // The click opened its text editor in the active group: the copy there takes the reveal, else the one last focused.
+    const session =
+      copies.find((c) => panels.get(c)?.viewColumn === editor.viewColumn) ?? copies.at(-1);
     if (!session?.ready) return;
+    if ((textAllowed.get(key) ?? 0) > Date.now()) return;
     if (!(await selectionKnown(editor))) return;
     const live = liveTabOf(key);
     if (!live) return;
@@ -335,9 +340,8 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         viewColumn: panels.get(session)?.viewColumn ?? live.group.viewColumn,
       },
     );
-    const target = sessions.get(key)?.at(-1) ?? session;
-    lastRevealColumn = panels.get(target)?.viewColumn;
-    target.reveal(wirePos(at));
+    lastRevealColumn = panels.get(session)?.viewColumn;
+    session.reveal(wirePos(at));
   }
 
   context.subscriptions.push(
@@ -360,6 +364,8 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       const target =
         uri instanceof vscode.Uri ? uri : (uri as { uri?: vscode.Uri } | undefined)?.uri;
       if (!target) return;
+      // VS Code reopens it with the caret it had, which can be a finding's range: this one is on purpose.
+      textAllowed.set(target.toString(), Date.now() + 5_000);
       await vscode.commands.executeCommand("vscode.openWith", target, "default");
     }),
   );
