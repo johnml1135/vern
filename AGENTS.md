@@ -4,7 +4,7 @@ vern is a tech demo: a VS Code extension (TypeScript, React webviews) that lets 
 on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serve`: parse, check, screen, segment). Architecture: docs/design/pangloss-service-architecture.md and decisions.md; one PanGloss contract, no sprawl; .fwdata never goes into WASM.
 
 ## Hard rules
-- A feature belongs in vern only if it shows something PanGloss does that another app (linguistic, translation, education, writing) could use (docs/adr/0003-vern-is-a-pangloss-showcase.md). Name that op in the issue; review refuses features that show none.
+- A feature belongs in vern only if it shows something PanGloss does that another app (linguistic, translation, education, writing) could use (docs/adr/0003-vern-is-a-pangloss-showcase.md). Name that op in the issue; review refuses features that show none, except small self-contained conveniences for people using PanGloss day to day (the ADR lists them).
 - Work directly on `main`. Small commits, rebase before push, fast-forward only. No long-lived branches.
 - NEVER write to a FieldWorks project (`*.fwdata`, anything under `C:\ProgramData\SIL\FieldWorks\Projects` or
   `/mnt/c/ProgramData/SIL/FieldWorks/Projects`). Read only; tests and recordings use a COPY under a tmp dir.

@@ -9,9 +9,11 @@ vern grew fast, and not every feature was about PanGloss. Reading Word and Libre
 
 ## Decision
 
-vern is a demo, a show and tell for PanGloss, so people can see and feel what it does. A feature belongs in vern only if it highlights something PanGloss does that another app could use: a linguistic, translation, education or writing app. Many such features are welcome. A feature that is mostly about a file format, an editor or a workflow, and shows no PanGloss op, stays out, however useful it is on its own. The plumbing a showcase needs to run (reading the editor's text, positions, settings, the pinned binary) stays, and stays small.
+vern is a demo, a show and tell for PanGloss, so people can see and feel what it does. A feature belongs in vern only if it highlights something PanGloss does that another app could use: a linguistic, translation, education or writing app. Many such features are welcome. A feature that is mostly about a file format, an editor or a workflow, and shows no PanGloss op, stays out, however useful it is on its own, unless it is a small exception (below). The plumbing a showcase needs to run (reading the editor's text, positions, settings, the pinned binary) stays, and stays small.
 
 Ask of every feature, in its issue and in review: which PanGloss op or result does this show, and which other kind of app could use it?
+
+vern is also where technical users use PanGloss day to day, so small exceptions are allowed (owner 2026-12-15): a small, self-contained convenience that makes vern a good place to use PanGloss on real text may stay without showing an op. Today that covers the vernacular painter, the cSpell ignore pattern, spell checking comments and strings in code, opening a FieldWorks backup and the dictionary packs. An exception stays small: when one grows its own read paths, watchers or time budgets, it is a feature again and must pass the lens.
 
 ## Consequences
 
