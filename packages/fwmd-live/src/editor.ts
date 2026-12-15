@@ -684,7 +684,12 @@ export function createFwmdEditor(
         linter(null),
         hover,
         showPanel.of(() => ({ dom: toolbar, top: true })),
-        keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
+        // Go to line (Mod-Alt-g) is left out: Ctrl+Alt is AltGr on Windows, and the key would swallow a letter of the layout.
+        keymap.of([
+          ...defaultKeymap,
+          ...searchKeymap.filter((b) => b.key !== "Mod-Alt-g"),
+          indentWithTab,
+        ]),
         EditorView.lineWrapping,
         // Each line takes its direction from its own text (Arabic, Hebrew), not from the page.
         EditorView.perLineTextDirection.of(true),
