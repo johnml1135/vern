@@ -119,3 +119,67 @@ export function zipDeflatedLying(name: string, data: Uint8Array, declared: numbe
   end.writeUInt32LE(30 + n.length + packed.length, 16);
   return new Uint8Array(Buffer.concat([local, n, packed, dir, n, end]));
 }
+
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+
+/**
+ * A `.docx` that declares its languages the ways Word does: `w:docDefaults` (Latin en-US, complex script ta-IN),
+ * a paragraph style `Quote` (based on `Base`, whose `w:val` is sw-KE), a character style `English` (en-GB) and direct
+ * `w:lang` on a run. Paragraphs: 1 a Tamil run, 2 Tamil with an English run between, 3 a Swahili paragraph by its
+ * style, 4 a run in the English character style, 5 one run holding both Tamil and English words.
+ */
+export function makeMixedDocx(): Uint8Array {
+  const styles =
+    `<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:lang w:val="en-US" w:eastAsia="ja-JP" w:bidi="ta-IN"/>` +
+    "</w:rPr></w:rPrDefault></w:docDefaults>" +
+    '<w:style w:type="paragraph" w:styleId="Base"><w:rPr><w:lang w:val="sw-KE"/></w:rPr></w:style>' +
+    '<w:style w:type="paragraph" w:styleId="Quote"><w:basedOn w:val="Base"/></w:style>' +
+    '<w:style w:type="character" w:styleId="English"><w:rPr><w:lang w:val="en-GB"/></w:rPr></w:style></w:styles>';
+  const run = (t: string, rpr = "") =>
+    `<w:r>${rpr ? `<w:rPr>${rpr}</w:rPr>` : ""}<w:t xml:space="preserve">${esc(t)}</w:t></w:r>`;
+  const body =
+    `<w:p>${run("நான் வந்தேன்", '<w:lang w:bidi="ta-IN"/>')}</w:p>` +
+    `<w:p>${run("நான் ")}${run("went home", '<w:lang w:val="en-US"/>')}${run(" மீண்டும்")}</w:p>` +
+    `<w:p><w:pPr><w:pStyle w:val="Quote"/></w:pPr>${run("Habari ya asubuhi")}</w:p>` +
+    `<w:p>${run("the end", '<w:rStyle w:val="English"/>')}</w:p>` +
+    `<w:p>${run("நான் home வந்தேன்")}</w:p>`;
+  return zipStored([
+    { name: "word/styles.xml", data: styles },
+    {
+      name: "word/document.xml",
+      data: `<w:document ${W}><w:body>${body}<w:sectPr/></w:body></w:document>`,
+    },
+  ]);
+}
+
+/**
+ * An `.odt` with its languages as LibreOffice writes them: a default paragraph style (Tamil, India), a named paragraph
+ * style `Swahili` (sw, KE) with a child `SwahiliChild`, and an automatic text style `T1` (en, GB) on a span. Paragraphs:
+ * 1 Tamil by the default, 2 Tamil with an English span, 3 Swahili by its style's parent, 4 an English span in
+ * a Swahili paragraph.
+ */
+export function makeMixedOdt(): Uint8Array {
+  const ns =
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" ' +
+    'xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0"';
+  const styles =
+    `<office:document-styles ${ns}><office:styles>` +
+    '<style:default-style style:family="paragraph"><style:text-properties fo:language="ta" fo:country="IN"/></style:default-style>' +
+    '<style:style style:name="Swahili" style:family="paragraph"><style:text-properties fo:language="sw" fo:country="KE"/></style:style>' +
+    "</office:styles></office:document-styles>";
+  const content =
+    `<office:document-content ${ns}><office:automatic-styles>` +
+    '<style:style style:name="T1" style:family="text"><style:text-properties fo:language="en" fo:country="GB"/></style:style>' +
+    '<style:style style:name="SwahiliChild" style:family="paragraph" style:parent-style-name="Swahili"/>' +
+    "</office:automatic-styles><office:body><office:text>" +
+    `<text:p>${esc("நான் வந்தேன்")}</text:p>` +
+    `<text:p>${esc("நான் ")}<text:span text:style-name="T1">went home</text:span>${esc(" மீண்டும்")}</text:p>` +
+    '<text:p text:style-name="SwahiliChild">Habari ya asubuhi</text:p>' +
+    '<text:p text:style-name="Swahili">Hii ni <text:span text:style-name="T1">the end</text:span> kweli</text:p>' +
+    "</office:text></office:body></office:document-content>";
+  return zipStored([
+    { name: "mimetype", data: "application/vnd.oasis.opendocument.text" },
+    { name: "styles.xml", data: styles },
+    { name: "content.xml", data: content },
+  ]);
+}

@@ -19,12 +19,18 @@ export {
 export { jsonExtractor } from "./json.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown.ts";
 export {
+  applyLanguageRuns,
   isOfficeFile,
+  type LanguageRun,
   OFFICE_LIMITS,
   OfficeRefused,
+  type OfficeText,
   officeParagraphs,
+  officeText,
   officeTextExtractor,
+  readSource,
   readSourceText,
+  type SourceRead,
 } from "./office.ts";
 export {
   AnnotatedTextBuilder,

@@ -1,15 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyLanguageRuns,
   formatFor,
   isOfficeFile,
   isSearchable,
+  type LanguageRun,
   OFFICE_LIMITS,
   OfficeRefused,
   officeTextExtractor,
   PROSE_DOCUMENT_SELECTOR,
+  readSource,
   readSourceText,
 } from "../src/index.ts";
-import { makeDocx, makeOdt, zipDeflatedLying, zipStored } from "./office-fixtures.ts";
+import {
+  makeDocx,
+  makeMixedDocx,
+  makeMixedOdt,
+  makeOdt,
+  zipDeflatedLying,
+  zipStored,
+} from "./office-fixtures.ts";
 
 const texts = (xs: { text: string }[]) => xs.map((s) => s.text);
 
@@ -166,5 +176,90 @@ describe("Word and OpenDocument drafts (#231)", () => {
     await expect(
       readSourceText("a.docx", zipStored([{ name: "word/document.xml", data: deep }])),
     ).rejects.toThrow(/nested more than 1000/);
+  });
+});
+
+describe("the language of a run in a draft (#407)", () => {
+  const langsOf = (text: string, runs: readonly LanguageRun[] | undefined) =>
+    (runs ?? []).map((r) => [text.slice(r.start, r.end), r.lang]);
+
+  it("reads a .docx's w:lang by script, with style inheritance and the defaults", async () => {
+    const { text, languageRuns } = await readSource("m.docx", makeMixedDocx());
+    expect(langsOf(text, languageRuns)).toEqual([
+      ["நான் வந்தேன்", "ta-IN"],
+      ["நான் ", "ta-IN"],
+      ["went home", "en-US"],
+      [" மீண்டும்", "ta-IN"],
+      // The paragraph style Quote is based on Base: its w:val, for Latin text.
+      ["Habari ya asubuhi", "sw-KE"],
+      // A character style beats the paragraph's and the defaults.
+      ["the end", "en-GB"],
+      // One run, two scripts: each script has its own setting (Tamil: w:bidi, Latin: w:val).
+      ["நான் ", "ta-IN"],
+      ["home ", "en-US"],
+      ["வந்தேன்", "ta-IN"],
+    ]);
+  });
+
+  it("reads an .odt's fo:language and fo:country through the span, its paragraph style, the parents and the default", async () => {
+    const { text, languageRuns } = await readSource("m.odt", makeMixedOdt());
+    expect(langsOf(text, languageRuns)).toEqual([
+      ["நான் வந்தேன்", "ta-IN"],
+      ["நான் ", "ta-IN"],
+      ["went home", "en-GB"],
+      [" மீண்டும்", "ta-IN"],
+      ["Habari ya asubuhi", "sw-KE"],
+      ["Hii ni ", "sw-KE"],
+      ["the end", "en-GB"],
+      [" kweli", "sw-KE"],
+    ]);
+  });
+
+  it("cuts a span at the runs and tags each piece, and leaves a draft with no languages as it was", async () => {
+    const { text, languageRuns } = await readSource("m.docx", makeMixedDocx());
+    const { spans } = officeTextExtractor.extract(text);
+    const tagged = applyLanguageRuns(spans, languageRuns ?? []);
+    const second = tagged.filter(
+      (s) => s.raw[0] >= text.indexOf("நான் மீ") - 1 && s.languages?.[0] === "en-US",
+    );
+    expect(second.map((s) => s.text)).toEqual(["went home", "home "]);
+    // A cut piece still maps to the draft's text.
+    for (const s of tagged) expect(text.slice(...s.raw)).toBe(s.text);
+    const plain = await readSource("p.docx", makeDocx(["a b", "", "c"]));
+    // makeDocx marks every run ta-IN, but a document with no w:lang at all gives no runs.
+    expect(plain.languageRuns?.length).toBeGreaterThan(0);
+    const bare = zipStored([
+      {
+        name: "word/document.xml",
+        data: '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>hi</w:t></w:r></w:p></w:body></w:document>',
+      },
+    ]);
+    const none = await readSource("n.docx", bare);
+    expect(none.languageRuns).toBeUndefined();
+    const spans2 = officeTextExtractor.extract(none.text).spans;
+    expect(applyLanguageRuns(spans2, [])).toEqual(spans2);
+  });
+
+  it("does not let a damaged styles part refuse the draft, and ignores no-language tags", async () => {
+    const xml =
+      '<w:document xmlns:w="w"><w:body><w:p><w:r><w:rPr><w:lang w:val="zxx"/></w:rPr><w:t>x y</w:t></w:r></w:p></w:body></w:document>';
+    const bytes = zipStored([
+      { name: "word/styles.xml", data: "<w:styles><w:style" },
+      { name: "word/document.xml", data: xml },
+    ]);
+    const r = await readSource("d.docx", bytes);
+    expect(r.text).toBe("x y");
+    expect(r.languageRuns).toBeUndefined();
+  });
+
+  it("keeps the offsets right when a line end sits inside a paragraph", async () => {
+    const xml =
+      '<w:document xmlns:w="w"><w:body><w:p><w:r><w:rPr><w:lang w:val="en-US"/></w:rPr><w:t xml:space="preserve">a\r\nb</w:t></w:r></w:p>' +
+      '<w:p><w:r><w:rPr><w:lang w:val="fr-FR"/></w:rPr><w:t>c</w:t></w:r></w:p></w:body></w:document>';
+    const r = await readSource("d.docx", zipStored([{ name: "word/document.xml", data: xml }]));
+    expect(langsOf(r.text, r.languageRuns)).toEqual([
+      ["a b", "en-US"],
+      ["c", "fr-FR"],
+    ]);
   });
 });

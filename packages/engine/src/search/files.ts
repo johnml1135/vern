@@ -1,4 +1,4 @@
-import { OfficeRefused } from "@vern/extract";
+import { OfficeRefused, type SourceRead } from "@vern/extract";
 import { yieldToLoop } from "../internal/util.ts";
 import type { SourceFile } from "../words/index.ts";
 
@@ -9,7 +9,8 @@ export interface FileCandidate {
   size: number;
   /** The editor's language id for an open buffer. */
   languageId?: string;
-  read(): string | Promise<string>;
+  /** The text, or a draft's text with the languages it declares (#407). */
+  read(): string | SourceRead | Promise<string | SourceRead>;
 }
 
 export interface FileLimits {
@@ -86,9 +87,12 @@ export async function collectFiles(
     else if (total + c.size > maxTotalBytes) omitted.overTotal++;
     else {
       try {
+        const got = await c.read();
+        const read = typeof got === "string" ? { text: got } : got;
         files.push({
           path: c.path,
-          text: await c.read(),
+          text: read.text,
+          ...(read.languageRuns ? { languageRuns: read.languageRuns } : {}),
           ...(c.languageId ? { languageId: c.languageId } : {}),
         });
         total += c.size;
