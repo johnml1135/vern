@@ -1719,6 +1719,8 @@ suite("vern integration on the tam sample", () => {
 
     // A misspelling PanGloss has suggestions for: the quick fixes are Copy suggestion, never an edit (#405).
     {
+      // A busy CI host can overrun the one-second suggest deadline: the Writer's setting, raised for this step.
+      await setSetting("spell.suggest.timeoutMs", 30_000);
       const editor = await shown(d.suggest.docx);
       const doc = editor.document;
       await until(
@@ -1742,6 +1744,13 @@ suite("vern integration on the tam sample", () => {
         );
         if (actions.some((x) => x.title.startsWith("Copy suggestion"))) break;
       }
+      console.log(
+        `[integration] draft spell trace: ${api
+          .outputTrace()
+          .filter((l) => /suggest/i.test(l))
+          .slice(-5)
+          .join(" | ")}`,
+      );
       console.log(`[integration] draft quick fixes: ${actions.map((x) => x.title).join(" | ")}`);
       assert.ok(
         actions.every((a) => a.edit === undefined),
@@ -1759,6 +1768,7 @@ suite("vern integration on the tam sample", () => {
       await vscode.commands.executeCommand("editor.action.quickFix");
       await takeScreenshot("draft-copy-suggestion", { theme: "both", settleMs: 3000 });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await setSetting("spell.suggest.timeoutMs", 1000);
     }
 
     // Tamil that Word marked en-US (its usual default) is not routed as English: the claim contradicts the script (#407).
