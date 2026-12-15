@@ -83,45 +83,26 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         const hit = (l: ReturnType<typeof live.frame.locator>) =>
           l.click({ force: true, timeout: 60_000 });
         await sleep(3000);
-        // The way a Problems click lands in the live editor (#273): the page puts the caret in the \tx word and shows its source.
-        const txLine = text.split("\n").findIndex((l) => l.startsWith("\\tx-ta"));
-        assert.ok(txLine > 0);
-        const txLen = (text.split("\n")[txLine] ?? "").length;
-        const range = new vscode.Range(txLine, txLen - 1, txLine, txLen);
-        const marks = vscode.languages.createDiagnosticCollection("vern-test-pickers");
-        marks.set(vscode.Uri.file(file), [
-          new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning),
-        ]);
-        await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
-          selection: range,
-        });
-        marks.dispose();
+        // From the end of the Guide, two lines up is the start of the gloss; the caret there opens its source, and one
+        // line down is the \tx line (a click on the card only reaches the block's far edge).
+        await hit(live.frame.locator(".cm-content"));
+        await kb.press("Control+End");
+        await kb.press("ArrowUp");
+        await kb.press("ArrowUp");
         const txSource = live.frame.locator(".cm-line", { hasText: "\\tx-ta" }).first();
         const shown = (ms: number) =>
           txSource.waitFor({ state: "visible", timeout: ms }).then(
             () => true,
             () => false,
           );
-        if (!(await shown(20_000))) {
-          // The reveal did not land: bring the gloss into view and click its card, which puts the caret in it.
-          const card = live.frame.locator(".cm-fw-block-gloss").last();
-          await card.scrollIntoViewIfNeeded().catch(() => undefined);
-          await hit(card);
-        }
-        if (!(await shown(20_000))) {
-          // Last way: the page's own search selects a match, and a selected match shows its source.
-          await hit(live.frame.locator(".cm-content"));
-          await kb.press("Control+F");
-          await kb.type("\\tx-ta");
-          await kb.press("Enter");
-          await kb.press("Escape");
-        }
-        if (!(await shown(20_000))) {
+        if (!(await shown(15_000))) {
           await takeScreenshot("live-pick-debug", { theme: "light", settleMs: 500 });
           assert.fail(
-            `the \\tx line never showed its source; the page shows ${(await live.contentText()).slice(-400)}`,
+            `the \\tx line never showed its source; the page shows ${(await live.contentText()).slice(-300)}`,
           );
         }
+        await kb.press("ArrowDown");
+        await kb.press("End");
         await sleep(1000);
         await hit(button("Morphemes"));
         await live.frame.locator(".cm-fw-picker-item").first().waitFor({ timeout: 60_000 });
