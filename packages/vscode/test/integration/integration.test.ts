@@ -334,10 +334,15 @@ suite("vern integration on the tam sample", () => {
     // The other Vern views step aside so the pictures show the Search rows in the sidebar's whole height.
     const others = ["vern.words", "vern.rootFinder", "vern.guide"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
+    // Give Search the room, as the search walkthrough does: its view moves to the panel, which is made large, so the
+    // pictures show the rows and not a narrow column.
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: ["vern.searchView"],
+      destinationId: "workbench.panel.markers",
+    });
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("vern.searchView.focus");
-    // A wide sidebar, so the pictures show the rows and not a narrow column.
-    for (let i = 0; i < 10; i++)
-      await vscode.commands.executeCommand("workbench.action.increaseViewWidth");
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     let early = 0;
     let sawRunning = false;
     // The page asked for traces while the search ran (this search settles in seconds, so the answers can land just after).
@@ -385,10 +390,14 @@ suite("vern integration on the tam sample", () => {
       `no row had its morph line before the search ended (the page asked ${askedWhileRunning} times)`,
     );
     await takeScreenshot("search-suffix-rows", { theme: "both", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: ["vern.searchView"],
+      destinationId: "workbench.view.extension.vern",
+    });
     for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
     await vscode.commands.executeCommand("workbench.action.decreaseViewSize");
-    for (let i = 0; i < 10; i++)
-      await vscode.commands.executeCommand("workbench.action.decreaseViewWidth");
     const confirmed = new Set(
       (state.outcome?.hits ?? []).filter((h) => h.answer === "confirmed").map((h) => h.wordform),
     );
