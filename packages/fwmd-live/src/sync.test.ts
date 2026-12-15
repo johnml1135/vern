@@ -435,8 +435,9 @@ describe("typing on a line an outside edit changed (#355)", () => {
     expect(host.text.split("HOST line").length - 1).toBe(1);
     expect(host.text.split("MID").length - 1).toBe(1);
     expect(host.text).not.toContain("second");
-    const edge = lines[i] === "HOST lineMID" || lines[i] === "MIDHOST line";
-    expect(edge).toBe(true);
+    // The host's line stays whole; the typing sits at its edge (the start of the next line), never inside it.
+    expect(lines[i]).toBe("HOST line");
+    expect(lines[i + 1]).toBe("MIDthird paragraph");
     expect(view.state.doc.toString()).toBe(host.text);
     editor.destroy();
   });
