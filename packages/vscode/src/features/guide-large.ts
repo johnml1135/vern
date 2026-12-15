@@ -16,6 +16,8 @@ import { readStartLines } from "./guide-sync.ts";
 export const LARGE_GUIDE_LINES = 50_000;
 /** A large read starts only after the document has been still this long (#433). */
 export const LARGE_READ_QUIET_MS = 1500;
+/** Typing that never pauses that long still gets one read this often (#433). */
+export const LARGE_READ_MAX_WAIT_MS = 10_000;
 /** The findings the host shows for one large Guide. */
 export const MAX_LARGE_FINDINGS = 2000;
 

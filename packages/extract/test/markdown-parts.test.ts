@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fwmdExtractor, markdownExtractor } from "../src/index.ts";
-import { extractParts, partsOf } from "../src/markdown.ts";
+import { extractParts, partBounds, partsOf } from "../src/markdown.ts";
 
 // The parts of a large file against a reference that does not cut (`minPart` Infinity: the whole text is one piece),
 // and against what the test knows by itself: where each paragraph is in the file. Small parts (`minPart` 300) make
@@ -104,5 +104,19 @@ describe("a large Markdown file is read in parts that make the one-piece reading
     expect(spans(raw, true, 300)).toEqual(spans(raw, true, Number.POSITIVE_INFINITY));
     // Plain Markdown still refuses to cut at a fence.
     expect(partsOf(raw, 300)).toHaveLength(1);
+  });
+});
+
+describe("the scan for cuts is spread between the parts (#442)", () => {
+  it("finds each cut when asked, and the same cuts as partsOf", () => {
+    const raw = Array.from({ length: 400 }, (_, i) => `Paragraph ${i} ${"word ".repeat(40)}`).join(
+      "\n\n",
+    );
+    const gen = partBounds(raw, 300, false);
+    const first = gen.next();
+    expect(first.done).toBe(false);
+    // One cut found; the rest of the text has not been scanned (the generator is suspended, not finished).
+    expect(first.value).toEqual(partsOf(raw, 300)[0]);
+    expect([first.value, ...gen]).toEqual(partsOf(raw, 300));
   });
 });

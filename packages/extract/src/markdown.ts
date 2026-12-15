@@ -482,14 +482,41 @@ const MIN_PART = 4_000;
  * mean reaches across blank lines. A text with no blank line (one long paragraph) is one part.
  */
 export function partsOf(text: string, minPart = MIN_PART, fencesOk = false): [number, number][] {
-  const whole: [number, number][] = [[0, text.length]];
-  if (text.length < 2 * minPart) return whole;
+  return [...partBounds(text, minPart, fencesOk)];
+}
+
+/** Opens or closes a fence: a line whose first non-blank characters are three or more backticks or tildes. */
+function fenceMark(text: string, pos: number, eol: number): string | undefined {
+  let i = pos;
+  while (i < eol && i < pos + 200 && (text.charCodeAt(i) === 32 || text.charCodeAt(i) === 9)) i++;
+  const c = text.charCodeAt(i);
+  // Almost every line is not a fence: no string is made for it (#442).
+  if (c !== 96 && c !== 126) return undefined;
+  let j = i;
+  while (j < eol && j < pos + 200 && text.charCodeAt(j) === c) j++;
+  return j - i >= 3 ? text.slice(i, j) : undefined;
+}
+
+/**
+ * The parts `partsOf` finds, one at a time as the caller asks, so the scan of a 5 MB text is spread between the
+ * parts the caller yields at instead of being one stretch of the host's time (#442).
+ */
+export function* partBounds(
+  text: string,
+  minPart = MIN_PART,
+  fencesOk = false,
+): Generator<[number, number]> {
+  if (text.length < 2 * minPart) {
+    yield [0, text.length];
+    return;
+  }
   // A fenced block is code or a gloss, and a blank line inside it does not end it: with `fencesOk` (a FWMD Guide, which
   // is full of them) the scan below keeps track of the fence it is in and never cuts inside one. Otherwise a fence stops the cut.
-  if (/^[ \t]*</m.test(text) || text.includes("]:") || (!fencesOk && /`{3}|~{3}/.test(text)))
-    return whole;
+  if (/^[ \t]*</m.test(text) || text.includes("]:") || (!fencesOk && /`{3}|~{3}/.test(text))) {
+    yield [0, text.length];
+    return;
+  }
   let fence: { ch: string; len: number } | undefined;
-  const out: [number, number][] = [];
   let from = 0;
   let pos = 0;
   let afterBlank = false;
@@ -507,14 +534,13 @@ export function partsOf(text: string, minPart = MIN_PART, fencesOk = false): [nu
     if (!blank && afterBlank && !fence && pos - from >= minPart) {
       const c = text.charCodeAt(pos);
       if (c !== 32 && c !== 9) {
-        out.push([from, pos]);
+        yield [from, pos];
         from = pos;
       }
     }
     if (fencesOk) {
-      const m = /^[ \t]*(`{3,}|~{3,})/.exec(text.slice(pos, Math.min(eol, pos + 200)));
-      if (m) {
-        const mark = m[1] as string;
+      const mark = fenceMark(text, pos, eol);
+      if (mark) {
         if (!fence) fence = { ch: mark.charAt(0), len: mark.length };
         else if (mark.charAt(0) === fence.ch && mark.length >= fence.len) fence = undefined;
       }
@@ -522,8 +548,7 @@ export function partsOf(text: string, minPart = MIN_PART, fencesOk = false): [nu
     afterBlank = blank;
     pos = eol + 1;
   }
-  out.push([from, text.length]);
-  return out;
+  yield [from, text.length];
 }
 
 /** `extractor.parts` with a chosen part size, for tests that need several parts in a small text (`Infinity`: one piece). */
@@ -543,9 +568,13 @@ export function* extractParts(
     lang.analysis = fm?.analysis;
     divs = divRegions(raw, lang);
   }
-  const parts = partsOf(masked, minPart, fwmd);
-  for (const [from, to] of parts) {
-    const text = parts.length === 1 ? masked : masked.slice(from, to);
+  // One part ahead, so a text of a single part is parsed as it is, not copied.
+  const bounds = partBounds(masked, minPart, fwmd);
+  let next = bounds.next();
+  while (!next.done) {
+    const [from, to] = next.value;
+    next = bounds.next();
+    const text = from === 0 && to === masked.length ? masked : masked.slice(from, to);
     const tree: Root = fromMarkdown(text, {
       extensions: [gfmTable()],
       mdastExtensions: [gfmTableFromMarkdown()],

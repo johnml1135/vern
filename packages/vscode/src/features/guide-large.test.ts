@@ -253,5 +253,54 @@ describe("LargeGuideReader", () => {
       void r.analyse("a", 1, "t", project);
       expect(w.sent).toHaveLength(1);
     });
+    it("reads on the maximum wait although typing never pauses, and typing does not cancel that read (#433)", async () => {
+      vi.useFakeTimers();
+      const made: FakeWorker[] = [];
+      const Reader = LargeGuideReader as unknown as new (
+        make: () => WorkerLike,
+        failed: () => void,
+        settleMs: number,
+        maxWaitMs: number,
+      ) => LargeGuideReader;
+      const r = new Reader(
+        () => {
+          const w = new FakeWorker();
+          made.push(w);
+          return w;
+        },
+        () => {},
+        1500,
+        10_000,
+      );
+      r.touch("a");
+      const v1 = r.analyse("a", 1, "t1", project);
+      // A key every second: the document is never quiet for 1.5 s.
+      for (let s = 0; s < 9; s++) {
+        vi.advanceTimersByTime(1000);
+        r.touch("a");
+      }
+      expect(made).toHaveLength(0);
+      vi.advanceTimersByTime(1000);
+      expect(made[0]?.sent.map((m) => m.text)).toEqual(["t1"]);
+      r.touch("a");
+      expect(made[0]?.terminated).toBe(false);
+      made[0]?.answer(1, 1);
+      expect((await v1)?.startLines[0]).toBe(1);
+      expect(r.forced).toBe(1);
+    });
+    it("answers a request for a version older than one already asked for at once, and leaves the newer read alone", async () => {
+      const made: FakeWorker[] = [];
+      const r = new LargeGuideReader(() => {
+        const w = new FakeWorker();
+        made.push(w);
+        return w;
+      });
+      const v2 = r.analyse("a", 2, "t2", project);
+      expect(await r.analyse("a", 1, "t1", project)).toBeUndefined();
+      expect(made[0]?.terminated).toBe(false);
+      expect(made[0]?.sent.map((m) => m.text)).toEqual(["t2"]);
+      made[0]?.answer(1, 2);
+      expect((await v2)?.startLines[0]).toBe(2);
+    });
   });
 });

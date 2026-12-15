@@ -861,6 +861,8 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await driver.page.keyboard.press("Control+Home");
     await driver.page.keyboard.press("PageDown");
     const hostMs: number[] = [];
+    // Typing starts at once, while the first whole-Guide read may still be running: the read is then cancelled in the worker (#433).
+    const readingAtFirstKey = api.guide.checking(live.doc);
     // The test runs in the extension host: a timer that fires late is the host being blocked ("unresponsive" in VS Code).
     let beat = performance.now();
     let worstGap = 0;

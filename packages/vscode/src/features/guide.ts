@@ -28,6 +28,7 @@ import {
   capFindings,
   fromPlainRead,
   LARGE_GUIDE_LINES,
+  LARGE_READ_MAX_WAIT_MS,
   LARGE_READ_QUIET_MS,
   type LargeGuideAnalysis,
 } from "./guide-large.ts";
@@ -114,7 +115,7 @@ export interface GuideApi {
    */
   glossLabels(doc: vscode.TextDocument): Promise<{ line: number; label: string }[] | undefined>;
   /** How many whole-Guide reads the worker started, cancelled (document changed), and how many stale results the host decoded anyway. For tests (#433). */
-  largeReads(): { started: number; cancelled: number; staleDecoded: number };
+  largeReads(): { started: number; cancelled: number; forced: number; staleDecoded: number };
   /** How many of the document's findings the cap on a large Guide left out of its diagnostics (0 for a small one). */
   omittedFindings(doc: vscode.TextDocument): number;
   /** The first read of this large Guide is still running, so its findings, outline and numbers are not there yet (#381). */
@@ -221,6 +222,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     },
     // A large read starts only after the document has been still this long (#433).
     LARGE_READ_QUIET_MS,
+    LARGE_READ_MAX_WAIT_MS,
   );
   context.subscriptions.push({ dispose: () => largeReader.dispose() });
   interface LargeResult {
@@ -886,6 +888,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     largeReads: () => ({
       started: largeReader.started,
       cancelled: largeReader.cancelled,
+      forced: largeReader.forced,
       staleDecoded: largeReader.staleDecoded,
     }),
     glossLabels: async (doc) => {
