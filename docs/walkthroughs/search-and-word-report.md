@@ -19,6 +19,10 @@ What you should see:
 
 Each word is settled by a quick parse that only asks whether the word uses what you searched for. The morph line you see on a row (the headword and gloss of each part) is traced when the row is on screen: the first rows when the search ends, and each batch **Show more** reveals. A row you have not scrolled to costs nothing. While the search runs, the first 40 rows get their morph line as they appear; the others get theirs when it finishes. **Copy as TSV** and **Save as CSV** trace every hit first, and the notification shows a percentage and a **Cancel** button. If you cancel, the hits already traced keep their morph line, and Vern asks whether to export the file anyway, with an empty analysis column for the rest. A cell that starts with `=`, `+`, `-` or `@` is saved with a leading apostrophe, so a spreadsheet shows it as text and does not run it as a formula.
 
+The search while it runs, with the morph lines of the first rows already in place (light theme):
+
+![Search running, light: the first rows with their morph lines while the rest are still parsed](img/search-running-morph-lines.light.png)
+
 The results list, before this change (left) and after it (right), then in the dark theme. The rows are the same:
 
 ![Search results, before: the root செல், 7 confirmed words with their morph lines](img/search-results-before-light.png)
@@ -26,6 +30,10 @@ The results list, before this change (left) and after it (right), then in the da
 ![Search results, after, dark theme](img/search-results-after-dark.png)
 
 A common suffix means thousands of words to parse (here 10,778 survivors, 956 of them real). On the sample that takes a couple of minutes; a root such as `செல்` (80 survivors) takes seconds after the files are read.
+
+The suffix search's result rows (light theme):
+
+![Suffix search rows, light: the matching words with their morph lines](img/search-suffix-rows.light.png)
 
 ## 2. Read the headline
 
