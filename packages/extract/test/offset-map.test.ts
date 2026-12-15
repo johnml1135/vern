@@ -1,7 +1,6 @@
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import { describe, expect, it } from "vitest";
 import type { Span } from "../src/index.ts";
-import { SegmentPool } from "../src/offset-map.ts";
 import {
   androidStringsExtractor,
   fwmdExtractor,
@@ -13,6 +12,7 @@ import {
   xliffExtractor,
   xmlExtractor,
 } from "../src/index.ts";
+import { SegmentPool } from "../src/offset-map.ts";
 
 /** Small seeded PRNG (mulberry32); no property-testing dependency needed. */
 function rng(seed: number): () => number {
