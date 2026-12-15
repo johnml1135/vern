@@ -11,7 +11,11 @@ For a Writer or a Linguist who reads a Grammar Guide (`*.fw.md`) in the preview 
 
 Open the Guide and run **Vern: Open Guide Preview** (the preview icon in the editor title).
 
-![The Guide preview: sections, an example numbered (1) with its words in columns, a right-to-left word](img/fwmd-preview-gloss.light.png)
+The first picture is the preview before this change, the second after it.
+
+![Before: the Guide preview as it was, light theme](img/fwmd-preview-gloss-before.light.png)
+
+![After: an example numbered (1) with its words in columns, a bar under each word the engine agrees with](img/fwmd-preview-gloss-after.light.png)
 
 **What you should see**
 
@@ -41,7 +45,9 @@ Press **Run checks** at the top of the preview.
 
 ## In the dark theme
 
-![The same preview in the dark theme](img/fwmd-preview-gloss.dark.png)
+![Before, dark theme](img/fwmd-preview-gloss-before.dark.png)
+
+![After, dark theme](img/fwmd-preview-gloss-after.dark.png)
 
 ## Who this is for
 

@@ -12,6 +12,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [When spelling suggestions stop with a warning](suggest-refused.md)
 - [Find roots, and see which classes each root can go in](root-finder-classes.md)
 - [Lists, pictures and styled paragraphs in the live editor](live-structure.md)
+- [The Guide preview draws examples and languages with the FWMD plugin](guide-preview-fwmd.md)
 
 ## How to write one
 
