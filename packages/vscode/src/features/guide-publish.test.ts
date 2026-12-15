@@ -31,7 +31,11 @@ describe("publishAfterRead (#391)", () => {
       }),
     );
     expect(await publishAfterRead(doc, read, (r) => out.push(r))).toBe(false);
-    expect(await publishAfterRead(doc, Promise.resolve(undefined), (r) => out.push(r))).toBe(false);
+    expect(
+      await publishAfterRead(doc, Promise.resolve<string | undefined>(undefined), (r) =>
+        out.push(r),
+      ),
+    ).toBe(false);
     expect(out).toEqual([]);
   });
 });
