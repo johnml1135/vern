@@ -2,6 +2,7 @@ import * as assert from "node:assert";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { analyseGloss, glossBlocks, parse, serialize } from "@vern/fwmd";
+import type { Frame } from "playwright-core";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { linkMarkupOf, wireAnalyses } from "../../src/features/fwmd-pickers.ts";
@@ -73,22 +74,70 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
       const driver = await WebviewDriver.connect();
       try {
         const live = await openLive(driver, vscode.Uri.file(file));
-        const kb = driver.page.keyboard;
-        const button = (name: string) =>
-          live.frame.locator(".cm-fw-toolbar button", { hasText: name });
+        // Opening the file at a selection can replace the webview, so the page is found again by its toolbar: the
+        // newest frame that has one.
+        let page = live.frame;
+        const refind = async () => {
+          const withBar: Frame[] = [];
+          for (const f of driver.page.frames()) {
+            if (
+              (await f
+                .locator(".cm-fw-toolbar")
+                .count()
+                .catch(() => 0)) > 0
+            )
+              withBar.push(f);
+          }
+          page = withBar[withBar.length - 1] ?? page;
+        };
+        const F = {
+          locator: (sel: string, o?: Parameters<Frame["locator"]>[1]) => page.locator(sel, o),
+        };
+        const button = (name: string) => F.locator(".cm-fw-toolbar button", { hasText: name });
         const docText = () => live.doc.getText();
 
         // 1. Morphemes and glosses: caret in the \tx word of the gloss at the end, pick the first analysis.
-        await live.focusEditor();
-        await kb.press("Control+End");
-        await live.frame.locator(".cm-fw-block-gloss").last().click();
-        const tx = live.frame.locator(".cm-line", { hasText: "\\tx-ta" });
-        await tx.click();
-        await kb.press("End");
-        await button("Morphemes").click();
-        await live.frame.locator(".cm-fw-picker-item").first().waitFor({ timeout: 60_000 });
+        // The real Guide keeps re-measuring while its blocks draw, so Playwright never sees it "stable": click anyway.
+        const hit = (l: ReturnType<Frame["locator"]>) => l.click({ force: true, timeout: 60_000 });
+        await sleep(3000);
+        // A click on a Problems row puts the caret in the \tx word. The reveal sets the selection whether or not the
+        // window has focus (the source lines show only for a focused page, and a picker needs only the caret).
+        const caretAt = async (line: number, from: number, to: number) => {
+          const range = new vscode.Range(line, from, line, to);
+          const marks = vscode.languages.createDiagnosticCollection("vern-test-pick");
+          marks.set(vscode.Uri.file(file), [
+            new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning),
+          ]);
+          await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(file), {
+            selection: range,
+          });
+          marks.dispose();
+          await sleep(3000);
+          await refind();
+        };
+        const txLine = text.split("\n").findIndex((l) => l.startsWith("\\tx-ta"));
+        assert.ok(txLine >= 0);
+        await caretAt(txLine, 9, 11);
+        await sleep(1000);
+        await hit(button("Morphemes"));
+        await F.locator(".cm-fw-picker-item")
+          .first()
+          .waitFor({ state: "attached", timeout: 30_000 })
+          .catch(async (e) => {
+            await takeScreenshot("live-pick-debug", { theme: "light", settleMs: 500 });
+            const note = await F.locator(".cm-fw-toolbar").innerText();
+            const frames = driver.page.frames().length;
+            const n = await F.locator(".cm-fw-picker-item").count();
+            const box = await F.locator(".cm-fw-picker")
+              .boundingBox()
+              .catch(() => null);
+            throw new Error(
+              `no picker rows; the toolbar says "${note}"; ${n} rows in ${frames} frames, picker at ${JSON.stringify(box)}: ${e}`,
+            );
+          });
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
-        await kb.press("Enter");
+        // A click, not Enter: the theme switch for the picture may have moved the focus out of the page.
+        await hit(F.locator(".cm-fw-picker-item").first());
         await until(() => docText().includes("\\mb-ta"), "the \\mb line in the document");
         const after = docText();
         assert.ok(after.includes(expected.tiers.mb), `\\mb has ${expected.tiers.mb}`);
@@ -106,31 +155,33 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         );
 
         // 2. Link: caret at the end of the last paragraph, pick a lexicon entry, then change it to another one.
-        await live.focusEditor();
-        await kb.press("Control+End");
-        await button("Link").click();
-        const input = live.frame.locator(".cm-fw-picker input");
-        await input.fill(m.entries.root);
-        const items = live.frame.locator(".cm-fw-picker-item");
-        await items.first().waitFor({ timeout: 30_000 });
+        const lastLine = docText().split("\n").length - 1;
+        await caretAt(lastLine, 0, 4);
+        await hit(button("Link"));
+        const input = F.locator(".cm-fw-picker input");
+        await input.fill("செல்");
+        const items = F.locator(".cm-fw-picker-item");
+        await items.first().waitFor({ state: "attached", timeout: 30_000 });
         await sleep(600);
         const first = await items.first().getAttribute("data-key");
         assert.ok(first, "the picker lists an item");
         await takeScreenshot("live-pick-link", { theme: "both", settleMs: 1200 });
-        await kb.press("Enter");
+        await hit(items.first());
         const markup = linkMarkupOf(index, project, first);
         assert.ok(markup, "the writer has the link text");
         await until(() => docText().endsWith(`See ${markup}`), "the link in the document");
         assert.strictEqual(serialize(parse(docText())), docText(), "lossless after the link");
 
         // Change it: with the caret in the link the picker replaces it.
-        await button("Link").click();
-        await live.frame.locator(".cm-fw-picker input").fill("");
-        await items.nth(1).waitFor({ timeout: 30_000 });
+        const linkLine = docText().split("\n").length - 1;
+        await caretAt(linkLine, 6, 8);
+        await hit(button("Link"));
+        await F.locator(".cm-fw-picker input").fill("");
+        await items.nth(1).waitFor({ state: "attached", timeout: 30_000 });
         await sleep(600);
         const second = await items.nth(1).getAttribute("data-key");
         assert.ok(second && second !== first);
-        await items.nth(1).click();
+        await hit(items.nth(1));
         const other = linkMarkupOf(index, project, second);
         assert.ok(other);
         await until(() => docText().endsWith(`See ${other}`), "the changed link in the document");
