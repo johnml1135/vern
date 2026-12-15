@@ -56,6 +56,8 @@ function setup(
     guessing?: boolean;
     /** The run covers only part of the document (the #103 shape). */
     covers?: boolean;
+    /** `suggest` waits until its signal aborts, then answers `cancelled` (the signals it got are `suggestSignals`). */
+    hang?: boolean;
     /** `suggest` answers this error. */
     suggestError?: { code: string; message: string };
   } = {},
@@ -68,6 +70,7 @@ function setup(
   const banners: string[] = [];
   const refused: string[] = [];
   const signals: AbortSignal[] = [];
+  const suggestSignals: AbortSignal[] = [];
   const published: [string, SpellFinding[]][] = [];
   const cleared: string[] = [];
   const shares: [string, AcceptedShare | undefined][] = [];
@@ -97,8 +100,14 @@ function setup(
         ),
       };
     },
-    suggest: async (_w: string, o?: { languages?: string[] }) => {
+    suggest: async (_w: string, o?: { languages?: string[]; signal?: AbortSignal }) => {
       calls.suggest++;
+      if (opts.hang && o?.signal) {
+        suggestSignals.push(o.signal);
+        const sig = o.signal;
+        await new Promise<void>((r) => sig.addEventListener("abort", () => r()));
+        return { ok: false, error: { code: "cancelled", message: "request cancelled" } };
+      }
       suggestLanguages.push(o?.languages);
       if (!caps.includes("suggest"))
         return { ok: false, error: { code: "unsupported_op", message: "no" } };
@@ -150,6 +159,7 @@ function setup(
     c,
     calls,
     signals,
+    suggestSignals,
     published,
     cleared,
     shares,
@@ -263,6 +273,28 @@ describe("SpellController lifecycle", () => {
     // A diagnostic left from before an edit points at other text: no suggestion, no request.
     expect(await t.c.fixesFor(doc, 0, "other")).toBeUndefined();
     expect(t.calls.suggest).toBe(1);
+  });
+
+  it("a keystroke in the document cancels the suggest in flight for the old word (#447)", async () => {
+    const t = setup({ hang: true });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    const open = t.c.fixesFor(doc, 0, "bad");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.suggestSignals[0]?.aborted).toBe(false);
+    t.c.schedule({ ...doc, version: 2 }, undefined, [{ start: 1, oldLength: 0, newLength: 1 }]);
+    expect(t.suggestSignals[0]?.aborted).toBe(true);
+    expect((await open)?.fixes).toEqual([]);
+    // Another document's keystroke leaves a suggest in flight alone.
+    const other = t.c.fixesFor(doc, 0, "bad");
+    await vi.advanceTimersByTimeAsync(10);
+    t.c.schedule({ key: "file:///b.txt", version: 1 }, undefined, [
+      { start: 0, oldLength: 0, newLength: 1 },
+    ]);
+    expect(t.suggestSignals[1]?.aborted).toBe(false);
+    t.c.schedule({ ...doc, version: 3 });
+    expect(t.suggestSignals[1]?.aborted).toBe(true);
+    await other;
   });
 
   it("offers no quick fix when PanGloss lacks suggest", async () => {
