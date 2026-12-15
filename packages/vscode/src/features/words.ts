@@ -43,6 +43,7 @@ import {
   groupDescription,
   type LanguageView,
   languageChoices,
+  messageLead,
   NO_FILTER,
   type PlaceRow,
   placesOf,
@@ -86,9 +87,7 @@ export interface WordsDeps {
 
 export interface WordsFeature {
   controller: WordsController;
-  /** The view's header text beside its title (known share, language, filter). For tests (#354). */
-  header(): string | undefined;
-  /** The view's message line, which leads with the share when there is one. For tests (#354). */
+  /** The view's message line, which carries the known share, the language and the filter (#354, #378). For tests. */
   message(): string | undefined;
   /**
    * Another controller over the same reading (workspace scan, verdicts, other languages, ignore lists) with its
@@ -518,14 +517,13 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const spellOn = () =>
     vscode.workspace.getConfiguration("vern").get<boolean>("spell.enabled") !== false;
 
-  /** The view's message line: progress, the filter, and any error; an invalid regex is shown here, never thrown. */
+  /** The view's message line, the one place for the known share, the language and the filter (#378): progress and any error too; an invalid regex is shown here, never thrown. */
   function render(): void {
     const v = controller.view();
     const shown = visibleLanguages(v.languages, language);
     const name = language !== ALL_LANGUAGES && shown.length === 1 ? shown[0]?.label : undefined;
-    const share = shareLabel(v, !spellOn());
-    treeView.description =
-      [share, name, filterLabel(filter)].filter(Boolean).join(" \u00b7 ") || undefined;
+    const lead = messageLead(shareLabel(v, !spellOn()), name, filterLabel(filter));
+    const say = (rest: string) => (lead ? `${lead}. ${rest}` : rest);
     treeView.message = v.error
       ? `Error: ${v.error}`
       : v.status === "scanning"
@@ -535,9 +533,9 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
           : v.status === "idle"
             ? "Not read yet."
             : v.languages.length === 0 && !v.coverage?.words.total
-              ? "No words found."
+              ? say("No words found.")
               : v.coverage
-                ? `${share ? `${share}. ` : ""}${coverageMessage(v.coverage, v.truncated)}`
+                ? say(coverageMessage(v.coverage, v.truncated))
                 : undefined;
     void vscode.commands.executeCommand("setContext", "vern.words.filtered", filter.text !== "");
   }
@@ -695,7 +693,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   render();
   return {
     controller,
-    header: () => treeView.description,
     message: () => treeView.message,
     scanStale: (stamp) => stamp.generation !== shared.generation,
     async provenance() {

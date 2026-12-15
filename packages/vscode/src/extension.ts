@@ -128,9 +128,7 @@ export interface VernApi {
   slowSearchParses(ms: number): void;
   /** The Words view's current groups, filter and error (features/words.ts). */
   wordsView(): WordsView;
-  /** The Words view's header: the known share of the folder, the language and the filter (#354). */
-  wordsHeader(): string | undefined;
-  /** The Words view's message line (the share, then what the scan covered). */
+  /** The Words view's message line (the share, the language and the filter, then what the scan covered; #378). */
   wordsMessage(): string | undefined;
   /** One word's places in the Words view, one row per file (what the tree lists under the word). */
   wordPlaces(project: string | undefined, word: string): PlaceRow[];
@@ -1018,7 +1016,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (context.extensionMode === vscode.ExtensionMode.Test) search.slowParses(ms);
     },
     wordsView: () => words.controller.view(),
-    wordsHeader: () => words.header(),
     wordsMessage: () => words.message() as string | undefined,
     wordPlaces: (project, word) => {
       const found = words.controller.wordform(project, word);

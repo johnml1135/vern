@@ -1295,8 +1295,7 @@ suite("vern integration on the tam sample", () => {
     const percentKnown = Math.floor((knownTokens / (knownTokens + unknownTokens)) * 100);
     // At the side bar's default width the title and its buttons fill the header, so it carries nothing (#378): the
     // message line is the one place for the share, and it says nothing twice.
-    assert.strictEqual(api.wordsHeader(), undefined, "the header shows no description");
-    const lead = `${percentKnown}% of words known`;
+    const lead = `${percentKnown}% known`;
     const message = api.wordsMessage() ?? "";
     assert.match(
       message,
@@ -1318,7 +1317,7 @@ suite("vern integration on the tam sample", () => {
       await spellCfg.update("spell.enabled", undefined, vscode.ConfigurationTarget.Global);
     }
     await until(
-      () => api.wordsMessage()?.startsWith(`${percentKnown}% of words known. `) === true,
+      () => api.wordsMessage()?.startsWith(`${percentKnown}% known. `) === true,
       "the message line to show the share again",
       30_000,
     );

@@ -139,6 +139,22 @@ export function filterLabel(f: WordsFilter): string | undefined {
   return f.matchCase ? text : `${text} (ignore case)`;
 }
 
+/** The widest the lead of the message line may be at the side bar's default width (#378); a long filter may pass it. */
+export const MESSAGE_LEAD_WIDTH = 60;
+
+/**
+ * What the message line says before the scan's coverage (#378): the known share, the chosen language and the
+ * active filter, in that order, once each; undefined when there is none. The title and its buttons fill the
+ * header at the side bar's default width, so the view has no description.
+ */
+export function messageLead(
+  share: string | undefined,
+  language: string | undefined,
+  filter: string | undefined,
+): string | undefined {
+  return [share, language, filter].filter(Boolean).join(" \u00b7 ") || undefined;
+}
+
 /** The picker's value for "every language". */
 export const ALL_LANGUAGES = "*all*";
 /** A language's picker value; the spans no grammar covers have none and use "". */
@@ -206,7 +222,7 @@ export interface KnownShare {
 }
 
 /**
- * The Words header's known share, the same rules as the language item (#230): occurrences, rounded down, no
+ * The Words message line's known share, the same rules as the language item (#230): occurrences, rounded down, no
  * percent before the words are checked or when spell check is off, words in another script left out. A cut scan
  * says the share is partial and how many of the words it covers (N of M).
  */
@@ -218,7 +234,7 @@ export function shareLabel(
   if (v.status !== "done" || !v.share) return undefined;
   const total = v.share.known + v.share.unknown;
   if (total === 0) return undefined;
-  const text = `${knownPercent(v.share.known, v.share.unknown)}% of words known`;
+  const text = `${knownPercent(v.share.known, v.share.unknown)}% known`;
   const c = v.coverage;
   if (!c || coverageComplete(c)) return text;
   const n = (x: number) => x.toLocaleString("en-US");

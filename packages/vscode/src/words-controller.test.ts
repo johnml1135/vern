@@ -11,6 +11,8 @@ import {
   GROUP_ICON,
   groupDescription,
   languageChoices,
+  MESSAGE_LEAD_WIDTH,
+  messageLead,
   placesOf,
   ScanInvalidator,
   SharedScan,
@@ -518,10 +520,30 @@ describe("Words filter", () => {
     expect(filterPattern({ text: "", regex: false, matchCase: true }).pattern).toBe("");
   });
 
-  it("names the active filter for the view's description, nothing when there is none", () => {
+  it("names the active filter for the message line, nothing when there is none", () => {
     expect(filterLabel({ text: "", regex: true, matchCase: false })).toBeUndefined();
     expect(filterLabel({ text: "^ta", regex: true, matchCase: false })).toBe("/^ta/ (ignore case)");
     expect(filterLabel({ text: "ta", regex: false, matchCase: true })).toBe('"ta"');
+  });
+});
+
+describe("the Words message lead (#378)", () => {
+  it("joins the share, the language and the filter, each once, in that order; nothing when none", () => {
+    expect(messageLead("28% known", "Tamil", "/^k/ (ignore case)")).toBe(
+      "28% known \u00b7 Tamil \u00b7 /^k/ (ignore case)",
+    );
+    expect(messageLead("28% known", undefined, undefined)).toBe("28% known");
+    expect(messageLead(undefined, "Tamil", undefined)).toBe("Tamil");
+    expect(messageLead(undefined, undefined, undefined)).toBeUndefined();
+  });
+
+  it("stays within the width that fits at the default side bar for the longest usual lead", () => {
+    const lead = messageLead(
+      shareLabel({ status: "done", share: { known: 99, unknown: 1 } }, false),
+      "Swahili (Kiswahili)",
+      filterLabel({ text: "^ta.*", regex: true, matchCase: false }),
+    );
+    expect(lead?.length).toBeLessThanOrEqual(MESSAGE_LEAD_WIDTH);
   });
 });
 
@@ -602,21 +624,21 @@ describe("the known share of the Words header (#354)", () => {
       status: "done" as const,
       share: { known, unknown },
     });
-    expect(shareLabel(view(2, 5), false)).toBe("28% of words known");
-    expect(shareLabel(view(999, 1), false)).toBe("99% of words known");
-    expect(shareLabel(view(7, 0), false)).toBe("100% of words known");
+    expect(shareLabel(view(2, 5), false)).toBe("28% known");
+    expect(shareLabel(view(999, 1), false)).toBe("99% known");
+    expect(shareLabel(view(7, 0), false)).toBe("100% known");
   });
 
   it("reads 99.6% as 99% in the folder header and in the file's language item, from one helper", () => {
     expect(knownPercent(996, 4)).toBe(99);
     expect(shareLabel({ status: "done", share: { known: 996, unknown: 4 } }, false)).toBe(
-      "99% of words known",
+      "99% known",
     );
     const item = languageStatus(
       { primary: "ta", shares: [{ language: "ta", share: 1, chars: 9, spans: 9 }] } as never,
       { basis: "accepted", words: { known: 996, unknown: 4 } },
     );
-    expect(item?.text).toContain("99% of words known");
+    expect(item?.text).toContain("99% known");
   });
 
   it("gives no percent before the words are checked, with nothing to count, or when spell check is off", () => {
@@ -633,6 +655,6 @@ describe("the known share of the Words header (#354)", () => {
       scan: async () => ({ ok: true, value: { ...scan, truncated: 4 } }),
     });
     await c.refresh();
-    expect(shareLabel(c.view(), false)).toBe("Partial: 28% of words known, 5 of 9 words");
+    expect(shareLabel(c.view(), false)).toBe("Partial: 28% known, 5 of 9 words");
   });
 });
