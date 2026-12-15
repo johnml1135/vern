@@ -375,20 +375,10 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await vscode.commands.executeCommand("vscode.open", uri, {
       selection: new vscode.Range(wanted, start, wanted, start + word.length),
     });
-    await live.frame
-      .waitForFunction(
-        (w: string) => document.querySelector(".cm-activeLine")?.textContent?.includes(w) ?? false,
-        (lines[wanted] ?? "").trim().slice(0, 20),
-        { timeout: 15_000, polling: "raf" },
-      )
-      .catch(async (e: Error) => {
-        const got = await live.frame.evaluate(
-          () => document.querySelector(".cm-activeLine")?.textContent ?? "(no active line)",
-        );
-        throw new Error(
-          `${e.message}: wanted line ${wanted} ${JSON.stringify(lines[wanted])}, page has ${JSON.stringify(got)}; text editors ${textEditorsOf().length}`,
-        );
-      });
+    const here = live.frame.locator(".cm-line", {
+      hasText: (lines[wanted] ?? "").trim().slice(0, 20),
+    });
+    await here.first().waitFor({ timeout: 15_000 });
     await sleep(500);
     assert.strictEqual(textEditorsOf().length, 0, "no text editor was left open");
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
@@ -396,12 +386,25 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       tab?.input instanceof vscode.TabInputCustom && tab.input.viewType === "vern.fwmdLive",
       "the live editor is the active tab",
     );
-    const visible = await live.frame.evaluate((y: number) => {
-      const el = document.querySelector(".cm-activeLine");
-      const r = el?.getBoundingClientRect();
-      return !!r && r.bottom > 0 && r.top < window.innerHeight && y >= 0;
-    }, wanted);
-    assert.ok(visible, "the line is scrolled into view");
+    const box = await here.first().boundingBox();
+    const viewport = driver.page.viewportSize();
+    assert.ok(
+      box && viewport && box.y >= 0 && box.y + box.height <= viewport.height,
+      "the line is scrolled into view",
+    );
+    // The caret is on that line: a typed letter lands in it.
+    await driver.page.keyboard.type("Q");
+    await whenDocument(live.doc, () => live.doc.getText().includes("Q"), "the typed letter");
+    assert.ok(
+      live.doc.lineAt(wanted).text.includes("Q"),
+      `Q went to ${JSON.stringify(
+        live.doc
+          .getText()
+          .split("\n")
+          .find((l) => l.includes("Q")),
+      )}`,
+    );
+    await driver.page.keyboard.press("Backspace");
     // "Open With Text Editor" still opens the text editor, and a second reveal then goes to it.
     await vscode.commands.executeCommand("vern.fwmd.openText", uri);
     await until(() => textEditorsOf().length === 1, "the text editor opened by request");
