@@ -725,6 +725,49 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     }
   });
 
+  test("on a real-sized Guide every table, query, claim and show card is plain DOM with the preview's markup, and none builds a React root (#390)", async function () {
+    this.timeout(120_000);
+    const body = bigGuide();
+    const live = await openLive(driver, scratch("cards.fw.md", body));
+    const seen = new Map<string, number>();
+    const react = new Set<string>();
+    const lineCount = body.split("\n").length;
+    // Scroll the whole 1,650-line Guide a screen at a time and read every card the page draws on the way.
+    for (let top = 0, step = 0; step < 400; step++) {
+      const at = await live.frame.evaluate((y) => {
+        const scroller = document.querySelector(".cm-scroller") as HTMLElement;
+        scroller.scrollTop = y;
+        return { max: scroller.scrollHeight - scroller.clientHeight, h: scroller.clientHeight };
+      }, top);
+      await sleep(60);
+      const cards = await live.frame.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".cm-fw-block")].map((c) => ({
+          kind: c.className.replace("cm-fw-block cm-fw-block-", ""),
+          inner: c.querySelector(
+            "table.vern-guide-table, section.vern-guide-card, figure.vern-guide-gloss",
+          )?.tagName,
+          react: [c, ...c.querySelectorAll<HTMLElement>("*")].some((e) =>
+            Object.keys(e).some((k) => k.startsWith("__react")),
+          ),
+          text: c.textContent ?? "",
+        })),
+      );
+      for (const c of cards) {
+        seen.set(c.kind, (seen.get(c.kind) ?? 0) + 1);
+        assert.ok(c.inner, `a ${c.kind} card draws its element: ${c.text.slice(0, 60)}`);
+        if (c.react) react.add(c.kind);
+      }
+      if (top >= at.max) break;
+      top += Math.max(200, at.h - 100);
+    }
+    metric("cards-1650", { lines: lineCount, ...Object.fromEntries(seen) });
+    assert.deepStrictEqual([...react], [], "no card has a React root");
+    for (const kind of ["gloss", "table", "fence"])
+      assert.ok((seen.get(kind) ?? 0) > 0, `the scroll met ${kind} cards (${[...seen.keys()]})`);
+    assert.deepStrictEqual(api.fwmdEditor.pageErrors(), [], "page errors");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
   test("a Guide of about 5 MB opens, types without lag, shows a partial note only while it is still being read, and decorates the part scrolled to (#264)", async function () {
     this.timeout(300_000);
     // Public text repeated as records: the three public guides, each copy with its own record path.
@@ -918,6 +961,14 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       await phon.frame.locator(".cm-fw-block-fence").first().scrollIntoViewIfNeeded();
       await sleep(600);
       await phon.shot(join(dir, `query-card-${name}.png`));
+      for (const [card, selector] of [
+        ["table", ".cm-fw-block-table"],
+        ["claim", ".vern-guide-card[data-kind='motif-claim']"],
+      ] as const) {
+        await phon.frame.locator(selector).first().scrollIntoViewIfNeeded();
+        await sleep(500);
+        await phon.shot(join(dir, `${card}-card-${name}.png`));
+      }
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
     const tam = process.env.VERN_FWMD_TAM;
