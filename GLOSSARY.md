@@ -40,7 +40,7 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **feature**: A value from the grammar's feature system, such as first person or singular, shown by its abbreviation and always drawn differently from a **gloss**. Its full form comes from the engine's standard set. Avoid: "label", "tag".
 
-**Build a Word**: Making one word from a root and then inflectional affixes, chosen one at a time, with the engine giving the surface form after each step. Derivation and compounds are not part of it. Avoid: "word generator".
+**Build a Word**: Making one valid word by choosing a root and then inflectional affixes one at a time (later, by choosing **glosses** and **features**), with the **engine** giving the surface form after each step. It explores the grammar; it does not **collect**. Derivation and compounds are not part of it. Avoid: "word generator".
 
 **collect**: To keep words and data in the workspace for a person to take into Motif, where they may become a **Draft**. vern never changes the **project** or the **grammar pack**. Avoid: "save to the lexicon", "add to the project".
 
