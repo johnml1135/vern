@@ -705,7 +705,9 @@ export function GuideView({
   references,
   queries,
   numbered = true,
+  onRunChecks: _stub,
 }: {
+  onRunChecks?: (() => Promise<{ state: string }>) | undefined;
   document: FwmdDocument;
   /** False for a one-block view (the live editor's widget), where a number counted from 1 would be wrong. */
   numbered?: boolean;

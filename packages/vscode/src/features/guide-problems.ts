@@ -16,6 +16,7 @@ export interface Problem {
   /** `vern` for vern's own checks, `vern (Motif rule)` for the codes whose triggers are Motif's. */
   source: "vern" | "vern (Motif rule)";
   severity: "warning" | "information";
+  related?: { range: ProblemRange; message: string }[];
 }
 
 export const sourceOf = (f: CheckFinding): Problem["source"] =>

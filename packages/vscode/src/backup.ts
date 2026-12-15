@@ -282,3 +282,33 @@ const depth = (e: yauzl.Entry) => e.fileName.split("/").length;
 
 const unsafeMessage = (name: string, entry: string) =>
   `Vern: "${name}" holds an unsafe entry (${JSON.stringify(entry)}), so nothing was unpacked.`;
+
+// STUBS (red run): the exports exist and answer wrongly, so the new tests compile and fail on behaviour.
+export interface UnpackedBackup {
+  name: string;
+  file: string;
+  bytes: number;
+  lastUsed: Date;
+  fwdata: string;
+}
+export interface RemoveResult {
+  removed: string[];
+  kept: { name: string; reason: string }[];
+}
+export const listUnpackedBackups = async (_root: string): Promise<UnpackedBackup[]> => [];
+export const removeBackups = async (
+  _root: string,
+  _names: readonly string[],
+  _inUse: readonly string[] = [],
+  _platform: NodeJS.Platform = process.platform,
+): Promise<RemoveResult> => ({ removed: [], kept: [] });
+export const sweepPartialBackups = async (
+  _root: string,
+  _minAgeMs = 0,
+  _now = 0,
+): Promise<string[]> => [];
+export const isInside = async (
+  _p: string,
+  _d: string,
+  _platform: NodeJS.Platform = process.platform,
+): Promise<boolean> => false;
