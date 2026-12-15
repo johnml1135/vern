@@ -386,6 +386,8 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     const text = vscode.window.tabGroups.all
       .flatMap((g) => g.tabs)
       .find((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
+    // Closing the text tab of a document with unsaved typing reverts it, so the typing is lost (#387): a dirty
+    // document keeps its (hidden) text tab, and the live editor takes the reveal.
     if (text && !editor.document.isDirty) await vscode.window.tabGroups.close(text);
     await vscode.commands.executeCommand(
       "vscode.openWith",

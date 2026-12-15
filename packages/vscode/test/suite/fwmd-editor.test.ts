@@ -483,7 +483,10 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       await sleep(3000);
       await intact("after a Problems click");
       assert.strictEqual(textEditorsOf().length, 0, "no text editor was left open");
-      await pageShows(live, typed.slice(0, 8));
+      assert.ok(
+        api.fwmdEditor.authorityText(uri)?.includes(typed),
+        "the page's copy of the document still has the typing",
+      );
       // 2. A second click on the same row (a double-click).
       await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
       await sleep(3000);
