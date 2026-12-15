@@ -507,3 +507,28 @@ describe("the authority's log", () => {
     expect(a.text.length).toBe(1 + MAX_LOG * 3);
   });
 });
+
+describe("a reveal from the host (a Problems click, #273)", () => {
+  it("puts the caret at the position and keeps the text", async () => {
+    const { host, editor, settle } = open(SAMPLE);
+    await settle();
+    // happy-dom fires selectionchange inside focus(), where a browser does it later; focus is not what this checks.
+    if (editor.view) editor.view.focus = () => undefined;
+    expect(host.session.reveal({ line: 8, character: 7 })).toBe(true);
+    await settle();
+    const state = editor.view?.state;
+    const at = state?.doc.line(9).from ?? 0;
+    expect(state?.selection.main.head).toBe(at + 7);
+    expect(state?.doc.toString()).toBe(host.text);
+    // A position past the end lands on the last line, not an error.
+    host.session.reveal({ line: 500, character: 500 });
+    await settle();
+    expect(editor.view?.state.selection.main.head).toBe(editor.view?.state.doc.length);
+    editor.destroy();
+  });
+
+  it("is refused before the page is up", () => {
+    const host = new SimHost(SAMPLE);
+    expect(host.session.reveal({ line: 1, character: 0 })).toBe(false);
+  });
+});

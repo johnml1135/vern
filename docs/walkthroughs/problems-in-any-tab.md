@@ -58,5 +58,5 @@ the same alignment warnings she gets in the text editor. The integration tests u
 the tam sample grammar: a Guide in a custom-only tab gets the same spell findings, planted words at its end included, as the
 same text in a text editor. A generated 1,650-line Guide (110 sections) gets all 22 planted misaligned examples reported on
 their word lines within the time budget, and a 103-section Guide with 25 planted misspellings gets exactly 25 squiggles.
-The walkthrough works for her once an editor exists. Gap: clicking a Problems row still opens the file in a text editor,
-not in the custom editor (#268).
+The walkthrough works for her once an editor exists. Clicking a Problems row on a Guide that is open in the live editor
+now puts the caret on that line in the live editor ([walkthrough](live-editor-reveal.md), #268).

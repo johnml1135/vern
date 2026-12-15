@@ -509,7 +509,9 @@ export function createFwmdEditor(
           selection: { anchor: at },
           effects: EditorView.scrollIntoView(at, { y: "center" }),
         });
-        view.focus();
+        // After this update has finished: focusing inside it re-enters the view's own update.
+        const v = view;
+        setTimeout(() => v.focus(), 0);
         return;
       }
       case "response": {

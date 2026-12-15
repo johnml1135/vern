@@ -165,7 +165,7 @@ She meets the language block and `lang=` in a file she writes in. The words she 
 
 Touched only when a Guide is open; spell squiggles appear in the live editor as in the text editor, and a quick fix
 (This word is fine, and the entries marked "(for linguists)") is offered from the squiggle's tooltip. The walkthrough works. Squiggles, Guide-check Problems and spell checking also follow a Guide that is open only in the live editor (#267).
-Gap: Problems-panel clicks reveal the line in the text editor, not in the live editor (#273).
+Clicking a Problems row or a Find-in-Files hit reveals the line in the live editor ([walkthrough](live-editor-reveal.md), #273).
 
 ### The Academic
 
