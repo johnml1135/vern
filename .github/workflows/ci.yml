@@ -88,11 +88,8 @@ jobs:
       - run: node scripts/fetch-pangloss.mjs linux-x64
       - name: ImageMagick and a complete Tamil font set from fonts-noto-core (Noto Sans Tamil and Supplement), not boxes
         run: sudo apt-get update && sudo apt-get install -y imagemagick fonts-noto-core
-      - name: One Tamil font family for the pictures (Noto Sans Tamil only), and what fontconfig picks
-        run: |
-          mkdir -p ~/.config/fontconfig && cp .github/picture-fonts.conf ~/.config/fontconfig/fonts.conf && fc-cache -f
-          fc-list :lang=ta family style file | sort
-          fc-match -s "sans-serif:lang=ta" family style | head -3
+      - name: The pinned Tamil fonts for the pictures (sha256 checked), the distro Tamil fonts rejected
+        run: scripts/install-picture-fonts.sh
       - name: integration suite
         env:
           VERN_REQUIRE_SCREENSHOTS: "1"
