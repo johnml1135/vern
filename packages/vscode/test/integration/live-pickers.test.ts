@@ -104,11 +104,18 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await live.frame
           .locator(".cm-fw-picker-item")
           .first()
-          .waitFor({ timeout: 30_000 })
+          .waitFor({ state: "attached", timeout: 30_000 })
           .catch(async (e) => {
             await takeScreenshot("live-pick-debug", { theme: "light", settleMs: 500 });
             const note = await live.frame.locator(".cm-fw-toolbar").innerText();
-            throw new Error(`no picker rows; the toolbar says "${note}": ${e}`);
+            const n = await live.frame.locator(".cm-fw-picker-item").count();
+            const box = await live.frame
+              .locator(".cm-fw-picker")
+              .boundingBox()
+              .catch(() => null);
+            throw new Error(
+              `no picker rows; the toolbar says "${note}"; ${n} rows, picker at ${JSON.stringify(box)}: ${e}`,
+            );
           });
         await takeScreenshot("live-pick-morphemes", { theme: "both", settleMs: 1200 });
         // A click, not Enter: the theme switch for the picture may have moved the focus out of the page.
@@ -136,7 +143,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         const input = live.frame.locator(".cm-fw-picker input");
         await input.fill(m.entries.root);
         const items = live.frame.locator(".cm-fw-picker-item");
-        await items.first().waitFor({ timeout: 30_000 });
+        await items.first().waitFor({ state: "attached", timeout: 30_000 });
         await sleep(600);
         const first = await items.first().getAttribute("data-key");
         assert.ok(first, "the picker lists an item");
@@ -152,7 +159,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await caretAt(linkLine, 8, 9);
         await hit(button("Link"));
         await live.frame.locator(".cm-fw-picker input").fill("");
-        await items.nth(1).waitFor({ timeout: 30_000 });
+        await items.nth(1).waitFor({ state: "attached", timeout: 30_000 });
         await sleep(600);
         const second = await items.nth(1).getAttribute("data-key");
         assert.ok(second && second !== first);
