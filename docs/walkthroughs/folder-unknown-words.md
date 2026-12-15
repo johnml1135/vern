@@ -33,24 +33,24 @@ The Unknown group is one list for the whole folder. To see the unrecognized word
 
 ## How much of the folder the grammar knows
 
-Beside the title of the Words view, the header (and the first line under it) says how many of your words the grammar knows: `92% of words known`.
+The line under the title of the Words view says how many of your words the grammar knows: `92% known`. The title has no text beside it, because its four buttons fill the side bar at its usual width.
 
-![The Words header names the known share of the folder](img/words-known-share.light.png)
+![The message line under the Words title names the known share of the folder](img/words-known-share.light.png)
 
 **What you should see**
 
-- The same line leads the message under the title, because at the side bar's usual width the title leaves no room for the header text.
+- The line leads with the share, then the language when you picked one, then the filter when one is set: `92% known · Tamil · /^ta/ (ignore case). Searched 3,000 of 3,000 words in 3,000 of 3,000 files.` Each is said once, and the lead is short enough to read at the side bar's usual width.
 - The percent counts occurrences (tokens), not distinct words, and is rounded down, so `100%` means every word.
 - It is the Accepted words over the Accepted and Unknown ones, for all languages of the folder. Words in another script (they stay under **Other language**) and words you told Vern to ignore are not counted either way. A filter in the box does not change it.
 - The same rules as the language item in the status bar for the open file, so a file and its folder can be compared.
 
-![The same header in the dark theme](img/words-known-share.dark.png)
+![The same line in the dark theme](img/words-known-share.dark.png)
 
 **If it does not work**
 
 - No percent while Vern reads or checks the words. It appears when the list is complete.
 - "spell check is off": setting `vern.spell.enabled` is off, so no word is checked. Turn it on to see the share.
-- "Partial: 92% of words known, 40,000 of 52,000 words": the folder had more distinct words than `vern.words.maxWordforms` allows, so the share is only of the words Vern checked. Raise the setting, as the line under the list says.
+- "Partial: 92% known, 40,000 of 52,000 words": the folder had more distinct words than `vern.words.maxWordforms` allows, so the share is only of the words Vern checked. Raise the setting, as the line under the list says.
 
 ## 2. See where a word is
 
@@ -82,7 +82,7 @@ Both are the same choices as in the spell check's quick fix menu, and the word l
 
 ### Translator
 
-At the keyboard: finishing a book before the consultant check, 27 to 66 files, 30,000 to 150,000 tokens, 5,000 to 15,000 distinct words. The steps work: one list for the whole folder, counts to tell a typo (1 or 2 occurrences, one file) from a new name (many), and a click to the place, and the share of known words in the header to see how far the book is from clean. To ask "which unrecognized words are in Mark?", put each book in its own folder and use the Word Report for that folder (the next section); the list here is one list for the whole folder, on purpose ([#311](https://github.com/johnml1135/vern/issues/311)).
+At the keyboard: finishing a book before the consultant check, 27 to 66 files, 30,000 to 150,000 tokens, 5,000 to 15,000 distinct words. The steps work: one list for the whole folder, counts to tell a typo (1 or 2 occurrences, one file) from a new name (many), and a click to the place, and the share of known words on the line under the title to see how far the book is from clean. That line also carries the language and the filter, so nothing is cut off at the side bar's usual width ([#378](https://github.com/johnml1135/vern/issues/378)). To ask "which unrecognized words are in Mark?", put each book in its own folder and use the Word Report for that folder (the next section); the list here is one list for the whole folder, on purpose ([#311](https://github.com/johnml1135/vern/issues/311)).
 
 ### Writer
 
@@ -90,7 +90,7 @@ At the keyboard: a folder of drafts, 500 to 5,000 words each. The steps work, in
 
 ### Academic
 
-At the keyboard: a corpus of 3,000 or more files, tens of thousands of distinct words. The header gives the coverage of the whole folder at a glance, counted in tokens and rounded down, and says plainly when a cap made it partial (N of M words). It does not give a share per book or per file: the Word Report of a folder does that ([#311](https://github.com/johnml1135/vern/issues/311)).
+At the keyboard: a corpus of 3,000 or more files, tens of thousands of distinct words. The line under the title gives the share of the whole folder at a glance, counted in tokens and rounded down, and says plainly when a cap made it partial (N of M words). It does not give a share per book or per file: the Word Report of a folder does that ([#311](https://github.com/johnml1135/vern/issues/311)).
 
 ### Linguist
 
