@@ -1177,6 +1177,7 @@ suite("vern integration on the tam sample", () => {
           "",
           "```{.gloss #ex-rtl}",
           "\\tx-ar  كتاب جديد",
+          "\\mb-ar  كتاب جديد",
           "\\ge-en  book new",
           "\\ft-en  a new book",
           "```",
@@ -1187,6 +1188,11 @@ suite("vern integration on the tam sample", () => {
         await vscode.workspace.openTextDocument(vscode.Uri.file(rtlFile)),
       );
       await vscode.commands.executeCommand("vern.guide.openPreview");
+      await until(
+        () => api.guide.lastPreview()?.document.source?.text.includes("ex-rtl") === true,
+        "the preview to hold the right-to-left Guide",
+        60_000,
+      );
       {
         const driver = await WebviewDriver.connect();
         try {
