@@ -270,6 +270,8 @@
 /* Structured edits: the toolbar panel and the picker. */
 .cm-fw-toolbar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding: 4px 8px;
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
@@ -282,6 +284,7 @@
   border-radius: 2px;
   padding: 2px 10px;
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 .cm-fw-toolbar button:hover:not(:disabled),
@@ -294,7 +297,7 @@
   font-size: 0.85em;
 }
 .cm-fw-toolbar-hint {
-  align-self: center;
+  flex: 1 1 100%;
   opacity: 0.85;
   font-size: 0.9em;
 }
