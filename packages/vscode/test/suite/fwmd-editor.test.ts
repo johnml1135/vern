@@ -356,6 +356,76 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     }
   });
 
+  test("a Problems click or a Find-in-Files hit on a Guide open in the live editor puts the caret on that line in the live editor, and opens no text editor (#273, #268)", async function () {
+    this.timeout(90_000);
+    const text = bigGuide();
+    const lines = text.split("\n");
+    const target = lines.length - 40;
+    // A line with words of its own, so the page shows exactly it.
+    const wanted = lines.findIndex((l, i) => i >= target && /^[A-Za-z][^|\\`]{30,}$/.test(l));
+    const uri = scratch("big.fw.md", text);
+    const live = await openLive(driver, uri);
+    await sleep(600);
+    const textEditorsOf = () =>
+      vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString());
+    assert.strictEqual(textEditorsOf().length, 0, "only the live editor shows the file");
+    // What the Problems panel and Find in Files do: open the file with a selection.
+    const word = lines[wanted]?.trim().split(/\s+/)[0] ?? "";
+    const start = (lines[wanted] ?? "").indexOf(word);
+    await vscode.commands.executeCommand("vscode.open", uri, {
+      selection: new vscode.Range(wanted, start, wanted, start + word.length),
+    });
+    const here = live.frame.locator(".cm-line", {
+      hasText: (lines[wanted] ?? "").trim().slice(0, 20),
+    });
+    await here.first().waitFor({ timeout: 15_000 });
+    await sleep(500);
+    assert.strictEqual(textEditorsOf().length, 0, "no text editor was left open");
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    assert.ok(
+      tab?.input instanceof vscode.TabInputCustom && tab.input.viewType === "vern.fwmdLive",
+      "the live editor is the active tab",
+    );
+    const placed = async () => {
+      const box = await here.first().boundingBox();
+      const scroller = await live.frame.locator(".cm-scroller").first().boundingBox();
+      return { box, scroller };
+    };
+    let seen = await placed();
+    await until(
+      async () => {
+        seen = await placed();
+        const { box, scroller } = seen;
+        return (
+          !!box &&
+          !!scroller &&
+          box.y >= scroller.y &&
+          box.y + box.height <= scroller.y + scroller.height
+        );
+      },
+      `the line in view (last: ${JSON.stringify(seen)})`,
+      8_000,
+    );
+    // The caret is on that line: a typed letter lands in it.
+    await driver.page.keyboard.type("Q");
+    await whenDocument(live.doc, () => live.doc.getText().includes("Q"), "the typed letter");
+    assert.ok(
+      live.doc.lineAt(wanted).text.includes("Q"),
+      `Q went to ${JSON.stringify(
+        live.doc
+          .getText()
+          .split("\n")
+          .find((l) => l.includes("Q")),
+      )}`,
+    );
+    await driver.page.keyboard.press("Backspace");
+    // "Open With Text Editor" still opens the text editor, and a second reveal then goes to it.
+    await vscode.commands.executeCommand("vern.fwmd.openText", uri);
+    await until(() => textEditorsOf().length === 1, "the text editor opened by request");
+    await sleep(800);
+    assert.strictEqual(textEditorsOf().length, 1, "a text editor opened on purpose stays");
+  });
+
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
     this.timeout(60_000);
     const uri = scratch("frame.fw.md", read("frame.fw.md"));
@@ -506,6 +576,20 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       await mixed.frame.locator(".cm-line", { hasText: "borrowed" }).first().click();
       await sleep(500);
       await mixed.shot(join(dir, `caret-on-line-${name}.png`));
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
+      // A Problems click or Find-in-Files hit opens the file at a selection: the caret lands in the live editor (#273).
+      const clicked = scratch("mixed.fw.md", read("mixed-scripts.fw.md"));
+      const reveal = await openLive(driver, clicked);
+      await sleep(800);
+      const at = read("mixed-scripts.fw.md")
+        .split("\n")
+        .findIndex((l) => l.includes("numbers 1234"));
+      await vscode.commands.executeCommand("vscode.open", clicked, {
+        selection: new vscode.Range(at, 0, at, 8),
+      });
+      await sleep(1200);
+      await reveal.shot(join(dir, `reveal-${name}.png`));
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
       const phon = await openLive(driver, scratch("phonology.fw.md", read("phonology.fw.md")));
