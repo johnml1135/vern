@@ -96,10 +96,32 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           selection: range,
         });
         marks.dispose();
-        await live.frame
-          .locator(".cm-line", { hasText: "\\tx-ta" })
-          .first()
-          .waitFor({ timeout: 60_000 });
+        const txSource = live.frame.locator(".cm-line", { hasText: "\\tx-ta" }).first();
+        const shown = (ms: number) =>
+          txSource.waitFor({ state: "visible", timeout: ms }).then(
+            () => true,
+            () => false,
+          );
+        if (!(await shown(20_000))) {
+          // The reveal did not land: bring the gloss into view and click its card, which puts the caret in it.
+          const card = live.frame.locator(".cm-fw-block-gloss").last();
+          await card.scrollIntoViewIfNeeded().catch(() => undefined);
+          await hit(card);
+        }
+        if (!(await shown(20_000))) {
+          // Last way: the page's own search selects a match, and a selected match shows its source.
+          await hit(live.frame.locator(".cm-content"));
+          await kb.press("Control+F");
+          await kb.type("\\tx-ta");
+          await kb.press("Enter");
+          await kb.press("Escape");
+        }
+        if (!(await shown(20_000))) {
+          await takeScreenshot("live-pick-debug", { theme: "light", settleMs: 500 });
+          assert.fail(
+            `the \\tx line never showed its source; the page shows ${(await live.contentText()).slice(-400)}`,
+          );
+        }
         await sleep(1000);
         await hit(button("Morphemes"));
         await live.frame.locator(".cm-fw-picker-item").first().waitFor({ timeout: 60_000 });
