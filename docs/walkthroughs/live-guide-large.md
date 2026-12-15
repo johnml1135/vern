@@ -50,9 +50,28 @@ A Guide of about 5 MB (about 166,000 lines) in the live editor, from the integra
 
 If Vern's background reader of a large Guide crashes, Vern starts it again once; if that fails too, the first line of the Guide gets a warning ("Vern could not read this large Guide") and the details go to the **Vern** output channel. Your next edit tries again. While the next read is on its way, the outline, folds and Run lenses stay where they were, moved with your edits.
 
+### Scrolling a long Guide (#360)
+
+An interlinear gloss card is plain DOM now: it has the same markup and look as the Guide preview (a test renders the preview's component beside it and compares them), but it is not a React root of its own, and a plain gloss is read straight from its fence without a full pass of the Guide parser. Scroll through the Guide and the cards come in faster; they look the same, light and dark, with their numbers:
+
+Before (main):
+
+![Numbered gloss cards, before, light](img/live-guide-cards-before.light.png)
+![Before, dark](img/live-guide-cards-before.dark.png)
+
+After:
+
+![Numbered gloss cards, after, light](img/live-guide-cards-after.light.png)
+![After, dark](img/live-guide-cards-after.dark.png)
+
+Measured in headless Chromium (`packages/fwmd-live/harness/bench-card.mjs`, one gloss of five words, 400 builds, median): building one card took 1.8 ms and now takes 0.4 ms (2.3 ms and 0.8 ms with layout). Scrolling a 1,650-line Guide of glosses (`measure-large.mjs gloss:1650`, interleaved with the old build, three rounds on a loaded machine): the main thread spent 408, 941 and 429 ms in the old build and 375, 407 and 297 ms in the new one. Tables, query and claim cards still use the preview's components.
+
+The live editor's page (CodeMirror, the parser and React, about 235 KB gzipped) is its own bundle, loaded only when you open a Guide in the live editor; the Guide preview page is about 80 KB gzipped and has none of it. A test builds the preview and the extension host and fails if either takes in the editor.
+
 ## Who this is for
 
 - **Linguist:** at the keyboard with a Guide of 1,650 lines (270 KB) up to a few MB; the walkthrough works, and a long Guide no longer slows typing.
 - **Writer, Translator:** do not use Guides; not affected.
-- **Academic:** may export a Guide of several MB from a corpus; sees the note once on a jump to the end. Gap filed as a follow-up: widget scroll cost and loading the editor on demand.
+- **Academic:** may export a Guide of several MB from a corpus; sees the note once on a jump to the end. Scrolling through a long Guide builds interlinear cards faster (#360, below).
 - **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late (gap filed: [#381](https://github.com/johnml1135/vern/issues/381)).
+- **Persona review, #360 (Linguist):** scrolling a long Guide of glosses draws its cards sooner, with the same layout, fonts, numbers and screen-reader labels as before; nothing to learn or set. Gap: a long Guide full of tables or query cards still builds those through React (follow-up filed in the PR).
