@@ -351,6 +351,8 @@ export class SpellController<D extends SpellDoc> {
       this.#deps.accepted?.(doc, undefined);
       return;
     }
+    // A keystroke (or any new check) ends the suggests asked for the old text: serve cancels them (#447).
+    this.#cancelSuggests(doc.key);
     if (edits?.length) this.#applyEdits(doc, edits);
     const r = this.#runners.get(doc.key) ?? new LatestOnly(this.#deps.settings().debounceMs);
     this.#runners.set(doc.key, r);
@@ -374,8 +376,19 @@ export class SpellController<D extends SpellDoc> {
     this.forget(doc.key);
   }
 
+  // Per document, the suggest requests a quick-fix menu has in flight.
+  readonly #suggesting = new Map<string, Set<AbortController>>();
+
+  #cancelSuggests(key: string): void {
+    const open = this.#suggesting.get(key);
+    if (!open) return;
+    this.#suggesting.delete(key);
+    for (const c of open) c.abort();
+  }
+
   /** Forget a document by key (closed, deleted or renamed away): its pending run is cancelled and a late result is dropped. */
   forget(key: string): void {
+    this.#cancelSuggests(key);
     this.#runners.get(key)?.cancel();
     this.#runners.delete(key);
     this.#activeRuns.delete(key);
@@ -832,6 +845,30 @@ export class SpellController<D extends SpellDoc> {
     }
     const spell = await this.#deps.spellOf(f.project);
     if (!spell) return { finding: f, fixes: [], ...none };
+    const own = new AbortController();
+    const open = this.#suggesting.get(doc.key) ?? new Set<AbortController>();
+    this.#suggesting.set(doc.key, open);
+    open.add(own);
+    const outer = signal;
+    if (outer?.aborted) own.abort();
+    else outer?.addEventListener("abort", () => own.abort(), { once: true });
+    try {
+      return await this.#fixesOf(doc, f, word, spell, own.signal, none);
+    } finally {
+      open.delete(own);
+      if (open.size === 0 && this.#suggesting.get(doc.key) === open)
+        this.#suggesting.delete(doc.key);
+    }
+  }
+
+  async #fixesOf(
+    doc: D,
+    f: SpellFinding,
+    word: string,
+    spell: SpellEngine,
+    signal: AbortSignal,
+    none: { stems: StemOption[]; other: boolean; edit: boolean },
+  ) {
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
     // The stems are asked first: the serve answers in order, and a slow suggest ahead of them (10 to 19 s on a Tamil
     // word while the workspace is scanned) outlasts the 20 s VS Code gives a menu, whose cancel drops the stems too.
