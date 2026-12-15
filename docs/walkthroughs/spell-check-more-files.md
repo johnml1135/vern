@@ -49,7 +49,7 @@ A Markdown file of 56,000 lines used to hold up the editor for a second or more 
 | Memory while reading | 389 MB | 191 MB |
 | One paragraph of 56,000 lines (no blank line to cut at) | 1.6 s, 457 MB | 0.9 s, 286 MB |
 
-A text with no blank line at all is still one piece; split it into paragraphs to get the short turns. The integration suite checks a 56,000-line Markdown file end to end and the longest time the editor was held.
+A text with no blank line at all is still one piece; split it into paragraphs to get the short turns. The integration suite checks a 56,000-line Markdown file end to end (14.5 s on a CI runner; the longest time the editor was held there was 361 ms, and the suite fails above 1.5 s).
 
 ## Who this is for
 
