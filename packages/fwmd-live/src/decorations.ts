@@ -9,6 +9,7 @@ import {
   StateField,
   type Text,
   type Transaction,
+  type TransactionSpec,
 } from "@codemirror/state";
 import {
   Decoration,
@@ -575,6 +576,41 @@ const previewField = StateField.define<Preview>({
   provide: (f) => EditorView.decorations.from(f, (v) => v.set),
 });
 
+/** Whether the viewport has come near enough to the edge of the decorated window (or left it) for the window to move. */
+export function windowNeedsMove(
+  doc: Text,
+  vp: { from: number; to: number },
+  w: DecoWindow,
+): boolean {
+  const lineNo = (pos: number) => doc.lineAt(Math.min(pos, doc.length)).number;
+  const nearStart = w.from > 0 && lineNo(vp.from) - lineNo(w.from) < MARGIN_LINES / 3;
+  const nearEnd = w.to < doc.length && lineNo(w.to) - lineNo(vp.to) < MARGIN_LINES / 3;
+  return nearStart || nearEnd || vp.from < w.from || vp.to > w.to;
+}
+
+/** The decorated window of a state. */
+export const windowOf = (state: EditorState): DecoWindow => state.field(previewField).window;
+
+/**
+ * The transaction of a reveal (a Problems click): the caret at `position`, the decorated window moved to the target in
+ * the same transaction as the scroll, so the window never moves after the scroll and changes the heights around the
+ * line it scrolled to (#424).
+ */
+export function revealSpec(
+  state: EditorState,
+  position: { line: number; character: number },
+): TransactionSpec {
+  const line = state.doc.line(Math.min(position.line + 1, state.doc.lines));
+  const at = line.from + Math.min(position.character, line.length);
+  return {
+    selection: { anchor: at },
+    effects: [
+      setWindow.of(windowAround(state.doc, line.from, line.to)),
+      EditorView.scrollIntoView(at, { y: "center" }),
+    ],
+  };
+}
+
 /**
  * Keeps the decorated window around what is on screen: when the viewport nears the window's edge the window is
  * moved (the view cannot dispatch while it updates, so after the update). While the parse is partial, tries again
@@ -586,13 +622,10 @@ const windowWatcher = ViewPlugin.define((view) => {
     timer = undefined;
     const p = view.state.field(previewField);
     const { doc } = view.state;
-    const vp = view.viewport;
-    const lineNo = (pos: number) => doc.lineAt(Math.min(pos, doc.length)).number;
-    const w = p.window;
-    const nearStart = w.from > 0 && lineNo(vp.from) - lineNo(w.from) < MARGIN_LINES / 3;
-    const nearEnd = w.to < doc.length && lineNo(w.to) - lineNo(vp.to) < MARGIN_LINES / 3;
-    if (nearStart || nearEnd || vp.from < w.from || vp.to > w.to) {
-      view.dispatch({ effects: setWindow.of(windowAround(doc, vp.from, vp.to)) });
+    if (windowNeedsMove(doc, view.viewport, p.window)) {
+      view.dispatch({
+        effects: setWindow.of(windowAround(doc, view.viewport.from, view.viewport.to)),
+      });
     } else if (p.partial) {
       view.dispatch({ effects: retryParse.of(null) });
     }

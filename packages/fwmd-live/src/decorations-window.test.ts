@@ -10,8 +10,11 @@ import {
   focused,
   livePreview,
   liveStats,
+  revealSpec,
   setWindow,
   windowAround,
+  windowNeedsMove,
+  windowOf,
 } from "./decorations.ts";
 import { fwmdMarkdown } from "./lezer.ts";
 import { queryResults } from "./queries.ts";
@@ -86,6 +89,26 @@ describe("decoration window", () => {
     state = state.update({ changes: { from: 0, insert: "inserted\n\n" } }).state;
     expect(spans(state).length).toBeGreaterThanOrEqual(before - 3);
     expect(spans(state).length).toBeLessThanOrEqual(before + 3);
+  });
+});
+
+describe("a reveal (a Problems click, #424)", () => {
+  it("moves the decorated window to the target in its own transaction, so no later window move follows the scroll", () => {
+    const base = make(guide);
+    const line = base.doc.lines - 40;
+    const target = base.doc.line(line);
+    // Before: the window is around the top, far from the target, so the watcher would move it after the scroll.
+    expect(windowNeedsMove(base.doc, { from: target.from, to: target.to }, windowOf(base))).toBe(
+      true,
+    );
+    const state = base.update(revealSpec(base, { line: line - 1, character: 0 })).state;
+    const win = windowOf(state);
+    expect(win.from).toBeLessThanOrEqual(target.from);
+    expect(win.to).toBeGreaterThanOrEqual(target.to);
+    expect(state.selection.main.head).toBe(target.from);
+    // A viewport of a screenful around the target is inside the window and not near its edges: nothing left to move.
+    const vp = { from: base.doc.line(line - 30).from, to: base.doc.line(line + 30).to };
+    expect(windowNeedsMove(state.doc, vp, win)).toBe(false);
   });
 });
 
