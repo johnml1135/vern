@@ -52,8 +52,17 @@ export interface Analysis {
 
 export type AnalysisDetail = "light" | "full";
 
+export type RequestLane = "interactive" | "background";
+
 /** Per-call options of an engine request. */
 export interface RequestOptions {
+  /**
+   * Which queue the request waits in. `pangloss serve` answers one request at a time, so `interactive` (the default:
+   * quick fix, hover, suggest, stems, a page the person is looking at) is sent before every queued `background` request
+   * (workspace scan, Word Report, folder checks) and waits behind at most the one background request already running.
+   * Background callers send small batches so that one is short (#437).
+   */
+  lane?: RequestLane;
   /** Aborting cancels the request in PanGloss (`cancel` op); the call then returns the error code `cancelled`. */
   signal?: AbortSignal;
 }

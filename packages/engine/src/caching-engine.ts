@@ -206,8 +206,10 @@ export class CachingEngine implements PanGlossEngine {
     const hit = this.peek(word, detail);
     if (hit) return { ok: true, value: hit };
     const key = keyOf(word, detail);
-    // A request with its own signal must be cancellable on its own, so it never shares one.
-    const shared = opts.signal ? undefined : this.#inflight.get(key);
+    // A request with its own signal must be cancellable on its own, so it never shares one. A background run
+    // is not shared with an interactive caller either: it would wait in the background lane (#437).
+    const flight = opts.lane === "background" ? `${key}\0background` : key;
+    const shared = opts.signal ? undefined : this.#inflight.get(flight);
     if (shared) return shared;
     const run = this.#inner.analyze(word, { ...opts, detail }).then((r) => {
       // Only what the grammar in force at the start produced.
@@ -221,9 +223,9 @@ export class CachingEngine implements PanGlossEngine {
       return r;
     });
     if (!opts.signal) {
-      this.#inflight.set(key, run);
+      this.#inflight.set(flight, run);
       const done = () => {
-        if (this.#inflight.get(key) === run) this.#inflight.delete(key);
+        if (this.#inflight.get(flight) === run) this.#inflight.delete(flight);
       };
       run.then(done, done);
     }

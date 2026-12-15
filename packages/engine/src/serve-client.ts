@@ -200,6 +200,8 @@ interface Job {
 }
 
 export interface RequestOptions {
+  /** `interactive` (default) is sent before any queued `background` request; FIFO inside a lane (#437). */
+  lane?: "interactive" | "background";
   /** Aborting stops the request: a queued one is dropped, one in flight is cancelled in serve (`cancel` op). */
   signal?: AbortSignal;
 }
@@ -219,7 +221,9 @@ export class ServeClient {
   #nextCancel = 1;
   // Ids of the `cancel` requests sent; their replies are not a job's.
   #cancelIds = new Set<string>();
+  // One queue per lane: serve is serial, so the order they leave in is the order the person feels.
   #queue: Job[] = [];
+  #background: Job[] = [];
   #inflight: Job | undefined;
   #idleWaiters: (() => void)[] = [];
   #exited: Error | undefined;
@@ -371,9 +375,14 @@ export class ServeClient {
     if (gen !== this.#gen || this.#exited) return;
     this.#exited = err;
     this.#onStartupFailure(err);
-    const jobs = [...(this.#inflight ? [this.#inflight] : []), ...this.#queue];
+    const jobs = [
+      ...(this.#inflight ? [this.#inflight] : []),
+      ...this.#queue,
+      ...this.#background,
+    ];
     this.#inflight = undefined;
     this.#queue = [];
+    this.#background = [];
     for (const j of jobs) {
       clearTimeout(j.timer);
       j.detach?.();
@@ -385,7 +394,7 @@ export class ServeClient {
   #pump(): void {
     const child = this.#child;
     if (!child || this.#exited || !this.#ready || this.#inflight) return;
-    const job = this.#queue.shift();
+    const job = this.#queue.shift() ?? this.#background.shift();
     if (!job) return;
     this.#inflight = job;
     const { requestTimeoutMs = 120_000 } = this.#opts;
@@ -429,21 +438,23 @@ export class ServeClient {
     }
     return new Promise<ServeResult>((resolve, reject) => {
       const job: Job = { id, line, resolve, reject };
+      const lane = opts.lane === "background" ? this.#background : this.#queue;
       if (signal) {
         const onAbort = () => this.#abort(job);
         signal.addEventListener("abort", onAbort, { once: true });
         job.detach = () => signal.removeEventListener("abort", onAbort);
       }
-      this.#queue.push(job);
+      lane.push(job);
       this.#pump();
     });
   }
 
   /** A queued job is dropped; the one in flight is cancelled in serve, which still answers it (`stopReason: "cancelled"`). */
   #abort(job: Job): void {
-    const at = this.#queue.indexOf(job);
+    const lane = this.#queue.includes(job) ? this.#queue : this.#background;
+    const at = lane.indexOf(job);
     if (at >= 0) {
-      this.#queue.splice(at, 1);
+      lane.splice(at, 1);
       job.detach?.();
       job.reject(new ServeError("cancelled", "request cancelled"));
       return;
@@ -467,7 +478,7 @@ export class ServeClient {
     }
     const gone = new Promise<void>((resolve) => child.once("close", () => resolve()));
     const err = new ServeError("disposed", "engine disposed");
-    for (const j of this.#queue.splice(0)) j.reject(err);
+    for (const j of [...this.#queue.splice(0), ...this.#background.splice(0)]) j.reject(err);
     const inflight = this.#inflight;
     if (inflight) {
       this.#abort(inflight);

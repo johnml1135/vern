@@ -21,6 +21,7 @@ import type {
   EngineState,
   InventoryOutcome,
   LexiconReport,
+  RequestLane,
   RequestOptions,
   Result,
   ScreenObject,
@@ -36,6 +37,14 @@ import type {
   WordReadings,
 } from "./types.ts";
 import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
+
+/** What the client takes of a call's options: its signal and its lane. */
+function requestOptions(opts: RequestOptions): { signal?: AbortSignal; lane?: RequestLane } {
+  return {
+    ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.lane ? { lane: opts.lane } : {}),
+  };
+}
 
 export interface ServeEngineOptions {
   /** Path to the pangloss binary. */
@@ -347,7 +356,7 @@ export class ServeEngine implements PanGlossEngine {
       const reply = await client.request(
         "parse",
         { word, ...(detail === "full" ? { traceDetails: true } : {}) },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       // A cancelled parse is a `result` with status CANCELLED and no analyses.
       if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
@@ -370,7 +379,7 @@ export class ServeEngine implements PanGlossEngine {
       const reply = await client.request(
         "parse",
         { word, analyses: true },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
         return fail("cancelled", "analysis cancelled");
@@ -392,7 +401,7 @@ export class ServeEngine implements PanGlossEngine {
       const reply = await client.request(
         "segment",
         { ...request },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       // `mapSegment` returns the shape of `request.mode`, which `R` names.
       return mapSegment(request.mode, reply) as Result<SegmentResult<R>>;
@@ -416,7 +425,7 @@ export class ServeEngine implements PanGlossEngine {
           ...(opts.languages ? { languages: opts.languages } : {}),
           ...(opts.casePolicy ? { casePolicy: opts.casePolicy } : {}),
         },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       return mapCheck(reply, words.length);
     } catch (e) {
@@ -445,7 +454,7 @@ export class ServeEngine implements PanGlossEngine {
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
           ...(opts.costTable && this.#opts.costTable ? { costTable: opts.costTable } : {}),
         },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       return mapSuggest(reply);
     } catch (e) {
@@ -483,7 +492,7 @@ export class ServeEngine implements PanGlossEngine {
         const reply = await client.request(
           "screen",
           { words: batch, queries: [{ name: QUERY_NAME, objects }] },
-          opts.signal ? { signal: opts.signal } : {},
+          requestOptions(opts),
         );
         const mapped = mapScreen(reply, batch);
         if (!mapped.ok) return mapped;
@@ -526,7 +535,7 @@ export class ServeEngine implements PanGlossEngine {
           ...(limit !== undefined ? { limit } : {}),
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
         },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       return mapStems(reply, words);
     } catch (e) {
@@ -552,7 +561,7 @@ export class ServeEngine implements PanGlossEngine {
       const reply = await client.request(
         "stems",
         { word, stem, class: cls.id },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       return mapStemPreview(reply);
     } catch (e) {
@@ -574,7 +583,7 @@ export class ServeEngine implements PanGlossEngine {
       const reply = await client.request(
         "inventory",
         {},
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       return mapInventory(reply);
     } catch (e) {
@@ -595,7 +604,7 @@ export class ServeEngine implements PanGlossEngine {
       const reply = await client.request(
         "lexicon",
         { document: toWire(doc) },
-        opts.signal ? { signal: opts.signal } : {},
+        requestOptions(opts),
       );
       return mapLexicon(reply);
     } catch (e) {
