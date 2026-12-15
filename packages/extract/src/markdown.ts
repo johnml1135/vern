@@ -163,7 +163,8 @@ function mask(raw: string, fwmd: boolean): string {
   let out = raw;
   const fm = FRONT_MATTER.exec(out);
   if (fm) out = blank(fm[0]) + out.slice(fm[0].length);
-  if (fwmd) out = out.replace(/^[ \t]*:::.*$/gm, blank);
+  // `includes` is a fast scan; the multi-line regex over 5 MB is not, and almost every file has no fence (#442).
+  if (fwmd && out.includes(":::")) out = out.replace(/^[ \t]*:::.*$/gm, blank);
   return out;
 }
 
@@ -288,6 +289,7 @@ interface DivRegion {
  */
 function divRegions(raw: string, lang: Lang): DivRegion[] {
   const out: DivRegion[] = [];
+  if (!raw.includes(":::")) return out;
   const stack: DivRegion[] = [];
   for (const m of raw.matchAll(/^[ \t]*:{3,}[ \t]*(.*?)[ \t]*$/gm)) {
     const rest = m[1] as string;
@@ -577,7 +579,11 @@ export function* partBounds(
   }
   // A fenced block is code or a gloss, and a blank line inside it does not end it: with `fencesOk` (a FWMD Guide, which
   // is full of them) the scan below keeps track of the fence it is in and never cuts inside one. Otherwise a fence stops the cut.
-  if (/^[ \t]*</m.test(text) || text.includes("]:") || (!fencesOk && /`{3}|~{3}/.test(text))) {
+  if (
+    (text.includes("<") && /^[ \t]*</m.test(text)) ||
+    text.includes("]:") ||
+    (!fencesOk && /`{3}|~{3}/.test(text))
+  ) {
     yield [0, text.length];
     return;
   }
