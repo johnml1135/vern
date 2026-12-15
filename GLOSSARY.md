@@ -44,4 +44,6 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **collect**: To keep words and data in the workspace for a person to take into Motif, where they may become a **Draft**. vern never changes the **project** or the **grammar pack**. Avoid: "save to the lexicon", "add to the project".
 
+**new picture**: A picture in a **Guide working copy** that has no FieldWorks GUID yet, because a person added it there. It is a valid picture; FieldWorks gives it a GUID when the Guide goes back in. Avoid: "unlinked image".
+
 **grammar pack**: The compiled **grammar** file the **engine** reads (`.pgpack`). Built from a **project**, never written by vern. Avoid: "pack" alone, "dictionary".
