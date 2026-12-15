@@ -40,12 +40,42 @@ export class LargeGuideReader {
   /** How many parses were started. */
   started = 0;
 
-  /** How many workers were started (the first, and one more after each crash). */
+  /** How many workers were started (the first, and one more after each crash or cancel). */
   workers = 0;
+  /** How many running reads were cancelled (the worker ended) because the document changed or a newer version was asked for. */
+  cancelled = 0;
+  /** How many finished reads the host received although a newer version had replaced them (decoded, then thrown away). */
+  staleDecoded = 0;
 
-  constructor(make: () => WorkerLike, failed: ReadFailure = () => {}) {
+  readonly #settleMs: number;
+  /** When each document last changed. A read starts only after `settleMs` without a change (#433). */
+  readonly #touched = new Map<string, number>();
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(make: () => WorkerLike, failed: ReadFailure = () => {}, settleMs = 0) {
     this.#make = make;
     this.#failed = failed;
+    this.#settleMs = settleMs;
+  }
+
+  /**
+   * The document changed. A read of an older version that is running is cancelled (its worker ends, so the host never
+   * receives or decodes it), and a waiting read starts only after the quiet time.
+   */
+  touch(key: string): void {
+    this.#touched.set(key, Date.now());
+    if (this.#running?.job.key === key) this.#cancelRunning();
+  }
+
+  #cancelRunning(): void {
+    const run = this.#running;
+    if (!run) return;
+    this.#running = undefined;
+    this.cancelled++;
+    const old = this.#worker;
+    this.#worker = undefined;
+    void old?.terminate();
+    run.job.resolve(undefined);
   }
 
   analyse(
@@ -56,6 +86,9 @@ export class LargeGuideReader {
   ): Promise<LargeGuideAnalysis | undefined> {
     this.#newest.set(key, version);
     return new Promise((resolve) => {
+      // A running read of an older version of this document is cancelled: its answer would be thrown away.
+      if (this.#running?.job.key === key && this.#running.job.version !== version)
+        this.#cancelRunning();
       this.#waiting.get(key)?.resolve(undefined);
       this.#waiting.set(key, { key, version, text, project, retries: 0, resolve });
       this.#pump();
@@ -64,6 +97,7 @@ export class LargeGuideReader {
 
   forget(key: string): void {
     this.#newest.delete(key);
+    this.#touched.delete(key);
     this.#waiting.get(key)?.resolve(undefined);
     this.#waiting.delete(key);
   }
@@ -73,15 +107,32 @@ export class LargeGuideReader {
     this.#waiting.clear();
     this.#running?.job.resolve(undefined);
     this.#running = undefined;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
     void this.#worker?.terminate();
     this.#worker = undefined;
   }
 
   #pump(): void {
     if (this.#running) return;
-    const next = this.#waiting.entries().next();
-    if (next.done) return;
-    const [key, job] = next.value;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    const now = Date.now();
+    let wait = Number.POSITIVE_INFINITY;
+    let ready: [string, Job] | undefined;
+    for (const entry of this.#waiting) {
+      const quietAt = (this.#touched.get(entry[0]) ?? Number.NEGATIVE_INFINITY) + this.#settleMs;
+      if (quietAt <= now) {
+        ready = entry;
+        break;
+      }
+      wait = Math.min(wait, quietAt - now);
+    }
+    if (!ready) {
+      if (wait !== Number.POSITIVE_INFINITY) this.#timer = setTimeout(() => this.#pump(), wait);
+      return;
+    }
+    const [key, job] = ready;
     this.#waiting.delete(key);
     const id = this.#nextId++;
     this.#running = { id, job };
@@ -121,6 +172,7 @@ export class LargeGuideReader {
     if (!run || run.id !== id) return;
     this.#running = undefined;
     const current = this.#newest.get(run.job.key) === run.job.version;
+    if (!current) this.staleDecoded++;
     run.job.resolve(current ? analysis : undefined);
     this.#pump();
   }

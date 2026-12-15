@@ -28,6 +28,7 @@ import {
   capFindings,
   fromPlainRead,
   LARGE_GUIDE_LINES,
+  LARGE_READ_QUIET_MS,
   type LargeGuideAnalysis,
 } from "./guide-large.ts";
 import { LargeGuideReader } from "./guide-large-client.ts";
@@ -112,6 +113,8 @@ export interface GuideApi {
    * every feature shares. `undefined` when the document changed during the read.
    */
   glossLabels(doc: vscode.TextDocument): Promise<{ line: number; label: string }[] | undefined>;
+  /** How many whole-Guide reads the worker started, cancelled (document changed), and how many stale results the host decoded anyway. For tests (#433). */
+  largeReads(): { started: number; cancelled: number; staleDecoded: number };
   /** How many of the document's findings the cap on a large Guide left out of its diagnostics (0 for a small one). */
   omittedFindings(doc: vscode.TextDocument): number;
   /** The first read of this large Guide is still running, so its findings, outline and numbers are not there yet (#381). */
@@ -216,6 +219,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       diagnostics.set(uri, [d]);
       omittedFindings.delete(key);
     },
+    // A large read starts only after the document has been still this long (#433).
+    LARGE_READ_QUIET_MS,
   );
   context.subscriptions.push({ dispose: () => largeReader.dispose() });
   interface LargeResult {
@@ -792,6 +797,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       if (e.document.languageId !== "fwmd" && e.contentChanges.length > 0) workspaceChanged();
       const key = e.document.uri.toString();
       if (isLarge(e.document) && e.contentChanges.length > 0) {
+        largeReader.touch(key);
         const changes = e.contentChanges.map((c) => ({
           start: c.range.start,
           end: c.range.end,
@@ -877,6 +883,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       deps.shown.documents().some((d) => checkingFirst.has(d.uri.toString()))
         ? checkingItem.text
         : undefined,
+    largeReads: () => ({
+      started: largeReader.started,
+      cancelled: largeReader.cancelled,
+      staleDecoded: largeReader.staleDecoded,
+    }),
     glossLabels: async (doc) => {
       const version = doc.version;
       const labels = await labelsOf(doc);
@@ -884,7 +895,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     },
     queryResults: async (doc) => {
       const version = doc.version;
-      const read = await readAsync(doc);
+      // A large Guide's block start lines come with its worker read: the 5 MB text is not scanned on the host per reply (#433).
+      const large = isLarge(doc) ? await largeOf(doc) : undefined;
+      const read = large ? large.read : await readAsync(doc);
       if (!read) return undefined;
       const { document, text, sourceLine } = read;
       const isQuery = (b: GuideRead["document"]["blocks"][number]) =>
@@ -892,12 +905,13 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       if (!document.blocks.some(isQuery)) return [];
       const results = await queryRuns.run(doc.uri.toString(), version, document, deps.queries());
       if (!results || doc.isClosed || doc.version !== version) return undefined;
-      const starts = blockStartLines(text, document.blocks);
+      const starts = large ? undefined : blockStartLines(text, document.blocks);
       return results.flatMap((result) => {
         const range = document.blocks[result.block]?.range;
         if (!range) return [];
         // The block's offset is in the text that was parsed (an export is converted first); the editor wants its own line.
-        const line = starts[result.block] ?? 0;
+        if (large) return [{ line: large.analysis.startLines[result.block] ?? 0, result }];
+        const line = starts?.[result.block] ?? 0;
         return [{ line: sourceLine(line), result }];
       });
     },

@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Finding, type Project, readGuide } from "@vern/fwmd";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { GUIDE_PARSE } from "./guide-format.ts";
 import {
   analyseLargeGuide,
@@ -102,21 +102,20 @@ class FakeWorker implements WorkerLike {
 }
 
 describe("LargeGuideReader", () => {
-  it("runs one parse at a time and drops a request a newer one replaced before it starts", async () => {
+  it("runs one parse at a time, and a newer request cancels the running read and drops one waiting", async () => {
     const w = new FakeWorker();
     const r = new LargeGuideReader(() => w);
     const v1 = r.analyse("a", 1, "t1", project);
+    expect(w.sent.map((m) => m.text)).toEqual(["t1"]);
     const v2 = r.analyse("a", 2, "t2", project);
     const v3 = r.analyse("a", 3, "t3", project);
-    expect(w.sent.map((m) => m.text)).toEqual(["t1"]);
-    expect(await v2).toBeUndefined();
-    w.answer(1, 1);
-    // v1 finished but is no longer the newest: ignored. v3 then starts.
     expect(await v1).toBeUndefined();
-    expect(w.sent.map((m) => m.text)).toEqual(["t1", "t3"]);
-    w.answer(2, 3);
+    expect(await v2).toBeUndefined();
+    expect(w.sent.map((m) => m.text)).toEqual(["t1", "t2", "t3"]);
+    w.answer(3, 3);
     expect((await v3)?.startLines[0]).toBe(3);
-    expect(r.started).toBe(2);
+    expect(r.started).toBe(3);
+    expect(r.cancelled).toBe(2);
   });
   it("answers the newest version of each document and survives a worker error", async () => {
     const w = new FakeWorker();
@@ -189,5 +188,70 @@ describe("LargeGuideReader", () => {
     made[1]?.exit(2);
     expect(await p).toBeUndefined();
     expect(failures).toEqual(["a: the worker exited (code 2)"]);
+  });
+
+  describe("while the document is being typed in (#433)", () => {
+    afterEach(() => vi.useRealTimers());
+
+    it("never decodes a read a newer version replaced: the running read is cancelled, not received", async () => {
+      const made: FakeWorker[] = [];
+      const r = new LargeGuideReader(() => {
+        const w = new FakeWorker();
+        made.push(w);
+        return w;
+      });
+      const v1 = r.analyse("a", 1, "t1", project);
+      const v2 = r.analyse("a", 2, "t2", project);
+      expect(await v1).toBeUndefined();
+      expect(made[0]?.terminated).toBe(true);
+      expect(made[1]?.sent.map((m) => m.text)).toEqual(["t2"]);
+      // The old worker's answer, if it was already on its way, is ignored.
+      made[0]?.answer(1, 1);
+      made[1]?.answer(2, 2);
+      expect((await v2)?.startLines[0]).toBe(2);
+      expect({ cancelled: r.cancelled, staleDecoded: r.staleDecoded }).toEqual({
+        cancelled: 1,
+        staleDecoded: 0,
+      });
+    });
+    it("cancels the running read when the document changes, and starts the next only after the quiet time", async () => {
+      vi.useFakeTimers();
+      const made: FakeWorker[] = [];
+      const r = new LargeGuideReader(
+        () => {
+          const w = new FakeWorker();
+          made.push(w);
+          return w;
+        },
+        () => {},
+        1500,
+      );
+      const v1 = r.analyse("a", 1, "t1", project);
+      expect(made[0]?.sent).toHaveLength(1);
+      r.touch("a");
+      expect(await v1).toBeUndefined();
+      expect(made[0]?.terminated).toBe(true);
+      const v2 = r.analyse("a", 2, "t2", project);
+      expect(made).toHaveLength(1);
+      vi.advanceTimersByTime(1000);
+      r.touch("a");
+      vi.advanceTimersByTime(1499);
+      expect(made).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(made[1]?.sent.map((m) => m.text)).toEqual(["t2"]);
+      made[1]?.answer(2, 2);
+      expect((await v2)?.startLines[0]).toBe(2);
+      expect(r.staleDecoded).toBe(0);
+    });
+    it("reads a document nobody has typed in at once", () => {
+      const w = new FakeWorker();
+      const r = new LargeGuideReader(
+        () => w,
+        () => {},
+        1500,
+      );
+      void r.analyse("a", 1, "t", project);
+      expect(w.sent).toHaveLength(1);
+    });
   });
 });

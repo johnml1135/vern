@@ -79,8 +79,20 @@ function metric(label: string, values: Record<string, number | string>): void {
 /** Times keystrokes inside the page: keydown to the DOM having changed, per key. */
 async function installLatencyProbe(live: OpenLive): Promise<void> {
   await live.frame.evaluate(() => {
-    const w = window as unknown as { __lat: number[] };
+    const w = window as unknown as {
+      __lat: number[];
+      __timers: { late: number[]; hidden: boolean };
+    };
     w.__lat = [];
+    // #439: how late a 50 ms timer fires in the page, and whether the page is ever hidden (a throttled page fires on a 1 s tick).
+    w.__timers = { late: [], hidden: false };
+    let beat = performance.now();
+    setInterval(() => {
+      const now = performance.now();
+      w.__timers.late.push(now - beat - 50);
+      beat = now;
+      if (document.visibilityState !== "visible") w.__timers.hidden = true;
+    }, 50);
     let t0: number | undefined;
     addEventListener(
       "keydown",
@@ -98,6 +110,16 @@ async function installLatencyProbe(live: OpenLive): Promise<void> {
       }
     }).observe(target, { childList: true, subtree: true, characterData: true });
   });
+}
+
+/** Logs the page timer probe after a typing test (#439): PAGETIMERS {worstMs, late100, hidden}. */
+async function logPageTimers(live: OpenLive, label: string): Promise<void> {
+  const t = await live.frame.evaluate(
+    () => (window as unknown as { __timers: { late: number[]; hidden: boolean } }).__timers,
+  );
+  const worstMs = Math.round(Math.max(0, ...t.late));
+  const late100 = t.late.filter((l) => l > 100).length;
+  console.log(`PAGETIMERS ${JSON.stringify({ label, worstMs, late100, hidden: t.hidden })}`);
 }
 
 /** A picture of the editor area of the workbench (for the text editor, which has no webview to clip to). */
@@ -709,6 +731,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       const pageMs = await live.frame.evaluate(
         () => (window as unknown as { __lat: number[] }).__lat,
       );
+      await logPageTimers(live, label);
       metric(label, {
         lines,
         openMs: Math.round(live.openMs),
@@ -869,6 +892,9 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     // The profile covers the open and the typing: where the host's time went while keys waited for the document.
     await report();
     console.log(`KEYSMS ${JSON.stringify(hostMs.map(Math.round))}`);
+    await logPageTimers(live, "generated-1mb");
+    const reads = api.guide.largeReads();
+    console.log(`LARGEREADS ${JSON.stringify(reads)}`);
     const hostBlockedMs = Math.round(worstGap);
     await driver.page.keyboard.press("Control+Home");
     // The host numbers the examples from its one read and the page draws them (the page never parses): a number is on a card at the top, where the first example is.
@@ -908,6 +934,12 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     assert.ok(
       hostBlockedMs < 250,
       `the extension host was blocked ${hostBlockedMs} ms while typing`,
+    );
+    // A read that typing made stale is cancelled in the worker: the host never decodes a superseded read (#433).
+    assert.strictEqual(
+      reads.staleDecoded,
+      0,
+      `the host decoded ${reads.staleDecoded} superseded reads`,
     );
     assert.ok(live.openMs < 20_000, `opened in ${live.openMs} ms`);
     assert.ok(median(keyMs) < 150, `median keystroke ${median(keyMs)} ms in the page`);
