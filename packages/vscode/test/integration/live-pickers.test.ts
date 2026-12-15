@@ -375,7 +375,17 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await hit(items.first());
         const withWords = linkMarkupOf(index, project, third, "old road");
         assert.ok(withWords);
-        await until(() => docText().includes(withWords), "the link with the selected words");
+        await until(() => docText().includes(withWords), "the link with the selected words").catch(
+          async (e) => {
+            const bar = await F.locator(".cm-fw-toolbar").innerText();
+            const road = docText()
+              .split("\n")
+              .filter((l) => l.includes("road"));
+            throw new Error(
+              `${e.message}; the toolbar says ${JSON.stringify(bar)}; lines with road: ${JSON.stringify(road)}; wanted ${withWords}`,
+            );
+          },
+        );
         sameText(
           docText(),
           replaceLast(beforeWords, "The old road to town.", `The ${withWords} to town.`),
