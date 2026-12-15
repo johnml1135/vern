@@ -120,8 +120,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         await caretAt(txLine, 9, 11);
         await sleep(1000);
         await hit(button("Morphemes"));
-        await live.frame
-          .locator(".cm-fw-picker-item")
+        await F.locator(".cm-fw-picker-item")
           .first()
           .waitFor({ state: "attached", timeout: 30_000 })
           .catch(async (e) => {
@@ -129,8 +128,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
             const note = await F.locator(".cm-fw-toolbar").innerText();
             const frames = driver.page.frames().length;
             const n = await F.locator(".cm-fw-picker-item").count();
-            const box = await live.frame
-              .locator(".cm-fw-picker")
+            const box = await F.locator(".cm-fw-picker")
               .boundingBox()
               .catch(() => null);
             throw new Error(
