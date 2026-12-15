@@ -408,6 +408,12 @@ function escapeText(text: string, e: EscapeEnv): string {
       case "|":
         piece = e.table ? "\\|" : ch;
         break;
+      case "\n":
+        // The reader folds a line feed into a space, so no spelling of it reads back as itself in a cell.
+        if (e.table)
+          throw new Error("A table cell cannot hold a line feed: the reader reads it as a space.");
+        piece = ref(code);
+        break;
       case " ":
         piece =
           edgeStart ||
@@ -429,7 +435,8 @@ function escapeText(text: string, e: EscapeEnv): string {
               ? e.first || e.span
               : e.last || e.span
             : false;
-        piece = atEdge || prev === "\u2028" || next === "\u2028" ? "&#x2028;" : "\\\n";
+        // `\<newline>` would split a table row, so a cell spells it as a character reference.
+        piece = e.table || atEdge || prev === "\u2028" || next === "\u2028" ? "&#x2028;" : "\\\n";
         break;
       }
       case "\u0000":
@@ -862,7 +869,7 @@ function patchRuns(
 }
 
 function cellText(cell: Cell, c: Ctx): string {
-  return writeInline(cell, c, { table: true, start: "none" });
+  return writeInline(cell, c, { table: true, start: "line" });
 }
 
 /**
@@ -886,12 +893,14 @@ function patchCell(
     fit,
     now,
     c,
-    { kind: "paragraph", start: "none", table: true },
+    { kind: "paragraph", start: "line", table: true },
     text,
     true,
   );
   // A copied or written `\` before the next pipe would escape it.
-  if (spliced === undefined || (spliced.endsWith("\\") && text[src.end] === "|")) return whole;
+  // A blank at either end of the cell (a neighbour's space left there by the edit) would be trimmed by the reader.
+  if (spliced === undefined || /^\s|\s$/.test(spliced)) return whole;
+  if (spliced.endsWith("\\") && text[src.end] === "|") return whole;
   return { start: src.start, end: src.end, text: spliced };
 }
 

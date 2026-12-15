@@ -412,6 +412,31 @@ describe("an edited block keeps the runs nobody touched (#325)", () => {
     if (t?.kind === "table" && t.rows[0]) t.rows[0][0] = [{ text: "n", ws: "" }];
     expect(serialize(doc, { tableStyles })).toBe(text.replace("|  |  c  |", "| n |  c  |"));
   });
+  it("a first run that starts like a block marker, and a U+2028, read back as written; a line feed is refused", () => {
+    const tableStyles = { header: "Table Header", row: "Table Row" };
+    const text = `${fm}| h | i |\n|---|---|\n| a [b]{lang=seh} | e |\n`;
+    const edit = (to: string, at = 0) => {
+      const doc = parse(text, { tableStyles });
+      const t = doc.blocks[0];
+      const cell = t?.kind === "table" ? t.rows[0]?.[0] : undefined;
+      if (cell?.[at]) cell[at].text = to;
+      return { doc, out: () => serialize(doc, { tableStyles }) };
+    };
+    for (const to of ["- a ", "# a ", "1. a ", "> a "]) {
+      const { doc, out } = edit(to);
+      const back = parse(out(), { tableStyles }).blocks[0];
+      const was = doc.blocks[0];
+      expect(back?.kind === "table" && was?.kind === "table" ? back.rows[0]?.[0] : null).toEqual(
+        was?.kind === "table" ? was.rows[0]?.[0] : undefined,
+      );
+    }
+    const ls = edit("a\u2028b ");
+    const outText = ls.out();
+    expect(outText.split("\n").length).toBe(text.split("\n").length);
+    const back = parse(outText, { tableStyles }).blocks[0];
+    expect(back?.kind === "table" ? back.rows[0]?.[0]?.[0]?.text : null).toBe("a\u2028b ");
+    expect(() => edit("a\nb ").out()).toThrow(/line feed/);
+  });
   it("a change of shape writes the table whole", () => {
     const tableStyles = { header: "Table Header", row: "Table Row" };
     const text = `${fm}|a  |b|\n|---|---|\n|  c  | d |\n`;
@@ -637,7 +662,11 @@ describe("edit one table cell, and every byte outside the cell is the same (#419
   const cellsOf = (doc: FwmdDocument) =>
     JSON.stringify(
       doc.blocks.flatMap((b) =>
-        b.kind === "table" ? [...b.header, ...b.rows.flat()].map(normRuns) : [],
+        b.kind === "table"
+          ? [...b.header, ...b.rows.flat()].map((cell) =>
+              normRuns(cell.filter((x) => x.text !== "")),
+            )
+          : [],
       ),
     );
   function run(count: number, seed: number, odd: boolean) {
@@ -668,8 +697,14 @@ describe("edit one table cell, and every byte outside the cell is the same (#419
       }
       if (cands.length === 0) continue;
       const pick = cands[Math.floor(r() * cands.length)] as (typeof cands)[number];
-      const target = pick.runs[Math.floor(r() * pick.runs.length)] as Run;
-      const k = Math.floor(r() * 4);
+      const k = Math.floor(r() * 10);
+      // A block marker goes on the cell's first run, where it could open a list, a heading or a quote.
+      const target = (
+        k === 4 ? pick.runs[0] : pick.runs[Math.floor(r() * pick.runs.length)]
+      ) as Run;
+      const mid = Math.floor(target.text.length / 2);
+      const markers = ["- ", "# ", "1. ", "> ", "+ ", "1) ", "a. ", "## "];
+      const was = target.text;
       target.text =
         k === 0
           ? `${target.text}Z`
@@ -677,7 +712,20 @@ describe("edit one table cell, and every byte outside the cell is the same (#419
             ? `Z${target.text}`
             : k === 2
               ? `${target.text}|`
-              : `${target.text}\\`;
+              : k === 3
+                ? `${target.text}\\`
+                : k === 4
+                  ? `${markers[Math.floor(r() * markers.length)]}${target.text}`
+                  : k === 5
+                    ? `${target.text.slice(0, mid)}\u2028${target.text.slice(mid)}`
+                    : k === 6
+                      ? `\u2028${target.text}`
+                      : k === 7
+                        ? `${target.text}\u2028`
+                        : k === 8
+                          ? target.text.replace(" ", "")
+                          : "";
+      if (target.text === was) continue;
       edited++;
       const out = serialize(doc, { tableStyles });
       const bytes =
