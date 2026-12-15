@@ -26,12 +26,20 @@ export function capDiagnostics(
 /** The `source` the host gives the Guide's own findings. */
 export const GUIDE_SOURCE = "fwmd";
 
-/** What the page says when it shows fewer findings than there are; undefined when it shows them all. */
+/** What the page and the status bar say while the first read of a large Guide is on its way (#381). */
+export const CHECKING_NOTE = "Checking this large Guide...";
+
+/**
+ * What the page says when it shows fewer findings than there are, or that the first read is still running; undefined
+ * when it shows them all.
+ */
 export function findingsNote(
   shown: WireDiagnostic[],
   guideTotal: number | undefined,
   otherTotal: number | undefined,
+  checking = false,
 ): string | undefined {
+  if (checking) return CHECKING_NOTE;
   const n = (x: number) => x.toLocaleString("en-US");
   const guideShown = shown.filter((d) => d.source === GUIDE_SOURCE).length;
   const otherShown = shown.length - guideShown;

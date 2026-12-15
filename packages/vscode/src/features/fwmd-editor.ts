@@ -39,6 +39,10 @@ export interface FwmdEditorDeps {
   glossLabels(doc: vscode.TextDocument): Promise<{ line: number; label: string }[] | undefined>;
   /** How many of the Guide's findings the host left out of the document's diagnostics (a large Guide shows 2,000). */
   omittedFindings(doc: vscode.TextDocument): number;
+  /** The first read of this large Guide is still running (#381): the page says so. */
+  checking(doc: vscode.TextDocument): boolean;
+  /** Fires when a document starts or stops being `checking`. */
+  onCheckingChanged: vscode.Event<void>;
   /** Fires when results may have changed under an unchanged Guide; the page asks again. */
   onQueriesChanged: vscode.Event<void>;
 }
@@ -266,6 +270,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
             : {}),
         })),
       omittedGuideFindings: () => deps.omittedFindings(document),
+      checking: () => deps.checking(document),
       answer,
       nextSession: () => ++sessionCounter,
       onRejected: () => {
@@ -330,6 +335,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
           sessions.set(key, [...list.filter((x) => x !== session), session]);
         }),
         deps.onQueriesChanged(() => void panel.webview.postMessage({ type: "queriesChanged" })),
+        deps.onCheckingChanged(() => session.sendDiagnostics()),
         vscode.languages.onDidChangeDiagnostics((e) => {
           if (e.uris.some((u) => u.toString() === key)) session.sendDiagnostics();
         }),

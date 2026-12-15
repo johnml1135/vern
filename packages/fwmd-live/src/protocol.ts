@@ -118,6 +118,8 @@ export type HostToWeb =
       items: WireDiagnostic[] /** All findings; `items` holds at most the first screenful of them. */;
       guideTotal?: number;
       otherTotal?: number;
+      /** The first read of a large Guide is still running: the page says so instead of showing an empty list as "no findings" (#381). */
+      checking?: boolean;
     }
   /** Put the caret here and scroll it into view: a Problems row or a Find-in-Files hit was clicked (#273). */
   | { type: "reveal"; position: { line: number; character: number } }

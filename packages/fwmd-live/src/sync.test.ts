@@ -566,6 +566,34 @@ describe("the cap on findings", () => {
   });
 });
 
+describe("the first read of a large Guide (#381)", () => {
+  it("says the Guide is being checked until the host says it is not", async () => {
+    const { editor, settle, parent } = open(SAMPLE);
+    await settle();
+    const note = () => parent.querySelector<HTMLElement>(".cm-fw-findings-note");
+    editor.receive({ type: "diagnostics", items: [], checking: true });
+    expect(note()?.hidden).toBe(false);
+    expect(note()?.textContent).toBe("Checking this large Guide...");
+    editor.receive({ type: "diagnostics", items: [] });
+    expect(note()?.hidden).toBe(true);
+    editor.destroy();
+  });
+
+  it("the session sends the flag with the diagnostics while the host is reading, and drops it after", async () => {
+    const { host, editor, settle, parent } = open(SAMPLE);
+    host.checking = true;
+    host.session.sendDiagnostics();
+    await settle();
+    const note = () => parent.querySelector<HTMLElement>(".cm-fw-findings-note");
+    expect(note()?.textContent).toBe("Checking this large Guide...");
+    host.checking = false;
+    host.session.sendDiagnostics();
+    await settle();
+    expect(note()?.hidden).toBe(true);
+    editor.destroy();
+  });
+});
+
 describe("the cost of a key", () => {
   it("never copies the document's whole text for a push or its echo (#264)", async () => {
     const { host, editor, settle } = open(SAMPLE);

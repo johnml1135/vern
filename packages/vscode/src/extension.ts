@@ -970,6 +970,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     glossLabels: (doc) => guide.glossLabels(doc),
     omittedFindings: (doc) => guide.omittedFindings(doc),
+    checking: (doc) => guide.checking(doc),
+    onCheckingChanged: guide.onCheckingChanged,
     onQueriesChanged: guide.onQueriesChanged,
   });
 

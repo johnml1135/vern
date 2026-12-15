@@ -45,6 +45,8 @@ export interface SessionDeps {
    * the most serious 2,000), so the page can say how many there are in all.
    */
   omittedGuideFindings?(): number;
+  /** The first read of a large Guide is still running (#381): the page says so beside its findings. */
+  checking?(): boolean;
   /** The page reported an uncaught error or a blocked resource. */
   report?(message: string): void;
 }
@@ -114,6 +116,7 @@ export class SyncSession {
           MAX_PAGE_DIAGNOSTICS,
           this.#deps.omittedGuideFindings?.() ?? 0,
         ),
+        ...(this.#deps.checking?.() ? { checking: true } : {}),
       });
   }
 

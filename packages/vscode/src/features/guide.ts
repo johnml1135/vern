@@ -16,6 +16,7 @@ import {
   parse,
   readGuide,
 } from "@vern/fwmd";
+import { CHECKING_NOTE } from "@vern/fwmd-live/host";
 import type { GuidePreview, GuideQueryResult, GuideRunResult, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { clearOnProjectChange, GuideQueryMemo } from "../guide-query-memo.ts";
@@ -113,6 +114,12 @@ export interface GuideApi {
   glossLabels(doc: vscode.TextDocument): Promise<{ line: number; label: string }[] | undefined>;
   /** How many of the document's findings the cap on a large Guide left out of its diagnostics (0 for a small one). */
   omittedFindings(doc: vscode.TextDocument): number;
+  /** The first read of this large Guide is still running, so its findings, outline and numbers are not there yet (#381). */
+  checking(doc: vscode.TextDocument): boolean;
+  /** Fires when a document starts or stops being `checking`. */
+  readonly onCheckingChanged: vscode.Event<void>;
+  /** The text of the status bar's "checking" item while it shows, undefined while it is hidden. */
+  checkingStatus(): string | undefined;
   /** What the preview's "Run checks" button does (the `guide.run` call it makes). */
   pressRunChecks(): Promise<GuideRunResult>;
   /** Fires when query results may have changed under an unchanged Guide (the engine loaded, the project or the searched files changed). */
@@ -313,11 +320,47 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     }
     diagnostics.set(doc.uri, found);
   };
+  // The first read of a large Guide takes seconds, and nothing says it is running (#381): until its findings arrive
+  // (or the read fails, which has its own warning) the live page and the status bar say "Checking this large Guide...".
+  // The value is the document version the wait is for, so a read replaced by a newer edit leaves the newer wait alone.
+  const checkingFirst = new Map<string, number>();
+  const checkingChanged = new vscode.EventEmitter<void>();
+  const checkingItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 46);
+  checkingItem.name = "Vern large Guide read";
+  checkingItem.text = `$(sync~spin) ${CHECKING_NOTE}`;
+  checkingItem.tooltip =
+    "Vern is reading this very large Guide in the background. Its checks, outline and numbers arrive when it finishes; you can keep typing.";
+  context.subscriptions.push(checkingItem, checkingChanged);
+  const updateCheckingItem = () => {
+    if (deps.shown.documents().some((d) => checkingFirst.has(d.uri.toString())))
+      checkingItem.show();
+    else checkingItem.hide();
+  };
+  context.subscriptions.push(
+    checkingChanged.event(updateCheckingItem),
+    deps.shown.onDidChangeShown(updateCheckingItem),
+  );
+  const stopChecking = (key: string, version?: number) => {
+    if (!checkingFirst.has(key) || (version !== undefined && checkingFirst.get(key) !== version))
+      return;
+    checkingFirst.delete(key);
+    checkingChanged.fire();
+  };
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
     // A re-check queued by an edit can run after the file closed; publishing then would leave findings for a closed file (#391).
     if (doc.languageId !== "fwmd" || doc.isClosed) return;
     if (!isLarge(doc)) return publishDiagnostics(doc, readDoc(doc));
-    void publishAfterRead(doc, readAsync(doc), (read) => publishDiagnostics(doc, read));
+    const key = doc.uri.toString();
+    const version = doc.version;
+    if (!largeDone.has(key)) {
+      const was = checkingFirst.has(key);
+      checkingFirst.set(key, version);
+      if (!was) checkingChanged.fire();
+    }
+    // Published first, then cleared: the page never shows "no findings" between the two.
+    void publishAfterRead(doc, readAsync(doc), (read) => publishDiagnostics(doc, read)).finally(
+      () => stopChecking(key, version),
+    );
   };
 
   // ---- Problems panel: the Guide checks' findings (#14) ----
@@ -726,6 +769,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       labelRuns.forget(d.uri.toString());
       largeRuns.forget(d.uri.toString());
       largeDone.delete(d.uri.toString());
+      stopChecking(d.uri.toString());
       largeReader.forget(d.uri.toString());
       lastOutline.delete(d.uri.toString());
       omittedFindings.delete(d.uri.toString());
@@ -827,6 +871,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       return handlers["guide.run"]?.(undefined) ?? { state: "nothing" };
     },
     omittedFindings: (doc) => omittedFindings.get(doc.uri.toString()) ?? 0,
+    checking: (doc) => checkingFirst.has(doc.uri.toString()),
+    onCheckingChanged: checkingChanged.event,
+    checkingStatus: () =>
+      deps.shown.documents().some((d) => checkingFirst.has(d.uri.toString()))
+        ? checkingItem.text
+        : undefined,
     glossLabels: async (doc) => {
       const version = doc.version;
       const labels = await labelsOf(doc);

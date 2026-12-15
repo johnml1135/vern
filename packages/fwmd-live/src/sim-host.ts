@@ -66,6 +66,8 @@ export class SimHost {
   /** How many edits were refused; once one is, the config says `readOnly`. */
   refused = 0;
   diagnostics: WireDiagnostic[] = [];
+  /** The host's first read of a large Guide is still running. */
+  checking = false;
   applyDelayMs: number;
   /** Set by whoever owns the webview: where `post` goes. */
   toWeb: (msg: HostToWeb) => void = () => undefined;
@@ -119,6 +121,7 @@ export class SimHost {
       },
       config: () => ({ ...(opts.config ?? DEFAULT_CONFIG), readOnly: this.refused > 0 }),
       diagnostics: () => this.diagnostics,
+      checking: () => this.checking,
       answer: opts.answer ?? (async () => ({ method: "hover", html: [] })),
       nextSession: () => ++this.#sessions,
       onResync: () => {

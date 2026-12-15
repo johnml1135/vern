@@ -22,6 +22,8 @@ Click a line and type. The page answers as it does in a small file, and the line
 
 ### 3. Stop typing
 
+Right after you open the file, the status bar says **Checking this large Guide...** (with a turning arrow), and so does a line under the toolbar of the live editor. That means the first read is running in the background and nothing has been found yet: an empty list at this moment is not "no findings". Keep typing if you like. When the findings arrive both lines go away. If the read fails, the lines go away too and the first line of the Guide gets the warning described below. The same status shows if you have the Guide open in the text editor.
+
 Wait two seconds. Squiggles, the outline and the Problems list refresh from a background read; VS Code stays responsive while it runs (other tabs, menus and the cursor keep working).
 
 ### 4. Jump to the end
@@ -48,6 +50,11 @@ A Guide of about 5 MB (about 166,000 lines) in the live editor, from the integra
 ![A 5 MB Guide in the live editor, "2,000 of 46,698 Guide findings shown, plus 1,298 other", light](img/live-guide-large-5mb.light.png)
 ![The same, dark](img/live-guide-large-5mb.dark.png)
 
+While the first read is running (#381), a 5 MB Guide in the live editor, light and dark. The line under the toolbar and the status bar at the bottom both say **Checking this large Guide...**:
+
+![The status line and the status bar while a 5 MB Guide is first read, light](img/live-guide-large-checking.light.png)
+![The same, dark](img/live-guide-large-checking.dark.png)
+
 If Vern's background reader of a large Guide crashes, Vern starts it again once; if that fails too, the first line of the Guide gets a warning ("Vern could not read this large Guide") and the details go to the **Vern** output channel. Your next edit tries again. While the next read is on its way, the outline, folds and Run lenses stay where they were, moved with your edits.
 
 ### Scrolling a long Guide (#360)
@@ -73,5 +80,6 @@ The live editor's page (CodeMirror, the parser and React, about 235 KB gzipped) 
 - **Linguist:** at the keyboard with a Guide of 1,650 lines (270 KB) up to a few MB; the walkthrough works, and a long Guide no longer slows typing.
 - **Writer, Translator:** do not use Guides; not affected.
 - **Academic:** may export a Guide of several MB from a corpus; sees the note once on a jump to the end. Scrolling through a long Guide builds interlinear cards faster (#360, below).
-- **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late (gap filed: [#381](https://github.com/johnml1135/vern/issues/381)).
+- **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late, and since #381 the status bar and the live page say "Checking this large Guide..." until they do, so an empty list is no longer mistaken for "no findings".
+- **Persona review, #381 (Academic, Linguist):** opens a 5 MB export and wants to know whether Vern has found nothing or has not looked yet. The walkthrough works for both: the words are plain, the status is in the same two places a finding would be (page and status bar), and it goes by itself. A person who never looks at the status bar still sees the line under the toolbar. Gaps: the status gives no percentage or time left (the read is one step; no issue, it cannot be measured honestly); a later read after an edit shows no status, because the old outline and findings stay on screen, moved with the edits (by design, said above).
 - **Persona review, #360 (Linguist):** scrolling a long Guide of glosses draws its cards sooner, with the same layout, fonts, numbers and screen-reader labels as before; nothing to learn or set. Gap: a long Guide full of tables or query cards still builds those through React (follow-up: #390).
