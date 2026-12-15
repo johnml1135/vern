@@ -380,9 +380,10 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
             const bar = await F.locator(".cm-fw-toolbar").innerText();
             const road = docText()
               .split("\n")
-              .filter((l) => l.includes("road"));
+              .filter((l) => l.length < 400 && /road|town/.test(l));
+            const open = await F.locator(".cm-fw-picker").count();
             throw new Error(
-              `${e.message}; the toolbar says ${JSON.stringify(bar)}; lines with road: ${JSON.stringify(road)}; wanted ${withWords}`,
+              `${e.message}; the toolbar says ${JSON.stringify(bar)}; pickers open ${open}; lines with road: ${JSON.stringify(road)}; wanted ${withWords}`,
             );
           },
         );
