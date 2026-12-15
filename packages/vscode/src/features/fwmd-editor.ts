@@ -3,6 +3,7 @@
 // WorkspaceEdits, so undo, dirty state, save, git and the other views keep working. The sync logic is the vscode-free
 // `SyncSession` of @vern/fwmd-live (tested without vscode); this file is the vscode wiring.
 import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import type { WordAnalysis } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import type { Project } from "@vern/fwmd";
@@ -17,6 +18,7 @@ import {
 import type { GuideQueryResult } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
+import { resolvePicture } from "../picture-path.ts";
 import { LIVE_GUIDE_VIEW_TYPE, pickCopy, replacesDirtyTextTab } from "../shown-documents.ts";
 import { pageRoot } from "../webview-panel.ts";
 import { linkItems, linkMarkupOf, morphemeSenses, wireAnalyses } from "./fwmd-pickers.ts";
@@ -57,17 +59,12 @@ const NO_PROJECT = {
 };
 
 /** The live view's settings: the project's writing systems and `vern.vernacular.*`, as the text editor's painter reads them. */
-function liveConfig(
-  deps: FwmdEditorDeps,
-  readOnly: boolean,
-  imageRoots: string[] = [],
-): LiveConfig {
+function liveConfig(deps: FwmdEditorDeps, readOnly: boolean): LiveConfig {
   const p = deps.project() ?? NO_PROJECT;
   const c = vscode.workspace.getConfiguration("vern.vernacular");
   const underline = c.get<string>("underline");
   return {
     readOnly,
-    imageRoots,
     analysis: p.analysis,
     vernacular: p.vernacular.split(/[,\s]+/)[0] ?? p.vernacular,
     writingSystems: p.writingSystems,
@@ -81,17 +78,19 @@ function liveConfig(
   };
 }
 
-/** The folders a picture's local path may be found under: the document's folder, then the workspace folders. */
+/** The folders the page may read pictures from: the document's folder and the workspace folders, and their real paths. */
 function pictureFolders(document: vscode.TextDocument): vscode.Uri[] {
   const own = document.uri.scheme === "file" ? [vscode.Uri.joinPath(document.uri, "..")] : [];
-  return [...own, ...(vscode.workspace.workspaceFolders ?? []).map((f) => f.uri)];
-}
-
-/** Those folders as webview addresses ending in `/`; a picture is read from them and never from the network. */
-function imageRoots(webview: vscode.Webview, document: vscode.TextDocument): string[] {
-  return pictureFolders(document).map(
-    (u) => `${webview.asWebviewUri(u).toString().replace(/\/+$/, "")}/`,
-  );
+  const all = [...own, ...(vscode.workspace.workspaceFolders ?? []).map((f) => f.uri)];
+  const real = all.flatMap((u) => {
+    if (u.scheme !== "file") return [];
+    try {
+      return [vscode.Uri.file(realpathSync(u.fsPath))];
+    } catch {
+      return [];
+    }
+  });
+  return [...all, ...real];
 }
 
 /** What the integration test can observe and drive. */
@@ -243,6 +242,22 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
           const found = await deps.glossLabels(document);
           return { method: "labels", current: found !== undefined, labels: found ?? [] };
         }
+        case "picture": {
+          // The host decides what may be read: the real file must lie inside the Guide's workspace folder.
+          if (uri.scheme !== "file")
+            return { method: "picture", note: "Picture not shown: this file is not on disk." };
+          const found = await resolvePicture(
+            request.path,
+            vscode.Uri.joinPath(uri, "..").fsPath,
+            (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+          );
+          return found.ok
+            ? {
+                method: "picture",
+                uri: webview.asWebviewUri(vscode.Uri.file(found.file)).toString(),
+              }
+            : { method: "picture", note: found.note };
+        }
         case "runAction": {
           const action = actions[request.index];
           if (!action) return { method: "runAction", done: false };
@@ -275,7 +290,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         if (posted.length > 500) posted.splice(0, 250);
         void webview.postMessage(msg);
       },
-      config: () => liveConfig(deps, rejected || !writable, imageRoots(webview, document)),
+      config: () => liveConfig(deps, rejected || !writable),
       diagnostics: () =>
         vscode.languages.getDiagnostics(document.uri).map((d) => ({
           start: wirePos(d.range.start),

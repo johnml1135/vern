@@ -285,50 +285,44 @@ export function localPicturePath(url: string): string | undefined {
   return t.replace(/^\/+/, "");
 }
 
-/** A picture (`![alt](path)`) as an image from the host's resource roots; text stays the markup. Plain DOM, no React root. */
+/** Asks the host where a picture's file is; the host refuses a real path outside the workspace. */
+export type PictureLookup = (path: string) => Promise<{ uri?: string; note?: string }>;
+
+/** A picture (`![alt](path)`) as an image the host located; text stays the markup. Plain DOM, no React root. */
 export class PictureWidget extends WidgetType {
   readonly alt: string;
   readonly path: string;
-  readonly roots: readonly string[];
-  constructor(alt: string, path: string, roots: readonly string[]) {
+  readonly lookup: PictureLookup;
+  constructor(alt: string, path: string, lookup: PictureLookup) {
     super();
     this.alt = alt;
     this.path = path;
-    this.roots = roots;
+    this.lookup = lookup;
   }
   eq(other: PictureWidget): boolean {
-    return (
-      other.alt === this.alt &&
-      other.path === this.path &&
-      other.roots.length === this.roots.length &&
-      other.roots.every((r, i) => r === this.roots[i])
-    );
+    return other.alt === this.alt && other.path === this.path && other.lookup === this.lookup;
   }
   toDOM(): HTMLElement {
     const dom = document.createElement("span");
     dom.className = "cm-fw-picture";
-    const img = document.createElement("img");
-    img.alt = this.alt;
-    img.title = this.alt;
-    img.decoding = "async";
-    img.loading = "lazy";
-    let at = 0;
-    const missing = () => {
-      img.remove();
+    const refuse = (note: string) => {
+      dom.replaceChildren();
       dom.classList.add("cm-fw-picture-missing");
-      dom.textContent = `Picture not found: ${this.path}${this.alt ? ` (${this.alt})` : ""}`;
+      dom.textContent = `${note}${this.alt ? ` (${this.alt})` : ""}`;
     };
-    const next = () => {
-      const root = this.roots[at++];
-      if (root === undefined) return missing();
-      img.src = `${root}${this.path.split("/").map(encodeURIComponent).join("/")}`;
-    };
-    img.addEventListener("error", next);
-    if (this.roots.length === 0) missing();
-    else {
-      next();
-      dom.append(img);
-    }
+    this.lookup(this.path).then(
+      (found) => {
+        if (!found.uri) return refuse(found.note ?? `Picture not found: ${this.path}`);
+        const img = document.createElement("img");
+        img.alt = this.alt;
+        img.title = this.alt;
+        img.decoding = "async";
+        img.addEventListener("error", () => refuse(`Picture not found: ${this.path}`));
+        img.src = found.uri;
+        dom.append(img);
+      },
+      () => refuse(`Picture not found: ${this.path}`),
+    );
     return dom;
   }
   get estimatedHeight(): number {

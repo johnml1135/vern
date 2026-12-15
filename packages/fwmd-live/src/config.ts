@@ -23,11 +23,6 @@ export interface LiveConfig {
   marks: VernacularMarks;
   /** The document cannot be changed (a read-only file system or file, or the host refused an edit): the page does not take typing. */
   readOnly: boolean;
-  /**
-   * Webview addresses (each ending in `/`) of the folders a picture's local path may be found under, in order: the
-   * document's folder, then the workspace folders. Empty when the host can show no local file.
-   */
-  imageRoots: string[];
 }
 
 export const DEFAULT_CONFIG: LiveConfig = {
@@ -36,7 +31,6 @@ export const DEFAULT_CONFIG: LiveConfig = {
   writingSystems: {},
   marks: { color: "fern", bold: false, italic: false, underline: "none", font: "off" },
   readOnly: false,
-  imageRoots: [],
 };
 
 export const setLiveConfig = StateEffect.define<LiveConfig>();

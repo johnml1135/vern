@@ -5,7 +5,7 @@ For: the Writer and the Translator who read and edit a Grammar Guide (`*.fw.md`)
 ## What you get
 
 - A list item starts with a bullet, not a dash. The file still has `- `; the editor only draws it.
-- A picture (`![alt text](pictures/hut.png)`) is drawn as the image, from a file next to the Guide or inside the workspace. The alt text is read out by a screen reader and shows as a tooltip. A picture is never fetched from the web: an address that starts with `http:`, `https:`, `file:` or `data:` stays as text.
+- A picture (`![alt text](pictures/hut.png)`) is drawn as the image, from a file next to the Guide or inside the workspace (the file's real location, after `..` and links are followed, must be inside the workspace folder). The alt text is read out by a screen reader and shows as a tooltip. A picture is never fetched from the web: an address that starts with `http:`, `https:`, `file:` or `data:` stays as text.
 - A paragraph style (a `::: {custom-style=Quote}` fence) shows only its paragraph. The two fence lines are hidden, and show again, dimmed, on the line the caret is on, like every other piece of markup.
 
 Nothing here changes the file. Typing in a list works as it does in the text editor: Enter on an item starts the next `- ` item.
@@ -27,6 +27,7 @@ Open the Guide and scroll to the section. Leave the caret on a plain line.
 - Each `-` and `*` item starts with a bullet. Numbered items keep their number.
 - The hut picture, at its own size (never wider than the page).
 - A picture whose file is not there shows a dashed note, "Picture not found: pictures/gone.png (Missing picture)", and the file name to fix.
+- A picture whose real file lies outside the workspace folder (a `../` that leaves it, or a link that points out) shows "Picture not shown: outside the workspace." and is not read.
 - A picture with a web address stays as the text you wrote.
 - The styled paragraph has no `:::` lines above or below it.
 
@@ -44,6 +45,7 @@ Click the end of an item and press Enter. A new `- ` item starts. Type its words
 
 **If it does not work**
 
+- The picture says "Picture not shown: outside the workspace": move the file into the workspace folder.
 - The picture says "Picture not found": check the path, and that the file is inside the Guide's folder or the workspace. VS Code only lets the editor read those folders.
 - A picture is drawn as its text: its address starts with a scheme (`https:`, `file:`, `data:`) or `//`. Only local files are drawn.
 - A styled paragraph's fences stay on screen: they show on the caret's line; move off it. Language fences (`::: {lang=ar dir=rtl}`) stay dimmed on purpose.

@@ -1,5 +1,5 @@
 import * as assert from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { parse, serialize } from "@vern/fwmd";
@@ -75,6 +75,10 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
     const dir = mkdtempSync(join(manifest.workspace, "guide-structure-"));
     mkdirSync(join(dir, "pictures"));
     writeFileSync(join(dir, "pictures", "hut.png"), hutPng());
+    // A real picture file one folder above the workspace: `../../` reaches it, and the host must refuse it.
+    const outsideName = `vern-outside-263-${Date.now()}.png`;
+    const outsideFile = join(manifest.workspace, "..", outsideName);
+    writeFileSync(outsideFile, hutPng());
     const tail = [
       "## Structure drawn in the live editor",
       "",
@@ -88,6 +92,8 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
       "![A hut on a hill](pictures/hut.png)",
       "",
       "![Missing picture](pictures/gone.png)",
+      "",
+      `![Outside picture](../../${outsideName})`,
       "",
       "![Remote picture](https://example.invalid/never-fetched.png)",
       "",
@@ -163,6 +169,14 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
         0,
         "a remote address is never given to an image",
       );
+      await frame
+        .locator(".cm-fw-picture-missing", { hasText: "outside the workspace" })
+        .waitFor({ state: "attached", timeout: 30_000 });
+      assert.strictEqual(
+        await frame.locator(".cm-fw-picture img").count(),
+        1,
+        "only the picture inside the workspace is an image",
+      );
       const shown = await frame.locator(".cm-content").innerText();
       assert.ok(
         !shown.includes("custom-style"),
@@ -193,7 +207,31 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
       assert.strictEqual(serialize(parse(after)), after, "the edited Guide is canonical fwmd");
       await sleep(1500);
       await takeScreenshot("live-structure-reveal", { theme: "both", settleMs: 1200 });
+
+      // Backspace and Delete next to a hidden fence do what a plain text editor does, and undo puts the text back.
+      const beforeKeys = live.doc.getText();
+      await frame
+        .locator(".cm-line", { hasText: "A quoted paragraph in a styled div." })
+        .click({ force: true, timeout: 60_000 });
+      await driver.page.keyboard.press("Home");
+      await driver.page.keyboard.press("Backspace");
+      const joined = beforeKeys.replace(
+        "::: {custom-style=Quote}\nA quoted",
+        "::: {custom-style=Quote}A quoted",
+      );
+      const cutDeadline = Date.now() + 20_000;
+      while (live.doc.getText() !== joined && Date.now() < cutDeadline) await sleep(100);
+      assert.strictEqual(
+        live.doc.getText(),
+        joined,
+        "Backspace under a hidden fence only joins the two lines",
+      );
+      await vscode.commands.executeCommand("undo");
+      const undoDeadline = Date.now() + 20_000;
+      while (live.doc.getText() !== beforeKeys && Date.now() < undoDeadline) await sleep(100);
+      assert.strictEqual(live.doc.getText(), beforeKeys, "undo restores the text");
     } finally {
+      rmSync(outsideFile, { force: true });
       await driver.close();
     }
   });

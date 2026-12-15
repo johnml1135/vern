@@ -82,7 +82,9 @@ export type Request =
   /** Morpheme and gloss picker: the analyses of one word, as interlinear models. */
   | { method: "wordAnalyses"; word: string }
   /** The number of each gloss fence, from the host's one read of the Guide: the page never parses the document itself. */
-  | { method: "labels" };
+  | { method: "labels" }
+  /** Where a picture's local file is, as the host will let the page read it (the host resolves the real path). */
+  | { method: "picture"; path: string };
 
 export type Response =
   | { method: "hover"; html: string[] }
@@ -98,7 +100,9 @@ export type Response =
   /** `note` says why there is nothing to pick (no project, no engine, the word does not parse). */
   | { method: "wordAnalyses"; analyses: WireWordAnalysis[]; note?: string }
   /** `line` is the zero-based line the fence opens on; `label` is `1`, `2b`, ... without brackets. */
-  | { method: "labels"; current: boolean; labels: { line: number; label: string }[] };
+  | { method: "labels"; current: boolean; labels: { line: number; label: string }[] }
+  /** `uri` is a webview address; else `note` says why the picture is not shown (missing, or outside the workspace). */
+  | { method: "picture"; uri?: string; note?: string };
 
 export type HostToWeb =
   /** A fresh session: replace the document. Sent on open, and again whenever the two sides could not be reconciled. */

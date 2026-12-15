@@ -20,6 +20,7 @@ import {
 } from "@codemirror/view";
 import { effectiveConfig, type LiveConfig, liveConfig } from "./config.ts";
 import { glossLabels } from "./labels.ts";
+import { pictureLookup } from "./picture.ts";
 import { queryResults } from "./queries.ts";
 import { divLook, spanLook } from "./spans.ts";
 import {
@@ -169,6 +170,7 @@ export function buildDecorations(
   tree ??= syntaxTree(state);
   const reach = Math.min(range.to, tree.length);
   const cfg = effectiveConfig(state);
+  const lookup = state.facet(pictureLookup);
   const doc = state.doc;
   const lines = selectedLines(state);
   const out: Range<Decoration>[] = [];
@@ -484,15 +486,11 @@ export function buildDecorations(
           let end = node.to;
           const after = node.node.nextSibling;
           if (after?.name === "Attributes" && after.from === node.to) end = after.to;
-          if (
-            path === undefined ||
-            cfg.imageRoots.length === 0 ||
-            touches(doc, lines, node.from, end)
-          )
+          if (path === undefined || lookup === undefined || touches(doc, lines, node.from, end))
             return undefined;
           const alt = doc.sliceString(altFrom, altTo).replace(/\\([\\`*_{}[\]()#+\-.!])/g, "$1");
           out.push(
-            Decoration.replace({ widget: new PictureWidget(alt, path, cfg.imageRoots) }).range(
+            Decoration.replace({ widget: new PictureWidget(alt, path, lookup) }).range(
               node.from,
               end,
             ),

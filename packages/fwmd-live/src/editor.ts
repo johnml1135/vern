@@ -35,6 +35,7 @@ import {
   SPANS_LINES,
   spansLines,
 } from "./pickers.ts";
+import { pictureLookup } from "./picture.ts";
 import type {
   HostToWeb,
   Request,
@@ -273,6 +274,22 @@ export function createFwmdEditor(
       pending.set(id, { resolve: resolve as (r: Response) => void, reject });
       send({ type: "request", id, request });
     });
+
+  // The host answers where a picture is; a short memo keeps a scroll back over a picture from asking again.
+  const pictures = new Map<
+    string,
+    { at: number; answer: Promise<{ uri?: string; note?: string }> }
+  >();
+  const lookupPicture = (path: string) => {
+    const hit = pictures.get(path);
+    if (hit && Date.now() - hit.at < 5000) return hit.answer;
+    const answer = ask<Extract<Response, { method: "picture" }>>({ method: "picture", path }).then(
+      (r) => ({ ...(r.uri ? { uri: r.uri } : {}), ...(r.note ? { note: r.note } : {}) }),
+    );
+    if (pictures.size > 200) pictures.clear();
+    pictures.set(path, { at: Date.now(), answer });
+    return answer;
+  };
 
   const position = (v: EditorView, pos: number) => {
     const line = v.state.doc.lineAt(pos);
@@ -685,6 +702,7 @@ export function createFwmdEditor(
         safeHoverPosition,
         queryResults,
         glossLabels,
+        pictureLookup.of(lookupPicture),
         livePreview,
         collab({ startVersion: 0, clientID: id }),
         drawSelection(),
