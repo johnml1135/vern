@@ -77,6 +77,7 @@ export function openPicker(view: EditorView, o: PickerOptions): () => void {
       const row = document.createElement("div");
       row.className = `cm-fw-picker-item${i === active ? " cm-fw-picker-active" : ""}`;
       row.setAttribute("role", "option");
+      row.dataset.key = it.key;
       row.id = `${list.id}-${i}`;
       row.setAttribute("aria-selected", String(i === active));
       const label = document.createElement("div");

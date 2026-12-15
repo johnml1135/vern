@@ -12,13 +12,19 @@ if (!workspace) {
   );
 }
 
+// The live editor's picker test drives its real webview over the DevTools protocol (test/suite/webview-driver.ts).
+const cdpPort = 20_000 + Math.floor(Math.random() * 20_000);
+
 export default defineConfig({
   files: "dist/test-integration/*.test.cjs",
   version: "stable",
   workspaceFolder: workspace,
   // An empty user scope: the real ~/.pangloss must not change a result.
-  env: { VERN_USER_CONFIG_ROOT: mkdtempSync(join(tmpdir(), "vern-user-")) },
-  launchArgs: ["--disable-extensions"],
+  env: {
+    VERN_USER_CONFIG_ROOT: mkdtempSync(join(tmpdir(), "vern-user-")),
+    VERN_CDP_PORT: String(cdpPort),
+  },
+  launchArgs: ["--disable-extensions", `--remote-debugging-port=${cdpPort}`],
   mocha: {
     ui: "tdd",
     timeout: 600_000,
