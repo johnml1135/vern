@@ -317,7 +317,9 @@ describe("changing a link keeps the Writer's words (#385)", () => {
   });
   it("a link whose text is only the old target's name takes the new target's name", () => {
     const doc = Text.of(named.split("\n"));
-    expect(linkWords(doc, named.indexOf("palit]") + 2, named.indexOf("palit]") + 2)).toBeUndefined();
+    expect(
+      linkWords(doc, named.indexOf("palit]") + 2, named.indexOf("palit]") + 2),
+    ).toBeUndefined();
     expect(at(named)).toBeGreaterThan(0);
   });
   it("selected words win over the link's text, and a bare caret outside a link keeps nothing", () => {

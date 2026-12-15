@@ -67,28 +67,43 @@ const featureText = (f: ClassSignature["features"][number]): string => {
 };
 
 /**
- * Classes from the grammar's ClassCatalog. A class PanGloss named (`info`, its `classInfo`: v0.41.0) is labelled with
- * that name and carries its sample roots; one it did not name is POS, then features and MPR in brackets.
+ * Classes from the grammar's ClassCatalog. A class PanGloss named (`info`, its `classInfo`: v0.41.0) leads with that
+ * name, which is the inflection class when it has one and else only the part of speech; for a part of speech only, what
+ * else sets the class apart (rule features, other features, MPR) follows in brackets, so lines that share a part of
+ * speech differ by those, not by their sample roots (#398). A class PanGloss did not name is POS, then features and MPR in brackets. Lines that
+ * still read alike (a person cannot tell them apart by name) say how many entries each has.
  */
 export function classPickerFromCatalog(
   signatures: readonly ClassSignature[],
   info: Readonly<Record<string, ClassInfo>> = {},
 ): ClassChoice[] {
-  return signatures
-    .map((s) => {
-      const named = info[s.id];
-      const extra = [
-        ...s.features.filter((f) => f.feature.id !== "__pos__").map(featureText),
-        ...s.mpr.map((m) => m.label),
-      ];
-      const label = `${s.pos?.label ?? "(no part of speech)"}${extra.length ? ` [${extra.join(", ")}]` : ""}`;
-      return {
-        label: named?.name ?? label,
-        signature: s,
-        entryCount: s.entryCount,
-        checkedAgainstGrammar: true,
-        sampleRoots: named?.sampleRoots ?? [],
-      };
-    })
+  const out = signatures.map((s) => {
+    const named = info[s.id];
+    const extra = [
+      ...s.features.filter((f) => f.feature.id !== "__pos__").map(featureText),
+      ...s.mpr.map((m) => m.label),
+    ];
+    const lead = named?.name ?? s.pos?.label ?? "(no part of speech)";
+    // An inflection class name is what users know the class by: it stands alone. A class that is only a part of
+    // speech gets what else it is made of (rule features, features, MPR).
+    const ofIc = named?.parts.some((p) => p.kind === "inflectionClass") === true;
+    const parts = (named?.parts ?? []).filter((p) => p.kind === "ruleFeature").map((p) => p.name);
+    const more = ofIc ? [] : [...new Set([...parts, ...extra])].filter((x) => x !== lead);
+    return {
+      label: `${lead}${more.length ? ` [${more.join(", ")}]` : ""}`,
+      signature: s,
+      entryCount: s.entryCount,
+      checkedAgainstGrammar: true,
+      sampleRoots: named?.sampleRoots ?? [],
+    };
+  });
+  const alike = new Map<string, number>();
+  for (const c of out) alike.set(c.label, (alike.get(c.label) ?? 0) + 1);
+  return out
+    .map((c) =>
+      (alike.get(c.label) ?? 0) > 1
+        ? { ...c, label: `${c.label}, ${c.entryCount} ${c.entryCount === 1 ? "entry" : "entries"}` }
+        : c,
+    )
     .sort((a, b) => a.label.localeCompare(b.label) || (a.signature.id < b.signature.id ? -1 : 1));
 }

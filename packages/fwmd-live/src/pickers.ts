@@ -91,7 +91,12 @@ export function linkWords(
   if (from !== to) return undefined;
   const link = linkAt(doc, from);
   if (!link || link.followsName || link.text.trim() === "") return undefined;
-  return { from: link.from, to: link.to, text: link.text, was: doc.sliceString(link.from, link.to) };
+  return {
+    from: link.from,
+    to: link.to,
+    text: link.text,
+    was: doc.sliceString(link.from, link.to),
+  };
 }
 
 /** True for a selection over more than one line: a link's text is one line, so there is nothing to link it with (#385). */

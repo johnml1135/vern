@@ -169,11 +169,7 @@ describe("a gloss is listed once per entry, with every part of speech (#384)", (
   };
   test("the senses of one entry that write the same gloss are one row", () => {
     const rows = morphemeSenses(ix, project, "ன்");
-    expect(rows.map((r) => `${r.entry}:${r.gloss}`)).toEqual([
-      "-ன்:GEN",
-      "-ன்:MASC",
-      "-ன்:GEN",
-    ]);
+    expect(rows.map((r) => `${r.entry}:${r.gloss}`)).toEqual(["-ன்:GEN", "-ன்:MASC", "-ன்:GEN"]);
     expect(rows[0]?.pos).toEqual(["n", "v", "pro"]);
     expect(rows[0]?.definitions).toEqual(["genitive", "of"]);
     expect(rows[0]?.key).toBe("s1");
