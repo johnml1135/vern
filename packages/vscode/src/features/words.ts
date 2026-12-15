@@ -88,6 +88,8 @@ export interface WordsFeature {
   controller: WordsController;
   /** The view's header text beside its title (known share, language, filter). For tests (#354). */
   header(): string | undefined;
+  /** The view's message line, which leads with the share when there is one. For tests (#354). */
+  message(): string | undefined;
   /**
    * Another controller over the same reading (workspace scan, verdicts, other languages, ignore lists) with its
    * own filter, for views that count words their own way (the Root finder). `changed` is called as it moves.
@@ -521,9 +523,9 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     const v = controller.view();
     const shown = visibleLanguages(v.languages, language);
     const name = language !== ALL_LANGUAGES && shown.length === 1 ? shown[0]?.label : undefined;
+    const share = shareLabel(v, !spellOn());
     treeView.description =
-      [shareLabel(v, !spellOn()), name, filterLabel(filter)].filter(Boolean).join(" \u00b7 ") ||
-      undefined;
+      [share, name, filterLabel(filter)].filter(Boolean).join(" \u00b7 ") || undefined;
     treeView.message = v.error
       ? `Error: ${v.error}`
       : v.status === "scanning"
@@ -535,7 +537,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
             : v.languages.length === 0 && !v.coverage?.words.total
               ? "No words found."
               : v.coverage
-                ? coverageMessage(v.coverage, v.truncated)
+                ? `${share ? `${share}. ` : ""}${coverageMessage(v.coverage, v.truncated)}`
                 : undefined;
     void vscode.commands.executeCommand("setContext", "vern.words.filtered", filter.text !== "");
   }
@@ -694,6 +696,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   return {
     controller,
     header: () => treeView.description,
+    message: () => treeView.message,
     scanStale: (stamp) => stamp.generation !== shared.generation,
     async provenance() {
       const cfg = vscode.workspace.getConfiguration("vern");

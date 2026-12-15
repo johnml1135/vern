@@ -39,6 +39,7 @@ Beside the title of the Words view, the header says how many of your words the g
 
 **What you should see**
 
+- The same line leads the message under the title, because at the side bar's usual width the title leaves no room for the header text.
 - The percent counts occurrences (tokens), not distinct words, and is rounded down, so `100%` means every word.
 - It is the Accepted words over the Accepted and Unknown ones, for all languages of the folder. Words in another script (they stay under **Other language**) and words you told Vern to ignore are not counted either way. A filter in the box does not change it.
 - The same rules as the language item in the status bar for the open file, so a file and its folder can be compared.
