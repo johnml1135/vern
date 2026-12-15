@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { checkInterlinears, parse, parseGuideExport, readGuide } from "@vern/fwmd";
 import { afterEach, describe, expect, it } from "vitest";
 import { GuideView } from "./GuideView.tsx";
@@ -13,6 +13,25 @@ const tableStyles = { header: "GDR Table Header", row: "GDR Table Row" };
 const view = (text = sampleGuide) => render(<GuideView document={parse(text, { tableStyles })} />);
 
 describe("GuideView", () => {
+  it("has a Run checks button only where the host passes one (#270)", async () => {
+    view();
+    expect(screen.queryByRole("button", { name: "Run checks" })).toBeNull();
+    cleanup();
+    let calls = 0;
+    const results = [{ state: "ran" }, { state: "no-project" }];
+    render(
+      <GuideView
+        document={parse(sampleGuide, { tableStyles })}
+        onRunChecks={async () => results[calls++] ?? { state: "ran" }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Run checks" }));
+    await waitFor(() => expect(calls).toBe(1));
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Run checks" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Open a FieldWorks project");
+  });
+
   it("renders headings and text", () => {
     view();
     expect(screen.getByRole("heading", { name: "GDR-7 Plural prefix" })).toBeTruthy();
