@@ -3,8 +3,8 @@
 // pinned PanGloss, in a real VS Code window under a virtual display, then each picture is cropped and written as lossless truecolor.
 //   node scripts/fetch-pangloss.mjs linux-x64
 //   xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots
-// Never on DISPLAY=:0. Needs ImageMagick and a complete Tamil font (fonts-noto-core), or the pictures show boxes.
-// The CANONICAL renderer is the readme-screenshots workflow (ubuntu-latest, fonts-noto-core only): commit its pictures.
+// Never on DISPLAY=:0. Needs ImageMagick and the pinned Tamil fonts (scripts/install-picture-fonts.sh), or the pictures show boxes.
+// The CANONICAL renderer is the readme-screenshots workflow (ubuntu-latest, the pinned fonts): commit its pictures.
 // A local run is a preview: other fonts or Chrome builds move pixels.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";

@@ -48,7 +48,7 @@ More in the user-facing pages: [spell check a Tamil file](docs/walkthroughs/spel
 
 ### The pictures
 
-`npm run screenshots` recollects every picture above into `docs/images/`: it starts VS Code under a virtual display on the pinned PanGloss and the public tam sample grammar and renders them (`scripts/screenshots.mjs`, the list in `scripts/readme-shots.json`). Run it as `xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots` (never on a real desktop) with ImageMagick and a complete Tamil font (`fonts-noto-core`) installed. The `readme-screenshots` workflow does it on a manual run and when a release tag is pushed, and pushes a branch with the changed pictures, with a compare link in the job summary. A unit test checks that every picture in this README is in the list and committed.
+`npm run screenshots` recollects every picture above into `docs/images/`: it starts VS Code under a virtual display on the pinned PanGloss and the public tam sample grammar and renders them (`scripts/screenshots.mjs`, the list in `scripts/readme-shots.json`). Run it as `xvfb-run -a -s "-screen 0 1440x900x24" npm run screenshots` (never on a real desktop) with ImageMagick and the pinned Tamil fonts installed (`scripts/install-picture-fonts.sh`, also run locally). The `readme-screenshots` workflow does it on a manual run and when a release tag is pushed, and pushes a branch with the changed pictures, with a compare link in the job summary. A unit test checks that every picture in this README is in the list and committed.
 
 ## Vernacular text
 
