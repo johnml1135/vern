@@ -166,6 +166,7 @@ She meets the language block and `lang=` in a file she writes in. The words she 
 Touched only when a Guide is open; spell squiggles appear in the live editor as in the text editor, and a quick fix
 (This word is fine, and the entries marked "(for linguists)") is offered from the squiggle's tooltip. The walkthrough works. Squiggles, Guide-check Problems and spell checking also follow a Guide that is open only in the live editor (#267).
 Clicking a Problems row reveals the line in the live editor ([walkthrough](live-editor-reveal.md), #273).
+Links and interlinear morphemes and glosses are picked from lists, with no markup typed ([walkthrough](live-pickers.md), #274).
 
 ### The Academic
 
