@@ -300,6 +300,10 @@ describe("queryProblems", () => {
     });
     expect(found[0]?.message).toContain("12 queries use Motif queries Vern does not run");
     expect(found[0]?.message).toContain("`corpus` is not supported");
+    // #271: the note names every skipped block, on that block's opening line.
+    expect(found[0]?.related).toHaveLength(12);
+    expect(new Set(found[0]?.related?.map((r) => r.range.start.line)).size).toBe(12);
+    expect(found[0]?.related?.[0]?.range.start.line).toBe(6);
   });
 
   test("one such query says so in the singular, and real errors beside it stay warnings", () => {

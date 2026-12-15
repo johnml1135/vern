@@ -16,6 +16,8 @@ export interface Problem {
   /** `vern` for vern's own checks, `vern (Motif rule)` for the codes whose triggers are Motif's. */
   source: "vern" | "vern (Motif rule)";
   severity: "warning" | "information";
+  /** Other places the finding is about (each skipped query block's opening line); shown under the row (#271). */
+  related?: { range: ProblemRange; message: string }[];
 }
 
 export const sourceOf = (f: CheckFinding): Problem["source"] =>
@@ -185,6 +187,10 @@ export function queryProblems(
       code: "vern.query-unsupported",
       source: "vern",
       severity: "information",
+      related: unsupported.map(({ range }) => ({
+        range,
+        message: "Motif query Vern does not run",
+      })),
     });
   const [firstWaiting] = notStarted;
   if (firstWaiting)

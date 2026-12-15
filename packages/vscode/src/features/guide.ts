@@ -267,6 +267,22 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         );
         d.code = p.code;
         d.source = p.source;
+        if (p.related)
+          d.relatedInformation = p.related.map(
+            (r) =>
+              new vscode.DiagnosticRelatedInformation(
+                new vscode.Location(
+                  doc.uri,
+                  new vscode.Range(
+                    sourceLine(r.range.start.line),
+                    r.range.start.character,
+                    sourceLine(r.range.end.line),
+                    r.range.end.character,
+                  ),
+                ),
+                r.message,
+              ),
+          );
         return d;
       }),
     );
