@@ -15,7 +15,7 @@ Write a Tamil word and put a Latin `x` after it (the test file has `சென்
 
 **What you should see**
 
-- The two words with the stray letter are underlined, as an unrecognised word is.
+- The two words with the stray letter are underlined, as an unrecognized word is.
 - The stray letter is also outlined inside the word, so you can see which one it is. A letter of two UTF-16 units (some Latin letters sit beyond the first Unicode plane) is outlined whole.
 - The Problems panel says: `"…x" has a letter Tamil does not use: x (Latin).` The letter and its script are what PanGloss told Vern; Vern does not guess them.
 - `hello` is not underlined. A word wholly in another script is taken to be another language and is not checked (see below).
