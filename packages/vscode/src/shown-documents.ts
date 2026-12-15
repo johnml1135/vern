@@ -41,3 +41,17 @@ export function shownIn(groups: readonly TabGroupView[]): ReadonlySet<string> {
     for (const tab of g.tabs) if (tab.isActive) for (const u of urisOf(tab.input)) uris.add(u);
   return uris;
 }
+
+/**
+ * Which live copy of a Guide takes a reveal (#273): the one in the column the click opened its text editor in (the
+ * active group), else the copy last focused, which is last in `copies`.
+ */
+export function pickCopy<T>(
+  copies: readonly T[],
+  columnOf: (copy: T) => number | undefined,
+  column: number | undefined,
+): T | undefined {
+  return (
+    (column === undefined ? undefined : copies.find((c) => columnOf(c) === column)) ?? copies.at(-1)
+  );
+}

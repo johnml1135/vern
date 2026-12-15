@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   LIVE_GUIDE_VIEW_TYPE,
+  pickCopy,
   shownIn,
   type TabGroupView,
   type TabInputView,
@@ -42,5 +43,20 @@ describe("shownIn", () => {
   it("stops counting a document when its tab closes", () => {
     expect(shownIn([group(text("file:///a.txt"))]).has("file:///a.txt")).toBe(true);
     expect(shownIn([group()]).size).toBe(0);
+  });
+});
+
+describe("which live copy takes a reveal (#273)", () => {
+  const copies = [{ col: 1 }, { col: 2 }, { col: 3 }];
+  const col = (c: { col: number }) => c.col;
+  it("is the copy in the column the click opened in", () => {
+    expect(pickCopy(copies, col, 2)).toBe(copies[1]);
+  });
+  it("is the copy last focused when no column matches or the column is unknown", () => {
+    expect(pickCopy(copies, col, 9)).toBe(copies[2]);
+    expect(pickCopy(copies, col, undefined)).toBe(copies[2]);
+  });
+  it("is nothing without a copy", () => {
+    expect(pickCopy([], col, 1)).toBeUndefined();
   });
 });

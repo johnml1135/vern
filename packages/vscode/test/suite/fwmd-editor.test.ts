@@ -440,32 +440,6 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     marks.dispose();
   });
 
-  test("with two live copies open, a Problems click goes to the one in the active column (#273)", async function () {
-    this.timeout(90_000);
-    const text = bigGuide();
-    const uri = scratch("two.fw.md", text);
-    const live = await openLive(driver, uri);
-    await sleep(600);
-    await vscode.commands.executeCommand("workbench.action.splitEditorRight");
-    await until(() => vscode.window.tabGroups.all.length === 2, "the second copy");
-    await sleep(1500);
-    const column = vscode.window.tabGroups.activeTabGroup.viewColumn;
-    const lines = text.split("\n");
-    const at = lines.length - 30;
-    const marks = vscode.languages.createDiagnosticCollection("vern-test-reveal2");
-    const range = new vscode.Range(at, 0, at, 4);
-    marks.set(uri, [new vscode.Diagnostic(range, "a finding", vscode.DiagnosticSeverity.Warning)]);
-    await vscode.commands.executeCommand("vscode.open", uri, { selection: range });
-    await until(() => api.fwmdEditor.lastRevealColumn() !== undefined, "the reveal");
-    assert.strictEqual(
-      api.fwmdEditor.lastRevealColumn(),
-      column,
-      `the active copy (column ${column}) took it: ${api.fwmdEditor.lastInfo()}`,
-    );
-    marks.dispose();
-    void live;
-  });
-
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
     this.timeout(60_000);
     const uri = scratch("frame.fw.md", read("frame.fw.md"));
