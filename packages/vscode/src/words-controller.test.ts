@@ -609,7 +609,7 @@ describe("folder unknown words (#280)", () => {
   });
 });
 
-describe("the known share of the Words header (#354)", () => {
+describe("the known share of the Words message line (#354)", () => {
   it("counts the occurrences of Accepted and Unknown words over every language, whatever the filter", async () => {
     const { c } = setup();
     await c.refresh();
@@ -629,7 +629,7 @@ describe("the known share of the Words header (#354)", () => {
     expect(shareLabel(view(7, 0), false)).toBe("100% known");
   });
 
-  it("reads 99.6% as 99% in the folder header and in the file's language item, from one helper", () => {
+  it("reads 99.6% as 99% in the folder's message line and in the file's language item, from one helper", () => {
     expect(knownPercent(996, 4)).toBe(99);
     expect(shareLabel({ status: "done", share: { known: 996, unknown: 4 } }, false)).toBe(
       "99% known",
@@ -638,7 +638,7 @@ describe("the known share of the Words header (#354)", () => {
       { primary: "ta", shares: [{ language: "ta", share: 1, chars: 9, spans: 9 }] } as never,
       { basis: "accepted", words: { known: 996, unknown: 4 } },
     );
-    expect(item?.text).toContain("99% known");
+    expect(item?.text).toContain("99% of words known");
   });
 
   it("gives no percent before the words are checked, with nothing to count, or when spell check is off", () => {
