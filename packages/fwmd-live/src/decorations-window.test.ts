@@ -98,8 +98,9 @@ describe("a document of about 1.5 MB", () => {
     // A window at the far end cannot be parsed in 150 ms.
     const win = windowAround(state.doc, state.doc.length - 20_000, state.doc.length, 40);
     const t0 = performance.now();
-    const first = buildDecorations(state, win);
+    const first = buildDecorations(state, win, 1);
     const ms = performance.now() - t0;
+    // A budget of 1 ms cannot reach the far end of 1.5 MB on any machine.
     expect(first.partial).toBe(true);
     // The budget, plus the time one more parse chunk and the decoration pass take, with CI headroom.
     expect(ms).toBeLessThan(1500);

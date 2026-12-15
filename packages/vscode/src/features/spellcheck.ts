@@ -52,6 +52,7 @@ import {
   wordIsFineTitle,
 } from "../spell-wording.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import { LARGE_GUIDE_LINES } from "./guide-large.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
@@ -386,6 +387,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
     eligible: (doc) =>
       deps.hasProject() &&
+      // Reading a file this long for words is one block of tens of seconds on the host (#264).
+      doc.lineCount < LARGE_GUIDE_LINES &&
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
       deps.analysis()?.isVernDocument(doc) === true,
     words: async (doc, signal, range) =>

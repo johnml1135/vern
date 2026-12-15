@@ -151,12 +151,13 @@ const initialWindow = (doc: Text): DecoWindow => windowAround(doc, 0, 0);
 export function buildDecorations(
   state: EditorState,
   win?: DecoWindow,
+  budgetMs = PARSE_BUDGET_MS,
 ): { set: DecorationSet; partial: boolean } {
   const doc0 = state.doc;
   const range = win ?? { from: 0, to: doc0.length };
   // The editor's own parse runs in idle time and stops at the viewport; a preview that hides markup must see its window.
   const p0 = performance.now();
-  let tree = ensureSyntaxTree(state, range.to, PARSE_BUDGET_MS);
+  let tree = ensureSyntaxTree(state, range.to, budgetMs);
   liveStats.parseMs += performance.now() - p0;
   const partial = tree === null;
   tree ??= syntaxTree(state);
