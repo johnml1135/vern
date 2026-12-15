@@ -848,6 +848,13 @@ function patchRuns(
   if (head !== "" && middle + tail !== "" && risky(head.at(-1) ?? "", (middle + tail)[0] ?? ""))
     return undefined;
   if (tail !== "" && middle !== "" && risky(middle.at(-1) ?? "", tail[0] ?? "")) return undefined;
+  // A copied delimiter whose flanking depends on its neighbour (`_it_` is not emphasis inside a word) next to new text.
+  const flanking = "_~^";
+  const word = /[\p{L}\p{N}]/u;
+  if (head !== "" && flanking.includes(head.at(-1) ?? "") && word.test((middle + tail)[0] ?? ""))
+    return undefined;
+  if (tail !== "" && flanking.includes(tail[0] ?? "") && word.test((head + middle).at(-1) ?? ""))
+    return undefined;
   cand.used = true;
   return head + middle + tail;
 }

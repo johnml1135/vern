@@ -148,6 +148,7 @@ const WORDS_ALL = [
 let ATTRS: string[] = ATTRS_ALL;
 let WORDS: string[] = WORDS_ALL;
 let LINKS: string[] = [];
+let GAPS: string[] = ["\n\n", "\n\n", "\n\n\n", "\n"];
 function span(r: () => number, depth = 0): string {
   const w = WORDS[Math.floor(r() * WORDS.length)] as string;
   const inner = depth < 2 && r() < 0.25 ? `${w} ${span(r, depth + 1)}` : w;
@@ -255,9 +256,10 @@ function document(r: () => number): string {
     "---\nfwmd: 1\nvernacular: seh\nwriting-systems:\n  ar:\n    direction: rtl\n---\n\n",
   ][Math.floor(r() * 4)] as string;
   const n = 1 + Math.floor(r() * 6);
-  const gaps = ["\n\n", "\n\n", "\n\n\n", "\n"];
+  const gaps = GAPS;
   let body = "";
-  for (let i = 0; i < n; i++) body += (i ? (gaps[Math.floor(r() * 4)] as string) : "") + block(r);
+  for (let i = 0; i < n; i++)
+    body += (i ? (gaps[Math.floor(r() * gaps.length)] as string) : "") + block(r);
   return `${fm}${body}${r() < 0.8 ? "\n" : ""}`;
 }
 
@@ -347,6 +349,20 @@ describe("an edited block keeps the runs nobody touched (#325)", () => {
     doc.blocks[0] && "runs" in doc.blocks[0] && doc.blocks[0].runs.push({ text: " More", ws: "" });
     const out = serialize(doc, { vernacular: "xx", analysis: "yy" });
     expect(out).toContain("Keep [a]{lang=seh} and edit. More");
+  });
+  it("a copied _it_ is not left next to a word it would then sit inside", () => {
+    for (const [src, runIndex, edit] of [
+      ["_it_ plain", 1, "Zplain"],
+      ["x _it_ plain", 0, "xZ"],
+    ] as const) {
+      const doc = parse(`${fm}${src}\n`);
+      const runs = runsOf(doc);
+      (runs[runIndex] as { text: string }).text = edit;
+      const out = serialize(doc);
+      expect(parse(out).blocks.map((b) => ("runs" in b ? b.runs : []))).toEqual(
+        doc.blocks.map((b) => ("runs" in b ? b.runs : [])),
+      );
+    }
   });
   it("a block nobody edited is copied as read whatever the options of the call say", () => {
     const text = `${fm}Keep [a [b]{bold}]{lang=seh} [c]{lang=ar}.\n\n| [a]{lang=seh} | c |\n|---|---|\n| d | e |\n`;
@@ -453,7 +469,44 @@ describe("edit one run, and everything outside its construct is byte for byte th
     return out;
   }
 
-  /** Edits one run of each generated file and counts the files where only that construct's bytes changed. */
+  /** The runs of every item of a document, in order: what a reader must give back for the text we wrote. */
+  const allRuns = (doc: FwmdDocument) =>
+    JSON.stringify(
+      doc.blocks.flatMap((b) =>
+        itemsOf(b).map((it) => {
+          // The reader merges neighbours that say the same thing and the edited model has not been through it;
+          // `via` is only how the language was spelled.
+          const merged: Record<string, unknown>[] = [];
+          for (const run of it.runs) {
+            const { via: _via, ...rest } = run;
+            const last = merged.at(-1);
+            const plain = (x: Record<string, unknown>) => JSON.stringify({ ...x, text: "" });
+            if (last && !run.link && run.picture === undefined && plain(last) === plain(rest))
+              last.text = `${last.text}${run.text}`;
+            else merged.push({ ...rest });
+          }
+          return merged;
+        }),
+      ),
+    );
+
+  /** One edit of a run's text: append, prepend, insert in the middle, delete a space, or add punctuation. */
+  function edit(text: string, r: () => number): string {
+    const k = Math.floor(r() * 5);
+    if (k === 0) return `${text}Z`;
+    if (k === 1) return `Z${text}`;
+    if (k === 2) {
+      const at = Math.floor(text.length / 2);
+      return `${text.slice(0, at)}Z${text.slice(at)}`;
+    }
+    if (k === 3) {
+      const at = r() < 0.5 ? text.indexOf(" ") : text.lastIndexOf(" ");
+      return at >= 0 && text.length > 1 ? text.slice(0, at) + text.slice(at + 1) : `${text}Z`;
+    }
+    return r() < 0.5 ? `${text}.` : `(${text}`;
+  }
+
+  /** Edits one run of each generated file; counts the files where only that construct's bytes changed and the output reads back as the edited model. */
   function editEach(count: number, seed: number) {
     const r = rng(seed);
     const bad: string[] = [];
@@ -465,18 +518,20 @@ describe("edit one run, and everything outside its construct is byte for byte th
       const cands = candidates(doc);
       if (cands.length === 0) continue;
       const pick = cands[Math.floor(r() * cands.length)] as (typeof cands)[number];
-      pick.run.text = `${pick.run.text}Z`;
+      const next = edit(pick.run.text, r);
+      if (next === "") continue;
+      pick.run.text = next;
       edited++;
       const out = serialize(doc);
-      if (
+      const bytes =
         out.startsWith(text.slice(0, pick.start)) &&
         out.endsWith(text.slice(pick.end)) &&
-        out !== text
-      )
-        kept++;
+        out !== text;
+      const reads = allRuns(parse(out)) === allRuns(doc);
+      if (bytes && reads) kept++;
       else if (bad.length < 6)
         bad.push(
-          `${JSON.stringify(text)} edit [${pick.start},${pick.end}) ${JSON.stringify(pick.run.text)} -> ${JSON.stringify(out)}`,
+          `${bytes ? "reads differently" : "bytes moved"}: ${JSON.stringify(text)} edit [${pick.start},${pick.end}) -> ${JSON.stringify(pick.run.text)} -> ${JSON.stringify(out)}`,
         );
     }
     return { bad, edited, kept };
@@ -489,6 +544,8 @@ describe("edit one run, and everything outside its construct is byte for byte th
     WORDS = ["a", "word", "x y", "**b**", "*i*", "kitabu", "كتاب", "1234", "a_b"];
     // `[ref]` is text with brackets the writer would escape; next to a span the writer rewrites the run whole.
     LINKS = LINKS_ALL.filter((l) => l !== "[ref]");
+    // A single line end between blocks is a soft break the reader folds into a paragraph (a table row under a line of text).
+    GAPS = ["\n\n", "\n\n\n"];
     try {
       const { bad, edited, kept } = editEach(2000, 20261215);
       expect(bad).toEqual([]);
@@ -498,6 +555,7 @@ describe("edit one run, and everything outside its construct is byte for byte th
       ATTRS = ATTRS_ALL;
       WORDS = WORDS_ALL;
       LINKS = LINKS_ALL;
+      GAPS = ["\n\n", "\n\n", "\n\n\n", "\n"];
     }
   });
 
@@ -507,6 +565,9 @@ describe("edit one run, and everything outside its construct is byte for byte th
     const { edited, kept } = editEach(2000, 20261216);
     expect(edited).toBeGreaterThan(1000);
     // A run beside markup the reader would read differently is written whole instead (a canonical block).
-    expect(kept / edited).toBeGreaterThan(0.8);
+    console.log(
+      `odd shapes: ${kept} of ${edited} edits kept every other byte and read back as the model (${((100 * kept) / edited).toFixed(1)}%)`,
+    );
+    expect(kept / edited).toBeGreaterThan(0.95);
   });
 });
