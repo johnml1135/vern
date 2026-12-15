@@ -6,9 +6,25 @@ import {
   type InterlinearCheck,
   type WritingSystem,
 } from "@vern/fwmd";
-import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createElement } from "react";
-import { h, runStyle, type Spec, systemOf, unreadNoteSpec, withBreaks, fenceCardSpec, queryResultSpec } from "./guide-elements.ts";
+import {
+  createElement,
+  Fragment,
+  type ReactNode,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  fenceCardSpec,
+  h,
+  queryResultSpec,
+  runStyle,
+  type Spec,
+  systemOf,
+  unreadNoteSpec,
+  withBreaks,
+} from "./guide-elements.ts";
 import { type ProjectWritingSystems, renderGuideBlocks } from "./guide-html.ts";
 import type { GuideQueryResult, GuideReference } from "./protocol.ts";
 import "./primitives/theme.css";
@@ -115,7 +131,9 @@ function glossSlot(block: Block, check: InterlinearCheck): number {
   if (block.kind === "example")
     return block.children.slice(0, check.member ?? 0).filter((c) => c.kind === "gloss").length;
   if (block.kind === "list" && check.item) {
-    const before = block.items.slice(0, check.item.item).reduce((n, it) => n + (it.glosses?.length ?? 0), 0);
+    const before = block.items
+      .slice(0, check.item.item)
+      .reduce((n, it) => n + (it.glosses?.length ?? 0), 0);
     return before + check.item.gloss;
   }
   return 0;
@@ -197,7 +215,14 @@ function BlockView({
   return (
     <>
       {html !== undefined ? <TextHtml html={html} block={block} checks={mine} /> : null}
-      {checks ? mine.map((c, i) => <EngineCheck key={`${c.member ?? ""}.${c.item?.item ?? ""}.${c.item?.gloss ?? ""}.${i}`} check={c} />) : null}
+      {checks
+        ? mine.map((c) => (
+            <EngineCheck
+              key={`${c.member ?? ""}.${c.item?.item ?? ""}.${c.item?.gloss ?? ""}`}
+              check={c}
+            />
+          ))
+        : null}
     </>
   );
 }
@@ -330,9 +355,7 @@ export function GuideView({
           key={i}
           className="vern-guide-block"
           data-block={i}
-          {...(b.kind === "heading" && b.guid
-            ? { id: `guid-${b.guid}`, "data-guid": b.guid }
-            : {})}
+          {...(b.kind === "heading" && b.guid ? { id: `guid-${b.guid}`, "data-guid": b.guid } : {})}
         >
           <BlockView
             block={b}

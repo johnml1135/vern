@@ -24,7 +24,7 @@ test("the guide page renders the sample Guide", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "GDR-7 Plural prefix" })).toBeVisible();
   await expect(page.getByLabel("Interlinear gloss")).toContainText("bakhanhun");
   await expect(page.getByLabel("Query definition")).toContainText("motif query forms");
-  await expect(page.locator('[data-ws="ar"]').first()).toHaveAttribute("dir", "rtl");
+  await expect(page.locator('span[lang="ar"]').first()).toHaveAttribute("dir", "rtl");
 });
 
 // Review screenshots, only when VERN_SHOTS names a folder; never committed.

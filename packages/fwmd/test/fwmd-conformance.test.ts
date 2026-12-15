@@ -29,7 +29,10 @@ const names = readdirSync(dir).filter((n) => /^l[0-3]-/.test(n));
 describe("FWMD fixtures: check parity for the fwmd.* codes", () => {
   it("has every level", () => {
     for (const level of ["l0", "l1", "l2", "l3"])
-      expect(names.some((n) => n.startsWith(`${level}-`)), level).toBe(true);
+      expect(
+        names.some((n) => n.startsWith(`${level}-`)),
+        level,
+      ).toBe(true);
   });
   for (const name of names) {
     const expected = join(dir, name, "expected-errors.json");

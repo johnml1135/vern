@@ -20,11 +20,6 @@
 .vern-guide-link {
   color: var(--vern-link);
 }
-.vern-guide-div {
-  border-inline-start: 3px solid var(--vern-border);
-  padding-inline-start: 12px;
-  margin: 0.8em 0;
-}
 .vern-guide blockquote {
   border-inline-start: 3px solid var(--vern-border);
   margin: 0.8em 0;
@@ -48,8 +43,7 @@
   align-items: flex-start;
   gap: 4px 12px;
 }
-.vern-guide-gloss-number,
-.vern-guide-example-number {
+.vern-guide-gloss-number {
   color: var(--vern-muted);
 }
 .vern-guide-gloss-invalid {
@@ -65,12 +59,6 @@
 .vern-guide-il-lt,
 .vern-guide-il-nt {
   margin-inline-start: 2.5em;
-}
-.vern-guide-example {
-  margin: 0.8em 0;
-}
-.vern-guide-example-member > .vern-guide-gloss {
-  margin: 0.3em 0 0.3em 1.5em;
 }
 .vern-guide-interlinear-grid {
   display: grid;

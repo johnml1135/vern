@@ -14,6 +14,7 @@
       "!**/test-results",
       "!package-lock.json",
       "!packages/fwmd/test/conformance",
+      "!packages/fwmd/test/fwmd-fixtures",
       "!**/*.md"
     ]
   },

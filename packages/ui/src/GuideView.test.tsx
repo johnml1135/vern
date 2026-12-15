@@ -40,12 +40,12 @@ describe("GuideView", () => {
 
   it("gives each run its writing system's language, direction and font", () => {
     const { container } = view();
-    const ar = container.querySelector('[data-ws="ar"]') as HTMLElement;
+    const ar = container.querySelector('[lang="ar"]') as HTMLElement;
     expect(ar.textContent).toBe("كتاب".normalize("NFD"));
     expect(ar.getAttribute("lang")).toBe("ar");
     expect(ar.getAttribute("dir")).toBe("rtl");
     expect(ar.style.fontFamily).toContain("Scheherazade New");
-    const v = container.querySelector('[data-ws="qaa"]') as HTMLElement;
+    const v = container.querySelector('span[lang="qaa"]') as HTMLElement;
     expect(v.getAttribute("lang")).toBe("qaa");
     expect(v.style.fontFamily).toContain("Doulos SIL");
   });
@@ -53,29 +53,28 @@ describe("GuideView", () => {
   it("draws a lang div with its language and direction, and an explicit dir beats the front matter (FWMD R-L1-1, R-L1-9)", () => {
     const text = `---\nfwmd: 1\nvernacular: "qaa"\nwriting-systems:\n  ar:\n    font: "Scheherazade New"\n    direction: ltr\n---\n\n::: {lang=ar dir=rtl}\n\nنص\n\n:::\n\n[x]{lang=ar}\n`;
     const { container } = view(text);
-    const div = container.querySelector(".vern-guide-div") as HTMLElement;
+    const div = container.querySelector("div[lang]") as HTMLElement;
     expect(div.getAttribute("lang")).toBe("ar");
     expect(div.getAttribute("dir")).toBe("rtl");
     // A span with no dir takes the front matter's direction.
-    const spans = [...container.querySelectorAll('[data-ws="ar"]')] as HTMLElement[];
+    const spans = [...container.querySelectorAll('span[lang="ar"]')] as HTMLElement[];
     expect(spans.at(-1)?.getAttribute("dir")).toBe("ltr");
   });
 
   it("gives unmarked text no language: no lang attribute (FWMD L1)", () => {
     const { container } = view("---\nfwmd: 1\n---\n\nplain words\n");
-    const run = container.querySelector(".vern-guide-run") as HTMLElement;
-    expect(run.hasAttribute("lang")).toBe(false);
+    expect(container.querySelector("[lang]")).toBeNull();
   });
 
   it("renders the interlinear as aligned columns with the translation", () => {
-    view();
-    const il = screen.getByLabelText("Interlinear gloss");
-    const word = il.querySelectorAll('[data-line="tx"]');
-    const gloss = il.querySelectorAll('[data-line="ge"]');
+    const { container } = view();
+    const il = container.querySelector("table.gloss") as HTMLElement;
+    const word = il.querySelectorAll("tr.tx td");
+    const gloss = il.querySelectorAll("tr.ge td");
     expect([...word].map((c) => c.textContent)).toEqual(["bakhanhun", "bamoso"]);
     expect([...gloss].map((c) => c.textContent)).toEqual(["PL-", "house-", "LOC", "PL-", "child"]);
     expect(within(il).getByText(/in the houses, the children/)).toBeTruthy();
-    expect(il.getAttribute("data-misaligned")).toBeNull();
+    expect(container.querySelector("pre.gloss-invalid")).toBeNull();
   });
 
   it("renders query and claim blocks as read-only definition cards", () => {
@@ -91,7 +90,7 @@ describe("GuideView", () => {
 
   it("renders tables with a header row", () => {
     view();
-    const table = screen.getByRole("table");
+    const table = document.querySelector("table:not(.gloss)") as HTMLElement;
     expect(
       within(table)
         .getAllByRole("columnheader")
@@ -101,8 +100,9 @@ describe("GuideView", () => {
   });
 
   it("shows a misaligned gloss as written, invalid", () => {
-    view("```{.gloss}\n\\tx-qaa  a b\n\\mb-qaa  a\n\\ge-en   x y\n```\n");
-    expect(screen.getByLabelText("Interlinear gloss").getAttribute("data-invalid")).toBe("true");
+    const { container } = view("```{.gloss}\n\\tx-qaa  a b\n\\mb-qaa  a\n\\ge-en   x y\n```\n");
+    expect(container.querySelector("pre.gloss-invalid")?.textContent).toContain("\\tx-qaa");
+    expect(container.querySelector("table.gloss")).toBeNull();
   });
 
   it("renders a javascript: link as text with no href, and keeps an https link", () => {
@@ -115,7 +115,7 @@ describe("GuideView", () => {
   it("strips quotes from a font name taken from the front matter", () => {
     const text = `---\nfwmd: 1\nvernacular: "qaa"\nanalysis: "en"\nwriting-systems:\n  en:\n    font: 'Bad"; color: red'\n---\n\n[hi]{.a}\n`;
     const { container } = view(text);
-    const run = container.querySelector('[data-ws="en"]') as HTMLElement;
+    const run = container.querySelector('span[lang="en"]') as HTMLElement;
     expect(run.style.color).toBe("");
   });
 
@@ -161,7 +161,7 @@ expect: kind=plural
     it("puts the result in a labelled aside outside the Guide text, with Motif's codes", async () => {
       const c = await checks();
       render(<GuideView document={parse(text, { tableStyles })} checks={c} />);
-      const il = screen.getByLabelText("Interlinear gloss");
+      const il = document.querySelector("table.gloss") as HTMLElement;
       const aside = screen.getByLabelText("Engine check");
       expect(il.contains(aside)).toBe(false);
       expect(aside.getAttribute("data-source")).toBe("engine");
@@ -169,9 +169,9 @@ expect: kind=plural
       expect(aside.textContent).toContain("vern.guide.interlinear-analysis-differs");
       expect(aside.textContent).toContain("not Guide text");
       expect(aside.textContent).toContain("vern check");
-      expect(il.querySelectorAll('[data-line="check"]')).toHaveLength(2);
+      expect(il.querySelectorAll("tr.tx td[data-check]")).toHaveLength(2);
       expect(
-        [...il.querySelectorAll('[data-line="check"]')].map((e) => e.getAttribute("data-status")),
+        [...il.querySelectorAll("tr.tx td[data-check]")].map((e) => e.getAttribute("data-check")),
       ).toEqual(["not-parsing", "morphemes-differ"]);
     });
 
@@ -211,14 +211,12 @@ expect: kind=plural
   });
 
   it("renders a tier with no tag in the Guide's vernacular", () => {
-    view(
+    const { container } = view(
       "---\nfwmd: 1\nvernacular: qaa\nanalysis: en\n---\n\n```{.gloss}\n\\tx  ab cd\n\\mb  a-b c-d\n\\ge  x-y z-w\n```\n",
     );
-    const il = screen.getByLabelText("Interlinear gloss");
-    expect([...il.querySelectorAll('[data-line="tx"]')].map((c) => c.textContent)).toEqual([
-      "ab",
-      "cd",
-    ]);
+    const il = container.querySelector("table.gloss") as HTMLElement;
+    expect([...il.querySelectorAll("tr.tx td")].map((c) => c.textContent)).toEqual(["ab", "cd"]);
+    expect(il.querySelector("tr.tx td")?.getAttribute("lang")).toBe("qaa");
   });
 
   it("gives a section heading its guid as an anchor", () => {
@@ -226,7 +224,7 @@ expect: kind=plural
       "---\nfwmd: 1\nrecord: /lists/GDR/GDR-1\nguid: abc-1\n---\n\n::: {field=title}\nOne\n:::\n",
     );
     const { container } = render(<GuideView document={doc} />);
-    expect(container.querySelector("h1")?.id).toBe("guid-abc-1");
+    expect(container.querySelector("[data-block]")?.id).toBe("guid-abc-1");
   });
 });
 

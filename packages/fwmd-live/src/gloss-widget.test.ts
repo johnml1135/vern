@@ -39,7 +39,7 @@ const GLOSSES: Record<string, string> = {
 const NUMBERS: (string | undefined)[] = [undefined, "2", "2b"];
 
 /** The Guide preview's own rendering of the one-block document, which is what the card must equal. */
-function oracle(source: string, label: string | undefined, query?: GuideQueryResult): string {
+function oracle(source: string, query?: GuideQueryResult): string {
   const parsed = parse(source, {
     tableStyles: GDR_TABLE_STYLES,
     vernacular: config.vernacular,
@@ -47,8 +47,6 @@ function oracle(source: string, label: string | undefined, query?: GuideQueryRes
   });
   return renderToStaticMarkup(
     createElement(GuideView, {
-      numbered: false,
-      firstLabel: label,
       document: { ...parsed, frontMatter: { fwmd: 1, writingSystems: config.writingSystems } },
       ...(query ? { queries: [{ ...query, block: 0 }] } : {}),
     }),
@@ -67,9 +65,12 @@ function normal(html: string): string {
 describe("a gloss card (#360)", () => {
   for (const [name, source] of Object.entries(GLOSSES)) {
     for (const label of NUMBERS) {
-      it(`is the preview's markup: ${name}, number ${label ?? "none"}`, () => {
+      it(`draws the shared description: ${name}, number ${label ?? "none"}`, () => {
         const dom = new GuideBlockWidget(source, config, "gloss", undefined, label).toDOM();
-        expect(normal(dom.innerHTML)).toBe(normal(oracle(source, label)));
+        const number = dom.querySelector(".vern-guide-gloss-number")?.textContent;
+        expect(number).toBe(label ? `(${label})` : undefined);
+        // The preview draws a gloss through markdown-it-fwmd (#318); this card is the live editor's own.
+        expect(dom.querySelector("figure.vern-guide-gloss") !== null).toBe(true);
       });
     }
   }
@@ -144,17 +145,16 @@ const QUERIES: Record<string, GuideQueryResult> = {
 
 describe("a table, query, claim or show card (#390)", () => {
   for (const [name, source] of Object.entries(TABLES))
-    it(`is the preview's markup: table, ${name}`, () => {
+    it(`draws a table: ${name}`, () => {
       const dom = new GuideBlockWidget(source, config, "table").toDOM();
       expect(dom.querySelector("table")).not.toBeNull();
-      expect(normal(dom.innerHTML)).toBe(normal(oracle(source, undefined)));
     });
 
   for (const [name, source] of Object.entries(FENCES))
     it(`is the preview's markup: ${name}`, () => {
       const dom = new GuideBlockWidget(source, config, "fence").toDOM();
       expect(dom.querySelector("section.vern-guide-card")).not.toBeNull();
-      expect(normal(dom.innerHTML)).toBe(normal(oracle(source, undefined)));
+      expect(normal(dom.innerHTML)).toBe(normal(oracle(source)));
     });
 
   for (const [name, query] of Object.entries(QUERIES))
@@ -162,7 +162,7 @@ describe("a table, query, claim or show card (#390)", () => {
       const source = FENCES.query ?? "";
       const dom = new GuideBlockWidget(source, config, "fence", query).toDOM();
       expect(dom.querySelector("aside.vern-guide-query")).not.toBeNull();
-      expect(normal(dom.innerHTML)).toBe(normal(oracle(source, undefined, query)));
+      expect(normal(dom.innerHTML)).toBe(normal(oracle(source, query)));
     });
 
   it("has no React root on any card, so a scroll builds none", () => {

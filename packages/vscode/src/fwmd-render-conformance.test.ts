@@ -5,8 +5,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "@vern/fwmd";
+import { renderGuideBlocks } from "@vern/ui/guide-html";
 import { describe, expect, it } from "vitest";
-import { renderGuideBlocks } from "./guide-html.ts";
 
 const fwmdTest = join(dirname(fileURLToPath(import.meta.url)), "../../fwmd/test");
 const dir = join(fwmdTest, "fwmd-fixtures");
@@ -23,14 +23,20 @@ const drawn = (name: string) =>
 describe("the preview's HTML equals the standard's expected.html", () => {
   it("covers every level", () => {
     for (const level of ["l0", "l1", "l2", "l3"])
-      expect(names.some((n) => n.startsWith(`${level}-`)), level).toBe(true);
+      expect(
+        names.some((n) => n.startsWith(`${level}-`)),
+        level,
+      ).toBe(true);
   });
   for (const name of names) {
     const want = readFileSync(join(dir, name, "expected.html"), "utf8");
     const reason = gaps.render[name];
     if (reason !== undefined)
       it(`${name}: known gap (${reason})`, () => {
-        expect(drawn(name), "this gap now passes: remove it from fwmd-conformance-gaps.json").not.toBe(want);
+        expect(
+          drawn(name),
+          "this gap now passes: remove it from fwmd-conformance-gaps.json",
+        ).not.toBe(want);
       });
     else it(name, () => expect(drawn(name)).toBe(want));
   }
@@ -42,7 +48,9 @@ describe("the preview's HTML equals the standard's expected.html", () => {
 describe("what vern adds around the plugin", () => {
   const FM = "---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\n";
   it("keeps raw HTML as text (html: false)", () => {
-    const html = renderGuideBlocks(parse(`${FM}<script>alert(1)</script>\n\n<b>x</b> and [y]{lang=seh}\n`));
+    const html = renderGuideBlocks(
+      parse(`${FM}<script>alert(1)</script>\n\n<b>x</b> and [y]{lang=seh}\n`),
+    );
     const all = html.join("");
     expect(all).not.toContain("<script");
     expect(all).not.toContain("<b>");
@@ -54,16 +62,14 @@ describe("what vern adds around the plugin", () => {
     expect(html.join("")).toContain('<span class="example-number">(2)</span>');
   });
   it("gives a tag the Guide does not declare the project's font and direction; the Guide's own entry wins", () => {
-    const text = `${FM}---\n`.replace(/---\n$/, "") + "[x]{lang=ar} [y]{lang=seh}\n";
     const doc = parse(
       "---\nfwmd: 1\nvernacular: seh\nanalysis: en\nwriting-systems:\n  seh:\n    font: Charis SIL\n---\n\n[x]{lang=ar} [y]{lang=seh}\n",
     );
-    expect(text).toContain("lang=ar");
     const html = renderGuideBlocks(doc, {
       ar: { font: "Scheherazade New", direction: "rtl" },
       seh: { font: "Other" },
     }).join("");
-    expect(html).toContain("lang=\"ar\" dir=\"rtl\" style=\"font-family: 'Scheherazade New'\"");
+    expect(html).toContain('lang="ar" dir="rtl" style="font-family: \'Scheherazade New\'"');
     expect(html).toContain("Charis SIL");
     expect(html).not.toContain("Other");
   });
