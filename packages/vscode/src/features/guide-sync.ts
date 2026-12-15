@@ -16,8 +16,16 @@ export function lineOfOffset(text: string, offset: number): number {
 export function blockStartLines(text: string, blocks: readonly Block[]): number[] {
   const out: number[] = [];
   let prev = 0;
+  // One pass: a running line count up to `at`. A start before `at` cannot raise the (non-decreasing) result.
+  let at = 0;
+  let line = 0;
   for (const b of blocks) {
-    if (b.range) prev = Math.max(prev, lineOfOffset(text, b.range.start));
+    if (b.range && b.range.start > at) {
+      const end = Math.min(b.range.start, text.length);
+      for (let i = text.indexOf("\n", at); i >= 0 && i < end; i = text.indexOf("\n", i + 1)) line++;
+      at = b.range.start;
+      prev = Math.max(prev, line);
+    }
     out.push(prev);
   }
   return out;

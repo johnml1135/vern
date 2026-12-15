@@ -28,7 +28,7 @@ const BAD = "```{.gloss #bad}\n\\tx-seh  a b\n\\xx-en   c\n```";
 function sources(doc: string): string[] {
   const state = EditorState.create({ doc, extensions: [focused, liveConfig, fwmdMarkdown()] });
   const out: string[] = [];
-  buildDecorations(state).between(0, doc.length, (_f, _t, deco) => {
+  buildDecorations(state).set.between(0, doc.length, (_f, _t, deco) => {
     const w = deco.spec.widget as GuideBlockWidget | undefined;
     if (w && w.kind === "gloss") out.push(w.source);
   });
@@ -38,7 +38,7 @@ function sources(doc: string): string[] {
 function labels(doc: string): (string | undefined)[] {
   const state = EditorState.create({ doc, extensions: [focused, liveConfig, fwmdMarkdown()] });
   const out: (string | undefined)[] = [];
-  const set = buildDecorations(state);
+  const set = buildDecorations(state).set;
   set.between(0, doc.length, (_f, _t, deco) => {
     const w = deco.spec.widget as GuideBlockWidget | undefined;
     if (w && w.kind === "gloss") out.push(w.label);

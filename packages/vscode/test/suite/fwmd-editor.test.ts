@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { takeScreenshot } from "./screenshot.ts";
 import { type OpenLive, openLive, WebviewDriver } from "./webview-driver.ts";
 
 // dist/test/fwmd-editor.test.cjs -> repo root
@@ -474,6 +475,82 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       assert.deepStrictEqual(api.fwmdEditor.pageErrors(), [], `${label}: page errors`);
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
+  });
+
+  test("a Guide of about 5 MB opens, types without lag, shows a partial note only while it is still being read, and decorates the part scrolled to (#264)", async function () {
+    this.timeout(300_000);
+    // Public text repeated as records: the three public guides, each copy with its own record path.
+    const parts = ["export-small.fw.md", "mixed-scripts.fw.md", "phonology.fw.md"].map(read);
+    const chunks: string[] = [];
+    let size = 0;
+    for (let i = 0; size < 5_000_000; i++) {
+      const part = (parts[i % parts.length] ?? "").replace(
+        /record: "[^"]*"/g,
+        `record: "/lists/GDR/GDR-${i}"`,
+      );
+      chunks.push(part);
+      size += part.length + 1;
+    }
+    const live = await openLive(driver, scratch("huge.fw.md", chunks.join("\n")));
+    await installLatencyProbe(live);
+    await live.focusEditor();
+    await driver.page.keyboard.press("Control+Home");
+    await driver.page.keyboard.press("PageDown");
+    const hostMs: number[] = [];
+    // The test runs in the extension host: a timer that fires late is the host being blocked ("unresponsive" in VS Code).
+    let beat = performance.now();
+    let worstGap = 0;
+    const heart = setInterval(() => {
+      const now = performance.now();
+      worstGap = Math.max(worstGap, now - beat - 50);
+      beat = now;
+    }, 50);
+    for (const ch of "the quick fox") {
+      const before = live.doc.version;
+      await driver.page.keyboard.type(ch);
+      const t0 = performance.now();
+      await until(() => live.doc.version > before, "the key to reach the document", 60_000);
+      hostMs.push(performance.now() - t0);
+      await sleep(25);
+    }
+    const keyMs = await live.frame.evaluate(() => (window as unknown as { __lat: number[] }).__lat);
+    clearInterval(heart);
+    const hostBlockedMs = Math.round(worstGap);
+    // Jump to the far end: the preview there waits for the parse, says so, and then finishes.
+    await driver.page.keyboard.press("Control+End");
+    // The note shows while the far end is being read: take its picture (light and dark) when it does.
+    const noted = await live.frame
+      .waitForSelector(".cm-fw-partial-note", { timeout: 8_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (noted) await takeScreenshot("live-guide-large-note", { theme: "both", settleMs: 300 });
+    await live.frame.waitForFunction(
+      () =>
+        document.querySelector(".cm-fw-partial-note") === null &&
+        document.querySelectorAll(".cm-fw-card, .cm-fw-field-edge, .cm-fw-h2, .cm-fw-h3").length >
+          0,
+      undefined,
+      { timeout: 120_000, polling: 500 },
+    );
+    metric("generated-1mb", {
+      bytes: size,
+      hostBlockedWhileTypingMs: hostBlockedMs,
+      openMs: Math.round(live.openMs),
+      pageKeyMedianMs: Math.round(median(keyMs) * 10) / 10,
+      pageKeyP95Ms: Math.round(p95(keyMs) * 10) / 10,
+      keyToDocumentMedianMs: Math.round(median(hostMs)),
+      keyToDocumentP95Ms: Math.round(p95(hostMs)),
+    });
+    // Typing must never stall the host: each key reaches the document at once and no whole-document work runs between keys (#264).
+    assert.ok(median(hostMs) < 1_000, `median key to document ${median(hostMs)} ms`);
+    assert.ok(p95(hostMs) < 2_000, `p95 key to document ${p95(hostMs)} ms`);
+    assert.ok(
+      hostBlockedMs < 1_000,
+      `the extension host was blocked ${hostBlockedMs} ms while typing`,
+    );
+    assert.ok(live.openMs < 20_000, `opened in ${live.openMs} ms`);
+    assert.ok(median(keyMs) < 150, `median keystroke ${median(keyMs)} ms in the page`);
+    assert.deepStrictEqual(api.fwmdEditor.pageErrors(), [], "page errors");
   });
 
   // Pictures: only when VERN_FWMD_SHOTS names a folder (a local run under xv.sh, never on a developer's display).

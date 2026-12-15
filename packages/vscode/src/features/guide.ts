@@ -23,11 +23,12 @@ import { insertLink } from "./guide-link-command.ts";
 import { guideOutline, type OutlineSymbol, type SymbolKind } from "./guide-outline.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
 import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps } from "./guide-queries.ts";
-import { debounced, queryRefresher } from "./guide-query-refresh.ts";
+import { debounced, queryRefresher, refreshTimings } from "./guide-query-refresh.ts";
 import { guideReferences } from "./guide-references.ts";
 import { type RunOutcome, readGuideLenses, runPlan, startEngines } from "./guide-run.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
-import { blockAtLine, lineOfBlock, readStartLines } from "./guide-sync.ts";
+import { blockAtLine, blockStartLines, lineOfBlock, readStartLines } from "./guide-sync.ts";
+import { VersionCache } from "./guide-version-cache.ts";
 import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 
@@ -143,6 +144,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
    * under the open project's writing systems (#244).
    */
   const read = (text: string): GuideRead => readGuide(text, { ...PARSE, exportProject: project() });
+  // One parse and one outline per document version, shared by the diagnostics, the Problems panel, the lenses, the
+  // outline and the preview (#264). Dropped when the project changes (an export is read under its writing systems).
+  const reads = new VersionCache<GuideRead>();
+  const outlines = new VersionCache<ReturnType<typeof guideOutline>>();
+  const readDoc = (doc: vscode.TextDocument): GuideRead =>
+    reads.get(doc.uri.toString(), doc.version, () => read(doc.getText()));
   const nodes = (): GuideNode[] => {
     const g = guide();
     return g ? guideNodes(g, project().analysis) : [];
@@ -194,7 +201,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const diagnostics = vscode.languages.createDiagnosticCollection("fwmd");
   const refreshDiagnostics = (doc: vscode.TextDocument) => {
     if (doc.languageId !== "fwmd") return;
-    const { document, isExport } = read(doc.getText());
+    const { document, isExport } = readDoc(doc);
     const found = document.findings.map((f) => {
       const d = new vscode.Diagnostic(toRange(f.range), f.message, severity(f));
       d.code = f.id;
@@ -232,7 +239,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const version = doc.version;
     const run = (problemRuns.get(key) ?? 0) + 1;
     problemRuns.set(key, run);
-    const { document, text, sourceLine } = read(doc.getText());
+    const { document, text, sourceLine } = readDoc(doc);
     const hasExamples = glossBlocks(document).length > 0;
     const hasQueries = document.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query");
     if (!hasExamples && !hasQueries) {
@@ -320,7 +327,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   };
 
   // ---- outline, folding and run lenses (#251, #250) ----
-  const outline = (doc: vscode.TextDocument) => guideOutline(doc.getText());
+  const outline = (doc: vscode.TextDocument) =>
+    outlines.get(doc.uri.toString(), doc.version, () => guideOutline(doc.getText()));
   const symbols: vscode.DocumentSymbolProvider = {
     provideDocumentSymbols: (doc) => outline(doc).symbols.map(toSymbol),
   };
@@ -341,10 +349,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     provideCodeLenses(doc) {
       if (doc.uri.scheme !== "file") return [];
       const known = lastQueries.get(doc.uri.toString());
-      return readGuideLenses(
-        read(doc.getText()),
-        known?.version === doc.version ? known.results : [],
-      ).map(
+      return readGuideLenses(readDoc(doc), known?.version === doc.version ? known.results : []).map(
         (l) =>
           new vscode.CodeLens(new vscode.Range(l.line, 0, l.line, 0), {
             title: l.title,
@@ -381,7 +386,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       return undefined;
     }
     const { catalog, defaultProject } = deps.grammars();
-    const plan = runPlan(read(doc.getText()).document, catalog, defaultProject);
+    const plan = runPlan(readDoc(doc).document, catalog, defaultProject);
     if (plan.state !== "ready") {
       void vscode.window.showInformationMessage(
         plan.state === "nothing"
@@ -417,7 +422,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const linesOf = (doc: vscode.TextDocument): number[] => {
     const key = doc.uri.toString();
     if (starts?.uri !== key || starts.version !== doc.version) {
-      const lines = readStartLines(read(doc.getText()));
+      const lines = readStartLines(readDoc(doc));
       starts = { uri: key, version: doc.version, lines };
     }
     return starts.lines;
@@ -467,7 +472,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       ),
     "guide.current": () => {
       if (!previewDoc) return undefined;
-      const { document } = read(previewDoc.getText());
+      const { document } = readDoc(previewDoc);
       const refs = guideReferences(document, deps.index());
       lastPreview = {
         document,
@@ -580,6 +585,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       refreshAllProblems();
       notify();
       queriesChanged.fire();
+      reads.clear();
       treeChanged.fire();
       for (const n of nodes()) docChanged.fire(uriFor(n));
     }),
@@ -588,6 +594,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       void refreshProblems(d);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => {
+      reads.forget(d.uri.toString());
+      outlines.forget(d.uri.toString());
       diagnostics.delete(d.uri);
       problems.delete(d.uri);
       problemRuns.delete(d.uri.toString());
@@ -609,14 +617,21 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         problemRuns.set(key, (problemRuns.get(key) ?? 0) + 1);
         problems.delete(e.document.uri);
       }
-      let run = onChange.get(key);
+      // A very large Guide refreshes when typing pauses, never on a maximum wait (#264).
+      const { delayMs, maxWaitMs } = refreshTimings(e.document.lineCount);
+      const slot = `${key}|${maxWaitMs}`;
+      let run = onChange.get(slot);
       if (!run) {
-        run = debounced(() => {
-          refreshDiagnostics(e.document);
-          void refreshProblems(e.document);
-          if (previewDoc?.uri.toString() === key) notify();
-        });
-        onChange.set(key, run);
+        run = debounced(
+          () => {
+            refreshDiagnostics(e.document);
+            void refreshProblems(e.document);
+            if (previewDoc?.uri.toString() === key) notify();
+          },
+          delayMs,
+          maxWaitMs,
+        );
+        onChange.set(slot, run);
       }
       run();
     }),
@@ -667,17 +682,18 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     },
     queryResults: async (doc) => {
       const version = doc.version;
-      const { document, text, sourceLine } = read(doc.getText());
+      const { document, text, sourceLine } = readDoc(doc);
       const isQuery = (b: GuideRead["document"]["blocks"][number]) =>
         b.kind === "fence" && b.fence === "motif-query";
       if (!document.blocks.some(isQuery)) return [];
       const results = await queryRuns.run(doc.uri.toString(), version, document, deps.queries());
       if (!results || doc.isClosed || doc.version !== version) return undefined;
+      const starts = blockStartLines(text, document.blocks);
       return results.flatMap((result) => {
         const range = document.blocks[result.block]?.range;
         if (!range) return [];
         // The block's offset is in the text that was parsed (an export is converted first); the editor wants its own line.
-        const line = text.slice(0, range.start).split("\n").length - 1;
+        const line = starts[result.block] ?? 0;
         return [{ line: sourceLine(line), result }];
       });
     },

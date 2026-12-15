@@ -266,3 +266,10 @@
   color: var(--vscode-foreground);
   font-size: 0.85em;
 }
+.cm-fw-partial-note {
+  padding: 3px 10px;
+  font-size: 0.85em;
+  background: var(--vscode-editorWidget-background, #252526);
+  color: var(--vscode-descriptionForeground, #9d9d9d);
+  border-top: 1px solid var(--vscode-editorWidget-border, #454545);
+}

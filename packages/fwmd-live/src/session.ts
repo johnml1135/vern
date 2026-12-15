@@ -1,8 +1,10 @@
 // One open live editor, from the host's side, without vscode: the handshake, the push/edit/ack cycle, the
 // echo of our own edits, and the resync when the two texts cannot be reconciled. The extension gives it a
 // TextDocument port; the tests and the browser harness give it a simulated document.
+
 import { DocAuthority, type DocChange, type LineEdit, normalizeEol } from "./authority.ts";
 import type { LiveConfig } from "./config.ts";
+import { capDiagnostics } from "./diagnostics-cap.ts";
 import type { HostToWeb, Request, Response, WebToHost, WireDiagnostic } from "./protocol.ts";
 
 /** What the session needs of the document it edits. */
@@ -82,7 +84,8 @@ export class SyncSession {
   }
 
   sendDiagnostics(): void {
-    if (this.ready) this.#deps.post({ type: "diagnostics", items: this.#deps.diagnostics() });
+    if (this.ready)
+      this.#deps.post({ type: "diagnostics", ...capDiagnostics(this.#deps.diagnostics()) });
   }
 
   sendConfig(): void {

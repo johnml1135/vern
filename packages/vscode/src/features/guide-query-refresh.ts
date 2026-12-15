@@ -53,3 +53,15 @@ export function queryRefresher(
     },
   };
 }
+
+/** A Guide this long has whole-document work too heavy to run during typing (#264). */
+export const LARGE_GUIDE_LINES = 50_000;
+/** How long a very large Guide must be left alone before its diagnostics and problems are refreshed. */
+export const LARGE_IDLE_MS = 1500;
+
+/** Refresh timing for a document: the usual debounce with a maximum wait, or idle-only for a very large one. */
+export function refreshTimings(lineCount: number): { delayMs: number; maxWaitMs: number } {
+  return lineCount >= LARGE_GUIDE_LINES
+    ? { delayMs: LARGE_IDLE_MS, maxWaitMs: Number.POSITIVE_INFINITY }
+    : { delayMs: DEBOUNCE_MS, maxWaitMs: MAX_WAIT_MS };
+}

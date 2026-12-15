@@ -60,7 +60,11 @@ export type HostToWeb =
   | { type: "queriesChanged" }
   /** Push what is typed now and say `flushed` once the document has it (the host is about to save). */
   | { type: "flush"; token: number }
-  | { type: "diagnostics"; items: WireDiagnostic[] }
+  | {
+      type: "diagnostics";
+      items: WireDiagnostic[] /** All findings; `items` holds at most the first screenful of them. */;
+      total?: number;
+    }
   | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };
 
 export type WebToHost =
