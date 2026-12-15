@@ -1,5 +1,5 @@
 import type { EngineState, LanguageBreakdown } from "@vern/engine";
-import { percent, plural } from "./format.ts";
+import { knownPercent as knownPercentOf, percent, plural } from "./format.ts";
 import type { GrammarChange } from "./grammar-change.ts";
 
 export interface StatusView {
@@ -89,10 +89,6 @@ export interface CheckedWords {
   readonly unknown: number;
 }
 
-/** Whole percent of known words, rounded down so "100%" only ever means every word (#230). */
-const knownPercent = (w: CheckedWords): number =>
-  w.known + w.unknown === 0 ? 100 : Math.floor((w.known / (w.known + w.unknown)) * 100);
-
 /**
  * The language item of the status bar for the active document: "swh 92% \u00b7 en 8%", the full breakdown in
  * the tooltip. Undefined (hidden) when there is no text. A Writer reads it as a result, so it says what it is
@@ -113,12 +109,12 @@ export function languageStatus(
   const missing = w !== undefined && w.unknown > 0;
   const total = w ? w.known + w.unknown : 0;
   const knownLine = w
-    ? `${plural(total, "word")} checked: ${w.known} known, ${w.unknown} not known (${knownPercent(w)}% known). Counts word occurrences, leaving out words in another script and words marked fine.`
+    ? `${plural(total, "word")} checked: ${w.known} known, ${w.unknown} not known (${knownPercentOf(w.known, w.unknown)}% known). Counts word occurrences, leaving out words in another script and words marked fine.`
     : undefined;
   if (view.basis === "assumed") {
     if (!view.assumed) return undefined;
     return {
-      text: `$(globe) (assumed) ${view.assumed}${missing ? ` \u00b7 ${knownPercent(w)}% of words known` : ""}`,
+      text: `$(globe) (assumed) ${view.assumed}${missing ? ` \u00b7 ${knownPercentOf(w.known, w.unknown)}% of words known` : ""}`,
       tooltip: [
         `No word was known, so ${view.assumed}, the language the document declares, is assumed.`,
         ...(knownLine ? [knownLine] : []),
@@ -137,7 +133,7 @@ export function languageStatus(
     alone || !checked ? s.language : `${s.language} ${percent(s)}`,
   );
   if (more > 0) shown.push(`+${more}`);
-  if (missing) shown.push(`${knownPercent(w)}% of words known`);
+  if (missing) shown.push(`${knownPercentOf(w.known, w.unknown)}% of words known`);
   else if (!checked) shown.push(view.spellOff ? "spell check is off" : "not checked yet");
   return {
     text: `$(globe) ${shown.join(" \u00b7 ")}`,

@@ -12,7 +12,7 @@ import {
   type WordPattern,
   type WorkspaceWords,
 } from "@vern/engine";
-import { plural } from "./format.ts";
+import { knownPercent, plural } from "./format.ts";
 
 /** The groups the Words view shows, in order; `undecided` only appears when a word is in it. */
 export const WORD_GROUPS = [
@@ -218,7 +218,7 @@ export function shareLabel(
   if (v.status !== "done" || !v.share) return undefined;
   const total = v.share.known + v.share.unknown;
   if (total === 0) return undefined;
-  const text = `${Math.floor((v.share.known / total) * 100)}% of words known`;
+  const text = `${knownPercent(v.share.known, v.share.unknown)}% of words known`;
   const c = v.coverage;
   if (!c || coverageComplete(c)) return text;
   const n = (x: number) => x.toLocaleString("en-US");
