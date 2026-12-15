@@ -27,6 +27,7 @@ import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { register as registerCspell } from "./features/cspell.ts";
+import { register as registerDrafts } from "./features/drafts.ts";
 import { type FwmdEditorApi, register as registerFwmdEditor } from "./features/fwmd-editor.ts";
 import { register as registerFwmdMarkdown } from "./features/fwmd-markdown.ts";
 import { type GuideApi, register as registerGuide } from "./features/guide.ts";
@@ -611,7 +612,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
   );
 
+  const drafts = registerDrafts(context, { log: (line) => output.appendLine(line) });
   analysis = registerAnalysis(context, {
+    drafts: drafts.reads,
     ensureEngine,
     quietEngine,
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),

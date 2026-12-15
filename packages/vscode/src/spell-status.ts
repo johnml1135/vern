@@ -1,3 +1,4 @@
+import { DRAFT_SCHEME } from "./draft-view.ts";
 import { languageName } from "./spell-checker.ts";
 import type { SpellOutcome } from "./spell-controller.ts";
 
@@ -183,7 +184,7 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
 
 /** What the host knows about the document in the active editor. */
 export interface SpellStatusFacts {
-  /** `file` and `untitled` documents are the ones Vern can check; any other scheme (output, git, ...) gets no item. */
+  /** `file`, `untitled` and Vern draft views are the documents Vern can check; any other scheme (output, git, ...) gets no item. */
   scheme: string;
   languageId: string;
   /** `vern.spell.enabled`. */
@@ -206,7 +207,7 @@ export interface SpellStatusFacts {
 
 /** The reason to show for a document, or undefined for one that gets no item. First cause wins. */
 export function statusReasonOf(f: SpellStatusFacts): SpellStatusReason | undefined {
-  if (f.scheme !== "file" && f.scheme !== "untitled") return undefined;
+  if (f.scheme !== "file" && f.scheme !== "untitled" && f.scheme !== DRAFT_SCHEME) return undefined;
   if (!f.enabled) return { kind: "turned-off" };
   if (!f.hasProject) return { kind: "no-project" };
   if (!f.vernDocument) return { kind: "not-read", languageId: f.languageId };

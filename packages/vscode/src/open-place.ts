@@ -1,24 +1,19 @@
 import { isOfficeFile } from "@vern/extract";
 import * as vscode from "vscode";
+import { DRAFT_SCHEME } from "./draft-view.ts";
 
 /**
- * Shows a place of a file. A text file opens in the editor with the range selected. A Word or OpenDocument draft is
- * not a text document (#231): it opens in the program the system uses for it, and the message says which paragraph
- * the place is (a "line" of such a file is its paragraph number, from 1).
+ * Shows a place of a file. A text file opens in the editor with the range selected. A Word or OpenDocument draft opens
+ * as Vern's read-only view of its paragraphs (#408): a "line" of such a file is its paragraph number (from 1), so the
+ * range selects the paragraph, and the column when the place knows one. The file is never written; the command
+ * "Open in Word/LibreOffice" hands it to the program the system uses.
  */
 export async function openPlace(uri: vscode.Uri, range?: vscode.Range): Promise<void> {
-  if (!isOfficeFile(uri.fsPath)) {
-    await vscode.window.showTextDocument(uri, {
+  await vscode.window.showTextDocument(
+    isOfficeFile(uri.fsPath) ? uri.with({ scheme: DRAFT_SCHEME }) : uri,
+    {
       ...(range ? { selection: range } : {}),
       viewColumn: vscode.ViewColumn.One,
-    });
-    return;
-  }
-  const name = uri.path.slice(uri.path.lastIndexOf("/") + 1);
-  void vscode.window.showInformationMessage(
-    range
-      ? `Vern: opening ${name} in your word processor. The place is paragraph ${range.start.line + 1}.`
-      : `Vern: opening ${name} in your word processor.`,
+    },
   );
-  await vscode.env.openExternal(uri);
 }
