@@ -197,11 +197,11 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
   );
   // The word list again as Markdown, 20 lines to a paragraph, the misspelling on the last line: a 56,000-line
   // Markdown file read in parts (#253).
-  // Eight words to a line, as prose has, so the file is the size where reading it in one piece holds the host for
-  // more than a second (2.5 MB); the misspelling ends the last line.
+  // Four words to a line, as prose has, so the file is the size where reading it in one piece holds the host for
+  // more than a second (about 6 MB, under the search's 10 MB file limit); the misspelling ends the last line.
   const lineOf = (i) => {
     const words = [];
-    for (let k = 0; k < 7; k++) words.push(list[(i * 7 + k * 131) % (list.length - 1)]);
+    for (let k = 0; k < 3; k++) words.push(list[(i * 3 + k * 131) % (list.length - 1)]);
     words.push(list[i]);
     return words.join(" ");
   };

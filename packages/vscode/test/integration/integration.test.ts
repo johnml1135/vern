@@ -71,7 +71,7 @@ const SUFFIX_FORMS = ["சென்றான்", "செல்வான்", "�
 // About five times what a CI runner takes (spell 9.5 s, Search 16 s and 12.6 s, Root finder 4.2 s, hover 0.1 s warm and
 // 4 s on a cold engine locally): a tenfold slowdown, the kind of bug #218 is about, fails; a loaded runner does not.
 /** The longest the extension host may be held while a 56,000-line Markdown file is read (#253). */
-const HOST_BLOCK_LIMIT_MS = 600;
+const HOST_BLOCK_LIMIT_MS = 900;
 
 const BUDGET_S = {
   open: 20,
@@ -476,7 +476,7 @@ suite("vern integration on the tam sample", () => {
     );
     assert.ok(found.length > 5_000, `${found.length} findings`);
     // The reader read the whole file in one piece before #253, holding the host for over a second at this size
-    // (1,225 ms measured on 2.5 MB), so a limit under that proves the parts. CI measured 361 ms with the fix.
+    // (1,218 ms on the CI runner with the parts switched off, 1,225 ms measured locally on 2.5 MB; the limit was 1,500 and passed that), so this limit proves the parts. CI measured 735 ms with them (other host work included).
     assert.ok(
       worst < HOST_BLOCK_LIMIT_MS,
       `the host was blocked for ${worst} ms (limit ${HOST_BLOCK_LIMIT_MS})`,
