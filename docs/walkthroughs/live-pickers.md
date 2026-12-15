@@ -50,7 +50,7 @@ List bullets drawn as bullets, pictures drawn as images and `custom-style` divs 
 
 ## Persona notes
 
-**The Translator** (Mwajuma-style, a Guide beside her draft of a few hundred lines) is at the keyboard. The walkthrough works for her for links, and for morphemes when the project is open: one button, a list, Enter. Gap: the two buttons are hidden behind "Reopen With…" because the live editor is opt-in (#265); the bar has no help text beyond the tooltips.
-**The Linguist** (Ana, the 1,650-line tam Guide, 2,900 entries) is the user the integration test plays: a link to the root `செல்` and the analysis of `சென்றான்` picked in a real VS Code window. Gaps: the picker lists analyses of the word alone (no pick of a single morpheme's gloss from the lexicon's other senses), and a word with many analyses shows the first eight.
-**The Writer** does not edit interlinear glosses, but links in notes work the same way. Gap: a link's text is the entry's name, not the words she selected.
+**The Translator** (Mwajuma-style, a Guide beside her draft of a few hundred lines) is at the keyboard. The walkthrough works for her for links, and for morphemes when the project is open: one button, a list, Enter. Gap: the buttons only exist in the opt-in live editor and have tooltips as their only help (#374).
+**The Linguist** (Ana, the 1,650-line tam Guide, 2,900 entries) is the user the integration test plays: a link to the root `செல்` and the analysis of `சென்றான்` picked in a real VS Code window. Gaps: no pick of a single morpheme's gloss from the entry's other senses (#372), and only the first eight analyses are listed (#375).
+**The Writer** does not edit interlinear glosses, but links in notes work the same way. Gap: a link's text is the entry's name, not the words she selected (#373).
 **The Academic** does not edit a Guide in the live editor, so is not touched.
