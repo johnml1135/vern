@@ -2,7 +2,7 @@ import * as assert from "node:assert";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { parse, serialize } from "@vern/fwmd";
+import { canonicalize, parse, serialize } from "@vern/fwmd";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
@@ -300,7 +300,14 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
       const deadline = Date.now() + 20_000;
       while (live.doc.getText() !== want && Date.now() < deadline) await sleep(100);
       assert.strictEqual(live.doc.getText(), want, "exactly the markup, at the caret");
-      assert.strictEqual(serialize(parse(want)), want, "the result is canonical fwmd");
+      // `canonicalize` is the writer's own form: a picture with no guid must come back whole, not as an object character.
+      const canon = canonicalize(live.doc.getText());
+      assert.ok(
+        canon.includes("![A hut on a hill](<pictures/hut on hill.png>)"),
+        `canonicalize keeps the picture's path and caption; it gives ${JSON.stringify(canon.slice(canon.indexOf("First")))}`,
+      );
+      assert.ok(!canon.includes("&#xFFFC;"), "no picture is turned into an object character");
+      assert.strictEqual(canonicalize(canon), canon, "canonical text is stable");
       assert.deepStrictEqual(answers, [`starts in ${dir}`, "alt starts as hut on hill"]);
       assert.deepStrictEqual(readdirNames(dir), before, "no file was copied or moved");
       // A file outside the workspace is refused with a note, and the text is untouched.

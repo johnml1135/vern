@@ -54,6 +54,7 @@ interface Piece {
   link?: LinkData;
   objData?: string;
   picture?: string;
+  newPicture?: { file: string; caption: string };
   /** The top-level construct the piece came from (an index into the converter's list), or -1 for a bare stretch. */
   construct: number;
   /** For a bare stretch: how many constructs were complete before it. */
@@ -331,7 +332,12 @@ export class InlineConverter {
   private pieces: Piece[] = [];
   private frames: Frame[] = [];
   private emph: { bold?: boolean; italic?: boolean; depth: number }[] = [];
-  private linkCtx: { link?: LinkData; objData?: string; picture?: string }[] = [];
+  private linkCtx: {
+    link?: LinkData;
+    objData?: string;
+    picture?: string;
+    newPicture?: { file: string; caption: string };
+  }[] = [];
   /** Top-level constructs of the item being read, in source order (#325). */
   private constructs: { start: number; end: number }[] = [];
   /** The top-level construct being read: a node (emphasis, link) or a span's frames. */
@@ -605,6 +611,7 @@ export class InlineConverter {
     if (lc?.link) piece.link = lc.link;
     if (lc?.objData !== undefined) piece.objData = lc.objData;
     if (lc?.picture !== undefined) piece.picture = lc.picture;
+    if (lc?.newPicture !== undefined) piece.newPicture = lc.newPicture;
     this.pieces.push(piece);
   }
 
@@ -616,6 +623,9 @@ export class InlineConverter {
     const start = this.pos(node.position?.start.offset);
     const end = tok?.attrs?.end ?? this.pos(node.position?.end.offset);
     const res = resolveLink(node.url, at, ctx, start, end, node.type === "image");
+    // A picture with no guid is a new picture (FWMD owner ruling 2026-12-15): its file and caption are kept.
+    if (node.type === "image" && res.picture === undefined)
+      res.newPicture = { file: node.url, caption: node.alt ?? "" };
     if (node.type === "link" && ctx.exampleRef && node.url.length > 1 && node.url.startsWith("#")) {
       const label = textOf(node);
       if (/^\(\d+[a-z]*\)$/.test(label)) {
@@ -631,6 +641,7 @@ export class InlineConverter {
       ...(res.link ? { link: res.link } : {}),
       ...(res.objData !== undefined ? { objData: res.objData } : {}),
       ...(res.picture !== undefined ? { picture: res.picture } : {}),
+      ...(res.newPicture !== undefined ? { newPicture: res.newPicture } : {}),
     });
     if (node.type === "image") {
       this.add("￼");
@@ -692,6 +703,7 @@ export class InlineConverter {
       if (p.link) run.link = p.link;
       if (p.objData !== undefined) run.objData = p.objData;
       if (p.picture !== undefined) run.picture = p.picture;
+      if (p.newPicture !== undefined) run.newPicture = p.newPicture;
       const ext = extentOf(p);
       const last = runs.at(-1);
       if (last && sameKind(last, run)) {
@@ -720,7 +732,7 @@ function textOf(n: Nodes): string {
 function sameKind(a: Run, b: Run): boolean {
   if (a.ws !== b.ws || a.dir !== b.dir || a.via !== b.via) return false;
   if ((a.extraAttrs ?? []).join("\u0000") !== (b.extraAttrs ?? []).join("\u0000")) return false;
-  if (a.link || b.link || a.picture || b.picture) return false;
+  if (a.link || b.link || a.picture || b.picture || a.newPicture || b.newPicture) return false;
   if (a.objData !== b.objData) return false;
   const pa = a.props ?? {};
   const pb = b.props ?? {};
@@ -733,6 +745,7 @@ interface Resolved {
   link?: LinkData;
   objData?: string;
   picture?: string;
+  newPicture?: { file: string; caption: string };
 }
 
 /** Resolves a destination and its attributes into link data; project-aware findings are added here. */

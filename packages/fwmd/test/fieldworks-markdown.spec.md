@@ -442,6 +442,8 @@ An address that cannot stand as a destination is written `[x](<>){url="..."}`.
 
 A picture is an image link to its file path, with its GUID. The alt text is the caption.
 
+A picture with no `guid=` is a new picture: valid FWMD, not an error. A reader keeps its file path, its caption and its attributes, and a writer gives them back, so `![A hut](pictures/hut.png)` reads and writes as itself. (Vern's vendored text, after the owner's ruling of 2026-12-15; upstream: johnml1135/Fieldworks-Linguistic-Markdown#1. Conformance cases: `conformance/05-links.json`, "a picture with no guid".)
+
 <!-- fixture: 05-links.json | ok: fwmd.picture.unknown a picture the project holds | markdown -->
 ```markdown
 ![A hut](/files/pictures/hut.jpg){guid=1f2e3d4c-5b6a-4978-8695-a4b3c2d1e0f9}
