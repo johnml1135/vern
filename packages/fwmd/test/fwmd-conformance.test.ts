@@ -1,7 +1,7 @@
 // The FWMD standard's fixtures (fwmd-fixtures/VENDORED.md: one pinned commit, l0 to l3) run against @vern/fwmd (#318).
 // Check parity: the same `fwmd.*` code, severity and line as the standard's expected-errors.json. A fixture vern does
-// not meet is a named gap with its reason in fwmd-conformance-gaps.json, and a gap that passes fails the run, so the
-// list cannot go stale. Render parity (the preview's HTML against expected.html) is in packages/ui.
+// not meet is a named gap with its reason and its actual answer in fwmd-conformance-gaps.json; a gap that passes, or
+// answers differently, fails the run, so the list cannot go stale. Render parity (the preview's HTML against expected.html) is in packages/ui.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,7 @@ import { GDR_TABLE_STYLES, parse } from "../src/index.ts";
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = join(here, "fwmd-fixtures");
 const gaps = JSON.parse(readFileSync(join(here, "fwmd-conformance-gaps.json"), "utf8")) as {
-  check: Record<string, string>;
+  check: Record<string, { reason: string; actual: Row[] }>;
 };
 
 interface Row {
@@ -48,10 +48,12 @@ describe("FWMD fixtures: check parity for the fwmd.* codes", () => {
       .findings.filter((f) => f.id.startsWith("fwmd."))
       .map((f) => ({ severity: f.severity, code: f.id, line: f.range.start.line + 1 }));
     const same = JSON.stringify(norm(got)) === JSON.stringify(norm(want));
-    const reason = gaps.check[name];
-    if (reason !== undefined)
-      it(`${name}: known gap (${reason})`, () => {
+    const gap = gaps.check[name];
+    if (gap !== undefined)
+      it(`${name}: known gap (${gap.reason})`, () => {
         expect(same, "this gap now passes: remove it from fwmd-conformance-gaps.json").toBe(false);
+        // A gap that turns into a different wrong answer fails too: the answer is pinned.
+        expect(norm(got)).toEqual(gap.actual);
       });
     else
       it(name, () => {

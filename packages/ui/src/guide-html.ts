@@ -11,6 +11,7 @@ import type { Block, FwmdDocument } from "@vern/fwmd";
 import MarkdownIt from "markdown-it";
 import fwmd from "markdown-it-fwmd";
 import { resolveWritingSystem } from "markdown-it-fwmd/ws";
+import { sanitiseGuideHtml } from "./guide-sanitise.ts";
 
 /** What the open FieldWorks project knows of a writing system the Guide does not declare. */
 export interface ProjectWritingSystem {
@@ -102,7 +103,8 @@ export function renderGuideBlocks(
   }
   for (const [at, ts] of groups) {
     if (document.blocks[at]?.kind === "fence") continue;
-    out[at] = md.renderer.render(ts, md.options, env);
+    // The plugin lets a Guide set attributes with `{...}`; only the allow-listed ones reach the page.
+    out[at] = sanitiseGuideHtml(md.renderer.render(ts, md.options, env));
   }
   return out;
 }

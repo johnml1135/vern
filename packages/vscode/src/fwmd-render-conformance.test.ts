@@ -12,7 +12,7 @@ import { normalizeHtml } from "./fwmd-normalize-html.ts";
 const fwmdTest = join(dirname(fileURLToPath(import.meta.url)), "../../fwmd/test");
 const dir = join(fwmdTest, "fwmd-fixtures");
 const gaps = JSON.parse(readFileSync(join(fwmdTest, "fwmd-conformance-gaps.json"), "utf8")) as {
-  render: Record<string, string>;
+  render: Record<string, { reason: string; actual: string }>;
 };
 const names = readdirSync(dir).filter((n) => existsSync(join(dir, n, "expected.html")));
 
@@ -36,13 +36,15 @@ describe("the preview's HTML equals the standard's expected.html", () => {
   });
   for (const name of names) {
     const want = readFileSync(join(dir, name, "expected.html"), "utf8");
-    const reason = gaps.render[name];
-    if (reason !== undefined)
-      it(`${name}: known gap (${reason})`, () => {
+    const gap = gaps.render[name];
+    if (gap !== undefined)
+      it(`${name}: known gap (${gap.reason})`, () => {
         expect(
           drawn(name),
           "this gap now passes: remove it from fwmd-conformance-gaps.json",
         ).not.toBe(want);
+        // A gap that turns into a different wrong answer fails too: the answer is pinned.
+        expect(drawn(name)).toBe(gap.actual);
       });
     else it(name, () => expect(drawn(name)).toBe(want));
   }

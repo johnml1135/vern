@@ -1,4 +1,4 @@
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -10,9 +10,7 @@ export default defineConfig({
   // of markdown-it and its entity tables.
   resolve: {
     alias: {
-      "markdown-it": fileURLToPath(
-        new URL("../../node_modules/markdown-it/dist/index.cjs.js", import.meta.url),
-      ),
+      "markdown-it": createRequire(import.meta.url).resolve("markdown-it/dist/index.cjs.js"),
     },
   },
   define: { "process.env.NODE_ENV": JSON.stringify("production") },

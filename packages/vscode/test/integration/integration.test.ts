@@ -1156,6 +1156,58 @@ suite("vern integration on the tam sample", () => {
       await takeScreenshot("gloss-guide-view", { theme: "both", settleMs: 3000 });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
+      // #318: right-to-left text in the preview (public Arabic words; the plugin writes lang and dir on each cell).
+      const rtlFile = join(dir, "rtl.fw.md");
+      writeFileSync(
+        rtlFile,
+        [
+          "---",
+          "fwmd: 1",
+          "vernacular: ar",
+          "analysis: en",
+          "writing-systems:",
+          "  ar:",
+          "    font: DejaVu Sans",
+          "    direction: rtl",
+          "---",
+          "",
+          "## Right to left",
+          "",
+          "The word [كتاب]{lang=ar} means book, and the example is read from the right.",
+          "",
+          "```{.gloss #ex-rtl}",
+          "\\tx-ar  كتاب جديد",
+          "\\ge-en  book new",
+          "\\ft-en  a new book",
+          "```",
+          "",
+        ].join("\n"),
+      );
+      await vscode.window.showTextDocument(
+        await vscode.workspace.openTextDocument(vscode.Uri.file(rtlFile)),
+      );
+      await vscode.commands.executeCommand("vern.guide.openPreview");
+      {
+        const driver = await WebviewDriver.connect();
+        try {
+          const frame = await driver.frameWith(".vern-guide-html table.gloss", 60_000);
+          assert.strictEqual(
+            await frame.locator('table.gloss td[lang="ar"]').first().getAttribute("dir"),
+            "rtl",
+            "an Arabic cell is right to left",
+          );
+          assert.strictEqual(
+            await frame.locator('span[lang="ar"]').first().getAttribute("dir"),
+            "rtl",
+            "an Arabic word in a paragraph is right to left",
+          );
+        } finally {
+          await driver.close();
+        }
+      }
+      await takeScreenshot("gloss-guide-rtl", { theme: "both", settleMs: 3000 });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+
       await vscode.commands.executeCommand(
         "vscode.openWith",
         vscode.Uri.file(realFile),
