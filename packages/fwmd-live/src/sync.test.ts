@@ -379,6 +379,42 @@ describe("a reset keeps what was typed and not yet sent", () => {
   });
 });
 
+describe("a reset caused by a push keeps the typing the host did not take", () => {
+  it("merges the typed text when the push found the document changed behind the host's back", async () => {
+    const { host, editor, settle } = open(SAMPLE, 20, 0);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    // The document changes with no event reaching the host: the next push finds the two texts differ and resets.
+    host.document.text = `silent\n${SAMPLE}`;
+    view.dispatch({ changes: { from: view.state.doc.length - 1, insert: "K" } });
+    await settle();
+    expect(host.resyncs).toBe(1);
+    expect(host.text.startsWith("silent\n---")).toBe(true);
+    expect(host.text).toContain("third paragraphK");
+    expect(view.state.doc.toString()).toBe(host.text);
+    editor.destroy();
+  });
+});
+
+describe("a reset moves typing between distant outside edits to the right place", () => {
+  it("keeps typing in the middle of the text where it was typed", async () => {
+    const { host, editor, settle } = open(SAMPLE, 0, 60_000);
+    await settle();
+    const view = editor.view;
+    if (!view) throw new Error("no view");
+    const at = view.state.doc.toString().indexOf("second paragraph") + 6;
+    view.dispatch({ changes: { from: at, insert: "MID" } });
+    // Two distant changes the host never reported, then a reset.
+    host.document.text = `top\n${SAMPLE}END`;
+    host.session.resync();
+    await settle();
+    await host.session.flush();
+    expect(host.text).toBe(`top\n${SAMPLE.replace("second paragraph", "secondMID paragraph")}END`);
+    editor.destroy();
+  });
+});
+
 describe("two live editors on one document", () => {
   it("each sees the other's typing, and neither loses a keystroke", async () => {
     const doc = new SimDocument(SAMPLE);
