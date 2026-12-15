@@ -20,7 +20,10 @@ export function keyGrapheme(typed: string): string | undefined {
  */
 export function tableKey(g: string): string | undefined {
   const k = g.normalize("NFC").toLowerCase().normalize("NFC");
-  if (k === "" || k !== k.toLowerCase()) return undefined;
+  // PanGloss refuses a key that is a mark with no base (a Tamil vowel sign) and one whose decomposition holds a
+  // spacing mark (Tamil au, U+0B94 = U+0B92 + U+0BD7), though the segmenter counts each as one grapheme.
+  if (k === "" || k !== k.toLowerCase() || /^\p{M}/u.test(k) || /\p{Mc}/u.test(k.normalize("NFD")))
+    return undefined;
   return [...segmenter.segment(k)].length === 1 ? k : undefined;
 }
 

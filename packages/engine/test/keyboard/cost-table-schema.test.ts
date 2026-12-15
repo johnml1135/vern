@@ -107,4 +107,24 @@ describe("generated cost table against PanGloss's schema", () => {
     expect(tableKey("\u0130")).toBe("i\u0307");
     expect(tableKey("ab")).toBeUndefined();
   });
+
+  it("tableKey drops the Tamil keys PanGloss refuses: a lone vowel sign and au (#405 Copy suggestion on Tamil)", () => {
+    expect(tableKey("\u0bca")).toBeUndefined();
+    expect(tableKey("\u0bc6")).toBeUndefined();
+    expect(tableKey("\u0b94")).toBeUndefined();
+    expect(tableKey("\u0b95")).toBe("\u0b95");
+  });
+
+  it("the bundled Tamil layout builds a table of keys PanGloss accepts", () => {
+    const layout = bundledLayout("ta-windows");
+    expect(layout).toBeDefined();
+    const t = buildCostTable(layout as NonNullable<typeof layout>);
+    for (const k of [
+      ...Object.keys(t.sub),
+      ...Object.keys(t.ins ?? {}),
+      ...Object.keys(t.del ?? {}),
+    ])
+      expect(tableKey(k), JSON.stringify(k)).toBe(k);
+    expect(Object.keys(t.ins ?? {})).not.toContain("\u0b94");
+  });
 });
