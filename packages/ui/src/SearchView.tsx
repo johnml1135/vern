@@ -284,6 +284,13 @@ function FileTree({
   const askedLive = useRef(0);
   const trace = useRef(onTrace);
   trace.current = onTrace;
+  // A run that ends builds its rows afresh (a capped run's second pass): what the page asked while it ran is void.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only the end of a run matters
+  useEffect(() => {
+    if (running) return;
+    asked.current.clear();
+    askedLive.current = 0;
+  }, [running]);
   const need = shownGroups.flatMap(({ rows }) =>
     rows.filter((r) => r.hit.untraced && r.hit.answer === "confirmed").map((r) => r.hit),
   );

@@ -507,6 +507,32 @@ describe("SearchView results", () => {
     expect(none).not.toHaveBeenCalled();
   });
 
+  it("asks again for the rows a capped run's first pass traced once the run is done (#322)", () => {
+    const o = many(100);
+    const untraced = {
+      ...o,
+      hits: o.hits.map((h) => ({ ...h, untraced: { form: h.wordform } })),
+    };
+    const onTrace = vi.fn();
+    const props = {
+      onRun: vi.fn(),
+      onCancel: vi.fn(),
+      onScope: vi.fn(),
+      onOpen: vi.fn(),
+      onExport: vi.fn(),
+      onTrace,
+      onEntries: vi.fn(async (): Promise<EntryChoice[] | null> => []),
+    };
+    const { rerender } = render(
+      <SearchView state={{ query: "", status: "running", outcome: untraced }} {...props} />,
+    );
+    expect(onTrace.mock.calls[0]?.[0]).toHaveLength(40);
+    // The second pass builds new hits: none of them is traced, whatever the first pass asked for.
+    const second = { ...untraced, hits: untraced.hits.map((h) => ({ ...h })) };
+    rerender(<SearchView state={{ query: "", status: "done", outcome: second }} {...props} />);
+    expect(onTrace.mock.calls[1]?.[0]).toHaveLength(100);
+  });
+
   it("a hit row carries its full analysis text as a tooltip", () => {
     view({ status: "done", outcome });
     const row = within(screen.getByRole("tree", { name: "Results" }))
