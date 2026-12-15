@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CONFIG, type LiveConfig } from "./config.ts";
+import { plainGloss } from "./gloss-dom.ts";
 import { GuideBlockWidget } from "./widgets.tsx";
 
 const config: LiveConfig = {
@@ -27,6 +28,11 @@ const GLOSSES: Record<string, string> = {
     "```{.gloss}\n\\tx  a b\n\\mb  a b\n\\ge  x y z\n\\ft  free\n```",
   "right to left": "```{.gloss}\n\\tx-ar  كتاب\n\\mb-ar  كتاب\n\\ge-en  book\n```",
   "wrong number of parts": "```{.gloss #bad}\n\\tx-qaa  a b\n\\mb-qaa  a\n\\ge-en   x y z\n```",
+  "a four-backtick fence with a blank line":
+    "````{.gloss #four}\n\\tx-qaa  a b\n\n\\mb-qaa  a b\n\\ge-en   x y\n````",
+  "a tilde fence": "~~~{.gloss}\n\\tx-qaa  a\n\\mb-qaa  a\n\\ge-en   x\n~~~",
+  "an unclosed fence": "```{.gloss}\n\\tx-qaa  a\n\\mb-qaa  a\n\\ge-en   x",
+  "in a list item": "- ```{.gloss}\n  \\tx-qaa  a\n  \\mb-qaa  a\n  \\ge-en   x\n  ```",
   "no words": "```{.gloss}\n\\ft-en   only a translation\n```",
 };
 
@@ -71,6 +77,19 @@ describe("a gloss card (#360)", () => {
     const dom = new GuideBlockWidget(GLOSSES.simple ?? "", config, "gloss").toDOM();
     expect(Object.keys(dom).filter((k) => k.startsWith("__react"))).toEqual([]);
     expect(dom.className).toBe("cm-fw-block cm-fw-block-gloss");
+  });
+
+  it("reads a plain closed gloss fence without the full parse, and leaves the rest to it", () => {
+    const d = { vernacular: "qaa", analysis: "en" };
+    expect(plainGloss(GLOSSES.simple ?? "", d)?.lines.length).toBe(4);
+    expect(plainGloss(GLOSSES["with ps and three tiers"] ?? "", d)?.id).toBe("g1");
+    for (const k of [
+      "wrong number of parts",
+      "a tilde fence",
+      "an unclosed fence",
+      "in a list item",
+    ])
+      expect(plainGloss(GLOSSES[k] ?? "", d), k).toBeUndefined();
   });
 
   it("keeps the table and fence cards on the preview's components", () => {

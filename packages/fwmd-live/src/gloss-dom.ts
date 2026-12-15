@@ -5,9 +5,10 @@
 
 import {
   analyseGloss,
-  type FwmdDocument,
   findWritingSystem,
   type GlossBlock,
+  parseTierLine,
+  scanAttributes,
   tierTag,
   type WritingSystem,
 } from "@vern/fwmd";
@@ -45,14 +46,52 @@ function run(systems: Systems, ws: string, text: string): HTMLElement {
   return span;
 }
 
-/** The gloss `block` of the one-block `doc`, numbered `label`; the same element the preview draws. */
+/** The default languages of the document a gloss is in (`.v` and `.a`). */
+export interface GlossDefaults {
+  vernacular: string;
+  analysis: string;
+}
+
+/**
+ * A plain, closed gloss fence read straight into a block, without the Guide parser's full pass over it (which was half
+ * of what a card cost). Undefined for anything the parser must see: a fence inside a list or quote, an unclosed or
+ * tilde fence, an id or attribute it would not accept, or a gloss with a problem to report (the preview shows a note
+ * for a gloss the reader could not keep, which only the full parse can say).
+ */
+export function plainGloss(source: string, defaults: GlossDefaults): GlossBlock | undefined {
+  const lines = source.split("\n");
+  const open = /^(`{3,})\s*(\{.*)$/.exec(lines[0] ?? "");
+  const close = lines[lines.length - 1];
+  if (!open || lines.length < 2 || close === undefined || !/^`{3,}\s*$/.test(close))
+    return undefined;
+  if (close.trim().length < (open[1] ?? "").length) return undefined;
+  const info = open[2] ?? "";
+  const at = (open[0] ?? "").length - info.length;
+  const attrs = scanAttributes(lines[0] ?? "", at, (lines[0] ?? "").length);
+  if (!attrs.closed || !attrs.wellFormed || attrs.end !== (lines[0] ?? "").length) return undefined;
+  if (!attrs.items.some((i) => i.kind === "class" && i.name === "gloss")) return undefined;
+  const hash = attrs.items.find((i) => i.kind === "hash");
+  const body = lines.slice(1, -1);
+  // A fence line inside the body would have ended the block early.
+  if (body.some((l) => /^`{3,}\s*$/.test(l))) return undefined;
+  const block: GlossBlock = {
+    kind: "gloss",
+    lines: body.filter((l) => l.trim() !== "").map(parseTierLine),
+  };
+  if (hash) block.id = hash.name.replace(/^#/, "");
+  const { problems } = analyseGloss(block, defaults);
+  // The one-block parse has no front matter, so an undeclared tag is never reported there (the reader skips it too).
+  return problems.every((p) => p.id === "fwmd.ws.undeclared") ? block : undefined;
+}
+
+/** The gloss `block` numbered `label`; the same element the preview draws. */
 export function glossElement(
   block: GlossBlock,
-  doc: FwmdDocument,
+  defaults: GlossDefaults,
   systems: Systems,
   label: string | undefined,
 ): HTMLElement {
-  const { alignment } = analyseGloss(block, doc);
+  const { alignment } = analyseGloss(block, defaults);
   const id = block.id ? { id: block.id } : {};
   if (!alignment) {
     const pre = el(
@@ -77,7 +116,6 @@ export function glossElement(
       pre,
     );
   }
-  const defaults = { vernacular: doc.vernacular, analysis: doc.analysis };
   const tagOf = (l: GlossBlock["lines"][number]) => tierTag(l, defaults) ?? "";
   const line = (marker: string) => block.lines.find((l) => l.marker === marker);
   const rowMarkers = ["tx", "mb", "ge", "ps"].filter((m) => line(m) !== undefined);

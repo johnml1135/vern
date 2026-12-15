@@ -2,18 +2,25 @@
 // components (packages/ui GuideView) rendered from a one-block document, so the two views cannot drift.
 
 import { type EditorView, WidgetType } from "@codemirror/view";
-import { GDR_TABLE_STYLES, parse } from "@vern/fwmd";
+import { GDR_TABLE_STYLES, type GlossBlock, parse } from "@vern/fwmd";
 import { GuideView } from "@vern/ui/guide-view";
 import type { GuideQueryResult } from "@vern/ui/host";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { LiveConfig } from "./config.ts";
-import { glossElement } from "./gloss-dom.ts";
+import { type GlossDefaults, glossElement, plainGloss } from "./gloss-dom.ts";
 
 const roots = new WeakMap<HTMLElement, Root>();
 
 /** What building the cards has cost since the page opened; read by the browser harness. */
-export const cardStats = { built: 0, totalMs: 0, maxMs: 0 };
+export const cardStats = {
+  built: 0,
+  totalMs: 0,
+  maxMs: 0,
+  /** Of the above, the gloss cards alone. */
+  glossBuilt: 0,
+  glossMs: 0,
+};
 
 /** A gloss fence, a pipe table or a `motif-*` fence drawn by the Guide preview's components. */
 export class GuideBlockWidget extends WidgetType {
@@ -56,36 +63,30 @@ export class GuideBlockWidget extends WidgetType {
     cardStats.built++;
     cardStats.totalMs += ms;
     cardStats.maxMs = Math.max(cardStats.maxMs, ms);
+    if (this.kind === "gloss") {
+      cardStats.glossBuilt++;
+      cardStats.glossMs += ms;
+    }
     return dom;
   }
 
   private build(): HTMLElement {
     const dom = document.createElement("div");
     dom.className = `cm-fw-block cm-fw-block-${this.kind}`;
-    const parsed = parse(this.source, {
-      tableStyles: GDR_TABLE_STYLES,
-      vernacular: this.config.vernacular,
-      analysis: this.config.analysis,
-    });
+    const defaults = { vernacular: this.config.vernacular, analysis: this.config.analysis };
+    // A gloss is plain DOM (#360): a React root per card, and the parser's full pass over the one fence, made a scroll
+    // over a long Guide a run of long tasks.
+    const plain = this.kind === "gloss" ? plainGloss(this.source, defaults) : undefined;
+    if (plain) return this.glossCard(dom, plain, defaults);
+    const parsed = parse(this.source, { tableStyles: GDR_TABLE_STYLES, ...defaults });
     const only = parsed.blocks[0];
-    // A gloss is plain DOM (#360): a React root per card made a scroll over a long Guide a run of long tasks. A read
-    // problem in the block adds the preview's note, which only the component draws, so that card keeps the component.
+    // A gloss with a problem the reader reports (the preview adds a note, which only the component draws) keeps the component.
     if (
       only?.kind === "gloss" &&
       parsed.blocks.length === 1 &&
       !parsed.findings.some((f) => f.severity === "error" || f.id.startsWith("fwmd.export."))
-    ) {
-      const article = document.createElement("article");
-      article.className = "vern-guide";
-      article.setAttribute("aria-label", "Guide");
-      const block = document.createElement("div");
-      block.className = "vern-guide-block";
-      block.setAttribute("data-block", "0");
-      block.append(glossElement(only, parsed, this.config.writingSystems, this.label));
-      article.append(block);
-      dom.append(article);
-      return dom;
-    }
+    )
+      return this.glossCard(dom, only, defaults);
     const root = createRoot(dom);
     roots.set(dom, root);
     // Synchronous: CodeMirror measures the widget right after toDOM, and an async React render would be 0 px high.
@@ -103,6 +104,20 @@ export class GuideBlockWidget extends WidgetType {
         />,
       ),
     );
+    return dom;
+  }
+
+  /** The preview's wrapper (an article holding the one block) around the plain-DOM gloss. */
+  private glossCard(dom: HTMLElement, block: GlossBlock, defaults: GlossDefaults): HTMLElement {
+    const article = document.createElement("article");
+    article.className = "vern-guide";
+    article.setAttribute("aria-label", "Guide");
+    const wrap = document.createElement("div");
+    wrap.className = "vern-guide-block";
+    wrap.setAttribute("data-block", "0");
+    wrap.append(glossElement(block, defaults, this.config.writingSystems, this.label));
+    article.append(wrap);
+    dom.append(article);
     return dom;
   }
 
