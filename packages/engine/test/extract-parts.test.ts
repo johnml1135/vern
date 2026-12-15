@@ -12,7 +12,18 @@ describe("a large Markdown file is read in parts with the event loop turning bet
     const [fast] = await extractFiles([{ path: "a.md", text: big }], { sliceMs: 60_000 });
     expect(turns).toBeGreaterThan(2);
     expect(slow && "extraction" in slow && slow.extraction.spans.length).toBe(9000);
-    expect(slow).toEqual(fast);
+    // A span's map keeps its numbers in an array shared with the maps built near it, so maps are compared by what they answer.
+    const seen = (f: typeof slow) =>
+      f && "extraction" in f
+        ? f.extraction.spans.map((s) => ({
+            text: s.text,
+            raw: s.raw,
+            languages: s.languages,
+            checkpoints: s.map.checkpoints,
+            end: s.map.toRaw(s.text.length),
+          }))
+        : f;
+    expect(seen(slow)).toEqual(seen(fast));
   }, 30_000);
 
   it("leaves a file out when an abort comes while it is being read", async () => {
