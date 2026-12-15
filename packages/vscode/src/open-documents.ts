@@ -136,6 +136,8 @@ export interface Reader<V extends DocumentView, R, S> {
   read(doc: Doc<V>, ask?: { range?: Span; lane?: Lane }): Promise<Read<R> | undefined>;
   /** The newest finished whole-document read, whatever version it was made for. */
   latest(doc: Doc<V>): Read<R> | undefined;
+  /** What this reader read was made under something that changed: forget its reads (of `doc`, else of every document). Reads in flight are thrown away. */
+  forget(doc?: Doc<V>): void;
   state(doc: Doc<V>): S;
   /** Runs on open and once a document has been quiet for this reader's `quietMs`. */
   onQuiet(fn: (doc: Doc<V>) => void): { dispose(): void };
@@ -169,6 +171,8 @@ interface Job<R> {
   controller: AbortController;
   /** Started on the maximum wait: edits do not abort it. */
   forced: boolean;
+  /** The slot's epoch when it began: a read begun under an older one is no answer to a new ask. */
+  epoch: number;
   promise: Promise<Read<R> | undefined>;
 }
 
@@ -297,6 +301,7 @@ export class OpenDocuments<V extends DocumentView> {
   readonly #closers = new Set<(doc: Doc<V>) => void>();
   readonly #changers = new Set<(doc: Doc<V>, changes: readonly TextChange[]) => void>();
   readonly #invalidators = new Set<() => void>();
+  readonly #lookers = new Set<(doc: Doc<V>) => void>();
   #queue: Task<V>[] = [];
   #active = 0;
   #seq = 0;
@@ -377,7 +382,9 @@ export class OpenDocuments<V extends DocumentView> {
   /** What the editors show changed. */
   look(key: string, look: Look): void {
     const rec = this.#records.get(key);
-    if (rec) rec.look = look;
+    if (!rec) return;
+    rec.look = look;
+    for (const fn of this.#lookers) this.#guard(`a look handler of ${key}`, () => fn(rec));
   }
 
   // ---- what features call ----
@@ -429,7 +436,7 @@ export class OpenDocuments<V extends DocumentView> {
         const version = rec.version;
         if (!ask.range && slot.done?.version === version) return Promise.resolve(slot.done);
         const running = slot.running.get(key);
-        if (running?.version === version) return running.promise;
+        if (running?.version === version && running.epoch === slot.epoch) return running.promise;
         const have = slot.wanted.get(key);
         if (have?.version === version) {
           if (ask.lane === "interactive") have.lane = "interactive";
@@ -455,6 +462,15 @@ export class OpenDocuments<V extends DocumentView> {
         const rec = live(doc);
         return rec ? slotFor(rec).done : undefined;
       },
+      forget: (doc) => {
+        for (const rec of doc ? [doc as Entry<V>] : this.#records.values()) {
+          const slot = rec.slots.get(id);
+          if (!slot) continue;
+          slot.epoch++;
+          slot.done = undefined;
+          for (const job of slot.running.values()) job.controller.abort();
+        }
+      },
       state: (doc) => slotFor(doc as Entry<V>).state,
       onQuiet: (fn) => {
         impl.consumers.add(fn);
@@ -473,6 +489,12 @@ export class OpenDocuments<V extends DocumentView> {
   onChange(fn: (doc: Doc<V>, changes: readonly TextChange[]) => void): { dispose(): void } {
     this.#changers.add(fn);
     return { dispose: () => void this.#changers.delete(fn) };
+  }
+
+  /** Runs when what the editors show changed (a scroll, a caret move, a tab). */
+  onLook(fn: (doc: Doc<V>) => void): { dispose(): void } {
+    this.#lookers.add(fn);
+    return { dispose: () => void this.#lookers.delete(fn) };
   }
 
   /** Runs on `invalidate`, after the reads were forgotten: a sweep checks again. */
@@ -499,6 +521,7 @@ export class OpenDocuments<V extends DocumentView> {
       for (const slot of rec.slots.values()) {
         slot.epoch++;
         slot.done = undefined;
+        for (const job of slot.running.values()) job.controller.abort();
       }
     for (const fn of this.#invalidators) this.#guard("an invalidate handler", fn);
   }
@@ -659,7 +682,7 @@ export class OpenDocuments<V extends DocumentView> {
       }
     })();
     // A caller asking again for the version being read gets the wanted promise, not a second read.
-    const job: Job<unknown> = { version, controller, forced, promise: wanted.promise };
+    const job: Job<unknown> = { version, controller, forced, epoch, promise: wanted.promise };
     slot.running.set(wanted.key, job);
     void run.then((r) => {
       this.#active--;
