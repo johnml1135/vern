@@ -187,11 +187,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   ): AsyncGenerator<FileCandidate> {
     const openDocs = new Map<string, vscode.TextDocument>();
     for (const d of vscode.workspace.textDocuments) {
-      if (
-        d.uri.scheme === "file" &&
-        !d.isClosed &&
-        isSearchable(d.fileName, d.languageId)
-      ) {
+      if (d.uri.scheme === "file" && !d.isClosed && isSearchable(d.fileName, d.languageId)) {
         openDocs.set(d.uri.toString(), d);
       }
     }
