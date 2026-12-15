@@ -259,6 +259,36 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     assert.deepStrictEqual(api.fwmdEditor.pageErrors(), []);
   });
 
+  test("after an outside edit, Ctrl+Z undoes the user's own last typing burst and leaves the outside edit (#262)", async function () {
+    this.timeout(90_000);
+    const original = read("phonology.fw.md");
+    const uri = scratch("undo.fw.md", original);
+    const live = await openLive(driver, uri);
+    const doc = live.doc;
+    await live.focusEditor();
+    await driver.page.keyboard.press("Control+End");
+    await driver.page.keyboard.type("mine");
+    await whenDocument(
+      doc,
+      () => doc.getText().endsWith("mine"),
+      "the typing to reach the document",
+    );
+    await until(
+      () => api.fwmdEditor.authorityText(uri) === doc.getText().replace(/\r\n/g, "\n"),
+      "the host to have caught up",
+    );
+    // Another editor changes a different place (the top of the file).
+    const outside = new vscode.WorkspaceEdit();
+    outside.insert(uri, new vscode.Position(0, 0), "outside\n");
+    await vscode.workspace.applyEdit(outside);
+    await pageShows(live, "outside");
+    await live.focusEditor();
+    await driver.page.keyboard.press("Control+Z");
+    await whenDocument(doc, () => !doc.getText().endsWith("mine"), "Ctrl+Z to reach the document");
+    assert.ok(doc.getText().startsWith("outside\n"), "the outside edit is still there");
+    assert.strictEqual(doc.getText(), `outside\n${original}`, "only the typing was undone");
+  });
+
   test("a click puts the caret on the line clicked, and that line shows its markup", async function () {
     this.timeout(60_000);
     const live = await openLive(driver, scratch("mixed.fw.md", read("mixed-scripts.fw.md")));
