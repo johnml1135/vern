@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fwmdExtractor, markdownExtractor } from "../src/index.ts";
+import { fwmdExtractor, markdownExtractor, type Span } from "../src/index.ts";
 import { extractParts, partBounds, partsOf } from "../src/markdown.ts";
 
 // The parts of a large file against a reference that does not cut (`minPart` Infinity: the whole text is one piece),
@@ -7,6 +7,16 @@ import { extractParts, partBounds, partsOf } from "../src/markdown.ts";
 // several parts of a short text, and the text puts the hard characters right after the cuts (#253).
 const spans = (raw: string, fwmd: boolean, minPart: number) =>
   [...extractParts(raw, fwmd, minPart)].flatMap((p) => p.spans);
+
+/** Spans as what a reader of them sees. A map's own arrays depend on where it was built, so two maps are compared by what they answer. */
+const seen = (all: readonly Span[]) =>
+  all.map((s) => ({
+    text: s.text,
+    raw: s.raw,
+    languages: s.languages,
+    checkpoints: s.map.checkpoints,
+    toRaw: Array.from({ length: s.text.length + 1 }, (_, i) => s.map.toRaw(i)),
+  }));
 
 /** Paragraphs separated by one blank line; the first line of each is `lead` + a word. */
 function paragraphs(eol: string, fwmd: boolean) {
@@ -34,7 +44,7 @@ describe("a large Markdown file is read in parts that make the one-piece reading
         expect(partsOf(raw, 300).length).toBeGreaterThan(5);
         const cut = spans(raw, fwmd, 300);
         const whole = spans(raw, fwmd, Number.POSITIVE_INFINITY);
-        expect(cut).toEqual(whole);
+        expect(seen(cut)).toEqual(seen(whole));
         expect(cut).toHaveLength(60);
         // Independent of both: each paragraph's span starts where the test wrote the paragraph.
         for (const [i, s] of cut.entries()) {
@@ -61,8 +71,8 @@ describe("a large Markdown file is read in parts that make the one-piece reading
 
   it("the extractors' own parts() make the same spans as extract()", () => {
     const { raw } = paragraphs("\n", false);
-    expect([...(markdownExtractor.parts?.(raw) ?? [])].flatMap((p) => p.spans)).toEqual(
-      markdownExtractor.extract(raw).spans,
+    expect(seen([...(markdownExtractor.parts?.(raw) ?? [])].flatMap((p) => p.spans))).toEqual(
+      seen(markdownExtractor.extract(raw).spans),
     );
     expect(fwmdExtractor.parts).toBeDefined();
   });
@@ -101,7 +111,7 @@ describe("a large Markdown file is read in parts that make the one-piece reading
     expect(cuts.length).toBeGreaterThan(5);
     for (const [, to] of cuts.slice(0, -1))
       expect(fences.some(([a, b]) => to > a && to < b)).toBe(false);
-    expect(spans(raw, true, 300)).toEqual(spans(raw, true, Number.POSITIVE_INFINITY));
+    expect(seen(spans(raw, true, 300))).toEqual(seen(spans(raw, true, Number.POSITIVE_INFINITY)));
     // Plain Markdown still refuses to cut at a fence.
     expect(partsOf(raw, 300)).toHaveLength(1);
   });
@@ -227,7 +237,7 @@ describe("the scan for cuts is spread between the parts (#442)", () => {
     expect(partsOf(raw, 300, false)).toEqual([[0, raw.length]]);
     expect(oldPartsOf(raw, 300, false)).toEqual([[0, raw.length]]);
     expect([...partBounds(raw, 300, true)]).toEqual([[0, raw.length]]);
-    expect(spans(raw, false, 300)).toEqual(spans(raw, false, Number.POSITIVE_INFINITY));
+    expect(seen(spans(raw, false, 300))).toEqual(seen(spans(raw, false, Number.POSITIVE_INFINITY)));
     // The parser reads each CR as a line end, so the paragraphs are all found.
     expect(spans(raw, false, 300)).toHaveLength(300);
   });
@@ -269,6 +279,16 @@ describe("blocks share working arrays, and a block does not read what the one be
     // `a` is code, so it is a marker (no text): the markers sit where the next block's text will be.
     const raw = "`a` `b` `c` `d` word\n\nab cd\n";
     expect(read(raw, false).map((s) => s.text)).toEqual(["word", "ab cd"]);
+  });
+
+  it("spans of one language share its set, and the set is not for changing", () => {
+    const raw = "---\nfwmd: 1\nvernacular: ta\n---\n\n[மரம்]{.v} and [வீடு]{.v}, [tree]{lang=en}\n";
+    const found = read(raw, true);
+    const ta = found.filter((s) => s.languages?.[0] === "ta");
+    expect(ta).toHaveLength(2);
+    expect(ta[0]?.languages).toBe(ta[1]?.languages);
+    expect(Object.isFrozen(ta[0]?.languages)).toBe(true);
+    expect(found.find((s) => s.languages?.[0] === "en")?.languages).toEqual(["en"]);
   });
 
   it("an escape, an entity and a marker in one block keep their checkpoints and raw ranges", () => {

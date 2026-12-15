@@ -20,11 +20,16 @@ export interface Unit {
 const SEG = 4;
 
 class SegmentMap implements OffsetMap {
-  private readonly segs: readonly number[];
+  /** The segments are `segs[from, to)`: a map's own array, or its stretch of a pool's chunk. */
+  private readonly segs: ArrayLike<number>;
+  private readonly from: number;
+  private readonly to: number;
   private readonly length: number;
   private readonly endRaw: number;
-  constructor(segs: readonly number[], length: number, endRaw: number) {
+  constructor(segs: ArrayLike<number>, from: number, to: number, length: number, endRaw: number) {
     this.segs = segs;
+    this.from = from;
+    this.to = to;
     this.length = length;
     this.endRaw = endRaw;
   }
@@ -32,7 +37,7 @@ class SegmentMap implements OffsetMap {
   /** `[decodedIndex, rawOffset]` of each segment, made when asked: no reader of a span's text needs them. */
   get checkpoints(): readonly (readonly [number, number])[] {
     const out: (readonly [number, number])[] = [];
-    for (let k = 0; k < this.segs.length; k += SEG)
+    for (let k = this.from; k < this.to; k += SEG)
       out.push([this.segs[k] as number, this.segs[k + 1] as number] as const);
     return out;
   }
@@ -40,10 +45,10 @@ class SegmentMap implements OffsetMap {
   /** The index in `segs` of the segment holding decoded unit `i`, or -1. */
   private find(i: number): number {
     let lo = 0;
-    let hi = this.segs.length / SEG - 1;
+    let hi = (this.to - this.from) / SEG - 1;
     while (lo <= hi) {
       const mid = (lo + hi) >> 1;
-      const at = mid * SEG;
+      const at = this.from + mid * SEG;
       const decoded = this.segs[at] as number;
       if (i < decoded) hi = mid - 1;
       else if (i >= decoded + (this.segs[at + 2] as number)) lo = mid + 1;
@@ -82,11 +87,44 @@ class SegmentMap implements OffsetMap {
   }
 }
 
+/**
+ * Room for the segments of many maps in a few typed arrays, so a map is one object and not an object and an array: a
+ * 5 MB Guide holds 140,000 maps, and what the host keeps is what its major collections walk (#442).
+ */
+export class SegmentPool {
+  private chunk = new Int32Array(0);
+  private used = 0;
+
+  /** `count` free slots: the chunk they are in, and where. */
+  take(count: number): [Int32Array, number] {
+    if (this.used + count > this.chunk.length) {
+      this.chunk = new Int32Array(Math.max(count, 4096));
+      this.used = 0;
+    }
+    const at = this.used;
+    this.used += count;
+    return [this.chunk, at];
+  }
+}
+
 /** Builds a map from units in decoded order; contiguous literals merge into one checkpoint. */
 export class OffsetMapBuilder {
   private readonly segs: number[] = [];
   private length = 0;
   private endRaw = 0;
+  private readonly pool: SegmentPool | undefined;
+
+  /** With a `pool` the built maps keep their segments in it, and the builder can be `reset` and used again. */
+  constructor(pool?: SegmentPool) {
+    this.pool = pool;
+  }
+
+  /** Empties the builder for the next map; the maps already built are not changed. */
+  reset(): void {
+    this.segs.length = 0;
+    this.length = 0;
+    this.endRaw = 0;
+  }
 
   push(u: Unit): void {
     this.add(u.text.length, u.raw, u.rawLength);
@@ -112,8 +150,14 @@ export class OffsetMapBuilder {
   }
 
   build(): OffsetMap {
+    if (this.pool) {
+      const [chunk, at] = this.pool.take(this.segs.length);
+      for (let k = 0; k < this.segs.length; k++) chunk[at + k] = this.segs[k] as number;
+      return new SegmentMap(chunk, at, at + this.segs.length, this.length, this.endRaw);
+    }
     // A copy of exactly the size: a pushed-to array keeps room for 17 numbers, and the map is kept as long as the span.
-    return new SegmentMap(this.segs.slice(), this.length, this.endRaw);
+    const own = this.segs.slice();
+    return new SegmentMap(own, 0, own.length, this.length, this.endRaw);
   }
 }
 
@@ -121,6 +165,8 @@ export class OffsetMapBuilder {
 export function identityMap(rawStart: number, length: number): OffsetMap {
   return new SegmentMap(
     length === 0 ? [] : [0, rawStart, length, length],
+    0,
+    length === 0 ? 0 : SEG,
     length,
     rawStart + length,
   );

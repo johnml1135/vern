@@ -1,6 +1,7 @@
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import { describe, expect, it } from "vitest";
 import type { Span } from "../src/index.ts";
+import { SegmentPool } from "../src/offset-map.ts";
 import {
   androidStringsExtractor,
   fwmdExtractor,
@@ -473,5 +474,62 @@ describe("XML and JSON offset maps round trip (seeded)", () => {
         throw new Error(`json seed ${seed} raw ${JSON.stringify(raw)}: ${e}`);
       }
     }
+  });
+});
+
+describe("maps built in a pool are the maps built alone (#442)", () => {
+  // Literals that merge, an escape (2 raw for 1 decoded), an entity (5 raw for 1), and a gap in the raw text.
+  const units = [
+    [1, 0, 1],
+    [1, 1, 1],
+    [1, 2, 2],
+    [1, 4, 1],
+    [2, 5, 5],
+    [1, 12, 1],
+    [1, 13, 1],
+  ] as const;
+  const build = (pool?: SegmentPool, count = units.length) => {
+    const b = new OffsetMapBuilder(pool);
+    for (const [len, raw, rawLen] of units.slice(0, count)) b.add(len, raw, rawLen);
+    return b.build();
+  };
+  const probe = (m: ReturnType<typeof build>, length: number) => ({
+    checkpoints: m.checkpoints,
+    raws: Array.from({ length: length + 1 }, (_, i) => m.toRaw(i)),
+    ranges: Array.from({ length: length }, (_, i) => m.rangeToRaw([i, i + 1])),
+  });
+  it("gives the same checkpoints, raw offsets and ranges, over many maps that share a chunk", () => {
+    const pool = new SegmentPool();
+    const alone = probe(build(), 8);
+    const many = Array.from({ length: 2000 }, () => build(pool));
+    for (const m of many) expect(probe(m, 8)).toEqual(alone);
+  });
+  it("a builder that is reset does not change the maps it built before", () => {
+    const pool = new SegmentPool();
+    const b = new OffsetMapBuilder(pool);
+    b.add(3, 10, 3);
+    const first = b.build();
+    b.reset();
+    b.add(2, 50, 4);
+    b.add(1, 54, 1);
+    const second = b.build();
+    expect(first.checkpoints).toEqual([[0, 10]]);
+    expect(first.toRaw(1)).toBe(11);
+    expect(first.toRaw(3)).toBe(13);
+    expect(second.checkpoints).toEqual([
+      [0, 50],
+      [2, 54],
+    ]);
+    expect(second.rangeToRaw([0, 3])).toEqual([50, 55]);
+  });
+  it("a map larger than a chunk gets a chunk of its own", () => {
+    const pool = new SegmentPool();
+    const b = new OffsetMapBuilder(pool);
+    // Every second unit is an escape, so no two merge: 3,000 segments of 4 numbers each.
+    for (let i = 0; i < 3_000; i++) b.add(1, i * 3, 2);
+    const m = b.build();
+    expect(m.checkpoints).toHaveLength(3_000);
+    expect(m.toRaw(2_999)).toBe(2_999 * 3);
+    expect(build(pool).toRaw(2)).toBe(2);
   });
 });

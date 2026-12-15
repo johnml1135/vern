@@ -4,7 +4,7 @@ import type { Nodes, PhrasingContent, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
-import { OffsetMapBuilder, spanFromUnits, type Unit } from "./offset-map.ts";
+import { OffsetMapBuilder, SegmentPool, spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Diagnostic, Extraction, Extractor, Span } from "./types.ts";
 
 const TEXT = 0;
@@ -318,6 +318,20 @@ function divRegions(raw: string, lang: Lang): DivRegion[] {
  * and an array each per block is the allocation that drives the host's garbage collection (#442). The result of a block
  * is read before the next block is made, so one set is enough.
  */
+const pool = new SegmentPool();
+const builder = new OffsetMapBuilder(pool);
+/** The language sets spans have, one array for each tag: a span's set is not changed by anyone, and 140,000 spans do not need 140,000 arrays. */
+const languageSets = new Map<string, string[]>();
+function languageSet(tag: string): string[] {
+  let set = languageSets.get(tag);
+  if (!set) {
+    set = Object.freeze([tag]) as string[];
+    // Tags come from a file's own markup: a file of thousands of tags does not make the table grow without bound.
+    if (languageSets.size < 256) languageSets.set(tag, set);
+  }
+  return set;
+}
+
 const scratch = {
   sc: new Uint16Array(256),
   removed: new Uint8Array(256),
@@ -431,7 +445,8 @@ function toSpans(u: Units, marked?: Marked): Span[] {
     while (a < b && (skipped(a) || blank(a))) a++;
     while (b > a && (skipped(b - 1) || blank(b - 1))) b--;
     if (a >= b) return;
-    const map = new OffsetMapBuilder();
+    const map = builder;
+    map.reset();
     const need = (coff[b] as number) - (coff[a] as number);
     if (scratch.codes.length < need)
       scratch.codes = new Uint16Array(Math.max(need, scratch.codes.length * 2));
@@ -454,7 +469,9 @@ function toSpans(u: Units, marked?: Marked): Span[] {
       (u.raw[to] as number) + (u.rawLen[to] as number),
     ];
     const m = map.build();
-    spans.push(curLang ? { text, raw, map: m, languages: [curLang] } : { text, raw, map: m });
+    spans.push(
+      curLang ? { text, raw, map: m, languages: languageSet(curLang) } : { text, raw, map: m },
+    );
   };
   for (let k = 0; k < u.n; k++) {
     if (marked?.removed[k] === 1) continue;
