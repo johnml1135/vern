@@ -1,0 +1,23 @@
+[
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 6,
+    "column": 83,
+    "endColumn": 86
+  },
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 8,
+    "column": 72,
+    "endColumn": 75
+  },
+  {
+    "severity": "error",
+    "code": "fwmd.lang.duplicate",
+    "line": 8,
+    "column": 85,
+    "endColumn": 98
+  }
+]

@@ -4,45 +4,18 @@ import {
   type FwmdDocument,
   type GuideChecks,
   type InterlinearCheck,
-  numberExamples,
-  type Run,
   type WritingSystem,
 } from "@vern/fwmd";
-import {
-  createContext,
-  createElement,
-  Fragment,
-  type ReactNode,
-  useContext,
-  useState,
-} from "react";
-import {
-  fenceCardSpec,
-  glossSpec,
-  h,
-  paragraphSpec,
-  queryResultSpec,
-  runSpec,
-  runStyle,
-  type Spec,
-  systemOf,
-  tableSpec,
-  unreadNoteSpec,
-  withBreaks,
-} from "./guide-elements.ts";
+import { Fragment, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createElement } from "react";
+import { h, runStyle, type Spec, systemOf, unreadNoteSpec, withBreaks, fenceCardSpec, queryResultSpec } from "./guide-elements.ts";
+import { type ProjectWritingSystems, renderGuideBlocks } from "./guide-html.ts";
 import type { GuideQueryResult, GuideReference } from "./protocol.ts";
 import "./primitives/theme.css";
 import "./GuideView.css";
 
 type Systems = Record<string, WritingSystem>;
 
-/** The labels of the document's numbered examples by id (`2`, `2b`): a link written `(2)` to one shows its number (R-L2-8). */
-const ExampleLabels = createContext<ReadonlyMap<string, string>>(new Map());
-
-/**
- * A card from the shared element description (guide-elements.ts), as React elements. The live editor draws the same
- * description as plain DOM, so this file holds no markup of a gloss, a table, a query or a definition card of its own.
- */
 function Described({ spec }: { spec: Spec }): ReactNode {
   return describe(spec);
 }
@@ -59,43 +32,6 @@ function describe(spec: Spec | string): ReactNode {
     else props.style = Object.fromEntries(Object.entries(v).map(([p, x]) => [camel(p), x]));
   }
   return createElement(spec.tag, props, ...spec.children.map(describe));
-}
-
-function RunView({ run, systems }: { run: Run; systems: Systems }) {
-  return <Described spec={runSpec(run, systems, useContext(ExampleLabels))} />;
-}
-
-function Runs({ runs, systems }: { runs: Run[]; systems: Systems }) {
-  return (
-    <>
-      {runs.map((r, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: runs have no identity of their own
-        <RunView key={i} run={r} systems={systems} />
-      ))}
-    </>
-  );
-}
-
-function Paragraph({ runs, systems }: { runs: Run[]; systems: Systems }) {
-  return <Described spec={paragraphSpec(runs, systems, useContext(ExampleLabels))} />;
-}
-
-/** A gloss from the shared description; the label is the number as shown. */
-function Gloss({
-  block,
-  doc,
-  systems,
-  label,
-  check,
-}: {
-  block: Parameters<typeof glossSpec>[0];
-  doc: FwmdDocument;
-  systems: Systems;
-  label: string | undefined;
-  check: InterlinearCheck | undefined;
-}) {
-  const defaults = { vernacular: doc.vernacular, analysis: doc.analysis };
-  return <Described spec={glossSpec(block, defaults, systems, label, check)} />;
 }
 
 const joinMorphs = (r: { morphemes: string[]; glosses: string[] }) =>
@@ -174,150 +110,96 @@ function EngineCheck({ check }: { check: InterlinearCheck }) {
   );
 }
 
+/** Which gloss of a block (in document order, valid or not) an engine check is about. */
+function glossSlot(block: Block, check: InterlinearCheck): number {
+  if (block.kind === "example")
+    return block.children.slice(0, check.member ?? 0).filter((c) => c.kind === "gloss").length;
+  if (block.kind === "list" && check.item) {
+    const before = block.items.slice(0, check.item.item).reduce((n, it) => n + (it.glosses?.length ?? 0), 0);
+    return before + check.item.gloss;
+  }
+  return 0;
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  agrees: "agrees with the engine",
+  "morphemes-differ": "no analysis uses these morphemes",
+  "glosses-differ": "morphemes found, glosses differ",
+  "not-parsing": "no analysis",
+  unchecked: "not checked",
+};
+
+/**
+ * The text of one block, as markdown-it-fwmd drew it. The engine's verdict on each word is marked on the word's
+ * cell afterwards (the plugin's HTML has no place for it), and the verdict's own aside follows the block.
+ */
+function TextHtml({
+  html,
+  block,
+  checks,
+}: {
+  html: string;
+  block: Block;
+  checks: InterlinearCheck[];
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the markup is replaced when html changes, and the marks with it
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const glosses = [...root.querySelectorAll("table.gloss, pre.gloss-invalid")];
+    for (const c of checks) {
+      const cells = glosses[glossSlot(block, c)]?.querySelectorAll("tr.tx > td");
+      for (const col of c.columns) {
+        const cell = cells?.[col.index];
+        if (!cell) continue;
+        cell.setAttribute("data-check", col.status);
+        cell.setAttribute("title", col.reason ?? STATUS_LABEL[col.status] ?? col.status);
+      }
+    }
+  }, [html, checks, block]);
+  // The plugin escapes raw HTML (html: false), so this string holds only markup it wrote itself.
+  // biome-ignore lint/security/noDangerouslySetInnerHtml: see above
+  return <div ref={ref} className="vern-guide-html" dangerouslySetInnerHTML={{ __html: html }} />;
+}
+
 function BlockView({
   block,
-  systems,
+  html,
   index,
   checks,
   query,
-  doc,
-  numbering,
 }: {
   block: Block;
-  systems: Systems;
+  html: string | undefined;
   index: number;
-  doc: FwmdDocument;
-  numbering: ReturnType<typeof numberExamples>;
   checks: GuideChecks | undefined;
   query: GuideQueryResult | undefined;
 }) {
-  const labels = useContext(ExampleLabels);
-  switch (block.kind) {
-    case "paragraph":
-      return <Paragraph runs={block.runs} systems={systems} />;
-    case "heading": {
-      const Tag = `h${block.level}` as "h1" | "h2" | "h3";
-      return (
-        <Tag {...(block.guid ? { id: `guid-${block.guid}`, "data-guid": block.guid } : {})}>
-          <Runs runs={block.runs} systems={systems} />
-        </Tag>
-      );
-    }
-    case "list": {
-      const Tag = block.ordered ? "ol" : "ul";
-      return (
-        <Tag>
-          {block.items.map((it, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: items are positional
-            <li key={i}>
-              <Runs runs={it.runs} systems={systems} />
-              {it.glosses?.map((g, k) => {
-                const check = checks?.interlinears.find(
-                  (x) => x.block === index && x.item?.item === i && x.item.gloss === k,
-                );
-                const n = numbering.inItems.get(g);
-                return (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: glosses are positional
-                  <Fragment key={k}>
-                    <Gloss
-                      block={g}
-                      doc={doc}
-                      systems={systems}
-                      label={n ? `(${n})` : undefined}
-                      check={check}
-                    />
-                    {check && checks ? <EngineCheck check={check} /> : null}
-                  </Fragment>
-                );
-              })}
-            </li>
-          ))}
-        </Tag>
-      );
-    }
-    case "quote":
-      return (
-        <blockquote>
-          <Runs runs={block.runs} systems={systems} />
-        </blockquote>
-      );
-    case "div":
-      return (
-        <div
-          className="vern-guide-div"
-          data-style={block.style}
-          {...(block.lang !== undefined ? { lang: block.lang } : {})}
-          {...(systemOf(systems, block.lang ?? "", block.dir).dir
-            ? { dir: systemOf(systems, block.lang ?? "", block.dir).dir }
-            : {})}
-        >
-          {block.paragraphs.map((p, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: paragraphs are positional
-            <Paragraph key={i} runs={p.runs} systems={systems} />
-          ))}
-        </div>
-      );
-    case "table":
-      return <Described spec={tableSpec(block, systems, labels)} />;
-    case "gloss": {
-      const check = checks?.interlinears.find((c) => c.block === index && c.member === undefined);
-      const n = numbering.blocks[index];
-      return (
-        <>
-          <Gloss
-            block={block}
-            doc={doc}
-            systems={systems}
-            label={n ? `(${n})` : undefined}
-            check={check}
-          />
-          {check && checks ? <EngineCheck check={check} /> : null}
-        </>
-      );
-    }
-    case "example": {
-      const n = numbering.blocks[index];
-      return (
-        <div className="vern-guide-example" {...(block.id ? { id: block.id } : {})}>
-          {n ? <span className="vern-guide-example-number">({n})</span> : null}
-          {block.children.map((c, k) => {
-            if (c.kind === "paragraph")
-              // biome-ignore lint/suspicious/noArrayIndexKey: children are positional
-              return <Paragraph key={k} runs={c.runs} systems={systems} />;
-            const letter = numbering.members[index]?.[k];
-            const check = checks?.interlinears.find((x) => x.block === index && x.member === k);
-            return (
-              // biome-ignore lint/suspicious/noArrayIndexKey: children are positional
-              <div className="vern-guide-example-member" key={k}>
-                <Gloss
-                  block={c}
-                  doc={doc}
-                  systems={systems}
-                  label={letter ? `${letter}.` : undefined}
-                  check={check}
-                />
-                {check && checks ? <EngineCheck check={check} /> : null}
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
-    case "fence": {
-      const why = checks?.unsupported.find((u) => u.block === index);
-      return (
-        <>
-          <Described spec={fenceCardSpec(block)} />
-          {query ? <Described spec={queryResultSpec(query)} /> : null}
-          {why ? (
-            <aside className="vern-guide-check" aria-label="Not run in Vern" data-source="engine">
-              <strong>Not run in Vern.</strong> {why.reason}
-            </aside>
-          ) : null}
-        </>
-      );
-    }
+  const mine = useMemo(
+    () => checks?.interlinears.filter((c) => c.block === index) ?? [],
+    [checks, index],
+  );
+  if (block.kind === "fence") {
+    const why = checks?.unsupported.find((u) => u.block === index);
+    return (
+      <>
+        <Described spec={fenceCardSpec(block)} />
+        {query ? <Described spec={queryResultSpec(query)} /> : null}
+        {why ? (
+          <aside className="vern-guide-check" aria-label="Not run in Vern" data-source="engine">
+            <strong>Not run in Vern.</strong> {why.reason}
+          </aside>
+        ) : null}
+      </>
+    );
   }
+  return (
+    <>
+      {html !== undefined ? <TextHtml html={html} block={block} checks={mine} /> : null}
+      {checks ? mine.map((c, i) => <EngineCheck key={`${c.member ?? ""}.${c.item?.item ?? ""}.${c.item?.gloss ?? ""}.${i}`} check={c} />) : null}
+    </>
+  );
 }
 
 /** A FieldWorks text the Guide links to: its own aside, read only, with where it comes from. */
@@ -411,63 +293,62 @@ export function GuideView({
   checks,
   references,
   queries,
-  numbered = true,
+  projectWritingSystems,
   onRunChecks,
-  firstLabel,
 }: {
-  /** Shows a "Run checks" button that starts the engines and checks again (the preview passes it; a one-block widget does not). */
+  /** Shows a "Run checks" button that starts the engines and checks again (the preview passes it). */
   onRunChecks?: (() => Promise<{ state: string }>) | undefined;
+  /** The document the reader made (it carries its source text). */
   document: FwmdDocument;
-  /** For a one-block view of a gloss: the number the whole document gives it (`2`, or `2b` in a group), shown as `(2)`. */
-  firstLabel?: string | undefined;
-  /** False for a one-block view (the live editor's widget), where a number counted from 1 would be wrong. */
-  numbered?: boolean;
   /** The engine's read-only verdicts on the examples; drawn beside the blocks, never in them. */
   checks?: GuideChecks | undefined;
   /** FieldWorks text the links name, by lower-case guid; shown read only after the block that links to it. */
   references?: Record<string, GuideReference> | undefined;
   /** The live results of the `motif-query` blocks, by block; drawn after the block's own card, read only. */
   queries?: readonly GuideQueryResult[] | undefined;
+  /** The open project's writing systems, for the tags the Guide does not declare. */
+  projectWritingSystems?: ProjectWritingSystems | undefined;
 }) {
   const systems: Systems = document.frontMatter?.writingSystems ?? {};
   const unread = unreadNoteSpec(document.findings);
-  const numbering = numberExamples(document);
-  if (!numbered) {
-    numbering.byId.clear();
-    numbering.blocks.fill(undefined);
-    if (firstLabel !== undefined) numbering.blocks[0] = firstLabel;
-  }
+  const html = useMemo(
+    () => renderGuideBlocks(document, projectWritingSystems),
+    [document, projectWritingSystems],
+  );
   return (
-    <ExampleLabels.Provider value={numbering.byId}>
-      <article className="vern-guide" aria-label="Guide">
-        {onRunChecks ? <RunChecksButton run={onRunChecks} /> : null}
-        {unread ? <Described spec={unread} /> : null}
-        {checks?.note ? (
-          <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">
-            {checks.note}
-          </aside>
-        ) : null}
-        {document.blocks.map((b, i) => (
+    <article className="vern-guide" aria-label="Guide">
+      {onRunChecks ? <RunChecksButton run={onRunChecks} /> : null}
+      {unread ? <Described spec={unread} /> : null}
+      {checks?.note ? (
+        <aside className="vern-guide-check" aria-label="Engine check note" data-source="engine">
+          {checks.note}
+        </aside>
+      ) : null}
+      {document.blocks.map((b, i) => (
+        <div
           // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional
-          <div key={i} className="vern-guide-block" data-block={i}>
-            <BlockView
-              block={b}
-              systems={systems}
-              index={i}
-              doc={document}
-              numbering={numbering}
-              checks={checks}
-              query={queries?.find((q) => q.block === i)}
-            />
-            {references
-              ? blockLinkGuids(b).flatMap((g) => {
-                  const r = references[g.toLowerCase()];
-                  return r ? [<ReferenceView key={g} reference={r} systems={systems} />] : [];
-                })
-              : null}
-          </div>
-        ))}
-      </article>
-    </ExampleLabels.Provider>
+          key={i}
+          className="vern-guide-block"
+          data-block={i}
+          {...(b.kind === "heading" && b.guid
+            ? { id: `guid-${b.guid}`, "data-guid": b.guid }
+            : {})}
+        >
+          <BlockView
+            block={b}
+            html={html[i]}
+            index={i}
+            checks={checks}
+            query={queries?.find((q) => q.block === i)}
+          />
+          {references
+            ? blockLinkGuids(b).flatMap((g) => {
+                const r = references[g.toLowerCase()];
+                return r ? [<ReferenceView key={g} reference={r} systems={systems} />] : [];
+              })
+            : null}
+        </div>
+      ))}
+    </article>
   );
 }

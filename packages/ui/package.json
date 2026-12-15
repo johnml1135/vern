@@ -27,9 +27,11 @@
   },
   "dependencies": {
     "@vern/engine": "*",
-    "@vscode/codicons": "^0.0.45",
+    "@vern/fieldworks": "*",
     "@vern/fwmd": "*",
-    "@vern/fieldworks": "*"
+    "@vscode/codicons": "^0.0.45",
+    "markdown-it": "^14.3.4",
+    "markdown-it-fwmd": "0.2.0"
   },
   "peerDependencies": {
     "react": "^19",

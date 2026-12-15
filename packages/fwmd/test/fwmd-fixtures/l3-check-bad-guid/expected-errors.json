@@ -1,0 +1,9 @@
+[
+  {
+    "severity": "error",
+    "code": "fwmd.link.bad-guid",
+    "line": 1,
+    "column": 40,
+    "endColumn": 50
+  }
+]

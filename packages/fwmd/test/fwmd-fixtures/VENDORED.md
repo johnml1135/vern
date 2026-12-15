@@ -1,13 +1,10 @@
 # Vendored FWMD fixtures
 
-`l1-*/input.md` and `expected-errors.json` come from johnml1135/Fieldworks-Linguistic-Markdown at commit
-`59e02a4` (`fixtures/`), the authority for FWMD L1. Vern runs the reader and its `fwmd.*` findings against them in
-`../fwmd-l1.test.ts`; the HTML is not copied because vern does not render through FWMD yet (#318). Never edit them by
-hand: copy the directories again from a newer FWMD commit and change the sha here.
+Source: johnml1135/Fieldworks-Linguistic-Markdown, commit `723312dd6bf662da680b22d76132884981116b93` (`fixtures/l0..l3-*`: `input.md`,
+`expected.html`, `expected-errors.json`). The standard's `fixtures/status.yaml` is not copied: that repository owns it.
 
-Known difference: FWMD's check mode reports `fwmd.version.unsupported` on line 1 (the front matter's start); vern
-reports it on the `fwmd:` line, as Motif's fixtures do. The test compares that code only.
+`../fwmd-conformance.test.ts` runs them: check parity for the `fwmd.*` codes against `@vern/fwmd`, and render parity
+of the Guide preview's text (`@vern/ui` `renderGuideBlocks`, markdown-it-fwmd) against `expected.html`. Cases vern
+does not meet are named, with reasons, in `../fwmd-conformance-gaps.json`.
 
-The `l2-*` fixtures (`input.md` and `expected-errors.json`; the gloss fence, example groups and numbering) come from
-the same repository at commit `723312d`. The `l1-*` ones stay at `59e02a4`: FWMD has since added l1 cases (columns,
-likely-script, keyboard) vern does not read yet. `../gloss.test.ts` and `../fwmd-l1.test.ts` run the l2 ones.
+Refresh: `scripts/vendor-fwmd-standard-fixtures.sh <fwmd-sha>`. Never edit the vendored files by hand.

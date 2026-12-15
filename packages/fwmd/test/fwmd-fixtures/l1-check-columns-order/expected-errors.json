@@ -1,0 +1,44 @@
+[
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 1,
+    "column": 65,
+    "endColumn": 68
+  },
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 1,
+    "column": 79,
+    "endColumn": 82
+  },
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 1,
+    "column": 93,
+    "endColumn": 96
+  },
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 3,
+    "column": 68,
+    "endColumn": 71
+  },
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 3,
+    "column": 55,
+    "endColumn": 58
+  },
+  {
+    "severity": "error",
+    "code": "fwmd.lang.invalid-tag",
+    "line": 5,
+    "column": 91,
+    "endColumn": 94
+  }
+]

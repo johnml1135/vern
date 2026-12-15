@@ -1,0 +1,22 @@
+[
+  {
+    "severity": "warning",
+    "code": "fwmd.ws.bad-keyboard",
+    "line": 7
+  },
+  {
+    "severity": "warning",
+    "code": "fwmd.ws.bad-keyboard",
+    "line": 12
+  },
+  {
+    "severity": "warning",
+    "code": "fwmd.ws.bad-keyboard",
+    "line": 13
+  },
+  {
+    "severity": "warning",
+    "code": "fwmd.ws.bad-keyboard",
+    "line": 15
+  }
+]

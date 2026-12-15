@@ -229,3 +229,69 @@
   font-family: var(--vern-font);
   font-size: 0.85em;
 }
+
+/* The Guide's text as markdown-it-fwmd draws it (#318): its own classes, styled here. */
+.vern-guide-html .example,
+.vern-guide-html .example-member {
+  margin: 0.8em 0;
+}
+.vern-guide-html .example-member {
+  margin-inline-start: 1.5em;
+}
+.vern-guide-html .example-number,
+.vern-guide-html .example-letter {
+  color: var(--vern-muted);
+  margin-inline-end: 0.6em;
+}
+.vern-guide-html table {
+  border-collapse: collapse;
+  margin: 0.8em 0;
+}
+.vern-guide-html table th,
+.vern-guide-html table td {
+  border: 1px solid var(--vern-border);
+  padding: 2px 8px;
+  text-align: start;
+}
+.vern-guide-html table.gloss td {
+  border: 0;
+  padding: 0 8px 0 0;
+  white-space: nowrap;
+}
+.vern-guide-html table.gloss tr.ge td,
+.vern-guide-html table.gloss tr.ps td {
+  color: var(--vern-muted);
+}
+.vern-guide-html table.gloss tr.ft td,
+.vern-guide-html table.gloss tr.lt td,
+.vern-guide-html table.gloss tr.nt td {
+  font-style: italic;
+}
+.vern-guide-html pre.gloss-invalid {
+  font-family: var(--vern-mono);
+  border: 1px dashed var(--vern-border);
+  padding: 4px 8px;
+}
+.vern-guide-html [lang][dir] {
+  unicode-bidi: isolate;
+}
+.vern-guide-html td[data-check]::after {
+  content: "";
+  display: block;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: var(--vern-muted);
+}
+.vern-guide-html td[data-check="agrees"]::after {
+  background: var(--vern-ok);
+}
+.vern-guide-html td[data-check="morphemes-differ"]::after,
+.vern-guide-html td[data-check="glosses-differ"]::after,
+.vern-guide-html td[data-check="not-parsing"]::after {
+  background: var(--vern-warn);
+}
+.vern-guide-html td[data-check="unchecked"]::after {
+  background: none;
+  border: 1px dashed var(--vern-border);
+}

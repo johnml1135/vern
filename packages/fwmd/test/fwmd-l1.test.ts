@@ -1,5 +1,5 @@
 // FWMD L1 (language and writing systems), read against the FWMD fixtures vendored in fwmd-fixtures/ (see VENDORED.md) and against the rules their spec sections state. Spec: spec/fwmd.md, "L1. Language and writing systems".
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -28,45 +28,6 @@ const runsOf = (doc: FwmdDocument): Run[] =>
   );
 const codes = (doc: FwmdDocument) =>
   doc.findings.filter((f) => /^(fwmd\.(lang|ws|version)\.|vern\.lang\.)/.test(f.id));
-
-describe("FWMD check fixtures: the same code on the same line", () => {
-  const names = readdirSync(dir).filter((n) => existsSync(join(dir, n, "expected-errors.json")));
-  it("has the L1 and L2 check fixtures", () => {
-    expect(names.filter((n) => n.startsWith("l1-")).length).toBeGreaterThanOrEqual(6);
-    expect(names.filter((n) => n.startsWith("l2-")).length).toBeGreaterThanOrEqual(18);
-  });
-  for (const name of names) {
-    it(name, () => {
-      const want = JSON.parse(readFileSync(join(dir, name, "expected-errors.json"), "utf8")) as {
-        severity: string;
-        code: string;
-        line: number;
-      }[];
-      const got = parse(input(name))
-        .findings.filter((f) => !f.id.startsWith("vern.")) // Motif's layer, not FWMD's checker
-        .map((f) => ({
-          severity: f.severity,
-          code: f.id,
-          line: f.range.start.line + 1,
-        }));
-      // FWMD reports an unsupported version on line 1, vern on the `fwmd:` line (VENDORED.md).
-      const norm = (xs: { severity: string; code: string; line: number }[]) =>
-        xs.map((x) => ({
-          severity: x.severity,
-          code: x.code,
-          line: x.code === "fwmd.version.unsupported" ? 0 : x.line,
-        }));
-      expect(norm(got)).toEqual(norm(want));
-    });
-  }
-  it("the L2 fixtures with no expected errors read with no finding at all", () => {
-    const clean = readdirSync(dir).filter(
-      (n) => n.startsWith("l2-") && !existsSync(join(dir, n, "expected-errors.json")),
-    );
-    expect(clean.length).toBeGreaterThanOrEqual(7);
-    for (const n of clean) expect(parse(input(n)).findings, n).toEqual([]);
-  });
-});
 
 describe("spans and divs carry lang (R-L1-1, R-L1-2, R-L1-11)", () => {
   it("l1-span-lang: a span's tag is the run's language, as written", () => {

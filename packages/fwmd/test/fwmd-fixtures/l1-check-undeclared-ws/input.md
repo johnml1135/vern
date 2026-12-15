@@ -6,7 +6,7 @@ writing-systems:
   seh:
     name: Sena
     font: Charis SIL
-    keyboard: Sena Keyboard
+    keyboard: keyman:sena
     direction: ltr
   ar:
     font: Scheherazade New
