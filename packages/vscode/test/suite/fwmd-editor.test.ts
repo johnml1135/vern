@@ -573,7 +573,6 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       marks.dispose();
     }
     await vscode.commands.executeCommand("workbench.action.files.revert");
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }
   const liveTabs = (uri: vscode.Uri) =>
     vscode.window.tabGroups.all
@@ -600,6 +599,10 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await dirtyProblemsClick("dirty399g.fw.md", "UNSAVEDGROUP399", {
       viewColumn: vscode.ViewColumn.Two,
     });
+    // Leave one group for the tests that follow.
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("workbench.action.editorLayoutSingle");
+    await sleep(1500);
   });
 
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
