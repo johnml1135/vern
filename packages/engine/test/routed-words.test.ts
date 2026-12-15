@@ -301,3 +301,32 @@ describe("FWMD language routing: unmarked text has no language (#316)", () => {
     });
   });
 });
+
+describe("a draft's declared languages route its words (#407)", () => {
+  it("sends an English run of a Tamil draft to no project, and the Tamil to the project", async () => {
+    const { readSource } = await import("@vern/extract");
+    const { makeMixedDocx } = await import("../../extract/test/office-fixtures.ts");
+    const { text, languageRuns } = await readSource("mixed.docx", makeMixedDocx());
+    const TAM = "/cache/tam.fwdata";
+    const { r } = await routing({
+      catalog: [{ project: TAM, vernacular: ["ta"] }],
+      defaultProject: TAM,
+      sources: () => ({ default: "ta" }),
+    });
+    const got = await routedWordsOfText(
+      { path: "mixed.docx", text, ...(languageRuns ? { languageRuns } : {}) },
+      { routing: r },
+    );
+    expect(got.ok).toBe(true);
+    if (!got.ok) return;
+    const words = got.value.words.map((w) => w.text);
+    expect(words).toContain("வந்தேன்");
+    expect(words).not.toContain("went");
+    expect(words).not.toContain("home");
+    expect(words).not.toContain("Habari");
+    expect(got.value.unroutedLanguages.sort()).toEqual(["en-GB", "en-US", "sw-KE"]);
+    // Without the declared languages the same text is all the project's.
+    const plain = await routedWordsOfText({ path: "mixed.docx", text }, { routing: r });
+    expect(plain.ok && plain.value.words.map((w) => w.text)).toContain("went");
+  });
+});
