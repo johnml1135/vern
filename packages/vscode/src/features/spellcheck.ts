@@ -266,6 +266,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       ...suggestSettings(),
       costTable: (lang) => deps.keyboard?.costTable(project, lang),
       suppliedRoots: () => deps.suppliedRoots(project),
+      log: deps.log,
     });
   }
   async function ignoredWords(root: string, lang: string | undefined) {

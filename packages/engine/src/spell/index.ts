@@ -3,6 +3,7 @@ export { mapCheck, mapSuggest } from "./map.ts";
 export {
   PREPARING_MAX_ASKS,
   PREPARING_MAX_MS,
+  refusedByPanGloss,
   SpellCache,
   SpellEngine,
   type SpellEngineOptions,
@@ -10,5 +11,6 @@ export {
   type StemClassLookup,
   type StemLookup,
   type SuggestLookup,
+  withoutKeys,
 } from "./spell-engine.ts";
 export * from "./wordlists.ts";

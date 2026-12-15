@@ -79,6 +79,13 @@ export class SpellCache {
   readonly suggestions = new Map<string, SuggestOutcome>();
   /** Answers of `screen: "unavailable"` seen for this grammar, without a built screen in between. */
   preparing: PreparingState | undefined;
+  /**
+   * The cost-table keys PanGloss refused, by table (`id@version`): left out of every later request, so a refusal is
+   * asked once per session. Kept across grammar changes (a keyboard's keys do not change with the grammar).
+   */
+  readonly refusedKeys = new Map<string, Set<string>>();
+  /** The tables whose dropped keys were already said on the output. */
+  readonly refusalSaid = new Set<string>();
 
   constructor(limit = 20_000) {
     this.#limit = limit;
@@ -135,6 +142,55 @@ export interface SpellEngineOptions {
   suppliedRoots?: () => boolean;
   /** Test seam: milliseconds now. */
   now?: () => number;
+  /** Where a dropped cost-table key is said, once per table and session. */
+  log?: (line: string) => void;
+}
+
+/** What `suggest` answers for a key it refuses: `"costTable.sub.ஐ.ஔ" key "ஔ" must be one lowercase grapheme in NFC ...`. */
+const REFUSED_KEY = /key "([^"]+)" must be one lowercase grapheme/u;
+
+/**
+ * The cost table without the given keys, in every place a key can stand (`sub` rows and columns, `ins`, `del`,
+ * and the pairs of `trans`).
+ */
+export function withoutKeys(table: CostTable, keys: ReadonlySet<string>): CostTable {
+  if (keys.size === 0) return table;
+  const sub: CostTable["sub"] = {};
+  for (const [a, row] of Object.entries(table.sub)) {
+    if (keys.has(a)) continue;
+    const kept = Object.fromEntries(Object.entries(row).filter(([b]) => !keys.has(b)));
+    if (Object.keys(kept).length > 0) sub[a] = kept;
+  }
+  const only = (m: Record<string, number>) =>
+    Object.fromEntries(Object.entries(m).filter(([k]) => !keys.has(k)));
+  return {
+    ...table,
+    sub,
+    ins: only(table.ins),
+    del: only(table.del),
+    trans: Object.fromEntries(
+      Object.entries(table.trans).filter(([k]) => ![...keys].some((x) => k.includes(x))),
+    ),
+  };
+}
+
+/**
+ * The keys PanGloss's current rule refuses that its refusal did not name: a key whose decomposition holds a
+ * spacing mark (Mc, canonical class 0) after its first character, such as Tamil au U+0B94 (U+0B92 U+0BD7) or
+ * U+0BCA (U+0BC6 U+0BBE). PanGloss's `is_mark` ignores such marks, so it counts the key as two graphemes
+ * (sillsdev/PanGloss#1313). A lone U+0BC6 is accepted and stays. Delete this with the PanGloss fix.
+ */
+export function refusedByPanGloss(table: CostTable): Set<string> {
+  const keys = new Set<string>();
+  const add = (k: string) => {
+    if (/.\p{Mc}/u.test(k.normalize("NFD"))) keys.add(k);
+  };
+  for (const [a, row] of Object.entries(table.sub)) {
+    add(a);
+    for (const b of Object.keys(row)) add(b);
+  }
+  for (const k of [...Object.keys(table.ins), ...Object.keys(table.del)]) add(k);
+  return keys;
 }
 
 /**
@@ -154,6 +210,7 @@ export class SpellEngine {
   readonly #costTable: ((language: string | undefined) => CostTable | undefined) | undefined;
   readonly #suppliedRoots: () => boolean;
   readonly #now: () => number;
+  readonly #log: ((line: string) => void) | undefined;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
@@ -165,6 +222,7 @@ export class SpellEngine {
     this.#costTable = opts.costTable;
     this.#suppliedRoots = opts.suppliedRoots ?? (() => false);
     this.#now = opts.now ?? Date.now;
+    this.#log = opts.log;
   }
 
   #identity(): string | undefined {
@@ -259,14 +317,34 @@ export class SpellEngine {
     const key = `${this.#key(word, languages)}\0${this.#max}\0${this.#timeoutMs}\0${slow ? 1 : 2}${table ? `\0${table.id}@${table.version}` : ""}`;
     const hit = this.#cache.suggestions.get(key);
     if (hit) return { kind: "ok", outcome: hit, slow: slowOf(hit, slow) };
-    const r = await this.#engine.suggest(word, {
-      maxSuggestions: this.#max,
-      timeoutMs: this.#timeoutMs,
-      ...(slow ? { maxEdits: 1 } : {}),
-      ...(table ? { costTable: table } : {}),
-      ...(languages?.length ? { languages: [...languages] } : {}),
-      ...(signal ? { signal } : {}),
-    });
+    const tableId = table ? `${table.id}@${table.version}` : undefined;
+    const refused = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
+    let sent = table && refused ? withoutKeys(table, refused) : table;
+    let r = await this.#suggestWith(word, languages, signal, slow, sent);
+    // PanGloss refuses a cost-table key it does not accept and names it: leave out that key and ask again. A refusal
+    // that names no key gets the keys its current rule refuses (sillsdev/PanGloss#1313) once. Never a key it accepts.
+    for (
+      let tries = 0;
+      table && tableId && sent && !r.ok && r.error.code === "bad_request" && tries < 64;
+      tries++
+    ) {
+      const named = REFUSED_KEY.exec(r.error.message)?.[1];
+      const drop = named ? new Set([named]) : refusedByPanGloss(sent);
+      const had = this.#cache.refusedKeys.get(tableId) ?? new Set<string>();
+      const fresh = [...drop].filter((k) => !had.has(k));
+      if (fresh.length === 0) break;
+      for (const k of fresh) had.add(k);
+      this.#cache.refusedKeys.set(tableId, had);
+      sent = withoutKeys(table, had);
+      r = await this.#suggestWith(word, languages, signal, slow, sent);
+    }
+    const dropped = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
+    if (tableId && dropped && dropped.size > 0 && r.ok && !this.#cache.refusalSaid.has(tableId)) {
+      this.#cache.refusalSaid.add(tableId);
+      this.#log?.(
+        `Vern spell: PanGloss refused cost-table keys of ${tableId}, left out for this session: ${[...dropped].join(" ")} (PanGloss#1313)`,
+      );
+    }
     if (!r.ok)
       return r.error.code === "unsupported_op"
         ? { kind: "unavailable" }
@@ -279,6 +357,23 @@ export class SpellEngine {
       slow: preparing ? false : slowOf(r.value, slow),
       ...(preparing ? { preparing: true as const } : {}),
     };
+  }
+
+  #suggestWith(
+    word: string,
+    languages: readonly string[] | undefined,
+    signal: AbortSignal | undefined,
+    slow: boolean,
+    table: CostTable | undefined,
+  ) {
+    return this.#engine.suggest(word, {
+      maxSuggestions: this.#max,
+      timeoutMs: this.#timeoutMs,
+      ...(slow ? { maxEdits: 1 } : {}),
+      ...(table ? { costTable: table } : {}),
+      ...(languages?.length ? { languages: [...languages] } : {}),
+      ...(signal ? { signal } : {}),
+    });
   }
 
   /** Whether this answer is the screen still building: bounded, and never when `unavailable` is permanent. */
