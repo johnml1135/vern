@@ -452,8 +452,8 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
 
         // 3c. #385: words over two lines have no one line to be a link's text: the picker says so and the text is untouched.
         await caretAt(ownLine, 0, 1);
-        await driver.page.keyboard.press("Shift+ArrowDown");
-        await driver.page.keyboard.press("Shift+ArrowDown");
+        // To the end of the document: more than one line however the first one wraps.
+        await driver.page.keyboard.press("Control+Shift+End");
         const beforeTwo = docText();
         await until(
           async () =>
