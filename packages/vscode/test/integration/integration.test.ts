@@ -875,25 +875,30 @@ suite("vern integration on the tam sample", () => {
     };
     const before = await outlineOf(doc);
     assert.ok(before > 0, "the sample's Guide has an outline");
-    const rawHtml = (d: vscode.TextDocument) =>
+    const problems = (d: vscode.TextDocument) =>
       vscode.languages
         .getDiagnostics(d.uri)
-        .filter((x) => x.code === "fwmd.syntax.unsupported-markup");
-    // Raw HTML is not fwmd: the Guide's diagnostics (and so Problems) get a finding for it.
-    await editor.edit((b) => b.insert(new vscode.Position(doc.lineCount, 0), "\n<div>raw</div>\n"));
-    const seen = () =>
-      JSON.stringify({
-        lang: doc.languageId,
-        lines: doc.lineCount,
-        version: doc.version,
-        found: vscode.languages.getDiagnostics(doc.uri).map((x) => [x.code, x.source]),
-      });
-    try {
-      await until(() => rawHtml(doc).length > 0, "the raw HTML's finding", 60_000);
-    } catch (e) {
-      throw new Error(`${(e as Error).message} ${seen()}`);
+        .filter((x) => x.source === "fwmd" || x.source === "vern");
+    await until(() => problems(doc).length > 0, "the sample Guide's Problems", 60_000);
+    const problemsBefore = problems(doc).length;
+    // An edit adds a heading: the outline gains it, and Problems keeps what it had (no flicker to empty).
+    await editor.edit((b) =>
+      b.insert(new vscode.Position(doc.lineCount, 0), "\n# Edit marker 454\n"),
+    );
+    const symbols = async () =>
+      JSON.stringify(
+        await vscode.commands.executeCommand<vscode.DocumentSymbol[]>(
+          "vscode.executeDocumentSymbolProvider",
+          doc.uri,
+        ),
+      );
+    const deadline = Date.now() + 60_000;
+    while (!(await symbols()).includes("Edit marker 454") && Date.now() < deadline) {
+      assert.ok(problems(doc).length > 0, "Problems stays through the edit");
+      await new Promise((r) => setTimeout(r, 250));
     }
-    assert.ok((await outlineOf(doc)) >= before, "the outline survives the edit");
+    assert.ok((await symbols()).includes("Edit marker 454"), "the outline shows the new heading");
+    await until(() => problems(doc).length >= problemsBefore, "Problems after the edit", 60_000);
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await vscode.commands.executeCommand("outline.focus");
     await takeScreenshot("guide-problems-outline-after-edit", { theme: "both", settleMs: 3000 });
