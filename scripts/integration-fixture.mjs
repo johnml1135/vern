@@ -172,13 +172,14 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
   writeFileSync(join(dir, "wordlist/words-56k.txt"), `${list.join("\n")}\n`);
 
   // English prose, JSON and code: files Words and Search read and spell check leaves alone (#224).
-  mkdirSync(join(dir, "notes"), { recursive: true });
+  // They sit beside the workspace folder, not in it: the Words view's direct-read check reads the folder as text only.
+  mkdirSync(join(dir, "..", "notext"), { recursive: true });
   writeFileSync(
-    join(dir, "notes/readme.ts"),
+    join(dir, "../notext/readme.ts"),
     "// The quick brown fox jumps over the lazy dog.\nexport const greeting = 'hello world';\n",
   );
   writeFileSync(
-    join(dir, "notes/data.json"),
+    join(dir, "../notext/data.json"),
     '{"title": "A short english title", "note": "nothing to see here"}\n',
   );
 
@@ -215,14 +216,14 @@ export function generateWorkspace(dir, lemmas, seed = 218, sizes = SIZES) {
 
   return {
     seed,
-    files: sizes.files + 7,
+    files: sizes.files + 5,
     story: { ...STORY, misspellingLine: 1, misspellingColumn: STORY.lines[1].indexOf(MISSPELLING) },
     corpusFiles: sizes.files,
     corpusTokens: tokens,
     storyMd: { ...STORY_MD },
     storyUsfm: { ...STORY_USFM },
     wordListMd: { file: "wordlist/words-56k.md" },
-    notTextFiles: ["notes/readme.ts", "notes/data.json"],
+    notTextFiles: ["../notext/readme.ts", "../notext/data.json"],
     wordList: {
       file: "wordlist/words-56k.txt",
       lines: list.length,
