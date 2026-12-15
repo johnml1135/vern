@@ -48,6 +48,8 @@ const membaca = {
   ],
 } as never;
 
+/** A scope that is never cancelled: the checks need one, these tests do not cancel. */
+const NEVER = new AbortController().signal;
 const P = "/cache/ind.fwdata";
 type Eng = Pick<FakeEngine, "analyze">;
 /** One project (Indonesian) open, with this engine loaded (or not) and this index. */
@@ -55,6 +57,7 @@ const one = (e: Eng | undefined, ix: ReturnType<typeof index> | undefined) => ({
   catalog: [{ project: P, vernacular: ["id"] }],
   defaultProject: P,
   loadedEngine: () => e,
+  signal: NEVER,
   indexOf: () => ix,
 });
 
@@ -224,6 +227,7 @@ describe("an example is checked against the project for its language (#95)", () 
       ],
       defaultProject: IND,
       loadedEngine: (p: string) => (loaded.includes(p) ? engines.get(p) : undefined),
+      signal: NEVER,
       indexOf: (p: string) => (p === IND ? index(LEX) : index([])),
     };
   };

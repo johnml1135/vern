@@ -38,8 +38,8 @@ import { guideReader, isLargeGuide } from "./guide-reader.ts";
 import { guideReferences } from "./guide-references.ts";
 import { type RunOutcome, readGuideLenses, runPlan, startEngines } from "./guide-run.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
-import { mapLensLines, mapOutline } from "./guide-stale.ts";
-import { forgetQueryResults, type GuideState } from "./guide-state.ts";
+import { mapLensLines } from "./guide-stale.ts";
+import { adoptOutline, forgetQueryResults, type GuideState, noteEdit } from "./guide-state.ts";
 import { blockAtLine, lineOfBlock } from "./guide-sync.ts";
 import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
@@ -437,11 +437,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   const outline = async (doc: vscode.TextDocument): Promise<GuideOutline> => {
     const rec = recordOf(doc);
     const r = await readOf(doc);
-    // A read made on the maximum wait can be for an older version: its lines are not this text's, so the outline
-    // carried through the edits stays until a read of this version arrives.
-    const current = r && rec?.isCurrent(r.version) ? r.value.outline : undefined;
-    if (rec && current) stateOf(rec).outline = current;
-    return current ?? (rec && stateOf(rec).outline) ?? { symbols: [], folds: [] };
+    if (!rec) return { symbols: [], folds: [] };
+    // A read made on the maximum wait can be for an older version: its lines are carried through the edits made since.
+    const shown = r
+      ? adoptOutline(stateOf(rec), { outline: r.value.outline, version: r.version }, rec.version)
+      : stateOf(rec).outline;
+    return shown ?? { symbols: [], folds: [] };
   };
   const symbols: vscode.DocumentSymbolProvider = {
     provideDocumentSymbols: async (doc) => (await outline(doc)).symbols.map(toSymbol),
@@ -559,6 +560,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     return line;
   }
 
+  // What the preview's reads and searches stop with: its panel closing, or the document moving on (an edit, a close).
+  let panelScope = new AbortController();
+  const previewScope = (): AbortSignal => {
+    const rec = previewDoc && docs.of(previewDoc);
+    return rec ? rec.scope(panelScope.signal) : panelScope.signal;
+  };
   const handlers: Handlers = {
     "guide.reveal": ({ block }) => {
       revealBlock(block);
@@ -576,7 +583,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
         lastPreview,
         () =>
           previewDoc ? { uri: previewDoc.uri.toString(), version: previewDoc.version } : undefined,
-        deps.grammars(),
+        { ...deps.grammars(), signal: previewScope() },
       ),
     // Read only: runs the queries of the revision the view rendered, over the already-loaded engines.
     "guide.queries": (req) =>
@@ -587,6 +594,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
           previewDoc ? { uri: previewDoc.uri.toString(), version: previewDoc.version } : undefined,
         queryRuns,
         deps.queries(),
+        previewScope(),
         previewDoc?.uri.toString() ?? "",
       ),
     "guide.current": async () => {
@@ -651,6 +659,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       notify();
       return;
     }
+    panelScope = new AbortController();
     panel = openWebviewPanel(context, {
       viewType: "vern.guidePreview",
       title: "Vern: Guide Preview",
@@ -658,7 +667,10 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       script: "guide",
       handlers,
       onCall: (m) => rpcCalls.push(m),
-      onDispose: () => (panel = undefined),
+      onDispose: () => {
+        panelScope.abort();
+        panel = undefined;
+      },
     });
   }
 
@@ -739,11 +751,9 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       if (e.contentChanges.length > 0 && e.document.languageId !== "fwmd") workspaceChanged();
     }),
     // The outline and lenses on screen move with the edit until the next read arrives; the squiggles VS Code moves itself.
-    docs.onChange((rec, changes) => {
-      const st = stateOf(rec);
-      if (st.outline) st.outline = mapOutline(st.outline, changes);
-      if (st.lenses) st.lenses = mapLensLines(st.lenses, changes);
-    }),
+    docs.onChange((rec, changes) =>
+      noteEdit(stateOf(rec), rec.version, changes, (l) => mapLensLines(l, changes)),
+    ),
     deps.shown.onDidChangeShown(refreshAllProblems),
     vscode.window.onDidChangeActiveTextEditor((ed) => {
       if (ed?.document.languageId === "fwmd" && panel) {

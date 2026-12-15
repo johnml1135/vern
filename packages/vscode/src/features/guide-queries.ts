@@ -234,7 +234,7 @@ interface Slot {
   revision: number;
   generation: number;
   abort: AbortController;
-  /** Callers still waiting on the run: one that never passes a signal always counts. The run stops when none is left. */
+  /** Callers still waiting on the run. The run stops when none is left. */
   holders: number;
   done: Promise<GuideQueryResult[] | undefined>;
 }
@@ -278,15 +278,16 @@ export class GuideQueryRuns {
   }
 
   /**
-   * A caller that gives a `signal` leaves the run when it aborts (an edit or a close); the run itself stops only when
-   * every caller has left, so the preview going away does not cancel the Problems panel's search.
+   * Every caller gives the `signal` of its scope (the document's, an edit or a close; the preview's panel) and leaves the
+   * run when it aborts; the run itself stops only when every caller has left, so the preview going away does not cancel
+   * the Problems panel's search, and no run outlives all the callers that wanted it.
    */
   run(
     uri: string,
     revision: number,
     doc: FwmdDocument,
     deps: QueryRunDeps,
-    signal?: AbortSignal,
+    signal: AbortSignal,
   ): Promise<GuideQueryResult[] | undefined> {
     const have = this.#slots.get(uri);
     if (
@@ -322,11 +323,7 @@ export class GuideQueryRuns {
     return done;
   }
 
-  #hold(slot: Slot, signal: AbortSignal | undefined): void {
-    if (!signal) {
-      slot.holders++;
-      return;
-    }
+  #hold(slot: Slot, signal: AbortSignal): void {
     const leave = () => {
       if (--slot.holders <= 0) slot.abort.abort();
     };
@@ -364,6 +361,8 @@ export async function guideQueriesReply(
   live: () => { uri: string; version: number } | undefined,
   runs: GuideQueryRuns,
   deps: QueryRunDeps,
+  /** The preview's scope: its panel closing, or the document moving on, stops the run if no other caller wants it. */
+  signal: AbortSignal,
   /** Which run to share: the editor and the preview read a Guide the same way, so one document is one run. */
   key: string,
 ): Promise<{ revision: number; uri: string; queries: GuideQueryResult[] } | undefined> {
@@ -380,6 +379,6 @@ export async function guideQueriesReply(
   if (!shown || !same()) return undefined;
   if (!shown.document.blocks.some((b) => b.kind === "fence" && b.fence === "motif-query"))
     return { revision: req.revision, uri: req.uri, queries: [] };
-  const queries = await runs.run(key, req.revision, shown.document, deps);
+  const queries = await runs.run(key, req.revision, shown.document, deps, signal);
   return queries && same() ? { revision: req.revision, uri: req.uri, queries } : undefined;
 }

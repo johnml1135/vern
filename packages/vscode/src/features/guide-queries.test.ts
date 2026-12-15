@@ -19,6 +19,9 @@ import {
   searched,
 } from "./guide-queries.ts";
 
+/** A scope that is never cancelled, for tests that do not cancel. */
+const NEVER = new AbortController().signal;
+
 const P = "/cache/ind.fwdata";
 const noLexicon: Lexicon = {
   msasByGloss: () => [],
@@ -200,12 +203,37 @@ describe("guideQueriesReply and GuideQueryRuns", () => {
     const { d } = deps({ search: await loaded() });
     const runs = new GuideQueryRuns();
     const req = { revision: 3, uri: "file:///a.fw.md" };
-    expect((await guideQueriesReply(req, shown(), live(), runs, d, key))?.queries).toHaveLength(1);
-    expect(await guideQueriesReply(req, shown(), live(4), runs, d, key)).toBeUndefined();
     expect(
-      await guideQueriesReply({ ...req, revision: 2 }, shown(), live(2), runs, d, key),
+      (await guideQueriesReply(req, shown(), live(), runs, d, NEVER, key))?.queries,
+    ).toHaveLength(1);
+    expect(await guideQueriesReply(req, shown(), live(4), runs, d, NEVER, key)).toBeUndefined();
+    expect(
+      await guideQueriesReply({ ...req, revision: 2 }, shown(), live(2), runs, d, NEVER, key),
     ).toBeUndefined();
-    expect(await guideQueriesReply(req, undefined, live(), runs, d, key)).toBeUndefined();
+    expect(await guideQueriesReply(req, undefined, live(), runs, d, NEVER, key)).toBeUndefined();
+  });
+
+  test("the preview's scope stops its run when its panel closes, and not another caller's", async () => {
+    const { d, corpus } = deps({ search: await loaded() });
+    const seen: AbortSignal[] = [];
+    // The corpus read never answers until its own signal stops, so the run is in flight when the scope ends.
+    corpus.mockImplementation(((signal: AbortSignal) => {
+      seen.push(signal);
+      return new Promise((resolve) => signal.addEventListener("abort", () => resolve(undefined)));
+    }) as never);
+    const runs = new GuideQueryRuns();
+    const panel = new AbortController();
+    const req = { revision: 3, uri: "file:///a.fw.md" };
+    const preview = guideQueriesReply(req, shown(), live(), runs, d, panel.signal, key);
+    const problems = new AbortController();
+    void runs.run(key, 3, shown().document, d, problems.signal);
+    await Promise.resolve();
+    panel.abort();
+    // Still held by the Problems panel's caller.
+    expect(seen[0]?.aborted).toBe(false);
+    problems.abort();
+    runs.workspaceChanged();
+    expect(await preview).toBeUndefined();
   });
 
   test("runs nothing for a Guide with no query block", async () => {
@@ -217,6 +245,7 @@ describe("guideQueriesReply and GuideQueryRuns", () => {
       live(),
       new GuideQueryRuns(),
       d,
+      NEVER,
       key,
     );
     expect(r?.queries).toEqual([]);
@@ -228,14 +257,17 @@ describe("guideQueriesReply and GuideQueryRuns", () => {
     const { d, corpus } = deps({ search: await loaded() });
     const runs = new GuideQueryRuns();
     const doc = guide(text);
-    const [a, b] = await Promise.all([runs.run(key, 1, doc, d), runs.run(key, 1, doc, d)]);
+    const [a, b] = await Promise.all([
+      runs.run(key, 1, doc, d, NEVER),
+      runs.run(key, 1, doc, d, NEVER),
+    ]);
     expect(a).toBe(b);
     expect(corpus).toHaveBeenCalledTimes(1);
     runs.invalidate();
-    await runs.run(key, 1, doc, d);
+    await runs.run(key, 1, doc, d, NEVER);
     expect(corpus).toHaveBeenCalledTimes(2);
-    const old = runs.run(key, 5, doc, d);
-    const newer = runs.run(key, 6, doc, d);
+    const old = runs.run(key, 5, doc, d, NEVER);
+    const newer = runs.run(key, 6, doc, d, NEVER);
     expect(await newer).toHaveLength(1);
     // The aborted run returns nothing rather than a half answer.
     expect(await old).toBeUndefined();
@@ -263,7 +295,7 @@ describe("guideQueriesReply and GuideQueryRuns", () => {
     const runs = new GuideQueryRuns();
     const preview = new AbortController();
     const first = runs.run(key, 1, doc, two.d, preview.signal);
-    const second = runs.run(key, 1, doc, two.d);
+    const second = runs.run(key, 1, doc, two.d, NEVER);
     preview.abort();
     two.open();
     expect(await second).toHaveLength(1);
@@ -273,7 +305,7 @@ describe("guideQueriesReply and GuideQueryRuns", () => {
   test("a search that throws becomes an error result, not a rejection", async () => {
     const { d } = deps({ search: await loaded() });
     const bad = { ...d, corpus: async () => Promise.reject(new Error("disk gone")) };
-    const r = await new GuideQueryRuns().run(key, 1, guide(text), bad);
+    const r = await new GuideQueryRuns().run(key, 1, guide(text), bad, NEVER);
     expect(r).toEqual([{ block: 0, state: "error", code: "search_failed", message: "disk gone" }]);
   });
 });
@@ -390,11 +422,11 @@ describe("Motif predicates, ignored keys, corpus reuse, passthrough", () => {
     const { d, corpus } = deps({ search: await loaded() });
     const runs = new GuideQueryRuns();
     const doc = guide(query("motif query words --where 'morph(entry:E1)'"));
-    await runs.run("k", 1, doc, d);
-    await runs.run("k", 2, doc, d);
+    await runs.run("k", 1, doc, d, NEVER);
+    await runs.run("k", 2, doc, d, NEVER);
     expect(corpus).toHaveBeenCalledTimes(1);
     runs.workspaceChanged();
-    await runs.run("k", 3, doc, d);
+    await runs.run("k", 3, doc, d, NEVER);
     expect(corpus).toHaveBeenCalledTimes(2);
   });
 
@@ -441,14 +473,14 @@ describe("workspace changes reach what is on screen", () => {
     const { d, corpus } = deps({ search: await loaded() });
     const runs = new GuideQueryRuns();
     const doc = guide(block);
-    const first = await runs.run("k", 1, doc, d);
-    expect(await runs.run("k", 1, doc, d)).toBe(first);
+    const first = await runs.run("k", 1, doc, d, NEVER);
+    expect(await runs.run("k", 1, doc, d, NEVER)).toBe(first);
     runs.workspaceChanged();
     corpus.mockImplementation(async () => ({
       ...corpusOf(),
       files: [{ path: "b.txt", text: "bamoso bamoso bamoso" }],
     }));
-    const second = await runs.run("k", 1, doc, d);
+    const second = await runs.run("k", 1, doc, d, NEVER);
     expect(second).not.toBe(first);
     expect(second?.[0]?.state === "done" && second[0].hits[0]?.occurrences).toBe(3);
   });
@@ -459,11 +491,11 @@ describe("workspace changes reach what is on screen", () => {
     corpus.mockImplementationOnce(() => new Promise<QueryCorpus>((resolve) => (release = resolve)));
     const runs = new GuideQueryRuns();
     const doc = guide(block);
-    const stale = runs.run("k", 1, doc, d);
+    const stale = runs.run("k", 1, doc, d, NEVER);
     runs.workspaceChanged();
     release({ ...corpusOf(), files: [] }); // the partial read finishes after the change
     expect(await stale).toBeUndefined();
-    const fresh = await runs.run("k", 1, doc, d);
+    const fresh = await runs.run("k", 1, doc, d, NEVER);
     expect(fresh?.[0]?.state === "done" && fresh[0].counts.confirmed).toBe(1);
   });
 });

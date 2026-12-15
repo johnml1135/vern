@@ -34,6 +34,7 @@ describe.skipIf(!bin || !fwdata)("live Guide example checks", () => {
       expect((await engine.loadProject(fwdata as string)).ok).toBe(true);
       const index = await ProjectIndex.build(fwdata as string, {});
       const r = await runGuideChecks(parse(GUIDE), {
+        signal: new AbortController().signal,
         catalog: [{ project: fwdata as string, vernacular: ["id"] }],
         defaultProject: fwdata as string,
         loadedEngine: () => engine,

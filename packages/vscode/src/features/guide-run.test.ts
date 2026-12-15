@@ -54,6 +54,7 @@ describe("the plan and the run choose the same project", () => {
     const doc = parse(text);
     const asked: string[] = [];
     await runGuideChecks(doc, {
+      signal: new AbortController().signal,
       catalog: two,
       defaultProject: A,
       loadedEngine: (p) => {
@@ -132,7 +133,9 @@ describe("starting from the Guide", () => {
       signal: new AbortController().signal,
     };
 
-    expect((await runGuideChecks(doc, checkDeps)).state).toBe("engine-not-loaded");
+    expect(
+      (await runGuideChecks(doc, { ...checkDeps, signal: new AbortController().signal })).state,
+    ).toBe("engine-not-loaded");
     expect((await runGuideQueries(doc, queryDeps))[0]).toMatchObject({
       state: "not-loaded",
       reason: "engine-not-loaded",
@@ -148,7 +151,9 @@ describe("starting from the Guide", () => {
     });
     expect(outcome).toEqual({ started: [P], failed: [] });
 
-    expect((await runGuideChecks(doc, checkDeps)).state).toBe("checked");
+    expect(
+      (await runGuideChecks(doc, { ...checkDeps, signal: new AbortController().signal })).state,
+    ).toBe("checked");
     expect((await runGuideQueries(doc, queryDeps))[0]?.state).toBe("done");
   });
 
