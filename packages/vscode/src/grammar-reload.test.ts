@@ -24,29 +24,33 @@ function world() {
     () => {},
     "tam",
   );
-  const docs = new OpenDocuments<
-    { uri: { toString(): string }; version: number; lineCount: number; getText(): string },
-    string,
-    GuideState
-  >({
-    reader: { settleMs: () => 0, maxWaitMs: () => Number.POSITIVE_INFINITY, read: async () => "" },
+  const docs = new OpenDocuments<{
+    uri: { toString(): string };
+    languageId: string;
+    version: number;
+    lineCount: number;
+    getText(): string;
+  }>({ log: () => {} });
+  const guideReads = docs.reader({
+    name: "guide",
     newState: newGuideState,
-    log: () => {},
+    read: async () => "",
   });
   docs.open({
     uri: { toString: () => "file:///guide.fwmd" },
+    languageId: "fwmd",
     version: 7,
     lineCount: 1,
     getText: () => "",
   });
   const rec = docs.get("file:///guide.fwmd");
-  if (rec) rec.state.queries = { version: 7, results: [] };
+  if (rec) guideReads.state(rec).queries = { version: 7, results: [] };
   const guide = {
     get size() {
-      return docs.all().filter((d) => d.state.queries).length;
+      return docs.all().filter((d) => guideReads.state(d).queries).length;
     },
   };
-  const listeners: (() => void)[] = [forgetQueryResultsOf(docs)];
+  const listeners: (() => void)[] = [forgetQueryResultsOf(docs, guideReads)];
   const released: string[] = [];
   let analysisKept = true;
   const targets = () => ({
@@ -77,8 +81,8 @@ function world() {
   };
 }
 
-function forgetQueryResultsOf(docs: Parameters<typeof forgetQueryResults>[0]) {
-  return () => forgetQueryResults(docs);
+function forgetQueryResultsOf<D>(docs: { all(): D[] }, guide: { state(doc: D): GuideState }) {
+  return () => forgetQueryResults(docs, guide);
 }
 
 describe("a reload leaves no answer of the old grammar (#327)", () => {

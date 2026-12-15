@@ -19,7 +19,7 @@ import {
 import { CHECKING_NOTE } from "@vern/fwmd-live/host";
 import type { GuidePreview, GuideQueryResult, GuideRunResult, Handlers } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { type OpenDocument, OpenDocuments, type Read } from "../open-documents.ts";
+import { type Doc, OpenDocuments, type Read } from "../open-documents.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 import { type GuideCheckDeps, guideChecksReply, runGuideChecks } from "./guide-checks.ts";
 import { formatGuide, GUIDE_PARSE as PARSE } from "./guide-format.ts";
@@ -39,7 +39,7 @@ import { guideReferences } from "./guide-references.ts";
 import { type RunOutcome, readGuideLenses, runPlan, startEngines } from "./guide-run.ts";
 import { type GuideNode, guideNodes, itemText, partText, projectOf, slug } from "./guide-source.ts";
 import { mapLensLines, mapOutline } from "./guide-stale.ts";
-import { forgetQueryResults, type GuideState, newGuideState } from "./guide-state.ts";
+import { forgetQueryResults, type GuideState } from "./guide-state.ts";
 import { blockAtLine, lineOfBlock } from "./guide-sync.ts";
 import { registerWorkingCopyCommands } from "./guide-working-copy-commands.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
@@ -190,29 +190,24 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       d.source = "fwmd";
       d.code = "vern.guide-read-failed";
       diagnostics.set(rec.view.uri, [d]);
-      rec.state.omitted = 0;
+      stateOf(rec).omitted = 0;
     },
   );
-  const docs = new OpenDocuments<vscode.TextDocument, GuideAnalysis, GuideState>({
-    reader: guideReader(largeWorker, project),
-    newState: newGuideState,
-    log: deps.log,
-  });
-  type GuideDoc = OpenDocument<vscode.TextDocument, GuideAnalysis, GuideState>;
+  const docs = new OpenDocuments<vscode.TextDocument>({ log: deps.log });
+  const guideReads = docs.reader(guideReader<vscode.TextDocument>(largeWorker, project));
+  type GuideDoc = Doc<vscode.TextDocument>;
+  const stateOf = (rec: GuideDoc): GuideState => guideReads.state(rec);
   context.subscriptions.push({
     dispose: () => {
       docs.dispose();
       largeWorker.dispose();
     },
   });
-  const recordOf = (doc: vscode.TextDocument): GuideDoc | undefined => {
-    const rec = docs.get(doc.uri.toString());
-    return rec?.view === doc ? rec : undefined;
-  };
+  const recordOf = (doc: vscode.TextDocument): GuideDoc | undefined => docs.of(doc);
   /** The read of a document's current version (undefined: the document moved on, closed, or the read was aborted). */
   const readOf = async (doc: vscode.TextDocument): Promise<Read<GuideAnalysis> | undefined> => {
     const rec = recordOf(doc);
-    return rec && docs.read(rec.key, rec.version);
+    return rec && guideReads.read(rec);
   };
   const nodes = (): GuideNode[] => {
     const g = guide();
@@ -268,7 +263,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     // A very large Guide shows its most serious findings: tens of thousands of squiggles cost more than they tell.
     const shown = isLargeGuide(rec.lineCount) ? capFindings(document.findings) : document.findings;
     const found = shown.map(toDiagnostic);
-    rec.state.omitted = document.findings.length - shown.length;
+    stateOf(rec).omitted = document.findings.length - shown.length;
     // Format Document does nothing on an export; say why where the user will look.
     if (isExport) {
       const d = new vscode.Diagnostic(
@@ -293,7 +288,10 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     "Vern is reading this very large Guide in the background. Its checks, outline and numbers arrive when it finishes; you can keep typing.";
   context.subscriptions.push(checkingItem, checkingChanged);
   const isChecking = (doc: vscode.TextDocument) =>
-    docs.get(doc.uri.toString())?.state.checking !== undefined;
+    (() => {
+      const rec = docs.of(doc);
+      return rec !== undefined && stateOf(rec).checking !== undefined;
+    })();
   const updateCheckingItem = () => {
     if (deps.shown.documents().some(isChecking)) checkingItem.show();
     else checkingItem.hide();
@@ -303,18 +301,22 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     deps.shown.onDidChangeShown(updateCheckingItem),
   );
   const stopChecking = (rec: GuideDoc, version?: number) => {
-    const waiting = rec.state.checking;
+    const waiting = stateOf(rec).checking;
     if (waiting === undefined || (version !== undefined && waiting !== version)) return;
-    rec.state.checking = undefined;
+    stateOf(rec).checking = undefined;
     checkingChanged.fire();
   };
   const refreshDiagnostics = (rec: GuideDoc) => {
     const version = rec.version;
-    if (isLargeGuide(rec.lineCount) && !rec.latest() && rec.state.checking === undefined) {
-      rec.state.checking = version;
+    if (
+      isLargeGuide(rec.lineCount) &&
+      !guideReads.latest(rec) &&
+      stateOf(rec).checking === undefined
+    ) {
+      stateOf(rec).checking = version;
       checkingChanged.fire();
     }
-    void docs.read(rec.key, version).then((r) => {
+    void guideReads.read(rec).then((r) => {
       try {
         // The findings are positions in this version's text: a read made for an older one is not published.
         if (r?.version === version) rec.publish(version, () => publishDiagnostics(rec, r.value));
@@ -337,11 +339,11 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     const version = rec.version;
     // An edit or a close aborts this version's signal: the checks' engine calls and the query search stop with it.
     const signal = rec.signal;
-    const run = ++rec.state.problemRuns;
+    const run = ++stateOf(rec).problemRuns;
     // One run per document: an engine that became ready or a tab that was shown starts a newer one over the same version.
     const current = () =>
-      rec.isCurrent(version) && rec.state.problemRuns === run && deps.shown.isShown(doc);
-    const r = await docs.read(rec.key, version);
+      rec.isCurrent(version) && stateOf(rec).problemRuns === run && deps.shown.isShown(doc);
+    const r = await guideReads.read(rec);
     if (r?.version !== version || !current()) return;
     const { document, text, sourceLine } = r.value.read;
     const hasExamples = glossBlocks(document).length > 0;
@@ -357,7 +359,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       hasQueries ? queryRuns.run(rec.key, version, document, deps.queries(), signal) : undefined,
     ]);
     if (checks?.state === "cancelled" || !current()) return;
-    rec.state.queries = queries ? { version, results: queries } : undefined;
+    stateOf(rec).queries = queries ? { version, results: queries } : undefined;
     lensesChanged.fire();
     const found = [
       ...(checks ? guideProblems(text, document, checks) : []),
@@ -406,7 +408,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       if (shown.has(rec.view)) void refreshProblems(rec);
       else {
         // A hidden working copy's verdicts may be out of date now; it is checked again when shown.
-        rec.state.problemRuns++;
+        stateOf(rec).problemRuns++;
         problems.delete(rec.view.uri);
       }
     }
@@ -437,8 +439,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     // A read made on the maximum wait can be for an older version: its lines are not this text's, so the outline
     // carried through the edits stays until a read of this version arrives.
     const current = r && rec?.isCurrent(r.version) ? r.value.outline : undefined;
-    if (rec && current) rec.state.outline = current;
-    return current ?? rec?.state.outline ?? { symbols: [], folds: [] };
+    if (rec && current) stateOf(rec).outline = current;
+    return current ?? (rec && stateOf(rec).outline) ?? { symbols: [], folds: [] };
   };
   const symbols: vscode.DocumentSymbolProvider = {
     provideDocumentSymbols: async (doc) => (await outline(doc)).symbols.map(toSymbol),
@@ -460,12 +462,12 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     async provideCodeLenses(doc) {
       const rec = recordOf(doc);
       if (!rec || doc.uri.scheme !== "file") return [];
-      const known = rec.state.queries;
+      const known = stateOf(rec).queries;
       const r = await readOf(doc);
       const found = r
         ? readGuideLenses(r.value.read, known?.version === r.version ? known.results : [])
-        : (rec.state.lenses ?? []);
-      if (r) rec.state.lenses = found;
+        : (stateOf(rec).lenses ?? []);
+      if (r) stateOf(rec).lenses = found;
       return found.map(
         (l) =>
           new vscode.CodeLens(new vscode.Range(l.line, 0, l.line, 0), {
@@ -539,7 +541,10 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   let quietUntil = 0;
   /** The first line of each block of the newest read of the document: what the preview was last given. */
   const linesOf = (doc: vscode.TextDocument): number[] =>
-    recordOf(doc)?.latest()?.value.startLines ?? [];
+    (() => {
+      const rec = recordOf(doc);
+      return (rec && guideReads.latest(rec)?.value.startLines) ?? [];
+    })();
 
   /** Scrolls the previewed editor to a block; the source line, or undefined when the editor is not visible. */
   function revealBlock(block: number): number | undefined {
@@ -674,7 +679,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   context.subscriptions.push(
     treeChanged,
     // Every open or settled Guide is checked again once it has been still (the one scheduler, #454).
-    docs.onQuiet((rec) => {
+    guideReads.onQuiet((rec) => {
       refreshDiagnostics(rec);
       void refreshProblems(rec);
       if (previewDoc?.uri.toString() === rec.key) notify();
@@ -711,7 +716,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       // An export is read under the project's writing systems, and a hit count made under the old grammar must not
       // stay on a lens (#327).
       docs.invalidate();
-      forgetQueryResults(docs);
+      forgetQueryResults(docs, guideReads);
       queryRuns.invalidate();
       refreshAllProblems();
       notify();
@@ -723,8 +728,7 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       if (d.languageId === "fwmd") docs.open(d);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => {
-      // A close of an older document of this file must not take a newer open's record with it.
-      if (recordOf(d)) docs.close(d.uri.toString());
+      docs.close(d);
     }),
     // The files a query searches: a file on disk, another document's unsaved text, or the language settings changed.
     // The Guide's own edits are not a change (its words would only chase themselves); its save is.
@@ -739,18 +743,16 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       const doc = e.document;
       if (e.contentChanges.length === 0) return;
       if (doc.languageId !== "fwmd") return workspaceChanged();
-      docs.change(doc);
-      // The outline and lenses on screen move with the edit until the next read arrives; the squiggles VS Code moves itself.
-      const rec = recordOf(doc);
-      if (!rec) return;
-      const changes = e.contentChanges.map((c) => ({
-        start: c.range.start,
-        end: c.range.end,
-        text: c.text,
-      }));
-      const { outline: o, lenses: l } = rec.state;
-      if (o) rec.state.outline = mapOutline(o, changes);
-      if (l) rec.state.lenses = mapLensLines(l, changes);
+      docs.change(
+        doc,
+        e.contentChanges.map((c) => ({ start: c.range.start, end: c.range.end, text: c.text })),
+      );
+    }),
+    // The outline and lenses on screen move with the edit until the next read arrives; the squiggles VS Code moves itself.
+    docs.onChange((rec, changes) => {
+      const st = stateOf(rec);
+      if (st.outline) st.outline = mapOutline(st.outline, changes);
+      if (st.lenses) st.lenses = mapLensLines(st.lenses, changes);
     }),
     deps.shown.onDidChangeShown(refreshAllProblems),
     vscode.window.onDidChangeActiveTextEditor((ed) => {
@@ -796,7 +798,10 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
       rpcCalls.push("guide.run");
       return handlers["guide.run"]?.(undefined) ?? { state: "nothing" };
     },
-    omittedFindings: (doc) => docs.get(doc.uri.toString())?.state.omitted ?? 0,
+    omittedFindings: (doc) => {
+      const rec = docs.of(doc);
+      return rec ? stateOf(rec).omitted : 0;
+    },
     checking: isChecking,
     onCheckingChanged: checkingChanged.event,
     checkingStatus: () => (deps.shown.documents().some(isChecking) ? checkingItem.text : undefined),

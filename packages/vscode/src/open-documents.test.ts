@@ -1,15 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  type DocumentReader,
+  type Doc,
   type DocumentView,
-  type OpenDocument,
+  type Lane,
   OpenDocuments,
   quietMs,
+  rankOf,
+  type Span,
+  visibleSpans,
 } from "./open-documents.ts";
 
 /** An editor document that tests edit by hand. `reopen` makes the new document VS Code makes for a file opened again. */
 class FakeDoc implements DocumentView {
   version = 1;
+  languageId = "fwmd";
   text: string;
   readonly uri = { toString: () => this.path };
   readonly path: string;
@@ -32,38 +36,37 @@ class FakeDoc implements DocumentView {
 interface Call {
   text: string;
   signal: AbortSignal;
+  range?: Span;
+  lane: Lane;
   finish(value: string | undefined): void;
 }
 
+type FakeState = { n: number };
+type Rec = Doc<FakeDoc>;
+
 /** A reader whose reads finish when the test says so. `settle` and `maxWait` are the reader's own times. */
-function fakeReader(settle = 0, maxWait = Number.POSITIVE_INFINITY) {
+function setup(settle = 0, maxWait = Number.POSITIVE_INFINITY) {
   const calls: Call[] = [];
-  const reader: DocumentReader<string> = {
+  const closed: string[] = [];
+  const logged: string[] = [];
+  const docs = new OpenDocuments<FakeDoc>({ log: (l) => logged.push(l) });
+  const reader = docs.reader<string, FakeState>({
+    name: "fake",
     settleMs: () => settle,
     maxWaitMs: () => maxWait,
-    read: ({ text }, signal) =>
+    newState: () => ({ n: 0 }),
+    read: ({ text, range, lane }, signal) =>
       new Promise((resolve) => {
-        const call: Call = { text, signal, finish: resolve };
+        const call: Call = { text, signal, range, lane, finish: resolve };
         signal.addEventListener("abort", () => resolve(undefined));
         calls.push(call);
       }),
-  };
-  return { reader, calls };
-}
-
-function setup(settle = 0, maxWait = Number.POSITIVE_INFINITY) {
-  const { reader, calls } = fakeReader(settle, maxWait);
-  const closed: string[] = [];
-  const logged: string[] = [];
-  const docs = new OpenDocuments<FakeDoc, string, { n: number }>({
-    reader,
-    newState: () => ({ n: 0 }),
-    log: (l) => logged.push(l),
   });
   docs.onClose((d) => closed.push(`${d.key}@${d.version}`));
   const quiet: string[] = [];
-  docs.onQuiet((d) => quiet.push(`${d.key}@${d.version}`));
-  return { docs, calls, closed, quiet, logged };
+  reader.onQuiet((d) => quiet.push(`${d.key}@${d.version}`));
+  const rec = (key = "a"): Rec => docs.get(key) as Rec;
+  return { docs, reader, calls, closed, quiet, logged, rec };
 }
 
 beforeEach(() => {
@@ -97,44 +100,42 @@ describe("OpenDocuments", () => {
   });
 
   it("aborts the run's signal on an edit and on close", () => {
-    const { docs } = setup();
+    const { docs, rec } = setup();
     const doc = new FakeDoc("a", "one");
     docs.open(doc);
-    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
-    const first = rec.signal;
+    const first = rec().signal;
     doc.edit("two");
     docs.change(doc);
     expect(first.aborted).toBe(true);
-    const second = rec.signal;
+    const second = rec().signal;
     expect(second.aborted).toBe(false);
-    docs.close("a");
+    docs.close(doc);
     expect(second.aborted).toBe(true);
   });
 
   it("answers a read once per version and shares it between callers", async () => {
-    const { docs, calls } = setup();
-    const doc = new FakeDoc("a", "one");
-    docs.open(doc);
-    const x = docs.read("a", 1);
-    const y = docs.read("a", 1);
+    const { docs, reader, calls, rec } = setup();
+    docs.open(new FakeDoc("a", "one"));
+    const x = reader.read(rec());
+    const y = reader.read(rec());
     expect(calls).toHaveLength(1);
     calls[0]?.finish("read of one");
     expect(await x).toEqual({ value: "read of one", version: 1 });
     expect(await y).toEqual({ value: "read of one", version: 1 });
-    expect(await docs.read("a", 1)).toEqual({ value: "read of one", version: 1 });
+    expect(await reader.read(rec())).toEqual({ value: "read of one", version: 1 });
     expect(calls).toHaveLength(1);
   });
 
   it("drops a late result for an old version: the read answers undefined and publishes nothing", async () => {
-    const { docs, calls } = setup();
+    const { docs, reader, calls, rec } = setup();
     const doc = new FakeDoc("a", "one");
     docs.open(doc);
-    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
-    const old = docs.read("a", 1);
+    const r = rec();
+    const old = reader.read(r);
     const published: string[] = [];
-    const late = old.then((r) => {
-      if (r) rec.publish(1, () => published.push(r.value));
-      return r;
+    const late = old.then((x) => {
+      if (x) r.publish(1, () => published.push(x.value));
+      return x;
     });
     doc.edit("two");
     docs.change(doc);
@@ -142,31 +143,35 @@ describe("OpenDocuments", () => {
     calls[0]?.finish("read of one");
     expect(await late).toBeUndefined();
     expect(published).toEqual([]);
-    expect(rec.publish(1, () => published.push("late"))).toBe(false);
-    expect(rec.isCurrent(2)).toBe(true);
-    const fresh = docs.read("a", 2);
+    expect(r.publish(1, () => published.push("late"))).toBe(false);
+    expect(r.isCurrent(2)).toBe(true);
+    const fresh = reader.read(r);
     calls[1]?.finish("read of two");
     expect(await fresh).toEqual({ value: "read of two", version: 2 });
   });
 
-  it("answers undefined for a version the document has moved past", async () => {
-    const { docs } = setup();
+  it("answers undefined to an ask for a version the document has moved past", async () => {
+    const { docs, reader, rec } = setup(1500);
     const doc = new FakeDoc("a", "one");
     docs.open(doc);
+    doc.edit("zero");
+    docs.change(doc);
+    const old = reader.read(rec());
     doc.edit("two");
     docs.change(doc);
-    expect(await docs.read("a", 1)).toBeUndefined();
+    expect(await old).toBeUndefined();
   });
 
   it("close aborts the read, stops the timers and forgets the record", async () => {
-    const { docs, calls, closed, quiet } = setup();
+    const { docs, reader, calls, closed, quiet, rec } = setup();
     const doc = new FakeDoc("a", "one");
     docs.open(doc);
-    const pending = docs.read("a", 1);
+    const r = rec();
+    const pending = reader.read(r);
     doc.edit("two");
     docs.change(doc);
-    const second = docs.read("a", 2);
-    docs.close("a");
+    const second = reader.read(r);
+    docs.close(doc);
     expect(await pending).toBeUndefined();
     expect(await second).toBeUndefined();
     expect(calls[0]?.signal.aborted).toBe(true);
@@ -174,25 +179,24 @@ describe("OpenDocuments", () => {
     vi.advanceTimersByTime(10_000);
     expect(quiet).toEqual(["a@1"]);
     expect(docs.get("a")).toBeUndefined();
-    expect(await docs.read("a", 2)).toBeUndefined();
+    expect(await reader.read(r)).toBeUndefined();
   });
 
   it("edit, close, reopen, edit: the new record is fresh and the old document cannot reach it (#454)", async () => {
-    const { docs, calls, quiet } = setup();
+    const { docs, reader, calls, quiet, rec } = setup();
     const first = new FakeDoc("a", "one");
     docs.open(first);
-    const old = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
-    old.state.n = 7;
+    const old = rec();
+    reader.state(old).n = 7;
     first.edit("two");
     docs.change(first);
-    docs.close("a");
+    docs.close(first);
 
     const second = new FakeDoc("a", "again");
     docs.open(second);
-    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
-    expect(rec).not.toBe(old);
-    expect(rec.state.n).toBe(0);
-    expect(rec.view).toBe(second);
+    expect(rec()).not.toBe(old);
+    expect(reader.state(rec()).n).toBe(0);
+    expect(rec().view).toBe(second);
 
     // The quiet-period timer the first document left behind does not fire into the new record.
     second.edit("again!");
@@ -201,38 +205,40 @@ describe("OpenDocuments", () => {
     expect(quiet).toEqual(["a@1", "a@1"]);
     vi.advanceTimersByTime(1);
     expect(quiet).toEqual(["a@1", "a@1", "a@2"]);
-    expect(rec.view).toBe(second);
+    expect(rec().view).toBe(second);
 
-    const read = docs.read("a", 2);
+    const read = reader.read(rec());
     expect(calls.at(-1)?.text).toBe("again!");
     calls.at(-1)?.finish("read of again");
     expect(await read).toEqual({ value: "read of again", version: 2 });
     expect(old.publish(old.version, () => expect.unreachable())).toBe(false);
+    expect(await reader.read(old)).toBeUndefined();
   });
 
-  it("a late change from the old document of a reopened file does not reach the new record (#454)", () => {
-    const { docs, quiet } = setup();
+  it("a late change or close from the old document of a reopened file does not reach the new record (#454)", () => {
+    const { docs, quiet, closed, rec } = setup();
     const first = new FakeDoc("a", "one");
     docs.open(first);
     const second = new FakeDoc("a", "again");
     docs.open(second);
-    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
     first.edit("one, late");
     docs.change(first);
-    expect(rec.view).toBe(second);
-    expect(rec.version).toBe(1);
-    expect(rec.signal.aborted).toBe(false);
+    docs.close(first);
+    expect(rec().view).toBe(second);
+    expect(rec().version).toBe(1);
+    expect(rec().signal.aborted).toBe(false);
     vi.advanceTimersByTime(10_000);
     expect(quiet).toEqual(["a@1", "a@1"]);
+    expect(closed).toEqual(["a@1"]);
   });
 
   it("a consumer that throws is logged and the other consumers still run; a publish that throws is logged too", () => {
-    const { docs, quiet, logged } = setup();
-    docs.onQuiet(() => {
+    const { docs, reader, quiet, logged, rec } = setup();
+    reader.onQuiet(() => {
       throw new Error("consumer broke");
     });
     const seen: string[] = [];
-    docs.onQuiet((d) => seen.push(d.key));
+    reader.onQuiet((d) => seen.push(d.key));
     const doc = new FakeDoc("a", "one");
     docs.open(doc);
     expect(quiet).toEqual(["a@1"]);
@@ -242,14 +248,14 @@ describe("OpenDocuments", () => {
     docs.change(doc);
     vi.advanceTimersByTime(quietMs(1));
     expect(seen).toEqual(["a", "a"]);
-    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
+    const r = rec();
     expect(
-      rec.publish(rec.version, () => {
+      r.publish(r.version, () => {
         throw new Error("publish broke");
       }),
     ).toBe(true);
     expect(logged.join("\n")).toContain("publish broke");
-    expect(rec.isCurrent(rec.version)).toBe(true);
+    expect(r.isCurrent(r.version)).toBe(true);
   });
 
   it("a document opened again without a close replaces the record", () => {
@@ -260,12 +266,12 @@ describe("OpenDocuments", () => {
   });
 
   it("a large document's read waits for its settle time; typing aborts a read that has started", async () => {
-    const { docs, calls } = setup(1500);
+    const { docs, reader, calls, rec } = setup(1500);
     const doc = new FakeDoc("a", "one");
     docs.open(doc);
     doc.edit("two");
     docs.change(doc);
-    const read = docs.read("a", 2);
+    const read = reader.read(rec());
     vi.advanceTimersByTime(1499);
     expect(calls).toHaveLength(0);
     vi.advanceTimersByTime(1);
@@ -277,14 +283,14 @@ describe("OpenDocuments", () => {
   });
 
   it("typing that never pauses still gets a read on the maximum wait, and edits do not abort it", async () => {
-    const { docs, calls } = setup(1500, 10_000);
+    const { docs, reader, calls, rec } = setup(1500, 10_000);
     const doc = new FakeDoc("a", "text");
     docs.open(doc);
     let last: Promise<unknown> = Promise.resolve();
     for (let t = 0; t < 10; t++) {
       doc.edit(`text ${t}`);
       docs.change(doc);
-      last = docs.read("a", doc.version);
+      last = reader.read(rec());
       vi.advanceTimersByTime(1000);
     }
     expect(calls).toHaveLength(1);
@@ -296,16 +302,15 @@ describe("OpenDocuments", () => {
     calls[0]?.finish("forced");
     // The finished read says which version it was made for; the newer ask waits for its own read.
     expect(await last).toEqual({ value: "forced", version: started });
-    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
-    expect(rec.latest()?.version).toBe(started);
+    expect(reader.latest(rec())?.version).toBe(started);
   });
 
   it("a 50,000-line Guide typed in without a pause: the outline's read keeps arriving, nothing is published for an old version, an older ask never cancels a newer one", async () => {
-    const { docs, calls } = setup(1500, 10_000);
+    const { docs, reader, calls, rec } = setup(1500, 10_000);
     const body = Array.from({ length: 50_000 }, (_, i) => `line ${i}`).join("\n");
     const doc = new FakeDoc("a", body);
     docs.open(doc);
-    const rec = docs.get("a") as OpenDocument<FakeDoc, string, { n: number }>;
+    const r = rec();
     const published: number[] = [];
     const seen: number[] = [];
     const finished = new Set<(typeof calls)[number]>();
@@ -313,16 +318,14 @@ describe("OpenDocuments", () => {
     let older: Promise<unknown> = Promise.resolve();
     for (let t = 0; t < 175; t++) {
       const startedBefore = calls.length;
-      older = docs.read("a", doc.version);
+      older = reader.read(r);
       doc.edit(`${body}\n${t}`);
       docs.change(doc);
-      // An ask for the version just left is answered undefined and does not touch the newer ask.
-      expect(await docs.read("a", doc.version - 1)).toBeUndefined();
-      const newer = docs.read("a", doc.version);
-      void newer.then((r) => {
-        if (!r) return;
-        seen.push(r.version);
-        if (r.version === rec.version) rec.publish(r.version, () => published.push(r.version));
+      const newer = reader.read(r);
+      void newer.then((x) => {
+        if (!x) return;
+        seen.push(x.version);
+        if (x.version === r.version) r.publish(x.version, () => published.push(x.version));
       });
       await vi.advanceTimersByTimeAsync(200);
       // Each read takes about 2 s: the worker finishes the one still running.
@@ -347,28 +350,27 @@ describe("OpenDocuments", () => {
     expect(new Set(seen).size).toBe(seen.length);
     // ... and nothing was published for a version the document had already left.
     expect(published).toEqual([]);
-    expect(rec.latest()?.version).toBeLessThan(rec.version);
+    expect(reader.latest(r)?.version).toBeLessThan(r.version);
     // The user stops: one current-version read follows, and it publishes.
-    const last = docs.read("a", rec.version);
+    const last = reader.read(r);
     for (const c of calls.filter((c) => !finished.has(c))) c.finish("late"); // a read still running ends
     await vi.advanceTimersByTimeAsync(1500);
     const current = calls.filter((c) => !finished.has(c) && c.text === doc.text);
     expect(current.length).toBeGreaterThan(0);
     for (const c of current) c.finish("final");
-    const r = await last;
-    expect(r?.version).toBe(rec.version);
-    expect(rec.publish(rec.version, () => published.push(rec.version))).toBe(true);
+    const x = await last;
+    expect(x?.version).toBe(r.version);
+    expect(r.publish(r.version, () => published.push(r.version))).toBe(true);
   });
 
   it("invalidate forgets finished reads and throws away one in flight", async () => {
-    const { docs, calls } = setup();
-    const doc = new FakeDoc("a", "one");
-    docs.open(doc);
-    const first = docs.read("a", 1);
+    const { docs, reader, calls, rec } = setup();
+    docs.open(new FakeDoc("a", "one"));
+    const first = reader.read(rec());
     calls[0]?.finish("old project");
     await first;
     docs.invalidate();
-    const again = docs.read("a", 1);
+    const again = reader.read(rec());
     expect(calls).toHaveLength(2);
     docs.invalidate();
     calls[1]?.finish("also old");
@@ -393,17 +395,250 @@ describe("OpenDocuments", () => {
 
   it("a reader that throws is logged, never an unhandled rejection", async () => {
     const lines: string[] = [];
-    const docs = new OpenDocuments<FakeDoc, string, null>({
-      reader: {
-        settleMs: () => 0,
-        maxWaitMs: () => Number.POSITIVE_INFINITY,
-        read: () => Promise.reject(new Error("boom")),
-      },
-      newState: () => null,
-      log: (l) => lines.push(l),
+    const docs = new OpenDocuments<FakeDoc>({ log: (l) => lines.push(l) });
+    const reader = docs.reader<string>({
+      name: "boom",
+      read: () => Promise.reject(new Error("boom")),
     });
     docs.open(new FakeDoc("a", "one"));
-    expect(await docs.read("a", 1)).toBeUndefined();
+    expect(await reader.read(docs.get("a") as Rec)).toBeUndefined();
     expect(lines[0]).toContain("boom");
+  });
+
+  it("a timer's work that throws is logged and does not escape", () => {
+    const { docs, logged } = setup();
+    docs.defer("x", () => {
+      throw new Error("deferred broke");
+    });
+    vi.advanceTimersByTime(1000);
+    expect(logged.join("\n")).toContain("deferred broke");
+  });
+});
+
+describe("typed readers (#468)", () => {
+  it("each reader has its own result, state and quiet period on one record", async () => {
+    const docs = new OpenDocuments<FakeDoc>({ log: () => {} });
+    const quietA: string[] = [];
+    const quietB: string[] = [];
+    const a = docs.reader<number, { tag: string }>({
+      name: "a",
+      quietMs: () => 300,
+      newState: () => ({ tag: "a" }),
+      read: async ({ text }) => text.length,
+    });
+    const b = docs.reader<string, { tag: string }>({
+      name: "b",
+      quietMs: () => 1000,
+      newState: () => ({ tag: "b" }),
+      read: async ({ text }) => text.toUpperCase(),
+    });
+    a.onQuiet((d) => quietA.push(`${d.version}`));
+    b.onQuiet((d) => quietB.push(`${d.version}`));
+    const doc = new FakeDoc("a", "one");
+    docs.open(doc);
+    const rec = docs.get("a") as Rec;
+    expect(a.state(rec).tag).toBe("a");
+    expect(b.state(rec).tag).toBe("b");
+    expect(await a.read(rec)).toEqual({ value: 3, version: 1 });
+    expect(await b.read(rec)).toEqual({ value: "ONE", version: 1 });
+    doc.edit("three");
+    docs.change(doc);
+    vi.advanceTimersByTime(300);
+    expect(quietA).toEqual(["1", "2"]);
+    expect(quietB).toEqual(["1"]);
+    vi.advanceTimersByTime(700);
+    expect(quietB).toEqual(["1", "2"]);
+    expect(a.latest(rec)?.value).toBe(3);
+  });
+
+  it("an ineligible document is never read and gets no consumer run", async () => {
+    const docs = new OpenDocuments<FakeDoc>({ log: () => {} });
+    const ran: string[] = [];
+    const r = docs.reader<string>({
+      name: "fwmd only",
+      eligible: (d) => d.view.languageId === "fwmd",
+      read: async () => "x",
+    });
+    r.onQuiet((d) => ran.push(d.key));
+    const other = new FakeDoc("b", "text");
+    other.languageId = "plaintext";
+    docs.open(other);
+    docs.open(new FakeDoc("a", "text"));
+    expect(ran).toEqual(["a"]);
+    expect(await r.read(docs.get("b") as Rec)).toBeUndefined();
+  });
+
+  it("reads wait in one queue: interactive lane, then the caret's range, then visible, then the rest; the active document first", async () => {
+    const started: string[] = [];
+    const finishers: (() => void)[] = [];
+    const docs = new OpenDocuments<FakeDoc>({ log: () => {}, concurrency: 1 });
+    const r = docs.reader<string>({
+      name: "q",
+      read: ({ doc, range, lane }) =>
+        new Promise((resolve) => {
+          started.push(`${doc.key}:${range ? range.join("-") : "all"}:${lane}`);
+          finishers.push(() => resolve("x"));
+        }),
+    });
+    const a = new FakeDoc("a", "x".repeat(100));
+    const b = new FakeDoc("b", "x".repeat(100));
+    docs.open(a);
+    docs.open(b);
+    docs.look("a", { shown: true, editors: [{ active: true, visible: [[0, 50]], caret: 60 }] });
+    docs.look("b", { shown: true, editors: [{ active: false, visible: [[0, 100]], caret: 5 }] });
+    const ra = docs.get("a") as Rec;
+    const rb = docs.get("b") as Rec;
+    // The first one starts at once (the only free place); the rest queue.
+    void r.read(rb, { range: [90, 100] });
+    void r.read(ra, { range: [80, 90], lane: "background" }); // the rest of a
+    void r.read(ra, { range: [10, 20] }); // visible in a
+    void r.read(ra, { range: [55, 65] }); // holds a's caret
+    void r.read(rb, { range: [0, 10] }); // b's caret
+    void r.read(rb, { range: [30, 40], lane: "interactive" });
+    for (let i = 0; i < 6; i++) {
+      finishers[i]?.();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(started).toEqual([
+      "b:90-100:background",
+      "b:30-40:interactive",
+      "a:55-65:background",
+      "b:0-10:background",
+      "a:10-20:background",
+      "a:80-90:background",
+    ]);
+  });
+
+  it("a read for a range is its own read and is not kept as the document's", async () => {
+    const { docs, reader, calls, rec } = setup();
+    docs.open(new FakeDoc("a", "one two"));
+    const part = reader.read(rec(), { range: [0, 3] });
+    expect(calls[0]?.range).toEqual([0, 3]);
+    calls[0]?.finish("one");
+    expect(await part).toEqual({ value: "one", version: 1 });
+    expect(reader.latest(rec())).toBeUndefined();
+    void reader.read(rec());
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a document shown with no text editor counts as wholly visible; one not shown has nothing visible", () => {
+    expect(visibleSpans({ shown: true, editors: [] }, 40)).toEqual([[0, 40]]);
+    expect(visibleSpans({ shown: false, editors: [] }, 40)).toEqual([]);
+    expect(
+      visibleSpans(
+        {
+          shown: true,
+          editors: [
+            { active: true, visible: [[0, 10]] },
+            { active: false, visible: [[20, 30]] },
+          ],
+        },
+        40,
+      ),
+    ).toEqual([
+      [0, 10],
+      [20, 30],
+    ]);
+    expect(rankOf({ shown: true, editors: [] }, [30, 35])).toBe(1);
+    expect(rankOf({ shown: false, editors: [] }, [30, 35])).toBe(2);
+  });
+});
+
+describe("scope and run (#468)", () => {
+  it("scope aborts with the version's signal, with an extra signal, and with a cancellation token", () => {
+    const { docs, rec } = setup();
+    const doc = new FakeDoc("a", "one");
+    docs.open(doc);
+    const r = rec();
+    expect(r.scope()).toBe(r.signal);
+    const extra = new AbortController();
+    const withSignal = r.scope(extra.signal);
+    expect(withSignal.aborted).toBe(false);
+    extra.abort();
+    expect(withSignal.aborted).toBe(true);
+
+    let cancel = () => {};
+    const token = {
+      isCancellationRequested: false,
+      onCancellationRequested: (fn: () => void) => {
+        cancel = fn;
+        return { dispose() {} };
+      },
+    };
+    const withToken = r.scope(token);
+    expect(withToken.aborted).toBe(false);
+    cancel();
+    expect(withToken.aborted).toBe(true);
+    expect(r.scope({ ...token, isCancellationRequested: true }).aborted).toBe(true);
+
+    const byEdit = r.scope(new AbortController().signal);
+    doc.edit("two");
+    docs.change(doc);
+    expect(byEdit.aborted).toBe(true);
+  });
+
+  it("run keeps the latest run of a name: the earlier aborts, the delay restarts, close aborts, an edit does not", async () => {
+    const { docs, rec } = setup();
+    const doc = new FakeDoc("a", "one");
+    docs.open(doc);
+    const r = rec();
+    const ran: string[] = [];
+    const signals: AbortSignal[] = [];
+    const work = (name: string) => async (signal: AbortSignal) => {
+      ran.push(name);
+      signals.push(signal);
+    };
+    r.run("follow", work("one"), { delayMs: 150 });
+    vi.advanceTimersByTime(100);
+    r.run("follow", work("two"), { delayMs: 150 });
+    vi.advanceTimersByTime(100);
+    expect(ran).toEqual([]);
+    vi.advanceTimersByTime(50);
+    expect(ran).toEqual(["two"]);
+    r.run("follow", work("three"));
+    expect(signals[0]?.aborted).toBe(true);
+    doc.edit("edited");
+    docs.change(doc);
+    expect(signals[1]?.aborted).toBe(false);
+    r.run("later", work("later"), { delayMs: 1000 });
+    docs.close(doc);
+    expect(signals[1]?.aborted).toBe(true);
+    vi.advanceTimersByTime(5000);
+    expect(ran).toEqual(["two", "three"]);
+  });
+
+  it("run logs a work that throws or rejects, and not one that was aborted", async () => {
+    const { docs, rec, logged } = setup();
+    docs.open(new FakeDoc("a", "one"));
+    const r = rec();
+    r.run("sync", () => {
+      throw new Error("sync broke");
+    });
+    r.run("async", async () => {
+      throw new Error("async broke");
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logged.join("\n")).toContain("sync broke");
+    expect(logged.join("\n")).toContain("async broke");
+    const before = logged.length;
+    r.run("quiet", (signal) =>
+      Promise.reject(signal.aborted ? new Error("late") : new Error("cancelled")),
+    );
+    r.run("quiet", async () => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(logged.length).toBe(before);
+  });
+
+  it("a change handler hears the edits after the module has moved to the new version", () => {
+    const { docs } = setup();
+    const heard: string[] = [];
+    docs.onChange((d, changes) => heard.push(`${d.version}:${changes.length}`));
+    const doc = new FakeDoc("a", "one");
+    docs.open(doc);
+    doc.edit("two");
+    docs.change(doc, [
+      { start: { line: 0, character: 0 }, end: { line: 0, character: 3 }, text: "two" },
+    ]);
+    expect(heard).toEqual(["2:1"]);
   });
 });

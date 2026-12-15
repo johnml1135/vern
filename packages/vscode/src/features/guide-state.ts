@@ -24,6 +24,9 @@ export interface GuideState {
 export const newGuideState = (): GuideState => ({ omitted: 0, problemRuns: 0 });
 
 /** The open project or its grammar changed: a count made under the old grammar must not stay on a lens (#327). */
-export function forgetQueryResults(docs: { all(): { state: GuideState }[] }): void {
-  for (const d of docs.all()) d.state.queries = undefined;
+export function forgetQueryResults<D>(
+  docs: { all(): D[] },
+  guide: { state(doc: D): GuideState },
+): void {
+  for (const d of docs.all()) guide.state(d).queries = undefined;
 }
