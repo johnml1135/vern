@@ -722,6 +722,17 @@ describe("SearchView morpheme picker", () => {
     expect(document.body.textContent).not.toContain("GUID-1");
   });
 
+  it("marks a picked suffix as whole grapheme clusters, never splitting a Tamil syllable (#368)", async () => {
+    const suffix: EntryChoice = { id: "GUID-T", form: "-ான்", category: "sfx", gloss: "3sg.m" };
+    const hit = { ...(outcome.hits[0] as WorkspaceOutcome["hits"][number]), wordform: "என்பான்" };
+    view(
+      { query: "entry:GUID-T", status: "done", outcome: { ...outcome, hits: [hit] } },
+      { onEntries: vi.fn(async () => [suffix]) },
+    );
+    await screen.findByRole("button", { name: /Remove/ });
+    expect(document.querySelector("mark.vern-hit-word")?.textContent).toBe("பான்");
+  });
+
   it("still runs plain free text unchanged", () => {
     const p = view({});
     fireEvent.change(screen.getByLabelText("Query"), { target: { value: "read" } });

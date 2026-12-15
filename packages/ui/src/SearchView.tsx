@@ -30,6 +30,7 @@ import "./primitives/theme.css";
 import "./SearchView.css";
 import type { EntryChoice, SearchState } from "./protocol.ts";
 import { reasonText } from "./reasons.ts";
+import { markRange } from "./graphemes.ts";
 
 export interface SearchViewProps {
   state: SearchState;
@@ -155,17 +156,17 @@ function answerCount(words: number, tokens: number, answer: string): string {
   return `${words} ${answer} (${tokens} ${tokens === 1 ? "token" : "tokens"})`;
 }
 
-/** The wordform with the first picked morpheme form found in it marked, else the whole word. */
+/** The wordform with the first picked morpheme form found in it marked (whole grapheme clusters), else the whole word. */
 function Marked({ word, needles }: { word: string; needles: string[] }) {
-  const lower = word.toLowerCase();
   for (const n of needles) {
-    const at = n === "" ? -1 : lower.indexOf(n);
-    if (at >= 0) {
+    const range = markRange(word, n);
+    if (range) {
+      const [from, to] = range;
       return (
         <>
-          {word.slice(0, at)}
-          <mark className="vern-hit-word">{word.slice(at, at + n.length)}</mark>
-          {word.slice(at + n.length)}
+          {word.slice(0, from)}
+          <mark className="vern-hit-word">{word.slice(from, to)}</mark>
+          {word.slice(to)}
         </>
       );
     }
