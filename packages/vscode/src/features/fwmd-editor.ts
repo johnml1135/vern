@@ -57,12 +57,17 @@ const NO_PROJECT = {
 };
 
 /** The live view's settings: the project's writing systems and `vern.vernacular.*`, as the text editor's painter reads them. */
-function liveConfig(deps: FwmdEditorDeps, readOnly: boolean): LiveConfig {
+function liveConfig(
+  deps: FwmdEditorDeps,
+  readOnly: boolean,
+  imageRoots: string[] = [],
+): LiveConfig {
   const p = deps.project() ?? NO_PROJECT;
   const c = vscode.workspace.getConfiguration("vern.vernacular");
   const underline = c.get<string>("underline");
   return {
     readOnly,
+    imageRoots,
     analysis: p.analysis,
     vernacular: p.vernacular.split(/[,\s]+/)[0] ?? p.vernacular,
     writingSystems: p.writingSystems,
@@ -74,6 +79,19 @@ function liveConfig(deps: FwmdEditorDeps, readOnly: boolean): LiveConfig {
       font: c.get<string>("font") ?? "off",
     },
   };
+}
+
+/** The folders a picture's local path may be found under: the document's folder, then the workspace folders. */
+function pictureFolders(document: vscode.TextDocument): vscode.Uri[] {
+  const own = document.uri.scheme === "file" ? [vscode.Uri.joinPath(document.uri, "..")] : [];
+  return [...own, ...(vscode.workspace.workspaceFolders ?? []).map((f) => f.uri)];
+}
+
+/** Those folders as webview addresses ending in `/`; a picture is read from them and never from the network. */
+function imageRoots(webview: vscode.Webview, document: vscode.TextDocument): string[] {
+  return pictureFolders(document).map(
+    (u) => `${webview.asWebviewUri(u).toString().replace(/\/+$/, "")}/`,
+  );
 }
 
 /** What the integration test can observe and drive. */
@@ -257,7 +275,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         if (posted.length > 500) posted.splice(0, 250);
         void webview.postMessage(msg);
       },
-      config: () => liveConfig(deps, rejected || !writable),
+      config: () => liveConfig(deps, rejected || !writable, imageRoots(webview, document)),
       diagnostics: () =>
         vscode.languages.getDiagnostics(document.uri).map((d) => ({
           start: wirePos(d.range.start),
@@ -300,7 +318,10 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
   const provider: vscode.CustomTextEditorProvider = {
     resolveCustomTextEditor(document, panel) {
       const dist = pageRoot(context, { dir: "fwmd-editor" });
-      panel.webview.options = { enableScripts: true, localResourceRoots: [dist] };
+      panel.webview.options = {
+        enableScripts: true,
+        localResourceRoots: [dist, ...pictureFolders(document)],
+      };
       const asset = (ext: string) =>
         panel.webview.asWebviewUri(vscode.Uri.joinPath(dist, `fwmd-editor.${ext}`)).toString();
       panel.webview.html = webviewHtml({

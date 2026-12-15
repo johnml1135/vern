@@ -385,3 +385,26 @@
   color: var(--vscode-descriptionForeground, #9d9d9d);
   border-bottom: 1px solid var(--vscode-editorWidget-border, #454545);
 }
+
+/* A bullet drawn in place of a list's `-`, `*` or `+` (the text keeps the marker). */
+.cm-fw-bullet {
+  display: inline-block;
+  width: 1em;
+  text-align: center;
+}
+/* A hidden custom-style fence has no height. */
+.cm-fw-fence-hidden {
+  height: 0;
+  overflow: hidden;
+}
+.cm-fw-picture img {
+  display: block;
+  max-width: min(100%, 36em);
+  max-height: 24em;
+}
+.cm-fw-picture-missing {
+  color: var(--vscode-descriptionForeground, #858585);
+  font-style: italic;
+  border: 1px dashed var(--vscode-panel-border, #444);
+  padding: 0 6px;
+}

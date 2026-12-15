@@ -22,7 +22,16 @@ import { effectiveConfig, type LiveConfig, liveConfig } from "./config.ts";
 import { glossLabels } from "./labels.ts";
 import { queryResults } from "./queries.ts";
 import { divLook, spanLook } from "./spans.ts";
-import { EntityWidget, FieldEdge, FrontMatterCard, GuideBlockWidget } from "./widgets.tsx";
+import {
+  BulletWidget,
+  EntityWidget,
+  FieldEdge,
+  FrontMatterCard,
+  GuideBlockWidget,
+  HiddenFence,
+  localPicturePath,
+  PictureWidget,
+} from "./widgets.tsx";
 
 const hidden = Decoration.replace({});
 const syntax = Decoration.mark({ class: "cm-fw-syntax" });
@@ -347,9 +356,19 @@ export function buildDecorations(
         else lineDeco("cm-fw-div-src", close.from, close.to);
       }
     } else {
-      // A styled div (`custom-style=`): the fences stay, dimmed, because the style is the author's to see.
-      lineDeco("cm-fw-div-src", open.from, open.to);
-      if (close) lineDeco("cm-fw-div-src", close.from, close.to);
+      // A styled div (`custom-style=`): the fences are hidden, and show as source on the caret's line like other markup.
+      // Any other div (a language div) keeps its fences, dimmed.
+      const styled = /(^|[\s{])custom-style=/.test(open.attrs);
+      for (const f of close ? [open, close] : [open]) {
+        if (styled && !touches(doc, lines, f.from, f.to))
+          out.push(
+            Decoration.replace({ widget: new HiddenFence(), block: true }).range(
+              doc.lineAt(f.from).from,
+              f.to,
+            ),
+          );
+        else lineDeco("cm-fw-div-src", f.from, f.to);
+      }
       bodyLines("cm-fw-div-body", open, close);
       // A language div (FWMD R-L1-1): its lines carry the language, the direction and the font.
       const look = divLook(open.attrs, cfg);
@@ -443,10 +462,44 @@ export function buildDecorations(
         case "Entity":
           references(node.from, node.to, onCaret());
           return false;
+        case "ListMark": {
+          // A bullet list's `-`, `*` or `+` is drawn as a bullet off the caret's line; the text keeps the marker.
+          const mark = doc.sliceString(node.from, node.to);
+          if (/^[-*+]$/.test(mark) && !onCaret())
+            out.push(Decoration.replace({ widget: new BulletWidget() }).range(node.from, node.to));
+          else out.push(syntax.range(node.from, node.to));
+          return false;
+        }
         case "QuoteMark":
-        case "ListMark":
           out.push(syntax.range(node.from, node.to));
           return false;
+        case "Image": {
+          // A picture is drawn from a local file only; any address with a scheme stays source (nothing is fetched).
+          const marks = node.node.getChildren("LinkMark");
+          const url = node.node.getChild("URL");
+          const altFrom = marks[0]?.to;
+          const altTo = marks[1]?.from;
+          if (!url || altFrom === undefined || altTo === undefined) return undefined;
+          const path = localPicturePath(doc.sliceString(url.from, url.to));
+          let end = node.to;
+          const after = node.node.nextSibling;
+          if (after?.name === "Attributes" && after.from === node.to) end = after.to;
+          if (
+            path === undefined ||
+            cfg.imageRoots.length === 0 ||
+            touches(doc, lines, node.from, end)
+          )
+            return undefined;
+          const alt = doc.sliceString(altFrom, altTo).replace(/\\([\\`*_{}[\]()#+\-.!])/g, "$1");
+          out.push(
+            Decoration.replace({ widget: new PictureWidget(alt, path, cfg.imageRoots) }).range(
+              node.from,
+              end,
+            ),
+          );
+          covered.push([node.from, end]);
+          return false;
+        }
         case "Attributes": {
           // Attributes not taken by a span or a link (an image's): dim, never hidden.
           out.push(syntax.range(node.from, node.to));

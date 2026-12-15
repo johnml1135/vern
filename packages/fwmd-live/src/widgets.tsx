@@ -240,3 +240,101 @@ export class EntityWidget extends WidgetType {
     return dom;
   }
 }
+
+/** A list marker (`-`, `*`, `+`) drawn as a bullet; the text keeps the marker. */
+export class BulletWidget extends WidgetType {
+  eq(other: BulletWidget): boolean {
+    return other instanceof BulletWidget;
+  }
+  toDOM(): HTMLElement {
+    const dom = document.createElement("span");
+    dom.className = "cm-fw-bullet";
+    dom.setAttribute("aria-hidden", "true");
+    dom.textContent = "•";
+    return dom;
+  }
+}
+
+/** A fence line that is hidden (a `custom-style` div's): a block with no height, so the line is gone from the page. */
+export class HiddenFence extends WidgetType {
+  eq(other: HiddenFence): boolean {
+    return other instanceof HiddenFence;
+  }
+  toDOM(): HTMLElement {
+    const dom = document.createElement("div");
+    dom.className = "cm-fw-fence-hidden";
+    dom.setAttribute("aria-hidden", "true");
+    return dom;
+  }
+  get estimatedHeight(): number {
+    return 0;
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
+
+/**
+ * A local file path that may be drawn: relative to the document or, with a leading `/`, to a folder the host named.
+ * Anything with a scheme (`http:`, `file:`, `data:`) or starting `//` is refused: the page never fetches a remote address.
+ */
+export function localPicturePath(url: string): string | undefined {
+  const t = url.trim().replace(/^<|>$/g, "");
+  if (t === "" || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(t) || t.startsWith("//") || t.includes("\\"))
+    return undefined;
+  return t.replace(/^\/+/, "");
+}
+
+/** A picture (`![alt](path)`) as an image from the host's resource roots; text stays the markup. Plain DOM, no React root. */
+export class PictureWidget extends WidgetType {
+  readonly alt: string;
+  readonly path: string;
+  readonly roots: readonly string[];
+  constructor(alt: string, path: string, roots: readonly string[]) {
+    super();
+    this.alt = alt;
+    this.path = path;
+    this.roots = roots;
+  }
+  eq(other: PictureWidget): boolean {
+    return (
+      other.alt === this.alt &&
+      other.path === this.path &&
+      other.roots.length === this.roots.length &&
+      other.roots.every((r, i) => r === this.roots[i])
+    );
+  }
+  toDOM(): HTMLElement {
+    const dom = document.createElement("span");
+    dom.className = "cm-fw-picture";
+    const img = document.createElement("img");
+    img.alt = this.alt;
+    img.title = this.alt;
+    img.decoding = "async";
+    img.loading = "lazy";
+    let at = 0;
+    const missing = () => {
+      img.remove();
+      dom.classList.add("cm-fw-picture-missing");
+      dom.textContent = `Picture not found: ${this.path}${this.alt ? ` (${this.alt})` : ""}`;
+    };
+    const next = () => {
+      const root = this.roots[at++];
+      if (root === undefined) return missing();
+      img.src = `${root}${this.path.split("/").map(encodeURIComponent).join("/")}`;
+    };
+    img.addEventListener("error", next);
+    if (this.roots.length === 0) missing();
+    else {
+      next();
+      dom.append(img);
+    }
+    return dom;
+  }
+  get estimatedHeight(): number {
+    return 120;
+  }
+  ignoreEvent(): boolean {
+    return false;
+  }
+}
