@@ -61,6 +61,8 @@ export type HostToWeb =
   /** Push what is typed now and say `flushed` once the document has it (the host is about to save). */
   | { type: "flush"; token: number }
   | { type: "diagnostics"; items: WireDiagnostic[] }
+  /** Put the caret here and scroll it into view: a Problems row or a Find-in-Files hit was clicked (#273). */
+  | { type: "reveal"; position: { line: number; character: number } }
   | { type: "response"; id: number; ok: boolean; result?: Response; error?: string };
 
 export type WebToHost =

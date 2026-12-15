@@ -85,6 +85,13 @@ export class SyncSession {
     if (this.ready) this.#deps.post({ type: "diagnostics", items: this.#deps.diagnostics() });
   }
 
+  /** Asks the page to put its caret at `position` and scroll to it; false when the page is not up yet. */
+  reveal(position: { line: number; character: number }): boolean {
+    if (!this.ready) return false;
+    this.#deps.post({ type: "reveal", position });
+    return true;
+  }
+
   sendConfig(): void {
     if (this.ready) this.#deps.post({ type: "config", config: this.#deps.config() });
   }

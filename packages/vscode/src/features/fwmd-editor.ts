@@ -266,7 +266,67 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     },
   };
 
+  // A Problems row or a Find-in-Files hit opens the file with a selection, and a custom editor cannot take one: VS Code
+  // opens a text editor for it (#273, #268). The reveal belongs in the live editor the person is already in, so the
+  // new text editor is closed and its selection goes to the live page. `vern.fwmd.openText` and a text editor already
+  // open are left alone, as is a plain open with the caret at the start.
+  const textAllowed = new Map<string, number>();
+  let knownTexts = new Set<vscode.TextEditor>(vscode.window.visibleTextEditors);
+  const liveTabOf = (key: string) =>
+    vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .find(
+        (t) =>
+          t.input instanceof vscode.TabInputCustom &&
+          t.input.viewType === LIVE_GUIDE_VIEW_TYPE &&
+          t.input.uri.toString() === key,
+      );
+  async function redirectReveal(editor: vscode.TextEditor): Promise<void> {
+    const key = editor.document.uri.toString();
+    const session = sessions.get(key)?.at(-1);
+    if (!session?.ready) return;
+    if ((textAllowed.get(key) ?? 0) > Date.now()) return;
+    if (
+      vscode.window.visibleTextEditors.some((e) => e !== editor && e.document === editor.document)
+    )
+      return;
+    // The selection arrives just after the editor does.
+    await new Promise<void>((resolve) => {
+      const sub = vscode.window.onDidChangeTextEditorSelection((e) => {
+        if (e.textEditor === editor) done();
+      });
+      const timer = setTimeout(done, 150);
+      function done() {
+        clearTimeout(timer);
+        sub.dispose();
+        resolve();
+      }
+    });
+    const at = editor.selection.active;
+    if (editor.selection.isEmpty && at.line === 0 && at.character === 0) return;
+    const live = liveTabOf(key);
+    if (!live) return;
+    const text = vscode.window.tabGroups.all
+      .flatMap((g) => g.tabs)
+      .find((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === key);
+    if (text) await vscode.window.tabGroups.close(text);
+    await vscode.commands.executeCommand(
+      "vscode.openWith",
+      editor.document.uri,
+      LIVE_GUIDE_VIEW_TYPE,
+      {
+        viewColumn: live.group.viewColumn,
+      },
+    );
+    session.reveal(wirePos(at));
+  }
+
   context.subscriptions.push(
+    vscode.window.onDidChangeVisibleTextEditors((editors) => {
+      const fresh = editors.filter((e) => !knownTexts.has(e));
+      knownTexts = new Set(editors);
+      for (const e of fresh) void redirectReveal(e);
+    }),
     vscode.window.registerCustomEditorProvider(LIVE_GUIDE_VIEW_TYPE, provider, {
       webviewOptions: { retainContextWhenHidden: true },
       supportsMultipleEditorsPerDocument: true,
@@ -280,7 +340,9 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       const uri = arg ?? vscode.window.tabGroups.activeTabGroup.activeTab?.input;
       const target =
         uri instanceof vscode.Uri ? uri : (uri as { uri?: vscode.Uri } | undefined)?.uri;
-      if (target) await vscode.commands.executeCommand("vscode.openWith", target, "default");
+      if (!target) return;
+      textAllowed.set(target.toString(), Date.now() + 5_000);
+      await vscode.commands.executeCommand("vscode.openWith", target, "default");
     }),
   );
 
