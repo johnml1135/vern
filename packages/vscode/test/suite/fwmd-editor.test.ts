@@ -587,7 +587,8 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const wvStarted = (async () => {
       for (let i = 0; i < 600 && !wvSession; i++) {
         await sleep(100);
-        const f = driver.page.frames().find((x) => x.url().includes("vscode-webview") && x.url().includes("fake.html"));
+        const inner = driver.page.frames().find((x) => x.url().includes("vscode-webview") && x.url().includes("fake.html"));
+        const f = inner?.parentFrame();
         if (!f) continue;
         try {
           const ss = await driver.page.context().newCDPSession(f);
@@ -598,6 +599,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
           console.log(`DIAGWV profiler started at ${Date.now() - dt0}ms`);
         } catch (e) {
           console.log(`DIAGWV session failed ${e}`);
+          return;
         }
       }
     })();
@@ -651,9 +653,10 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
         console.log(`DIAGKEY ${ch} typeAwait=${t0 - 0 > 0 ? Date.now() - k0 : 0}ms`);
         hostMs.push(performance.now() - t0);
         await sleep(25);
+        await wvDump("after-first-key", false);
+        throw new Error("DIAG stop after first key");
       }
     } catch (e) {
-      await wvDump("typing-failed", false);
       throw e;
     }
     await wvDump("typing-ok", false);
