@@ -248,12 +248,18 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   });
   context.subscriptions.push(markType);
   /** Outlines `findings`' letters in every editor showing the document; none clears them. */
+  const outlined = new Set<string>();
   const paintMarks = (doc: vscode.TextDocument, findings: readonly SpellFinding[]): void => {
+    const key = doc.uri.toString();
+    // A document that has no outlines and gets none costs nothing: a large Guide redraws its window on every scroll.
+    if (!outlined.has(key) && !findings.some((f) => f.marks?.length)) return;
     const ranges = findings.flatMap((f) =>
       (f.marks ?? []).map((m) => new vscode.Range(doc.positionAt(m.start), doc.positionAt(m.end))),
     );
+    if (ranges.length > 0) outlined.add(key);
+    else outlined.delete(key);
     for (const e of vscode.window.visibleTextEditors)
-      if (e.document.uri.toString() === doc.uri.toString()) e.setDecorations(markType, ranges);
+      if (e.document.uri.toString() === key) e.setDecorations(markType, ranges);
   };
   const lists = new IgnoreLists("ignore");
   const wordLists = new IgnoreLists("words");

@@ -259,13 +259,32 @@ export function quickFixes(
     );
 }
 
-/** A script's name in plain English from its ISO 15924 code (`Cyrl` is Cyrillic); the code itself when the runtime does not know it. */
+const scriptNames = new Map<string, string>();
+let displayNames: Intl.DisplayNames | undefined | null;
+
+/**
+ * A script's name in plain English from its ISO 15924 code (`Cyrl` is Cyrillic); the code itself when the runtime does not
+ * know it. Remembered per code: the Problems text of a large document asks for thousands, and building the formatter
+ * costs far more than a lookup.
+ */
 export function scriptName(code: string): string {
-  try {
-    return new Intl.DisplayNames(["en"], { type: "script" }).of(code) ?? code;
-  } catch {
-    return code;
+  const known = scriptNames.get(code);
+  if (known !== undefined) return known;
+  if (displayNames === undefined) {
+    try {
+      displayNames = new Intl.DisplayNames(["en"], { type: "script" });
+    } catch {
+      displayNames = null;
+    }
   }
+  let name = code;
+  try {
+    name = displayNames?.of(code) ?? code;
+  } catch {
+    // a code the runtime refuses is shown as it is
+  }
+  scriptNames.set(code, name);
+  return name;
 }
 
 /** The fix of a `wrong-script` finding as a quick fix: the whole corrected word. */
