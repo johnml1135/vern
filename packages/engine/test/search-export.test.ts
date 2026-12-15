@@ -116,4 +116,26 @@ describe("exportSearch (#227)", () => {
       .slice(2);
     expect(csv.map((r) => r.split(",")[0])).toEqual(["'=1+1", "'+x", "'-y", "'@z", "ok-"]);
   });
+
+  it("says in the note how many hits lack their morph line, so an export after Cancel never reads as complete", () => {
+    const hs = [
+      hit({ wordform: "a", untraced: { form: "a" } }),
+      hit({ wordform: "b" }),
+      hit({ wordform: "c", untraced: { form: "c" } }),
+    ];
+    const tsv = exportSearch({ hits: hs, ...whole }, "tsv");
+    expect(tsv.split("\n")[0]).toContain("morph lines missing for 2 of 3 hits");
+    expect(exportSearch({ hits: [hit({ wordform: "b" })], ...whole }, "tsv")).not.toContain(
+      "morph lines missing",
+    );
+  });
+
+  it("guards a form that starts with a tab or a return in a CSV, and leaves a Tamil form alone (#284)", () => {
+    const forms = ["\t=1", "\r=1", "=1", "+1", "-1", "@1", "செல்கிறான்"];
+    const csv = exportSearch({ hits: forms.map((wordform) => hit({ wordform })), ...whole }, "csv");
+    expect(csv).toContain("\r\n'\t=1,");
+    expect(csv).toContain('"\'\r=1"');
+    expect(csv).toContain("\r\nசெல்கிறான்,");
+    expect(csv).not.toContain("\r\n\t");
+  });
 });

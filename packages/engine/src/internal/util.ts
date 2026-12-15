@@ -19,4 +19,5 @@ export const yieldToLoop = (): Promise<void> => new Promise((r) => setTimeout(r,
  * A cell of an export a spreadsheet will open: one starting with `=`, `+`, `-`, `@` is read as a formula, so it gets a
  * leading apostrophe (the OWASP guard) and shows as text (#284).
  */
-export const formulaSafe = (cell: string): string => (/^[=+\-@]/.test(cell) ? `'${cell}` : cell);
+export const formulaSafe = (cell: string): string =>
+  /^[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell;

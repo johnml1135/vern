@@ -1,6 +1,7 @@
 import { formulaSafe } from "../internal/util.ts";
 import type { Analysis } from "../types.ts";
 import { coverageText } from "./coverage.ts";
+import { needsTrace } from "./trace.ts";
 import type { WorkspaceHit, WorkspaceOutcome } from "./workspace.ts";
 
 export type ExportFormat = "tsv" | "csv";
@@ -44,14 +45,22 @@ const csvCell = (s: string) => {
 };
 
 /**
- * What the export covers, as one comment line above the header: the coverage ("Partial: searched ... of ..."), and
- * how far the parsing got when it was stopped, so a saved file of a cut or stopped search never reads as complete.
+ * What the export covers, as one comment line above the header: the coverage ("Partial: searched ... of ..."), how far the parsing got when it was stopped, and
+ * how many hits have no morph line (an export after Cancel), so a saved file of a cut or stopped search never reads as complete.
  */
-export function exportNote(outcome: Pick<WorkspaceOutcome, "coverage" | "confirm">): string {
+export function exportNote(
+  outcome: Pick<WorkspaceOutcome, "coverage" | "confirm"> & Partial<Pick<WorkspaceOutcome, "hits">>,
+): string {
   const stopped = outcome.confirm.stopped
     ? `; stopped after parsing ${outcome.confirm.parsed} of ${outcome.confirm.survivors} words, the rest are maybe`
     : "";
-  return `# ${coverageText(outcome.coverage)}${stopped}.`;
+  const listed = (outcome.hits ?? []).filter((h) => h.answer !== "no");
+  const missing = listed.filter(needsTrace).length;
+  const lines =
+    missing > 0
+      ? `; morph lines missing for ${missing} of ${listed.length} hits (export cancelled)`
+      : "";
+  return `# ${coverageText(outcome.coverage)}${stopped}${lines}.`;
 }
 
 /**
