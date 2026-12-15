@@ -1182,18 +1182,18 @@ suite("vern integration on the tam sample", () => {
     const glossesOf = () =>
       (api.lastAnalysis()?.analyses ?? []).flatMap((a) => a.morphs.map((x) => x.gloss));
     const analyse = async (project: string | undefined, gloss: string, what: string) => {
-      await vscode.commands.executeCommand("vern.showAnalysis", { word, project });
-      try {
-        await until(
-          () => api.lastAnalysis()?.word === word && glossesOf().includes(gloss),
-          what,
-          90_000,
-        );
-      } catch (e) {
-        throw new Error(
-          `${String(e)}; glosses ${glossesOf()}; extras ${JSON.stringify(api.extraProjects())}; trace ${api.outputTrace().slice(-12).join(" | ")}`,
-        );
+      // Ask again until it answers: a request made while a reload settles can be superseded by the panel itself.
+      const deadline = Date.now() + 90_000;
+      const shown = () => api.lastAnalysis()?.word === word && glossesOf().includes(gloss);
+      while (!shown() && Date.now() < deadline) {
+        await vscode.commands.executeCommand("vern.showAnalysis", { word, project });
+        const next = Math.min(deadline, Date.now() + 10_000);
+        while (!shown() && Date.now() < next) await new Promise((r) => setTimeout(r, 100));
       }
+      assert.ok(
+        shown(),
+        `timed out after 90 s waiting for ${what}; glosses ${glossesOf()}; trace ${api.outputTrace().slice(-12).join(" | ")}`,
+      );
     };
 
     await vscode.commands.executeCommand("vern.pickProject", { path: openCopy });

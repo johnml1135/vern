@@ -23,6 +23,8 @@ export interface ControllerOptions {
   /** Called after every state change. */
   onChange: () => void;
   debounceMs?: number;
+  /** False for a project path that is no longer open (a reload replaced its copy, #336); its analysis is not shown again. Default: every project is. */
+  stillOpen?: (project?: string) => boolean;
   /** Up to this many unique words get serial full detail; more get light only. */
   fullLimit?: number;
   /** Hard cap on the words one selection analyzes. */
@@ -63,7 +65,13 @@ export class AnalysisController {
   private capNote: string | undefined;
 
   constructor(opts: ControllerOptions) {
-    this.opts = { debounceMs: 150, fullLimit: 50, selectionCap: 5000, ...opts };
+    this.opts = {
+      debounceMs: 150,
+      fullLimit: 50,
+      selectionCap: 5000,
+      stillOpen: () => true,
+      ...opts,
+    };
   }
 
   /** The cursor moved to `word` (or into no word). Waits for the debounce, then analyzes in full. */
@@ -200,7 +208,10 @@ export class AnalysisController {
     const shown = this.state.analysis?.word;
     const shownProject = this.state.analysisProject;
     this.invalidate();
-    if (shown && (shownProject ?? "") === key) void this.showNow(shown, shownProject);
+    // A reload moved the project to a new copy: asking the old path again would only supersede a request already
+    // made against the new one. The panel stays cleared until the person (or the next request) asks.
+    if (shown && (shownProject ?? "") === key && this.opts.stillOpen(shownProject))
+      void this.showNow(shown, shownProject);
   }
 
   /** The engine or its settings changed: forget what the panel shows. */

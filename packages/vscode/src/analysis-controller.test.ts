@@ -448,3 +448,37 @@ describe("analysis under the project of the word's span (#95)", () => {
     expect(c.state.analysis?.workSteps).toBe(1);
   });
 });
+
+describe("a reload of the project a word was shown for (#336)", () => {
+  it("does not ask the old copy again, so it cannot supersede a request made on the new one", async () => {
+    vi.useRealTimers();
+    const listeners: (() => void)[] = [];
+    const calls: string[] = [];
+    const old = {
+      grammar: "g1" as string | undefined,
+      analyze: async (word: string): Promise<Result<WordAnalysis>> => {
+        calls.push(word);
+        return { ok: true, value: result(word, "full") };
+      },
+      onStateChange: (l: () => void) => {
+        listeners.push(l);
+        return () => {};
+      },
+    };
+    let open = true;
+    const c = new AnalysisController({
+      analyzer: async () => old,
+      onChange: () => {},
+      stillOpen: () => open,
+    });
+    await c.showNow("w", "/cache/old/swh.fwdata");
+    expect(c.state.analysis?.word).toBe("w");
+    // The reload moves the project to another copy and stops the old serve, which changes its grammar identity.
+    open = false;
+    old.grammar = "g2";
+    for (const l of listeners) l();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual(["w"]);
+    expect(c.state.analysis).toBeUndefined();
+  });
+});

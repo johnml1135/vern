@@ -97,6 +97,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   const controller = new AnalysisController({
     // Cursor and hover work stays quiet when no project is open: no warning popups.
     analyzer: async (project) => (hasProject() ? await deps.ensureEngine(project) : undefined),
+    stillOpen: (project) => deps.grammar(project) !== undefined,
     onChange: () => {
       const a = controller.state.analysis;
       if (a && a.detail === "full") last = a;
