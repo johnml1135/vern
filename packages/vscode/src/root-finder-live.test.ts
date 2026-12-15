@@ -43,7 +43,11 @@ function copyProject(withPattern: boolean): { fwdata: string; dir: string } {
 }
 
 async function rootFinder(fwdata: string, workspace: string) {
-  const engine = new ServeEngine({ command: bin as string, readyTimeoutMs: 120_000 });
+  const engine = new ServeEngine({
+    command: bin as string,
+    readyTimeoutMs: 120_000,
+    stemsBatch: true,
+  });
   const loaded = await engine.loadProject(fwdata);
   if (!loaded.ok) throw new Error(loaded.error.message);
   const words = STEMS.flatMap((s) => ENDINGS.map((e) => s + e));
@@ -57,7 +61,7 @@ async function rootFinder(fwdata: string, workspace: string) {
     engine: async () => ({ ok: true, value: engine }),
     store: () => ({
       ok: true,
-      value: { workspaceDir: workspace, lang: "ta", grammarName: "Tamil", glossLanguage: "en" },
+      value: { workspaceDir: workspace, lang: "ta", grammarName: "tam", glossLanguage: "en" },
     }),
     ignore: async () => {},
     accepted: () => {},
@@ -110,7 +114,7 @@ describe.skipIf(!bin || !tam)(
 
         const accepted = await c.accept([{ key: row.key, gloss: "test root" }]);
         expect(accepted).toEqual({ ok: true, value: 1 });
-        const roots = readFileSync(join(workspace, "roots.ta.json"), "utf8");
+        const roots = readFileSync(join(workspace, ".pangloss", "roots.ta.json"), "utf8");
         expect(roots).toContain(row.stem);
         // The re-check: the words the row explained parse now, and no row shows them.
         const after = c.state();
