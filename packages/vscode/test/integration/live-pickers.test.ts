@@ -114,7 +114,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         // A click on a Problems row puts the caret in the \tx word. The reveal sets the selection whether or not the
         // window has focus (the source lines show only for a focused page, and a picker needs only the caret).
         // A click on a Problems row closes the text editor VS Code opens for it: whether that keeps an unsaved edit is
-        // looked at in the probe at the end (#386); the steps save first so each one starts from what the last wrote.
+        // looked at in the probe at the end (#387); the steps save first so each one starts from what the last wrote.
         const caretAtRaw = async (line: number, from: number, to: number) => {
           const range = new vscode.Range(line, from, line, to);
           const marks = vscode.languages.createDiagnosticCollection("vern-test-pick");
