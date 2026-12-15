@@ -960,6 +960,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const fwmdEditor = registerFwmdEditor(context, {
     project: () => (session.index ? projectOf(session.index) : undefined),
     queryResults: (doc) => guide.queryResults(doc),
+    index: () => session.index,
+    analyze: async (word) => {
+      const engine = await engineFor();
+      if (!engine.ok) return { ok: false, message: engine.error.message };
+      const r = await engine.value.analyze(word, { detail: "full" });
+      return r.ok ? { ok: true, value: r.value } : { ok: false, message: r.error.message };
+    },
     onQueriesChanged: guide.onQueriesChanged,
   });
 

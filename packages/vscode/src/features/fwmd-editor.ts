@@ -3,6 +3,8 @@
 // WorkspaceEdits, so undo, dirty state, save, git and the other views keep working. The sync logic is the vscode-free
 // `SyncSession` of @vern/fwmd-live (tested without vscode); this file is the vscode wiring.
 import { randomBytes } from "node:crypto";
+import type { WordAnalysis } from "@vern/engine";
+import type { ProjectIndex } from "@vern/fieldworks";
 import type { Project } from "@vern/fwmd";
 import {
   type HostToWeb,
@@ -17,6 +19,8 @@ import * as vscode from "vscode";
 import { webviewHtml } from "../html.ts";
 import { LIVE_GUIDE_VIEW_TYPE, pickCopy } from "../shown-documents.ts";
 import { pageRoot } from "../webview-panel.ts";
+import { linkItems, linkMarkupOf, wireAnalyses } from "./fwmd-pickers.ts";
+import { projectOf } from "./guide-source.ts";
 
 export interface FwmdEditorDeps {
   /** The open project's analysis and vernacular writing systems, when a project is open. */
@@ -25,6 +29,12 @@ export interface FwmdEditorDeps {
   queryResults(
     doc: vscode.TextDocument,
   ): Promise<{ line: number; result: GuideQueryResult }[] | undefined>;
+  /** The read-only project index, for the link picker (#274); undefined when no project is open. */
+  index(): ProjectIndex | undefined;
+  /** The engine's full analyses of one word, or why there are none (no project, no engine, a failure). */
+  analyze(
+    word: string,
+  ): Promise<{ ok: true; value: WordAnalysis } | { ok: false; message: string }>;
   /** Fires when results may have changed under an unchanged Guide; the page asks again. */
   onQueriesChanged: vscode.Event<void>;
 }
@@ -154,6 +164,35 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
         case "queries": {
           const found = await deps.queryResults(document);
           return { method: "queries", current: found !== undefined, results: found ?? [] };
+        }
+        case "linkCandidates": {
+          const ix = deps.index();
+          return {
+            method: "linkCandidates",
+            items: ix ? linkItems(ix, projectOf(ix), request.query) : [],
+          };
+        }
+        case "linkMarkup": {
+          const ix = deps.index();
+          const markup = ix ? linkMarkupOf(ix, projectOf(ix), request.guid) : undefined;
+          return { method: "linkMarkup", ...(markup !== undefined ? { markup } : {}) };
+        }
+        case "wordAnalyses": {
+          const ix = deps.index();
+          if (!ix)
+            return {
+              method: "wordAnalyses",
+              analyses: [],
+              note: "Open a FieldWorks project first.",
+            };
+          const r = await deps.analyze(request.word);
+          if (!r.ok) return { method: "wordAnalyses", analyses: [], note: r.message };
+          const analyses = wireAnalyses(r.value, ix.ws(), ix);
+          return {
+            method: "wordAnalyses",
+            analyses,
+            ...(analyses.length === 0 ? { note: `${request.word} has no analysis to pick.` } : {}),
+          };
         }
         case "runAction": {
           const action = actions[request.index];

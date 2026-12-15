@@ -266,3 +266,93 @@
   color: var(--vscode-foreground);
   font-size: 0.85em;
 }
+
+/* Structured edits: the toolbar panel and the picker. */
+.cm-fw-toolbar {
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border-bottom: 1px solid var(--vscode-editorWidget-border, transparent);
+}
+.cm-fw-toolbar button {
+  color: var(--vscode-button-secondaryForeground, inherit);
+  background: var(--vscode-button-secondaryBackground, transparent);
+  border: 1px solid var(--vscode-button-border, transparent);
+  border-radius: 2px;
+  padding: 2px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+.cm-fw-toolbar button:hover:not(:disabled),
+.cm-fw-toolbar button:focus-visible {
+  background: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground));
+}
+.cm-fw-toolbar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.cm-fw-picker {
+  position: fixed;
+  z-index: 100;
+  width: 360px;
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  color: var(--vscode-editorWidget-foreground, var(--vscode-editor-foreground));
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-focusBorder));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3));
+  font-family: var(--vscode-font-family, sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+}
+.cm-fw-picker-title {
+  padding: 6px 8px 2px;
+  font-weight: 600;
+}
+.cm-fw-picker input {
+  margin: 4px 8px;
+  padding: 3px 6px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  font: inherit;
+}
+.cm-fw-picker-list {
+  overflow-y: auto;
+}
+.cm-fw-picker-item {
+  padding: 3px 8px;
+  cursor: pointer;
+}
+.cm-fw-picker-item:hover {
+  background: var(--vscode-list-hoverBackground);
+}
+.cm-fw-picker-active {
+  color: var(--vscode-list-activeSelectionForeground);
+  background: var(--vscode-list-activeSelectionBackground);
+}
+.cm-fw-picker-detail {
+  opacity: 0.7;
+  font-size: 0.9em;
+}
+.cm-fw-picker-item table {
+  border-collapse: collapse;
+  margin-top: 2px;
+}
+.cm-fw-picker-item th {
+  padding-right: 8px;
+  text-align: left;
+  font-weight: normal;
+  opacity: 0.7;
+}
+.cm-fw-picker-item td {
+  padding: 0 6px 0 0;
+}
+.cm-fw-picker-note {
+  padding: 3px 8px 6px;
+  opacity: 0.8;
+}
+.cm-fw-picker-note:empty {
+  display: none;
+}

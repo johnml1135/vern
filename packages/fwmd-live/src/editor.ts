@@ -10,6 +10,7 @@ import {
   EditorView,
   hoverTooltip,
   keymap,
+  showPanel,
   type Tooltip,
   ViewPlugin,
 } from "@codemirror/view";
@@ -17,6 +18,8 @@ import { DEFAULT_CONFIG, type LiveConfig, liveConfig, setLiveConfig } from "./co
 import { focused, livePreview, liveStats, setFocused } from "./decorations.ts";
 import { safeHoverPosition, sanitizeHoverHtml } from "./hover-guard.ts";
 import { fwmdMarkdown } from "./lezer.ts";
+import { openPicker } from "./picker.ts";
+import { glossChanges, glossSiteAt, linkChange } from "./pickers.ts";
 import type {
   HostToWeb,
   Request,
@@ -188,6 +191,27 @@ export function createFwmdEditor(
     "VS Code refused the edit, so this file cannot be edited here now. Edit it in the text editor, or reopen it.";
   notice.hidden = true;
   parent.prepend(notice);
+  // Structured edits (#274): buttons and keys that open the pickers; the edit is ordinary text in the document.
+  const toolbar = document.createElement("div");
+  toolbar.className = "cm-fw-toolbar";
+  toolbar.setAttribute("role", "toolbar");
+  toolbar.setAttribute("aria-label", "Structured edits");
+  const flash = document.createElement("span");
+  flash.className = "cm-fw-toolbar-note";
+  flash.setAttribute("role", "status");
+  const say = (text: string) => {
+    flash.textContent = text;
+  };
+  const addButton = (label: string, title: string, run: () => void) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.title = title;
+    // Keep the caret and selection where they are: the pick is made for them.
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", run);
+    toolbar.append(b);
+  };
   const accessOf = (readOnly: boolean) => [
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
@@ -344,6 +368,115 @@ export function createFwmdEditor(
     menu.querySelector("button")?.focus();
   }
 
+  function pickLink(v: EditorView): boolean {
+    say("");
+    if (v.state.readOnly) {
+      say("This file cannot be edited here now.");
+      return true;
+    }
+    openPicker(v, {
+      title: "Link to a Guide section, text or lexicon entry",
+      placeholder: "Type to search the project",
+      empty: "Nothing in the project matches. Is a FieldWorks project open?",
+      search: async (query) => {
+        const r = await ask<Extract<Response, { method: "linkCandidates" }>>({
+          method: "linkCandidates",
+          query,
+        });
+        return {
+          items: r.items.map((i) => ({ key: i.guid, label: i.name, detail: i.description })),
+        };
+      },
+      choose: (item) => {
+        void (async () => {
+          const r = await ask<Extract<Response, { method: "linkMarkup" }>>({
+            method: "linkMarkup",
+            guid: item.key,
+          });
+          if (!r.markup || view !== v) return say("That item is no longer in the project.");
+          const sel = v.state.selection.main;
+          v.dispatch({
+            changes: linkChange(v.state.doc, sel.from, sel.to, r.markup),
+            userEvent: "input.pick",
+          });
+        })().catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
+      },
+    });
+    return true;
+  }
+
+  function pickMorphemes(v: EditorView): boolean {
+    say("");
+    if (v.state.readOnly) {
+      say("This file cannot be edited here now.");
+      return true;
+    }
+    const found = glossSiteAt(v.state.doc, v.state.selection.main.head);
+    if (!("site" in found)) {
+      say(found.problem);
+      return true;
+    }
+    const { word } = found.site;
+    openPicker(v, {
+      title: `Morphemes and glosses of ${word}`,
+      placeholder: "Choose an analysis",
+      empty: "No analysis to pick.",
+      typing: false,
+      search: async () => {
+        const r = await ask<Extract<Response, { method: "wordAnalyses" }>>({
+          method: "wordAnalyses",
+          word,
+        });
+        return {
+          items: r.analyses.map((a) => ({
+            key: a.tab,
+            label: `${a.tab}${a.guessed ? " (guessed)" : ""}   ${a.tiers.mb}`,
+            rows: a.rows,
+          })),
+          ...(r.note ? { note: r.note } : {}),
+        };
+      },
+      choose: (item) => {
+        void (async () => {
+          const r = await ask<Extract<Response, { method: "wordAnalyses" }>>({
+            method: "wordAnalyses",
+            word,
+          });
+          const chosen = r.analyses.find((a) => a.tab === item.key);
+          // The text may have moved on while the list was open: the pick is for the same word or not made.
+          const now = glossSiteAt(v.state.doc, v.state.selection.main.head);
+          if (!chosen || view !== v || !("site" in now) || now.site.word !== word)
+            return say("The text changed while the list was open. Place the caret and try again.");
+          const cfg = v.state.field(liveConfig);
+          v.dispatch({
+            changes: glossChanges(now.site, chosen.tiers, {
+              vernacular: cfg.vernacular,
+              analysis: cfg.analysis,
+            }),
+            userEvent: "input.pick",
+          });
+        })().catch((e: unknown) => say(e instanceof Error ? e.message : String(e)));
+      },
+    });
+    return true;
+  }
+
+  addButton(
+    "Link…",
+    "Insert or change a link to a Guide section, text or lexicon entry (Ctrl+Alt+L)",
+    () => {
+      if (view) pickLink(view);
+    },
+  );
+  addButton(
+    "Morphemes…",
+    "Pick the morphemes and glosses of the word at the caret in an interlinear gloss (Ctrl+Alt+M)",
+    () => {
+      if (view) pickMorphemes(view);
+    },
+  );
+  toolbar.append(flash);
+
   const hover = hoverTooltip(async (v, pos): Promise<Tooltip | null> => {
     const line = v.state.doc.lineAt(pos);
     // Only text a word could be in; the host decides what is a vernacular word.
@@ -385,6 +518,11 @@ export function createFwmdEditor(
         highlightSelectionMatches(),
         linter(null),
         hover,
+        showPanel.of(() => ({ dom: toolbar, top: true })),
+        keymap.of([
+          { key: "Mod-Alt-l", run: pickLink },
+          { key: "Mod-Alt-m", run: pickMorphemes },
+        ]),
         keymap.of([...defaultKeymap, ...searchKeymap, indentWithTab]),
         EditorView.lineWrapping,
         // Each line takes its direction from its own text (Arabic, Hebrew), not from the page.
