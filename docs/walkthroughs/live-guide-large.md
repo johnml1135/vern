@@ -43,9 +43,16 @@ Spell checking reads a very long file in full, in small slices, and marks the la
 ![The last line of a 56,000-line file marked by the spell check, light](img/live-guide-spell-long.light.png)
 ![The same, dark](img/live-guide-spell-long.dark.png)
 
+A Guide of about 5 MB (about 166,000 lines) in the live editor, from the integration suite. The line under the toolbar says how many findings the page shows: Vern keeps the most serious 2,000 and says how many there are in all.
+
+![A 5 MB Guide in the live editor, "2,000 of 3,299 findings shown", light](img/live-guide-large-5mb.light.png)
+![The same, dark](img/live-guide-large-5mb.dark.png)
+
+If Vern's background reader of a large Guide crashes, Vern starts it again once; if that fails too, the first line of the Guide gets a warning ("Vern could not read this large Guide") and the details go to the **Vern** output channel. Your next edit tries again. While the next read is on its way, the outline, folds and Run lenses stay where they were, moved with your edits.
+
 ## Who this is for
 
 - **Linguist:** at the keyboard with a Guide of 1,650 lines (270 KB) up to a few MB; the walkthrough works, and a long Guide no longer slows typing.
 - **Writer, Translator:** do not use Guides; not affected.
 - **Academic:** may export a Guide of several MB from a corpus; sees the note once on a jump to the end. Gap filed as a follow-up: widget scroll cost and loading the editor on demand.
-- **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late.
+- **Persona review, host side:** the Linguist and the Academic no longer see VS Code freeze for seconds after each pause in typing; only the first squiggles of a freshly opened 5 MB file arrive a few seconds late (gap filed: [#381](https://github.com/johnml1135/vern/issues/381)).
