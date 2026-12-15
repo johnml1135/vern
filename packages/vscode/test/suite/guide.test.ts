@@ -290,16 +290,16 @@ suite("vern guide", () => {
         .getDiagnostics(d.uri)
         .filter((x) => x.code === "guide.interlinear-misaligned");
 
-    const first = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
-    await vscode.window.showTextDocument(first);
+    // showTextDocument(uri), not openTextDocument: the extension host keeps what openTextDocument opened for minutes.
+    const first = (await vscode.window.showTextDocument(vscode.Uri.file(file))).document;
     await until(() => found(first).length > 0, "the first open's findings");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await until(() => first.isClosed, "the document to close");
 
     // A reopen is a new TextDocument. Its first edit must not take the findings away for good.
-    const second = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    const editor = await vscode.window.showTextDocument(vscode.Uri.file(file));
+    const second = editor.document;
     assert.notStrictEqual(second, first, "VS Code made a new document");
-    const editor = await vscode.window.showTextDocument(second);
     await until(() => found(second).length > 0, "the reopened document's findings");
     await editor.edit((b) => b.insert(new vscode.Position(second.lineCount, 0), "\nA new line.\n"));
     await new Promise((r) => setTimeout(r, 3000));
