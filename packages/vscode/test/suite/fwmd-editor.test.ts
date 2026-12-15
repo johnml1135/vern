@@ -460,7 +460,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     const typed = "UNSAVEDTYPING387";
     await driver.page.keyboard.type(typed);
     await until(() => live.doc.getText().includes(typed), "typing in the page");
-    assert.ok(live.doc.isDirty, "the typing made the document dirty");
+    await whenDocument(live.doc, () => live.doc.isDirty, "the typing to make the document dirty");
     const textEditorsOf = () =>
       vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString());
     const intact = async (what: string) => {
@@ -519,7 +519,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await driver.page.keyboard.press("Control+End");
     await driver.page.keyboard.type(typed);
     await until(() => live.doc.getText().includes(typed), "typing in the page");
-    assert.ok(live.doc.isDirty, "the typing made the document dirty");
+    await whenDocument(live.doc, () => live.doc.isDirty, "the typing to make the document dirty");
     const textTabs = () =>
       vscode.window.tabGroups.all
         .flatMap((g) => g.tabs)
