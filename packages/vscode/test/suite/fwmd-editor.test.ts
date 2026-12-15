@@ -356,6 +356,50 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     }
   });
 
+  test("a Problems click or a Find-in-Files hit on a Guide open in the live editor puts the caret on that line in the live editor, and opens no text editor (#273, #268)", async function () {
+    this.timeout(90_000);
+    const text = bigGuide();
+    const lines = text.split("\n");
+    const target = lines.length - 40;
+    // A line with words of its own, so the page shows exactly it.
+    const wanted = lines.findIndex((l, i) => i >= target && l.trim().length > 20);
+    const uri = scratch("big.fw.md", text);
+    const live = await openLive(driver, uri);
+    await sleep(600);
+    const textEditorsOf = () =>
+      vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === uri.toString());
+    assert.strictEqual(textEditorsOf().length, 0, "only the live editor shows the file");
+    // What the Problems panel and Find in Files do: open the file with a selection.
+    const word = lines[wanted]?.trim().split(/\s+/)[0] ?? "";
+    const start = (lines[wanted] ?? "").indexOf(word);
+    await vscode.commands.executeCommand("vscode.open", uri, {
+      selection: new vscode.Range(wanted, start, wanted, start + word.length),
+    });
+    await live.frame.waitForFunction(
+      (w: string) => document.querySelector(".cm-activeLine")?.textContent?.includes(w) ?? false,
+      (lines[wanted] ?? "").trim().slice(0, 20),
+      { timeout: 15_000, polling: "raf" },
+    );
+    await sleep(500);
+    assert.strictEqual(textEditorsOf().length, 0, "no text editor was left open");
+    const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    assert.ok(
+      tab?.input instanceof vscode.TabInputCustom && tab.input.viewType === "vern.fwmdLive",
+      "the live editor is the active tab",
+    );
+    const visible = await live.frame.evaluate((y: number) => {
+      const el = document.querySelector(".cm-activeLine");
+      const r = el?.getBoundingClientRect();
+      return !!r && r.bottom > 0 && r.top < window.innerHeight && y >= 0;
+    }, wanted);
+    assert.ok(visible, "the line is scrolled into view");
+    // "Open With Text Editor" still opens the text editor, and a second reveal then goes to it.
+    await vscode.commands.executeCommand("vern.fwmd.openText", uri);
+    await until(() => textEditorsOf().length === 1, "the text editor opened by request");
+    await sleep(800);
+    assert.strictEqual(textEditorsOf().length, 1, "a text editor opened on purpose stays");
+  });
+
   test("an unsaved edit in the text editor and the live editor stay one document", async function () {
     this.timeout(60_000);
     const uri = scratch("frame.fw.md", read("frame.fw.md"));
