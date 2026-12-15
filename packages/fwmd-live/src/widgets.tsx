@@ -18,6 +18,7 @@ export class GuideBlockWidget extends WidgetType {
   readonly kind: string;
   /** The live result of a `motif-query` fence, from the host's Guide runner. */
   readonly query: GuideQueryResult | undefined;
+  readonly label: string | undefined = undefined;
   constructor(source: string, config: LiveConfig, kind: string, query?: GuideQueryResult) {
     super();
     this.source = source;

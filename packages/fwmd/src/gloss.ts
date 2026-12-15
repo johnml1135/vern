@@ -268,6 +268,7 @@ export interface ExampleNumbering {
   blocks: (string | undefined)[];
   /** For each top-level example, the letter of each child (undefined for a child with none). */
   members: (string | undefined)[][];
+  inItems: Map<GlossBlock, string | undefined>;
 }
 
 /** R-L2-7 and R-L2-10: numbers valid glosses outside a group from 1, groups too, and letters the valid members. */
@@ -297,7 +298,7 @@ export function numberExamples(doc: Pick<FwmdDocument, "blocks">): ExampleNumber
       });
     }
   });
-  return { byId, blocks, members };
+  return { byId, blocks, members, inItems: new Map() };
 }
 
 const alignmentOrNull = (b: GlossBlock) => analyseGloss(b).alignment;
@@ -306,6 +307,7 @@ const alignmentOrNull = (b: GlossBlock) => analyseGloss(b).alignment;
 export function glossBlocks(doc: Pick<FwmdDocument, "blocks">): {
   block: number;
   member?: number;
+  item?: { item: number; gloss: number };
   gloss: GlossBlock;
 }[] {
   const out: { block: number; member?: number; gloss: GlossBlock }[] = [];

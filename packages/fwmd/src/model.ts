@@ -131,10 +131,13 @@ export interface HeadingBlock extends BlockBase, Item {
   parent?: string;
   position?: number;
 }
+export interface ListItem extends Item {
+  glosses?: GlossBlock[];
+}
 export interface ListBlock extends BlockBase {
   kind: "list";
   ordered: boolean;
-  items: Item[];
+  items: ListItem[];
 }
 export interface QuoteBlock extends BlockBase, Item {
   kind: "quote";
