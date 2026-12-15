@@ -201,13 +201,14 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           "the picked \\mb word in the document",
         );
         const after = docText();
-        // The whole document: only the \mb and \ge lines were added, under the \tx line, and nothing else moved.
+        // The whole document: only the \mb and \ge lines were added, under the \tx line (the writer pads a tier head to
+        // 9 columns, so three spaces), and nothing else moved.
         sameText(
           after,
           replaceLast(
             beforeMorphemes,
             `\\tx-ta  ${word}`,
-            `\\tx-ta  ${word}\n\\mb-ta  ${expected.tiers.mb}\n\\ge-en  ${expected.tiers.ge}`,
+            `\\tx-ta  ${word}\n\\mb-ta   ${expected.tiers.mb}\n\\ge-en   ${expected.tiers.ge}`,
           ),
           "only the \\mb and \\ge lines were added",
         );
