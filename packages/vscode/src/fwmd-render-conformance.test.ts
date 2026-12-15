@@ -4,9 +4,10 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse } from "@vern/fwmd";
+import { GDR_TABLE_STYLES, parse } from "@vern/fwmd";
 import { renderGuideBlocks } from "@vern/ui/guide-html";
 import { describe, expect, it } from "vitest";
+import { normalizeHtml } from "./fwmd-normalize-html.ts";
 
 const fwmdTest = join(dirname(fileURLToPath(import.meta.url)), "../../fwmd/test");
 const dir = join(fwmdTest, "fwmd-fixtures");
@@ -15,10 +16,15 @@ const gaps = JSON.parse(readFileSync(join(fwmdTest, "fwmd-conformance-gaps.json"
 };
 const names = readdirSync(dir).filter((n) => existsSync(join(dir, n, "expected.html")));
 
+// Normalised as the standard's own runner does (conformance/normalize.py), so attribute order and whitespace do not count.
 const drawn = (name: string) =>
-  renderGuideBlocks(parse(readFileSync(join(dir, name, "input.md"), "utf8")))
-    .filter((h) => h !== undefined)
-    .join("");
+  normalizeHtml(
+    renderGuideBlocks(
+      parse(readFileSync(join(dir, name, "input.md"), "utf8"), { tableStyles: GDR_TABLE_STYLES }),
+    )
+      .filter((h) => h !== undefined)
+      .join(""),
+  );
 
 describe("the preview's HTML equals the standard's expected.html", () => {
   it("covers every level", () => {

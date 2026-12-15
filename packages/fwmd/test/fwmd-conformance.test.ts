@@ -6,7 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parse } from "../src/index.ts";
+import { GDR_TABLE_STYLES, parse } from "../src/index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = join(here, "fwmd-fixtures");
@@ -21,8 +21,13 @@ interface Row {
 }
 
 // FWMD reports an unsupported version on line 1, vern on the `fwmd:` line (VENDORED.md); only the code is compared.
+// The standard's rows also carry column and endColumn (token-level rules); @vern/fwmd's findings have ranges, not columns.
 const norm = (xs: Row[]) =>
-  xs.map((x) => ({ ...x, line: x.code === "fwmd.version.unsupported" ? 0 : x.line }));
+  xs.map((x) => ({
+    severity: x.severity,
+    code: x.code,
+    line: x.code === "fwmd.version.unsupported" ? 0 : x.line,
+  }));
 
 const names = readdirSync(dir).filter((n) => /^l[0-3]-/.test(n));
 
@@ -37,7 +42,9 @@ describe("FWMD fixtures: check parity for the fwmd.* codes", () => {
   for (const name of names) {
     const expected = join(dir, name, "expected-errors.json");
     const want: Row[] = existsSync(expected) ? JSON.parse(readFileSync(expected, "utf8")) : [];
-    const got = parse(readFileSync(join(dir, name, "input.md"), "utf8"))
+    const got = parse(readFileSync(join(dir, name, "input.md"), "utf8"), {
+      tableStyles: GDR_TABLE_STYLES,
+    })
       .findings.filter((f) => f.id.startsWith("fwmd."))
       .map((f) => ({ severity: f.severity, code: f.id, line: f.range.start.line + 1 }));
     const same = JSON.stringify(norm(got)) === JSON.stringify(norm(want));

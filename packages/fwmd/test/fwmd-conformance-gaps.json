@@ -1,1 +1,14 @@
-{ "check": {} }
+{
+  "check": {
+    "l0-plain": "the reader refuses what FieldWorks cannot store: emphasis, strong and code are fwmd.syntax.unsupported-markup errors (Motif's rule, not FWMD's)",
+    "l1-check-bad-keyboard": "the reader does not read `keyboard:` in writing-systems, so no fwmd.ws.bad-keyboard; it also reports the backtick code on line 18 as unsupported markup",
+    "l1-check-columns-containers": "the reader adds fwmd.syntax.unsupported-markup on line 13 (a span in a list or table cell it cannot keep) and reports fwmd.lang.no-vernacular on line 28 and not on 15; the standard's per-token columns are not read",
+    "l1-check-columns-text": "the reader reports fwmd.lang.invalid-tag twice on line 8 (once for each bad tag), the standard once",
+    "l3-check-bad-guid": "vern has no fwmd.link.bad-guid: a link guid is read, never validated as a GUID",
+    "l3-check-bad-guid-objects": "same: no fwmd.link.bad-guid in the reader",
+    "l3-check-columns-links": "vern reports fwmd.link.guid-mismatch for a bad guid, the standard fwmd.link.bad-guid twice"
+  },
+  "render": {
+    "l1-check-version-unsupported": "a Guide with an unsupported fwmd version is not read at all (fwmd.version.unsupported, no blocks), so the preview shows the could-not-be-read note and no text; the standard still renders it"
+  }
+}

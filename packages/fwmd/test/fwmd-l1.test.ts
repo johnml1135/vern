@@ -94,7 +94,7 @@ describe("front matter (L1 table)", () => {
     expect(fm?.writingSystems?.seh).toEqual({
       name: "Sena",
       font: "Charis SIL",
-      keyboard: "Sena Keyboard",
+      keyboard: "keyman:sena",
       direction: "ltr",
     });
   });
