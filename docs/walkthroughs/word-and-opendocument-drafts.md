@@ -34,6 +34,10 @@ Open **Words** in the Vern side bar. The words of every draft are counted with t
 Click a place in a draft. Vern opens the draft in the editor as a **read-only view**: the paragraphs of the file as text, one line to a paragraph, with the paragraph and the word of the place selected. A line number in the view is the paragraph number Search and Words show. The view is not your file: you cannot type in it, it cannot be saved, and Vern never writes a Word or LibreOffice file.
 
 
+![A draft opened from a place: the paragraphs as text, the clicked word selected, the Open Draft in Word or LibreOffice button at the top right](img/draft-place-opened.light.png)
+
+![The same view in the dark theme](img/draft-place-opened.dark.png)
+
 **What you should see**
 
 - A tab named like your file, with the paragraph text. The word you clicked is selected.
