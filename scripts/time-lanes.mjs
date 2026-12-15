@@ -55,30 +55,49 @@ if (!loaded.ok) throw new Error(loaded.error.message);
 await engine.suggest(fixes[0]); // warm: the first suggest builds the screen
 await engine.suggest(fixes[0]);
 
-async function round(lane, batch) {
-  const stop = { now: false };
+/** The words of a document's view after a keystroke: 300 words, checked 100 at a time as `SpellEngine.verdicts` does. */
+const view = words.slice(1000, 1300);
+async function mark(lane) {
+  const t = process.hrtime.bigint();
+  for (let i = 0; i < view.length; i += DEFAULT_BATCH) {
+    const r = await engine.check(view.slice(i, i + DEFAULT_BATCH), { lane });
+    if (!r.ok) throw new Error(r.error.message);
+  }
+  return ms(t);
+}
+
+async function round(scanLane, batch, viewLane) {
   const chunks = [];
   for (let i = 0; i < words.length; i += batch) chunks.push(words.slice(i, i + batch));
   let next = 0;
+  const t0 = process.hrtime.bigint();
+  let scanMs = 0;
   const scan = Promise.all(
     Array.from({ length: CHAINS }, async () => {
-      while (!stop.now && next < chunks.length) await engine.check(chunks[next++], { lane });
+      while (next < chunks.length) await engine.check(chunks[next++], { lane: scanLane });
     }),
-  );
-  const times = [];
-  const t0 = process.hrtime.bigint();
-  for (let k = 0; k < 10 && next < chunks.length; k++) {
+  ).then(() => {
+    scanMs = ms(t0);
+  });
+  const suggests = [];
+  const marks = [];
+  for (let k = 0; next < chunks.length; k++) {
     await new Promise((r) => setTimeout(r, 400));
+    if (next >= chunks.length) break;
     const t = process.hrtime.bigint();
     const r = await engine.suggest(fixes[k % fixes.length], { lane: "interactive" });
     if (!r.ok) throw new Error(r.error.message);
-    times.push(ms(t));
+    suggests.push(ms(t));
+    if (next < chunks.length) marks.push(await mark(viewLane));
   }
-  stop.now = true;
   await scan;
-  return { times, scanMs: ms(t0), batches: next };
+  return { suggests, marks, scanMs };
 }
 
+const stat = (a) => {
+  const x = [...a].sort((p, q) => p - q);
+  return `n ${x.length} median ${x[x.length >> 1]} max ${x.at(-1)}`;
+};
 const idle = [];
 for (let k = 0; k < 6; k++) {
   const t = process.hrtime.bigint();
@@ -87,14 +106,13 @@ for (let k = 0; k < 6; k++) {
 }
 console.log(`idle suggest ms: ${idle.join(" ")}`);
 for (let r = 1; r <= ROUNDS; r++) {
-  for (const [name, lane, batch] of [
-    ["before", "interactive", DEFAULT_BATCH],
-    ["after", "background", BACKGROUND_BATCH],
+  for (const [name, scanLane, batch, viewLane] of [
+    ["before", "interactive", DEFAULT_BATCH, "interactive"],
+    ["after", "background", BACKGROUND_BATCH, "interactive"],
   ]) {
-    const { times } = await round(lane, batch);
-    const sorted = [...times].sort((a, b) => a - b);
+    const { suggests, marks, scanMs } = await round(scanLane, batch, viewLane);
     console.log(
-      `round ${r} ${name}: suggest ms ${times.join(" ")}  median ${sorted[sorted.length >> 1]}  max ${sorted.at(-1)}`,
+      `round ${r} ${name}: scan ${scanMs} ms; suggest ms (${stat(suggests)}); mark of 300 words ms (${stat(marks)})`,
     );
   }
 }

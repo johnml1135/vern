@@ -216,6 +216,8 @@ export const PUBLISH_EVERY_MS = 750;
 
 /** A batch of the document (whole lines) is about this many characters; a long document is checked batch by batch. */
 export const WHOLE_READ_CHUNK = 20_000;
+/** The most characters of the edited and visible lines sent in the interactive lane (about 500 words); more goes in the background (#437). */
+export const INTERACTIVE_VIEW_CHARS = 4_000;
 
 const overlaps = (spans: readonly Span[], x: { start: number; end: number }): boolean =>
   spans.some(([a, b]) => x.start < b && x.end > a);
@@ -416,7 +418,7 @@ export class SpellController<D extends SpellDoc> {
    * first (so squiggles appear at once), then the rest of the document in order. A batch is whole lines, about
    * `WHOLE_READ_CHUNK` characters.
    */
-  #nextBatch(doc: D, c: Checked, length: number): Span[] | undefined {
+  #nextBatch(doc: D, c: Checked, length: number): { spans: Span[]; inView: boolean } | undefined {
     const align = (r: Span): Span => this.#deps.align?.(doc, r) ?? r;
     const dirty = mergeSpans(c.dirty.map(align));
     // The edited lines are read again whole: what was found there is stale, and so is the coverage.
@@ -435,13 +437,14 @@ export class SpellController<D extends SpellDoc> {
     let room = WHOLE_READ_CHUNK;
     for (const r of spans) {
       for (const piece of this.#chunks(doc, r)) {
-        if (batch.length > 0 && piece[1] - piece[0] > room) return batch;
+        if (batch.length > 0 && piece[1] - piece[0] > room)
+          return { spans: batch, inView: first.length > 0 };
         batch.push(piece);
         room -= piece[1] - piece[0];
-        if (room <= 0) return batch;
+        if (room <= 0) return { spans: batch, inView: first.length > 0 };
       }
     }
-    return batch.length > 0 ? batch : undefined;
+    return batch.length > 0 ? { spans: batch, inView: first.length > 0 } : undefined;
   }
 
   /** Words checked so far and an estimate of all of them (words per covered character times the document's length). */
@@ -577,9 +580,16 @@ export class SpellController<D extends SpellDoc> {
     let ran = false;
     let lastShown = 0;
     for (;;) {
-      const batch = this.#nextBatch(doc, c, length);
-      if (!batch) break;
-      const r = await this.#batch(doc, c, batch, signal, version);
+      const next = this.#nextBatch(doc, c, length);
+      if (!next) break;
+      const { spans: batch, inView } = next;
+      // The edited and visible lines of the active editor are what the person is looking at: they go in the
+      // interactive lane, unless a paste or a huge window makes the batch large (#437).
+      const interactive =
+        inView &&
+        this.#activeRuns.has(doc.key) &&
+        batch.reduce((n, [a, b]) => n + (b - a), 0) <= INTERACTIVE_VIEW_CHARS;
+      const r = await this.#batch(doc, c, batch, signal, version, interactive);
       if (!r) return;
       issue ??= r.issue;
       const more = c.covered.reduce((n, [a, b]) => n + (b - a), 0) < length;
@@ -618,6 +628,7 @@ export class SpellController<D extends SpellDoc> {
     need: Span[] | undefined,
     signal: AbortSignal,
     version: number,
+    interactive = false,
   ): Promise<{ words: number; issue?: SpellOutcome } | undefined> {
     const words: RoutedWord[] = [];
     // The shared pre-screen (#234): a token with no letter in its language's script (English or code in a Tamil
@@ -675,6 +686,7 @@ export class SpellController<D extends SpellDoc> {
     }
     const result = await findMisspellings(checkable, (p) => engines.get(p), {
       signal,
+      lane: interactive ? "interactive" : "background",
       severity: this.#deps.settings().severity,
       // Follows the check's casePolicy (written-then-lower): ignoring "kitabu" covers "Kitabu".
       ignored: (lang, word) => {

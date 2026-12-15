@@ -131,6 +131,8 @@ export async function findMisspellings(
   spellOf: (project: string) => SpellEngine | undefined,
   opts: {
     signal?: AbortSignal;
+    /** The lane of the checks: `interactive` for the lines the person is looking at, else `background` (default; #437). */
+    lane?: "interactive" | "background";
     /** A category set to `off` produces no finding. Default `DEFAULT_SEVERITY`. */
     severity?: SeveritySettings;
     /** The ignore list, applied after the verdict: a word it holds is not a finding. */
@@ -173,8 +175,8 @@ export async function findMisspellings(
       list.map((w) => w.text),
       opts.signal,
       languages,
-      // Squiggles can wait behind a quick fix or a hover (#437).
-      "background",
+      // Squiggles of what is not in view wait behind a quick fix or a hover (#437).
+      opts.lane ?? "background",
     );
     if (!r.ok) {
       // Decided only by a loaded server's answer: the engine loads on this first request.
