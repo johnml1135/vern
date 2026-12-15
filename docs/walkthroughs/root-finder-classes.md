@@ -36,7 +36,7 @@ Press the check mark on a row to add the stem in its best class. To use another 
 
 ## Which class is which
 
-Each class is named the way the grammar names it (for example `class 9/10`; a class with no inflection class is named by its part of speech) and shows up to three roots that are already in it, so you can tell a noun class from another by the words in it. The Edit form's **Class** list and the **Other...** class picker both read this way, and no internal id is ever shown.
+Each class is named the way the grammar names it (for example `class 9/10`; a class with no inflection class is named by its part of speech, followed in brackets by the features or MPR that set it apart from other classes of that part of speech, so `n [animate] (e.g. ...)` and `n (e.g. ...)` are told apart by the class and not only by their roots; lines that still read alike say how many entries each has: `n, 12 entries (e.g. ...)`; #398) and shows up to three roots that are already in it, so you can tell a noun class from another by the words in it. The Edit form's **Class** list and the **Other...** class picker both read this way, and no internal id is ever shown.
 
 ![The Quick Fix menu for an unknown word: Add "x" as a new word, each line naming the class and up to three of its roots](img/add-word-menu-roots.light.png)
 
