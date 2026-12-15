@@ -74,15 +74,21 @@ describe("languageStatus", () => {
     source: "markup" as const,
   });
   it("lists every language with its share, largest first", () => {
-    const v = languageStatus(languageBreakdown([sp("swh", 92), sp("en", 8)]));
+    const v = languageStatus(languageBreakdown([sp("swh", 92), sp("en", 8)]), {
+      basis: "accepted",
+    });
     expect(v?.text).toBe("$(globe) swh 92% · en 8%");
-    expect(v?.tooltip).toContain("swh 92% (92 characters, 1 span)");
-    expect(v?.tooltip).toContain("en 8% (8 characters, 1 span)");
+    expect(v?.tooltip).toContain("swh 92% (92 characters, 1 word)");
+    expect(v?.tooltip).toContain("en 8% (8 characters, 1 word)");
   });
   it("shows one language alone and caps a long list", () => {
-    expect(languageStatus(languageBreakdown([sp("swh", 5)]))?.text).toBe("$(globe) swh 100%");
+    expect(languageStatus(languageBreakdown([sp("swh", 5)]))?.text).toBe(
+      "$(globe) swh 100% \u00b7 not checked yet",
+    );
     const many = languageBreakdown([sp("a", 40), sp("b", 30), sp("c", 20), sp("d", 10)]);
-    expect(languageStatus(many)?.text).toBe("$(globe) a 40% · b 30% · c 20% · +1");
+    expect(languageStatus(many)?.text).toBe(
+      "$(globe) a 40% · b 30% · c 20% · +1 · not checked yet",
+    );
     expect(languageStatus(many)?.tooltip).toContain("d 10%");
   });
   it("is hidden when there is no text", () => {
@@ -103,7 +109,7 @@ describe("languageStatus basis (O30)", () => {
   it("says the share is of accepted words once the check has answered", () => {
     const v = languageStatus(b, { basis: "accepted" });
     expect(v?.text).toBe("$(globe) swh 92% \u00b7 en 8%");
-    expect(v?.tooltip).toContain("accepted word characters");
+    expect(v?.tooltip).toContain("Of the words that were known");
   });
 
   it("marks the declared primary language as assumed when no word was accepted", () => {
@@ -112,12 +118,57 @@ describe("languageStatus basis (O30)", () => {
       assumed: "swh",
     });
     expect(v?.text).toBe("$(globe) (assumed) swh");
-    expect(v?.tooltip).toContain("No word was accepted");
+    expect(v?.tooltip).toContain("No word was known");
+  });
+
+  it("a draft whose words are half unknown never reads 100% (#230)", () => {
+    const one = languageBreakdown([sp("ta", 50)]);
+    const v = languageStatus(one, { basis: "accepted", words: { known: 50, unknown: 50 } });
+    expect(v?.text).toBe("$(globe) ta \u00b7 50% of words known");
+    expect(v?.text).not.toContain("100%");
+    expect(v?.tooltip).toContain("100 words checked: 50 known, 50 not known (50% known).");
+  });
+
+  it("rounds the known share down, so 100% means every word", () => {
+    const one = languageBreakdown([sp("ta", 50)]);
+    expect(
+      languageStatus(one, { basis: "accepted", words: { known: 999, unknown: 1 } })?.text,
+    ).toBe("$(globe) ta \u00b7 99% of words known");
+  });
+
+  it("keeps the plain share when every checked word was known", () => {
+    expect(
+      languageStatus(languageBreakdown([sp("ta", 50)]), {
+        basis: "accepted",
+        words: { known: 8, unknown: 0 },
+      })?.text,
+    ).toBe("$(globe) ta 100%");
+  });
+
+  it("keeps each language's share beside the known share when there are several", () => {
+    expect(languageStatus(b, { basis: "accepted", words: { known: 6, unknown: 4 } })?.text).toBe(
+      "$(globe) swh 92% \u00b7 en 8% \u00b7 60% of words known",
+    );
+  });
+
+  it("says a nothing-known document is assumed and how few words were known", () => {
+    const v = languageStatus(languageBreakdown([sp("ta", 5)]), {
+      basis: "assumed",
+      assumed: "ta",
+      words: { known: 0, unknown: 9 },
+    });
+    expect(v?.text).toBe("$(globe) (assumed) ta \u00b7 0% of words known");
+  });
+
+  it("says before any check that the text was not checked yet", () => {
+    const v = languageStatus(languageBreakdown([sp("ta", 5)]), { basis: "declared" });
+    expect(v?.text).toBe("$(globe) ta 100% \u00b7 not checked yet");
+    expect(v?.tooltip).toContain("Not checked yet");
   });
 
   it("keeps the declared wording before any check", () => {
-    expect(languageStatus(b, { basis: "declared" })?.tooltip).not.toContain("accepted");
-    expect(languageStatus(b)?.tooltip).not.toContain("accepted");
+    expect(languageStatus(b, { basis: "declared" })?.tooltip).not.toContain("known");
+    expect(languageStatus(b)?.tooltip).toContain("Not checked yet");
   });
 });
 

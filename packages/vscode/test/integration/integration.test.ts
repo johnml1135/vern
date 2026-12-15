@@ -159,6 +159,14 @@ suite("vern integration on the tam sample", () => {
     });
     const marked = api.spellFindings(doc.uri).map((f) => f.word);
     assert.deepStrictEqual(marked, [m.wordList.misspelling], "only the misspelling is marked");
+    // One unknown word among the story's words: the language item says so, not a bare share of the known ones (#230).
+    await until(
+      () => /of words known/.test(api.languageStatusText()),
+      "the language item to say how many words were known",
+      60_000,
+    );
+    assert.match(api.languageStatusText(), /^\$\(globe\) ta \u00b7 \d{1,2}% of words known$/);
+    assert.match(api.languageStatusTooltip(), /words checked: \d+ known, 1 not known/);
     const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
     editor.selection = new vscode.Selection(at, at);
     await vscode.commands.executeCommand("workbench.actions.view.problems");
@@ -185,12 +193,18 @@ suite("vern integration on the tam sample", () => {
     );
     const titles = actions.map((a) => a.title).filter((t) => !t.startsWith("Change to"));
     const word = m.wordList.misspelling;
-    const tail = titles.slice(-5);
-    assert.match(tail[0] ?? "", new RegExp(`^Ignore "${word}" \\(stop marking it; kept in `));
-    assert.match(tail[1] ?? "", new RegExp(`^Add "${word}" to the word list \\(`));
-    assert.strictEqual(tail[2], `Add "${word}" with details (for linguists)...`);
-    assert.strictEqual(tail[3], "Edit the words added to the grammar (for linguists)...");
-    assert.strictEqual(tail[4], `Show the grammar's reading of "${word}" (for linguists)`);
+    const tail = titles.slice(-3);
+    assert.strictEqual(
+      titles.filter((t) => /^(Ignore|Add ".*" to the word list)/.test(t)).length,
+      0,
+      "one way to say a word is fine",
+    );
+    assert.ok(
+      titles.some((t) => t.startsWith(`This word is fine: stop marking "${word}" (kept in `)),
+    );
+    assert.strictEqual(tail[0], `Add "${word}" with details (for linguists)...`);
+    assert.strictEqual(tail[1], "Edit the words added to the grammar (for linguists)...");
+    assert.strictEqual(tail[2], `Show the grammar's reading of "${word}" (for linguists)`);
     for (const t of titles)
       if (/\b(stem|gloss|msa|analysis|class)\b/i.test(t))
         assert.ok(t.includes("(for linguists)"), `a linguist word without its mark: ${t}`);
@@ -420,6 +434,19 @@ suite("vern integration on the tam sample", () => {
       api.spellStatusText(),
       `$(check) Spell: ${findings.length.toLocaleString("en")} words not recognized`,
     );
+    // About 1 line in `lines / findings` is unknown: the language item must say so and never read 100% (#230).
+    await until(
+      () => /of words known/.test(api.languageStatusText()),
+      "the language item to say how many words were known",
+      120_000,
+    );
+    const known = Number(/(\d+)% of words known/.exec(api.languageStatusText())?.[1]);
+    const expected = Math.floor((1 - findings.length / m.wordList.lines) * 100);
+    assert.ok(
+      Math.abs(known - expected) <= 2 && known < 100,
+      `the item says ${known}% known, the findings say about ${expected}%`,
+    );
+    assert.doesNotMatch(api.languageStatusText(), /100%/);
     // VS Code is given a window of at most 900 findings (the extension host keeps only the first 1,000 per file, extHostDiagnostics.ts, and getDiagnostics is the untruncated host side, so the published count is what must stay under that), the one around what the
     // editor shows: at the top there are marks for the top and none for line 56,000.
     const marked = () => vscode.languages.getDiagnostics(doc.uri);

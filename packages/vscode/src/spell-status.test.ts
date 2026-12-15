@@ -74,7 +74,7 @@ describe("the per-document spell status item (#225)", () => {
   };
 
   it("says on for a checked document", async () => {
-    const o = await outcome([w("aa", 0)]);
+    const o = await outcome([w("\u0b85\u0b85", 0)]);
     expect(o).toBe("on");
     expect(textOf(facts({ outcome: o }))?.text).toBe("$(check) Spell: on");
   });
@@ -175,7 +175,7 @@ describe("the per-document spell status item (#225)", () => {
   });
 
   it("says the engine is not ready when it would not load, or the read failed", async () => {
-    const o = await outcome([w("aa", 0)], { engine: false });
+    const o = await outcome([w("\u0b85\u0b85", 0)], { engine: false });
     expect(o).toBe("engine-unavailable");
     expect(textOf(facts({ outcome: o }))?.text).toContain("Spell: off: the engine is not ready");
     expect(textOf(facts({ outcome: "no-words", readFailed: true }))?.text).toContain(

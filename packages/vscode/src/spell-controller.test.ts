@@ -64,6 +64,7 @@ function setup(
   const calls = { words: 0, check: 0, suggest: 0 };
   const suggestLanguages: (string[] | undefined)[] = [];
   const checkLanguages: (string[] | undefined)[] = [];
+  const asked: string[] = [];
   const banners: string[] = [];
   const refused: string[] = [];
   const signals: AbortSignal[] = [];
@@ -83,6 +84,7 @@ function setup(
       { ok: true; value: CheckVerdict[] } | { ok: false; error: { code: string; message: string } }
     > => {
       calls.check++;
+      asked.push(...words);
       checkLanguages.push(o?.languages);
       if (!caps.includes("check"))
         return { ok: false, error: { code: "unsupported_op", message: "no" } };
@@ -155,6 +157,7 @@ function setup(
     state,
     suggestLanguages,
     checkLanguages,
+    asked,
     banners,
     refused,
   };
@@ -583,6 +586,37 @@ describe("SpellController guess banner (L7)", () => {
   });
 });
 
+describe("SpellController pre-screen (#234)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("never asks PanGloss for words with no letter in the language's script, and keeps a look-alike mix", async () => {
+    const t = setup({
+      words: [
+        word("\u0b85\u0b85", 0, "ta"),
+        word("hello", 5, "ta"),
+        word("user_id", 11, "ta"),
+        word("2024", 19, "ta"),
+        // Latin a inside Tamil letters: a wrong-script look-alike, which PanGloss reports.
+        word("\u0b85a\u0b85", 24, "ta"),
+      ],
+      verdict: () => ({ status: "accepted", language: "ta" }),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked.sort()).toEqual(["\u0b85\u0b85", "\u0b85a\u0b85"].sort());
+    // Words never asked are not unknown either.
+    expect(t.shares[0]?.[1]?.unknown).toBe(0);
+  });
+
+  it("with no known script drops only the words that have no letter", async () => {
+    const t = setup({ words: [word("hello", 0), word("2024", 6), word("___", 11)] });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked).toEqual(["hello"]);
+  });
+});
+
 describe("SpellController language share (O30)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -637,7 +671,19 @@ describe("SpellController language share (O30)", () => {
     const t = setup({ words: [word("bad", 0)] });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.shares).toEqual([[doc.key, { counts: [], complete: true }]]);
+    expect(t.shares).toEqual([[doc.key, { counts: [], unknown: 1, complete: true }]]);
+  });
+
+  it("counts the words not known beside the accepted ones, an ignored word in neither (#230)", async () => {
+    const t = setup({
+      words: [word("kitabu", 0), word("bad", 7), word("bad", 11), word("zzz", 15)],
+      verdict: (w) => ({ status: w === "kitabu" ? "accepted" : "misspelled", language: "swh" }),
+      ignore: { "": ["zzz"] },
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.shares[0]?.[1]?.unknown).toBe(2);
+    expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 6, words: 1 }]);
   });
 
   it("takes the checked language when the verdict names none", async () => {
