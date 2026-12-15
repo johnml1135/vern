@@ -5,6 +5,7 @@ import { nearest } from "./chars.ts";
 import { classifyDestination, findByGuid, findByPath, isGuid } from "./links.ts";
 import {
   findWritingSystem,
+  type ItemSource,
   isLangTag,
   type LinkData,
   type ParseOptions,
@@ -53,6 +54,10 @@ interface Piece {
   link?: LinkData;
   objData?: string;
   picture?: string;
+  /** The top-level construct the piece came from (an index into the converter's list), or -1 for a bare stretch. */
+  construct: number;
+  /** For a bare stretch: how many constructs were complete before it. */
+  gap: number;
 }
 
 interface Frame {
@@ -327,6 +332,13 @@ export class InlineConverter {
   private frames: Frame[] = [];
   private emph: { bold?: boolean; italic?: boolean; depth: number }[] = [];
   private linkCtx: { link?: LinkData; objData?: string; picture?: string }[] = [];
+  /** Top-level constructs of the item being read, in source order (#325). */
+  private constructs: { start: number; end: number }[] = [];
+  /** The top-level construct being read: a node (emphasis, link) or a span's frames. */
+  private top: { start: number; kind: "node" | "frame" } | undefined;
+  private sourceOk = true;
+  /** Where each converted item's runs came from, keyed by the runs array the reader returned. */
+  readonly sources = new Map<Run[], ItemSource>();
 
   private readonly ctx: InlineContext;
   /** The language of unmarked text: "" (none), or the `lang` of the div being read. */
@@ -336,11 +348,33 @@ export class InlineConverter {
   }
 
   /** Converts the children of one paragraph (or cell) into runs. */
-  convert(children: PhrasingContent[]): Run[] {
+  convert(children: PhrasingContent[], record = false): Run[] {
     this.pieces = [];
     this.frames = [];
+    this.constructs = [];
+    this.top = undefined;
+    this.sourceOk = true;
     this.walk(children);
-    return this.finish();
+    const runs = this.finish(record ? children : undefined);
+    return runs;
+  }
+
+  private beginNode(start: number): boolean {
+    if (this.top) return false;
+    this.top = { start, kind: "node" };
+    return true;
+  }
+
+  private endNode(end: number): void {
+    if (this.top?.kind === "node") this.constructs.push({ start: this.top.start, end });
+    this.top = undefined;
+  }
+
+  /** A span's closing token ends the top-level construct when the frames are all closed. */
+  private endFrames(tok: Token): void {
+    if (this.top?.kind !== "frame" || this.frames.length > 0) return;
+    this.constructs.push({ start: this.top.start, end: Math.max(tok.end, tok.attrs?.end ?? 0) });
+    this.top = undefined;
   }
 
   private attrOpts(inTable: boolean) {
@@ -359,15 +393,18 @@ export class InlineConverter {
           this.text(node.value);
           break;
         case "strong":
-          this.emph.push({ bold: true, depth: this.frames.length });
+        case "emphasis": {
+          const top = this.beginNode(node.position?.start.offset ?? 0);
+          this.emph.push(
+            node.type === "strong"
+              ? { bold: true, depth: this.frames.length }
+              : { italic: true, depth: this.frames.length },
+          );
           this.walk(node.children);
           this.emph.pop();
+          if (top) this.endNode(node.position?.end.offset ?? 0);
           break;
-        case "emphasis":
-          this.emph.push({ italic: true, depth: this.frames.length });
-          this.walk(node.children);
-          this.emph.pop();
-          break;
+        }
         case "break":
           this.add(" ");
           break;
@@ -386,7 +423,9 @@ export class InlineConverter {
               next.value = next.value.slice(k);
             }
           }
+          const top = this.beginNode(node.position?.start.offset ?? 0);
           this.link(node, attrTok);
+          if (top) this.endNode(attrTok?.attrs?.end ?? node.position?.end.offset ?? 0);
           break;
         }
         case "inlineCode":
@@ -445,9 +484,11 @@ export class InlineConverter {
   private token(tok: Token): void {
     switch (tok.kind) {
       case "open":
+        if (!this.top) this.top = { start: tok.start, kind: "frame" };
         this.frames.push({ start: this.pieces.length, depth: this.frames.length + 1 });
         break;
       case "sup-open":
+        if (!this.top) this.top = { start: tok.start, kind: "frame" };
         this.frames.push({
           start: this.pieces.length,
           depth: this.frames.length + 1,
@@ -455,6 +496,7 @@ export class InlineConverter {
         });
         break;
       case "sub-open":
+        if (!this.top) this.top = { start: tok.start, kind: "frame" };
         this.frames.push({
           start: this.pieces.length,
           depth: this.frames.length + 1,
@@ -463,6 +505,7 @@ export class InlineConverter {
         break;
       case "close": {
         const f = this.frames.pop();
+        this.endFrames(tok);
         if (!f || !tok.attrs) break;
         const at = interpretAttributes(
           tok.attrs,
@@ -481,6 +524,7 @@ export class InlineConverter {
       case "sup-close":
       case "sub-close": {
         const f = this.frames.pop();
+        this.endFrames(tok);
         if (f) this.apply(f, null);
         break;
       }
@@ -531,7 +575,16 @@ export class InlineConverter {
 
   private add(text: string): void {
     if (text === "") return;
-    const piece: Piece = { text, wsLevel: 0, dirLevel: 0, extra: [], props: {}, levels: {} };
+    const piece: Piece = {
+      text,
+      wsLevel: 0,
+      dirLevel: 0,
+      extra: [],
+      props: {},
+      levels: {},
+      construct: this.top ? this.constructs.length : -1,
+      gap: this.constructs.length,
+    };
     for (const e of this.emph) {
       if (e.bold) {
         piece.props.bold = "on";
@@ -599,8 +652,29 @@ export class InlineConverter {
     }
   }
 
-  private finish(): Run[] {
+  private finish(record?: PhrasingContent[]): Run[] {
     const runs: Run[] = [];
+    const extents: [number, number][] = [];
+    const first = record?.[0]?.position?.start.offset;
+    const lastEnd = record?.at(-1)?.position?.end.offset;
+    const known = first !== undefined && lastEnd !== undefined;
+    const done = this.constructs;
+    // The constructs must follow one another; if they do not (a span that crosses an emphasis), keep no source.
+    const ordered = done.every(
+      (c, i) => c.start <= c.end && (i === 0 || (done[i - 1] as { end: number }).end <= c.start),
+    );
+    const ok = known && this.sourceOk && this.top === undefined && ordered;
+    const extentOf = (p: Piece): [number, number] | undefined => {
+      if (!ok) return undefined;
+      if (p.construct >= 0) {
+        const c = done[p.construct];
+        return c ? [c.start, c.end] : undefined;
+      }
+      const a = p.gap === 0 ? (first as number) : (done[p.gap - 1] as { end: number }).end;
+      const b =
+        p.gap < done.length ? (done[p.gap] as { start: number }).start : (lastEnd as number);
+      return [a, Math.max(a, b)];
+    };
     for (const p of this.pieces) {
       const text = this.ctx.normalize ? p.text.normalize("NFD") : p.text;
       const run: Run = { text, ws: p.ws ?? this.implicit };
@@ -611,10 +685,22 @@ export class InlineConverter {
       if (p.link) run.link = p.link;
       if (p.objData !== undefined) run.objData = p.objData;
       if (p.picture !== undefined) run.picture = p.picture;
+      const ext = extentOf(p);
       const last = runs.at(-1);
-      if (last && sameKind(last, run)) last.text += run.text;
-      else runs.push(run);
+      if (last && sameKind(last, run)) {
+        last.text += run.text;
+        const e = extents.at(-1);
+        if (e && ext) {
+          e[0] = Math.min(e[0], ext[0]);
+          e[1] = Math.max(e[1], ext[1]);
+        }
+      } else {
+        runs.push(run);
+        if (ext) extents.push([ext[0], ext[1]]);
+      }
     }
+    if (record && ok && runs.length > 0 && extents.length === runs.length)
+      this.sources.set(runs, { start: first as number, end: lastEnd as number, extents });
     return runs;
   }
 }

@@ -5,6 +5,7 @@ import { codePoints, hex, isInvisible, isLetterOrDigit, isLoneSurrogate, isMark 
 import { writeFence } from "./fences.ts";
 import { glossOpen, writeTierLine } from "./gloss.ts";
 import { GUIDE_EXTENSION } from "./guide-file.ts";
+import { itemsOf } from "./items.ts";
 import { classifyDestination, findByGuid, parseSilfwQuery } from "./links.ts";
 import type {
   Block,
@@ -13,6 +14,7 @@ import type {
   FwmdDocument,
   GlossBlock,
   Item,
+  ItemSource,
   LinkData,
   Project,
   Props,
@@ -32,6 +34,8 @@ interface Ctx {
   implicit: string;
   project: Project | undefined;
   opts: WriteOptions;
+  /** The source of the blocks an edited block came from, so its unchanged runs are copied (#325). */
+  patch?: PatchSource;
 }
 
 const _isPlainRun = (r: Run) =>
@@ -482,7 +486,16 @@ function lineStartEscapes(text: string, first: boolean): Set<number> {
 function writeInline(
   runsIn: Run[],
   c: Ctx,
-  env: { table: boolean; start?: "line" | "first" | "none"; heading?: boolean },
+  env: {
+    table: boolean;
+    start?: "line" | "first" | "none";
+    heading?: boolean;
+    /** The text that follows is the start of a span, link or picture. */
+    nextBracket?: boolean;
+    /** Copied text stands right before the first run or right after the last one, so neither is at an edge. */
+    joinedLeft?: boolean;
+    joinedRight?: boolean;
+  },
 ): string {
   const runs = mergeRuns(runsIn);
   const text = runs.map((r) => r.text).join("");
@@ -543,7 +556,9 @@ function writeInline(
     const first = i === 0;
     const last = i === runs.length - 1;
     const nextForm = forms[i + 1];
-    const nextBracket = nextForm === "span" || nextForm === "link" || nextForm === "picture";
+    const nextBracket = last
+      ? env.nextBracket === true
+      : nextForm === "span" || nextForm === "link" || nextForm === "picture";
     const force =
       first && form === "bare" && env.start !== "none"
         ? lineStartEscapes(r.text, env.start === "first")
@@ -555,7 +570,15 @@ function writeInline(
       if (grp) force.add(r.text.length - grp[0].length);
     }
     const esc = (span: boolean, text = r.text) =>
-      escapeText(text, { span, first, last, nextBracket, force, table: env.table, counts });
+      escapeText(text, {
+        span,
+        first: first && env.joinedLeft !== true,
+        last: last && env.joinedRight !== true,
+        nextBracket,
+        force,
+        table: env.table,
+        counts,
+      });
     const attrs: Attrs = { classes: new Set(), props: { ...(r.props ?? {}) } };
     const style = attrs.props.s133;
     delete attrs.props.s133;
@@ -615,14 +638,197 @@ function emptyMarker(typingWs: string | undefined, c: Ctx, via?: "v" | "a"): str
   return `[]${renderAttrs(a)}`;
 }
 
-function itemText(
-  it: Item,
-  c: Ctx,
-  env: { start?: "line" | "first" | "none"; heading?: boolean } = {},
-): string {
-  return it.runs.length === 0
-    ? emptyMarker(it.typingWs, c, it.typingVia)
-    : writeInline(it.runs, c, { table: false, ...env });
+type ItemEnv = {
+  start?: "line" | "first" | "none";
+  heading?: boolean;
+  kind?: PatchKind;
+};
+
+function itemText(it: Item, c: Ctx, env: ItemEnv = {}): string {
+  if (it.runs.length === 0) return emptyMarker(it.typingWs, c, it.typingVia);
+  const patched = c.patch && env.kind ? patchItem(it.runs, c, env) : undefined;
+  if (patched !== undefined) return patched;
+  const { kind: _kind, ...rest } = env;
+  return writeInline(it.runs, c, { table: false, ...rest });
+}
+
+// ---- edited blocks keep the runs nobody touched (#325) ----
+
+type PatchKind = "paragraph" | "heading" | "quote" | "list" | "div" | "example";
+
+/** One item of a block as the reader built it, with the source of each of its runs. */
+interface Cand {
+  kind: PatchKind;
+  /** The language of unmarked text where the item stood. */
+  implicit: string;
+  runs: Run[];
+  src: ItemSource;
+  used: boolean;
+}
+
+interface PatchSource {
+  text: string;
+  cands: Cand[];
+}
+
+const sameStrings = (a: string[] | undefined, b: string[] | undefined) =>
+  (a ?? []).join("\u0000") === (b ?? []).join("\u0000");
+
+/** Two runs say the same thing: every field the model has, not the object. */
+function sameRun(a: Run, b: Run): boolean {
+  return (
+    a.text === b.text &&
+    a.ws === b.ws &&
+    a.via === b.via &&
+    a.dir === b.dir &&
+    a.picture === b.picture &&
+    a.objData === b.objData &&
+    sameStrings(a.extraAttrs, b.extraAttrs) &&
+    sameProps(a.props, b.props) &&
+    JSON.stringify(a.link ?? null) === JSON.stringify(b.link ?? null)
+  );
+}
+
+/** Runs that came from one top-level construct, with that construct's source range. */
+interface Unit {
+  from: number;
+  to: number;
+  start: number;
+  end: number;
+}
+
+function unitsOf(extents: [number, number][]): Unit[] | undefined {
+  const units: Unit[] = [];
+  for (let i = 0; i < extents.length; i++) {
+    const [s, e] = extents[i] as [number, number];
+    const u = units.at(-1);
+    if (u && s < u.start) return undefined;
+    if (u && s < u.end) {
+      u.to = i + 1;
+      u.end = Math.max(u.end, e);
+    } else units.push({ from: i, to: i + 1, start: s, end: e });
+  }
+  return units;
+}
+
+/** How many leading units, and the runs in them, the new runs still have as they were. */
+function samePrefix(units: Unit[], orig: Run[], runs: Run[]): { units: number; runs: number } {
+  let n = 0;
+  let j = 0;
+  for (const u of units) {
+    const len = u.to - u.from;
+    if (j + len > runs.length) break;
+    let same = true;
+    for (let k = 0; k < len; k++)
+      if (!sameRun(orig[u.from + k] as Run, runs[j + k] as Run)) same = false;
+    if (!same) break;
+    n++;
+    j += len;
+  }
+  return { units: n, runs: j };
+}
+
+function sameSuffix(
+  units: Unit[],
+  orig: Run[],
+  runs: Run[],
+  skipUnits: number,
+  skipRuns: number,
+): { units: number; runs: number } {
+  let n = 0;
+  let j = runs.length;
+  for (let i = units.length - 1; i >= skipUnits; i--) {
+    const u = units[i] as Unit;
+    const len = u.to - u.from;
+    if (j - len < skipRuns) break;
+    let same = true;
+    for (let k = 0; k < len; k++)
+      if (!sameRun(orig[u.from + k] as Run, runs[j - len + k] as Run)) same = false;
+    if (!same) break;
+    n++;
+    j -= len;
+  }
+  return { units: n, runs: runs.length - j };
+}
+
+interface Fit {
+  cand: Cand;
+  units: Unit[];
+  pre: { units: number; runs: number };
+  suf: { units: number; runs: number };
+}
+
+function fitOf(cand: Cand, runs: Run[]): Fit | undefined {
+  const units = unitsOf(cand.src.extents);
+  if (!units || cand.src.extents.length !== cand.runs.length) return undefined;
+  const pre = samePrefix(units, cand.runs, runs);
+  const suf = sameSuffix(units, cand.runs, runs, pre.units, pre.runs);
+  return { cand, units, pre, suf };
+}
+
+const NO_NEWLINE: PatchKind[] = ["list", "quote"];
+
+/**
+ * An item of an edited block, written from what the reader saw: the units before and after the changed runs are copied
+ * from the source, and only the changed runs are written from the model. Undefined when nothing of the item is left to
+ * copy, or when copying would put markup next to markup the reader would read differently.
+ */
+function patchItem(runs: Run[], c: Ctx, env: ItemEnv): string | undefined {
+  const patch = c.patch as PatchSource;
+  let best: Fit | undefined;
+  let bestScore = 0;
+  for (const cand of patch.cands) {
+    if (cand.used || cand.kind !== env.kind || cand.implicit !== c.implicit) continue;
+    const fit = fitOf(cand, runs);
+    if (!fit) continue;
+    const score = fit.pre.runs + fit.suf.runs;
+    if (score > bestScore) {
+      best = fit;
+      bestScore = score;
+    }
+  }
+  if (!best) return undefined;
+  const { cand, units, pre, suf } = best;
+  const text = patch.text;
+  const before = pre.units === 0 ? cand.src.start : (units[pre.units - 1] as Unit).end;
+  const afterAt = units.length - suf.units;
+  const after = suf.units === 0 ? cand.src.end : (units[afterAt] as Unit).start;
+  const head = text.slice(cand.src.start, before);
+  const tail = text.slice(after, cand.src.end);
+  const mid = runs.slice(pre.runs, runs.length - suf.runs);
+  const whole = pre.runs === runs.length && pre.units === units.length;
+  if (NO_NEWLINE.includes(cand.kind) && /\n/.test(head + tail)) return undefined;
+  if (whole) {
+    cand.used = true;
+    return text.slice(cand.src.start, cand.src.end);
+  }
+  const middle =
+    mid.length === 0
+      ? ""
+      : writeInline(mid, c, {
+          table: false,
+          start: pre.runs > 0 ? "none" : env.start,
+          nextBracket: tail.startsWith("["),
+          joinedLeft: head !== "",
+          joinedRight: tail !== "",
+          ...(env.heading && suf.runs === 0 ? { heading: true } : {}),
+        });
+  const space = /\s/;
+  if (
+    middle !== "" &&
+    ((space.test(head.at(-1) ?? "") && space.test(middle[0] ?? "")) ||
+      (space.test(middle.at(-1) ?? "") && space.test(tail[0] ?? "")))
+  )
+    return undefined;
+  const open = "([{";
+  const shut = ")]}";
+  const seam = (middle + tail)[0] ?? "";
+  if (head !== "" && open.includes(seam) && shut.includes(head.at(-1) ?? "x")) return undefined;
+  const last = (head + middle).at(-1) ?? "";
+  if (tail !== "" && middle !== "" && shut.includes(last) && open.includes(tail[0] ?? "x"))
+    return undefined;
+  cand.used = true;
+  return head + middle + tail;
 }
 
 function cellText(cell: Cell, c: Ctx): string {
@@ -646,17 +852,20 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
   st.first = false;
   switch (b.kind) {
     case "paragraph":
-      return itemText(b, c, { start });
+      return itemText(b, c, { start, kind: "paragraph" });
     case "heading":
-      return `${"#".repeat(b.level)} ${itemText(b, c, { start: "none", heading: true })}`;
+      return `${"#".repeat(b.level)} ${itemText(b, c, { start: "none", heading: true, kind: "heading" })}`;
     case "quote":
-      return `> ${itemText(b, c, { start: "line" }).split("\n").join("\n> ")}`;
+      return `> ${itemText(b, c, { start: "line", kind: "quote" }).split("\n").join("\n> ")}`;
     case "list":
       return b.items
         .map((it, i) => {
           const marker = b.ordered ? `${i + 1}.` : "-";
           const pad = " ".repeat(marker.length + 1);
-          const body = [itemText(it, c, { start: "line" }), ...(it.glosses ?? []).map(writeGloss)];
+          const body = [
+            itemText(it, c, { start: "line", kind: "list" }),
+            ...(it.glosses ?? []).map(writeGloss),
+          ];
           const lines = body.join("\n\n").split("\n");
           return `${marker} ${lines.map((l, k) => (k > 0 && l !== "" ? pad + l : l)).join("\n")}`;
         })
@@ -667,7 +876,7 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
       const head = divAttrs(b, c);
       // A blank line before and after every `:::` of a language div (FWMD R-L0-2, the portable subset).
       const gap = b.lang !== undefined || b.dir !== undefined || b.extraAttrs ? "\n" : "";
-      return `::: ${head}\n${gap}${b.paragraphs.map((p) => itemText(p, inner, { start: "line" })).join("\n\n")}\n${gap}:::`;
+      return `::: ${head}\n${gap}${b.paragraphs.map((p) => itemText(p, inner, { start: "line", kind: "div" })).join("\n\n")}\n${gap}:::`;
     }
     case "table": {
       const row = (cells: Cell[]) => `| ${cells.map((x) => cellText(x, c)).join(" | ")} |`;
@@ -678,7 +887,7 @@ function writeBlock(b: Block, c: Ctx, st: WriteState): string {
       return writeGloss(b);
     case "example": {
       const kids = b.children.map((k) =>
-        k.kind === "gloss" ? writeGloss(k) : itemText(k, c, { start: "line" }),
+        k.kind === "gloss" ? writeGloss(k) : itemText(k, c, { start: "line", kind: "example" }),
       );
       return `::: {.example${b.id ? ` #${b.id}` : ""}}\n\n${kids.join("\n\n")}${kids.length > 0 ? "\n\n" : ""}:::`;
     }
@@ -825,6 +1034,34 @@ function bodyText(blocks: Block[], c: Ctx, options: WriteOptions): string {
   return normalized.map((b) => writeBlock(b, c, st)).join("\n\n");
 }
 
+/** The items of the stretches an edited block may come from, with the source of their runs. */
+function patchSource(src: SourceMap, segs: Set<number>): PatchSource {
+  const cands: Cand[] = [];
+  for (const k of [...segs].sort((a, b) => a - b)) {
+    const sg = src.segments[k];
+    if (!sg) continue;
+    let at = 0;
+    for (const json of sg.blocks) {
+      const block = JSON.parse(json) as Block;
+      const implicit = block.kind === "div" ? (block.lang ?? "") : "";
+      for (const it of itemsOf(block)) {
+        const source = sg.items[at++];
+        if (source && it.runs.length > 0 && isPatchKind(block.kind))
+          cands.push({ kind: block.kind, implicit, runs: it.runs, src: source, used: false });
+      }
+    }
+  }
+  return { text: src.text, cands };
+}
+
+const isPatchKind = (k: string): k is PatchKind =>
+  k === "paragraph" ||
+  k === "heading" ||
+  k === "quote" ||
+  k === "list" ||
+  k === "div" ||
+  k === "example";
+
 /** The whole document in canonical form: every block is written from the model. */
 export function serializeCanonical(doc: FwmdDocument, options: WriteOptions = {}): string {
   const c = context(doc, options);
@@ -848,7 +1085,7 @@ function serializeLossless(doc: FwmdDocument, src: SourceMap, options: WriteOpti
   const c = context(doc, options);
   const text = src.text;
   const json = doc.blocks.map((b) => JSON.stringify(b));
-  type Item = { kind: "kept"; seg: number } | { kind: "new"; blocks: Block[] };
+  type Item = { kind: "kept"; seg: number } | { kind: "new"; blocks: Block[]; segs: Set<number> };
   const items: Item[] = [];
   let seg = 0;
   let i = 0;
@@ -878,8 +1115,13 @@ function serializeLossless(doc: FwmdDocument, src: SourceMap, options: WriteOpti
     } else {
       const last = items.at(-1);
       const b = doc.blocks[i] as Block;
-      if (last?.kind === "new") last.blocks.push(b);
-      else items.push({ kind: "new", blocks: [b] });
+      // The stretches this block may be an edit of: the ones the reader made just ahead, whose runs it may still hold.
+      const near = new Set<number>();
+      for (let k = seg; k < Math.min(src.segments.length, seg + LOOKAHEAD); k++) near.add(k);
+      if (last?.kind === "new") {
+        last.blocks.push(b);
+        for (const k of near) last.segs.add(k);
+      } else items.push({ kind: "new", blocks: [b], segs: near });
       i++;
     }
   }
@@ -918,7 +1160,7 @@ function serializeLossless(doc: FwmdDocument, src: SourceMap, options: WriteOpti
     } else {
       if (prev) out += "\n\n";
       else if (!fmEdited && src.frontMatterEnd > 0) out += "\n";
-      out += bodyText(it.blocks, c, options);
+      out += bodyText(it.blocks, { ...c, patch: patchSource(src, it.segs) }, options);
     }
     prev = it;
   }

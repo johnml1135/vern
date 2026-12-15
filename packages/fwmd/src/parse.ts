@@ -20,6 +20,7 @@ import {
   type Interpreted,
   interpretAttributes,
 } from "./inline.ts";
+import { itemsOf } from "./items.ts";
 import type {
   Block,
   Cell,
@@ -220,7 +221,7 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
   const entries: { start: number; end: number; make: () => Block[] }[] = [];
 
   const paragraphRuns = (node: MdParagraph | Heading): Run[] =>
-    conv.convert(node.children as PhrasingContent[]);
+    conv.convert(node.children as PhrasingContent[], true);
   const range = (n: Nodes) => ({
     start: n.position?.start.offset ?? 0,
     end: n.position?.end.offset ?? 0,
@@ -752,6 +753,9 @@ export function parse(input: string, options: ParseOptions = {}): FwmdDocument {
       start: t.start,
       end: t.end,
       blocks: blocks.slice(t.first, t.first + t.count).map((b) => JSON.stringify(b)),
+      items: blocks
+        .slice(t.first, t.first + t.count)
+        .flatMap((b) => itemsOf(b).map((it) => conv.sources.get(it.runs) ?? null)),
     })),
   };
   const doc: FwmdDocument = {

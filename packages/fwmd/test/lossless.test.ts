@@ -275,8 +275,13 @@ describe("a generated corpus of attribute and span shapes", () => {
   });
 });
 
-describe("the limit of an edited block (#325): it is written whole, canonically", () => {
+describe("an edited block keeps the runs nobody touched (#325)", () => {
   const fm = "---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\n";
+  const runsOf = (doc: FwmdDocument, i = 0) => {
+    const b = doc.blocks[i];
+    if (!b || !("runs" in b)) throw new Error("not a block with runs");
+    return b.runs;
+  };
   it("a block nobody edited keeps nested spans, a gap and a space entity, and an edited neighbour does not touch it", () => {
     const keep = "Keep [a [b]{bold}]{lang=seh} and [c]{lang=seh}[d]{lang=seh} here.";
     const text = `${fm}${keep}\n\nSecond.\n`;
@@ -285,14 +290,66 @@ describe("the limit of an edited block (#325): it is written whole, canonically"
     if (second && "runs" in second) second.runs = [{ text: "Changed", ws: "" }];
     expect(serialize(doc)).toBe(text.replace("Second.", "Changed"));
   });
-  it("an edited block loses its own span structure: adjacent spans merge", () => {
+  it("adjacent spans of an edited block stay as the author wrote them", () => {
     const text = `${fm}Edit [c]{lang=seh}[d]{lang=seh} me.\n`;
     const doc = parse(text);
-    const b = doc.blocks[0];
-    if (b && "runs" in b) b.runs = [...b.runs, { text: " More.", ws: "" }];
+    doc.blocks[0] && "runs" in doc.blocks[0] && doc.blocks[0].runs.push({ text: " More.", ws: "" });
+    expect(serialize(doc)).toBe(`${fm}Edit [c]{lang=seh}[d]{lang=seh} me. More.\n`);
+  });
+  it("editing one nested run rewrites only the construct it is in", () => {
+    const text = `${fm}Before [a [b]{bold}]{lang=seh} and [c]{lang=seh}[d]{lang=seh} after **kept** end.\n`;
+    const doc = parse(text);
+    const runs = runsOf(doc);
+    const k = runs.findIndex((r) => r.text === "cd");
+    expect(k).toBeGreaterThan(0);
+    (runs[k] as { text: string }).text = "cdX";
     const out = serialize(doc);
-    expect(out).not.toContain("[c]{lang=seh}[d]{lang=seh}");
-    expect(out).toContain("[cd]{lang=seh}");
+    expect(out.startsWith(`${fm}Before [a [b]{bold}]{lang=seh} and `)).toBe(true);
+    expect(out.endsWith(" after **kept** end.\n")).toBe(true);
+    expect(out).toContain("[cdX]{lang=seh}");
+  });
+  it("editing a link's text keeps the links around it, a heading, a quote, a list item and a div paragraph", () => {
+    const link = "[Section](/objects/6e4f5c10-1b2a-4c3d-8e9f-0a1b2c3d4e5f){.name}";
+    const body = [
+      `## Title [t]{zzz=1} ${link} tail`,
+      `> Quote [q [r]{lang=seh}]{.extra} ${link} end`,
+      `- Item [i]{lang=seh} ${link} last`,
+      `::: {lang=seh}\n\nDiv [d]{.v} ${link} fin\n\n:::`,
+    ];
+    const text = `${fm}${body.join("\n\n")}\n`;
+    for (let n = 0; n < body.length; n++) {
+      const doc = parse(text);
+      const b = doc.blocks[n];
+      const first =
+        b?.kind === "list"
+          ? b.items[0]
+          : b?.kind === "div"
+            ? b.paragraphs[0]
+            : (b as { runs: unknown[] });
+      const runs = (first as { runs: { text: string }[] }).runs;
+      const k = runs.findIndex((r) => /^(Title|Quote|Item|Div)/.test(r.text));
+      expect(k, `block ${n}`).toBe(0);
+      (runs[k] as { text: string }).text = (runs[k]?.text ?? "").replace(/^\w+/, "$&Z");
+      const out = serialize(doc);
+      const want = body.map((x, m) => (m === n ? x.replace(/(Title|Quote|Item|Div) /, "$1Z ") : x));
+      expect(out).toBe(`${fm}${want.join("\n\n")}\n`);
+    }
+  });
+  it("a run kept in an edited block is not written again with the options of this call", () => {
+    const text = `${fm}Keep [a]{lang=seh} and edit.\n`;
+    const doc = parse(text);
+    doc.blocks[0] && "runs" in doc.blocks[0] && doc.blocks[0].runs.push({ text: " More", ws: "" });
+    const out = serialize(doc, { vernacular: "xx", analysis: "yy" });
+    expect(out).toContain("Keep [a]{lang=seh} and edit. More");
+  });
+  it("the limit that stays: an edited table is written whole from its cells", () => {
+    const text = `${fm}| [a]{lang=seh}[b]{lang=seh} | c |\n|---|---|\n| d | e |\n`;
+    const doc = parse(text, { tableStyles: { header: "Table Header", row: "Table Row" } });
+    const t = doc.blocks[0];
+    if (t?.kind === "table") (t.rows[0] as { text: string }[][])[0] = [{ text: "z", ws: "" }];
+    const out = serialize(doc, { tableStyles: { header: "Table Header", row: "Table Row" } });
+    expect(out).toContain("| z | e |");
+    expect(out).toContain("[ab]{lang=seh}");
   });
 });
 

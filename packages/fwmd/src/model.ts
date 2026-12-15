@@ -210,6 +210,19 @@ export type Block =
   | FenceBlock;
 
 /**
+ * Where one item's inline text sits in the source, and where each of its runs came from (#325). The offsets are into
+ * `SourceMap.text`, end exclusive. A run's extent is the top-level construct it came from (a bare stretch, a span with
+ * its attributes, an emphasis, a link with its attribute block); runs of one nested span share it, and runs the reader
+ * merged span the extents of the pieces they merged. The writer copies the extent of every run an edit did not touch.
+ */
+export interface ItemSource {
+  start: number;
+  end: number;
+  /** One `[start, end]` per run of the item as the reader built it. */
+  extents: [number, number][];
+}
+
+/**
  * What the reader saw, so the writer can give back every byte that was not edited through the model: the text, the
  * front matter's extent, and for each top-level construct its source range, how many blocks it made and what they were.
  */
@@ -223,7 +236,7 @@ export interface SourceMap {
   frontMatterEnd: number;
   /** The front matter as the reader built it (JSON), to tell whether it was edited. */
   frontMatterJson: string;
-  segments: { start: number; end: number; blocks: string[] }[];
+  segments: { start: number; end: number; blocks: string[]; items: (ItemSource | null)[] }[];
   /** Each link written `[(2)](#id)` to an example id: the id and the link's source range. */
   exampleRefs: { id: string; start: number; end: number }[];
 }
