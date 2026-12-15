@@ -14,10 +14,14 @@ import type { SegmentRequest } from "./types.ts";
 //   {"request":{...},"response":{"type":"crash","exitCode":3}}   exit without replying
 //   {"request":{...},"response":{"type":"hold"}}   no reply until a `cancel` names the request, then the
 //     cancelled reply serve gives (`stopReason: "cancelled"`; status CANCELLED for parse, no words for segment)
+//   {"request":{...},"partials":[{...}],"response":{...}}   each `partials` item is sent first as a
+//     `{"id","type":"partial",...}` frame (a first answer, PanGloss #1326), then the response for the same id
 // A `segment` request with no recorded entry is answered by `fakeSegment` (texts a test cannot know in advance).
 
 export interface TranscriptEntry {
   request: Record<string, unknown>;
+  /** Frames sent before the response, each as `type: "partial"` with the request's id. */
+  partials?: Record<string, unknown>[];
   response: Record<string, unknown>;
 }
 
@@ -163,6 +167,7 @@ export function runFakePangloss(
         exit(Number(entry.response.exitCode ?? 1));
         return;
       }
+      for (const p of entry?.partials ?? []) send({ id, type: "partial", ...p });
       if (entry?.response.type === "hold") {
         held.set(id, req);
         return;

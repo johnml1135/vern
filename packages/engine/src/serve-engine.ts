@@ -8,7 +8,7 @@ import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
-import { readyInfo, ServeClient, ServeError } from "./serve-client.ts";
+import { readyInfo, ServeClient, ServeError, type ServeResult } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheck, mapSuggest } from "./spell/map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
@@ -435,18 +435,34 @@ export class ServeEngine implements PanGlossEngine {
         "this PanGloss does not list suggest in its ready capabilities",
       );
     const client = ready.value;
+    // A first answer is asked for only where this PanGloss advertises staging; otherwise one reply, as before.
+    const staged =
+      opts.firstAnswerMs !== undefined &&
+      this.#state.kind === "ready" &&
+      this.#state.suggestStaging !== undefined;
     try {
       const reply = await client.request(
         "suggest",
         {
           word,
+          ...(staged ? { firstAnswerMs: opts.firstAnswerMs } : {}),
           ...(opts.languages ? { languages: opts.languages } : {}),
           ...(opts.maxSuggestions !== undefined ? { maxSuggestions: opts.maxSuggestions } : {}),
           ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}),
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
           ...(opts.costTable && this.#opts.costTable ? { costTable: opts.costTable } : {}),
         },
-        requestOptions(opts),
+        {
+          ...requestOptions(opts),
+          ...(staged && opts.onPartial
+            ? {
+                onFrame: (frame) => {
+                  const partial = mapSuggest(frame as unknown as ServeResult);
+                  if (partial.ok) opts.onPartial?.(partial.value);
+                },
+              }
+            : {}),
+        },
       );
       return mapSuggest(reply);
     } catch (e) {

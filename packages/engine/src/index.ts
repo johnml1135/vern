@@ -29,6 +29,7 @@ export {
   type ServeClientOptions,
   ServeError,
   type ServeReady,
+  type ServePartial,
   type ServeResult,
 } from "./serve-client.ts";
 export { ServeEngine, type ServeEngineOptions } from "./serve-engine.ts";

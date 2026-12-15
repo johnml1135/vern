@@ -22,6 +22,8 @@ export interface ServeReady {
   capabilities?: unknown;
   engine?: unknown;
   limits?: unknown;
+  /** What PanGloss recommends for a staged `suggest` (v0.42+): both whole milliseconds. */
+  suggestStaging?: unknown;
 }
 
 /** The records of `ready.diagnostics` that carry a code; a record's missing level or description is left blank, not invented. */
@@ -63,6 +65,17 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
   if (Array.isArray(ready.capabilities)) {
     out.capabilities = ready.capabilities.filter((c): c is string => typeof c === "string");
   }
+  if (isObj(ready.suggestStaging)) {
+    const { firstAnswerMs: first, timeoutMs: last } = ready.suggestStaging;
+    // Both must be whole milliseconds with room between them (1..timeoutMs-1); anything else is not an advertisement.
+    if (
+      Number.isInteger(first) &&
+      Number.isInteger(last) &&
+      (first as number) >= 1 &&
+      (first as number) < (last as number)
+    )
+      out.suggestStaging = { firstAnswerMs: first as number, timeoutMs: last as number };
+  }
   if (isObj(ready.engine)) out.engine = strings(ready.engine, ["version", "build"]);
   const diagnostics = readyDiagnostics(ready.diagnostics);
   if (diagnostics.length > 0) out.diagnostics = diagnostics;
@@ -80,11 +93,22 @@ export interface ServeResult {
   [key: string]: unknown;
 }
 
+/** A `partial` frame: a first answer to a request that asked for one, before its final `result` or `error`. Same body as a result. */
+export type ServePartial = Omit<ServeResult, "type"> & { type: "partial" };
+
 /** Request fields serve accepts, per op that vern sends. An op not listed is not checked. */
 const KNOWN_FIELDS: Record<string, readonly string[]> = {
   parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans"],
   check: ["checks", "languages", "casePolicy"],
-  suggest: ["word", "languages", "maxSuggestions", "maxEdits", "timeoutMs", "costTable"],
+  suggest: [
+    "word",
+    "languages",
+    "maxSuggestions",
+    "maxEdits",
+    "timeoutMs",
+    "firstAnswerMs",
+    "costTable",
+  ],
   segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
   screen: ["words", "queries"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
@@ -194,6 +218,7 @@ interface Job {
   line: string;
   resolve: (r: ServeResult) => void;
   reject: (e: Error) => void;
+  onFrame?: (frame: ServePartial) => void;
   timer?: NodeJS.Timeout;
   /** Removes the abort listener once the job is settled. */
   detach?: () => void;
@@ -204,6 +229,8 @@ export interface RequestOptions {
   lane?: "interactive" | "background";
   /** Aborting stops the request: a queued one is dropped, one in flight is cancelled in serve (`cancel` op). */
   signal?: AbortSignal;
+  /** Called with each `partial` frame serve sends for this request, before the request settles. Nothing else reads them. */
+  onFrame?: (frame: ServePartial) => void;
 }
 
 type Child = ChildProcessByStdio<Writable, Readable, Readable>;
@@ -333,6 +360,19 @@ export class ServeClient {
           ),
         );
         return;
+      case "partial": {
+        const job = this.#inflight;
+        if (!job || job.id !== String(msg.id)) {
+          this.#opts.onLog?.(`partial for unknown request: ${line.slice(0, 200)}`);
+          return;
+        }
+        try {
+          job.onFrame?.(msg as unknown as ServePartial);
+        } catch (e) {
+          this.#opts.onLog?.(`partial handler failed: ${String(e)}`);
+        }
+        return;
+      }
       case "result":
       case "error": {
         if (typeof msg.id === "string" && this.#cancelIds.delete(msg.id)) {
@@ -433,7 +473,7 @@ export class ServeClient {
       );
     }
     return new Promise<ServeResult>((resolve, reject) => {
-      const job: Job = { id, line, resolve, reject };
+      const job: Job = { id, line, resolve, reject, ...(opts.onFrame ? { onFrame: opts.onFrame } : {}) };
       const lane = opts.lane === "background" ? this.#background : this.#queue;
       if (signal) {
         const onAbort = () => this.#abort(job);

@@ -256,6 +256,8 @@ export interface ReadyInfo {
   grammar?: GrammarInfo;
   grammarIdParts?: { semantic?: string; writingSystems?: string; engineBuild?: string };
   capabilities?: string[];
+  /** `ready.suggestStaging`: PanGloss's recommended `firstAnswerMs` and `timeoutMs` for a staged `suggest`; absent when it has none. */
+  suggestStaging?: { firstAnswerMs: number; timeoutMs: number };
   engine?: { version?: string; build?: string };
   limits?: ReadyLimits;
   /** `ready.diagnostics`: the grammar's import and compile warnings, as sent; absent when the grammar loaded clean. */
@@ -445,6 +447,14 @@ export interface SuggestOptions extends RequestOptions {
   maxSuggestions?: number;
   maxEdits?: number;
   timeoutMs?: number;
+  /**
+   * Ask for a first answer: PanGloss sends a partial (`stage: 1`) after this many milliseconds if the search is still
+   * running, then the final reply. Sent only when `ready.suggestStaging` is present; dropped otherwise, and `onPartial`
+   * is then never called.
+   */
+  firstAnswerMs?: number;
+  /** Called with the partial outcome (`complete: false`, `stopReason: "stage"`) before the final one is returned. */
+  onPartial?: (partial: SuggestOutcome) => void;
   /** Keyboard-aware edit costs. Sent only when `pangloss --describe` says `suggest` takes it (`ServeEngineOptions.costTable`); dropped otherwise. */
   costTable?: CostTable;
 }

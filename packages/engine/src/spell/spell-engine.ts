@@ -33,7 +33,14 @@ export type SuggestLookup =
   /** The ask was cancelled (a keystroke, a closed document): nothing is offered, nothing is logged. */
   | { kind: "stopped" }
   /** `slow`: asked for edit-1 only (see `SpellEngine.slow`). */
-  | { kind: "ok"; outcome: SuggestOutcome; slow: boolean; preparing?: true }
+  | {
+      kind: "ok";
+      outcome: SuggestOutcome;
+      slow: boolean;
+      preparing?: true;
+      /** A first answer: PanGloss is still looking and a final answer follows (#447). Never cached. */
+      stillLooking?: true;
+    }
   | { kind: "error"; error: EngineError };
 
 /**
@@ -253,6 +260,12 @@ export class SpellEngine {
     return supportsOp(this.#engine, DICTIONARIES_CAPABILITY);
   }
 
+  /** PanGloss's recommended first-answer and final times (`ready.suggestStaging`), when this build sends them. */
+  #staging(): { firstAnswerMs: number; timeoutMs: number } | undefined {
+    const st = this.#engine.state;
+    return st.kind === "ready" ? st.suggestStaging : undefined;
+  }
+
   #key(word: string, languages: readonly string[] | undefined): string {
     return [this.#casePolicy, (languages ?? []).join(","), word].join("\0");
   }
@@ -308,17 +321,22 @@ export class SpellEngine {
     word: string,
     signal?: AbortSignal,
     languages?: readonly string[],
+    onPartial?: (partial: SuggestLookup) => void,
   ): Promise<SuggestLookup> {
     const keep = this.#cache.sync(this.#identity());
     const slow = this.slow;
     const table = this.#costTable?.(languages?.[0]);
-    const key = `${this.#key(word, languages)}\0${this.#max}\0${this.#timeoutMs}\0${slow ? 1 : 2}${table ? `\0${table.id}@${table.version}` : ""}`;
+    // Where PanGloss advertises staging, its own recommended times are used; the setting is for a PanGloss without them.
+    const staging = this.#staging();
+    const timeoutMs = staging?.timeoutMs ?? this.#timeoutMs;
+    const key = `${this.#key(word, languages)}\0${this.#max}\0${timeoutMs}\0${slow ? 1 : 2}${table ? `\0${table.id}@${table.version}` : ""}`;
     const hit = this.#cache.suggestions.get(key);
     if (hit) return { kind: "ok", outcome: hit, slow: slowOf(hit, slow) };
     const tableId = table ? `${table.id}@${table.version}` : undefined;
     const refused = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
     let sent = table && refused ? withoutKeys(table, refused) : table;
-    let r = await this.#suggestWith(word, languages, signal, slow, sent);
+    const stage = staging && onPartial ? { staging, onPartial, slow } : undefined;
+    let r = await this.#suggestWith(word, languages, signal, slow, sent, timeoutMs, stage);
     // PanGloss refuses a cost-table key it does not accept and names it: leave out that key and ask again. A refusal
     // that names no key gets the keys its current rule refuses (sillsdev/PanGloss#1313) once. Never a key it accepts.
     for (
@@ -334,7 +352,7 @@ export class SpellEngine {
       for (const k of fresh) had.add(k);
       this.#cache.refusedKeys.set(tableId, had);
       sent = withoutKeys(table, had);
-      r = await this.#suggestWith(word, languages, signal, slow, sent);
+      r = await this.#suggestWith(word, languages, signal, slow, sent, timeoutMs, stage);
     }
     const dropped = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
     if (tableId && dropped && dropped.size > 0 && r.ok && !this.#cache.refusalSaid.has(tableId)) {
@@ -365,10 +383,28 @@ export class SpellEngine {
     signal: AbortSignal | undefined,
     slow: boolean,
     table: CostTable | undefined,
+    timeoutMs: number,
+    stage?: {
+      staging: { firstAnswerMs: number };
+      onPartial: (partial: SuggestLookup) => void;
+      slow: boolean;
+    },
   ) {
     return this.#engine.suggest(word, {
       maxSuggestions: this.#max,
-      timeoutMs: this.#timeoutMs,
+      timeoutMs,
+      ...(stage
+        ? {
+            firstAnswerMs: stage.staging.firstAnswerMs,
+            onPartial: (o: SuggestOutcome) =>
+              stage.onPartial({
+                kind: "ok",
+                outcome: o,
+                slow: slowOf(o, stage.slow),
+                stillLooking: true,
+              }),
+          }
+        : {}),
       ...(slow ? { maxEdits: 1 } : {}),
       ...(table ? { costTable: table } : {}),
       ...(languages?.length ? { languages: [...languages] } : {}),
