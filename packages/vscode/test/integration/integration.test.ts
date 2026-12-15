@@ -1855,7 +1855,7 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.actions.view.problems");
     await takeScreenshot("wrong-script-letters", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    // Through VS Code, so the Words view hears of the deletion; it counts the folder's files and must not keep this one.
+    // Deleted through VS Code on purpose: the Words view hears only of deletes made through VS Code, not of a file removed by git or a terminal (a separate, older defect, filed by the lead); it counts the folder's files and must not keep this one.
     const gone = new vscode.WorkspaceEdit();
     gone.deleteFile(doc.uri);
     await vscode.workspace.applyEdit(gone);

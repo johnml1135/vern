@@ -253,8 +253,13 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const key = doc.uri.toString();
     // A document that has no outlines and gets none costs nothing: a large Guide redraws its window on every scroll.
     if (!outlined.has(key) && !findings.some((f) => f.marks?.length)) return;
+    // A mark is the word's own offset plus the letter's; where markup inside the word (an entity, an inline marker)
+    // makes the raw text differ from the decoded word, the document no longer reads the letter there: draw nothing.
     const ranges = findings.flatMap((f) =>
-      (f.marks ?? []).map((m) => new vscode.Range(doc.positionAt(m.start), doc.positionAt(m.end))),
+      (f.marks ?? []).flatMap((m) => {
+        const r = new vscode.Range(doc.positionAt(m.start), doc.positionAt(m.end));
+        return doc.getText(r) === m.letter ? [r] : [];
+      }),
     );
     if (ranges.length > 0) outlined.add(key);
     else outlined.delete(key);

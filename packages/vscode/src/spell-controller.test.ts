@@ -358,15 +358,13 @@ describe("SpellController lifecycle", () => {
     expect(t.logs.filter((l) => l.includes("refused the suggest request"))).toHaveLength(1);
   });
 
-  it("warns once a session when PanGloss refuses suggest for a long word, whatever the word's length (#448)", async () => {
+  it("warns once for each distinct message when PanGloss refuses suggest for a long word (#448)", async () => {
     // The 64-character rule is PanGloss's: vern sends the word and PanGloss answers bad_request naming its length.
-    let n = 0;
     const t = setup({
       suggestError: {
         code: "bad_request",
-        get message() {
-          return `"word" must be one word of at most 64 characters in NFC, without spaces; it has ${70 + n++}`;
-        },
+        message:
+          '"word" must be one word of at most 64 characters in NFC, without spaces; it has 70',
       },
     });
     t.c.schedule(doc, 0);

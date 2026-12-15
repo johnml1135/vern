@@ -441,6 +441,31 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     h.state.editors = [];
   });
 
+  it.each([
+    ["Markdown", "ok k&#1078;x"],
+    ["USFM", "ok k\\nd \u0436\\nd*x"],
+  ])(
+    "draws no outline where %s markup inside the word moves the raw text off PanGloss's letter",
+    async (_n, text) => {
+      // The decoded word is "k\u0436x"; the raw text is longer, so start + at would land on markup.
+      const word = "k\u0436x";
+      setup(
+        () => ({
+          status: "incomplete",
+          limits: ["invalid_shape"],
+          foreignLetters: [{ at: 1, letter: "\u0436", script: "Cyrl" }],
+        }),
+        [{ text: word, start: 3, end: text.length, project: "/p" }],
+      );
+      const d = mkDoc("markup.txt", 1, text);
+      h.state.editors = [{ document: d, setDecorations: (_t, r) => void h.state.painted.push(r) }];
+      h.state.painted.length = 0;
+      expect(await shown(d)).toHaveLength(1);
+      expect(h.state.painted.flat()).toEqual([]);
+      h.state.editors = [];
+    },
+  );
+
   it("offers This word is fine in a workspace and fix-all for wrong-script words", async () => {
     const fix = {
       word: "kitabu",
