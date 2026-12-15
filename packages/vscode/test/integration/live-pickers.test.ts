@@ -156,7 +156,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
 
         // 2. Link: caret at the end of the last paragraph, pick a lexicon entry, then change it to another one.
         const lastLine = docText().split("\n").length - 1;
-        await caretAt(lastLine, 4, 4);
+        await caretAt(lastLine, 0, 4);
         await hit(button("Link"));
         const input = F.locator(".cm-fw-picker input");
         await input.fill(m.entries.root);
@@ -174,7 +174,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
 
         // Change it: with the caret in the link the picker replaces it.
         const linkLine = docText().split("\n").length - 1;
-        await caretAt(linkLine, 8, 9);
+        await caretAt(linkLine, 6, 8);
         await hit(button("Link"));
         await F.locator(".cm-fw-picker input").fill("");
         await items.nth(1).waitFor({ state: "attached", timeout: 30_000 });
