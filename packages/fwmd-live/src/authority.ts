@@ -18,6 +18,7 @@ export interface DocChange {
   text: string;
 }
 
+export const MAX_LOG = 2000;
 export const normalizeEol = (s: string): string => s.replace(/\r\n?/g, "\n");
 
 export class DocAuthority {
