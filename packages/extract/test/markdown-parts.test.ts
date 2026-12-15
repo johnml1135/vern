@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fwmdExtractor, markdownExtractor } from "../src/index.ts";
-import { extractParts, partsOf } from "../src/markdown.ts";
+import { extractParts, partBounds, partsOf } from "../src/markdown.ts";
 
 // The parts of a large file against a reference that does not cut (`minPart` Infinity: the whole text is one piece),
 // and against what the test knows by itself: where each paragraph is in the file. Small parts (`minPart` 300) make
@@ -104,5 +104,88 @@ describe("a large Markdown file is read in parts that make the one-piece reading
     expect(spans(raw, true, 300)).toEqual(spans(raw, true, Number.POSITIVE_INFINITY));
     // Plain Markdown still refuses to cut at a fence.
     expect(partsOf(raw, 300)).toHaveLength(1);
+  });
+});
+
+/** The cut scan as it was before #442 (an array, one regex per line), kept as the reference the lazy one must match. */
+function oldPartsOf(text: string, minPart: number, fencesOk: boolean): [number, number][] {
+  const whole: [number, number][] = [[0, text.length]];
+  if (text.length < 2 * minPart) return whole;
+  if (/^[ \t]*</m.test(text) || text.includes("]:") || (!fencesOk && /`{3}|~{3}/.test(text)))
+    return whole;
+  let fence: { ch: string; len: number } | undefined;
+  const out: [number, number][] = [];
+  let from = 0;
+  let pos = 0;
+  let afterBlank = false;
+  while (pos < text.length) {
+    let eol = text.indexOf("\n", pos);
+    if (eol < 0) eol = text.length;
+    let blank = true;
+    for (let i = pos; i < eol; i++) {
+      const c = text.charCodeAt(i);
+      if (c !== 32 && c !== 9 && c !== 13) {
+        blank = false;
+        break;
+      }
+    }
+    if (!blank && afterBlank && !fence && pos - from >= minPart) {
+      const c = text.charCodeAt(pos);
+      if (c !== 32 && c !== 9) {
+        out.push([from, pos]);
+        from = pos;
+      }
+    }
+    if (fencesOk) {
+      const m = /^[ \t]*(`{3,}|~{3,})/.exec(text.slice(pos, Math.min(eol, pos + 200)));
+      if (m) {
+        const mark = m[1] as string;
+        if (!fence) fence = { ch: mark.charAt(0), len: mark.length };
+        else if (mark.charAt(0) === fence.ch && mark.length >= fence.len) fence = undefined;
+      }
+    }
+    afterBlank = blank;
+    pos = eol + 1;
+  }
+  out.push([from, text.length]);
+  return out;
+}
+
+describe("the scan for cuts is spread between the parts (#442)", () => {
+  const para = (i: number) => `Paragraph ${i} ${"word ".repeat(30)}`;
+  const body = (n: number, sep = "\n\n") => Array.from({ length: n }, (_, i) => para(i)).join(sep);
+  const shapes: Record<string, string> = {
+    lf: body(300),
+    crlf: body(300, "\r\n\r\n"),
+    "no final newline": body(200),
+    "final newline": `${body(200)}\n`,
+    empty: "",
+    "one long line": "word ".repeat(5000),
+    "backtick fence": `${body(40)}\n\n\`\`\`\ncode\n\n${body(5)}\n\`\`\`\n\n${body(80)}`,
+    "tilde fence": `${body(40)}\n\n~~~~\ncode\n\n${body(5)}\n~~~~\n\n${body(80)}`,
+    "tab-indented fence": `${body(40)}\n\n\t\`\`\`\ncode\n\n${body(5)}\n\t\`\`\`\n\n${body(80)}`,
+    "fence indented past 200": `${body(40)}\n\n${" ".repeat(250)}\`\`\`\ninner\n\n${body(80)}`,
+    "fence of two backticks": `${body(40)}\n\n\`\`\nnot a fence\n\n${body(80)}`,
+    "mixed marks": `${body(40)}\n\n\`\`\`\ncode\n~~~\n\nstill code\n\`\`\`\n\n${body(80)}`,
+    "front matter": `---\ntitle: x\nlang: ta\n---\n\n${body(200)}`,
+    "indented continuation": `${body(40)}\n\n  indented\n\n${body(80)}`,
+  };
+  for (const [name, raw] of Object.entries(shapes))
+    for (const fencesOk of [false, true])
+      for (const minPart of [300, 4_000])
+        it(`cuts ${name} as before (fencesOk ${fencesOk}, parts of ${minPart})`, () => {
+          expect(partsOf(raw, minPart, fencesOk)).toEqual(oldPartsOf(raw, minPart, fencesOk));
+          expect([...partBounds(raw, minPart, fencesOk)]).toEqual(
+            oldPartsOf(raw, minPart, fencesOk),
+          );
+        });
+
+  it("finds a cut only when asked: the generator is suspended after the first part", () => {
+    const gen = partBounds(body(400), 300, false);
+    const first = gen.next();
+    expect(first.done).toBe(false);
+    expect(first.value).toEqual(oldPartsOf(body(400), 300, false)[0]);
+    // Not finished: the rest of the text has not been scanned.
+    expect(gen.next().done).toBe(false);
   });
 });
