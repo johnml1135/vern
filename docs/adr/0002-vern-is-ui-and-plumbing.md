@@ -52,5 +52,6 @@ There is no "for now" copy in vern. A PanGloss bug is handled the same way: file
 - A vern PR that adds logic beyond UI or plumbing is refused in review. The PR template asks for the PanGloss issue for anything near the line.
 - Find a Morpheme's fuzzy matching is a PanGloss lexicon-search op, not a vern module. Build a Word's predictions come from sillsdev/PanGloss#1309, and feature full forms from sillsdev/PanGloss#1308.
 - The code listed in vern#448 is deleted as each PanGloss issue lands, with no shim.
+- Reading file formats (Markdown, USFM, JSON, code comments, the Guide) and serving an editor (document versions, scheduling, cancellation, a language server if one is ever used) are each app's plumbing, not PanGloss's (owner 2026-12-15). PanGloss is about writing, linguistics and translation; it does not take in USFM or source code, and it hosts no language server. Other apps (Machine and the like) already do their own format work.
 - When in doubt, it is a PanGloss issue. A question to the PanGloss lead costs less than a second copy of a rule.
 - Rejected: a vern-side matcher, cache or workaround "for now". It becomes a second implementation to keep in step, and it hides the need from PanGloss.
