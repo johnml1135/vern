@@ -199,7 +199,17 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           const senses = morphemeSenses(index, project, form);
           assert.ok(senses.length > index_, `${form} has ${senses.length} senses`);
           await hit(button("Gloss"));
-          await rows.first().waitFor({ state: "attached", timeout: 30_000 });
+          await rows
+            .first()
+            .waitFor({ state: "attached", timeout: 30_000 })
+            .catch(async (e) => {
+              const bar = await F.locator(".cm-fw-toolbar").innerText();
+              const picker = await F.locator(".cm-fw-picker").count();
+              const note = await F.locator(".cm-fw-picker-note").allInnerTexts();
+              throw new Error(
+                `no sense rows for ${form}; the toolbar says "${bar}"; ${picker} pickers, note ${JSON.stringify(note)}; the line is ${JSON.stringify(docText().split("\n")[line])}: ${e}`,
+              );
+            });
           await sleep(600);
           assert.strictEqual(await rows.count(), senses.length, "every sense is a row");
           assert.ok(
