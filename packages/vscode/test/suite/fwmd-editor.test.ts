@@ -491,7 +491,48 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
       chunks.push(part);
       size += part.length + 1;
     }
-    const live = await openLive(driver, scratch("huge.fw.md", chunks.join("\n")));
+    // A CPU profile of the extension host while the file opens: the test runs in the host, so it can profile itself.
+    const inspector = await import("node:inspector");
+    const prof = new inspector.Session();
+    prof.connect();
+    const post = <T>(m: string, p?: object) =>
+      new Promise<T>((res, rej) => prof.post(m, p, (e, r) => (e ? rej(e) : res(r as T))));
+    await post("Profiler.enable");
+    await post("Profiler.start");
+    const report = async () => {
+      const { profile } = await post<{
+        profile: {
+          nodes: {
+            id: number;
+            callFrame: { functionName: string; url: string; lineNumber: number };
+          }[];
+          samples: number[];
+          timeDeltas: number[];
+        };
+      }>("Profiler.stop");
+      const self = new Map<number, number>();
+      profile.samples.forEach((id, i) =>
+        self.set(id, (self.get(id) ?? 0) + (profile.timeDeltas[i] ?? 0)),
+      );
+      const byName = new Map<string, number>();
+      for (const n of profile.nodes) {
+        const k = `${n.callFrame.functionName || "(anon)"} ${n.callFrame.url.split("/").slice(-2).join("/")}:${n.callFrame.lineNumber}`;
+        byName.set(k, (byName.get(k) ?? 0) + (self.get(n.id) ?? 0));
+      }
+      const top = [...byName].sort((a, b) => b[1] - a[1]).slice(0, 15);
+      console.log(
+        `HOSTPROFILE ${JSON.stringify(top.map(([k, us]) => `${Math.round(us / 1000)}ms ${k}`))}`,
+      );
+      prof.disconnect();
+    };
+    let live: Awaited<ReturnType<typeof openLive>>;
+    try {
+      live = await openLive(driver, scratch("huge.fw.md", chunks.join("\n")));
+    } catch (e) {
+      await report();
+      throw e;
+    }
+    await report();
     await installLatencyProbe(live);
     await live.focusEditor();
     await driver.page.keyboard.press("Control+Home");

@@ -89,8 +89,9 @@ describe("decoration window", () => {
   });
 });
 
-describe("a document of about 5 MB", () => {
-  const big = largeDoc(5_000_000);
+describe("a document of about 1.5 MB", () => {
+  // 5 MB took over three minutes to parse completely on a CI runner; the budget behaves the same at this size.
+  const big = largeDoc(1_500_000);
 
   it("stays within the parse budget, says when the tree is partial, and never decorates beyond what was read", () => {
     const state = make(big);
