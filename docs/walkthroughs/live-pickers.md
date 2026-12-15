@@ -63,11 +63,11 @@ Put the caret where the link goes (or select the words that should be the link, 
 - "Nothing in the project matches. Is a FieldWorks project open?": open one, or type fewer letters.
 - "This file cannot be edited here now": VS Code refused edits to the file; use the text editor.
 
-The dark theme looks the same with the theme colours: [dark morphemes](img/live-pick-morphemes.dark.png), [dark link](img/live-pick-link.dark.png), [dark result](img/live-pick-result.dark.png).
+The dark theme looks the same with the theme colours: [dark hint](img/live-pick-hint.dark.png), [dark morphemes](img/live-pick-morphemes.dark.png), [dark gloss](img/live-pick-gloss.dark.png), [dark link](img/live-pick-link.dark.png), [dark result](img/live-pick-result.dark.png).
 
 ## What is not here yet
 
-List bullets drawn as bullets, pictures drawn as images and `custom-style` divs without fences are the later slices of #263. Typing in the picker never writes the FieldWorks project: it only reads the project index and the engine's answers.
+List bullets drawn as bullets, pictures drawn as images and `custom-style` divs without fences are the later slices of #263. A click on a Problems row in the live editor drops an edit that is not saved yet (#387): save before you click one. Typing in the picker never writes the FieldWorks project: it only reads the project index and the engine's answers.
 
 ## Persona notes
 
