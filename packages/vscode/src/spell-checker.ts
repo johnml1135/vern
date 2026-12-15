@@ -173,6 +173,8 @@ export async function findMisspellings(
       list.map((w) => w.text),
       opts.signal,
       languages,
+      // Squiggles can wait behind a quick fix or a hover (#437).
+      "background",
     );
     if (!r.ok) {
       // Decided only by a loaded server's answer: the engine loads on this first request.

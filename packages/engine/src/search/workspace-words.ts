@@ -1,4 +1,5 @@
 import type { CodeExtractors } from "@vern/extract";
+import { inBackground } from "../engine.ts";
 import { chooseGrammar, type LanguageSources } from "../language/index.ts";
 import type { Result } from "../types.ts";
 import {
@@ -91,7 +92,7 @@ export async function workspaceWordforms(
       accepts: (languages) => choose(languages) === project,
     };
     const found = await findWordformsIn(extracted, {
-      segmenter: seg.value,
+      segmenter: inBackground(seg.value),
       vernacular,
       ...(opts.maxOccurrences === undefined ? {} : { maxOccurrences: opts.maxOccurrences }),
       ...(opts.signal ? { signal: opts.signal } : {}),

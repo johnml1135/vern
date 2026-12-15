@@ -335,7 +335,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         return classifyOwnWords(
           words,
           {
-            verdicts: (w, s) => spell.verdicts(w, s),
+            verdicts: (w, s) => spell.verdicts(w, s, undefined, "background"),
             acceptors: await acceptorsFor(project, spell, catalog, tags),
             ignored,
             scripts: scriptsOfTags(tags),
@@ -385,7 +385,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       out.push({
         label: deps.nameOf(other.project),
         async accepts(words, signal) {
-          const r = await engine.verdicts(words, signal);
+          const r = await engine.verdicts(words, signal, undefined, "background");
           return r.ok ? { ok: true, value: accepted(r.value) } : r;
         },
       });
@@ -397,7 +397,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
           label: `${tag} dictionary`,
           async accepts(words, signal) {
             if (!spell.dictionariesAvailable) return { ok: true, value: new Set() };
-            const r = await spell.verdicts(words, signal, [tag]);
+            const r = await spell.verdicts(words, signal, [tag], "background");
             return r.ok ? { ok: true, value: accepted(r.value, "dictionary") } : r;
           },
         });

@@ -5,6 +5,7 @@ import type { ClassSignature } from "../roots/types.ts";
 import type {
   CheckVerdict,
   EngineError,
+  RequestLane,
   Result,
   StemChoice,
   StemClassEntry,
@@ -119,6 +120,8 @@ export const MAX_CHECKS = 65_536;
  * follow behind it; a small one lets them in between.
  */
 export const DEFAULT_BATCH = 100;
+/** Words per `check` in the background lane. */
+export const BACKGROUND_BATCH = 25;
 
 export interface SpellEngineOptions {
   cache?: SpellCache;
@@ -263,6 +266,7 @@ export class SpellEngine {
     words: Iterable<string>,
     signal?: AbortSignal,
     languages?: readonly string[],
+    lane: RequestLane = "interactive",
   ): Promise<Result<Map<string, CheckVerdict>>> {
     const out = new Map<string, CheckVerdict>();
     this.#cache.sync(this.#identity());
@@ -272,12 +276,15 @@ export class SpellEngine {
       if (hit) out.set(w, hit);
       else todo.push(w);
     }
-    for (let i = 0; i < todo.length; i += this.#batch) {
+    // A background reader sends small batches: an interactive request waits behind at most one (#437).
+    const batch = lane === "background" ? Math.min(this.#batch, BACKGROUND_BATCH) : this.#batch;
+    for (let i = 0; i < todo.length; i += batch) {
       if (signal?.aborted)
         return { ok: false, error: { code: "cancelled", message: "spell check cancelled" } };
-      const chunk = todo.slice(i, i + this.#batch);
+      const chunk = todo.slice(i, i + batch);
       const r = await this.#engine.check(chunk, {
         casePolicy: this.#casePolicy,
+        lane,
         ...(languages?.length ? { languages: [...languages] } : {}),
         ...(signal ? { signal } : {}),
       });

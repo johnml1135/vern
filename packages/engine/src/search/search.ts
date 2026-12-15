@@ -68,7 +68,10 @@ async function screenSplitting(
       return { ok: true, value: undefined };
     }
     budget--;
-    const r = await engine.screen(objects, part, signal ? { signal } : {});
+    const r = await engine.screen(objects, part, {
+      lane: "background",
+      ...(signal ? { signal } : {}),
+    });
     if (r.ok) {
       leaves.push(r.value);
       return { ok: true, value: undefined };
@@ -187,6 +190,7 @@ export async function traceWord(
   const { signal } = opts;
   const traced = await deps.engine.analyze(wordform, {
     detail: "full",
+    lane: "background",
     ...(signal ? { signal } : {}),
   });
   if (signal?.aborted) return fail("cancelled", "search cancelled");
@@ -209,7 +213,10 @@ export async function confirmWord(
   opts: ConfirmOptions = {},
 ): Promise<Result<Confirmed>> {
   const { signal } = opts;
-  const parsed = await deps.engine.readings(wordform, signal ? { signal } : {});
+  const parsed = await deps.engine.readings(wordform, {
+    lane: "background",
+    ...(signal ? { signal } : {}),
+  });
   if (signal?.aborted) return fail("cancelled", "search cancelled");
   if (!parsed.ok)
     return { ok: true, value: { kind: "kept", reason: `confirm.${parsed.error.code}` } };

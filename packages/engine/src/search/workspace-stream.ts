@@ -1,4 +1,5 @@
 import { type CodeExtractors, type Diagnostic, OfficeRefused } from "@vern/extract";
+import { inBackground } from "../engine.ts";
 import { fail } from "../internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "../language/index.ts";
 import type { Result, ScreenObject } from "../types.ts";
@@ -510,7 +511,7 @@ async function runStream(
     for (const lane of chosen.value) {
       if (!lanes.has(lane.project)) lanes.set(lane.project, lane);
       const found = await findWordformsIn([e], {
-        segmenter: lane.deps.engine,
+        segmenter: inBackground<"segment">(lane.deps.engine),
         maxOccurrences: STREAM_MAX_OCCURRENCES,
         prescreenScripts: lane.scripts,
         ...(lane.vernacular ? { vernacular: lane.vernacular } : {}),

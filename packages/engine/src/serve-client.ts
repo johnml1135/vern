@@ -375,11 +375,7 @@ export class ServeClient {
     if (gen !== this.#gen || this.#exited) return;
     this.#exited = err;
     this.#onStartupFailure(err);
-    const jobs = [
-      ...(this.#inflight ? [this.#inflight] : []),
-      ...this.#queue,
-      ...this.#background,
-    ];
+    const jobs = [...(this.#inflight ? [this.#inflight] : []), ...this.#queue, ...this.#background];
     this.#inflight = undefined;
     this.#queue = [];
     this.#background = [];

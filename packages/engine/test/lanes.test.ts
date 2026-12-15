@@ -41,8 +41,7 @@ async function engine() {
 function scan(e: ServeEngine, lane: "background" | "interactive", signal?: AbortSignal) {
   return Promise.all(
     Array.from({ length: 6 }, async () => {
-      for (let i = 0; i < 4; i++)
-        await e.check(["a"], { lane, ...(signal ? { signal } : {}) });
+      for (let i = 0; i < 4; i++) await e.check(["a"], { lane, ...(signal ? { signal } : {}) });
     }),
   );
 }

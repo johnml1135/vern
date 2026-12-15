@@ -6,6 +6,7 @@ import type {
   EngineState,
   InventoryOutcome,
   LexiconReport,
+  RequestLane,
   RequestOptions,
   Result,
   ScreenObject,
@@ -105,4 +106,31 @@ export interface PanGlossEngine {
 export function supportsOp(engine: Pick<PanGlossEngine, "state">, op: string): boolean {
   const st = engine.state;
   return st.kind === "ready" && (st.capabilities?.includes(op) ?? false);
+}
+
+/** The requests a background reader makes: scanning, checking, searching and proposing, never a person's menu. */
+export type BackgroundOps = "analyze" | "readings" | "screen" | "segment" | "check" | "stems";
+
+/**
+ * `engine` with these requests sent in the background lane (#437). A workspace scan, the Word Report and the other
+ * background readers hold their engine through this, so a quick fix or a hover is sent ahead of them.
+ */
+export function inBackground<K extends BackgroundOps>(
+  engine: Pick<PanGlossEngine, K>,
+): Pick<PanGlossEngine, K> {
+  const lane = "background" as const;
+  const e = engine as Pick<PanGlossEngine, BackgroundOps>;
+  const all: Partial<Pick<PanGlossEngine, BackgroundOps>> = {
+    analyze: (word, opts) => e.analyze(word, { ...opts, lane }),
+    readings: (word, opts) => e.readings(word, { ...opts, lane }),
+    screen: (objects, words, opts) => e.screen(objects, words, { ...opts, lane }),
+    segment: (request, opts) => e.segment(request, { ...opts, lane }),
+    check: (words, opts) => e.check(words, { ...opts, lane }),
+    stems: (words, opts) => e.stems(words, { ...opts, lane }),
+  };
+  // Only the requests `engine` has: a caller's Pick of one method gets that method.
+  return Object.fromEntries(Object.entries(all).filter(([k]) => k in engine)) as Pick<
+    PanGlossEngine,
+    K
+  >;
 }

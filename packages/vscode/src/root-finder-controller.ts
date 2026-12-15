@@ -388,7 +388,7 @@ export class RootFinderController {
   async #check(project: string, words: string[]): Promise<Result<Set<string>>> {
     const engine = await this.#deps.engine(project);
     if (!engine.ok) return engine;
-    const r = await engine.value.check(words);
+    const r = await engine.value.check(words, { lane: "background" });
     if (!r.ok) return r;
     const verdicts: CheckVerdict[] = r.value;
     return { ok: true, value: new Set(words.filter((_, i) => verdicts[i]?.status === "accepted")) };

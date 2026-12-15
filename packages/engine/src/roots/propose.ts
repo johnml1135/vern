@@ -55,6 +55,7 @@ export async function proposeStems(
     const slice = words.slice(i, i + chunk);
     const r = await engine.stems(slice, {
       limit,
+      lane: "background",
       timeoutMs: opts.timeoutMs ?? STEMS_TIMEOUT_MS,
       ...(opts.signal ? { signal: opts.signal } : {}),
     });

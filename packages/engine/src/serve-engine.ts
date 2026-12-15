@@ -376,11 +376,7 @@ export class ServeEngine implements PanGlossEngine {
     if (!ready.ok) return ready;
     const client = ready.value;
     try {
-      const reply = await client.request(
-        "parse",
-        { word, analyses: true },
-        requestOptions(opts),
-      );
+      const reply = await client.request("parse", { word, analyses: true }, requestOptions(opts));
       if (reply.stopReason === "cancelled" || reply.status === "CANCELLED") {
         return fail("cancelled", "analysis cancelled");
       }
@@ -398,11 +394,7 @@ export class ServeEngine implements PanGlossEngine {
     if (!ready.ok) return ready;
     const client = ready.value;
     try {
-      const reply = await client.request(
-        "segment",
-        { ...request },
-        requestOptions(opts),
-      );
+      const reply = await client.request("segment", { ...request }, requestOptions(opts));
       // `mapSegment` returns the shape of `request.mode`, which `R` names.
       return mapSegment(request.mode, reply) as Result<SegmentResult<R>>;
     } catch (e) {
@@ -580,11 +572,7 @@ export class ServeEngine implements PanGlossEngine {
     if (!ready.ok) return ready;
     const client = ready.value;
     try {
-      const reply = await client.request(
-        "inventory",
-        {},
-        requestOptions(opts),
-      );
+      const reply = await client.request("inventory", {}, requestOptions(opts));
       return mapInventory(reply);
     } catch (e) {
       return this.#failed(client, e);
