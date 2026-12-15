@@ -58,11 +58,11 @@ Choose **Open a FieldWorks backup…** and pick the `.fwbackup` file. Vern unpac
 
 ## For the Linguist
 
-The unpacked copy holds the whole backup (the `.fwdata`, `WritingSystemStore` and the other folders), which is what PanGloss needs. To remove a copy, delete its folder in Vern's storage (`backups/` in the extension's global storage); the backup file itself is untouched.
+The unpacked copy holds the whole backup (the `.fwdata`, `WritingSystemStore` and the other folders), which is what PanGloss needs. Copies pile up (each is the size of the project, often hundreds of megabytes). Run **Vern: Remove Unpacked Backups...**: it lists each copy by the backup file it came from, its size and when it was last opened; tick the ones to remove. The copy of the project that is open is kept (its row says "open now, kept"), and the `.fwbackup` files are never touched. Vern removes only folders directly inside its own `backups` storage folder, nothing else. If a crash stopped an unpack half way, the leftover `.partial-*` folder is removed the next time Vern starts (when it is more than an hour old).
 
 ## Persona review
 
 - **Writer.** Mwajuma has a backup a linguist emailed, a few megabytes to a few hundred. She runs one command, picks the file and sees progress; no word on the screen needs FieldWorks knowledge, and the failure messages say what to do. The walkthrough works for her.
-- **Linguist.** Ana keeps projects on a second drive and backups by date. Browse remembers the folder; the backup row shows which backup a copy came from, and the same backup is not unpacked twice. Works. Gap: copies are never cleaned up automatically; the walkthrough says where they are.
+- **Linguist.** Ana keeps projects on a second drive and backups by date. Browse remembers the folder; the backup row shows which backup a copy came from, and the same backup is not unpacked twice. Works. Copies are not cleaned up on their own: **Remove Unpacked Backups...** is the one place, and it shows sizes first.
 - **Translator.** Opens the grammar a linguist sent, usually as a backup. Works as the Writer does; large backups (media) cancel cleanly.
 - **Academic.** Wants to reproduce a result from a given backup: the folder name carries the content hash, so the same backup always lands in the same copy. Works.
