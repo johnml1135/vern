@@ -28,6 +28,17 @@ async function until(cond: () => boolean | Promise<boolean>, what: string, ms = 
   assert.ok(await cond(), `timed out waiting for ${what}`);
 }
 
+/** Whole-text equality that names where the texts first differ, since the Guide is too long for the runner's diff. */
+function sameText(actual: string, expected: string, what: string) {
+  if (actual === expected) return;
+  let i = 0;
+  while (i < actual.length && i < expected.length && actual[i] === expected[i]) i++;
+  const around = (t: string) => JSON.stringify(t.slice(Math.max(0, i - 60), i + 80));
+  assert.fail(
+    `${what}: the texts differ at offset ${i} (line ${actual.slice(0, i).split("\n").length}); lengths ${actual.length} and ${expected.length}; got ${around(actual)}, wanted ${around(expected)}`,
+  );
+}
+
 suite("vern live editor pickers on the sample Guide (#274)", () => {
   test("a link and a gloss are picked with no markup typed, and the file stays canonical fwmd", async function () {
     this.timeout(600_000);
@@ -214,6 +225,7 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
               () => false,
             );
             trace.push(`try ${attempt}: line ${line} of ${all.length}, hint ${hinted}`);
+            snap(`after try ${attempt}`);
             if (hinted) break;
           }
           console.log(`[picker] ${trace.join("; ")}`);
@@ -243,6 +255,17 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           );
           return senses;
         };
+        // Where the document and the host's copy of the page's text stand (for the log when a pick goes missing).
+        const snap = (label: string) =>
+          console.log(
+            `[picker] ${label}: ${docText().split("\n").length} lines, mb picked ${docText().includes(expected.tiers.mb)}, authority has it ${api.fwmdEditor.authorityText(vscode.Uri.file(file))?.includes(expected.tiers.mb)}, resyncs ${api.fwmdEditor.resyncs()}, retries ${api.fwmdEditor.retries()}, page errors ${api.fwmdEditor.pageErrors().length}`,
+          );
+        snap("before the gloss picks");
+        const replaceLast = (text: string, from: string, to: string) => {
+          const at = text.lastIndexOf(from);
+          assert.ok(at >= 0, `${from} is in the document`);
+          return text.slice(0, at) + to + text.slice(at + from.length);
+        };
         const g0 = docText();
         const first0 = await glossPick(8, 9, "வா", 1);
         await takeScreenshot("live-pick-gloss", { theme: "both", settleMs: 1200 });
@@ -252,9 +275,9 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           () => docText().includes(`\\ge-en  ${chosen0}-?`),
           "the first morpheme's gloss",
         );
-        assert.strictEqual(
+        sameText(
           docText(),
-          g0.replace("\\ge-en  ?-?", `\\ge-en  ${chosen0}-?`),
+          replaceLast(g0, "\\ge-en  ?-?", `\\ge-en  ${chosen0}-?`),
           "only the first morpheme's gloss changed",
         );
         const g1 = docText();
@@ -265,9 +288,9 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
           () => docText().includes(`${chosen0}-${chosen1}`),
           "the second morpheme's gloss",
         );
-        assert.strictEqual(
+        sameText(
           docText(),
-          g1.replace(`\\ge-en  ${chosen0}-?`, `\\ge-en  ${chosen0}-${chosen1}`),
+          replaceLast(g1, `\\ge-en  ${chosen0}-?`, `\\ge-en  ${chosen0}-${chosen1}`),
           "only the second morpheme's gloss changed",
         );
         assert.strictEqual(
@@ -347,9 +370,9 @@ suite("vern live editor pickers on the sample Guide (#274)", () => {
         const withWords = linkMarkupOf(index, project, third, "old road");
         assert.ok(withWords);
         await until(() => docText().includes(withWords), "the link with the selected words");
-        assert.strictEqual(
+        sameText(
           docText(),
-          beforeWords.replace("The old road to town.", `The ${withWords} to town.`),
+          replaceLast(beforeWords, "The old road to town.", `The ${withWords} to town.`),
           "only the selected words became the link",
         );
         assert.strictEqual(
