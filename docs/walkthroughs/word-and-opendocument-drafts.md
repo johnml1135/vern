@@ -17,7 +17,7 @@ Open **Words** in the Vern side bar. The words of every draft are counted with t
 
 - The draft's words are in the same groups (Unknown, Accepted, Other language, Ignored) as the words of your text files, with the same counts.
 - A word's place shows the file and the **paragraph number**. A "line" of a Word or LibreOffice file is a paragraph, counted from 1 in the order of the document. An empty paragraph counts, so the third paragraph in your draft is line 3 even if the second is blank. A line that wraps on the page is still one paragraph. Table cells and list items count as paragraphs.
-- Vern reads the body text: headings, paragraphs, tables, lists and text boxes. It does not read footnotes, headers and footers, comments, or text deleted in a tracked change.
+- Vern reads the body text: headings, paragraphs, tables, lists and text boxes. It does not read footnotes, headers and footers, comments, hidden text, or text deleted in a tracked change.
 
 ![The same view in the dark theme](img/words-office-drafts.dark.png)
 
@@ -35,7 +35,7 @@ Click a place in a draft. A Word or LibreOffice file does not open in the editor
 
 ## If it does not work
 
-- **A draft is not read.** It is password protected, damaged, not really a Word or OpenDocument file, or larger than Vern reads (a part that unpacks past 64 MB, or 80 MB in all; these limits are fixed, not settings). The file shows a warning from "vern extract" in the Problems panel saying why (for the first 50 such files of a run), and the Search and Words results list it among the files that could not be read and count it in the files covered. Save a copy without the password, or as `.docx`. A file over `vern.search.maxFileSizeMB` is left out and counted as over the size limit, like any file.
+- **A draft is not read.** It is password protected, damaged (its text part is broken, so Vern does not read half of it), nested absurdly deep, not really a Word or OpenDocument file, or larger than Vern reads (a part that unpacks past 64 MB, or 80 MB in all; these limits are fixed, not settings). The file shows a warning from "vern extract" in the Problems panel saying why (for the first 50 such files of a run), and the Search and Words results list it among the files that could not be read and count it in the files covered. Save a copy without the password, or as `.docx`. A file over `vern.search.maxFileSizeMB` is left out and counted as over the size limit, like any file.
 - **Old `.doc` and `.rtf` files** are not read. Save them as `.docx` or `.odt`.
 - **The English words in a Tamil draft are counted as unknown words of your language.** Vern does not read the language of a run in a draft yet ([issue](https://github.com/johnml1135/vern/issues/407)); the project's language is assumed for all of it.
 - **No squiggles in the draft.** Spell check, hover and the analysis panel work on text documents in the editor, and these are not. Use the Words view's Unknown group, or save the draft as `.txt` ([issue](https://github.com/johnml1135/vern/issues/405)).

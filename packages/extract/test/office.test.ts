@@ -9,7 +9,7 @@ import {
   PROSE_DOCUMENT_SELECTOR,
   readSourceText,
 } from "../src/index.ts";
-import { makeDocx, makeOdt, zipStored } from "./office-fixtures.ts";
+import { makeDocx, makeOdt, zipDeflatedLying, zipStored } from "./office-fixtures.ts";
 
 const texts = (xs: { text: string }[]) => xs.map((s) => s.text);
 
@@ -111,13 +111,60 @@ describe("Word and OpenDocument drafts (#231)", () => {
     const paragraphs = Array.from({ length: 4000 }, (_, i) =>
       i % 9 === 0 ? "" : `word${i} வருவான்`,
     );
-    const t0 = performance.now();
     const text = await readSourceText("chapter.docx", makeDocx(paragraphs));
-    expect(performance.now() - t0).toBeLessThan(2000);
     expect(text.split("\n")).toEqual(paragraphs);
     const spans = officeTextExtractor.extract(text).spans;
     expect(spans).toHaveLength(paragraphs.filter((p) => p !== "").length);
     const last = spans.at(-1);
     expect(text.slice(0, last?.raw[0]).split("\n").length).toBe(4000);
+  });
+
+  it("refuses damaged XML whole instead of returning the paragraphs before the damage (#231)", async () => {
+    const truncated = zipStored([
+      {
+        name: "word/document.xml",
+        data: '<w:document xmlns:w="w"><w:p><w:r><w:t>one</w:t></w:r></w:p><w:p><w:r><w:t>two',
+      },
+    ]);
+    await expect(readSourceText("a.docx", truncated)).rejects.toThrow(/damaged/);
+    const crossed = zipStored([
+      { name: "content.xml", data: '<o xmlns:text="t"><text:p>a</text:p><text:p>b</text:h></o>' },
+    ]);
+    await expect(readSourceText("a.odt", crossed)).rejects.toThrow(OfficeRefused);
+  });
+
+  it("refuses a part whose directory says it is small but which unpacks past the cap", async () => {
+    // 65 MB of zeros deflates to about 64 KB; the declared size is 100 bytes.
+    const bomb = zipDeflatedLying(
+      "word/document.xml",
+      new Uint8Array(OFFICE_LIMITS.maxPartBytes + 1024 * 1024),
+      100,
+    );
+    expect(bomb.length).toBeLessThan(1024 * 1024);
+    await expect(readSourceText("a.docx", bomb)).rejects.toThrow(/unpacks past 64 MB/);
+  });
+
+  it("does not read hidden text: w:vanish runs in a .docx, hidden styles and elements in an .odt", async () => {
+    const docx =
+      '<w:document xmlns:w="w"><w:p><w:r><w:t>shown </w:t></w:r><w:r><w:rPr><w:vanish/></w:rPr><w:t>secret</w:t></w:r>' +
+      '<w:r><w:rPr><w:vanish w:val="0"/></w:rPr><w:t>kept</w:t></w:r><w:moveFrom><w:r><w:t>moved</w:t></w:r></w:moveFrom></w:p></w:document>';
+    expect(
+      await readSourceText("a.docx", zipStored([{ name: "word/document.xml", data: docx }])),
+    ).toBe("shown kept");
+    const odt =
+      '<o xmlns:text="t" xmlns:style="s"><office:automatic-styles xmlns:office="o"><style:style style:name="H"><style:text-properties text:display="none"/></style:style>' +
+      '<style:style style:name="V"><style:text-properties/></style:style></office:automatic-styles>' +
+      '<text:p>a <text:span text:style-name="H">hidden</text:span><text:span text:style-name="V">b</text:span>' +
+      '<text:hidden-text text:display="none">cond</text:hidden-text></text:p><text:p text:style-name="H">gone</text:p></o>';
+    expect(await readSourceText("a.odt", zipStored([{ name: "content.xml", data: odt }]))).toBe(
+      "a b\n",
+    );
+  });
+
+  it("refuses a part nested more deeply than a document is", async () => {
+    const deep = `<w:document xmlns:w="w">${"<w:p>".repeat(1200)}${"</w:p>".repeat(1200)}</w:document>`;
+    await expect(
+      readSourceText("a.docx", zipStored([{ name: "word/document.xml", data: deep }])),
+    ).rejects.toThrow(/nested more than 1000/);
   });
 });

@@ -1,4 +1,4 @@
-import { crc32 } from "node:zlib";
+import { crc32, deflateRawSync } from "node:zlib";
 
 /** A zip with its entries stored, not compressed: enough to make small documents for tests and the fixture generator. */
 export function zipStored(entries: { name: string; data: string | Uint8Array }[]): Uint8Array {
@@ -87,4 +87,35 @@ export function makeOdt(paragraphs: string[], heading?: string): Uint8Array {
       data: `<?xml version="1.0" encoding="UTF-8"?><office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text>${h}${body}</office:text></office:body></office:document-content>`,
     },
   ]);
+}
+
+/** A zip of one deflated part whose directory says it unpacks to `declared` bytes, however many it really does. */
+export function zipDeflatedLying(name: string, data: Uint8Array, declared: number): Uint8Array {
+  const n = Buffer.from(name, "utf8");
+  const packed = deflateRawSync(data);
+  const crc = crc32(data);
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(8, 8); // deflate
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(packed.length, 18);
+  local.writeUInt32LE(declared, 22);
+  local.writeUInt16LE(n.length, 26);
+  const dir = Buffer.alloc(46);
+  dir.writeUInt32LE(0x02014b50, 0);
+  dir.writeUInt16LE(20, 4);
+  dir.writeUInt16LE(20, 6);
+  dir.writeUInt16LE(8, 10);
+  dir.writeUInt32LE(crc, 16);
+  dir.writeUInt32LE(packed.length, 20);
+  dir.writeUInt32LE(declared, 24);
+  dir.writeUInt16LE(n.length, 28);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(1, 8);
+  end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(dir.length + n.length, 12);
+  end.writeUInt32LE(30 + n.length + packed.length, 16);
+  return new Uint8Array(Buffer.concat([local, n, packed, dir, n, end]));
 }
