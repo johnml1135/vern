@@ -5,7 +5,9 @@ For: the Translator and the Writer who keep notes in a Grammar Guide (`*.fw.md`)
 ## Before you start
 
 - A FieldWorks project is open (**Vern: Pick project**), so the pickers have something to list. The morpheme picker also needs the engine (PanGloss), which starts the first time you ask.
-- The Guide is open in the live editor (**Reopen Editor With… > Vern: Live Guide editor (preview)**). The two buttons **Link…** and **Morphemes…** sit in a bar above the page; the keys are Ctrl+Alt+L and Ctrl+Alt+M (Cmd+Alt on a Mac).
+- The Guide is open in the live editor (**Reopen Editor With… > Vern: Live Guide editor (preview)**). The three buttons **Link…**, **Morphemes…** and **Gloss…** sit in a bar above the page, each with its key drawn on it: Ctrl+Alt+L, Ctrl+Alt+M and Ctrl+Alt+G (Cmd+Alt on a Mac). The same three are in the Command Palette as **Vern: Link to a Guide section, text or entry**, **Vern: Pick the morphemes of a word** and **Vern: Pick the gloss of a morpheme** while a Guide is open in the live editor. A line beside the buttons says what the keys do where the caret is: in a gloss that has only `\tx`, "Press Ctrl+Alt+M to pick the morphemes of <word>"; on a morpheme of `\mb` or `\ge`, "Ctrl+Alt+G picks another gloss for this morpheme"; with words selected in a paragraph, "Press Ctrl+Alt+L to link the selected words".
+
+![The toolbar with the keys on the buttons and the hint for the word under the caret](img/live-pick-hint.light.png)
 
 ## 1. Pick the morphemes and glosses of a word
 
@@ -15,7 +17,7 @@ Click an interlinear gloss so its lines show. Put the caret on the word in the `
 
 **What you should see**
 
-- A list headed "Morphemes and glosses of <word>", one entry per analysis (A1, A2, ...), each with its Morphemes, Lex. Entries, Lex. Gloss and Lex. Gram. Info. rows, as in the hover.
+- A list headed "Morphemes and glosses of <word>", one entry per analysis (A1, A2, ...; every analysis the engine found, the list scrolls), and a line under it with the count ("12 analyses. Scroll for the others."), each with its Morphemes, Lex. Entries, Lex. Gloss and Lex. Gram. Info. rows, as in the hover.
 - Arrow keys and Enter, or a click, choose one. The word's place in `\mb`, `\ge` and `\ps` is replaced by that analysis, other words stay as they were. A gloss that had only `\tx` gets `\mb` and `\ge` lines; the other words are filled with the word itself and `?` so the gloss stays aligned.
 
 **If it does not work**
@@ -24,16 +26,35 @@ Click an interlinear gloss so its lines show. Put the caret on the word in the `
 - "\mb has 3 words and \tx has 2": the gloss was already out of line. Fix it first (the Problems panel names the line); the picker does not guess.
 - "<word> has no analysis to pick": the grammar does not parse it. Nothing is changed.
 
-## 2. Link to a Guide section, text or lexicon entry
+## 2. Pick one morpheme's gloss from the entry's other senses
 
-Put the caret where the link goes (or select the words to replace, or put it inside an existing link to change it) and choose **Link…**. Type a few letters.
+When `\mb` and `\ge` are already filled and only one morpheme's gloss is wrong, put the caret on that morpheme in the `\mb` or `\ge` line and choose **Gloss…**.
+
+![The senses of the entries spelled like the morpheme, with the gloss each would write](img/live-pick-gloss.light.png)
+
+**What you should see**
+
+- A list headed "Gloss of <form> (now <gloss>)", one row for each sense of each entry in the project whose form (lexeme form, citation form or an allomorph, without `-` and `=`) is the morpheme's form, with the entry's headword and its part of speech, and a line with the count ("3 senses of entries spelled வா.").
+- Enter or a click writes that sense's gloss for that one morpheme in `\ge`. The other morphemes of the word, the joiners (`-`, `=`) and every other line stay as they were. A gloss with a space or a `-` in it is written with `.` in their place, so the word does not split.
+
+**If it does not work**
+
+- "This gloss has no \mb and \ge line yet": use **Morphemes…** first.
+- "Put the caret on a morpheme in the \mb or \ge line": the caret is on `\tx` or `\ps`.
+- "The word has 2 morphemes in \mb and 1 in \ge. Align them first": the two lines disagree; the picker does not guess which morpheme you mean.
+- "No entry in the project has the form <form>": nothing to offer; type the gloss.
+
+## 3. Link to a Guide section, text or lexicon entry
+
+Put the caret where the link goes (or select the words that should be the link, or put it inside an existing link to change it) and choose **Link…**. Type a few letters.
 
 ![The link picker listing lexicon entries](img/live-pick-link.light.png)
 
 **What you should see**
 
 - The first 50 matching Guide sections, texts and entries, with what each is. Enter or a click inserts the link as FieldWorks Markdown; with the caret on the link the page shows it as a link, and the file holds the same text the text editor would.
-- With the caret inside a link, choosing another item replaces that link.
+- With words selected on one line, the link's text is those words (without the spaces at their ends) and the target is the item you chose: select "old road", choose the entry, and the page reads `The old road to town.` with "old road" as the link. With no selection, the text is the entry's name.
+- With the caret inside a link, choosing another item replaces that link, and the new link's text is the new item's name.
 
 ![The link in the paragraph, then changed to another entry](img/live-pick-result.light.png)
 
@@ -50,7 +71,7 @@ List bullets drawn as bullets, pictures drawn as images and `custom-style` divs 
 
 ## Persona notes
 
-**The Translator** (Mwajuma-style, a Guide beside her draft of a few hundred lines) is at the keyboard. The walkthrough works for her for links, and for morphemes when the project is open: one button, a list, Enter. Gap: the buttons only exist in the opt-in live editor and have tooltips as their only help (#374).
-**The Linguist** (Ana, the 1,650-line tam Guide, 2,900 entries) is the user the integration test plays: a link to the root `செல்` and the analysis of `சென்றான்` picked in a real VS Code window. Gaps: no pick of a single morpheme's gloss from the entry's other senses (#372), and only the first eight analyses are listed (#375).
-**The Writer** does not edit interlinear glosses, but links in notes work the same way. Gap: a link's text is the entry's name, not the words she selected (#373).
+**The Translator** (Mwajuma-style, a Guide beside her draft of a few hundred lines) is at the keyboard. The walkthrough works for her for links, and for morphemes when the project is open: one button, a list, Enter; the keys are on the buttons and the line beside them names the one that fits where she is (#374). Remaining gap: the bar still exists only in the opt-in live editor, so a Translator who never switches to it never sees it (#265, the default).
+**The Linguist** (Ana, the 1,650-line tam Guide, 2,900 entries) is the user the integration test plays: a link to the root `செல்`, the analysis of `சென்றான்` picked, a link over selected words and two morphemes' glosses picked from the senses of `வா` and `ன்` in a real VS Code window, each with a whole-document equality check. The picker lists every analysis with the count (#375) and one morpheme's other senses (#372).
+**The Writer** does not edit interlinear glosses, but links in notes work the same way, and her selected words are the link's text (#373).
 **The Academic** does not edit a Guide in the live editor, so is not touched.
