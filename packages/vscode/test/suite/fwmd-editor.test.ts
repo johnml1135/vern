@@ -271,7 +271,7 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     assert.deepStrictEqual(api.fwmdEditor.pageErrors(), []);
   });
 
-  test("after an outside edit, Ctrl+Z undoes the user's own last typing burst and leaves the outside edit (#262)", async function () {
+  test("undo is the workbench's one stack: after an outside edit the first Ctrl+Z undoes that edit, the second the user's typing burst (#262)", async function () {
     this.timeout(90_000);
     const original = read("phonology.fw.md");
     const uri = scratch("undo.fw.md", original);
@@ -299,9 +299,18 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     );
     await live.focusEditor();
     await driver.page.keyboard.press("Control+Z");
-    await whenDocument(doc, () => !doc.getText().endsWith("mine"), "Ctrl+Z to reach the document");
-    assert.ok(doc.getText().startsWith("outside\n"), "the outside edit is still there");
-    assert.strictEqual(doc.getText(), `outside\n${original}`, "only the typing was undone");
+    await whenDocument(
+      doc,
+      () => doc.getText() === `${original}mine`,
+      "the first Ctrl+Z to undo the outside edit",
+    );
+    assert.ok(doc.getText().endsWith("mine"), "the user's typing is still there");
+    await driver.page.keyboard.press("Control+Z");
+    await whenDocument(
+      doc,
+      () => doc.getText() === original,
+      "the second Ctrl+Z to undo the typing burst",
+    );
   });
 
   test("a click puts the caret on the line clicked, and that line shows its markup", async function () {
