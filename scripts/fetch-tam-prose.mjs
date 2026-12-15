@@ -6,8 +6,9 @@
 //      short list lines removed. Wikipedia changes, so the committed files are the fixture; a rebuild gives the then-current
 //      text and prints each article's revision id next to the one in ATTRIBUTION.md.
 // Usage: node scripts/fetch-tam-prose.mjs [--check]   (--check: rebuild into a temp folder and compare with the committed files)
-import { createHash } from "node:crypto";
+
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,23 +59,36 @@ export function extractToText(extract) {
 
 export async function build(dir) {
   mkdirSync(dir, { recursive: true });
-  const zipBytes = Buffer.from(await (await fetch(USFM_URL, { headers: { "User-Agent": UA } })).arrayBuffer());
+  const zipBytes = Buffer.from(
+    await (await fetch(USFM_URL, { headers: { "User-Agent": UA } })).arrayBuffer(),
+  );
   const sha = createHash("sha256").update(zipBytes).digest("hex");
   if (sha !== USFM_SHA256) throw new Error(`${USFM_URL}: sha256 ${sha}, expected ${USFM_SHA256}`);
   const tmp = mkdtempSync(join(tmpdir(), "vern-tamtcv-"));
   writeFileSync(join(tmp, "tamtcv.zip"), zipBytes);
   const report = [];
   for (const [member, file] of BOOKS) {
-    const usfm = execFileSync("unzip", ["-p", join(tmp, "tamtcv.zip"), member], { encoding: "utf8", maxBuffer: 1 << 26 });
+    const usfm = execFileSync("unzip", ["-p", join(tmp, "tamtcv.zip"), member], {
+      encoding: "utf8",
+      maxBuffer: 1 << 26,
+    });
     writeFileSync(join(dir, file), usfmToText(usfm));
     report.push(`${file}: from ${member}`);
   }
   for (const [title, file] of ARTICLES) {
     const q = new URLSearchParams({
-      action: "query", prop: "extracts|revisions", explaintext: "1", rvprop: "ids", redirects: "1",
-      titles: title, format: "json", formatversion: "2",
+      action: "query",
+      prop: "extracts|revisions",
+      explaintext: "1",
+      rvprop: "ids",
+      redirects: "1",
+      titles: title,
+      format: "json",
+      formatversion: "2",
     });
-    const j = await (await fetch(`https://ta.wikipedia.org/w/api.php?${q}`, { headers: { "User-Agent": UA } })).json();
+    const j = await (
+      await fetch(`https://ta.wikipedia.org/w/api.php?${q}`, { headers: { "User-Agent": UA } })
+    ).json();
     const p = j.query.pages[0];
     writeFileSync(join(dir, file), extractToText(p.extract));
     report.push(`${file}: ${p.title}, revision ${p.revisions[0].revid}`);
@@ -83,7 +97,15 @@ export async function build(dir) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const here = join(import.meta.dirname, "..", "packages", "vscode", "test", "fixtures", "tam-prose");
+  const here = join(
+    import.meta.dirname,
+    "..",
+    "packages",
+    "vscode",
+    "test",
+    "fixtures",
+    "tam-prose",
+  );
   const check = process.argv.includes("--check");
   const dir = check ? mkdtempSync(join(tmpdir(), "vern-tam-prose-")) : here;
   const report = await build(dir);
@@ -91,7 +113,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (check) {
     for (const [, f] of [...BOOKS, ...ARTICLES]) {
       const same = readFileSync(join(dir, f), "utf8") === readFileSync(join(here, f), "utf8");
-      console.log(`${f}: ${same ? "same as committed" : "DIFFERS from committed (Wikipedia moves on)"}`);
+      console.log(
+        `${f}: ${same ? "same as committed" : "DIFFERS from committed (Wikipedia moves on)"}`,
+      );
     }
   }
 }
