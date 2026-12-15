@@ -114,6 +114,8 @@ export interface WordsFeature {
   provenance(): Promise<ReportProvenance>;
   /** A saved, renamed, deleted or new file made the shared scan stale and it was dropped. */
   onScanInvalidated: vscode.Event<void>;
+  /** Reads of the workspace begun so far, whole and patched (changed files only), and whether the view is stale while hidden. For tests (#470). */
+  scanCounts(): { full: number; patched: number; staleHidden: boolean };
 }
 
 export interface ScopedFiles {
@@ -262,7 +264,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     };
   };
 
+  const counts = { full: 0, patched: 0 };
+  /** Files changed while the view was hidden: nothing is read until it is shown again. */
+  let staleHidden = false;
   const readWorkspace = async (signal: AbortSignal): Promise<Result<WorkspaceWords>> => {
+    counts.full++;
     const r = await scanFiles(signal);
     if (!r.ok) return r;
     uris = r.value.uris;
@@ -286,6 +292,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     });
     // The file limits cut this scan: which files the limits would keep now is only known by listing everything.
     if (limited) return noPatch("the file limits are in effect");
+    counts.patched++;
     const r = await scanFiles(signal, fsPaths);
     if (!r.ok) return r;
     // A full read began meanwhile: its `uris` are newer than anything this patch holds.
@@ -726,6 +733,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       });
     },
     onScanInvalidated: invalidated.event,
+    scanCounts: () => ({ ...counts, staleHidden }),
     createController: (changed) => new WordsController({ ...reading, changed }),
     reportController(scope, changed, stamp) {
       const keep =

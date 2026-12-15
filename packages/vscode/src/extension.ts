@@ -130,6 +130,8 @@ export interface VernApi {
   wordsView(): WordsView;
   /** The Words view's message line (the share, the language and the filter, then what the scan covered; #378). */
   wordsMessage(): string | undefined;
+  /** Reads of the workspace the Words view began (whole and patched), and whether it is stale while hidden. For tests (#470). */
+  wordsScans(): { full: number; patched: number; staleHidden: boolean };
   /** One word's places in the Words view, one row per file (what the tree lists under the word). */
   wordPlaces(project: string | undefined, word: string): PlaceRow[];
   /** The spell findings of the last run for a document (features/spellcheck.ts). */
@@ -1029,6 +1031,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     wordsView: () => words.controller.view(),
     wordsMessage: () => words.message() as string | undefined,
+    wordsScans: () => words.scanCounts(),
     wordPlaces: (project, word) => {
       const found = words.controller.wordform(project, word);
       return found ? placesOf(found) : [];
