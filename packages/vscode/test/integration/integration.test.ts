@@ -881,9 +881,12 @@ suite("vern integration on the tam sample", () => {
         .filter((x) => x.source === "fwmd" || x.source === "vern");
     await until(() => problems(doc).length > 0, "the sample Guide's Problems", 60_000);
     const problemsBefore = problems(doc).length;
-    // An edit adds a heading: the outline gains it, and Problems keeps what it had (no flicker to empty).
+    // An edit adds a record section (a Guide export's outline lists its parts; VS Code returns no deeper level): the outline gains it, and Problems keeps what it had (no flicker to empty).
     await editor.edit((b) =>
-      b.insert(new vscode.Position(doc.lineCount, 0), "\n# Edit marker 454\n"),
+      b.insert(
+        new vscode.Position(doc.lineCount, 0),
+        '\n---\nfwmd: 1\nrecord: "/lists/GDR/GDR-454"\nguid: 0a0a0a0a-0000-4000-8000-000000000454\nparent: ""\nposition: 454\n---\n\n# Edit marker 454\n',
+      ),
     );
     const symbols = async () =>
       JSON.stringify(
@@ -893,14 +896,14 @@ suite("vern integration on the tam sample", () => {
         ),
       );
     const deadline = Date.now() + 60_000;
-    while (!(await symbols()).includes("Edit marker 454") && Date.now() < deadline) {
+    while (!(await symbols()).includes("GDR-454") && Date.now() < deadline) {
       assert.ok(problems(doc).length > 0, "Problems stays through the edit");
       await new Promise((r) => setTimeout(r, 250));
     }
     const shown = await symbols();
     assert.ok(
-      shown.includes("Edit marker 454"),
-      `the outline shows the new heading (document v${doc.version}, ${doc.lineCount} lines, text has it: ${doc.getText().includes("Edit marker 454")}, ${shown.length} characters of symbols, first ${shown.slice(0, 200)})`,
+      shown.includes("GDR-454"),
+      `the outline shows the new section (document v${doc.version}, ${doc.lineCount} lines, text has it: ${doc.getText().includes("GDR-454")}, ${shown.length} characters of symbols, first ${shown.slice(0, 200)})`,
     );
     await until(() => problems(doc).length >= problemsBefore, "Problems after the edit", 60_000);
     await vscode.commands.executeCommand("workbench.actions.view.problems");
