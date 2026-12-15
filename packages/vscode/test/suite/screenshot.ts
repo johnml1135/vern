@@ -1,6 +1,6 @@
 import * as assert from "node:assert";
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
 
@@ -51,6 +51,17 @@ export async function takeScreenshot(
   }
   const dir = options.dir ?? process.env.VERN_SCREENS_DIR ?? join(repoRoot, "test-results/screens");
   mkdirSync(dir, { recursive: true });
+  // TEMP #391 dump
+  writeFileSync(
+    join(dir, `${name}.problems.json`),
+    JSON.stringify(
+      vscode.languages.getDiagnostics().flatMap(([u, ds]) =>
+        ds.map((d) => [vscode.workspace.asRelativePath(u), d.source, String(d.code), d.severity, d.range.start.line, d.message.slice(0, 80)]),
+      ),
+      null,
+      0,
+    ).replace(/\],\[/g, "],\n["),
+  );
   const cfg = vscode.workspace.getConfiguration();
   const settle = options.settleMs ?? 1500;
   const shoot = async (file: string) => {
