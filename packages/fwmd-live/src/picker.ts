@@ -54,6 +54,7 @@ export function openPicker(view: EditorView, o: PickerOptions): () => void {
   let active = 0;
   let seq = 0;
   let closed = false;
+  let place: () => void = () => undefined;
 
   const close = () => {
     if (closed) return;
@@ -117,6 +118,7 @@ export function openPicker(view: EditorView, o: PickerOptions): () => void {
     if (cur) input.setAttribute("aria-activedescendant", (cur as HTMLElement).id);
     else input.removeAttribute("aria-activedescendant");
     cur?.scrollIntoView?.({ block: "nearest" });
+    place();
   };
   const run = async () => {
     const mine = ++seq;
@@ -153,6 +155,14 @@ export function openPicker(view: EditorView, o: PickerOptions): () => void {
   root.style.left = `${Math.max(8, Math.min(coords?.left ?? 20, window.innerWidth - 380))}px`;
   root.style.top = `${(coords?.bottom ?? 40) + 6}px`;
   document.body.append(root);
+  // The rows arrive later and change the height, so the room is checked again as they are painted (see `paint`).
+  place = () => {
+    const below = (coords?.bottom ?? 40) + 6;
+    const h = root.getBoundingClientRect().height;
+    const above = (coords?.top ?? 40) - h - 6;
+    root.style.top = `${below + h > window.innerHeight - 8 && above >= 8 ? above : below}px`;
+  };
+  place();
   document.addEventListener("mousedown", away, true);
   // Without typing the list takes the keys itself.
   if (o.typing === false) {
