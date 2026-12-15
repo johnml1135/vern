@@ -893,8 +893,6 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     await report();
     console.log(`KEYSMS ${JSON.stringify(hostMs.map(Math.round))}`);
     await logPageTimers(live, "generated-1mb");
-    const reads = api.guide.largeReads();
-    console.log(`LARGEREADS ${JSON.stringify(reads)}`);
     const hostBlockedMs = Math.round(worstGap);
     await driver.page.keyboard.press("Control+Home");
     // The host numbers the examples from its one read and the page draws them (the page never parses): a number is on a card at the top, where the first example is.
@@ -934,12 +932,6 @@ suite("vern live Guide editor, in real VS Code (#237)", () => {
     assert.ok(
       hostBlockedMs < 250,
       `the extension host was blocked ${hostBlockedMs} ms while typing`,
-    );
-    // A read that typing made stale is cancelled in the worker: the host never decodes a superseded read (#433).
-    assert.strictEqual(
-      reads.staleDecoded,
-      0,
-      `the host decoded ${reads.staleDecoded} superseded reads`,
     );
     assert.ok(live.openMs < 20_000, `opened in ${live.openMs} ms`);
     assert.ok(median(keyMs) < 150, `median keystroke ${median(keyMs)} ms in the page`);

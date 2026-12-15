@@ -1,8 +1,8 @@
-// Very large Guides are read off the host thread (#264): the analysis is small, and the client keeps only the newest request.
+// Very large Guides are read off the host thread (#264): the analysis is small, and an aborted read ends its worker.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Finding, type Project, readGuide } from "@vern/fwmd";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { GUIDE_PARSE } from "./guide-format.ts";
 import {
   analyseLargeGuide,
@@ -13,7 +13,7 @@ import {
   MAX_LARGE_FINDINGS,
   toPlainRead,
 } from "./guide-large.ts";
-import { LargeGuideReader, type WorkerLike } from "./guide-large-client.ts";
+import { LargeGuideWorker, type WorkerLike } from "./guide-large-client.ts";
 
 const project = { writingSystems: {} } as unknown as Project;
 const doc = (records: number) =>
@@ -101,48 +101,71 @@ class FakeWorker implements WorkerLike {
   }
 }
 
-describe("LargeGuideReader", () => {
-  it("runs one parse at a time, and a newer request cancels the running read and drops one waiting", async () => {
-    const w = new FakeWorker();
-    const r = new LargeGuideReader(() => w);
-    const v1 = r.analyse("a", 1, "t1", project);
-    expect(w.sent.map((m) => m.text)).toEqual(["t1"]);
-    const v2 = r.analyse("a", 2, "t2", project);
-    const v3 = r.analyse("a", 3, "t3", project);
-    expect(await v1).toBeUndefined();
-    expect(await v2).toBeUndefined();
-    expect(w.sent.map((m) => m.text)).toEqual(["t1", "t2", "t3"]);
-    w.answer(3, 3);
-    expect((await v3)?.startLines[0]).toBe(3);
-    expect(r.started).toBe(3);
-    expect(r.cancelled).toBe(2);
+const never = new AbortController().signal;
+/** Lets the worker client's promise steps run (it retries and starts the next read on the next microtask). */
+const tick = async () => {
+  for (let i = 0; i < 8; i++) await Promise.resolve();
+};
+const makeWorkers = () => {
+  const made: FakeWorker[] = [];
+  const failures: string[] = [];
+  const worker = new LargeGuideWorker(
+    () => {
+      const w = new FakeWorker();
+      made.push(w);
+      return w;
+    },
+    (key, message) => failures.push(`${key}: ${message}`),
+  );
+  return { made, failures, worker };
+};
+
+describe("LargeGuideWorker", () => {
+  it("reads one document after another on one worker", async () => {
+    const { made, worker } = makeWorkers();
+    const a = worker.analyse("a", "t1", project, never);
+    const b = worker.analyse("b", "t2", project, never);
+    expect(made[0]?.sent.map((m) => m.text)).toEqual(["t1"]);
+    made[0]?.answer(1, 7);
+    expect((await a)?.startLines[0]).toBe(7);
+    await tick();
+    expect(made[0]?.sent.map((m) => m.text)).toEqual(["t1", "t2"]);
+    made[0]?.answer(2, 8);
+    expect((await b)?.startLines[0]).toBe(8);
+    expect(made).toHaveLength(1);
   });
-  it("answers the newest version of each document and survives a worker error", async () => {
-    const w = new FakeWorker();
-    const r = new LargeGuideReader(() => w);
-    const p = r.analyse("a", 1, "t", project);
-    w.answer(1, 7);
-    expect((await p)?.startLines[0]).toBe(7);
-    r.forget("a");
-    const q = r.analyse("b", 1, "u", project);
-    r.dispose();
-    expect(await q).toBeUndefined();
+
+  it("an aborted read ends its worker and answers undefined; the worker's late answer is ignored", async () => {
+    const { made, worker } = makeWorkers();
+    const abort = new AbortController();
+    const p = worker.analyse("a", "t1", project, abort.signal);
+    abort.abort();
+    expect(await p).toBeUndefined();
+    expect(made[0]?.terminated).toBe(true);
+    made[0]?.answer(1, 1);
+    const q = worker.analyse("a", "t2", project, never);
+    expect(made).toHaveLength(2);
+    made[1]?.answer(2, 2);
+    expect((await q)?.startLines[0]).toBe(2);
+  });
+
+  it("skips a read that was aborted while it waited for the worker", async () => {
+    const { made, worker } = makeWorkers();
+    const abort = new AbortController();
+    const first = worker.analyse("a", "t1", project, never);
+    const second = worker.analyse("b", "t2", project, abort.signal);
+    abort.abort();
+    made[0]?.answer(1, 1);
+    await first;
+    expect(await second).toBeUndefined();
+    expect(made[0]?.sent.map((m) => m.text)).toEqual(["t1"]);
   });
 
   it("starts the worker again after a crash and reads once more", async () => {
-    const made: FakeWorker[] = [];
-    const failures: string[] = [];
-    const r = new LargeGuideReader(
-      () => {
-        const w = new FakeWorker();
-        made.push(w);
-        return w;
-      },
-      (key, message) => failures.push(`${key}: ${message}`),
-    );
-    const p = r.analyse("a", 1, "t", project);
+    const { made, failures, worker } = makeWorkers();
+    const p = worker.analyse("a", "t", project, never);
     made[0]?.crash("worker died");
-    // The crashed worker is gone, a new one has the same text.
+    await tick();
     expect(made).toHaveLength(2);
     expect(made[0]?.terminated).toBe(true);
     expect(made[1]?.sent.map((m) => m.text)).toEqual(["t"]);
@@ -150,108 +173,30 @@ describe("LargeGuideReader", () => {
     expect((await p)?.startLines[0]).toBe(5);
     expect(failures).toEqual([]);
   });
-  it("reports a read that fails twice, once, and reads the next version afresh", async () => {
-    const made: FakeWorker[] = [];
-    const failures: string[] = [];
-    const r = new LargeGuideReader(
-      () => {
-        const w = new FakeWorker();
-        made.push(w);
-        return w;
-      },
-      (key, message) => failures.push(`${key}: ${message}`),
-    );
-    const p = r.analyse("a", 1, "t", project);
+
+  it("reports a read that fails twice, once, and reads the next one afresh", async () => {
+    const { made, failures, worker } = makeWorkers();
+    const p = worker.analyse("a", "t", project, never);
     made[0]?.crash("first");
+    await tick();
     made[1]?.fail(2, "second");
     expect(await p).toBeUndefined();
     expect(failures).toEqual(["a: second"]);
-    const q = r.analyse("a", 2, "u", project);
+    await tick();
+    const q = worker.analyse("a", "u", project, never);
     expect(made).toHaveLength(3);
     made[2]?.answer(3, 9);
     expect((await q)?.startLines[0]).toBe(9);
   });
+
   it("treats a worker that exits without an error as a failed read", async () => {
-    const made: FakeWorker[] = [];
-    const failures: string[] = [];
-    const r = new LargeGuideReader(
-      () => {
-        const w = new FakeWorker();
-        made.push(w);
-        return w;
-      },
-      (key, message) => failures.push(`${key}: ${message}`),
-    );
-    const p = r.analyse("a", 1, "t", project);
+    const { made, failures, worker } = makeWorkers();
+    const p = worker.analyse("a", "t", project, never);
     made[0]?.exit(1);
+    await tick();
     expect(made).toHaveLength(2);
     made[1]?.exit(2);
     expect(await p).toBeUndefined();
     expect(failures).toEqual(["a: the worker exited (code 2)"]);
-  });
-
-  describe("while the document is being typed in (#433)", () => {
-    afterEach(() => vi.useRealTimers());
-
-    it("never decodes a read a newer version replaced: the running read is cancelled, not received", async () => {
-      const made: FakeWorker[] = [];
-      const r = new LargeGuideReader(() => {
-        const w = new FakeWorker();
-        made.push(w);
-        return w;
-      });
-      const v1 = r.analyse("a", 1, "t1", project);
-      const v2 = r.analyse("a", 2, "t2", project);
-      expect(await v1).toBeUndefined();
-      expect(made[0]?.terminated).toBe(true);
-      expect(made[1]?.sent.map((m) => m.text)).toEqual(["t2"]);
-      // The old worker's answer, if it was already on its way, is ignored.
-      made[0]?.answer(1, 1);
-      made[1]?.answer(2, 2);
-      expect((await v2)?.startLines[0]).toBe(2);
-      expect({ cancelled: r.cancelled, staleDecoded: r.staleDecoded }).toEqual({
-        cancelled: 1,
-        staleDecoded: 0,
-      });
-    });
-    it("cancels the running read when the document changes, and starts the next only after the quiet time", async () => {
-      vi.useFakeTimers();
-      const made: FakeWorker[] = [];
-      const r = new LargeGuideReader(
-        () => {
-          const w = new FakeWorker();
-          made.push(w);
-          return w;
-        },
-        () => {},
-        1500,
-      );
-      const v1 = r.analyse("a", 1, "t1", project);
-      expect(made[0]?.sent).toHaveLength(1);
-      r.touch("a");
-      expect(await v1).toBeUndefined();
-      expect(made[0]?.terminated).toBe(true);
-      const v2 = r.analyse("a", 2, "t2", project);
-      expect(made).toHaveLength(1);
-      vi.advanceTimersByTime(1000);
-      r.touch("a");
-      vi.advanceTimersByTime(1499);
-      expect(made).toHaveLength(1);
-      vi.advanceTimersByTime(1);
-      expect(made[1]?.sent.map((m) => m.text)).toEqual(["t2"]);
-      made[1]?.answer(2, 2);
-      expect((await v2)?.startLines[0]).toBe(2);
-      expect(r.staleDecoded).toBe(0);
-    });
-    it("reads a document nobody has typed in at once", () => {
-      const w = new FakeWorker();
-      const r = new LargeGuideReader(
-        () => w,
-        () => {},
-        1500,
-      );
-      void r.analyse("a", 1, "t", project);
-      expect(w.sent).toHaveLength(1);
-    });
   });
 });

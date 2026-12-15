@@ -16,6 +16,8 @@ import { readStartLines } from "./guide-sync.ts";
 export const LARGE_GUIDE_LINES = 50_000;
 /** A large read starts only after the document has been still this long (#433). */
 export const LARGE_READ_QUIET_MS = 1500;
+/** Typing that never pauses that long still gets one read this often (#433). */
+export const LARGE_READ_MAX_WAIT_MS = 10_000;
 /** The findings the host shows for one large Guide. */
 export const MAX_LARGE_FINDINGS = 2000;
 
@@ -66,8 +68,9 @@ export function capFindings(all: readonly Finding[], max = MAX_LARGE_FINDINGS): 
     .map((x) => x.f);
 }
 
-export interface LargeGuideAnalysis {
-  read: PlainRead;
+/** What every feature of the Guide reads for one version of a document: the parse, the outline, the block lines and the gloss numbers. */
+export interface GuideAnalysis {
+  read: GuideRead;
   outline: GuideOutline;
   /** The first editor line of each block, for scroll sync. */
   startLines: number[];
@@ -75,16 +78,26 @@ export interface LargeGuideAnalysis {
   labels: GlossLabel[];
 }
 
+/** A `GuideAnalysis` as plain data, safe to copy out of the worker. */
+export interface LargeGuideAnalysis extends Omit<GuideAnalysis, "read"> {
+  read: PlainRead;
+}
+
 const RANK = { error: 0, warning: 1, suggestion: 2 } as const;
 
-export function analyseLargeGuide(text: string, project: Project): LargeGuideAnalysis {
+export function analyseGuide(text: string, project: Project): GuideAnalysis {
   const read = readGuide(text, { ...GUIDE_PARSE, exportProject: project });
   return {
-    read: toPlainRead(read),
+    read,
     outline: guideOutline(text),
     startLines: readStartLines(read),
     labels: glossLabelLines(read.document, read.text, read.sourceLine),
   };
+}
+
+export function analyseLargeGuide(text: string, project: Project): LargeGuideAnalysis {
+  const a = analyseGuide(text, project);
+  return { ...a, read: toPlainRead(a.read) };
 }
 
 /** The message pair between the host and the worker. */

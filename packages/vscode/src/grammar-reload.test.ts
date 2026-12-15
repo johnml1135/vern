@@ -1,8 +1,9 @@
 import type { Result, WorkspaceOutcome } from "@vern/engine";
 import { describe, expect, it } from "vitest";
+import { forgetQueryResults, type GuideState, newGuideState } from "./features/guide-state.ts";
 import { reloadGrammar } from "./grammar-reload.ts";
-import { clearOnProjectChange, GuideQueryMemo } from "./guide-query-memo.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
+import { OpenDocuments } from "./open-documents.ts";
 import { SearchController } from "./search-controller.ts";
 
 // Every memo the PR body lists (#327), filled, then a reload, then empty. A new cache goes in this table.
@@ -23,13 +24,29 @@ function world() {
     () => {},
     "tam",
   );
-  const guide = new GuideQueryMemo<string[]>();
-  guide.set("file:///guide.fwmd", 7, ["3 hits"]);
-  const listeners: (() => void)[] = [];
-  clearOnProjectChange(guide, (l) => {
-    listeners.push(l);
-    return { dispose() {} };
+  const docs = new OpenDocuments<
+    { uri: { toString(): string }; version: number; lineCount: number; getText(): string },
+    string,
+    GuideState
+  >({
+    reader: { settleMs: () => 0, maxWaitMs: () => Number.POSITIVE_INFINITY, read: async () => "" },
+    newState: newGuideState,
+    log: () => {},
   });
+  docs.open({
+    uri: { toString: () => "file:///guide.fwmd" },
+    version: 7,
+    lineCount: 1,
+    getText: () => "",
+  });
+  const rec = docs.get("file:///guide.fwmd");
+  if (rec) rec.state.queries = { version: 7, results: [] };
+  const guide = {
+    get size() {
+      return docs.all().filter((d) => d.state.queries).length;
+    },
+  };
+  const listeners: (() => void)[] = [forgetQueryResultsOf(docs)];
   const released: string[] = [];
   let analysisKept = true;
   const targets = () => ({
@@ -58,6 +75,10 @@ function world() {
     analysisKept: () => analysisKept,
     run: () => reloadGrammar(targets(), old),
   };
+}
+
+function forgetQueryResultsOf(docs: Parameters<typeof forgetQueryResults>[0]) {
+  return () => forgetQueryResults(docs);
 }
 
 describe("a reload leaves no answer of the old grammar (#327)", () => {

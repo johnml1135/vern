@@ -10,194 +10,115 @@ export interface WorkerLike {
   terminate(): unknown;
 }
 
-interface Job {
-  key: string;
-  version: number;
-  text: string;
-  project: Project;
-  /** How many times a failed read was started again. */
-  retries: number;
-  resolve(a: LargeGuideAnalysis | undefined): void;
-}
-
 /** What a read that was lost to a crash or an error says: the host logs it and shows it. */
 export type ReadFailure = (key: string, message: string) => void;
 
+type Outcome =
+  | { state: "done"; analysis: LargeGuideAnalysis }
+  | { state: "aborted" }
+  | { state: "failed"; error: string };
+
 /**
- * Reads large Guides one at a time in a worker. A request for a document that a newer one has replaced is dropped
- * before it starts (its promise resolves undefined) and, if it is already running, its answer is ignored.
- * At most one job runs and one waits per document, so work never queues up behind typing.
+ * Reads large Guides one at a time in a worker thread (#264), as an internal detail of the Guide's read. A signal that
+ * aborts ends the worker, so the host never receives or decodes an answer nobody wants. A failed read (crash, missing
+ * worker, a throw) is made once more on a new worker; a second failure is reported and the read is lost.
  */
-export class LargeGuideReader {
+export class LargeGuideWorker {
   readonly #make: () => WorkerLike;
   readonly #failed: ReadFailure;
   #worker: WorkerLike | undefined;
   #nextId = 1;
-  #running: { id: number; job: Job } | undefined;
-  readonly #waiting = new Map<string, Job>();
-  /** The newest version asked for, by document. */
-  readonly #newest = new Map<string, number>();
-  /** How many parses were started. */
-  started = 0;
-
-  /** How many workers were started (the first, and one more after each crash or cancel). */
+  #tail: Promise<unknown> = Promise.resolve();
+  /** Reads started or queued and not yet finished. */
+  #waiting = 0;
+  #job: { id: number; settle(r: Outcome): void } | undefined;
+  /** How many workers were started (the first, and one more after each crash or abort). */
   workers = 0;
-  /** How many running reads were cancelled (the worker ended) because the document changed or a newer version was asked for. */
-  cancelled = 0;
-  /** How many finished reads the host received although a newer version had replaced them (decoded, then thrown away). */
-  staleDecoded = 0;
 
-  readonly #settleMs: number;
-  /** When each document last changed. A read starts only after `settleMs` without a change (#433). */
-  readonly #touched = new Map<string, number>();
-  #timer: ReturnType<typeof setTimeout> | undefined;
-
-  constructor(make: () => WorkerLike, failed: ReadFailure = () => {}, settleMs = 0) {
+  constructor(make: () => WorkerLike, failed: ReadFailure = () => {}) {
     this.#make = make;
     this.#failed = failed;
-    this.#settleMs = settleMs;
   }
 
-  /**
-   * The document changed. A read of an older version that is running is cancelled (its worker ends, so the host never
-   * receives or decodes it), and a waiting read starts only after the quiet time.
-   */
-  touch(key: string): void {
-    this.#touched.set(key, Date.now());
-    if (this.#running?.job.key === key) this.#cancelRunning();
-  }
-
-  #cancelRunning(): void {
-    const run = this.#running;
-    if (!run) return;
-    this.#running = undefined;
-    this.cancelled++;
-    const old = this.#worker;
-    this.#worker = undefined;
-    void old?.terminate();
-    run.job.resolve(undefined);
-  }
-
+  /** Reads one after another: a second document's read waits for the first, and is skipped if it was aborted meanwhile. */
   analyse(
     key: string,
-    version: number,
     text: string,
     project: Project,
+    signal: AbortSignal,
   ): Promise<LargeGuideAnalysis | undefined> {
-    this.#newest.set(key, version);
-    return new Promise((resolve) => {
-      // A running read of an older version of this document is cancelled: its answer would be thrown away.
-      if (this.#running?.job.key === key && this.#running.job.version !== version)
-        this.#cancelRunning();
-      this.#waiting.get(key)?.resolve(undefined);
-      this.#waiting.set(key, { key, version, text, project, retries: 0, resolve });
-      this.#pump();
-    });
-  }
-
-  forget(key: string): void {
-    this.#newest.delete(key);
-    this.#touched.delete(key);
-    this.#waiting.get(key)?.resolve(undefined);
-    this.#waiting.delete(key);
+    // An idle worker starts at once; a busy one takes the next in line.
+    const run =
+      this.#waiting === 0
+        ? this.#read(key, text, project, signal)
+        : this.#tail.then(() => this.#read(key, text, project, signal));
+    this.#waiting++;
+    this.#tail = run.finally(() => this.#waiting--);
+    return run;
   }
 
   dispose(): void {
-    for (const j of this.#waiting.values()) j.resolve(undefined);
-    this.#waiting.clear();
-    this.#running?.job.resolve(undefined);
-    this.#running = undefined;
-    clearTimeout(this.#timer);
-    this.#timer = undefined;
     void this.#worker?.terminate();
     this.#worker = undefined;
   }
 
-  #pump(): void {
-    if (this.#running) return;
-    clearTimeout(this.#timer);
-    this.#timer = undefined;
-    const now = Date.now();
-    let wait = Number.POSITIVE_INFINITY;
-    let ready: [string, Job] | undefined;
-    for (const entry of this.#waiting) {
-      const quietAt = (this.#touched.get(entry[0]) ?? Number.NEGATIVE_INFINITY) + this.#settleMs;
-      if (quietAt <= now) {
-        ready = entry;
-        break;
-      }
-      wait = Math.min(wait, quietAt - now);
+  async #read(
+    key: string,
+    text: string,
+    project: Project,
+    signal: AbortSignal,
+  ): Promise<LargeGuideAnalysis | undefined> {
+    let message = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal.aborted) return undefined;
+      const outcome = await this.#once(text, project, signal);
+      if (outcome.state === "done") return outcome.analysis;
+      if (outcome.state === "aborted") return undefined;
+      message = outcome.error;
     }
-    if (!ready) {
-      if (wait !== Number.POSITIVE_INFINITY) this.#timer = setTimeout(() => this.#pump(), wait);
-      return;
-    }
-    const [key, job] = ready;
-    this.#waiting.delete(key);
-    const id = this.#nextId++;
-    this.#running = { id, job };
-    this.started++;
-    this.#ensure().postMessage({ id, text: job.text, project: job.project });
+    this.#failed(key, message);
+    return undefined;
   }
 
-  /**
-   * A read that failed (the worker crashed, was missing, or threw): the worker is started again and the read made once
-   * more; a second failure is reported and the read is lost.
-   */
-  #fail(id: number, message: string): void {
-    const run = this.#running;
-    if (!run || run.id !== id) return;
-    this.#running = undefined;
-    const { job } = run;
-    const old = this.#worker;
-    this.#worker = undefined;
-    void old?.terminate();
-    const stale = this.#newest.get(job.key) !== job.version;
-    if (stale) {
-      job.resolve(undefined);
-    } else if (job.retries < 1) {
-      job.retries++;
-      // A newer request for the document may be waiting: it replaces the retry.
-      if (this.#waiting.has(job.key)) job.resolve(undefined);
-      else this.#waiting.set(job.key, job);
-    } else {
-      this.#failed(job.key, message);
-      job.resolve(undefined);
-    }
-    this.#pump();
+  #once(text: string, project: Project, signal: AbortSignal): Promise<Outcome> {
+    return new Promise((resolve) => {
+      const id = this.#nextId++;
+      const w = this.#ensure();
+      const settle = (r: Outcome) => {
+        signal.removeEventListener("abort", onAbort);
+        this.#job = undefined;
+        // A worker that failed or was aborted may be mid-parse or broken: the next read starts a new one.
+        if (r.state !== "done") this.#drop(w);
+        resolve(r);
+      };
+      const onAbort = () => settle({ state: "aborted" });
+      this.#job = { id, settle };
+      signal.addEventListener("abort", onAbort, { once: true });
+      w.postMessage({ id, text, project });
+    });
   }
 
-  #finish(id: number, analysis: LargeGuideAnalysis | undefined): void {
-    const run = this.#running;
-    if (!run || run.id !== id) return;
-    this.#running = undefined;
-    const current = this.#newest.get(run.job.key) === run.job.version;
-    if (!current) this.staleDecoded++;
-    run.job.resolve(current ? analysis : undefined);
-    this.#pump();
+  #drop(w: WorkerLike): void {
+    if (this.#worker === w) this.#worker = undefined;
+    void w.terminate();
   }
 
   #ensure(): WorkerLike {
     if (this.#worker) return this.#worker;
     const w = this.#make();
     this.workers++;
+    const fail = (error: string) => {
+      if (this.#worker === w) this.#job?.settle({ state: "failed", error });
+    };
     w.on("message", (m: LargeReply) => {
-      if (m.ok) this.#finish(m.id, m.analysis);
-      else this.#fail(m.id, m.error);
+      if (this.#worker !== w || this.#job?.id !== m.id) return;
+      this.#job.settle(
+        m.ok ? { state: "done", analysis: m.analysis } : { state: "failed", error: m.error },
+      );
     });
-    w.on("error", (e: Error) => {
-      // A crashed worker answers nothing for the job it had.
-      const id = this.#running?.id;
-      if (id !== undefined && this.#worker === w) this.#fail(id, e.message);
-      else if (this.#worker === w) this.#worker = undefined;
-    });
+    w.on("error", (e: Error) => fail(e.message));
     // A worker that ends without an error leaves its job unanswered: that is a failure like a crash.
-    w.on("exit", (code: number) => {
-      const id = this.#running?.id;
-      if (id !== undefined && this.#worker === w)
-        this.#fail(id, `the worker exited (code ${code})`);
-      else if (this.#worker === w) this.#worker = undefined;
-    });
+    w.on("exit", (code: number) => fail(`the worker exited (code ${code})`));
     this.#worker = w;
     return w;
   }
