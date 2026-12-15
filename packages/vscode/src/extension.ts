@@ -124,7 +124,7 @@ export interface VernApi {
   searchExamples(): EntryChoice[] | null;
   /** The morpheme search page's state (features/search.ts). */
   searchState(): SearchState;
-  /** Test only: waits this long (ms) before each untraced parse of the next searches; 0 ends it. */
+  /** Test only: waits this long (ms) before each untraced parse of the next searches; 0 ends it. Does nothing outside ExtensionMode.Test. */
   slowSearchParses(ms: number): void;
   /** The Words view's current groups, filter and error (features/words.ts). */
   wordsView(): WordsView;
@@ -1009,7 +1009,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     globalStorage: context.globalStorageUri.fsPath,
     searchExamples: () => entryChoices(session.index, { sample: true }),
     searchState: () => search.state(),
-    slowSearchParses: (ms) => search.slowParses(ms),
+    slowSearchParses: (ms) => {
+      // A test hook: a production host ignores it.
+      if (context.extensionMode === vscode.ExtensionMode.Test) search.slowParses(ms);
+    },
     wordsView: () => words.controller.view(),
     wordPlaces: (project, word) => {
       const found = words.controller.wordform(project, word);
