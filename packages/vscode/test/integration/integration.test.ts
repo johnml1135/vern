@@ -1730,12 +1730,19 @@ suite("vern integration on the tam sample", () => {
         api.spellFindings(doc.uri).find((f) => f.word === d.suggest.word)?.start ?? 0,
       );
       editor.selection = new vscode.Selection(at, at);
-      const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        doc.uri,
-        doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at),
-        vscode.CodeActionKind.QuickFix.value,
-      );
+      const range = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
+      // PanGloss prepares its suggestions after the first check: ask again until some arrive.
+      let actions: vscode.CodeAction[] = [];
+      for (const deadline = Date.now() + 120_000; Date.now() < deadline; await sleep(2000)) {
+        actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
+          "vscode.executeCodeActionProvider",
+          doc.uri,
+          range,
+          vscode.CodeActionKind.QuickFix.value,
+        );
+        if (actions.some((x) => x.title.startsWith("Copy suggestion"))) break;
+      }
+      console.log(`[integration] draft quick fixes: ${actions.map((x) => x.title).join(" | ")}`);
       assert.ok(
         actions.every((a) => a.edit === undefined),
         "no quick fix edits the view",
