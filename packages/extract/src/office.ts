@@ -163,7 +163,10 @@ export function trustRuns(
   const wanted = new Map<string, readonly string[]>();
   for (const run of runs) {
     let scripts = wanted.get(run.lang);
-    if (!scripts) wanted.set(run.lang, (scripts = defaultScripts(run.lang)));
+    if (!scripts) {
+      scripts = defaultScripts(run.lang);
+      wanted.set(run.lang, scripts);
+    }
     if (scripts.length === 0) {
       kept.push(run);
       continue;
