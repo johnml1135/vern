@@ -11,6 +11,11 @@ For: the Writer and the Translator who read and edit a Grammar Guide (`*.fw.md`)
 - The style's name (`Quote`) shows as a small label above the paragraph, in the description colour. It is part of the page, not of the file, and a screen reader reads it as "Style: Quote".
 - **Insert picture…** (Ctrl+K Ctrl+Shift+P, Cmd on a Mac; also in the Command Palette as **Vern: Insert a picture from a file (live editor)**) opens a file picker in the Guide's folder that lists only picture files, then asks for the alt text (it starts as the file name without its extension). It writes `![alt](relative/path)` at the caret. A file outside the workspace, or a link that leads out of it, is refused with a note, because the Guide could not draw it; a path with spaces is written as `![alt](<my pictures/hut on hill.png>)`. The file is never copied or moved.
 
+![Insert picture… added the hut after the first paragraph; a file outside the workspace was refused with a note, light theme](img/live-insert-picture.light.png)
+![The same in the dark theme](img/live-insert-picture.dark.png)
+
+The pictures show the page after **Insert picture…** wrote `![A hut on a hill](<pictures/hut on hill.png>)` and a second pick of a file outside the workspace was refused: "Picture not shown: outside the workspace." sits beside the buttons and the text is unchanged.
+
 Nothing here changes the file. Typing in a list works as it does in the text editor: Enter on an item starts the next `- ` item.
 
 ## Before you start
