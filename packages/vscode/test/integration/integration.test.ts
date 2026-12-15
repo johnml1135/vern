@@ -1775,7 +1775,7 @@ suite("vern integration on the tam sample", () => {
       await until(() => api.draftLanguageStatus() !== "", "the ignored-language status", 30_000);
       assert.strictEqual(
         api.draftLanguageStatus(),
-        `$(info) ${d.markedEn.ignoredRuns} runs' language ignored: Tamil text marked en-US`,
+        `${d.markedEn.ignoredRuns} runs' language ignored: Tamil text marked en-US`,
       );
       await takeScreenshot("draft-language-ignored", { theme: "both", settleMs: 3000 });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
