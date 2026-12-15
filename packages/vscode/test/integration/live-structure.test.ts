@@ -1,9 +1,10 @@
 import * as assert from "node:assert";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { parse, serialize } from "@vern/fwmd";
 import * as vscode from "vscode";
+import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { openLive, WebviewDriver } from "../suite/webview-driver.ts";
 
@@ -14,6 +15,10 @@ const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const manifest: { workspace: string; guide: string } | undefined = manifestPath
   ? JSON.parse(readFileSync(manifestPath, "utf8"))
   : undefined;
+
+/** The names under a folder, two levels deep: what a test compares to show nothing was added. */
+const readdirNames = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true }).map(String).sort();
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -183,6 +188,15 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
         "the styled div's fences are hidden off the caret",
       );
       assert.ok(shown.includes("A quoted paragraph in a styled div."), "its text is shown");
+      // #414: the hidden opening fence shows the style's name as a label that is not part of the text.
+      const label = frame.locator(".cm-fw-fence-label", { hasText: "Quote" });
+      await label.waitFor({ state: "attached", timeout: 30_000 });
+      assert.strictEqual(await label.getAttribute("aria-label"), "Style: Quote");
+      assert.strictEqual(
+        await frame.locator(".cm-fw-fence-label").count(),
+        1,
+        "one label, on the opening fence",
+      );
       assert.ok(
         shown.includes("![Remote picture](https://example.invalid"),
         "a remote picture stays source",
@@ -231,6 +245,74 @@ suite("vern live editor lists, pictures and styled divs on the sample Guide (#26
       while (live.doc.getText() !== beforeKeys && Date.now() < undoDeadline) await sleep(100);
       assert.strictEqual(live.doc.getText(), beforeKeys, "undo restores the text");
     } finally {
+      rmSync(outsideFile, { force: true });
+      await driver.close();
+    }
+  });
+
+  test("Insert picture writes ![alt](relative path) at the caret, copies nothing, and refuses a file outside the workspace (#413)", async function () {
+    this.timeout(600_000);
+    if (!manifest) {
+      if (process.env.CI) assert.fail("VERN_INTEGRATION_MANIFEST is not set");
+      return this.skip();
+    }
+    const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
+    assert.ok(ext);
+    const api = await ext.activate();
+    const dir = mkdtempSync(join(manifest.workspace, "guide-insert-picture-"));
+    mkdirSync(join(dir, "pictures"));
+    writeFileSync(join(dir, "pictures", "hut on hill.png"), hutPng());
+    const outsideName = `vern-outside-413-${Date.now()}.png`;
+    const outsideFile = join(manifest.workspace, "..", outsideName);
+    writeFileSync(outsideFile, hutPng());
+    const head = "---\nfwmd: 1\nvernacular: ta\nanalysis: en\n---\n\n";
+    const text = `${head}First paragraph here.\n\nSecond paragraph here.\n`;
+    assert.strictEqual(serialize(parse(text)), text, "the Guide is canonical fwmd");
+    const file = join(dir, "insert.fw.md");
+    writeFileSync(file, text);
+    const answers: string[] = [];
+    const real = { ...api.fwmdEditor.dialogs };
+    const driver = await WebviewDriver.connect();
+    try {
+      const live = await openLive(driver, vscode.Uri.file(file));
+      const frame = live.frame;
+      const before = readdirNames(dir);
+      let nextFile = join(dir, "pictures", "hut on hill.png");
+      api.fwmdEditor.dialogs.pickFile = async (folder) => {
+        answers.push(`starts in ${folder.fsPath}`);
+        return vscode.Uri.file(nextFile);
+      };
+      api.fwmdEditor.dialogs.askAlt = async (initial) => {
+        answers.push(`alt starts as ${initial}`);
+        return "A hut on a hill";
+      };
+      await frame
+        .locator(".cm-line", { hasText: "First paragraph here." })
+        .click({ force: true, timeout: 60_000, position: { x: 400, y: 5 } });
+      await driver.page.keyboard.press("End");
+      await sleep(500);
+      const insert = frame.locator(".cm-fw-toolbar button", { hasText: "Insert picture" });
+      await insert.click({ force: true });
+      const want = `${head}First paragraph here.![A hut on a hill](<pictures/hut on hill.png>)\n\nSecond paragraph here.\n`;
+      const deadline = Date.now() + 20_000;
+      while (live.doc.getText() !== want && Date.now() < deadline) await sleep(100);
+      assert.strictEqual(live.doc.getText(), want, "exactly the markup, at the caret");
+      assert.strictEqual(serialize(parse(want)), want, "the result is canonical fwmd");
+      assert.deepStrictEqual(answers, [`starts in ${dir}`, "alt starts as hut on hill"]);
+      assert.deepStrictEqual(readdirNames(dir), before, "no file was copied or moved");
+      // A file outside the workspace is refused with a note, and the text is untouched.
+      nextFile = outsideFile;
+      await frame
+        .locator(".cm-line", { hasText: "Second paragraph here." })
+        .click({ force: true, timeout: 60_000, position: { x: 400, y: 5 } });
+      await insert.click({ force: true });
+      await frame
+        .locator(".cm-fw-toolbar-note", { hasText: "outside the workspace" })
+        .waitFor({ state: "attached", timeout: 20_000 });
+      assert.strictEqual(live.doc.getText(), want, "nothing was written for the refused file");
+      await takeScreenshot("live-insert-picture", { theme: "both", settleMs: 1000 });
+    } finally {
+      Object.assign(api.fwmdEditor.dialogs, real);
       rmSync(outsideFile, { force: true });
       await driver.close();
     }
