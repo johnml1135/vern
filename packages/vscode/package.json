@@ -568,7 +568,7 @@
         "contents": "Words appear when a FieldWorks project is open and the workspace has text in its language.\n[Pick Project](command:vern.pickProject)"
       }
     ],
-      "menus": {
+    "menus": {
       "view/item/context": [
         {
           "command": "vern.words.addWord",
