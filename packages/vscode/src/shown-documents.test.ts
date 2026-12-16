@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  shownIn,
-  type TabGroupView,
-  type TabInputView,
-} from "./shown-documents.ts";
+import { shownIn, type TabGroupView, type TabInputView } from "./shown-documents.ts";
 
 const tab = (input: TabInputView, isActive = true) => ({ isActive, input });
 const text = (uri: string, isActive = true) => tab({ kind: "text", uri }, isActive);

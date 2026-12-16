@@ -26,9 +26,9 @@ All of it reads your FieldWorks project and never writes to it. The pictures are
 
 - **Spell check.** Words the grammar does not accept get a squiggle, a Problems entry, and a status bar item that says whether the document is checked. Fixes come from PanGloss's `suggest`.
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens a panel with every parse.
-- **Vern sidebar.** Search, Words and the Grammar Guide. Words lists the workspace's wordforms as Unknown, Accepted, Other language or Ignored; `Vern: Word Report` writes the same as Markdown ([walkthrough](docs/walkthroughs/search-and-word-report.md)).
+- **Vern sidebar.** Search, Words and the Root finder. Words lists the workspace's wordforms as Unknown, Accepted, Other language or Ignored; `Vern: Word Report` writes the same as Markdown ([walkthrough](docs/walkthroughs/search-and-word-report.md)).
 - **Morpheme search.** Find every word in your files that uses a root, a gloss, a category or an entry. Text, Markdown, USFM, XML, JSON and source code are read. The headline says how many words and files were searched of how many there were.
-- **Grammar Guide.** View and edit a Guide as a `*.fw.md` file, with a live preview ([walkthrough](docs/walkthroughs/open-a-guide.md)). An opt-in live editor (Preview, `vern.fwmdLive`) hides the markup off the caret's line ([walkthrough](docs/walkthroughs/live-guide-editor.md)).
+- **FieldWorks Linguistic Markdown files.** A `*.fw.md` file (or a Markdown file whose front matter says `fwmd: 1`) is read like any other format, in the languages its markup declares: spell check, hover, search and Words work on it. Viewing and editing one is the job of the FieldWorks Linguistic Markdown extension, not Vern ([ADR 0004](docs/adr/0004-three-extensions.md)).
 
 ![Spell check on a Tamil story: the word the grammar does not accept is underlined and listed in Problems](docs/images/spellcheck.png)
 
@@ -42,9 +42,7 @@ All of it reads your FieldWorks project and never writes to it. The pictures are
 
 ![The Words view, listing the workspace's wordforms by what the grammar says about them](docs/images/words.png)
 
-![The Guide preview of the sample grammar's Guide](docs/images/guide.png)
-
-More in the user-facing pages: [spell check a Tamil file](docs/walkthroughs/spell-check-tamil.md), [search and the word report](docs/walkthroughs/search-and-word-report.md), [work in a Guide](docs/walkthroughs/working-in-a-guide.md). The settings are in the extension's Settings page and [getting-started.md](docs/getting-started.md).
+More in the user-facing pages: [spell check a Tamil file](docs/walkthroughs/spell-check-tamil.md), [search and the word report](docs/walkthroughs/search-and-word-report.md). The settings are in the extension's Settings page and [getting-started.md](docs/getting-started.md).
 
 ### The pictures
 
@@ -80,7 +78,7 @@ The font is off by default, because a different font can move the caret and wrap
 
 - Sentence-level language detection waits for PanGloss ([#916](https://github.com/sillsdev/PanGloss/issues/916)); today only a span that declares its language is routed.
 - The Root finder's proposals are not tested on a public grammar, because the sample has no lexical pattern entry ([#281](https://github.com/johnml1135/vern/issues/281)).
-- Parked: a WASM backend and a web demo (until after Speller 1.0), input switching per span, and Paratext 10. The Guide viewer and editor are meant to become the basis for Paratext 10 apps later.
+- Parked: a WASM backend and a web demo (until after Speller 1.0), input switching per span, and Paratext 10.
 
 ## Architecture
 
@@ -102,7 +100,7 @@ Decisions:
 - D2: v0 has one backend, native: a bundled, pinned `pangloss` release (sha256 checked) running `pangloss serve` (`parse`, `check`, `suggest`, `screen`, `segment`, `stems` and more). The engine interface (D1) keeps a WASM backend possible later (`pg-wasm` in a Web Worker, loading PanGloss packs made by `pangloss pack`, never a `.fwdata`). That is future work.
 - D3: the VS Code extension is Node-hosted, because a web extension cannot read `ProgramData`. Views are React webviews in host-agnostic React packages.
 - D4: npm workspaces monorepo: `packages/engine` (interface and backends), `packages/ui` (host-agnostic React components), `packages/vscode` (extension), `apps/web` (a Vite harness for UI iteration and the Playwright smoke test). Bundling uses esbuild and Vite. Host-specific code stays out of `ui`.
-- D6: the demo never writes to the FieldWorks project. Guide editing edits exported `*.fw.md` files. Writing back to FieldWorks is out of scope for v0; Motif owns that path.
+- D6: the demo never writes to the FieldWorks project. Writing back to FieldWorks is out of scope for v0; Motif owns that path.
 
 ## Development setup
 
@@ -123,7 +121,7 @@ PanGloss reads the `.fwdata` file as last saved. A running FLEx may hold unsaved
 ## Relation to PanGloss and Motif
 
 - PanGloss (`sillsdev/PanGloss`) is the parsing engine. vern consumes tagged releases (`pangloss serve`). Anything vern needs that PanGloss lacks is filed as an `upstream` issue.
-- Motif (`sillsdev/motif`) is where grammars are built. vern reuses its data shapes (`ParserReading`, `ParserReadingMorph`, screen rows), the Query v2 AST (`motif.query.v2`) and the Grammar Guide format.
+- Motif (`sillsdev/motif`) is where grammars are built. vern reuses its data shapes (`ParserReading`, `ParserReadingMorph`, screen rows) and the Query v2 AST (`motif.query.v2`).
 - Research snapshots from 2026-12-07 are in [docs/notes](docs/notes): [PanGloss](docs/notes/pangloss-orientation.md) and [Motif](docs/notes/motif-orientation.md).
 
 ## License

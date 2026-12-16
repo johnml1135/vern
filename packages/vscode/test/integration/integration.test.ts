@@ -1,8 +1,6 @@
 import * as assert from "node:assert";
-import { createHash } from "node:crypto";
 import {
   appendFileSync,
-  copyFileSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -10,7 +8,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  unlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";

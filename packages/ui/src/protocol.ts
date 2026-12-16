@@ -1,7 +1,5 @@
 import type {
   Occurrence,
-  SearchAnswer,
-  SearchCounts,
   WordAnalysis,
   WorkspaceOutcome,
 } from "@vern/engine";

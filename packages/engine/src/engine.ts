@@ -6,7 +6,6 @@ import type {
   EngineState,
   InventoryOutcome,
   LexiconReport,
-  RequestLane,
   RequestOptions,
   Result,
   ScreenObject,

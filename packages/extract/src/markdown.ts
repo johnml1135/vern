@@ -1,9 +1,9 @@
-import { fwmdFrontMatter } from "./fwmd-file.ts";
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import type { Nodes, PhrasingContent, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
+import { fwmdFrontMatter } from "./fwmd-file.ts";
 import { OffsetMapBuilder, spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Diagnostic, Extraction, Extractor, Span } from "./types.ts";
 

@@ -11,7 +11,6 @@ Vern is also an example of putting PanGloss into an app of your own: the extensi
 - **Spell check from the grammar.** A word the grammar does not accept gets a squiggle; in a very long list the squiggles follow the lines you are looking at, the status bar gives the true total, and Next/Previous Misspelling step through all of them. Severity, an ignore list, a word list and limits are settings. A span in a language with no grammar project can use that language's Hunspell dictionary, which Vern offers to download once per language with its licence shown first.
 - **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss rules words out first and a parse confirms the rest.
 - **Root Finder.** Proposes roots for words the grammar rejects, so you can accept, edit or reject them into a roots file. Nothing goes into FieldWorks.
-- **Grammar Guide.** View the project's Grammar Guide, start a working copy as a `*.fw.md` file, and edit it with an outline, folding, diagnostics, a formatter and a live preview. `Run checks` (a lens above the Guide) starts the engine and checks the examples; `motif-query` blocks run against your workspace, and Motif corpus queries are listed as not run. An opt-in **live Guide editor** (Preview) shows the file as it reads, with the markup hidden off the line you are on: **Reopen Editor With… > Vern: Live Guide editor (preview)**.
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens every parse.
 - **Words view and word report.** Lists the wordforms of your workspace per language as Unknown, Accepted, Other language or Ignored, and writes a Markdown report.
 
@@ -22,8 +21,6 @@ Vern is also an example of putting PanGloss into an app of your own: the extensi
 ![Morpheme search for a root: the headline says how many words and files were searched, and the forms found are listed](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/search.png)
 
 ![The Words view, listing the workspace's wordforms by what the grammar says about them](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/words.png)
-
-![The Guide preview of the sample grammar's Guide](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/guide.png)
 
 The pictures are rendered by a script on the public Tamil sample grammar.
 
