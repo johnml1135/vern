@@ -149,7 +149,7 @@ describe("ServeEngine lifecycle", () => {
       },
       grammarIdParts: { semantic: expect.any(String), engineBuild: expect.any(String) },
       capabilities: expect.arrayContaining(["parse"]),
-      engine: { version: "0.39.23" },
+      engine: { version: "0.43.2" },
       limits: { workSteps: 5000000000, memMib: 100 },
     });
     const r = await e.analyze("membaca");
