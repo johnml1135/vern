@@ -61,16 +61,21 @@ suite("vern spell check of a massive .fw.md", () => {
     writeFileSync(file, text);
     const uri = vscode.Uri.file(file);
 
-    // The test runs in the extension host: a timer that fires late is the host being blocked.
+    // Opening a 5 MB document is the workbench's own cost, so the host's heartbeat starts once it is shown. A timer that
+    // fires late is the host being blocked; each long gap is logged with its time so it can be put on a phase.
+    await vscode.window.showTextDocument(uri, { preview: false });
     let beat = performance.now();
     let worstGap = 0;
+    const gaps: string[] = [];
+    const t0 = beat;
     const heart = setInterval(() => {
       const now = performance.now();
-      worstGap = Math.max(worstGap, now - beat - 50);
+      const gap = now - beat - 50;
+      if (gap > 150) gaps.push(`${Math.round(gap)}ms at ${Math.round((now - t0) / 1000)}s`);
+      worstGap = Math.max(worstGap, gap);
       beat = now;
     }, 50);
     try {
-      await vscode.window.showTextDocument(uri, { preview: false });
       const lastWord = text.lastIndexOf("[tada]{.v}") + 1;
       await until(
         () => api.spellFindings(uri).some((f) => f.start >= lastWord),
@@ -80,6 +85,7 @@ suite("vern spell check of a massive .fw.md", () => {
     } finally {
       clearInterval(heart);
     }
+    console.log(`host gaps over 150 ms: ${gaps.join(", ") || "none"}`);
     console.log(
       `METRIC spell-5mb ${JSON.stringify({ bytes: text.length, hostBlockedMs: Math.round(worstGap) })}`,
     );
