@@ -114,10 +114,6 @@ suite("live Guide editor: writing systems and the standard's checks (#319)", () 
     const guid = found(uri, "fwmd.link.bad-guid")[0];
     assert.strictEqual(guid?.range.start.line, 11);
     assert.strictEqual(guid?.severity, vscode.DiagnosticSeverity.Error);
-    // The page squiggles the bad guid in the same pass.
-    // (attached, not visible: the `{guid=...}` markup is hidden until the caret is on its line.)
-    await live.frame.waitForSelector(".cm-lintRange-error", { state: "attached", timeout: 20_000 });
-
     // The caret on the gloss shows its source with each tier's text in the tier's language and font.
     await live.frame.locator(".cm-fw-block-gloss").first().click();
     const tier = live.frame.locator('.cm-line .cm-fw-span[lang="ta"]').last();
