@@ -1,5 +1,5 @@
 import * as assert from "node:assert";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
@@ -67,11 +67,12 @@ suite("vern Ignore word in a real window", () => {
 
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     assert.ok(folder, "the test workspace folder");
-    const file = join(folder, "ignore-word-test.fw.md");
+    const file = join(folder, "out", "ignore-word-test.fw.md");
     const lists = join(folder, ".pangloss");
     const sections = ['---\nfwmd: 1\nanalysis: "fr"\nvernacular: "en"\n---\n\n# Ignore word\n'];
     for (let i = 1; i <= 300; i++)
       sections.push(`## Words ${i}\n`, `The form [taga]{.v} and [tada]{.v} and [ga]{.v}.`, "");
+    mkdirSync(join(folder, "out"), { recursive: true });
     writeFileSync(file, sections.join("\n"));
     try {
       await setSetting("pangloss.path", proxy);
@@ -103,20 +104,7 @@ suite("vern Ignore word in a real window", () => {
       );
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-      rmSync(file, { force: true });
-      // Gone from VS Code too (an open-document list and the file index), so Search reads the workspace as found.
-      await until(
-        () => !vscode.workspace.textDocuments.some((d) => d.uri.fsPath === file),
-        "the document to be released",
-        20_000,
-      );
-      for (let i = 0; i < 100; i++) {
-        if ((await vscode.workspace.findFiles("ignore-word-test.fw.md")).length === 0) break;
-        await sleep(100);
-      }
-      // The last suite file: the workspace files that Search reads are left as they were found.
-      rmSync(join(lists, "ignore.en.txt"), { force: true });
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(join(folder, "out"), { recursive: true, force: true });
     }
   });
 });
