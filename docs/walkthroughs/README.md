@@ -2,8 +2,6 @@
 
 A walkthrough is the page a person reads to learn one thing Vern does: the steps they take, a picture of what they see at each step, and what to do when it does not go as planned. Every pull request that changes what a user sees or does ships one (see "Definition of done" in [AGENTS.md](../../AGENTS.md)). Write in the plain words of the person at the keyboard ([personas](../personas.md)), not the words of the code: a Writer has never heard of a "parse" or a "serve".
 
-- [Open a Guide that Motif exported](open-a-guide.md)
-- [Work in a Guide: outline, folding and Run checks](working-in-a-guide.md)
 - [Pick the sample grammar again, and search for the right thing](sample-and-search-hints.md)
 - [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy
 - [Spell check Markdown, USFM and other files](spell-check-more-files.md)
@@ -11,8 +9,6 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [See which letter does not belong, and fix a look-alike](wrong-script-letters.md)
 - [When spelling suggestions stop with a warning](suggest-refused.md)
 - [Find roots, and see which classes each root can go in](root-finder-classes.md)
-- [Lists, pictures and styled paragraphs in the live editor](live-structure.md)
-- [The Guide preview draws examples and languages with the FWMD plugin](guide-preview-fwmd.md)
 
 ## How to write one
 
@@ -22,7 +18,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 4. Write each step as: what you do, the picture, **What you should see**, and what happens when it does not work (the file is skipped, the grammar says no, the engine is not ready).
 5. Add the persona section, and file an issue for every gap you find.
 
-Pictures use public data only: the pinned tam sample grammar (`vern-sample.pin.json`), the words of the generated test workspace, or the fixtures under `packages/*/test`. A picture of anything else (a real FieldWorks project, the owner's Guide) stays in `vern-notes/`.
+Pictures use public data only: the pinned tam sample grammar (`vern-sample.pin.json`), the words of the generated test workspace, or the fixtures under `packages/*/test`. A picture of anything else (a real FieldWorks project, a private grammar guide) stays in `vern-notes/`.
 
 ## Refreshing the pictures from CI
 

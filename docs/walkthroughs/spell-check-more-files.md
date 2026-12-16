@@ -63,7 +63,7 @@ A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words 
 
 ### Linguist
 
-Markdown notes: checked in the language the file declares, or the project's default for unmarked text. XML, JSON and code are not checked unless she adds them to the setting. Works. The markup of a language-tagged Guide is explained in [Work in a Guide](working-in-a-guide.md).
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text. XML, JSON and code are not checked unless she adds them to the setting. Works.
 
 ### Academic
 

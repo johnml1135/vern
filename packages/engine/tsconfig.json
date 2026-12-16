@@ -7,5 +7,5 @@
     "types": ["node"]
   },
   "include": ["src", "src/**/*.json", "test"],
-  "references": [{ "path": "../extract" }, { "path": "../fieldworks" }, { "path": "../fwmd" }]
+  "references": [{ "path": "../extract" }, { "path": "../fieldworks" }]
 }

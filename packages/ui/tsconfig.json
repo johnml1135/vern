@@ -12,9 +12,6 @@
       "path": "../engine"
     },
     {
-      "path": "../fwmd"
-    },
-    {
       "path": "../fieldworks"
     }
   ]

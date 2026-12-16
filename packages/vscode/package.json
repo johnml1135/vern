@@ -117,36 +117,6 @@
         "title": "Vern: Search Morphemes in This Folder"
       },
       {
-        "command": "vern.guide.open",
-        "title": "Vern: Open Guide Section (read only)"
-      },
-      {
-        "command": "vern.guide.startWorkingCopy",
-        "title": "Vern: Start Guide working copy from this section"
-      },
-      {
-        "command": "vern.guide.newWorkingCopy",
-        "title": "Vern: New Guide working copy"
-      },
-      {
-        "command": "vern.guide.openPreview",
-        "title": "Vern: Open Guide Preview to the Side",
-        "icon": "$(open-preview)"
-      },
-      {
-        "command": "vern.guide.run",
-        "title": "Vern: Run Guide Checks and Queries",
-        "icon": "$(play)"
-      },
-      {
-        "command": "vern.guide.insertLink",
-        "title": "Vern: Insert Link to a Project Item"
-      },
-      {
-        "command": "vern.guide.exportExamples",
-        "title": "Vern: Export Guide with Numbered Examples (Pandoc)"
-      },
-      {
         "command": "vern.spell.ignoreWord",
         "title": "Vern: Ignore Word in Spell Check"
       },
@@ -256,30 +226,6 @@
       {
         "command": "vern.vernacular.configure",
         "title": "Vern: Configure Vernacular Font"
-      },
-      {
-        "command": "vern.fwmd.pick.link",
-        "title": "Vern: Link to a Guide section, text or entry (live editor)"
-      },
-      {
-        "command": "vern.fwmd.pick.morphemes",
-        "title": "Vern: Pick the morphemes of a word (live editor)"
-      },
-      {
-        "command": "vern.fwmd.pick.gloss",
-        "title": "Vern: Pick the gloss of a morpheme (live editor)"
-      },
-      {
-        "command": "vern.fwmd.pick.picture",
-        "title": "Vern: Insert a picture from a file (live editor)"
-      },
-      {
-        "command": "vern.fwmd.openLive",
-        "title": "Vern: Open Guide in the live editor (preview)"
-      },
-      {
-        "command": "vern.fwmd.openText",
-        "title": "Vern: Reopen Guide as text"
       }
     ],
     "colors": [
@@ -549,17 +495,9 @@
           },
           "description": "Further FieldWorks projects (.fwdata paths), each with its own grammar. A span goes to the project whose vernacular writing systems include the span's language (its first language, then the rest of its set); the open project is the default. Spans in a language no project has are skipped. At most vern.engine.maxResident projects stay loaded; the least recently used is stopped. Morpheme search routes this way; the analysis panel and hover use the open project. A project that changes in FieldWorks is named on the status bar and loads again only when you click it or run Vern: Reload Project."
         },
-        "vern.guide.workingCopyFolder": {
-          "type": "string",
-          "default": "guide-working-copies",
-          "description": "Folder for Guide working copies (*.fw.md): relative to the workspace folder, or absolute."
-        },
         "vern.analysis.documentSelector": {
           "type": "array",
           "default": [
-            {
-              "language": "fwmd"
-            },
             {
               "language": "markdown"
             },
@@ -603,26 +541,6 @@
         }
       }
     },
-    "languages": [
-      {
-        "id": "fwmd",
-        "aliases": [
-          "FieldWorks Markdown",
-          "fwmd"
-        ],
-        "filenamePatterns": [
-          "*.fw.md"
-        ],
-        "configuration": "./language-configuration.json"
-      }
-    ],
-    "grammars": [
-      {
-        "language": "fwmd",
-        "scopeName": "text.fwmd",
-        "path": "./syntaxes/fwmd.tmLanguage.json"
-      }
-    ],
     "views": {
       "vern": [
         {
@@ -641,57 +559,18 @@
           "name": "Root finder",
           "type": "webview",
           "contextualTitle": "Vern"
-        },
-        {
-          "id": "vern.guide",
-          "name": "Grammar Guide",
-          "contextualTitle": "Vern"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "vern.guide",
-        "contents": "No Grammar Guide yet. Pick a FieldWorks project that has one.\n[Pick Project](command:vern.pickProject)\n[New Guide working copy](command:vern.guide.newWorkingCopy)"
-      },
-      {
         "view": "vern.words",
         "contents": "Words appear when a FieldWorks project is open and the workspace has text in its language.\n[Pick Project](command:vern.pickProject)"
       }
     ],
-    "keybindings": [
-      {
-        "command": "vern.fwmd.pick.link",
-        "key": "ctrl+k ctrl+shift+h",
-        "mac": "cmd+k cmd+shift+h",
-        "when": "activeCustomEditorId == vern.fwmdLive"
-      },
-      {
-        "command": "vern.fwmd.pick.morphemes",
-        "key": "ctrl+k ctrl+shift+m",
-        "mac": "cmd+k cmd+shift+m",
-        "when": "activeCustomEditorId == vern.fwmdLive"
-      },
-      {
-        "command": "vern.fwmd.pick.gloss",
-        "key": "ctrl+k ctrl+shift+e",
-        "mac": "cmd+k cmd+shift+e",
-        "when": "activeCustomEditorId == vern.fwmdLive"
-      },
-      {
-        "command": "vern.fwmd.pick.picture",
-        "key": "ctrl+k ctrl+shift+p",
-        "mac": "cmd+k cmd+shift+p",
-        "when": "activeCustomEditorId == vern.fwmdLive"
-      }
-    ],
+    "keybindings": [],
     "menus": {
       "view/item/context": [
-        {
-          "command": "vern.guide.startWorkingCopy",
-          "when": "view == vern.guide",
-          "group": "inline"
-        },
         {
           "command": "vern.words.addWord",
           "when": "view == vern.words && viewItem == vern.unknownWord",
@@ -713,56 +592,7 @@
           "group": "1_decide@2"
         }
       ],
-      "editor/title": [
-        {
-          "command": "vern.guide.openPreview",
-          "when": "editorLangId == fwmd",
-          "group": "navigation"
-        },
-        {
-          "command": "vern.guide.run",
-          "when": "editorLangId == fwmd && resourceScheme == file",
-          "group": "navigation"
-        },
-        {
-          "command": "vern.fwmd.openLive",
-          "when": "resourceFilename =~ /\\.fw\\.md$/ && activeCustomEditorId != vern.fwmdLive",
-          "group": "navigation"
-        },
-        {
-          "command": "vern.fwmd.openText",
-          "when": "activeCustomEditorId == vern.fwmdLive",
-          "group": "navigation"
-        }
-      ],
-      "editor/context": [
-        {
-          "command": "vern.guide.insertLink",
-          "when": "editorLangId == fwmd",
-          "group": "1_modification"
-        }
-      ],
       "commandPalette": [
-        {
-          "command": "vern.fwmd.pick.link",
-          "when": "activeCustomEditorId == vern.fwmdLive"
-        },
-        {
-          "command": "vern.fwmd.pick.morphemes",
-          "when": "activeCustomEditorId == vern.fwmdLive"
-        },
-        {
-          "command": "vern.fwmd.pick.gloss",
-          "when": "activeCustomEditorId == vern.fwmdLive"
-        },
-        {
-          "command": "vern.fwmd.pick.picture",
-          "when": "activeCustomEditorId == vern.fwmdLive"
-        },
-        {
-          "command": "vern.guide.open",
-          "when": "false"
-        },
         {
           "command": "vern.spell.ignoreWord",
           "when": "false"
@@ -848,22 +678,10 @@
           "icon": "media/vern.svg"
         }
       ]
-    },
-    "customEditors": [
-      {
-        "viewType": "vern.fwmdLive",
-        "displayName": "Vern: Live Guide editor (preview)",
-        "selector": [
-          {
-            "filenamePattern": "*.fw.md"
-          }
-        ],
-        "priority": "option"
-      }
-    ]
+    }
   },
   "scripts": {
-    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.guide.config.ts && vite build --config vite.fwmd.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts",
+    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts",
     "test": "npm run build && node build.mjs --tests && vscode-test",
     "test:integration": "npm run build && node build.mjs --tests && vscode-test --config .vscode-test.integration.mjs"
   },
@@ -871,8 +689,6 @@
     "@vern/engine": "*",
     "@vern/extract": "*",
     "@vern/fieldworks": "*",
-    "@vern/fwmd": "*",
-    "@vern/fwmd-live": "*",
     "@vern/ui": "*",
     "yauzl": "^3.4.0"
   },
@@ -886,11 +702,8 @@
     "@vscode/tree-sitter-wasm": "^0.3.1",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "playwright-core": "^1.65.2",
     "react": "^19",
     "react-dom": "^19",
-    "vite": "^8.4.1",
-    "vscode-oniguruma": "^2.0.1",
-    "vscode-textmate": "^9.4.1"
+    "vite": "^8.4.1"
   }
 }

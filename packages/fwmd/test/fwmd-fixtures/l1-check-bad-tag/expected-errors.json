@@ -1,9 +1,0 @@
-[
-  {
-    "severity": "error",
-    "code": "fwmd.lang.invalid-tag",
-    "line": 1,
-    "column": 21,
-    "endColumn": 26
-  }
-]

@@ -1,4 +1,4 @@
-import { parseFrontMatter } from "@vern/fwmd";
+import { fwmdFrontMatter } from "./fwmd-file.ts";
 import { decodeNamedCharacterReference } from "decode-named-character-reference";
 import type { Nodes, PhrasingContent, Root } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
@@ -563,7 +563,7 @@ export function* extractParts(
   if (fwmd) {
     // Only the head is parsed: the front matter is the file's first lines, and the rest is not read here.
     const head = FRONT_MATTER.exec(raw)?.[0] ?? "";
-    const fm = parseFrontMatter(head.replace(/\r\n/g, "\n")).frontMatter;
+    const fm = fwmdFrontMatter(head.replace(/\r\n/g, "\n"));
     lang.vernacular = fm?.vernacular;
     lang.analysis = fm?.analysis;
     divs = divRegions(raw, lang);

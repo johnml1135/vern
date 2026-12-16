@@ -15,27 +15,12 @@
     "./sample": {
       "types": "./src/sample.ts",
       "default": "./src/sample.ts"
-    },
-    "./guide-elements": {
-      "types": "./src/guide-elements.ts",
-      "default": "./src/guide-elements.ts"
-    },
-    "./guide-html": {
-      "types": "./src/guide-html.ts",
-      "default": "./src/guide-html.ts"
-    },
-    "./guide-view": {
-      "types": "./src/GuideView.tsx",
-      "default": "./src/GuideView.tsx"
     }
   },
   "dependencies": {
     "@vern/engine": "*",
     "@vern/fieldworks": "*",
-    "@vern/fwmd": "*",
-    "@vscode/codicons": "^0.0.45",
-    "markdown-it": "^14.3.4",
-    "markdown-it-fwmd": "0.2.0"
+    "@vscode/codicons": "^0.0.45"
   },
   "peerDependencies": {
     "react": "^19",
@@ -43,7 +28,6 @@
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
-    "@types/markdown-it": "^14.2.0",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "react": "^19",

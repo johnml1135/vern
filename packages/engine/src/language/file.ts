@@ -1,4 +1,4 @@
-import { isFwmdFile, parseFrontMatter } from "@vern/fwmd";
+import { fwmdFrontMatter, isFwmdFile } from "@vern/extract";
 
 const FRONT_MATTER = /^---[ \t]*\r?\n([\s\S]*?)\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
@@ -59,9 +59,5 @@ export function fileLanguages(path: string, text: string): readonly string[] | u
 export function frontMatterFonts(path: string, text: string): Record<string, string> {
   const out: Record<string, string> = Object.create(null);
   if (!isFwmdFile(path, text)) return out;
-  const fm = parseFrontMatter(text.replace(/\r\n/g, "\n")).frontMatter;
-  for (const [tag, ws] of Object.entries(fm?.writingSystems ?? {})) {
-    if (ws.font) out[tag] = ws.font;
-  }
-  return out;
+  return fwmdFrontMatter(text.replace(/\r\n/g, "\n"))?.fonts ?? out;
 }

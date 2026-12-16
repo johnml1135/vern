@@ -1,9 +1,0 @@
-[
-  {
-    "severity": "error",
-    "code": "fwmd.lang.duplicate",
-    "line": 7,
-    "column": 8,
-    "endColumn": 21
-  }
-]

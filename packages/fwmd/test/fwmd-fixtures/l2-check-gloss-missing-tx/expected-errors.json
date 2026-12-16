@@ -1,9 +1,0 @@
-[
-  {
-    "severity": "error",
-    "code": "fwmd.gloss.missing-tx",
-    "line": 7,
-    "column": 1,
-    "endColumn": 12
-  }
-]

@@ -21,20 +21,6 @@ export default defineConfig({
       },
       {
         test: {
-          name: "fwmd",
-          environment: "node",
-          include: ["packages/fwmd/**/*.test.ts"],
-        },
-      },
-      {
-        test: {
-          name: "fwmd-live",
-          environment: "happy-dom",
-          include: ["packages/fwmd-live/**/*.test.ts"],
-        },
-      },
-      {
-        test: {
           name: "extract",
           environment: "node",
           include: ["packages/extract/**/*.test.ts"],

@@ -1,9 +1,0 @@
-[
-  {
-    "severity": "error",
-    "code": "fwmd.gloss.duplicate-tier",
-    "line": 10,
-    "column": 1,
-    "endColumn": 7
-  }
-]

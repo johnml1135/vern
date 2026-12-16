@@ -1,4 +1,4 @@
-import { isFwmdFile } from "@vern/fwmd";
+import { isFwmdFile } from "@vern/extract";
 import type { ResolvedConfig } from "../config/types.ts";
 import { fileLanguages } from "./file.ts";
 import { type LanguageSources, lookupFolderLanguages } from "./resolve.ts";

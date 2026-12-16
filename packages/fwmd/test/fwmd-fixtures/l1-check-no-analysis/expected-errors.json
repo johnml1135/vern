@@ -1,9 +1,0 @@
-[
-  {
-    "severity": "error",
-    "code": "fwmd.lang.no-analysis",
-    "line": 6,
-    "column": 7,
-    "endColumn": 9
-  }
-]

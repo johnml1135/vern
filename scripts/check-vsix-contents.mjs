@@ -1,7 +1,7 @@
 // Fails when a file the extension needs at runtime is not inside the vsix.
 // Usage: node scripts/check-vsix-contents.mjs <vsix>   (run after `npm run build` and fetch-pangloss)
 // Why: .vscodeignore is an allowlist (`**` is ignored), so a new built folder or asset is dropped silently
-// (the live Guide editor's dist/fwmd-editor was once left out). The expected set is derived, not typed:
+//. The expected set is derived, not typed:
 //   - every entry in packages/vscode/dist except source maps and test output (webview pages, pins, notices, bin, grammars);
 //   - every file package.json points at (main, icon, walkthrough media, language and grammar files, icons);
 //   - the license, readme and changelog.

@@ -1,17 +1,12 @@
 # Ship only the built output and the manifest assets.
 **
 !package.json
-!language-configuration.json
 !LICENSE
 !media/**
-!syntaxes/**
 !dist/extension.cjs
-!dist/guide-worker.cjs
 !dist/pangloss.pin.json
 !dist/vern-sample.pin.json
 !dist/webview/**
-!dist/guide/**
-!dist/fwmd-editor/**
 !dist/bin/**
 !dist/grammars/*.wasm
 !dist/THIRD-PARTY-NOTICES.md

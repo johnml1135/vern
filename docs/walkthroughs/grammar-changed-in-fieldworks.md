@@ -45,7 +45,7 @@ Click the item, or run **Vern: Reload Project**.
 Reloading does three things, and does them all:
 
 1. Builds the grammar again from the saved project. Nothing PanGloss or Vern kept for the old file is reused.
-2. Checks everything again: the words in every open document, the Words list, Search, the analysis panel, the Root finder and the Guide's checks.
+2. Checks everything again: the words in every open document, the Words list, Search, the analysis panel and the Root finder.
 3. Throws away every answer of the old grammar, so no answer from before the reload is shown after it.
 
 ## When the project is one of your extra grammar projects
@@ -55,7 +55,7 @@ Projects you list in the `vern.grammarProjects` setting (a second language's pro
 - The item names the project that changed, not the open one: **tamb: changed in FieldWorks, click to reload**. If two projects changed it lists both, for example **swh, ind: changed in FieldWorks, click to reload**.
 - Nothing about the open project changes, and the extra keeps answering from the older grammar until you click.
 - One click reloads every project that changed. Each waits for FieldWorks to finish writing its own files, so a project that is still being saved is left alone and named in a message ("not reloaded: swh (FieldWorks is still saving it, click again later)") while the others reload. A project that cannot be reloaded is named the same way, and the others are not skipped.
-- After the reload every answer that came from that project is new: its words in Search, the spell check, the analysis panel, the Words list and the Guide's checks. The open project's answers are the ones they were.
+- After the reload every answer that came from that project is new: its words in Search, the spell check, the analysis panel and the Words list. The open project's answers are the ones they were.
 
 ![The status bar naming the extra project that changed](img/grammar-changed-extra.light.png)
 
