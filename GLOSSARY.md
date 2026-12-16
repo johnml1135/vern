@@ -12,15 +12,13 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **language set**: The ordered list of languages a span may be in, usually two to four. Avoid: "language list", "locale".
 
-**project**: A FieldWorks project: the lexicon, grammar, texts and Grammar Guide that vern reads and never writes. Avoid: "workspace" for this; a workspace is the editor's folder.
+**project**: A FieldWorks project: the lexicon and grammar that vern reads and never writes. Avoid: "workspace" for this; a workspace is the editor's folder.
 
 **grammar**: The description of one language's morphology, taken from a project, that the engine uses to check and parse words.
 
 **dictionary pack**: A Hunspell dictionary vern can use for a language that has no grammar. Avoid: "pack" for a grammar.
 
-**Grammar Guide**: The sections of prose in a FieldWorks project that explain the grammar's choices. Avoid: "Guide" alone where it could mean a user manual.
 
-**Guide working copy**: The file in the workspace that vern writes from a Guide section (or a template), so a person can edit it with checks and preview. Nothing in it goes into FieldWorks. Avoid: "draft" for this; a Draft is Motif's.
 
 **Draft**: A set of proposed changes to a project, prepared in Motif. Nothing in the project changes until a person Applies it.
 
@@ -44,6 +42,5 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **collect**: To keep words and data in the workspace for a person to take into Motif, where they may become a **Draft**. vern never changes the **project** or the **grammar pack**. Avoid: "save to the lexicon", "add to the project".
 
-**new picture**: A picture in a **Guide working copy** that has no FieldWorks GUID yet, because a person added it there. It is a valid picture; FieldWorks gives it a GUID when the Guide goes back in. Avoid: "unlinked image".
 
 **grammar pack**: The compiled **grammar** file the **engine** reads (`.pgpack`). Built from a **project**, never written by vern. Avoid: "pack" alone, "dictionary".

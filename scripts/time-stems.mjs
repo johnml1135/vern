@@ -1,7 +1,7 @@
 // Times the Root finder's whole `stems` pass on the public tam sample for one PanGloss binary (the PanGloss #1256
 // comparison): every distinct word of the input, in chunks of 40, `limit` 5, `timeoutMs` 10000 (what
 // `roots/propose.ts` sends), `serve --guess=false`. Default input: the REAL text the sample ships (its `corpus/*.txt`
-// when it has one, else its Grammar Guide `guide/*.fwmd`), Tamil letter runs, distinct. `--fixture`: the generated
+// and nothing else), Tamil letter runs, distinct. `--fixture`: the generated
 // integration word list instead, a size stress test only (lemmas with suffixes glued on, never what users see).
 // `--words-file <path>`: one word per line from any file (kept out of the repo when the words are private). Reads both reply shapes: `choices[].class` (before
 // v0.40.0) and `.classes`. A note in the PR, never a gate.
@@ -41,11 +41,9 @@ if (wordsFile) {
 } else {
   const root = join(dir, "sample");
   const corpus = sampleFiles(root, (f) => /\/corpus\/.*\.txt$/.test(f));
-  const files = corpus.length ? corpus : sampleFiles(root, (f) => /\/guide\/.*\.fwmd$/.test(f));
-  source = corpus.length
-    ? "the sample's corpus/*.txt"
-    : "the sample's Grammar Guide text (it ships no corpus/)";
-  texts = files.map((f) => readFileSync(f, "utf8"));
+  if (!corpus.length) throw new Error("the sample ships no corpus/*.txt");
+  source = "the sample's corpus/*.txt";
+  texts = corpus.map((f) => readFileSync(f, "utf8"));
 }
 const words = [...new Set(texts.flatMap((t) => t.match(/[\u0B80-\u0BFF]+/gu) ?? []))];
 console.log(`input: ${source}, ${words.length} distinct Tamil words`);

@@ -9,9 +9,9 @@ Terms follow [GLOSSARY.md](../GLOSSARY.md). Sizes are the owner's real projects,
 **Vignette.** Ana consults on a language she does not speak. She opens the FieldWorks project in VS Code beside Motif, hovers an unparsed word in a text, sees two parses, and searches the corpus for every word that uses a suspect suffix. She adds a stem for a name, and hands the roots file to Motif.
 
 - **Goals.** See what the grammar does on real text; find the words that exercise a morpheme; propose new stems without touching the project.
-- **Data.** A FieldWorks project with 3,000 to 30,000 entries and a Grammar Guide; a corpus folder of 1,000 to 10,000 files; 20,000 to 100,000 distinct wordforms.
+- **Data.** A FieldWorks project with 3,000 to 30,000 entries; a corpus folder of 1,000 to 10,000 files; 20,000 to 100,000 distinct wordforms.
 - **Skills.** Morphology terms, stem classes, glosses, regular expressions. Lacks time: she will not read a manual.
-- **Workflows.** Open a project, hover and the analysis panel, morpheme Search, Words view, Root Finder, Add stem, Guide view.
+- **Workflows.** Open a project, hover and the analysis panel, morpheme Search, Words view, Root Finder, Add stem.
 - **It works when** a search covers the whole corpus and says how many words it did and did not look at, a "no parse" is a real no, and anything she adds can be handed to Motif.
 
 ## The Writer
@@ -41,5 +41,5 @@ Terms follow [GLOSSARY.md](../GLOSSARY.md). Sizes are the owner's real projects,
 - **Goals.** Count the words and tokens of a morpheme, a root or a category; list the forms with places; rerun a result next year and get the same one.
 - **Data.** A corpus of 1,000 to 10,000 files and 50,000 to 500,000 distinct wordforms; a grammar she did not write.
 - **Skills.** Linguistics, statistics, scripting. Lacks patience with a count that silently stops; does not trust a number without its denominator.
-- **Workflows.** morpheme Search, Words view, Word Report, Guide queries, the sample grammar download to reproduce.
+- **Workflows.** morpheme Search, Words view, Word Report, the sample grammar download to reproduce.
 - **It works when** every number comes with what it covers (files, words, grammar and engine version, settings), nothing is truncated without saying so, and results leave vern as a file.

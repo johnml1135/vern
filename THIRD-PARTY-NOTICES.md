@@ -20,15 +20,6 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - @vscode/tree-sitter-wasm 0.3.1 (the build of the grammars above)
   Source: https://github.com/microsoft/vscode-tree-sitter-wasm
   Copyright (c) Microsoft Corporation.
-- markdown-it-fwmd 0.2.0 (the FWMD plugin that draws the Guide preview's text; MIT, from npm)
-  Source: https://github.com/johnml1135/Fieldworks-Linguistic-Markdown (packages/markdown-it-fwmd)
-  Copyright (c) 2026 John Lambert
-- markdown-it 14.3.4, markdown-it-attrs 5.0.1, markdown-it-bracketed-spans 1.0.3, linkify-it 5.0.4, mdurl 2.1.0, uc.micro 2.1.0, punycode.js 2.3.1
-  Source: https://github.com/markdown-it/markdown-it and the repositories under github.com/markdown-it, github.com/arve0/markdown-it-attrs, github.com/mb21/markdown-it-bracketed-spans, github.com/mathiasbynens/punycode.js
-  Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin (markdown-it, linkify-it, mdurl); Copyright (c) Arve Seljebu (markdown-it-attrs); Copyright (c) 2018 Mauro Bieg (markdown-it-bracketed-spans); Copyright Mathias Bynens (uc.micro, punycode.js)
-- entities 4.5.0, the copy markdown-it bundles (BSD-2-Clause; text below)
-  Source: https://github.com/fb55/entities
-  Copyright (c) Felix Böhm
 - jsonc-parser 3.3.1
   Source: https://github.com/microsoft/node-jsonc-parser
   Copyright (c) Microsoft
@@ -41,9 +32,6 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - @keymanapp/common-types 18.0.255 (reads a user's Keyman .kmx), with @keymanapp/keyman-version, @keymanapp/ldml-keyboard-constants and restructure 3.0.1
   Source: https://github.com/keymanapp/keyman (common/web/types), https://github.com/foliojs/restructure
   Copyright (c) SIL Global / Marc Durdin (Keyman); Copyright (c) Devon Govett (restructure)
-- CodeMirror 6 (the live Guide editor's webview bundle): @codemirror/state 6.7.6, view 6.44.3, language 6.13.1, commands 6.11.2, search 6.7.3, lint 6.9.8 and collab 6.1.1, with the Lezer parser system (@lezer/common 1.5.7, markdown 1.8.3, highlight 1.2.5)
-  Source: https://github.com/codemirror, https://github.com/lezer-parser
-  Copyright (c) 2018-2021 Marijn Haverbeke and others
 - yauzl 3.4.0 (reads a FieldWorks backup, a zip, entry by entry), with pend 1.2.0 and buffer-crc32 0.2.13
   Source: https://github.com/thejoshwolfe/yauzl, https://github.com/andrewrk/node-pend, https://github.com/brianloveswords/buffer-crc32
   Copyright (c) 2014 Josh Wolfe; Copyright (c) 2014 Andrew Kelley; Copyright (c) 2013 Brian J. Brennan

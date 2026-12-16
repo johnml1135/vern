@@ -18,6 +18,6 @@ vern is also where technical users use PanGloss day to day, so small exceptions 
 ## Consequences
 
 - Reading `.docx` and `.odt` drafts is removed, with its draft view, its watcher, its settings, the zip dependency and its time budget step. No shim and no migration: the feature goes.
-- Spell check stays: it shows `check` and `suggest`. Analysis, morpheme search, the Words list and the Grammar Guide stay for the same reason.
+- Spell check stays: it shows `check` and `suggest`. Analysis, morpheme search and the Words list stay for the same reason. The Grammar Guide did not stay: it left in [ADR 0004](0004-three-extensions.md).
 - An issue that does not name the PanGloss op it shows is relabelled or closed. A feature that needs an op PanGloss lacks waits for it ([ADR 0002](0002-vern-is-ui-and-plumbing.md)).
 - Rejected: keeping office reading as "free" now that it is written. It costs review, tests and attention on every change near search and spell, and it tells visitors vern is a document tool rather than a window on PanGloss.
