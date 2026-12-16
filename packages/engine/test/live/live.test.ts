@@ -170,7 +170,7 @@ const stable = (v: unknown): unknown => {
  * `screen: "building"` capped at edit 1, which is not what the transcripts recorded. Ask a word no transcript holds until
  * the screen is `used`, so the replay starts from the state it was recorded in. Never loosens the comparison.
  */
-async function waitForScreen(client: ServeClient, seconds = 180): Promise<void> {
+async function waitForScreen(client: ServeClient, seconds = 90): Promise<void> {
   const until = Date.now() + seconds * 1000;
   for (;;) {
     const r = (await client.request("suggest", {
@@ -233,7 +233,7 @@ describe.skipIf(!bin || !fwdata)("live transcripts", () => {
       } finally {
         await client.dispose();
       }
-    }, 120_000);
+    }, 240_000); // ready (up to 60 s) + the screen wait (up to 90 s) + the replay
   }
 });
 

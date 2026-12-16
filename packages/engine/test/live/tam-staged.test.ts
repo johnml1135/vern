@@ -30,12 +30,13 @@ describe.skipIf(!bin || !tam)("staged suggest on the tam sample grammar (#447)",
       });
       // PanGloss builds the screen in the background; until it is built the search is capped at edit 1 and ends early.
       let built = false;
-      for (let i = 0; i < 240 && !built; i++) {
+      const until = Date.now() + 90_000;
+      while (!built && Date.now() < until) {
         const r = await engine.suggest("கதைx", { maxSuggestions: 10, timeoutMs: 3000 });
         built = r.ok && r.value.screen === "used";
         if (!built) await new Promise((ok) => setTimeout(ok, 500));
       }
-      if (!built) throw new Error("screen not built after 120 s");
+      if (!built) throw new Error("screen not built after 90 s");
       const spell = new SpellEngine(engine);
       const partials: SuggestLookup[] = [];
       const t = performance.now();
@@ -63,5 +64,5 @@ describe.skipIf(!bin || !tam)("staged suggest on the tam sample grammar (#447)",
     } finally {
       await engine.dispose();
     }
-  }, 60_000);
+  }, 240_000); // load (up to 120 s) + the screen wait (up to 90 s) + two 3 s searches
 });

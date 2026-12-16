@@ -23,6 +23,8 @@ Pictures use public data only: the pinned tam sample grammar (`vern-sample.pin.j
 
 ## Refreshing the pictures from CI
 
+A local integration run writes its pictures to `test-results/screens/` in the worktree, and `stile worktree remove` deletes that folder with the worktree. Copy the pictures you want into `docs/walkthroughs/img/` (and commit them) before you remove the worktree.
+
 Every CI run uploads the pictures its integration suite took as the artifact `screens` (`test-results/screens/`, light and dark where a test asks for both). To refresh a walkthrough:
 
 ```sh

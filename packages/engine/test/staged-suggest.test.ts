@@ -188,14 +188,32 @@ describe("SpellEngine over a staged PanGloss (#447)", () => {
     expect(first).toHaveLength(1);
   });
 
-  it("uses its own timeout and sends no first-answer request where PanGloss advertises no staging", async () => {
-    const e = await serve(undefined, [
-      {
-        request: { op: "suggest", word: "kitbu", timeoutMs: 250, maxSuggestions: 10 },
-        response: final,
+  it("hands on no partial that arrives after the ask was cancelled", async () => {
+    const abort = new AbortController();
+    const stub = {
+      state: { kind: "ready", project: "/p", loadMs: 0, suggestStaging: recommended },
+      suggest: async (_w: string, o: { onPartial?: (p: SuggestOutcome) => void }) => {
+        abort.abort();
+        o.onPartial?.({ status: "suggestions", suggestions: [], complete: false });
+        return { ok: false as const, error: { code: "cancelled", message: "cancelled" } };
       },
+    };
+    const first: SuggestLookup[] = [];
+    const r = await new SpellEngine(stub as never).suggestions(
+      "kitbu",
+      abort.signal,
+      undefined,
+      (l) => first.push(l),
+    );
+    expect(r).toMatchObject({ kind: "stopped" });
+    expect(first).toEqual([]);
+  });
+
+  it("sends no first-answer request and no timeout where PanGloss advertises no staging", async () => {
+    const e = await serve(undefined, [
+      { request: { op: "suggest", word: "kitbu", maxSuggestions: 10 }, response: final },
     ]);
-    const spell = new SpellEngine(e, { timeoutMs: 250 });
+    const spell = new SpellEngine(e);
     const first: SuggestLookup[] = [];
     expect(
       await spell.suggestions("kitbu", undefined, undefined, (l) => first.push(l)),

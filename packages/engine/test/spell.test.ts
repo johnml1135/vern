@@ -783,7 +783,10 @@ describe("SpellEngine", () => {
     const without = await serve(["parse", "check"], []);
     expect(await new SpellEngine(without).suggestions("kitbu")).toEqual({ kind: "unavailable" });
 
-    const withIt = await serve(["parse", "check", "suggest", "screen"], [suggestEntry]);
+    const withIt = await serve(
+      ["parse", "check", "suggest", "screen"],
+      [{ ...suggestEntry, request: { op: "suggest", word: "kitbu", maxSuggestions: 10 } }],
+    );
     const spell = new SpellEngine(withIt, { cache: new SpellCache() });
     const got = await spell.suggestions("kitbu");
     expect(got.kind === "ok" && got.outcome.suggestions.map((s) => s.word)).toEqual([
