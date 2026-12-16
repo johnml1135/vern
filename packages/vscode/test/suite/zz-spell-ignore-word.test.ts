@@ -104,6 +104,7 @@ suite("vern Ignore word in a real window", () => {
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       rmSync(file, { force: true });
+      // The last suite file: the workspace files that Search reads are left as they were found.
       rmSync(join(lists, "ignore.en.txt"), { force: true });
       rmSync(dir, { recursive: true, force: true });
     }
