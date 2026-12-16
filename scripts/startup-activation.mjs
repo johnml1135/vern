@@ -72,7 +72,8 @@ const prep = await launch("prep", {
   mode: "prep",
   project: sample.project,
 });
-if (prep.project !== sample.project) throw new Error(`prep did not choose the project: ${JSON.stringify(prep)}`);
+if (prep.project !== sample.project)
+  throw new Error(`prep did not choose the project: ${JSON.stringify(prep)}`);
 
 const fresh = (withProject) => {
   const d = mkdtempSync(join(work, "ud-"));
@@ -88,7 +89,12 @@ const noopPath = join(ext, "test/startup/noop");
 const rows = { baseline: [], noproject: [], project: [] };
 for (let i = 1; i <= reps; i++) {
   rows.baseline.push(
-    await launch(`baseline-${i}`, { extensionPath: noopPath, userData: fresh(false), mode: "measure", idleMs: 6000 }),
+    await launch(`baseline-${i}`, {
+      extensionPath: noopPath,
+      userData: fresh(false),
+      mode: "measure",
+      idleMs: 6000,
+    }),
   );
   rows.noproject.push(
     await launch(`noproject-${i}`, {
@@ -120,7 +126,10 @@ for (const r of rows.noproject) {
   check(r.active === true, `${r.name}: Vern is not active after start-up`);
   check(r.scoped === false, `${r.name}: project-scoped parts are running with no project`);
   check(r.statusText === "", `${r.name}: a status item exists: ${r.statusText}`);
-  check(r.panglossAtIdle === 0 && r.panglossAfterOpen === 0, `${r.name}: a PanGloss process exists`);
+  check(
+    r.panglossAtIdle === 0 && r.panglossAfterOpen === 0,
+    `${r.name}: a PanGloss process exists`,
+  );
   check(r.squiggleMs === null, `${r.name}: a squiggle with no project`);
 }
 for (const r of rows.project) {

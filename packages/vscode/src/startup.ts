@@ -24,7 +24,11 @@ export interface Stoppable {
 export class ProjectScoped implements Stoppable {
   private live: Stoppable[] | undefined;
 
-  constructor(private readonly start: () => Stoppable[]) {}
+  private readonly start: () => Stoppable[];
+
+  constructor(start: () => Stoppable[]) {
+    this.start = start;
+  }
 
   get running(): boolean {
     return this.live !== undefined;

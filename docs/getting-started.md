@@ -18,7 +18,9 @@ Vern reads a FieldWorks project's `.fwdata` file. It never writes to it. It sees
 1. Run `Vern: Pick FieldWorks Project`. The list comes from the folder in `vern.projectsFolder`. When that is empty, vern looks in `C:\ProgramData\SIL\FieldWorks\Projects` (on WSL, `/mnt/c/ProgramData/SIL/FieldWorks/Projects`).
 2. To use a project elsewhere, copy it into a folder and set `vern.projectsFolder` to that folder.
 
-The status bar shows each loaded project and its state; click it to pick another. Up to `vern.engine.maxResident` (2) projects stay loaded; one idle for `vern.engine.idleMinutes` (10) is stopped.
+Vern starts with VS Code but does nothing until a project is chosen: no status item, no file watching, no PanGloss, no messages. Once a project is chosen (here, or by listing one in `vern.grammarProjects`) it is remembered for the workspace, starts with the window, and checks the files you open; you do not need to open the Vern sidebar first. A window with no folder cannot remember a project, so there you list one in `vern.grammarProjects`.
+
+The status bar then shows each loaded project and its state; click it to pick another. Up to `vern.engine.maxResident` (2) projects stay loaded; one idle for `vern.engine.idleMinutes` (10) is stopped.
 
 ## Try a sample grammar
 

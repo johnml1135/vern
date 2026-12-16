@@ -282,6 +282,8 @@ function setup(
       : {}),
   };
   const feature = register(ctx as never, deps);
+  // The host starts the watchers once a project is chosen (#482); these tests have one.
+  ctx.subscriptions.push(feature.watchLists());
   return { feature, engineChanged };
 }
 

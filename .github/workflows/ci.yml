@@ -90,6 +90,11 @@ jobs:
         env:
           VERN_REQUIRE_SCREENSHOTS: "1"
         run: xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration
+      - name: start-up with and without a project (#482; the build is the integration suite's)
+        run: xvfb-run -a node scripts/startup-activation.mjs | tee startup.txt
+      - name: start-up numbers
+        if: always()
+        run: '[ -f startup.txt ] && { echo "### Start-up"; echo "```"; cat startup.txt; echo "```"; } >> "$GITHUB_STEP_SUMMARY" || true'
       - name: timings
         if: always()
         run: |
