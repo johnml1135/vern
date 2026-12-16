@@ -18,8 +18,6 @@ export interface TamSample {
   dir: string;
   /** `<dir>/project/<lang>.fwdata`: read only, tests open a copy through the extension. */
   project: string;
-  /** `<dir>/guide/guide-<lang>.fwmd`. */
-  guide: string;
   /** Where the zip came from on this call. */
   zipFrom: "cache" | "download";
 }
@@ -90,7 +88,6 @@ export async function ensureTamSample(
     pin,
     dir: installed.dir,
     project: join(installed.dir, "project", `${pin.lang}.fwdata`),
-    guide: join(installed.dir, "guide", `guide-${pin.lang}.fwmd`),
     zipFrom: from,
   };
 }

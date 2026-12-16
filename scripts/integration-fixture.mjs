@@ -261,17 +261,11 @@ export async function prepareFixture(out, cacheDir) {
     lemmasOf(readFileSync(sample.project, "utf8")),
   );
   const workspace = join(out, "workspace");
-  // The sample's own Guide as a Guide file in the workspace: the viewer reads `.fw.md`.
-  mkdirSync(join(workspace, "guide"), { recursive: true });
-  const lang = sample.pin.lang;
-  writeFileSync(join(workspace, "guide", `guide-${lang}.fw.md`), readFileSync(sample.guide));
   const full = {
     ...manifest,
     sample: { tag: sample.pin.tag, sha256: sample.pin.sha256, zipFrom: sample.zipFrom },
     project: sample.project,
     workspace,
-    guide: `guide/guide-${lang}.fw.md`,
-    guideLines: readFileSync(sample.guide, "utf8").split("\n").length,
     entries: { root: ENTRY_ROOT_SEL, suffix: ENTRY_SUFFIX_AN },
   };
   writeFileSync(join(out, "manifest.json"), `${JSON.stringify(full, null, 2)}\n`);

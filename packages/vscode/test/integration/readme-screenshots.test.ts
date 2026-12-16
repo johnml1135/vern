@@ -30,7 +30,6 @@ suite("README screenshots", () => {
     const m = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       workspace: string;
       project: string;
-      guide: string;
       story: { file: string };
       entries: { root: string };
     };
@@ -99,29 +98,11 @@ suite("README screenshots", () => {
     await shoot("words", "light");
 
     // Search again with the other Vern views out of the way, so its results have the sidebar's whole height.
-    const others = ["vern.words", "vern.rootFinder", "vern.guide"];
+    const others = ["vern.words", "vern.rootFinder"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.searchView.focus");
     await shoot("search", "light");
     for (const id of others) await vscode.commands.executeCommand(`${id}.focus`);
-
-    // The Guide preview of the sample's own Guide.
-    const gdoc = await vscode.workspace.openTextDocument(
-      vscode.Uri.file(join(m.workspace, m.guide)),
-    );
-    const gEditor = await vscode.window.showTextDocument(gdoc);
-    await vscode.commands.executeCommand("vern.guide.openPreview");
-    await until(() => api.guide.rpcCalls.includes("guide.current"), "the Guide preview", 60_000);
-    // The preview follows the editor's scroll position, and that races with the first draw: pin both to the top so
-    // two runs give the same picture.
-    // Scroll down and back so the preview gets a fresh scroll message that ends at the top.
-    gEditor.revealRange(new vscode.Range(40, 0, 40, 0), vscode.TextEditorRevealType.AtTop);
-    await sleep(1500);
-    gEditor.selection = new vscode.Selection(0, 0, 0, 0);
-    gEditor.revealRange(new vscode.Range(0, 0, 0, 0), vscode.TextEditorRevealType.AtTop);
-    await sleep(3000);
-    await shoot("guide", "light");
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 
     assert.deepStrictEqual(
       [...taken].sort(),
