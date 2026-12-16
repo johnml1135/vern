@@ -306,6 +306,17 @@ describe("SpellController lifecycle", () => {
     expect(t.c.findings(doc.key)).toEqual([]);
   });
 
+  it("a word put on a list while a run is in flight rechecks that document instead", async () => {
+    let release: () => void = () => {};
+    const t = setup({ gate: new Promise<void>((r) => (release = r)) });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    t.c.dropWords([doc], undefined, ["bad"]);
+    release();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.calls.words).toBe(2);
+  });
+
   it("a project change refreshes each document once, through the same runner", async () => {
     const t = setup();
     t.c.refresh([doc]);

@@ -24,6 +24,8 @@ function setup(
     holdAfter?: number;
     isActive?: (d: Doc) => boolean;
     order?: string[];
+    /** The ignore list the run reads (the test may add to it). */
+    ignore?: Set<string>;
   } = {},
 ) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text, visible };
@@ -77,7 +79,7 @@ function setup(
       return [s, e < 0 ? d.text.length : e + 1];
     },
     spellOf: async () => spell,
-    ignored: async () => new Set(),
+    ignored: async () => more.ignore ?? new Set(),
     publish: (_d, f) => published.push([...f]),
     clear: () => published.push([]),
     log: (l) => logs.push(l),
@@ -168,6 +170,28 @@ describe("SpellController checks the whole document: what is in view first, then
       [0, 9],
       [9, 27],
     ]);
+  });
+
+  it("a word put on a list drops its held findings and its not-known count with no new check", async () => {
+    const ignore = new Set<string>();
+    const t = setup(TEXT, [L1], { ignore });
+    t.c.schedule(t.doc);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(words(last(t.published))).toEqual(["bad1", "bad2", "bad3"]);
+    expect(last(t.shares)?.unknown).toBe(3);
+    const asks = t.checked.length;
+    const reads = t.ranges.length;
+
+    ignore.add("bad2");
+    t.c.dropWords([t.doc], "x", ["bad2"]);
+    expect(words(last(t.published))).toEqual(["bad1", "bad3"]);
+    expect(last(t.shares)?.unknown).toBe(2);
+    // A word of another language stays, and nothing was sent to PanGloss or read again.
+    t.c.dropWords([t.doc], "y", ["bad1"]);
+    expect(words(last(t.published))).toEqual(["bad1", "bad3"]);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.checked.length).toBe(asks);
+    expect(t.ranges.length).toBe(reads);
   });
 
   it("the share is complete only once the batches cover the document", async () => {

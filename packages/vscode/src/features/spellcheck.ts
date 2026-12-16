@@ -479,6 +479,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     );
   }
 
+  function dropListed(root: string, lang: string | undefined, words: readonly string[]): void {
+    controller.dropWords(
+      [...vscode.workspace.textDocuments]
+        .filter((d) => !d.isClosed && !deleted.has(d.uri.toString()) && rootOf(d.uri) === root)
+        .map(track),
+      lang,
+      words,
+    );
+  }
+
   const provider: vscode.CodeActionProvider = {
     async provideCodeActions(doc, _range, ctx, token) {
       const abort = new AbortController();
@@ -601,8 +611,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       deps.log(`Vern spell: could not write the ignore list: ${(e as Error).message}`);
       return;
     }
-    // The list is applied after the verdict: recheck the open documents, no new `check` is needed.
-    void refreshAll();
+    // A word on a list only removes findings: drop the held ones, no new `check` (a document mid-run is rechecked).
+    dropListed(root, lang, words);
     for (const word of words) ignoreChanged.fire(word);
   }
 
@@ -625,7 +635,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       deps.log(`Vern spell: could not write the word list: ${(e as Error).message}`);
       return;
     }
-    void refreshAll();
+    dropListed(root, lang, [word]);
     ignoreChanged.fire(word);
   };
 

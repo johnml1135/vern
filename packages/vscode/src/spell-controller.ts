@@ -235,7 +235,7 @@ interface Checked {
   /** Accepted words of the covered text with their deciding language and word characters. */
   accepted: { start: number; end: number; language: string; chars: number }[];
   /** Words the check judged not known, kept like `accepted` so an edit moves them (#230). */
-  unknown: { start: number; end: number }[];
+  unknown: { start: number; end: number; word: string; lang?: string }[];
   /** Some run answered (a PanGloss with `check` decided words), so an empty share is a real one. */
   answered: boolean;
   /** Everything must be read again (markup changed): coverage is dropped at the next run. */
@@ -373,6 +373,38 @@ export class SpellController<D extends SpellDoc> {
       this.schedule(d, 0);
     }
   }
+
+  /**
+   * Words were put on an ignore or word list: a list only removes findings, so drop the findings (and the not-known
+   * count) of those words in `lang` that are already held and publish, with no new `check`. A document whose run is in
+   * flight may hold an older list in that run, so it is rechecked instead.
+   */
+  dropWords(docs: readonly D[], lang: string | undefined, words: readonly string[]): void {
+    const set = new Set(words.map((w) => w.normalize("NFC")));
+    const listed = (f: { word: string; lang?: string | undefined }) => {
+      if ((f.lang ?? "") !== (lang ?? "")) return false;
+      const w = f.word.normalize("NFC");
+      return set.has(w) || set.has(w.toLowerCase());
+    };
+    for (const d of docs) {
+      const c = this.#checked.get(d.key);
+      if (this.#inRun.has(d.key) || !c) {
+        this.refresh([d]);
+        continue;
+      }
+      const findings = c.findings.filter((f) => !listed(f));
+      const unknown = c.unknown.filter((u) => !listed(u));
+      const changed = findings.length !== c.findings.length || unknown.length !== c.unknown.length;
+      c.findings = findings;
+      c.unknown = unknown;
+      if (!changed) continue;
+      this.#publish(d, findings);
+      this.#deps.accepted?.(d, this.#shareOf(d, c));
+    }
+  }
+
+  /** Keys of the documents whose check run is in progress (a run holds the lists it read at its start). */
+  readonly #inRun = new Set<string>();
 
   /** Forget a closed document. */
   close(doc: D): void {
@@ -541,11 +573,13 @@ export class SpellController<D extends SpellDoc> {
   }
 
   async #check(doc: D, signal: AbortSignal): Promise<void> {
+    this.#inRun.add(doc.key);
     try {
       await this.#checkRun(doc, signal);
     } finally {
       // An aborted run is followed by the run that aborted it, which asks again.
       if (!signal.aborted) {
+        this.#inRun.delete(doc.key);
         this.#activeRuns.delete(doc.key);
         this.#deps.settled?.(doc);
       }
@@ -721,7 +755,13 @@ export class SpellController<D extends SpellDoc> {
         accepted.set(language, e);
         acceptedWords.push({ start: w.start, end: w.end, language, chars: wordCharacters(w.text) });
       },
-      onUnknown: (w) => unknownWords.push({ start: w.start, end: w.end }),
+      onUnknown: (w) =>
+        unknownWords.push({
+          start: w.start,
+          end: w.end,
+          word: w.text,
+          ...(w.lang !== undefined ? { lang: w.lang } : {}),
+        }),
       onUnavailable: (p) => seen.set(p, true),
       // One language group lacking `check` outweighs another that answered: unavailable wins.
       onAvailable: (p) => {
