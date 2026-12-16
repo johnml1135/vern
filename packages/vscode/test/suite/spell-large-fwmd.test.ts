@@ -82,7 +82,7 @@ suite("vern spell check of a massive .fw.md", () => {
         },
       };
     };
-    await setSetting("vern.spell.enabled", false);
+    await setSetting("spell.enabled", false);
     const controlFile = join(
       mkdtempSync(join(tmpdir(), "vern-large-fwmd-control-")),
       "control.fw.md",
@@ -93,7 +93,7 @@ suite("vern spell check of a massive .fw.md", () => {
     await sleep(6000);
     const baseline = control.stop();
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await setSetting("vern.spell.enabled", true);
+    await setSetting("spell.enabled", true);
 
     const run = watch();
     try {
