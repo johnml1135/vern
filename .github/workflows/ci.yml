@@ -65,7 +65,17 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: xvfb-run -a npm run test:vscode
+      - name: ImageMagick and the pinned Tamil fonts for the live editor's walkthrough pictures
+        run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick fonts-noto-core
+          scripts/install-picture-fonts.sh
+      - run: xvfb-run -a -s "-screen 0 1440x900x24" npm run test:vscode
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: vscode-screens
+          path: test-results/screens
+          if-no-files-found: warn
 
   integration:
     # The definition of done's integration test (#218): the pinned PanGloss and the public tam sample on a generated
