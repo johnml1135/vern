@@ -1,5 +1,5 @@
 {
-  "name": "noop",
+  "name": "probe",
   "publisher": "vern-test",
   "version": "0.0.0",
   "engines": {
@@ -8,5 +8,5 @@
   "activationEvents": [
     "*"
   ],
-  "main": "./noop.js"
+  "main": "./ext.js"
 }

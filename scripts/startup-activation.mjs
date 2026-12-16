@@ -1,17 +1,23 @@
 // The real-window test of #482: Vern starts with VS Code and does nothing until a project is chosen.
-//   xvfb-run -a node scripts/startup-activation.mjs      (never on a real desktop; needs a built extension,
-//   the pinned PanGloss at packages/vscode/dist/bin or $PANGLOSS_BIN, and the public tam sample)
+//   xvfb-run -a node scripts/startup-activation.mjs      (never on a real desktop; needs out/vern-<target>.vsix from
+//   `npm run package`, the pinned PanGloss at packages/vscode/dist/bin or $PANGLOSS_BIN, and the public tam sample)
 // Windows, each a fresh launch with nothing touched (no sidebar, no command):
-//   baseline  a do-nothing extension, for the cost of the window itself
+//   baseline  no Vern installed, for the cost of the window itself
 //   noproject Vern, a folder, no project: active, nothing started, no PanGloss, no squiggle, no status text
 //   project   Vern, the same folder with the sample chosen: a squiggle on the planted misspelling, no click
-// Why not a test-cli test: a window restores the saved project while the extension activates, before test code
-// runs, so a test cannot be the one that chose it. A first window (mode "prep") chooses the project and stays 3 s;
-// the "project" window reuses its user-data dir. Prints the start-up numbers; exits 1 on a failed assertion.
+// Why not a test-cli test: a test window (runTests) keeps its storage in memory, so a saved project can be neither
+// kept nor started with, and the extension restores it while it activates, before any test code runs. Here each
+// window is a plain launch of the packaged vsix with a small probe extension that observes and quits the window the
+// normal way, which writes its storage. A first window (mode "prep") chooses the project; the "project" window reuses
+// its user-data dir. Prints the start-up numbers; exits 1 on a failed assertion.
+import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runTests } from "@vscode/test-electron";
+import {
+  downloadAndUnzipVSCode,
+  resolveCliArgsFromVSCodeExecutablePath,
+} from "@vscode/test-electron";
 import { ensureTamSample } from "../packages/vscode/test/fixtures/tam-sample.ts";
 
 if (!process.env.DISPLAY) {
@@ -22,9 +28,12 @@ const root = resolve(import.meta.dirname, "..");
 const ext = join(root, "packages/vscode");
 const key = `${process.platform}-${process.arch}`;
 const binary = process.env.PANGLOSS_BIN ?? join(ext, "dist/bin", `pangloss-${key}`);
-for (const need of [join(ext, "dist/extension.cjs"), binary])
+const vsix = join(root, "out", `vern-${key}.vsix`);
+for (const need of [vsix, binary])
   if (!existsSync(need)) {
-    console.error(`missing ${need}: run npm run build and node scripts/fetch-pangloss.mjs ${key}`);
+    console.error(
+      `missing ${need}: run npm run package -- ${key} 0.0.0 after fetch-pangloss.mjs ${key}`,
+    );
     process.exit(2);
   }
 
@@ -38,36 +47,67 @@ writeFileSync(file, "சென்றான் தட்டச செல்வா
 const userRoot = mkdtempSync(join(work, "userroot-"));
 const reps = Number(process.env.VERN_STARTUP_REPS ?? 3);
 
-async function launch(name, { extensionPath, userData, ...scenario }) {
+const executable = await downloadAndUnzipVSCode(process.env.VSCODE_VERSION ?? "stable");
+const [cli, ...cliArgs] = resolveCliArgsFromVSCodeExecutablePath(executable);
+const withVern = mkdtempSync(join(work, "exts-vern-"));
+const without = mkdtempSync(join(work, "exts-none-"));
+const installed = spawnSync(
+  cli,
+  [
+    ...cliArgs,
+    "--extensions-dir",
+    withVern,
+    "--user-data-dir",
+    mkdtempSync(join(work, "ud-i-")),
+    "--install-extension",
+    vsix,
+  ],
+  { encoding: "utf8" },
+);
+if (installed.status !== 0)
+  throw new Error(`install failed: ${installed.stderr || installed.stdout}`);
+
+async function launch(name, { vern, userData, ...scenario }) {
   const out = join(work, `${name}.json`);
-  await runTests({
-    extensionDevelopmentPath: extensionPath,
-    extensionTestsPath: join(ext, "test/startup/probe.cjs"),
-    extensionTestsEnv: {
-      VERN_STARTUP_CASE: JSON.stringify({ name, out, binary, ...scenario }),
-      VERN_USER_CONFIG_ROOT: userRoot,
-    },
-    launchArgs: [
-      folder,
-      "--user-data-dir",
-      userData,
-      "--extensions-dir",
-      mkdtempSync(join(work, "exts-")),
-      "--disable-extensions",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--disable-workspace-trust",
-      "--skip-welcome",
-      "--skip-release-notes",
-    ],
+  await new Promise((done) => {
+    const child = spawn(
+      executable,
+      [
+        folder,
+        `--extensionDevelopmentPath=${join(ext, "test/startup/probe")}`,
+        "--extensions-dir",
+        vern ? withVern : without,
+        "--user-data-dir",
+        userData,
+        "--disable-gpu",
+        "--no-sandbox",
+        "--disable-workspace-trust",
+        "--skip-welcome",
+        "--skip-release-notes",
+        "--disable-telemetry",
+      ],
+      {
+        stdio: "ignore",
+        env: {
+          ...process.env,
+          VERN_STARTUP_CASE: JSON.stringify({ name, out, binary, ...scenario }),
+          VERN_USER_CONFIG_ROOT: userRoot,
+        },
+      },
+    );
+    const timer = setTimeout(() => child.kill("SIGKILL"), 150_000);
+    child.on("exit", () => {
+      clearTimeout(timer);
+      done();
+    });
   });
+  if (!existsSync(out)) throw new Error(`${name}: the window wrote no result`);
   return JSON.parse(readFileSync(out, "utf8"));
 }
 
-// `--disable-extensions` keeps the user's own out; the development extension is still loaded.
 const prepData = mkdtempSync(join(work, "ud-prep-"));
 const prep = await launch("prep", {
-  extensionPath: ext,
+  vern: true,
   userData: prepData,
   mode: "prep",
   project: sample.project,
@@ -85,12 +125,11 @@ const fresh = (withProject) => {
   }
   return d;
 };
-const noopPath = join(ext, "test/startup/noop");
 const rows = { baseline: [], noproject: [], project: [] };
 for (let i = 1; i <= reps; i++) {
   rows.baseline.push(
     await launch(`baseline-${i}`, {
-      extensionPath: noopPath,
+      vern: false,
       userData: fresh(false),
       mode: "measure",
       idleMs: 6000,
@@ -98,7 +137,7 @@ for (let i = 1; i <= reps; i++) {
   );
   rows.noproject.push(
     await launch(`noproject-${i}`, {
-      extensionPath: ext,
+      vern: true,
       userData: fresh(false),
       mode: "measure",
       idleMs: 6000,
@@ -108,7 +147,7 @@ for (let i = 1; i <= reps; i++) {
   );
   rows.project.push(
     await launch(`project-${i}`, {
-      extensionPath: ext,
+      vern: true,
       userData: fresh(true),
       mode: "measure",
       idleMs: 6000,
