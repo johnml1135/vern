@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -59,6 +60,8 @@ import type { RootFinderController } from "./root-finder-controller.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
+import { noticeLegacyLists } from "./spell-notices.ts";
+import { ProjectScoped, projectChosen } from "./startup.ts";
 import { grammarChangeStatus, type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
 import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
@@ -98,6 +101,8 @@ export interface VernApi {
   loadedProjects(): readonly LoadedState[];
   /** The status bar's current text. */
   statusText(): string;
+  /** True while the things that run only with a chosen project are started (#482). */
+  projectScopedRunning(): boolean;
   /** The "changed in FieldWorks" status item as shown now (text and tooltip), or undefined while it is hidden. For tests (#327). */
   grammarChangeStatus(): { text: string; tooltip: string } | undefined;
   /** The extra grammar projects of `vern.grammarProjects` as last synced: each source and the cached copy Vern reads. For tests (#336). */
@@ -159,11 +164,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     show: (preserve?: boolean) => channel.show(preserve),
     dispose: () => channel.dispose(),
   };
-  const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-  statusItem.command = "vern.pickProject";
+  // The status items exist only while a project is chosen (#482): `scoped` below makes and disposes them.
+  let statusItem: vscode.StatusBarItem | undefined;
   // Says the open project changed in FieldWorks (#327); hidden otherwise. A click is the reload.
-  const changeItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 51);
-  changeItem.command = "vern.reloadProject";
+  let changeItem: vscode.StatusBarItem | undefined;
+  let hintItem: vscode.StatusBarItem | undefined;
   // The open project's tracker is the session's; the extras have a set of their own (#336). The item lists both.
   const extraChanges = new GrammarChangeSet({
     now: () => Date.now(),
@@ -184,6 +189,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         time: change.kind === "current" ? "" : time(change.since),
       })),
     );
+    if (!changeItem) return;
     if (!v) {
       changeItem.hide();
       return;
@@ -254,6 +260,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     }));
   const lexiconNotices = new LexiconNotices();
   const render = () => {
+    if (!statusItem) return;
     const v = statusView(loadedStates(), project(), lexiconNotices.list());
     statusItem.text = v.text;
     statusItem.tooltip = v.tooltip;
@@ -306,7 +313,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
           : `Vern: PanGloss refused the spelling dictionaries (${message}). None is used for this project.`,
       ),
   });
-  render();
 
   /** The open project's cached copy and index, as a catalog entry. */
   const openGrammar = () =>
@@ -379,10 +385,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         );
   }
   // Where file events are unreliable (WSL, network drives) a light look while the window has focus catches the rest.
-  const extraPoll = setInterval(() => {
-    if (vscode.window.state.focused) void extraChanges.check();
-  }, POLL_MS);
-  extraPoll.unref();
+  const pollExtras = (): vscode.Disposable => {
+    const timer = setInterval(() => {
+      if (vscode.window.state.focused) void extraChanges.check();
+    }, POLL_MS);
+    timer.unref();
+    return { dispose: () => clearInterval(timer) };
+  };
 
   /**
    * The open project and the extras as last synced (at start, when the setting changes, and at each
@@ -422,18 +431,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     };
   }
 
-  const hintItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
   const engineHint = new EngineHint({
     show: (message) => {
+      if (!hintItem) return;
       hintItem.text = "$(warning) Vern engine";
       hintItem.tooltip = `${message} Hover and cursor follow stay empty until the engine recovers; the Vern output channel has the details.`;
       hintItem.show();
     },
-    hide: () => hintItem.hide(),
+    hide: () => hintItem?.hide(),
   });
-  hintItem.command = "vern.showOutput";
   context.subscriptions.push(
-    hintItem,
     vscode.commands.registerCommand("vern.showOutput", () => output.show(true)),
   );
   const defaultOf = () => {
@@ -484,11 +491,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   context.subscriptions.push(
     output,
-    statusItem,
-    changeItem,
     {
       dispose: () => {
-        clearInterval(extraPoll);
         for (const w of extraWatchers.values()) w.dispose();
       },
     },
@@ -588,20 +592,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     languagesChanged.fire();
     void engineSession.configFilesChanged().then((reset) => reset && analysis?.invalidate());
   };
-  const configWatcher = vscode.workspace.createFileSystemWatcher(
-    new vscode.RelativePattern(vscode.Uri.file(userConfigRoot()), CONFIG_FILE),
-  );
-  const workspaceWatcher = vscode.workspace.createFileSystemWatcher(`**/${CONFIG_FILE}`);
-  for (const w of [configWatcher, workspaceWatcher]) {
-    w.onDidChange(configChanged);
-    w.onDidCreate(configChanged);
-    w.onDidDelete(configChanged);
-  }
-  context.subscriptions.push(
-    configWatcher,
-    workspaceWatcher,
-    vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
-  );
+  const watchConfigFiles = (): vscode.Disposable[] => {
+    const configWatcher = vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(userConfigRoot()), CONFIG_FILE),
+    );
+    const workspaceWatcher = vscode.workspace.createFileSystemWatcher(`**/${CONFIG_FILE}`);
+    for (const w of [configWatcher, workspaceWatcher]) {
+      w.onDidChange(configChanged);
+      w.onDidCreate(configChanged);
+      w.onDidDelete(configChanged);
+    }
+    return [configWatcher, workspaceWatcher];
+  };
+  context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(configChanged));
 
   analysis = registerAnalysis(context, {
     ensureEngine,
@@ -716,16 +719,62 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       () => engineReady.fire(),
       (e: unknown) => output.appendLine(`Vern: cannot open grammar projects: ${String(e)}`),
     );
+  const listedProjects = () =>
+    vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+
+  const statusItems = (): vscode.Disposable => {
+    statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
+    statusItem.command = "vern.pickProject";
+    changeItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 51);
+    changeItem.command = "vern.reloadProject";
+    hintItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
+    hintItem.command = "vern.showOutput";
+    const items = [statusItem, changeItem, hintItem];
+    render();
+    renderChanges();
+    return {
+      dispose: () => {
+        for (const i of items) i.dispose();
+        statusItem = changeItem = hintItem = undefined;
+      },
+    };
+  };
+  // Everything that runs only while a project is chosen (#482), started and stopped together.
+  const scoped = new ProjectScoped(() => [
+    statusItems(),
+    pollExtras(),
+    ...watchConfigFiles(),
+    spell.watchLists(),
+  ]);
+  context.subscriptions.push(scoped);
+  const syncScoped = () => {
+    const wasRunning = scoped.running;
+    scoped.update(projectChosen(project(), listedProjects()));
+    if (scoped.running && !wasRunning) {
+      sweepBackups();
+      void noticeLegacyLists({
+        roots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
+        memento: context.workspaceState,
+        exists: existsSync,
+        show: (m) => void vscode.window.showInformationMessage(m),
+      });
+    }
+  };
+  syncScoped();
   resync();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration("vern.grammarProjects")) resync();
+      if (e.affectsConfiguration("vern.grammarProjects")) {
+        syncScoped();
+        resync();
+      }
     }),
   );
 
   async function openPicked(path: string): Promise<boolean> {
     if (!(await session.open(path))) return false;
     await state.update(PROJECT_KEY, path);
+    syncScoped();
     return true;
   }
 
@@ -783,8 +832,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** Unpacked FieldWorks backups: Vern's own copies, one folder per backup (#307). */
   const backupsFolder = join(context.globalStorageUri.fsPath, "backups");
 
-  // A crash mid-unpack leaves a `.partial-*` folder; the next start sweeps the old ones (#312).
-  void sweepPartialBackups(backupsFolder).catch(() => undefined);
+  // A crash mid-unpack leaves a `.partial-*` folder; the next start with a project sweeps the old ones (#312).
+  const sweepBackups = () => void sweepPartialBackups(backupsFolder).catch(() => undefined);
 
   const formatMegabytes = (bytes: number) =>
     bytes >= 1024 * 1024 * 1024
@@ -999,7 +1048,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     outputTrace: () => trace,
     settingsHandled: () => settingsHandled,
     loadedProjects: loadedStates,
-    statusText: () => String(statusItem.text),
+    statusText: () => String(statusItem?.text ?? ""),
+    projectScopedRunning: () => scoped.running,
     grammarChangeStatus: () => {
       const v = grammarChangeStatus(
         [

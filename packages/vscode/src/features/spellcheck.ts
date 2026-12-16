@@ -40,7 +40,7 @@ import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, wordsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
 import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
-import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
+import { noticeGuessOnce } from "../spell-notices.ts";
 import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
 import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
 import {
@@ -86,6 +86,8 @@ export interface SpellDeps {
 }
 
 export interface SpellFeature {
+  /** Starts the watchers of the word lists and of deleted files; dispose to stop them. The host calls it once a project is chosen (#482). */
+  watchLists(): vscode.Disposable;
   /** Findings of the last run per document uri: all of them, whatever VS Code is given as diagnostics (#283). */
   findings(uri: vscode.Uri): readonly SpellFinding[];
   /** How many findings VS Code holds as diagnostics for the document: all of them up to `MARKER_WINDOW`, else the window around what is shown. */
@@ -797,7 +799,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   registerActions();
 
   // The lists are plain files people may edit or commit: reload them when one changes.
-  const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/{ignore,words}.*.txt");
   const listChanged = () => {
     lists.invalidate();
     wordLists.invalidate();
@@ -820,14 +821,22 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       docs.delete(k);
     }
   };
-  const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
+  /** The two file watchers; the caller starts them once a project is chosen and disposes them with it (#482). */
+  const watchLists = (): vscode.Disposable => {
+    const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/{ignore,words}.*.txt");
+    const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
+    return vscode.Disposable.from(
+      watcher,
+      watcher.onDidChange(listChanged),
+      watcher.onDidCreate(listChanged),
+      watcher.onDidDelete(listChanged),
+      deleteWatcher,
+      deleteWatcher.onDidDelete((uri) => forgetUri(uri)),
+    );
+  };
 
   context.subscriptions.push(
     collection,
-    watcher,
-    watcher.onDidChange(listChanged),
-    watcher.onDidCreate(listChanged),
-    watcher.onDidDelete(listChanged),
     vscode.commands.registerCommand(IGNORE_COMMAND, ignoreWord),
     vscode.commands.registerCommand(ADD_WORD_COMMAND, addWord),
     vscode.commands.registerCommand(
@@ -891,8 +900,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.workspace.onDidRenameFiles((e) => {
       for (const f of e.files) forgetUri(f.oldUri);
     }),
-    deleteWatcher,
-    deleteWatcher.onDidDelete(forgetUri),
     deps.onEngineChange(() => void refreshAll()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerActions();
@@ -907,14 +914,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }),
   );
   void refreshAll();
-  void noticeLegacyLists({
-    roots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
-    memento: context.workspaceState,
-    exists: existsSync,
-    show: (m) => void vscode.window.showInformationMessage(m),
-  });
 
   return {
+    watchLists,
     findings: (uri) => controller.findings(uri.toString()),
     markedOf: (uri) => marked.get(uri.toString())?.indexes.length ?? 0,
     refreshAll,

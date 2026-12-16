@@ -42,7 +42,8 @@ export function register(
   let setting: { kind: string; id?: string } = { kind: "explain" };
   function update(): void {
     const doc = vscode.window.activeTextEditor?.document;
-    const reason = doc ? statusReasonOf(facts(doc)) : undefined;
+    // With no project chosen Vern shows nothing (#482).
+    const reason = doc && deps.hasProject() ? statusReasonOf(facts(doc)) : undefined;
     if (!reason) {
       item.hide();
       return;

@@ -41,7 +41,9 @@
   "engines": {
     "vscode": "^1.100.0"
   },
-  "activationEvents": [],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "contributes": {
     "walkthroughs": [
       {
