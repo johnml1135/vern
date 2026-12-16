@@ -46,7 +46,7 @@ if (args.includes("--describe")) {
 `;
 
 suite("vern Ignore word in a real window", () => {
-  test("removes the word's squiggles and sends PanGloss no check, also after the list file's change event", async function () {
+  test("removes the word's squiggles and sends PanGloss no check, also after the list file's change event, on the witness", async function () {
     if (!bin || !witness) return this.skip();
     this.timeout(240_000);
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
