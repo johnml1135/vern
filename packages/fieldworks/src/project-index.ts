@@ -4,16 +4,10 @@ import { type LdmlInfo, readLdml } from "./ldml.ts";
 import type {
   Allomorph,
   Entry,
-  FwReference,
-  FwText,
-  Guide,
-  GuideItem,
   IndexCounts,
   Msa,
   MultiStr,
-  Paragraph,
   PartOfSpeech,
-  Run,
   Sense,
   SpellingStatus,
   Wordform,
@@ -50,30 +44,7 @@ const CLASSES: ReadonlySet<string> = new Set([
   "PartOfSpeech",
   "MoInflClass",
   "WfiWordform",
-  "Text",
-  "StText",
-  "StTxtPara",
-  "Segment",
-  "CmPossibilityList",
-  "CmPossibility",
-  "CmCustomItem",
 ]);
-
-/** The name of the custom list Motif keeps the Grammar Guide in (ADR 0005 D1). */
-const GUIDE_LIST_NAME = "Grammar Guide";
-
-interface RawPossibility {
-  id: string;
-  abbreviation: MultiStr;
-  name: MultiStr;
-  discussion?: string;
-  subs: string[];
-}
-interface RawList {
-  id: string;
-  name: MultiStr;
-  possibilities: string[];
-}
 
 interface MorphType {
   name: MultiStr;
@@ -123,15 +94,6 @@ export class ProjectIndex {
   private readonly msaOwner = new Map<string, string>();
   private readonly inflClassNames = new Set<string>();
   private readonly wordformList: Wordform[] = [];
-  private readonly textObjs = new Map<string, { title: MultiStr; contents?: string }>();
-  private readonly stTexts = new Map<string, string[]>();
-  private readonly paras = new Map<string, Paragraph>();
-  /** Segment guid to its paragraph and start offset. */
-  private readonly segments = new Map<string, { para: string; begin: number }>();
-  /** StText guid to the Text that owns it. */
-  private readonly stTextOwner = new Map<string, string>();
-  private readonly lists = new Map<string, RawList>();
-  private readonly possibilities = new Map<string, RawPossibility>();
   private lang = {
     vern: [] as WsId[],
     analysis: [] as WsId[],
@@ -257,48 +219,6 @@ export class ProjectIndex {
           spellingStatus: SPELLING[f("SpellingStatus")?.val ?? "0"] ?? "unknown",
         });
         break;
-      case "Text":
-        this.textObjs.set(o.guid, { title: multi("Name"), contents: refs("Contents")[0] });
-        break;
-      case "StText":
-        this.stTexts.set(o.guid, refs("Paragraphs"));
-        if (o.ownerGuid) this.stTextOwner.set(o.guid, o.ownerGuid);
-        break;
-      case "StTxtPara": {
-        const { namedStyle, ...rest } = f("StyleRules")?.prop ?? {};
-        this.paras.set(o.guid, {
-          id: o.guid,
-          runs: f("Contents")?.runs ?? [],
-          ...(namedStyle && { style: namedStyle }),
-          ...(Object.keys(rest).length && { props: rest }),
-        });
-        break;
-      }
-      case "Segment":
-        if (o.ownerGuid) {
-          this.segments.set(o.guid, {
-            para: o.ownerGuid,
-            begin: Number.parseInt(f("BeginOffset")?.val ?? "0", 10) || 0,
-          });
-        }
-        break;
-      case "CmPossibilityList":
-        this.lists.set(o.guid, {
-          id: o.guid,
-          name: multi("Name"),
-          possibilities: refs("Possibilities"),
-        });
-        break;
-      case "CmPossibility":
-      case "CmCustomItem":
-        this.possibilities.set(o.guid, {
-          id: o.guid,
-          abbreviation: multi("Abbreviation"),
-          name: multi("Name"),
-          discussion: refs("Discussion")[0],
-          subs: refs("SubPossibilities"),
-        });
-        break;
     }
   }
 
@@ -311,8 +231,6 @@ export class ProjectIndex {
       partsOfSpeech: this.pos.size,
       morphTypes: this.morphTypes.size,
       wordforms: this.wordformList.length,
-      texts: this.textObjs.size,
-      paragraphs: this.paras.size,
     };
   }
 
@@ -523,138 +441,6 @@ export class ProjectIndex {
     return this.wordformList;
   }
 
-  private refTargets: Map<string, { kind: string; id: string }> | undefined;
-  /** Lower-case guid to what it names, built once on first use so a lookup is O(1). */
-  private referenceTargets(): Map<string, { kind: string; id: string }> {
-    if (!this.refTargets) {
-      const m = new Map<string, { kind: string; id: string }>();
-      for (const id of this.textObjs.keys()) m.set(id.toLowerCase(), { kind: "text", id });
-      for (const id of this.paras.keys()) m.set(id.toLowerCase(), { kind: "paragraph", id });
-      for (const id of this.segments.keys()) m.set(id.toLowerCase(), { kind: "segment", id });
-      this.refTargets = m;
-    }
-    return this.refTargets;
-  }
-
-  /**
-   * What a Guide link's guid names in a text, read only: a Text (its first `maxParagraphs` paragraphs), one
-   * paragraph, or one segment of a paragraph. Undefined for any other object.
-   */
-  resolveReference(guid: string, maxParagraphs = 5): FwReference | undefined {
-    const target = this.referenceTargets().get(guid.toLowerCase());
-    const find = <T>(m: Map<string, T>, kind: string): [string, T] | undefined => {
-      const id = target?.kind === kind ? target.id : undefined;
-      const v = id === undefined ? undefined : m.get(id);
-      return id !== undefined && v !== undefined ? [id, v] : undefined;
-    };
-    const textOf = (stText: string | undefined) => {
-      const owner = stText && this.stTextOwner.get(stText);
-      const text = owner ? this.textObjs.get(owner) : undefined;
-      return owner && text ? { id: owner, title: text.title, stText: stText as string } : undefined;
-    };
-    const stOfPara = (para: string) => {
-      for (const [st, ps] of this.stTexts) if (ps.includes(para)) return st;
-      return undefined;
-    };
-    const text = find(this.textObjs, "text");
-    if (text) {
-      const all = (text[1].contents && this.stTexts.get(text[1].contents)) || [];
-      const shown = all.slice(0, maxParagraphs).flatMap((id) => this.paras.get(id) ?? []);
-      return {
-        guid: text[0],
-        kind: "text",
-        textId: text[0],
-        textTitle: text[1].title,
-        paragraphs: shown,
-        omitted: Math.max(0, all.length - maxParagraphs),
-      };
-    }
-    const para = find(this.paras, "paragraph");
-    if (para) {
-      const t = textOf(stOfPara(para[0]));
-      if (!t) return undefined;
-      return {
-        guid: para[0],
-        kind: "paragraph",
-        textId: t.id,
-        textTitle: t.title,
-        paragraphNumber: (this.stTexts.get(t.stText) ?? []).indexOf(para[0]) + 1,
-        paragraphs: [para[1]],
-        omitted: 0,
-      };
-    }
-    const seg = find(this.segments, "segment");
-    if (seg) {
-      const p = this.paras.get(seg[1].para);
-      const t = textOf(stOfPara(seg[1].para));
-      if (!p || !t) return undefined;
-      const begins = [...this.segments.values()]
-        .filter((x) => x.para === seg[1].para)
-        .map((x) => x.begin)
-        .sort((a, b) => a - b);
-      const at = begins.indexOf(seg[1].begin);
-      const end = begins[at + 1] ?? Number.POSITIVE_INFINITY;
-      return {
-        guid: seg[0],
-        kind: "segment",
-        textId: t.id,
-        textTitle: t.title,
-        paragraphNumber: (this.stTexts.get(t.stText) ?? []).indexOf(seg[1].para) + 1,
-        segmentNumber: at + 1,
-        paragraphs: [{ ...p, runs: sliceRuns(p.runs, seg[1].begin, end) }],
-        omitted: 0,
-      };
-    }
-    return undefined;
-  }
-
-  texts(): FwText[] {
-    const out: FwText[] = [];
-    for (const [id, t] of this.textObjs) {
-      const paragraphs: Paragraph[] = [];
-      for (const pid of (t.contents && this.stTexts.get(t.contents)) || []) {
-        const p = this.paras.get(pid);
-        if (p) paragraphs.push(p);
-      }
-      out.push({ id, title: t.title, paragraphs });
-    }
-    return out;
-  }
-
-  /**
-   * The Grammar Guide, read-only (L12): the possibility list named "Grammar Guide", its items depth-first,
-   * each with its Discussion paragraphs. Undefined when the project has no such list.
-   */
-  guide(): Guide | undefined {
-    const list = [...this.lists.values()].find((l) =>
-      Object.values(l.name).some((n) => n.trim() === GUIDE_LIST_NAME),
-    );
-    if (!list) return undefined;
-    const items: GuideItem[] = [];
-    const seen = new Set<string>();
-    const visit = (id: string, depth: number, parentId?: string) => {
-      const p = this.possibilities.get(id);
-      if (!p || seen.has(id)) return;
-      seen.add(id);
-      const paragraphs: Paragraph[] = [];
-      for (const pid of (p.discussion && this.stTexts.get(p.discussion)) || []) {
-        const para = this.paras.get(pid);
-        if (para) paragraphs.push(para);
-      }
-      items.push({
-        id,
-        abbreviation: firstValue(p.abbreviation),
-        name: p.name,
-        depth,
-        ...(parentId && { parentId }),
-        paragraphs,
-      });
-      for (const sub of p.subs) visit(sub, depth + 1, id);
-    };
-    for (const id of list.possibilities) visit(id, 1);
-    return { listId: list.id, name: list.name, items };
-  }
-
   /** Load problems a user should see: writing systems whose LDML could not be read. */
   problems(): string[] {
     return this.ws().flatMap((w) => (w.ldmlProblem ? [w.ldmlProblem] : []));
@@ -725,19 +511,4 @@ const SAFE_WS_TAG = /^[A-Za-z0-9][A-Za-z0-9-]*$/;
  */
 function wsList(field: { unis: string[] } | undefined): WsId[] {
   return (field?.unis ?? []).flatMap((u) => u.split(/\s+/).filter(Boolean));
-}
-
-const firstValue = (m: MultiStr): string => Object.values(m)[0] ?? "";
-
-/** The runs' text from `begin` to `end` (UTF-16 offsets into the paragraph), each run keeping its writing system and attributes. */
-export function sliceRuns(runs: Run[], begin: number, end: number): Run[] {
-  const out: Run[] = [];
-  let at = 0;
-  for (const r of runs) {
-    const from = Math.max(begin, at);
-    const to = Math.min(end, at + r.text.length);
-    if (to > from) out.push({ ...r, text: r.text.slice(from - at, to - at) });
-    at += r.text.length;
-  }
-  return out;
 }

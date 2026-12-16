@@ -86,55 +86,6 @@ export interface Run {
   attrs?: Record<string, string>;
 }
 
-export interface Paragraph {
-  id: string;
-  runs: Run[];
-  /** The paragraph's `namedStyle`, when its StyleRules name one. */
-  style?: string;
-  /** The other `<Prop>` attributes of the paragraph's StyleRules. */
-  props?: Record<string, string>;
-}
-
-/** One item of the "Grammar Guide" possibility list: a part (depth 1) or a section below it. */
-export interface GuideItem {
-  id: string;
-  /** The `GDR-n` abbreviation Motif numbers sections with; empty for an unnumbered part. */
-  abbreviation: string;
-  name: MultiStr;
-  depth: number;
-  parentId?: string;
-  /** The item's Discussion text, as FieldWorks paragraphs (styled runs). */
-  paragraphs: Paragraph[];
-}
-
-export interface Guide {
-  listId: string;
-  name: MultiStr;
-  /** Depth-first: a part, then its sections. */
-  items: GuideItem[];
-}
-
-export interface FwText {
-  id: string;
-  title: MultiStr;
-  paragraphs: Paragraph[];
-}
-
-/** A text, paragraph or segment a Guide link names, read from the project; never written back. */
-export interface FwReference {
-  guid: string;
-  kind: "text" | "paragraph" | "segment";
-  textId: string;
-  textTitle: MultiStr;
-  /** 1-based, for a paragraph or segment. */
-  paragraphNumber?: number;
-  /** 1-based within its paragraph. */
-  segmentNumber?: number;
-  paragraphs: Paragraph[];
-  /** Paragraphs of a Text left out to keep the preview short. */
-  omitted: number;
-}
-
 export interface IndexCounts {
   entries: number;
   senses: number;
@@ -143,6 +94,4 @@ export interface IndexCounts {
   partsOfSpeech: number;
   morphTypes: number;
   wordforms: number;
-  texts: number;
-  paragraphs: number;
 }
