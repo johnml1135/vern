@@ -62,8 +62,6 @@ export interface SpellDeps {
   analysis(): AnalysisFeature | undefined;
   /** A project's engine for work nobody asked for: failures are logged, never shown. */
   quietEngine(project?: string): Promise<PanGlossEngine | undefined>;
-  /** The roots file holds entries vern supplies to this project's session, so PanGloss never uses its screen. */
-  suppliedRoots(project: string): boolean;
   /** A project is open (spell checking waits for one). */
   hasProject(): boolean;
   /** The open project or the engine changed. */
@@ -154,7 +152,7 @@ const diagSeverity = (s: SpellSeverity): vscode.DiagnosticSeverity =>
         ? vscode.DiagnosticSeverity.Hint
         : vscode.DiagnosticSeverity.Information;
 
-/** What `suggest` is asked for: total wall clock (serve takes 1..10,000 ms) and the list length (1..50). */
+/** What the spell engine is asked for: the stems deadline (serve takes 1..10,000 ms) and the correction list length (1..50). */
 const suggestSettings = () => {
   const c = vscode.workspace.getConfiguration("vern.spell");
   return {
@@ -291,7 +289,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       cache,
       ...suggestSettings(),
       costTable: (lang) => deps.keyboard?.costTable(project, lang),
-      suppliedRoots: () => deps.suppliedRoots(project),
       log: deps.log,
     });
   }

@@ -4,8 +4,6 @@ export { utf16Range } from "./positions.ts";
 export {
   BACKGROUND_BATCH,
   DEFAULT_BATCH,
-  PREPARING_MAX_ASKS,
-  PREPARING_MAX_MS,
   refusedByPanGloss,
   SpellCache,
   SpellEngine,

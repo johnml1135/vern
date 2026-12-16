@@ -20,7 +20,7 @@ VS Code builds a menu once, from what the provider returns, and has no way to ch
 
 - PanGloss stopped at its time limit without finishing: you see the list it had, with no "Still looking" entry, also when you open the menu again on that word. Editing the word starts afresh.
 - You edited the word, or closed the file: nothing is shown for the old word and nothing is written to the Output.
-- PanGloss does not send a first answer (an older one): one answer after `vern.spell.suggest.timeoutMs`, as before. A current PanGloss gives its own times, and the setting has no effect.
+- Vern asks for the times PanGloss recommends itself (`ready.suggestStaging`). `vern.spell.suggest.timeoutMs` no longer bounds corrections; it bounds the Added-stem choices.
 
 ## Pictures
 

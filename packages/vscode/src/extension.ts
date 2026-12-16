@@ -663,7 +663,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     dictionaryFlag: () => engineSession.dictionaryFlag(),
     analysis: () => analysis,
     quietEngine,
-    suppliedRoots: (project) => (rootsOf(project)?.entries.length ?? 0) > 0,
     hasProject: () => session.project !== undefined && session.index !== undefined,
     defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
     vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),

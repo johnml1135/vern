@@ -263,7 +263,6 @@ function setup(
       }) as never,
     quietEngine: async () => (h.state.noEngine ? undefined : engine),
     hasProject: () => true,
-    suppliedRoots: () => false,
     onEngineChange: (fn: () => void) => {
       engineChanged.push(fn);
       return { dispose: () => {} };

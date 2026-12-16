@@ -7,8 +7,6 @@ import {
   type CheckVerdict,
   FakeEngine,
   type PanGlossEngine,
-  PREPARING_MAX_ASKS,
-  PREPARING_MAX_MS,
   type Result,
   ServeEngine,
   SpellCache,
@@ -372,26 +370,15 @@ describe("suggest settings and slow mode", () => {
     return e;
   };
 
-  it("sends timeoutMs and maxSuggestions with suggest, 1000 ms and 10 by default", async () => {
+  it("sends maxSuggestions, 10 by default, and no timeout or edit cap of its own", async () => {
     const e = await loaded();
     await new SpellEngine(e).suggestions("kitbu");
-    expect(e.suggestCalls[0]).toMatchObject({ timeoutMs: 1000, maxSuggestions: 10 });
+    expect(e.suggestCalls[0]).toMatchObject({ maxSuggestions: 10 });
     expect(e.suggestCalls[0]).not.toHaveProperty("maxEdits");
-    await new SpellEngine(e, { timeoutMs: 250, maxSuggestions: 3 }).suggestions("kitbu");
-    expect(e.suggestCalls[1]).toMatchObject({ timeoutMs: 250, maxSuggestions: 3 });
+    expect(e.suggestCalls[0]).not.toHaveProperty("timeoutMs");
+    await new SpellEngine(e, { maxSuggestions: 3 }).suggestions("kitbu");
+    expect(e.suggestCalls[1]).toMatchObject({ maxSuggestions: 3 });
   });
-
-  it.each(["no-screen"] as const)(
-    "sends maxEdits 1 and says slow when the screen is %s",
-    async (screen) => {
-      const e = await loaded({ screen });
-      const spell = new SpellEngine(e);
-      expect(spell.slow).toBe(true);
-      const r = await spell.suggestions("kitbu");
-      expect(e.suggestCalls[0]).toMatchObject({ maxEdits: 1 });
-      expect(r).toMatchObject({ kind: "ok", slow: true });
-    },
-  );
 
   it("shows slow when suggest says the screen was not used or capped edits at 1, and stays silent when it says nothing", async () => {
     const stub = (extra: object) =>
@@ -478,15 +465,6 @@ describe("suggest settings and slow mode", () => {
     const ask = async (s: SpellEngine, w: string) =>
       (await s.suggestions(w)) as { slow: boolean; preparing?: true };
 
-    it("is slow mode, cached, when the session holds roots vern supplied", async () => {
-      const e = stub("rootsSupplied");
-      const s = new SpellEngine(e as unknown as PanGlossEngine, { suppliedRoots: () => true });
-      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
-      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
-      expect((await ask(s, "kitbu")).preparing).toBeUndefined();
-      expect(e.asks).toBe(1);
-    });
-
     it("is slow mode, cached, when the build has no screen capability", async () => {
       const e = stub("absent", ["suggest"]);
       const s = new SpellEngine(e as unknown as PanGlossEngine);
@@ -495,27 +473,12 @@ describe("suggest settings and slow mode", () => {
       expect(e.asks).toBe(1);
     });
 
-    it("is preparing for at most PREPARING_MAX_ASKS asks to PanGloss, then slow mode and cached", async () => {
+    it("is preparing on every ask while PanGloss says building, and never kept", async () => {
       const e = stub("building");
       const s = new SpellEngine(e as unknown as PanGlossEngine);
-      for (let i = 0; i < PREPARING_MAX_ASKS; i++)
+      for (let i = 0; i < 6; i++)
         expect(await ask(s, "kitbu")).toMatchObject({ slow: false, preparing: true });
-      expect(e.asks).toBe(PREPARING_MAX_ASKS);
-      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
-      expect((await ask(s, "kitbu")).preparing).toBeUndefined();
-      for (let i = 0; i < 5; i++) await ask(s, "kitbu");
-      expect(e.asks).toBe(PREPARING_MAX_ASKS + 1);
-    });
-
-    it("stops being preparing after PREPARING_MAX_MS even with asks left", async () => {
-      const e = stub("building");
-      let t = 0;
-      const s = new SpellEngine(e as unknown as PanGlossEngine, { now: () => t });
-      expect(await ask(s, "kitbu")).toMatchObject({ preparing: true });
-      t = PREPARING_MAX_MS + 1;
-      expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
-      expect((await ask(s, "kitbu")).preparing).toBeUndefined();
-      expect(e.asks).toBe(2);
+      expect(e.asks).toBe(6);
     });
   });
 
@@ -766,7 +729,6 @@ describe("suggest settings and slow mode", () => {
 
   it("is not slow with a working screen", async () => {
     const spell = new SpellEngine(await loaded());
-    expect(spell.slow).toBe(false);
     expect(await spell.suggestions("kitbu")).toMatchObject({ slow: false });
   });
 });

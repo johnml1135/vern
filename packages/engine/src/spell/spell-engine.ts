@@ -32,7 +32,6 @@ export type SuggestLookup =
   | { kind: "unavailable" }
   /** The ask was cancelled (a keystroke, a closed document): nothing is offered, nothing is logged. */
   | { kind: "stopped" }
-  /** `slow`: asked for edit-1 only (see `SpellEngine.slow`). */
   | {
       kind: "ok";
       outcome: SuggestOutcome;
@@ -53,25 +52,15 @@ export type StemLookup =
   | { kind: "ok"; choices: StemChoice[] }
   | { kind: "error"; error: EngineError };
 
-/** The slow label: asked edit-1 only up front, or PanGloss says the screen was not used or edits were capped at 1. */
-const slowOf = (o: SuggestOutcome, asked: boolean): boolean =>
-  asked || (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1;
-
 /**
- * PanGloss builds the screen once per session in the background (#1138), so the first `suggest` can answer
- * `screen: "building"` with the edit-1 set while it builds. The status now says why (`used`, `building`, `absent`,
- * `refused`, `rootsSupplied`, `failed`), and only `building` is "preparing", for at most `PREPARING_MAX_ASKS`
- * uncached asks or `PREPARING_MAX_MS` since the first, then slow mode (labelled and cached). A `used` answer resets the
- * count. (PanGloss v0.43.2 owns this decision, #1327; the bound goes with the next step.)
+ * What PanGloss reported about the screen, as two labels. `preparing`: `screen: "building"`, the only status that
+ * means a later ask may find it built (PanGloss starts the build itself and owns that decision, #1327). `slow`: any
+ * other reason the screen did not back the search, or the edit cap PanGloss applied was 1.
  */
-export const PREPARING_MAX_ASKS = 3;
-export const PREPARING_MAX_MS = 20_000;
-
-/** The preparing state of one grammar's cache: its asks so far and when the first was answered. */
-interface PreparingState {
-  asks: number;
-  since: number;
-}
+const labelsOf = (o: SuggestOutcome): { slow: boolean; preparing?: true } =>
+  o.screen === "building"
+    ? { slow: false, preparing: true }
+    : { slow: (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1 };
 
 /**
  * Verdicts and suggestions of one project. The grammar's identity (project, grammarId, configHash) empties the
@@ -83,8 +72,6 @@ export class SpellCache {
   #identity: string | undefined;
   readonly verdicts = new Map<string, CheckVerdict>();
   readonly suggestions = new Map<string, SuggestOutcome>();
-  /** Answers of `screen: "building"` seen for this grammar, without a built screen in between. */
-  preparing: PreparingState | undefined;
   /**
    * The cost-table keys PanGloss refused, by table (`id@version`): left out of every later request, so a refusal is
    * asked once per session. Kept across grammar changes (a keyboard's keys do not change with the grammar).
@@ -102,7 +89,6 @@ export class SpellCache {
     if (identity !== this.#identity) {
       this.verdicts.clear();
       this.suggestions.clear();
-      this.preparing = undefined;
       this.#identity = identity;
     }
     return identity !== undefined;
@@ -143,13 +129,6 @@ export interface SpellEngineOptions {
    * `suggest` only when the server advertises `suggest.costTable`; part of the suggestion cache key.
    */
   costTable?: (language: string | undefined) => CostTable | undefined;
-  /**
-   * True when vern supplied roots to this session (the roots file holds entries): PanGloss then never uses its
-   * screen (`screen: "rootsSupplied"`).
-   */
-  suppliedRoots?: () => boolean;
-  /** Test seam: milliseconds now. */
-  now?: () => number;
   /** Where a dropped cost-table key is said, once per table and session. */
   log?: (line: string) => void;
 }
@@ -216,8 +195,6 @@ export class SpellEngine {
   readonly #timeoutMs: number;
   readonly #casePolicy: CasePolicy;
   readonly #costTable: ((language: string | undefined) => CostTable | undefined) | undefined;
-  readonly #suppliedRoots: () => boolean;
-  readonly #now: () => number;
   readonly #log: ((line: string) => void) | undefined;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
@@ -228,8 +205,6 @@ export class SpellEngine {
     this.#timeoutMs = opts.timeoutMs ?? 1000;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
     this.#costTable = opts.costTable;
-    this.#suppliedRoots = opts.suppliedRoots ?? (() => false);
-    this.#now = opts.now ?? Date.now;
     this.#log = opts.log;
   }
 
@@ -239,16 +214,6 @@ export class SpellEngine {
     return g?.cacheable
       ? [st.kind === "ready" ? st.project : "", g.grammarId, g.configHash ?? ""].join("\0")
       : undefined;
-  }
-
-  /**
-   * Slow mode known before asking: the loaded PanGloss has no `screen` capability, so `suggest` is capped at
-   * edit-1. False while the engine is not ready. After a reply, `suggest` itself says (`screen`,
-   * `maxEditsApplied`) and that wins; older PanGloss sends neither and stays silent.
-   */
-  get slow(): boolean {
-    const st = this.#engine.state;
-    return st.kind === "ready" && st.capabilities?.includes("screen") === false;
   }
 
   /**
@@ -323,19 +288,17 @@ export class SpellEngine {
     onPartial?: (partial: SuggestLookup) => void,
   ): Promise<SuggestLookup> {
     const keep = this.#cache.sync(this.#identity());
-    const slow = this.slow;
     const table = this.#costTable?.(languages?.[0]);
-    // Where PanGloss advertises staging, its own recommended times are used; the setting is for a PanGloss without them.
+    // PanGloss's own recommended times (`ready.suggestStaging`) are the only ones asked; with none, its defaults apply.
     const staging = this.#staging();
-    const timeoutMs = staging?.timeoutMs ?? this.#timeoutMs;
-    const key = `${this.#key(word, languages)}\0${this.#max}\0${timeoutMs}\0${slow ? 1 : 2}${table ? `\0${table.id}@${table.version}` : ""}`;
+    const key = `${this.#key(word, languages)}\0${this.#max}${table ? `\0${table.id}@${table.version}` : ""}`;
     const hit = this.#cache.suggestions.get(key);
-    if (hit) return { kind: "ok", outcome: hit, slow: slowOf(hit, slow) };
+    if (hit) return { kind: "ok", outcome: hit, ...labelsOf(hit) };
     const tableId = table ? `${table.id}@${table.version}` : undefined;
     const refused = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
     let sent = table && refused ? withoutKeys(table, refused) : table;
-    const stage = staging && onPartial ? { staging, onPartial, slow } : undefined;
-    let r = await this.#suggestWith(word, languages, signal, slow, sent, timeoutMs, stage);
+    const stage = staging && onPartial ? { staging, onPartial } : undefined;
+    let r = await this.#suggestWith(word, languages, signal, sent, stage);
     // PanGloss refuses a cost-table key it does not accept and names it: leave out that key and ask again. A refusal
     // that names no key gets the keys its current rule refuses (sillsdev/PanGloss#1313) once. Never a key it accepts.
     for (
@@ -351,7 +314,7 @@ export class SpellEngine {
       for (const k of fresh) had.add(k);
       this.#cache.refusedKeys.set(tableId, had);
       sent = withoutKeys(table, had);
-      r = await this.#suggestWith(word, languages, signal, slow, sent, timeoutMs, stage);
+      r = await this.#suggestWith(word, languages, signal, sent, stage);
     }
     const dropped = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
     if (tableId && dropped && dropped.size > 0 && r.ok && !this.#cache.refusalSaid.has(tableId)) {
@@ -366,32 +329,25 @@ export class SpellEngine {
         : r.error.code === "cancelled"
           ? { kind: "stopped" }
           : { kind: "error", error: r.error };
-    const preparing = this.#preparing(r.value, slow);
-    if (keep && r.value.complete && !preparing) this.#cache.suggestions.set(key, r.value);
-    return {
-      kind: "ok",
-      outcome: r.value,
-      slow: preparing ? false : slowOf(r.value, slow),
-      ...(preparing ? { preparing: true as const } : {}),
-    };
+    const labels = labelsOf(r.value);
+    if (keep && r.value.complete && !labels.preparing) this.#cache.suggestions.set(key, r.value);
+    return { kind: "ok", outcome: r.value, ...labels };
   }
 
   #suggestWith(
     word: string,
     languages: readonly string[] | undefined,
     signal: AbortSignal | undefined,
-    slow: boolean,
     table: CostTable | undefined,
-    timeoutMs: number,
     stage?: {
       staging: { firstAnswerMs: number };
       onPartial: (partial: SuggestLookup) => void;
-      slow: boolean;
     },
   ) {
+    const staging = this.#staging();
     return this.#engine.suggest(word, {
       maxSuggestions: this.#max,
-      timeoutMs,
+      ...(staging ? { timeoutMs: staging.timeoutMs } : {}),
       ...(stage
         ? {
             firstAnswerMs: stage.staging.firstAnswerMs,
@@ -401,30 +357,15 @@ export class SpellEngine {
               stage.onPartial({
                 kind: "ok",
                 outcome: o,
-                slow: slowOf(o, stage.slow),
+                ...labelsOf(o),
                 stillLooking: true,
               }),
           }
         : {}),
-      ...(slow ? { maxEdits: 1 } : {}),
       ...(table ? { costTable: table } : {}),
       ...(languages?.length ? { languages: [...languages] } : {}),
       ...(signal ? { signal } : {}),
     });
-  }
-
-  /** Whether this answer is the screen still building (`screen: "building"`, the only status that means try again): bounded. */
-  #preparing(o: SuggestOutcome, askedSlow: boolean): boolean {
-    if (o.screen !== "building") {
-      if (o.screen === "used") this.#cache.preparing = undefined;
-      return false;
-    }
-    if (askedSlow || this.#suppliedRoots()) return false;
-    const now = this.#now();
-    const st = this.#cache.preparing ?? { asks: 0, since: now };
-    this.#cache.preparing = st;
-    st.asks++;
-    return st.asks <= PREPARING_MAX_ASKS && now - st.since <= PREPARING_MAX_MS;
   }
 
   /**
