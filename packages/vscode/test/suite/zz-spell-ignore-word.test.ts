@@ -104,6 +104,16 @@ suite("vern Ignore word in a real window", () => {
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       rmSync(file, { force: true });
+      // Gone from VS Code too (an open-document list and the file index), so Search reads the workspace as found.
+      await until(
+        () => !vscode.workspace.textDocuments.some((d) => d.uri.fsPath === file),
+        "the document to be released",
+        20_000,
+      );
+      for (let i = 0; i < 100; i++) {
+        if ((await vscode.workspace.findFiles("ignore-word-test.fw.md")).length === 0) break;
+        await sleep(100);
+      }
       // The last suite file: the workspace files that Search reads are left as they were found.
       rmSync(join(lists, "ignore.en.txt"), { force: true });
       rmSync(dir, { recursive: true, force: true });
