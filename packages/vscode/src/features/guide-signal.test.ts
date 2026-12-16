@@ -30,7 +30,7 @@ vi.mock("./guide-large-client.ts", () => ({
   },
 }));
 
-// The preview panel: what the Guide hands it, and a way to close it.
+// The preview panel: the handlers the Guide hands it.
 const panelFake = vi.hoisted(() => ({
   handlers: undefined as Record<string, (req: never) => Promise<unknown> | unknown> | undefined,
   close: undefined as (() => void) | undefined,
@@ -38,12 +38,8 @@ const panelFake = vi.hoisted(() => ({
   active: undefined as { document: unknown } | undefined,
 }));
 vi.mock("../webview-panel.ts", () => ({
-  openWebviewPanel: (
-    _c: unknown,
-    o: { handlers: typeof panelFake.handlers; onDispose: () => void },
-  ) => {
+  openWebviewPanel: (_c: unknown, o: { handlers: typeof panelFake.handlers }) => {
     panelFake.handlers = o.handlers;
-    panelFake.close = o.onDispose;
     return { reveal() {}, webview: { postMessage: async () => true }, dispose() {} };
   },
 }));
@@ -269,7 +265,7 @@ describe("guide.ts passes the record's signal (#468)", () => {
   });
 });
 
-describe("the preview's reads stop with its scope (#468, through register)", () => {
+describe("the preview's reads stop with its scope (#468, through register; the panel's own close is held by the shared run until every caller leaves)", () => {
   /** Opens the preview on the Guide, has the view render it, and asks `guide.queries` for the revision it rendered. */
   async function ask(w: ReturnType<typeof world>) {
     panelFake.active = { document: w.doc };
@@ -293,15 +289,6 @@ describe("the preview's reads stop with its scope (#468, through register)", () 
     expect(run.aborted).toBe(false);
     w.doc.edit(guideText(`${QUERY}\n`));
     w.docs.change(w.doc as never);
-    expect(run.aborted).toBe(true);
-    await reply;
-  });
-
-  it("closing the panel aborts the run", async () => {
-    const w = world(guideText(QUERY));
-    const { run, reply } = await ask(w);
-    expect(run.aborted).toBe(false);
-    (panelFake.close as () => void)();
     expect(run.aborted).toBe(true);
     await reply;
   });

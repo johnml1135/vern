@@ -244,12 +244,16 @@ describe("gates (#455 item 4)", () => {
     await flush();
     expect(calls).toHaveLength(1);
     s.rerun(rec());
-    await flush();
-    // The old engine answers late, with a finding.
+    // The old engine answers late, with a finding, before the new sweep has asked for anything: a memo that took it
+    // would leave the block looking checked, and nothing would ever check it again.
     calls[0]?.finish(new Map([["one", { findings: [{ start: 0, end: 3 }] }]]));
     await flush();
-    calls.at(-1)?.finish(new Map([["one", { findings: [] }]]));
-    await flush();
+    while (calls.some((c) => !c.done)) {
+      const c = calls.find((x) => !x.done) as Call;
+      c.done = true;
+      c.finish(new Map([["one", { findings: [] }]]));
+      await flush();
+    }
     expect(s.found(rec())?.findings).toEqual([]);
   });
 
@@ -272,12 +276,17 @@ describe("gates (#455 item 4)", () => {
     await flush();
     expect(s.found(rec())?.findings).toEqual([]);
     expect(shown.at(-1)?.findings).toEqual([]);
-    // Late: an old-grammar slice that was still in flight when the reload came.
-    const late = calls.length;
+    // Late: a slice asked of the grammar that was reloaded again before it answered.
     docs.invalidate();
     await flush();
-    calls[late - 1]?.finish(new Map([["one", { findings: [{ start: 0, end: 3 }] }]]));
+    const late = calls.length - 1;
+    docs.invalidate();
+    calls[late]?.finish(new Map([["one", { findings: [{ start: 0, end: 3 }] }]]));
     await flush();
+    for (const c of calls.slice(late + 1)) {
+      c.finish();
+      await flush();
+    }
     expect(s.found(rec())?.findings ?? []).toEqual([]);
   });
 
@@ -423,17 +432,17 @@ describe("order (#455 item 8)", () => {
     const doc = new FakeDoc("a", "l1\nl2\nl3\nl4\nl5\nl6");
     docs.open(doc);
     await until(() => s.found(rec())?.coverage.complete === true);
-    // Lines 6 and 3 are edited; line 3 is on screen, line 4 holds the caret.
+    // Lines 2 and 6 are edited; line 6 is on screen, line 4 holds the caret: text order would be L2 then L6.
     look("a", {
       shown: true,
-      editors: [{ active: true, visible: [[6, 8]], carets: [9] }],
+      editors: [{ active: true, visible: [[15, 17]], carets: [9] }],
     });
     checked.length = 0;
-    doc.edit("l1\nl2\nL3\nl4\nl5\nL6");
+    doc.edit("l1\nL2\nl3\nl4\nl5\nL6");
     docs.change(doc);
     await vi.advanceTimersByTimeAsync(300);
     await until(() => checked.length >= 2);
-    expect(checked).toEqual(["L3", "L6"]);
+    expect(checked).toEqual(["L6", "L2"]);
   });
 });
 
