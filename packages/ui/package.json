@@ -20,6 +20,10 @@
       "types": "./src/guide-elements.ts",
       "default": "./src/guide-elements.ts"
     },
+    "./guide-sanitise": {
+      "types": "./src/guide-sanitise.ts",
+      "default": "./src/guide-sanitise.ts"
+    },
     "./guide-html": {
       "types": "./src/guide-html.ts",
       "default": "./src/guide-html.ts"

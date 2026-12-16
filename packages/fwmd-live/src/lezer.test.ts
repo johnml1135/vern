@@ -48,11 +48,53 @@ describe("fwmd lezer extension", () => {
     ]);
   });
 
-  it("reads a gloss fence as fenced code whose info is the attribute block", () => {
-    const doc = "```{.gloss #ex-1}\n\\tx-seh  mwana\n\\ft-en   'child'\n```\n\nafter";
-    const found = nodes(doc, ["FencedCode", "CodeInfo"]);
-    expect(found.map(([n]) => n)).toEqual(["FencedCode", "CodeInfo"]);
-    expect(found[1]?.[1]).toBe("{.gloss #ex-1}");
+  it("reads a gloss fence with its tiers and their tags (#319)", () => {
+    const doc = "```{.gloss #ex-1}\n\\tx-seh  mwana\n\\ft-en   'child'\n\\mb  a-b\n```\n\nafter";
+    const found = nodes(doc, ["GlossFence", "CodeInfo", "TierMarker", "TierTag", "TierText"]);
+    expect(found).toEqual([
+      ["GlossFence", doc.slice(0, doc.indexOf("\n\nafter"))],
+      ["CodeInfo", "{.gloss #ex-1}"],
+      ["TierMarker", "\\tx"],
+      ["TierTag", "seh"],
+      ["TierText", "mwana"],
+      ["TierMarker", "\\ft"],
+      ["TierTag", "en"],
+      ["TierText", "'child'"],
+      ["TierMarker", "\\mb"],
+      ["TierText", "a-b"],
+    ]);
+  });
+
+  it("keeps another fence as plain fenced code", () => {
+    const doc = "```{.other}\n\\tx-seh  a\n```\n";
+    expect(nodes(doc, ["GlossFence", "FencedCode", "TierMarker"]).map(([n]) => n)).toEqual([
+      "FencedCode",
+    ]);
+  });
+
+  it("ends an unclosed gloss fence at the end of its container", () => {
+    const doc = "> ```{.gloss}\n> \\tx-seh  a\n\nafter \\tx-seh b\n";
+    expect(nodes(doc, ["GlossFence", "TierMarker"]).map(([, t]) => t)).toEqual([
+      "```{.gloss}\n> \\tx-seh  a",
+      "\\tx",
+    ]);
+  });
+
+  it("reads lang and dir values of a div, and of a span, where they are typed (#319)", () => {
+    const doc = '::: {lang=ar dir=rtl}\nx [y]{lang="seh"} [z]{.a}\n:::\n';
+    expect(nodes(doc, ["AttrLang", "AttrDir", "AnalysisClass", "VernacularClass"])).toEqual([
+      ["AttrLang", "ar"],
+      ["AttrDir", "rtl"],
+      ["AttrLang", "seh"],
+      ["AnalysisClass", ".a"],
+    ]);
+  });
+
+  it("reads .v and .a classes in a span and after a link", () => {
+    const doc = "[a]{.v} [b]{.a} [l](/x){.v lang=tam}";
+    expect(
+      nodes(doc, ["VernacularClass", "AnalysisClass", "AttrLang"]).map(([n, t]) => `${n}:${t}`),
+    ).toEqual(["VernacularClass:.v", "AnalysisClass:.a", "VernacularClass:.v", "AttrLang:tam"]);
   });
 
   it("reads front matter only where a record starts", () => {

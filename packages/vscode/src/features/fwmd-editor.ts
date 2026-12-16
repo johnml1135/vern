@@ -10,6 +10,7 @@ import type { Project } from "@vern/fwmd";
 import {
   type HostToWeb,
   type LiveConfig,
+  pageWritingSystems,
   type Request,
   type Response,
   SyncSession,
@@ -22,6 +23,7 @@ import { IMAGE_EXTENSIONS, pictureMarkup, pictureRef, resolvePicture } from "../
 import { LIVE_GUIDE_VIEW_TYPE, pickCopy, replacesDirtyTextTab } from "../shown-documents.ts";
 import { pageRoot } from "../webview-panel.ts";
 import { linkItems, linkMarkupOf, morphemeSenses, wireAnalyses } from "./fwmd-pickers.ts";
+import { StandardProblems } from "./fwmd-standard-problems.ts";
 import { projectOf } from "./guide-source.ts";
 
 export interface FwmdEditorDeps {
@@ -67,7 +69,7 @@ function liveConfig(deps: FwmdEditorDeps, readOnly: boolean): LiveConfig {
     readOnly,
     analysis: p.analysis,
     vernacular: p.vernacular.split(/[,\s]+/)[0] ?? p.vernacular,
-    writingSystems: p.writingSystems,
+    writingSystems: pageWritingSystems(p.writingSystems),
     marks: {
       color: c.get<string>("color") ?? "fern",
       bold: c.get<boolean>("bold") ?? false,
@@ -384,6 +386,10 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
     });
   }
 
+  // The standard's own checker (#319): a document shown in a live editor is checked on a worker thread.
+  const standard = new StandardProblems(context.extensionPath);
+  context.subscriptions.push(standard);
+
   const provider: vscode.CustomTextEditorProvider = {
     resolveCustomTextEditor(document, panel) {
       const dist = pageRoot(context, { dir: "fwmd-editor" });
@@ -404,6 +410,7 @@ export function register(context: vscode.ExtensionContext, deps: FwmdEditorDeps)
       sessions.set(key, [...(sessions.get(key) ?? []), session]);
       panels.set(session, panel);
       const subs: vscode.Disposable[] = [
+        standard.watch(document),
         panel.webview.onDidReceiveMessage((m: WebToHost) => void session.handle(m)),
         vscode.workspace.onDidChangeTextDocument((e) => {
           if (e.document !== document || e.contentChanges.length === 0) return;

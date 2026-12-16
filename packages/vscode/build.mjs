@@ -44,6 +44,16 @@ if (tests) {
     target: "node22",
     sourcemap: true,
   });
+  // The worker thread that runs the standard's check() for the live editor off the extension host (#319).
+  await build({
+    entryPoints: ["src/features/fwmd-standard-check-worker.ts"],
+    outfile: "dist/fwmd-check-worker.cjs",
+    bundle: true,
+    platform: "node",
+    format: "cjs",
+    target: "node22",
+    sourcemap: true,
+  });
   await build({
     entryPoints: ["src/extension.ts"],
     outfile: "dist/extension.cjs",

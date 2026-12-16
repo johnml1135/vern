@@ -46,6 +46,30 @@ export const liveConfig = StateField.define<LiveConfig>({
 /** The front matter is at the very top and short; reading more than this to find its end is not worth it. */
 const FRONT_MATTER_LIMIT = 16_384;
 
+/**
+ * The project's entry for a tag with the Guide's laid over it property by property (the standard's rule: the front
+ * matter wins per property, and what it leaves out comes from the project). Tags match without regard to case.
+ */
+export function mergeWritingSystems(
+  project: Record<string, WritingSystem>,
+  own: Record<string, WritingSystem> | undefined,
+): Record<string, WritingSystem> {
+  if (!own) return project;
+  const out = { ...project };
+  for (const [tag, entry] of Object.entries(own)) {
+    const key = Object.keys(out).find((k) => k.toLowerCase() === tag.toLowerCase());
+    const kept = key === undefined ? {} : out[key];
+    if (key !== undefined && key !== tag) delete out[key];
+    out[tag] = { ...kept, ...definedOnly(entry) };
+  }
+  return out;
+}
+
+const definedOnly = (ws: WritingSystem): WritingSystem =>
+  Object.fromEntries(
+    Object.entries(ws).filter(([, v]) => v !== undefined && v !== ""),
+  ) as WritingSystem;
+
 const merged = new WeakMap<LiveConfig, { head: string; config: LiveConfig }>();
 
 /**
@@ -66,7 +90,7 @@ export function effectiveConfig(state: EditorState): LiveConfig {
       ...base,
       vernacular: fm.vernacular ?? base.vernacular,
       analysis: fm.analysis ?? base.analysis,
-      writingSystems: { ...base.writingSystems, ...(fm.writingSystems ?? {}) },
+      writingSystems: mergeWritingSystems(base.writingSystems, fm.writingSystems),
     };
   }
   merged.set(base, { head, config });

@@ -1,5 +1,7 @@
 // What a bracketed span's attribute block means for painting: pure, so it is tested without a view.
-import { decodeRefs, findWritingSystem, scanAttributes, type WritingSystem } from "@vern/fwmd";
+import { decodeRefs, scanAttributes } from "@vern/fwmd";
+import { cleanFontName } from "@vern/ui/guide-sanitise";
+import { resolveWritingSystem } from "markdown-it-fwmd/ws";
 import type { LiveConfig } from "./config.ts";
 
 export interface SpanLook {
@@ -10,9 +12,6 @@ export interface SpanLook {
   lang?: string;
   dir?: "ltr" | "rtl";
 }
-
-/** A quote, backslash or control character in a family would end the CSS string early. */
-export const safeFont = (font: string): string => font.replace(/["\\\p{Cc};{}]/gu, "");
 
 const FERN = "var(--vscode-vern-vernacularForeground, #4f7942)";
 const THEME =
@@ -64,7 +63,9 @@ export function spanLook(attrs: string, cfg: LiveConfig): SpanLook {
       css.push(`vertical-align:${it.value === "sub" ? "sub" : "super"};font-size:0.8em`);
     }
   }
-  const sys: WritingSystem | undefined = ws ? findWritingSystem(cfg.writingSystems, ws) : undefined;
+  // The standard's own resolver (FWMD L1): the document's and the project's entry per property, then the script's
+  // defaults. The font is named in CSS, so it is cleaned as the preview cleans it.
+  const sys = ws ? resolveWritingSystem(ws, { "writing-systems": cfg.writingSystems }) : undefined;
   // A webview paints a font per span reliably, so "off" (the text editor's workaround setting) still shows the writing
   // system's own font; only a named family replaces it.
   const named = cfg.marks.font !== "off" && cfg.marks.font !== "" ? cfg.marks.font : undefined;
@@ -80,7 +81,8 @@ export function spanLook(attrs: string, cfg: LiveConfig): SpanLook {
     if (m.underline !== "none")
       css.push(`text-decoration:underline ${m.underline === "dotted" ? "dotted" : "solid"}`);
   }
-  if (used) css.push(`font-family:"${safeFont(used)}",var(--vscode-editor-font-family),monospace`);
+  if (used)
+    css.push(`font-family:"${cleanFontName(used)}",var(--vscode-editor-font-family),monospace`);
   const look: SpanLook = { classes, style: css.join(";") };
   if (ws) look.lang = ws;
   const direction = dir ?? sys?.direction;
