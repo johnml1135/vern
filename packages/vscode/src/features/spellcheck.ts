@@ -805,10 +805,24 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   registerActions();
 
   // The lists are plain files people may edit or commit: reload them when one changes.
-  const listChanged = () => {
+  const recheckAll = () => {
     lists.invalidate();
     wordLists.invalidate();
     void refreshAll();
+  };
+  // Decided by content, not by who wrote it: the file is read again and compared with the words held. Vern's own
+  // append is the same (nothing to do); only new words (a hand edit) are dropped from the findings; a removed word,
+  // a deleted file or a list never loaded rechecks everything.
+  const listChanged = async (uri: vscode.Uri) => {
+    try {
+      const changes = [await lists.compare(uri.fsPath), await wordLists.compare(uri.fsPath)];
+      if (changes.every((c) => c.kind === "unknown") || changes.some((c) => c.kind === "removed"))
+        return recheckAll();
+      for (const c of changes) if (c.kind === "added") dropListed(c.root, c.lang, c.words);
+    } catch (e) {
+      deps.log(`Vern spell: could not read a changed word list: ${(e as Error).message}`);
+      recheckAll();
+    }
   };
 
   // vern has no "keep problems for unopened files" setting, so a closed document always clears.
@@ -833,9 +847,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
     const parts = [
       watcher,
-      watcher.onDidChange(listChanged),
-      watcher.onDidCreate(listChanged),
-      watcher.onDidDelete(listChanged),
+      watcher.onDidChange((u) => void listChanged(u)),
+      watcher.onDidCreate((u) => void listChanged(u)),
+      watcher.onDidDelete((u) => void listChanged(u)),
       deleteWatcher,
       deleteWatcher.onDidDelete((uri) => forgetUri(uri)),
     ];

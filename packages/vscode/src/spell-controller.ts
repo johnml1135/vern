@@ -265,6 +265,12 @@ export function orderedLanguages(
   return kept.length > 1 ? kept : [lang];
 }
 
+/** Whether `word` is on a list (NFC, as written or lower-cased: ignoring "kitabu" covers "Kitabu"): one rule for the check and for `dropWords`. */
+const onList = (list: ReadonlySet<string>, word: string): boolean => {
+  const w = word.normalize("NFC");
+  return list.has(w) || list.has(w.toLowerCase());
+};
+
 /**
  * Everything about spell checking that does not need `vscode`: one `LatestOnly` per document (debounce, a new
  * edit aborts the run in flight), the off switch, the "PanGloss lacks check" state kept per project, and the
@@ -383,8 +389,7 @@ export class SpellController<D extends SpellDoc> {
     const set = new Set(words.map((w) => w.normalize("NFC")));
     const listed = (f: { word: string; lang?: string | undefined }) => {
       if ((f.lang ?? "") !== (lang ?? "")) return false;
-      const w = f.word.normalize("NFC");
-      return set.has(w) || set.has(w.toLowerCase());
+      return onList(set, f.word);
     };
     for (const d of docs) {
       const c = this.#checked.get(d.key);
@@ -428,6 +433,7 @@ export class SpellController<D extends SpellDoc> {
     this.#runners.get(key)?.cancel();
     this.#runners.delete(key);
     this.#activeRuns.delete(key);
+    this.#inRun.delete(key);
     this.#found.delete(key);
     this.#checked.delete(key);
     this.#progresses.delete(key);
@@ -742,8 +748,7 @@ export class SpellController<D extends SpellDoc> {
       // Follows the check's casePolicy (written-then-lower): ignoring "kitabu" covers "Kitabu".
       ignored: (lang, word) => {
         const l = lists.get(lang ?? "");
-        const w = word.normalize("NFC");
-        return l?.has(w) === true || l?.has(w.toLowerCase()) === true;
+        return l !== undefined && onList(l, word);
       },
       log: (line) => this.#logOnce(line),
       onAccepted: (w, v) => {

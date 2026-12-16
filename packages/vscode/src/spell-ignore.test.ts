@@ -91,3 +91,58 @@ describe("ignore lists", () => {
     expect(ignoreFilePath("/w", "a/b")).not.toBe(ignoreFilePath("/w", "a_b"));
   });
 });
+
+describe("a changed list file, compared by content", () => {
+  const edit = (root: string, text: string) => {
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(ignoreFilePath(root, "sw"), text);
+  };
+
+  it("is unknown until the list was loaded", async () => {
+    const root = tmp();
+    edit(root, "kitabu\n");
+    expect(await new IgnoreLists().compare(ignoreFilePath(root, "sw"))).toEqual({
+      kind: "unknown",
+    });
+  });
+
+  it("is the same after Vern's own append, whether or not the held words were updated first", async () => {
+    const root = tmp();
+    const lists = new IgnoreLists();
+    await lists.add(root, "sw", "kitabu");
+    expect(await lists.compare(ignoreFilePath(root, "sw"))).toEqual({ kind: "same" });
+    // An event that arrives before `add` has updated its memory: the file is ahead, so it counts as added words.
+    const early = new IgnoreLists();
+    await early.load(root, "sw");
+    edit(root, "kitabu\nmeza\n");
+    expect(await early.compare(ignoreFilePath(root, "sw"))).toEqual({
+      kind: "added",
+      root,
+      lang: "sw",
+      words: ["meza"],
+    });
+    // ... and is held from then on.
+    expect(await early.compare(ignoreFilePath(root, "sw"))).toEqual({ kind: "same" });
+    expect((await early.load(root, "sw")).has("meza")).toBe(true);
+  });
+
+  it("reports only the new words of a hand edit, and a removal, a deleted file or an emptied one as removed", async () => {
+    const root = tmp();
+    edit(root, "kitabu\nmeza\n");
+    const lists = new IgnoreLists();
+    await lists.load(root, "sw");
+    edit(root, "kitabu\nmeza\nviti\n");
+    expect(await lists.compare(ignoreFilePath(root, "sw"))).toMatchObject({
+      kind: "added",
+      words: ["viti"],
+    });
+    edit(root, "kitabu\nviti\n");
+    expect(await lists.compare(ignoreFilePath(root, "sw"))).toEqual({ kind: "removed" });
+    // Held words were dropped: the next use reads the file again.
+    expect([...(await lists.load(root, "sw"))]).toEqual(["kitabu", "viti"]);
+    rmSync(ignoreFilePath(root, "sw"));
+    expect(await lists.compare(ignoreFilePath(root, "sw"))).toEqual({ kind: "removed" });
+    // Dropped on the removal, so a second event has nothing to compare with: also a full recheck.
+    expect(await lists.compare(ignoreFilePath(root, "sw"))).toEqual({ kind: "unknown" });
+  });
+});

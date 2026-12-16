@@ -327,7 +327,7 @@ export class SpellEngine {
     return { kind: "ok", choices: r.value.results[0]?.choices ?? [] };
   }
 
-  /** The grammar's stem classes (PanGloss `inventory`); Vern sets no deadline, the person's cancel ends it. Never cached. */
+  /** The grammar's stem classes (PanGloss `inventory`); Vern sets no deadline and the Other... form has no cancel, so PanGloss's own limit (10 s) ends it. Never cached. */
   async stemClasses(signal?: AbortSignal): Promise<StemClassLookup> {
     const r = await this.#engine.inventory(signal ? { signal } : {});
     if (!r.ok) {

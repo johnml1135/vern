@@ -26,6 +26,8 @@ const h = vi.hoisted(() => {
       setDecorations(t: unknown, r: unknown[]): void;
     }[],
     painted: [] as unknown[][],
+    /** What `IgnoreLists.compare` answers per list kind for a changed file (default: never loaded). */
+    compare: {} as Record<string, (path: string) => unknown>,
   };
   return { listeners, on, state };
 });
@@ -143,8 +145,8 @@ vi.mock("vscode", () => ({
     workspaceFolders: undefined,
     asRelativePath: (p: string) => p,
     createFileSystemWatcher: () => ({
-      onDidChange: () => ({ dispose: () => {} }),
-      onDidCreate: () => ({ dispose: () => {} }),
+      onDidChange: h.on("watchChange"),
+      onDidCreate: h.on("watchCreate"),
       onDidDelete: h.on("watchDelete"),
       dispose: () => {},
     }),
@@ -168,6 +170,13 @@ vi.mock("../spell-ignore.ts", () => ({
     `${root}/.pangloss/words.${lang ?? "default"}.txt`,
   IgnoreLists: class {
     sets = new Map<string, Set<string>>();
+    kind: string;
+    constructor(kind = "ignore") {
+      this.kind = kind;
+    }
+    async compare(path: string) {
+      return h.state.compare[this.kind]?.(path) ?? { kind: "unknown" };
+    }
     async load(_root: string, lang?: string) {
       return this.sets.get(lang ?? "") ?? new Set<string>();
     }
@@ -213,9 +222,11 @@ function setup(
   wordsFor?: (doc: { uri: { toString(): string } }) => RoutedWord[],
 ) {
   const engineChanged: (() => void)[] = [];
+  const asks = { check: 0 };
   const engine = {
     state: { kind: "idle" },
     check: async (w: string[]) => ({
+      ...(asks.check++, {}),
       ok: true as const,
       value: w.map(verdict),
     }),
@@ -283,7 +294,7 @@ function setup(
   const feature = register(ctx as never, deps);
   // The host starts the watchers once a project is chosen (#482); these tests have one.
   ctx.subscriptions.push(feature.watchLists());
-  return { feature, engineChanged };
+  return { feature, engineChanged, asks };
 }
 
 describe("features/spellcheck lifecycle", () => {
@@ -296,6 +307,7 @@ describe("features/spellcheck lifecycle", () => {
     h.state.provider = undefined;
     h.state.commands.clear();
     h.state.root = undefined;
+    h.state.compare = {};
   });
   afterEach(() => vi.useRealTimers());
 
@@ -610,6 +622,77 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
     expect(toldWords).toEqual(["bad"]);
+  });
+
+  describe("a list file changing on disk is judged by its content (the watcher)", () => {
+    const ignoreFile = (u: string) => ({ fsPath: u, toString: () => u });
+    const open = async () => {
+      h.state.compare = {};
+      const t = setup();
+      h.state.root = "/ws";
+      const d = mkDoc("a.txt", 1, "bad");
+      h.state.docs = [d];
+      expect(await shown(d)).toHaveLength(1);
+      return { t, d, checks: t.asks.check };
+    };
+    const ignore = (d: ReturnType<typeof mkDoc>) =>
+      (h.state.commands.get("vern.spell.ignoreWord") as (...a: unknown[]) => Promise<void>)(
+        d.uri,
+        undefined,
+        "bad",
+      );
+
+    it("Vern's own write (nothing new in the file) sends no check, and the word's squiggle is gone", async () => {
+      const { t, d, checks } = await open();
+      h.state.compare.ignore = () => ({ kind: "same" });
+      await ignore(d);
+      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
+      fire("watchCreate", ignoreFile("/ws/.pangloss/ignore.default.txt"));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(t.asks.check).toBe(checks);
+      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+    });
+
+    it("an event that comes before the held words are updated is harmless", async () => {
+      const { t, d, checks } = await open();
+      h.state.compare.ignore = () => ({
+        kind: "added",
+        root: "/ws",
+        lang: undefined,
+        words: ["bad"],
+      });
+      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
+      await vi.advanceTimersByTimeAsync(10);
+      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+      await ignore(d);
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(t.asks.check).toBe(checks);
+      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+    });
+
+    it("a hand edit that only added words drops their squiggles and sends no check", async () => {
+      const { t, checks } = await open();
+      h.state.compare.words = () => ({
+        kind: "added",
+        root: "/ws",
+        lang: undefined,
+        words: ["bad"],
+      });
+      fire("watchChange", ignoreFile("/ws/.pangloss/words.default.txt"));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+      expect(t.asks.check).toBe(checks);
+    });
+
+    for (const answer of [{ kind: "removed" }, { kind: "unknown" }]) {
+      it(`a ${answer.kind === "removed" ? "removed word or a deleted file" : "list never loaded"} rechecks the documents`, async () => {
+        const { t, checks } = await open();
+        h.state.compare.ignore = () => answer;
+        fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(t.asks.check).toBeGreaterThan(checks);
+      });
+    }
   });
 
   it("offers one This word is fine, not an Ignore beside an Add to word list, and its command accepts the word", async () => {
