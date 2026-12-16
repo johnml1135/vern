@@ -20,7 +20,7 @@ import {
   VernacularPainter,
   type WritingSystemKinds,
 } from "../language-lens.ts";
-import { inSlices, SLICE_ITEMS } from "../slices.ts";
+import { LensDrawer } from "../lens-draw.ts";
 import type { AcceptedShare } from "../spell-controller.ts";
 import { languageStatus } from "../status.ts";
 import {
@@ -190,6 +190,8 @@ export function register(
     async spans(doc, signal) {
       const read = await deps.languages.sourcesResolver();
       if (!read) return undefined;
+      // The version of the text that is read: a pass over it stops when the document is no longer at it.
+      const version = doc.version;
       const file = { path: doc.uri.fsPath, text: doc.getText(), languageId: doc.languageId };
       const [e] = await extractFiles([file], { code, signal });
       if (!e || !("extraction" in e)) return undefined;
@@ -200,7 +202,6 @@ export function register(
         fonts: [frontMatterFonts(file.path, file.text), project?.fonts ?? {}],
       });
       const sources = read({ path: file.path, text: file.text });
-      const version = doc.version;
       return lensSpansInSlices(
         e.extraction,
         sources,
@@ -216,6 +217,7 @@ export function register(
     },
     clear: (doc) => {
       draw(doc, undefined);
+      drawer.forget(doc);
       docs.delete(doc.key);
       refreshStatus();
       codeLensChanged.fire();
@@ -224,6 +226,18 @@ export function register(
 
   const rangeOf = (doc: vscode.TextDocument, s: LensSpan) =>
     new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.end));
+
+  /** The underline lens and the ranges of the colour: made in slices for a large document, `lens-draw.ts`. */
+  const drawer = new LensDrawer<vscode.TextDocument, vscode.TextEditor, vscode.Range>({
+    editors: (doc) => deps.shown.textEditors(doc),
+    keyOf: (doc) => doc.uri.toString(),
+    rangeOf,
+    languages: () => types.keys(),
+    setLens: (editor, language, ranges) => {
+      const type = types.get(language);
+      if (type) editor.setDecorations(type, ranges);
+    },
+  });
 
   const painter = new VernacularPainter<vscode.TextDocument, vscode.TextEditor>({
     look: lookOf,
@@ -236,10 +250,10 @@ export function register(
           doc.lineAt(Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES)).range.end,
         ),
       ]),
+    closed: (doc) => doc.isClosed,
     set: (editor, key, spec, spans, doc) =>
-      editor.setDecorations(
-        vernTypeOf(key, spec),
-        spans.map((x) => rangeOf(doc, x)),
+      void drawer.rangesOf(doc, spans, (ranges) =>
+        editor.setDecorations(vernTypeOf(key, spec), ranges),
       ),
     release: () => {
       for (const t of vernTypes.values()) t.dispose();
@@ -250,43 +264,9 @@ export function register(
   function draw(doc: vscode.TextDocument, state: LensState | undefined): void {
     const shown = settings().enabled ? state : undefined;
     for (const [i, share] of (shown?.breakdown.shares ?? []).entries()) typeOf(share.language, i);
-    const ticket = (drawTickets.get(doc.uri.toString()) ?? 0) + 1;
-    drawTickets.set(doc.uri.toString(), ticket);
-    const spans = shown?.spans ?? [];
-    for (const editor of deps.shown.textEditors(doc)) {
-      painter.paint(doc, editor, state);
-      // A document of few spans is drawn here and now, as it always was.
-      if (spans.length <= SLICE_ITEMS)
-        for (const [language, type] of types)
-          editor.setDecorations(
-            type,
-            spans.filter((s) => s.language === language).map((s) => rangeOf(doc, s)),
-          );
-    }
-    if (spans.length > SLICE_ITEMS && shown) void drawLens(doc, shown, ticket);
-  }
-
-  /** The newest `draw` of each document: an older, slower one gives up when it finds itself passed. */
-  const drawTickets = new Map<string, number>();
-
-  /** The lens of a large document: the ranges are made a slice at a time, and set only when all are made, for the text they were made from. */
-  async function drawLens(doc: vscode.TextDocument, state: LensState, ticket: number) {
-    const key = doc.uri.toString();
-    const ranges = new Map<string, vscode.Range[]>();
-    const done = await inSlices(
-      state.spans,
-      (slice) => {
-        for (const s of slice) {
-          const held = ranges.get(s.language);
-          if (held) held.push(rangeOf(doc, s));
-          else ranges.set(s.language, [rangeOf(doc, s)]);
-        }
-      },
-      () => doc.isClosed || doc.version !== state.version || drawTickets.get(key) !== ticket,
-    );
-    if (!done) return;
-    for (const editor of deps.shown.textEditors(doc))
-      for (const [language, type] of types) editor.setDecorations(type, ranges.get(language) ?? []);
+    const ticket = drawer.begin(doc);
+    for (const editor of deps.shown.textEditors(doc)) void painter.paint(doc, editor, state);
+    void drawer.lens(doc, shown?.spans ?? [], shown?.version ?? doc.version, ticket);
   }
 
   const activeState = (): { doc: vscode.TextDocument; state: LensState } | undefined => {

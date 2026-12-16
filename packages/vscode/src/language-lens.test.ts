@@ -721,3 +721,104 @@ describe("LanguageLensController: a long pass over many spans (#442)", () => {
     expect(published).toHaveLength(1);
   });
 });
+
+describe("VernacularPainter in slices (#442)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const ws = [
+    { id: "ta", kind: "vern" },
+    { id: "en", kind: "analysis" },
+  ];
+  const n = 3 * SLICE_ITEMS + 1;
+  const spans = Array.from(
+    { length: n },
+    (_, i): LensSpan => ({
+      start: i * 10,
+      end: i * 10 + 5,
+      chars: 5,
+      language: "ta",
+      source: "markup",
+    }),
+  );
+  const state = (version: number): LensState => ({
+    version,
+    spans,
+    breakdown: languageBreakdown(spans),
+    basis: "declared",
+  });
+
+  function setup() {
+    const doc = { version: 1, isClosed: false };
+    const sets: number[] = [];
+    let seen = 0;
+    let during: (slice: number) => void = () => {};
+    const painter = new VernacularPainter<typeof doc, object>({
+      look: () => ({ marks: DEFAULT_MARKS, fonts: [] }),
+      writingSystems: () => {
+        // One call per paint, plus one per slice of spans: counted so a slice is seen to be bounded.
+        return ws;
+      },
+      length: () => 1000,
+      visible: () => [[0, 1e9]],
+      closed: (d) => d.isClosed,
+      set: (_e, _k, _s, s) => void sets.push(s.length),
+      release: () => {},
+    });
+    // The pass costs 20 ms of fake time per slice: wrap the spans so reading one slice advances the clock.
+    const timed = new Proxy(spans, {
+      get(target, prop, recv) {
+        if (prop === "slice")
+          return (a: number, b: number) => {
+            seen++;
+            during(seen);
+            vi.advanceTimersByTime(20);
+            return target.slice(a, b);
+          };
+        return Reflect.get(target, prop, recv);
+      },
+    });
+    return {
+      doc,
+      painter,
+      sets,
+      seen: () => seen,
+      onSlice: (f: (s: number) => void) => {
+        during = f;
+      },
+      state: (version: number): LensState => ({ ...state(version), spans: timed }),
+    };
+  }
+  const editor = {};
+
+  it("plans a large list a slice at a time and draws once, when all are planned", async () => {
+    const t = setup();
+    const done = t.painter.paint(t.doc, editor, t.state(1));
+    expect(t.seen()).toBe(1); // one slice before the loop first turns
+    expect(t.sets).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    expect(t.seen()).toBe(4);
+    expect(t.sets).toEqual([n]);
+  });
+
+  it("an edit, a close, a newer paint of the editor or a dispose stop the older pass before it draws", async () => {
+    for (const stop of [
+      (t: ReturnType<typeof setup>) => t.doc.version++,
+      (t: ReturnType<typeof setup>) => {
+        t.doc.isClosed = true;
+      },
+      (t: ReturnType<typeof setup>) =>
+        void t.painter.paint(t.doc, editor, { ...t.state(1), spans: [] }),
+      (t: ReturnType<typeof setup>) => t.painter.dispose(),
+    ]) {
+      const t = setup();
+      t.onSlice((s) => s === 1 && stop(t));
+      const done = t.painter.paint(t.doc, editor, t.state(1));
+      await vi.advanceTimersByTimeAsync(1000);
+      await done;
+      expect(t.seen()).toBe(1);
+      expect(t.sets.filter((c) => c > 0)).toEqual([]);
+    }
+  });
+});

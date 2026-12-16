@@ -10,7 +10,7 @@ import {
 import type { Extraction } from "@vern/extract";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
-import { inSlices, type SliceClock } from "./slices.ts";
+import { inSlices, SLICE_ITEMS, type SliceClock } from "./slices.ts";
 import type { AcceptedShare } from "./spell-controller.ts";
 import {
   type DecorationSpec,
@@ -302,9 +302,48 @@ export interface PlannedLook {
 }
 
 /**
- * The vernacular spans (in `ranges` only, when given) grouped by the look each draws with: the marks are the same
- * for all, the font differs per language. Keyed by the look's JSON, so the host makes one decoration type per look
- * and a look nothing uses is gone from the plan. A look that draws nothing (colour `none`, no mark, no font) is left out.
+ * Groups the vernacular spans (in `ranges` only, when given) by the look each draws with, a slice of spans at a time:
+ * the marks are the same for all, the font differs per language. A look that draws nothing (colour `none`, no mark,
+ * no font) is left out. A language has one look, so it is worked out once for the language and not once for each of
+ * 140,000 spans (#442).
+ */
+class PlanBuilder {
+  readonly plan = new Map<string, PlannedLook>();
+  readonly #lookOfLanguage = new Map<string, { key: string; spec: DecorationSpec } | undefined>();
+  readonly #look: VernacularLook;
+  readonly #writingSystems: readonly WritingSystemKinds[];
+  readonly #ranges: readonly (readonly [number, number])[] | undefined;
+
+  constructor(
+    look: VernacularLook,
+    writingSystems: readonly WritingSystemKinds[],
+    ranges?: readonly (readonly [number, number])[],
+  ) {
+    this.#look = look;
+    this.#writingSystems = writingSystems;
+    this.#ranges = ranges;
+  }
+
+  add(slice: readonly LensSpan[]): void {
+    const vern = vernacularSpans(slice, this.#writingSystems);
+    for (const span of this.#ranges ? spansInRanges(vern, this.#ranges) : vern) {
+      let own = this.#lookOfLanguage.get(span.language);
+      if (own === undefined && !this.#lookOfLanguage.has(span.language)) {
+        const spec = decorationSpec(this.#look.marks, fontFor(this.#look, span.language));
+        own = isBlank(spec) ? undefined : { key: JSON.stringify(spec), spec };
+        this.#lookOfLanguage.set(span.language, own);
+      }
+      if (!own) continue;
+      const held = this.plan.get(own.key);
+      if (held) held.spans.push(span);
+      else this.plan.set(own.key, { spec: own.spec, spans: [span] });
+    }
+  }
+}
+
+/**
+ * The vernacular spans (in `ranges` only, when given) grouped by the look each draws with. Keyed by the look's
+ * JSON, so the host makes one decoration type per look and a look nothing uses is gone from the plan.
  */
 export function vernacularPlan(
   spans: readonly LensSpan[] | undefined,
@@ -312,24 +351,9 @@ export function vernacularPlan(
   writingSystems: readonly WritingSystemKinds[],
   ranges?: readonly (readonly [number, number])[],
 ): Map<string, PlannedLook> {
-  const plan = new Map<string, PlannedLook>();
-  if (!spans) return plan;
-  const vern = vernacularSpans(spans, writingSystems);
-  // A language has one look, so it is worked out once for the language and not once for each of 140,000 spans (#442).
-  const lookOfLanguage = new Map<string, { key: string; spec: DecorationSpec } | undefined>();
-  for (const span of ranges ? spansInRanges(vern, ranges) : vern) {
-    let own = lookOfLanguage.get(span.language);
-    if (own === undefined && !lookOfLanguage.has(span.language)) {
-      const spec = decorationSpec(look.marks, fontFor(look, span.language));
-      own = isBlank(spec) ? undefined : { key: JSON.stringify(spec), spec };
-      lookOfLanguage.set(span.language, own);
-    }
-    if (!own) continue;
-    const held = plan.get(own.key);
-    if (held) held.spans.push(span);
-    else plan.set(own.key, { spec: own.spec, spans: [span] });
-  }
-  return plan;
+  const builder = new PlanBuilder(look, writingSystems, ranges);
+  if (spans) builder.add(spans);
+  return builder.plan;
 }
 
 export interface PainterDeps<D extends { version: number }, E extends object> {
@@ -341,6 +365,8 @@ export interface PainterDeps<D extends { version: number }, E extends object> {
   visible(doc: D, editor: E): readonly (readonly [number, number])[];
   /** Sets the decoration of one look (`key` is its JSON) on `editor`; an empty list clears it. */
   set(editor: E, key: string, spec: DecorationSpec, spans: readonly LensSpan[], doc: D): void;
+  /** Whether the document has closed (a pass in slices stops there). */
+  closed?(doc: D): boolean;
   /** Disposes the decoration types. */
   release(): void;
 }
@@ -354,22 +380,42 @@ export interface PainterDeps<D extends { version: number }, E extends object> {
 export class VernacularPainter<D extends { version: number }, E extends object> {
   readonly #deps: PainterDeps<D, E>;
   readonly #drawn = new WeakMap<E, Map<string, DecorationSpec>>();
+  /** The newest paint of each editor: an older, slower one gives up when it finds itself passed. */
+  readonly #tickets = new WeakMap<E, number>();
   #disposed = false;
 
   constructor(deps: PainterDeps<D, E>) {
     this.#deps = deps;
   }
 
-  /** Draws `state` (undefined clears). A state older than the document is left alone: edits move the old decorations, the next state replaces them. */
-  paint(doc: D, editor: E, state: LensState | undefined): void {
+  /**
+   * Draws `state` (undefined clears). A state older than the document is left alone: edits move the old decorations,
+   * the next state replaces them. Up to `SLICE_ITEMS` spans are planned here and now; more are planned in slices
+   * (#442), and a newer paint of the same editor, an edit, a close or `dispose` stops an older one before it draws.
+   */
+  async paint(doc: D, editor: E, state: LensState | undefined): Promise<void> {
     if (this.#disposed || (state && state.version !== doc.version)) return;
+    const ticket = (this.#tickets.get(editor) ?? 0) + 1;
+    this.#tickets.set(editor, ticket);
     const ranges = this.#large(doc) ? this.#deps.visible(doc, editor) : undefined;
-    const plan = vernacularPlan(
-      state?.spans,
-      this.#deps.look(doc),
-      this.#deps.writingSystems(),
-      ranges,
-    );
+    const builder = new PlanBuilder(this.#deps.look(doc), this.#deps.writingSystems(), ranges);
+    const spans = state?.spans;
+    if (state && spans) {
+      if (spans.length <= SLICE_ITEMS) builder.add(spans);
+      else {
+        const done = await inSlices(
+          spans,
+          (slice) => builder.add(slice),
+          () =>
+            this.#disposed ||
+            this.#deps.closed?.(doc) === true ||
+            doc.version !== state.version ||
+            this.#tickets.get(editor) !== ticket,
+        );
+        if (!done) return;
+      }
+    }
+    const plan = builder.plan;
     const before = this.#drawn.get(editor) ?? new Map<string, DecorationSpec>();
     for (const [key, spec] of before) {
       if (!plan.has(key)) this.#deps.set(editor, key, spec, [], doc);
@@ -384,7 +430,7 @@ export class VernacularPainter<D extends { version: number }, E extends object> 
 
   /** The editor scrolled: only a large document has anything to redraw. */
   scrolled(doc: D, editor: E, state: LensState | undefined): void {
-    if (state && this.#large(doc)) this.paint(doc, editor, state);
+    if (state && this.#large(doc)) void this.paint(doc, editor, state);
   }
 
   dispose(): void {
