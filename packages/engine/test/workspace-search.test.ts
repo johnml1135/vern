@@ -6,6 +6,7 @@ import { createCodeExtractors, RUNTIME_FILE } from "@vern/extract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   collectFiles,
+  extractFiles,
   findWordforms,
   isSearchable,
   type Lexicon,
