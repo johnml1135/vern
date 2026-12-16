@@ -7,6 +7,7 @@ import type {
 } from "@vern/engine";
 import { SpellEngine, type SpellSource } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type DocumentView, OpenDocuments } from "./open-documents.ts";
 import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";
 import {
   type AcceptedShare,
@@ -14,6 +15,43 @@ import {
   type SpellDoc,
   type SpellSettings,
 } from "./spell-controller.ts";
+import { lineDoc } from "./spell-line-doc.fixture.ts";
+import { type SpellView, shareOf, spellSweep } from "./spell-sweep.ts";
+import type { TextEdit } from "./sweep-blocks.ts";
+
+/** An editor document of plain text with lines, for the sweep. */
+class TextView implements SpellView, DocumentView {
+  version = 1;
+  languageId = "plaintext";
+  readonly uri: { toString(): string };
+  text: string;
+  constructor(key: string, text: string) {
+    this.uri = { toString: () => key };
+    this.text = text;
+  }
+  get lineCount() {
+    return lineDoc(this.text).lineCount;
+  }
+  getText() {
+    return this.text;
+  }
+  lineAt(line: number) {
+    return lineDoc(this.text).lineAt(line);
+  }
+  positionAt(offset: number) {
+    return lineDoc(this.text).positionAt(offset);
+  }
+  offsetAt(p: { line: number; character: number }) {
+    return lineDoc(this.text).offsetAt(p);
+  }
+}
+
+/** The words laid out in a text, so the lines the sweep reads hold them where the words say. */
+const textOf = (words: readonly RoutedWord[]): string => {
+  const chars: string[] = [];
+  for (const w of words) for (let i = 0; i < w.text.length; i++) chars[w.start + i] = w.text[i] ?? " ";
+  return Array.from(chars, (c) => c ?? " ").join("");
+};
 
 interface Doc extends SpellDoc {
   version: number;
@@ -54,8 +92,6 @@ function setup(
     ready?: string[];
     /** The project guesses roots (the `vern.pangloss.guess` setting is on). */
     guessing?: boolean;
-    /** The run covers only part of the document (the #103 shape). */
-    covers?: boolean;
     /** `suggest` waits until its signal aborts, then answers `cancelled` (the signals it got are `suggestSignals`). */
     hang?: boolean;
     /** `suggest` answers this error. */
@@ -76,6 +112,7 @@ function setup(
   const shares: [string, AcceptedShare | undefined][] = [];
   const logs: string[] = [];
   const state = { enabled: true, eligible: true };
+  const found = new Map<string, readonly SpellFinding[]>();
   const engine = {
     state: opts.ready
       ? { kind: "ready", project: "/p", loadMs: 1, capabilities: opts.ready }
@@ -121,19 +158,21 @@ function setup(
     },
   } as unknown as PanGlossEngine;
   const spell = new SpellEngine(engine);
+  const settings = (): SpellSettings => ({
+    enabled: state.enabled,
+    severity: DEFAULT_SEVERITY,
+    debounceMs: 0,
+    ...opts.settings,
+  });
+  const wordsOf = () => opts.words ?? [word("bad", 0), word("ok", 4)];
   const c = new SpellController<Doc>({
-    settings: () => ({
-      enabled: state.enabled,
-      severity: DEFAULT_SEVERITY,
-      debounceMs: 500,
-      ...opts.settings,
-    }),
-    eligible: () => state.eligible,
+    settings,
+    findings: (d) => found.get(d.key) ?? [],
     words: async (_d, signal) => {
       calls.words++;
       signals.push(signal);
       await opts.gate;
-      return opts.words ?? [word("bad", 0), word("ok", 4)];
+      return wordsOf();
     },
     ...(opts.sourceOf
       ? {
@@ -149,14 +188,64 @@ function setup(
     suggestRefused: (m: string) => refused.push(m),
     spellOf: async () => spell,
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
-    publish: (d, f) => published.push([d.key, [...f]]),
-    clear: (d) => cleared.push(d.key),
-    ...(opts.covers === false ? { covers: () => false } : {}),
-    accepted: (d, share) => void shares.push([d.key, share]),
     log: (l) => logs.push(l),
   });
+  const docs = new OpenDocuments<TextView>({ log: (l) => logs.push(l) });
+  const views = new Map<string, TextView>();
+  const sweep = spellSweep(docs, {
+    controller: c as never,
+    settings,
+    words: async () => wordsOf(),
+    eligible: () => state.enabled && state.eligible,
+    show: (f, d) => {
+      found.set(d.key, f.findings);
+      published.push([d.key, [...f.findings]]);
+      shares.push([d.key, shareOf(f)]);
+    },
+    clear: (d) => {
+      found.delete(d.key);
+      cleared.push(d.key);
+    },
+    log: (l) => logs.push(l),
+  });
+  /** What a feature asks of the adapter: the first call opens the document (checked at once), later ones edit it. */
+  const schedule = (d: Doc, _delay?: number, edits?: readonly TextEdit[]) => {
+    const view = views.get(d.key);
+    if (!view) {
+      const v = new TextView(d.key, textOf(wordsOf()));
+      v.version = d.version;
+      views.set(d.key, v);
+      docs.open(v);
+      return;
+    }
+    if (!edits?.length) return;
+    view.version = d.version;
+    for (const e of edits)
+      view.text = `${view.text.slice(0, e.start)}${"x".repeat(e.newLength)}${view.text.slice(e.start + e.oldLength)}`;
+    docs.change(
+      view,
+      (edits ?? []).map((e) => ({
+        start: { line: 0, character: e.start },
+        end: { line: 0, character: e.start + e.oldLength },
+        text: "x".repeat(e.newLength),
+        offset: e.start,
+        length: e.oldLength,
+      })),
+    );
+  };
+  const close = (d: Doc) => {
+    const view = views.get(d.key);
+    if (view) docs.close(view);
+    views.delete(d.key);
+  };
   return {
     c,
+    schedule,
+    close,
+    sweep,
+    docs,
+    findingsOf: (d: Doc) => found.get(d.key) ?? [],
+    views,
     calls,
     signals,
     suggestSignals,
@@ -175,86 +264,93 @@ function setup(
 
 const doc: Doc = { key: "file:///a.txt", version: 1 };
 
+const edit = [{ start: 1, oldLength: 0, newLength: 1 }];
+
 describe("SpellController lifecycle", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("checks once after the debounce, however many edits came", async () => {
-    const t = setup();
-    for (let i = 0; i < 5; i++) {
-      t.c.schedule(doc);
-      await vi.advanceTimersByTimeAsync(100);
-    }
-    expect(t.calls.words).toBe(0);
-    await vi.advanceTimersByTimeAsync(500);
+  it("checks a new document at once and, after edits, once when the quiet period has passed", async () => {
+    const t = setup({ settings: { debounceMs: 500 } });
+    t.schedule(doc);
+    await vi.advanceTimersByTimeAsync(10);
     expect(t.calls.words).toBe(1);
     expect(t.published).toHaveLength(1);
-    expect(t.published[0]?.[1].map((f) => f.word)).toEqual(["bad"]);
+    for (let i = 0; i < 5; i++) {
+      t.schedule({ ...doc, version: i + 2 }, undefined, [{ start: 1, oldLength: 0, newLength: 1 }]);
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(t.calls.words).toBe(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(t.calls.words).toBe(2);
+    expect(t.published).toHaveLength(2);
+    expect(t.published[1]?.[1].map((f) => f.word)).toEqual(["bad"]);
     expect(t.calls.suggest).toBe(0);
   });
 
   it("aborts the run in flight when the document changes", async () => {
     const t = setup();
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(500);
-    t.c.schedule({ ...doc, key: doc.key, version: 2 });
+    t.schedule({ ...doc, key: doc.key, version: 2 }, undefined, edit);
     expect(t.signals[0]?.aborted).toBe(true);
   });
 
-  it("does nothing and clears when disabled, and again when enabled", async () => {
+  it("clears when disabled, and checks again when enabled", async () => {
     const t = setup();
+    t.schedule(doc);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.published).toHaveLength(1);
     t.state.enabled = false;
-    t.c.schedule(doc);
+    t.sweep.rerun();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(t.calls.words).toBe(0);
+    expect(t.calls.words).toBe(1);
     expect(t.cleared).toEqual([doc.key]);
     t.state.enabled = true;
-    t.c.schedule(doc);
+    t.sweep.rerun();
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.published).toHaveLength(1);
+    expect(t.published).toHaveLength(2);
   });
 
   it("never publishes for a document closed during the run", async () => {
     let release: () => void = () => {};
     const t = setup({ gate: new Promise<void>((r) => (release = r)) });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(500);
-    t.c.close(doc);
+    t.close(doc);
     release();
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.published).toEqual([]);
-    expect(t.c.findings(doc.key)).toEqual([]);
+    expect(t.findingsOf(doc)).toEqual([]);
   });
 
   it("a document forgotten by key (deleted) drops a late result and its findings", async () => {
     let release: () => void = () => {};
     const t = setup({ gate: new Promise<void>((r) => (release = r)) });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(500);
-    t.c.forget(doc.key);
+    t.close(doc);
     release();
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.published).toEqual([]);
-    expect(t.c.findings(doc.key)).toEqual([]);
+    expect(t.findingsOf(doc)).toEqual([]);
   });
 
-  it("a project change refreshes each document once, through the same runner", async () => {
+  it("a project change checks each document again once, however often it is asked", async () => {
     const t = setup();
-    t.c.refresh([doc]);
-    t.c.refresh([doc]);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.calls.words).toBe(1);
-    // An edit right after replaces the refresh instead of racing it.
-    t.c.refresh([doc]);
-    t.c.schedule(doc);
-    await vi.advanceTimersByTimeAsync(600);
+    t.sweep.rerun();
+    t.sweep.rerun();
+    await vi.advanceTimersByTimeAsync(10);
     expect(t.calls.words).toBe(2);
   });
 
   it("is quiet on a PanGloss without check: one output line, no findings", async () => {
     const t = setup({ caps: ["parse"] });
     for (let i = 0; i < 3; i++) {
-      t.c.schedule(doc, 0);
+      t.schedule(doc, 0);
       await vi.advanceTimersByTimeAsync(10);
     }
     expect(t.published.every(([, f]) => f.length === 0)).toBe(true);
@@ -263,7 +359,7 @@ describe("SpellController lifecycle", () => {
 
   it("asks suggest only for a quick fix, and only for the word at that place", async () => {
     const t = setup();
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.calls.suggest).toBe(0);
     expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([
@@ -276,9 +372,8 @@ describe("SpellController lifecycle", () => {
   });
 
   describe("a suggest in flight (#447)", () => {
-    const edit = [{ start: 1, oldLength: 0, newLength: 1 }];
     const open = async (t: ReturnType<typeof setup>) => {
-      t.c.schedule(doc, 0);
+      t.schedule(doc, 0);
       await vi.advanceTimersByTimeAsync(10);
       const p = t.c.fixesFor(doc, 0, "bad");
       await vi.advanceTimersByTimeAsync(10);
@@ -289,7 +384,7 @@ describe("SpellController lifecycle", () => {
       const t = setup({ hang: true });
       const { p } = await open(t);
       expect(t.suggestSignals[0]?.aborted).toBe(false);
-      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      t.schedule({ ...doc, version: 2 }, undefined, edit);
       expect(t.suggestSignals[0]?.aborted).toBe(true);
       expect((await await p)?.fixes).toEqual([]);
       expect(t.logs).toEqual([]);
@@ -299,38 +394,38 @@ describe("SpellController lifecycle", () => {
     it("is left running by a scroll or an open (a schedule with no edit)", async () => {
       const t = setup({ hang: true });
       await open(t);
-      t.c.schedule({ ...doc, version: 2 });
+      t.schedule({ ...doc, version: 2 });
       expect(t.suggestSignals[0]?.aborted).toBe(false);
     });
 
     it("is cancelled by a refresh", async () => {
       const t = setup({ hang: true });
       await open(t);
-      t.c.refresh([doc]);
+      t.sweep.rerun();
       expect(t.suggestSignals[0]?.aborted).toBe(true);
     });
 
     it("is cancelled when the document closes, and nothing stays registered", async () => {
       const t = setup({ hang: true });
       await open(t);
-      t.c.close(doc);
+      t.close(doc);
       expect(t.suggestSignals[0]?.aborted).toBe(true);
       await vi.advanceTimersByTimeAsync(10);
-      t.c.close(doc);
+      t.close(doc);
     });
 
     it("leaves another document's ask alone", async () => {
       const t = setup({ hang: true });
       await open(t);
-      t.c.schedule({ key: "file:///b.txt", version: 1 }, undefined, edit);
+      t.schedule({ key: "file:///b.txt", version: 1 }, undefined, edit);
       expect(t.suggestSignals[0]?.aborted).toBe(false);
     });
 
     it("does not cancel a quick fix opened after the edit", async () => {
       const t = setup();
-      t.c.schedule(doc, 0);
+      t.schedule(doc, 0);
       await vi.advanceTimersByTimeAsync(10);
-      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      t.schedule({ ...doc, version: 2 }, undefined, edit);
       expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([
         { title: 'Change to "fix"', replacement: "fix" },
       ]);
@@ -340,7 +435,7 @@ describe("SpellController lifecycle", () => {
 
   it("offers no quick fix when PanGloss lacks suggest", async () => {
     const t = setup({ caps: ["check"] });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
   });
@@ -349,7 +444,7 @@ describe("SpellController lifecycle", () => {
     const t = setup({
       suggestError: { code: "bad_request", message: '"costTable.schemaVersion" is required' },
     });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
     await t.c.fixesFor(doc, 0, "bad");
@@ -367,23 +462,30 @@ describe("SpellController lifecycle", () => {
           '"word" must be one word of at most 64 characters in NFC, without spaces; it has 70',
       },
     });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
     expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([]);
     expect(t.refused).toHaveLength(1);
     // The check of the next batch is not affected.
-    t.c.schedule({ ...doc, version: 2 }, 0);
+    t.schedule({ ...doc, version: 2 }, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.published.at(-1)?.[1].map((f) => f.word)).toEqual(["bad"]);
   });
 
-  it("does not allocate a runner for a document that is not eligible", async () => {
+  it("checks nothing in a document that is not eligible, and clears it when it stops being", async () => {
     const t = setup();
     t.state.eligible = false;
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.calls.words).toBe(0);
+    expect(t.published).toEqual([]);
+    t.state.eligible = true;
+    t.sweep.rerun();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.published).toHaveLength(1);
+    t.state.eligible = false;
+    t.sweep.rerun();
     expect(t.cleared).toEqual([doc.key]);
   });
 });
@@ -392,7 +494,7 @@ describe("SpellController categories, ignore list and wrong-script", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   const run = async (t: ReturnType<typeof setup>) => {
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     return t.published.at(-1)?.[1] ?? [];
   };
@@ -460,7 +562,7 @@ describe("SpellController sources", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   const run = async (t: ReturnType<typeof setup>) => {
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
   };
   const mixed = [word("bad", 0, "sw"), word("wrong", 4, "en"), word("ok", 10, "en")];
@@ -484,7 +586,7 @@ describe("SpellController sources", () => {
       sourceOf: (l) => (l === "en" ? "dictionary" : "grammar"),
     });
     await run(t);
-    t.c.schedule(doc);
+    t.sweep.rerun();
     await vi.advanceTimersByTimeAsync(600);
     expect(t.published.at(-1)?.[1].map((f) => f.word)).toEqual(["bad"]);
     expect(t.calls.check).toBe(2);
@@ -510,7 +612,7 @@ describe("SpellController words in a language with no grammar (owner 2026-12-09 
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   const run = async (t: ReturnType<typeof setup>) => {
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
   };
   const noGrammar = (hasGrammar: boolean) => (hasGrammar ? "grammar" : "unchecked");
@@ -603,7 +705,7 @@ describe("SpellController suggestions in language order (O24)", () => {
       ready: ["check", "suggest", "dictionaries"],
       sourceOf: grammarOrDict,
     });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     await t.c.fixesFor(doc, 0, "bad");
     expect(t.suggestLanguages).toEqual([["swh", "en"]]);
@@ -615,7 +717,7 @@ describe("SpellController suggestions in language order (O24)", () => {
       ready: ["check", "suggest", "dictionaries"],
       sourceOf: (l, g) => (g ? "grammar" : l === "en" ? "off" : "dictionary"),
     });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     await t.c.fixesFor(doc, 0, "bad");
     expect(t.checkLanguages).toEqual([["swh"]]);
@@ -628,7 +730,7 @@ describe("SpellController suggestions in language order (O24)", () => {
       ready: ["check", "suggest", "dictionaries"],
       sourceOf: grammarOrDict,
     });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     await t.c.fixesFor(doc, 0, "bad");
     expect(t.checkLanguages).toEqual([["en", "swh"]]);
@@ -641,7 +743,7 @@ describe("SpellController suggestions in language order (O24)", () => {
       ready: ["check", "suggest", "dictionaries"],
       sourceOf: grammarOrDict,
     });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     await t.c.fixesFor(doc, 0, "bad");
     expect(t.suggestLanguages).toEqual([["en", "swh"]]);
@@ -653,7 +755,7 @@ describe("SpellController suggestions in language order (O24)", () => {
       ready: ["check", "suggest"],
       sourceOf: grammarOrDict,
     });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     await t.c.fixesFor(doc, 0, "bad");
     expect(t.suggestLanguages).toEqual([["swh"]]);
@@ -666,9 +768,9 @@ describe("SpellController guess banner (L7)", () => {
 
   it("says once that findings are relative to guessing when the project guesses", async () => {
     const t = setup({ guessing: true });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.banners).toHaveLength(1);
     expect(t.banners[0]).toMatch(/guess/i);
@@ -676,7 +778,7 @@ describe("SpellController guess banner (L7)", () => {
 
   it("says nothing when guessing is off", async () => {
     const t = setup({ guessing: false });
-    t.c.schedule(doc, 0);
+    t.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.banners).toEqual([]);
   });
@@ -698,7 +800,7 @@ describe("SpellController pre-screen (#234)", () => {
       ],
       verdict: () => ({ status: "accepted", language: "ta" }),
     });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.asked.sort()).toEqual(["\u0b85\u0b85", "\u0b85a\u0b85"].sort());
     // Words never asked are not unknown either.
@@ -715,7 +817,7 @@ describe("SpellController pre-screen (#234)", () => {
         word("kitabu", 13, "sw"),
       ],
     });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.asked).toEqual(["kitabu"]);
     expect(t.shares[0]?.[1]?.unknown).toBe(1);
@@ -723,7 +825,7 @@ describe("SpellController pre-screen (#234)", () => {
 
   it("with no known script drops only the words that have no letter", async () => {
     const t = setup({ words: [word("hello", 0), word("2024", 6), word("___", 11)] });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.asked).toEqual(["hello"]);
   });
@@ -744,7 +846,7 @@ describe("SpellController language share (O30)", () => {
       verdict: (w) => ofLanguage(w === "english" ? "en" : w),
     });
     for (let i = 0; i < 5; i++) {
-      t.c.schedule(doc);
+      t.schedule(doc);
       await vi.advanceTimersByTimeAsync(100);
     }
     expect(t.shares).toEqual([]);
@@ -769,7 +871,7 @@ describe("SpellController language share (O30)", () => {
       ],
       verdict: (w) => ofLanguage(w === "english" ? "en" : w),
     });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.checkLanguages).toEqual([["swh", "en"]]);
     const counts = [...(t.shares[0]?.[1]?.counts ?? [])];
@@ -781,7 +883,7 @@ describe("SpellController language share (O30)", () => {
 
   it("publishes an empty count when nothing was accepted, so the host can say it assumed a language", async () => {
     const t = setup({ words: [word("bad", 0)] });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares).toEqual([[doc.key, { counts: [], unknown: 1, complete: true }]]);
   });
@@ -792,7 +894,7 @@ describe("SpellController language share (O30)", () => {
       verdict: (w) => ({ status: w === "kitabu" ? "accepted" : "misspelled", language: "swh" }),
       ignore: { "": ["zzz"] },
     });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares[0]?.[1]?.unknown).toBe(2);
     expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 6, words: 1 }]);
@@ -800,7 +902,7 @@ describe("SpellController language share (O30)", () => {
 
   it("takes the checked language when the verdict names none", async () => {
     const t = setup({ words: [word("ok", 0, "swh")] });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 2, words: 1 }]);
   });
@@ -812,7 +914,7 @@ describe("SpellController language share (O30)", () => {
     });
     const d: Doc = { key: "file:///b.txt", version: 1 };
     const t = setup({ gate });
-    t.c.schedule(d);
+    t.schedule(d);
     await vi.advanceTimersByTimeAsync(600);
     d.version = 2;
     release();
@@ -822,21 +924,14 @@ describe("SpellController language share (O30)", () => {
 
   it("publishes no share, not an empty one, from a PanGloss that lacks check", async () => {
     const t = setup({ caps: ["suggest"] });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares).toEqual([[doc.key, undefined]]);
   });
 
-  it("says a run that covers part of the document is not complete", async () => {
-    const t = setup({ covers: false });
-    t.c.schedule(doc);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(t.shares[0]?.[1]).toMatchObject({ complete: false });
-  });
-
   it("publishes no share for a document with no words", async () => {
     const t = setup({ words: [] });
-    t.c.schedule(doc);
+    t.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares).toEqual([[doc.key, undefined]]);
   });
