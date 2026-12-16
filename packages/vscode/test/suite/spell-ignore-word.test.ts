@@ -1,5 +1,13 @@
 import * as assert from "node:assert";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as vscode from "vscode";
@@ -105,6 +113,10 @@ suite("vern Ignore word in a real window", () => {
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       rmSync(join(folder, "out"), { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+      // The list file the click wrote is not tracked: the workspace guard (#269) wants the workspace as found.
+      for (const f of readdirSync(lists).filter((n) => /^ignore\..+\.txt$/.test(n)))
+        rmSync(join(lists, f), { force: true });
     }
   });
 });
