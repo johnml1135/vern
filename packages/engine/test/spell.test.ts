@@ -542,6 +542,24 @@ describe("suggest settings and slow mode", () => {
     expect(r).toMatchObject({ ok: true, value: { screen: "refused", maxEditsApplied: 1 } });
   });
 
+  it("reads the check status `ignored` as not misspelled instead of refusing the reply", async () => {
+    const e = await serve(
+      ["check"],
+      [
+        {
+          request: { op: "check", checks: [{ word: "q" }] },
+          response: {
+            type: "result",
+            op: "check",
+            results: [{ status: "ignored", source: "wordlist" }],
+          },
+        },
+      ],
+    );
+    const r = await e.check(["q"]);
+    expect(r).toMatchObject({ ok: true, value: [{ status: "accepted" }] });
+  });
+
   it("reads every v0.43.2 screen status and drops the retired `unavailable`", async () => {
     for (const [screen, want] of [
       ["used", "used"],

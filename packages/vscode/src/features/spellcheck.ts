@@ -836,7 +836,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         const d = vscode.workspace.textDocuments.find((x) => x.uri.toString() === uri.toString());
         if (!d) return;
         await controller.answered(asDoc(d), start, word);
-        // PanGloss keeps a finished answer, so the menu that opens now is answered from its cache.
+        // The menu that opens now asks again without a first answer, so it ends in the final one.
         if (vscode.window.activeTextEditor?.document === d)
           await vscode.commands.executeCommand("editor.action.quickFix");
       },

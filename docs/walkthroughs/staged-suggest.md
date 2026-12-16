@@ -2,7 +2,7 @@
 
 For the Writer and the Linguist. A long or oddly spelled word can take PanGloss a few seconds to find corrections for. Vern shows what PanGloss has after the first moment, says it is still looking, and gives you the rest when it arrives. PanGloss decides what to show and in what order; Vern only shows it.
 
-Needs a PanGloss that sends a first answer ([PanGloss #1326](https://github.com/sillsdev/PanGloss/issues/1326)). With an older one nothing here changes.
+Needs a PanGloss that sends a first answer ([PanGloss #1326](https://github.com/sillsdev/PanGloss/issues/1326)); the pinned v0.43.2 does. With an older one nothing here changes.
 
 ## Steps
 
@@ -14,17 +14,22 @@ Needs a PanGloss that sends a first answer ([PanGloss #1326](https://github.com/
 
 ## Why the menu does not update by itself
 
-VS Code builds a menu once, from what the provider returns, and has no way to change it while it is open. So the first answer is shown with an entry that says what to do. Nothing is kept by Vern between the two: PanGloss keeps the finished answer and gives it back at once when the menu is asked again.
+VS Code builds a menu once, from what the provider returns, and has no way to change it while it is open. So the first answer is shown with an entry that says what to do. Vern keeps nothing of the first answer. Choosing the entry asks PanGloss again, plainly, and the menu opens with its final answer: a finished search is usually answered at once from PanGloss's own memory, but a search that stopped at PanGloss's time limit is not remembered (checked on v0.43.2 with the tam sample), so for a word like that the second ask searches again, for as long, and ends in the list it had.
 
 ## When it does not go as planned
 
-- PanGloss stopped at its second time without finishing: you see the list it had, with no "Still looking" entry.
+- PanGloss stopped at its time limit without finishing: you see the list it had, with no "Still looking" entry, also when you open the menu again on that word. Editing the word starts afresh.
 - You edited the word, or closed the file: nothing is shown for the old word and nothing is written to the Output.
-- PanGloss does not send a first answer: one answer after `vern.spell.suggest.timeoutMs`, as before.
+- PanGloss does not send a first answer (an older one): one answer after `vern.spell.suggest.timeoutMs`, as before. A current PanGloss gives its own times, and the setting has no effect.
 
 ## Pictures
 
-To be taken from the CI `screens` artifact (light and dark) when the pinned PanGloss sends first answers; the pin is not bumped by this change.
+The tam sample, the word `கககககக` (public data), with the pinned PanGloss. The integration test "a slow word" takes them.
+
+| | light | dark |
+|---|---|---|
+| The menu with the first answer and Still looking... | ![looking, light](img/staged-suggest-looking.light.png) | ![looking, dark](img/staged-suggest-looking.dark.png) |
+| After choosing it: the full list | ![full, light](img/staged-suggest-full.light.png) | ![full, dark](img/staged-suggest-full.dark.png) |
 
 ## Personas
 

@@ -7,7 +7,8 @@ import { ServeEngine, SpellEngine, type SuggestLookup, type SuggestOutcome } fro
 
 // Staged suggest (#447, PanGloss #1326): `ready.suggestStaging` recommends `firstAnswerMs` and `timeoutMs`; a request
 // that sends `firstAnswerMs` gets zero or more `partial` frames and then its one final `result`. Replayed from
-// hand-written transcripts (the pinned PanGloss does not send partials yet); the live proof waits for the release.
+// hand-written transcripts; live/tam-staged.test.ts runs the real pinned PanGloss (v0.43.2) on the tam sample, where a word with
+// no near neighbour is the one that stays busy past `firstAnswerMs`.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const dirs: string[] = [];
 const engines: ServeEngine[] = [];

@@ -22,6 +22,7 @@ const bad = (op: string, message: string): { ok: false; error: EngineError } => 
 
 const CHECK_STATUSES: readonly string[] = [
   "accepted",
+  "ignored",
   "misspelled",
   "incomplete",
   "unknown-language",
@@ -91,7 +92,12 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
     const degraded = raw.status === "wrong-script" && !fix;
     const foreign = mapForeign(raw.foreignLetters);
     out.push({
-      status: (degraded ? "misspelled" : raw.status) as CheckStatus,
+      // `ignored` (v0.43.2, a person's word list) is a word PanGloss does not mark: it is not a misspelling.
+      status: (degraded
+        ? "misspelled"
+        : raw.status === "ignored"
+          ? "accepted"
+          : raw.status) as CheckStatus,
       ...(fix ? { fix } : {}),
       ...(foreign.length > 0 ? { foreignLetters: foreign } : {}),
       ...(degraded ? { degraded: "malformed-wrong-script-fix" as const } : {}),
