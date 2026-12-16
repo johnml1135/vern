@@ -60,6 +60,39 @@ describe("StandardChecker", () => {
     expect(c.workers).toBe(2);
   });
 
+  it("a check for one document does not end another document's run", async () => {
+    const made: FakeWorker[] = [];
+    const c = new StandardChecker(() => {
+      const w = new FakeWorker();
+      made.push(w);
+      return w;
+    });
+    const a = c.check(BAD, undefined, "a");
+    const b = c.check("two\n", undefined, "b");
+    expect(made).toHaveLength(2);
+    for (const w of made) w.answer(w.pending[0] as CheckRequest);
+    expect((await a)?.findings).toHaveLength(1);
+    expect(await b).toBeDefined();
+    expect(made[0]?.terminated).toBe(false);
+  });
+
+  it("keeps an idle worker for the next check of the same document", async () => {
+    const made: FakeWorker[] = [];
+    const c = new StandardChecker(() => {
+      const w = new FakeWorker();
+      made.push(w);
+      return w;
+    });
+    const one = c.check("one\n", undefined, "a");
+    made[0]?.answer(made[0].pending[0] as CheckRequest);
+    await one;
+    const two = c.check(BAD, undefined, "a");
+    expect(made).toHaveLength(1);
+    made[0]?.answer(made[0].pending[1] as CheckRequest);
+    expect((await two)?.findings).toHaveLength(1);
+    expect(made[0]?.terminated).toBe(false);
+  });
+
   it("is not ended by the exit of the worker it stopped (the real worker's exit arrives after the new run starts)", async () => {
     const made: FakeWorker[] = [];
     const c = new StandardChecker(() => {

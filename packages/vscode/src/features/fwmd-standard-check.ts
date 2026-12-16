@@ -18,12 +18,17 @@ export interface StandardResult {
   total: number;
 }
 
+interface Slot {
+  worker: CheckWorkerLike | undefined;
+  job: { id: number; settle(r: StandardResult | undefined): void } | undefined;
+}
+
+/** One worker and one run in flight per key (per document): a check for one Guide never ends another's. */
 export class StandardChecker {
   readonly #make: () => CheckWorkerLike;
-  #worker: CheckWorkerLike | undefined;
+  readonly #slots = new Map<string, Slot>();
   #next = 1;
-  #job: { id: number; settle(r: StandardResult | undefined): void } | undefined;
-  /** Workers started (the first, and one more after each stopped run or crash). */
+  /** Workers started (the first for a key, and one more after each stopped run or crash). */
   workers = 0;
   /** Runs lost to a worker error: the host logs them. */
   failures: string[] = [];
@@ -32,33 +37,39 @@ export class StandardChecker {
     this.#make = make;
   }
 
-  /** The findings for `text`; undefined when a newer call, the signal or a worker error ended this run. */
-  check(text: string, signal?: AbortSignal): Promise<StandardResult | undefined> {
-    this.#stop();
+  /** The findings for `text` of the document `key`; undefined when a newer call for that key, the signal or a worker error ended this run. */
+  check(text: string, signal?: AbortSignal, key = ""): Promise<StandardResult | undefined> {
+    let slot = this.#slots.get(key);
+    if (!slot) {
+      slot = { worker: undefined, job: undefined };
+      this.#slots.set(key, slot);
+    }
+    const s = slot;
+    this.#stop(s);
     if (signal?.aborted) return Promise.resolve(undefined);
     const id = this.#next++;
     return new Promise((resolve) => {
       const settle = (r: StandardResult | undefined) => {
-        if (this.#job?.id === id) this.#job = undefined;
+        if (s.job?.id === id) s.job = undefined;
         signal?.removeEventListener("abort", onAbort);
         resolve(r);
       };
       const onAbort = () => {
-        if (this.#job?.id === id) this.#stop();
+        if (s.job?.id === id) this.#stop(s);
       };
       signal?.addEventListener("abort", onAbort);
-      this.#job = { id, settle };
-      const w = this.#start();
+      s.job = { id, settle };
+      const w = this.#start(s);
       w.postMessage({ id, text });
     });
   }
 
-  #start(): CheckWorkerLike {
-    if (this.#worker) return this.#worker;
+  #start(s: Slot): CheckWorkerLike {
+    if (s.worker) return s.worker;
     const w = this.#make();
     this.workers++;
     w.on("message", (m) => {
-      const job = this.#job;
+      const job = s.job;
       if (!job || job.id !== m.id) return;
       if (m.ok) job.settle({ findings: m.findings, total: m.total });
       else {
@@ -68,31 +79,42 @@ export class StandardChecker {
     });
     // A worker this checker has already stopped says nothing about the run that replaced it.
     w.on("error", (e) => {
-      if (this.#worker !== w) return;
+      if (s.worker !== w) return;
       this.failures.push(e.message);
-      this.#worker = undefined;
-      this.#job?.settle(undefined);
+      s.worker = undefined;
+      s.job?.settle(undefined);
     });
     w.on("exit", () => {
-      if (this.#worker !== w) return;
-      this.#worker = undefined;
-      this.#job?.settle(undefined);
+      if (s.worker !== w) return;
+      s.worker = undefined;
+      s.job?.settle(undefined);
     });
-    this.#worker = w;
+    s.worker = w;
     return w;
   }
 
-  /** Ends the run in progress: its worker is stopped, its caller gets undefined. */
-  #stop(): void {
-    const w = this.#worker;
-    this.#worker = undefined;
-    const job = this.#job;
-    this.#job = undefined;
+  /** Ends the run in flight: its worker is stopped, its caller gets undefined. An idle worker is kept. */
+  #stop(s: Slot): void {
+    const job = s.job;
+    if (!job) return;
+    s.job = undefined;
+    const w = s.worker;
+    s.worker = undefined;
     w?.terminate();
-    job?.settle(undefined);
+    job.settle(undefined);
+  }
+
+  /** The document is closed: its run ends and its worker goes. */
+  release(key: string): void {
+    const s = this.#slots.get(key);
+    if (!s) return;
+    this.#stop(s);
+    s.worker?.terminate();
+    s.worker = undefined;
+    this.#slots.delete(key);
   }
 
   dispose(): void {
-    this.#stop();
+    for (const k of [...this.#slots.keys()]) this.release(k);
   }
 }

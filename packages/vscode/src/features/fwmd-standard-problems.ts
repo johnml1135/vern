@@ -85,6 +85,7 @@ export class StandardProblems implements vscode.Disposable {
       clearTimeout(cur.timer);
       cur.abort?.abort();
       this.#watched.delete(key);
+      this.#checker.release(key);
       this.#collection.delete(document.uri);
     });
   }
@@ -101,7 +102,7 @@ export class StandardProblems implements vscode.Disposable {
     const version = doc.version;
     const abort = new AbortController();
     w.abort = abort;
-    const result = await this.#checker.check(doc.getText(), abort.signal);
+    const result = await this.#checker.check(doc.getText(), abort.signal, doc.uri.toString());
     // A worker that fails is said once, with its message: no silent loss of the standard's findings.
     const failed = this.#checker.failures.at(-1);
     if (!result && failed !== undefined && !this.#told) {

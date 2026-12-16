@@ -103,11 +103,11 @@ function parseGlossFence(cx: BlockContext, line: Line): boolean {
     cx.elt("CodeInfo", infoAt, infoAt + info.trimEnd().length),
   ];
   let to = cx.lineStart + line.text.length;
+  const close = new RegExp(`^${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`);
   while (cx.nextLine() && (line as Line & { depth: number }).depth >= cx.depth) {
     for (const m of line.markers) children.push(m);
     const rest = line.text.slice(line.pos);
     to = cx.lineStart + line.text.length;
-    const close = new RegExp(`^${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`);
     if (close.test(rest) && line.indent - line.baseIndent < 4) {
       children.push(cx.elt("CodeMark", cx.lineStart + line.pos, to));
       cx.nextLine();
