@@ -1,18 +1,13 @@
 // The one file that connects OpenDocuments to VS Code (#468): text-document events in, and what the editors show
-// (visible ranges, selections, the shown tabs) as `look`. A feature never subscribes to these itself.
+// (the shown tabs, the active editor) as `look`. A feature never subscribes to these itself.
 import * as vscode from "vscode";
 import type { ShownDocuments } from "./features/shown-documents.ts";
-import type { EditorLook, Look, OpenDocuments } from "./open-documents.ts";
+import type { Look, OpenDocuments } from "./open-documents.ts";
 
-/** What the editors show of `doc` now. A shown document with no text editor (the live Guide editor) has no editors. */
+/** What the editors show of `doc` now: shown in a tab (a text editor or the live Guide editor), and typed in. */
 export function lookOf(doc: vscode.TextDocument, shown: ShownDocuments): Look {
   const active = vscode.window.activeTextEditor;
-  const editors: EditorLook[] = shown.textEditors(doc).map((e) => ({
-    active: e === active,
-    visible: e.visibleRanges.map((r) => [doc.offsetAt(r.start), doc.offsetAt(r.end)] as const),
-    caret: doc.offsetAt(e.selection.active),
-  }));
-  return { shown: shown.isShown(doc), editors };
+  return { shown: shown.isShown(doc), active: active?.document === doc };
 }
 
 /** Feeds `docs` with every document `accept` says it serves, until disposed. */
@@ -44,8 +39,6 @@ export function connectOpenDocuments(
       );
       refresh(e.document);
     }),
-    vscode.window.onDidChangeTextEditorVisibleRanges((e) => refresh(e.textEditor.document)),
-    vscode.window.onDidChangeTextEditorSelection((e) => refresh(e.textEditor.document)),
     vscode.window.onDidChangeActiveTextEditor(refreshAll),
     shown.onDidChangeShown(refreshAll),
     shown.onDidChangeEditors(refreshAll),

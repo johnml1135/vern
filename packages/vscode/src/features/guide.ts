@@ -196,7 +196,16 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
     },
   );
   const docs = deps.docs;
-  const guideReads = docs.reader(guideReader<vscode.TextDocument>(largeWorker, project));
+  const guideReads = docs.reader<GuideAnalysis, GuideState>({
+    ...guideReader<vscode.TextDocument>(largeWorker, project),
+    // What a read found is carried through the edits made since it began, the way the outline on screen is.
+    onRead: (rec, r) =>
+      void adoptOutline(
+        guideReads.state(rec),
+        { outline: r.value.outline, version: r.version },
+        rec.version,
+      ),
+  });
   type GuideDoc = Doc<vscode.TextDocument>;
   const stateOf = (rec: GuideDoc): GuideState => guideReads.state(rec);
   context.subscriptions.push({
@@ -436,13 +445,10 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
   // A Guide keeps its last outline and lenses, carried through the edits, until the next read arrives (#264).
   const outline = async (doc: vscode.TextDocument): Promise<GuideOutline> => {
     const rec = recordOf(doc);
-    const r = await readOf(doc);
-    if (!rec) return { symbols: [], folds: [] };
-    // A read made on the maximum wait can be for an older version: its lines are carried through the edits made since.
-    const shown = r
-      ? adoptOutline(stateOf(rec), { outline: r.value.outline, version: r.version }, rec.version)
-      : stateOf(rec).outline;
-    return shown ?? { symbols: [], folds: [] };
+    await readOf(doc);
+    // The outline is taken when a read finishes (`onRead`), carried to the document's version: a read answered after the
+    // next edit still brings it.
+    return (rec && stateOf(rec).outline) ?? { symbols: [], folds: [] };
   };
   const symbols: vscode.DocumentSymbolProvider = {
     provideDocumentSymbols: async (doc) => (await outline(doc)).symbols.map(toSymbol),
