@@ -83,7 +83,9 @@ jobs:
       - run: node scripts/fetch-pangloss.mjs linux-x64
       - run: npm run package -- linux-x64 0.0.0
       - name: start-up with and without a project
-        run: xvfb-run -a node scripts/startup-activation.mjs | tee startup.txt
+        run: |
+          set -o pipefail
+          xvfb-run -a node scripts/startup-activation.mjs 2>&1 | tee startup.txt
       - name: start-up numbers
         if: always()
         run: |

@@ -760,7 +760,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       });
     }
   };
-  syncScoped();
   resync();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -1005,6 +1004,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     rpcCalls,
     log: (line) => output.appendLine(line),
   });
+
+  // Last, so everything the start-up set touches (backupsFolder, the views) exists.
+  syncScoped();
 
   return {
     apiVersion: 1,

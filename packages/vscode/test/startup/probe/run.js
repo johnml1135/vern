@@ -48,9 +48,11 @@ exports.run = async () => {
       const e = ext();
       R.active = Boolean(e?.isActive);
       if (e?.isActive) {
-        R.scoped = e.exports.projectScopedRunning();
-        R.statusText = e.exports.statusText();
-        R.project = e.exports.getProject() ?? null;
+        const api = e.exports;
+        if (!api) R.notes.push("active but no exports");
+        R.scoped = api?.projectScopedRunning();
+        R.statusText = api?.statusText();
+        R.project = api?.getProject() ?? null;
       }
       R.panglossAtIdle = panglossProcesses();
       if (SC.file) {
@@ -67,7 +69,7 @@ exports.run = async () => {
         R.squiggleMs = first;
         R.diagnostics = vscode.languages.getDiagnostics(doc.uri).map((d) => d.message);
         R.panglossAfterOpen = panglossProcesses();
-        R.scopedAfterOpen = ext()?.isActive ? ext().exports.projectScopedRunning() : null;
+        R.scopedAfterOpen = ext()?.exports?.projectScopedRunning() ?? null;
       }
     }
   } catch (err) {
