@@ -52,6 +52,20 @@ describe("the shared extraction reader (#468)", () => {
     expect(sources).toEqual(["Hello world."]);
   });
 
+  it("a caller that asks while the extraction is running shares it: one extraction, not one per caller", async () => {
+    const { docs, extraction, sources } = setup();
+    docs.open(new FakeDoc("Hello world."));
+    const rec = docs.get("file:///a.txt") as Doc<FakeDoc>;
+    const first = extraction.read(rec);
+    // The extraction has started and has not finished: its source file was made, and no answer exists yet.
+    expect(sources).toHaveLength(1);
+    expect(extraction.latest(rec)).toBeUndefined();
+    const late = extraction.read(rec);
+    expect(sources).toHaveLength(1);
+    expect(await late).toBe(await first);
+    expect(sources).toHaveLength(1);
+  });
+
   it("the next version is extracted again, from its own text", async () => {
     const { docs, extraction, sources } = setup();
     const doc = new FakeDoc("one");
