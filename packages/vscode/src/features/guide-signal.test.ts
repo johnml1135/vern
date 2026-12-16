@@ -30,6 +30,24 @@ vi.mock("./guide-large-client.ts", () => ({
   },
 }));
 
+// The preview panel: what the Guide hands it, and a way to close it.
+const panelFake = vi.hoisted(() => ({
+  handlers: undefined as Record<string, (req: never) => Promise<unknown> | unknown> | undefined,
+  close: undefined as (() => void) | undefined,
+  commands: new Map<string, (...args: never[]) => unknown>(),
+  active: undefined as { document: unknown } | undefined,
+}));
+vi.mock("../webview-panel.ts", () => ({
+  openWebviewPanel: (
+    _c: unknown,
+    o: { handlers: typeof panelFake.handlers; onDispose: () => void },
+  ) => {
+    panelFake.handlers = o.handlers;
+    panelFake.close = o.onDispose;
+    return { reveal() {}, webview: { postMessage: async () => true }, dispose() {} };
+  },
+}));
+
 // What guide.ts registers with the editor, by kind.
 const registered = vi.hoisted(() => ({
   folding: undefined as
@@ -87,6 +105,19 @@ vi.mock("vscode", () => {
     workspace: new Proxy({}, { get: (_t, k) => (k === "textDocuments" ? [] : inert) }),
   };
   for (const n of names) mod[n] = inert;
+  mod.commands = new Proxy(
+    {
+      registerCommand: (id: string, fn: (...args: never[]) => unknown) => {
+        panelFake.commands.set(id, fn);
+        return inert;
+      },
+    },
+    { get: (t, k) => (k in t ? t[k as keyof typeof t] : inert) },
+  );
+  mod.window = new Proxy(
+    {},
+    { get: (_t, k) => (k === "activeTextEditor" ? panelFake.active : inert) },
+  );
   mod.FoldingRange = class {
     start: number;
     end: number;
@@ -235,6 +266,44 @@ describe("guide.ts passes the record's signal (#468)", () => {
     // Held only by the document's scope: the edit ends the run.
     expect(run.aborted).toBe(true);
     await asked;
+  });
+});
+
+describe("the preview's reads stop with its scope (#468, through register)", () => {
+  /** Opens the preview on the Guide, has the view render it, and asks `guide.queries` for the revision it rendered. */
+  async function ask(w: ReturnType<typeof world>) {
+    panelFake.active = { document: w.doc };
+    panelFake.commands.get("vern.guide.openPreview")?.();
+    const handlers = panelFake.handlers as NonNullable<typeof panelFake.handlers>;
+    await w.engine.loadProject(P);
+    await handlers["guide.current"]?.(undefined as never);
+    const before = w.screenSignals.length;
+    const reply = handlers["guide.queries"]?.({
+      revision: w.doc.version,
+      uri: w.doc.uri.toString(),
+    } as never);
+    await flush();
+    expect(w.screenSignals.length).toBeGreaterThan(before);
+    return { run: w.screenSignals[before] as AbortSignal, reply };
+  }
+
+  it("an edit of the previewed document aborts the run", async () => {
+    const w = world(guideText(QUERY));
+    const { run, reply } = await ask(w);
+    expect(run.aborted).toBe(false);
+    w.doc.edit(guideText(`${QUERY}\n`));
+    w.docs.change(w.doc as never);
+    expect(run.aborted).toBe(true);
+    await reply;
+  });
+
+  it("closing the panel aborts the run", async () => {
+    const w = world(guideText(QUERY));
+    const { run, reply } = await ask(w);
+    expect(run.aborted).toBe(false);
+    (panelFake.close as () => void)();
+    expect(run.aborted).toBe(true);
+    await reply;
   });
 });
 
