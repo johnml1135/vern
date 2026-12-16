@@ -382,3 +382,11 @@ export async function guideQueriesReply(
   const queries = await runs.run(key, req.revision, shown.document, deps, signal);
   return queries && same() ? { revision: req.revision, uri: req.uri, queries } : undefined;
 }
+
+/** What the preview's reads and searches stop with: its panel closing, or the document moving on (an edit, a close). */
+export function scopeOfPreview(
+  doc: { scope(extra: AbortSignal): AbortSignal } | undefined,
+  panel: AbortSignal,
+): AbortSignal {
+  return doc ? doc.scope(panel) : panel;
+}

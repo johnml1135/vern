@@ -140,6 +140,17 @@ export interface Reader<V extends DocumentView, R, S> {
    * typing: check it before publishing anything tied to positions (`publish` does).
    */
   read(doc: Doc<V>, ask?: { range?: Span; lane?: Lane }): Promise<Read<R> | undefined>;
+  /**
+   * One slice of a long job (a sweep): waits in the same queue as every read, takes one of the places for the length of
+   * `work` and gives it back, so a document that is checked for minutes never holds a place the person's own read, or
+   * the Guide's, is waiting for. `work` gets the record's signal; the answer is undefined when the document was edited
+   * or closed while the slice waited, or `work` threw (logged).
+   */
+  slice<T>(
+    doc: Doc<V>,
+    ask: { lane?: Lane; range?: Span },
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T | undefined>;
   /** The newest finished whole-document read, whatever version it was made for. */
   latest(doc: Doc<V>): Read<R> | undefined;
   /** What this reader read was made under something that changed: forget its reads (of `doc`, else of every document). Reads in flight are thrown away. */
@@ -202,11 +213,20 @@ interface ReaderImpl<V extends DocumentView, R, S> {
   readonly slotFor: (rec: Entry<V>) => Slot<R, S>;
 }
 
+/** A whole read or range read of a reader, or one slice of a long job. */
 interface Task<V extends DocumentView> {
   rec: Entry<V>;
   reader: ReaderImpl<V, unknown, unknown>;
-  wanted: Wanted<unknown>;
+  wanted: Wanted<unknown> | undefined;
   forced: boolean;
+  /** Set for a slice: it takes a place in the queue for its own length and then gives it back. */
+  slice?: {
+    lane: Lane;
+    range: Span | undefined;
+    seq: number;
+    run(): Promise<void>;
+    cancel(): void;
+  };
 }
 
 const rangeKey = (range: Span | undefined): string => (range ? `${range[0]}-${range[1]}` : "");
@@ -360,7 +380,7 @@ export class OpenDocuments<V extends DocumentView> {
       for (const w of slot.wanted.values()) w.resolve(undefined);
       slot.wanted.clear();
     }
-    this.#queue = this.#queue.filter((t) => t.rec !== rec);
+    this.#dropQueued(rec);
     for (const name of [...rec.timers.keys()])
       if (name.startsWith("read:")) this.#cancelRec(rec, name);
     for (const r of this.#readers) {
@@ -468,6 +488,36 @@ export class OpenDocuments<V extends DocumentView> {
         });
         this.#schedule(rec, impl as unknown as ReaderImpl<V, unknown, unknown>);
         return promise;
+      },
+      slice: (doc, ask, work) => {
+        const rec = live(doc);
+        if (!rec || spec.eligible?.(rec) === false) return Promise.resolve(undefined);
+        return new Promise((resolve) => {
+          const signal = rec.signal;
+          this.#queue.push({
+            rec,
+            reader: impl as unknown as ReaderImpl<V, unknown, unknown>,
+            wanted: undefined,
+            forced: false,
+            slice: {
+              lane: ask.lane ?? "background",
+              range: ask.range,
+              seq: ++this.#seq,
+              cancel: () => resolve(undefined),
+              run: async () => {
+                if (signal.aborted) return resolve(undefined);
+                try {
+                  const out = await work(signal);
+                  resolve(signal.aborted ? undefined : out);
+                } catch (e) {
+                  this.#opts.log(`Vern: a slice of ${rec.key} failed: ${errorText(e)}`);
+                  resolve(undefined);
+                }
+              },
+            },
+          });
+          this.#drain();
+        });
       },
       latest: (doc) => {
         const rec = live(doc);
@@ -598,7 +648,7 @@ export class OpenDocuments<V extends DocumentView> {
       if (run.timer !== undefined) clearTimeout(run.timer);
     }
     rec.runs.clear();
-    this.#queue = this.#queue.filter((t) => t.rec !== rec);
+    this.#dropQueued(rec);
     for (const fn of this.#closers) this.#guard(`a close handler of ${rec.key}`, () => fn(rec));
   }
 
@@ -636,14 +686,25 @@ export class OpenDocuments<V extends DocumentView> {
     this.#drain();
   }
 
+  /** What was queued for a record and not started goes: a slice answers undefined. */
+  #dropQueued(rec: Entry<V>): void {
+    const keep: Task<V>[] = [];
+    for (const t of this.#queue) {
+      if (t.rec !== rec) keep.push(t);
+      else t.slice?.cancel();
+    }
+    this.#queue = keep;
+  }
+
   /** Lane, then the range's rank, then the active document, then first asked. */
   #priority(t: Task<V>): number[] {
-    const { rec, wanted } = t;
+    const { rec } = t;
+    const ask = t.slice ?? (t.wanted as Wanted<unknown>);
     return [
-      wanted.lane === "interactive" ? 0 : 1,
-      rankOf(rec.look, wanted.range),
+      ask.lane === "interactive" ? 0 : 1,
+      rankOf(rec.look, ask.range),
       rec.look.editors.some((e) => e.active) ? 0 : 1,
-      wanted.seq,
+      ask.seq,
     ];
   }
 
@@ -670,7 +731,20 @@ export class OpenDocuments<V extends DocumentView> {
   }
 
   #start(task: Task<V>): void {
-    const { rec, reader, wanted, forced } = task;
+    const { rec, reader, forced } = task;
+    if (task.slice) {
+      if (!rec.alive) {
+        task.slice.cancel();
+        return;
+      }
+      this.#active++;
+      void task.slice.run().finally(() => {
+        this.#active--;
+        this.#drain();
+      });
+      return;
+    }
+    const wanted = task.wanted as Wanted<unknown>;
     const slot = reader.slotFor(rec);
     // The edit that came after it was queued answered it undefined and took it off the slot.
     if (!rec.alive || slot.wanted.get(wanted.key) !== wanted) return;

@@ -544,6 +544,88 @@ describe("typed readers (#468)", () => {
   });
 });
 
+describe("slices (#455)", () => {
+  it("a long job takes a place per slice: four large hidden documents never starve the active document's read or the Guide's", async () => {
+    const docs = new OpenDocuments<FakeDoc>({ log: () => {}, concurrency: 2 });
+    const slices: { key: string; finish(): void }[] = [];
+    const guideStarts: string[] = [];
+    const sweeping = docs.reader<string>({ name: "sweeping", read: async () => undefined });
+    const guide = docs.reader<string>({
+      name: "guide",
+      read: ({ doc }) => {
+        guideStarts.push(doc.key);
+        return Promise.resolve("g");
+      },
+    });
+    for (const k of ["h1", "h2", "h3", "h4", "active"]) docs.open(new FakeDoc(k, "x".repeat(10)));
+    docs.look("active", { shown: true, editors: [{ active: true, visible: [[0, 10]], caret: 1 }] });
+    // Each hidden document sweeps 50 slices, asked one after the other like a sweep does.
+    const sweep = async (key: string) => {
+      const d = docs.get(key) as Rec;
+      for (let n = 0; n < 50; n++)
+        await sweeping.slice(
+          d,
+          { lane: "background", range: [0, 5] },
+          () => new Promise<void>((r) => slices.push({ key, finish: r })),
+        );
+    };
+    for (const k of ["h1", "h2", "h3", "h4"]) void sweep(k);
+    await vi.advanceTimersByTimeAsync(0);
+    // Two places, both held by hidden slices; the active document's interactive read and a Guide read wait.
+    expect(slices.map((x) => x.key)).toEqual(["h1", "h2"]);
+    const active = docs.get("active") as Rec;
+    const read = guide.read(active, { lane: "interactive" });
+    const gread = guide.read(docs.get("h3") as Rec);
+    slices.shift()?.finish();
+    await vi.advanceTimersByTimeAsync(0);
+    // The first place that frees goes to the interactive read, then to the Guide's, not to a hidden sweep's next slice.
+    expect(await read).toEqual({ value: "g", version: 1 });
+    expect(guideStarts).toEqual(["active"]);
+    // The Guide's read waits for the slices queued before it (one each of the other two documents), not for a whole sweep.
+    let finished = 1;
+    let done = false;
+    void gread.then(() => (done = true));
+    while (!done && finished < 8) {
+      slices.shift()?.finish();
+      finished++;
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(done).toBe(true);
+    expect(finished).toBeLessThanOrEqual(4);
+    expect(guideStarts).toEqual(["active", "h3"]);
+  });
+
+  it("an edit or a close answers a waiting slice undefined and runs none of it", async () => {
+    const docs = new OpenDocuments<FakeDoc>({ log: () => {}, concurrency: 1 });
+    const r = docs.reader<string>({ name: "r", read: async () => undefined });
+    const a = new FakeDoc("a", "one");
+    const b = new FakeDoc("b", "two");
+    docs.open(a);
+    docs.open(b);
+    const ran: string[] = [];
+    let hold: () => void = () => {};
+    void r.slice(docs.get("b") as Rec, {}, () => new Promise<void>((res) => (hold = res)));
+    const waiting = r.slice(docs.get("a") as Rec, {}, async () => void ran.push("a"));
+    a.edit("one!");
+    docs.change(a);
+    expect(await waiting).toBeUndefined();
+    hold();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ran).toEqual([]);
+  });
+
+  it("a slice that throws is logged and answers undefined; the place is given back", async () => {
+    const logged: string[] = [];
+    const docs = new OpenDocuments<FakeDoc>({ log: (l) => logged.push(l), concurrency: 1 });
+    const r = docs.reader<string>({ name: "r", read: async () => undefined });
+    docs.open(new FakeDoc("a", "one"));
+    const rec = docs.get("a") as Rec;
+    expect(await r.slice(rec, {}, async () => Promise.reject(new Error("boom")))).toBeUndefined();
+    expect(logged.join()).toContain("boom");
+    expect(await r.slice(rec, {}, async () => 7)).toBe(7);
+  });
+});
+
 describe("dispose and onRead (#468)", () => {
   it("after dispose the editor's late events do nothing (#468)", async () => {
     const { docs, reader, calls } = setup();

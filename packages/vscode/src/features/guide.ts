@@ -33,7 +33,12 @@ import {
   type SymbolKind,
 } from "./guide-outline.ts";
 import { guideProblems, queryProblems } from "./guide-problems.ts";
-import { GuideQueryRuns, guideQueriesReply, type QueryRunDeps } from "./guide-queries.ts";
+import {
+  GuideQueryRuns,
+  guideQueriesReply,
+  type QueryRunDeps,
+  scopeOfPreview,
+} from "./guide-queries.ts";
 import { guideReader, isLargeGuide } from "./guide-reader.ts";
 import { guideReferences } from "./guide-references.ts";
 import { type RunOutcome, readGuideLenses, runPlan, startEngines } from "./guide-run.ts";
@@ -568,10 +573,8 @@ export function register(context: vscode.ExtensionContext, deps: GuideDeps): Gui
 
   // What the preview's reads and searches stop with: its panel closing, or the document moving on (an edit, a close).
   let panelScope = new AbortController();
-  const previewScope = (): AbortSignal => {
-    const rec = previewDoc && docs.of(previewDoc);
-    return rec ? rec.scope(panelScope.signal) : panelScope.signal;
-  };
+  const previewScope = (): AbortSignal =>
+    scopeOfPreview(previewDoc && docs.of(previewDoc), panelScope.signal);
   const handlers: Handlers = {
     "guide.reveal": ({ block }) => {
       revealBlock(block);

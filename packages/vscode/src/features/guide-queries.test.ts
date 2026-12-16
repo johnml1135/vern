@@ -16,6 +16,7 @@ import {
   type QueryCorpus,
   type QueryRunDeps,
   runGuideQueries,
+  scopeOfPreview,
   searched,
 } from "./guide-queries.ts";
 
@@ -546,5 +547,24 @@ describe("--in corpus:<paths> and the Guide's own file", () => {
       corpus: async () => two,
     });
     expect(r?.state === "done" && [r.files, r.hits[0]?.occurrences]).toEqual([1, 2]);
+  });
+});
+
+describe("the preview's scope", () => {
+  it("aborts when its panel closes, and when the document is edited or closed", () => {
+    const panel = new AbortController();
+    const doc = new AbortController();
+    const scoped = (p: AbortSignal) =>
+      scopeOfPreview({ scope: (extra) => AbortSignal.any([doc.signal, extra]) }, p);
+    const a = scoped(panel.signal);
+    expect(a.aborted).toBe(false);
+    panel.abort();
+    expect(a.aborted).toBe(true);
+    const b = scoped(new AbortController().signal);
+    doc.abort();
+    expect(b.aborted).toBe(true);
+    // No document yet (nothing previewed): the panel's own signal.
+    const lone = new AbortController();
+    expect(scopeOfPreview(undefined, lone.signal)).toBe(lone.signal);
   });
 });
