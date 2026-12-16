@@ -421,7 +421,7 @@
               "description": "A colour as #rrggbb."
             }
           ],
-          "markdownDescription": "Colour of vernacular text (spans in one of the open project's vernacular writing systems, such as Tamil in a `.fw.md` Guide file; not the analysis language) in Vern documents: `fern` (default), `theme`, `none` or a `#rrggbb` colour. Applies at once, no reload. Precedence, highest first: the project file `.pangloss/pangloss.config.json` (`vernacular.color`), workspace settings, user settings, the default. The fern and theme colours can be overridden in `workbench.colorCustomizations` (`vern.vernacularForeground`, `vern.vernacularThemeForeground`). Independent of `#vern.languageLens.enabled#` and the two combine. In a document over 200,000 characters only the visible lines are marked. Run *Vern: Configure Vernacular Font* to choose with a preview."
+          "markdownDescription": "Colour of vernacular text (spans in one of the open project's vernacular writing systems, such as Tamil in a `.fw.md` file; not the analysis language) in Vern documents: `fern` (default), `theme`, `none` or a `#rrggbb` colour. Applies at once, no reload. Precedence, highest first: the project file `.pangloss/pangloss.config.json` (`vernacular.color`), workspace settings, user settings, the default. The fern and theme colours can be overridden in `workbench.colorCustomizations` (`vern.vernacularForeground`, `vern.vernacularThemeForeground`). Independent of `#vern.languageLens.enabled#` and the two combine. In a document over 200,000 characters only the visible lines are marked. Run *Vern: Configure Vernacular Font* to choose with a preview."
         },
         "vern.vernacular.bold": {
           "type": "boolean",
@@ -568,8 +568,7 @@
         "contents": "Words appear when a FieldWorks project is open and the workspace has text in its language.\n[Pick Project](command:vern.pickProject)"
       }
     ],
-    "keybindings": [],
-    "menus": {
+      "menus": {
       "view/item/context": [
         {
           "command": "vern.words.addWord",

@@ -1,9 +1,9 @@
 // Fails when a file the extension needs at runtime is not inside the vsix.
 // Usage: node scripts/check-vsix-contents.mjs <vsix>   (run after `npm run build` and fetch-pangloss)
-// Why: .vscodeignore is an allowlist (`**` is ignored), so a new built folder or asset is dropped silently
-//. The expected set is derived, not typed:
+// Why: .vscodeignore is an allowlist (`**` is ignored), so a new built folder or asset is dropped silently.
+// The expected set is derived, not typed:
 //   - every entry in packages/vscode/dist except source maps and test output (webview pages, pins, notices, bin, grammars);
-//   - every file package.json points at (main, icon, walkthrough media, language and grammar files, icons);
+//   - every file package.json points at (main, icon, walkthrough media, icons);
 //   - the license, readme and changelog.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";

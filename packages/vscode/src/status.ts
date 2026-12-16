@@ -173,7 +173,7 @@ export function grammarChangeStatus(
     .map((p) => baseName(p.project));
   const what = [
     "Reloading builds the grammar again from the project as FieldWorks saved it, checks every open document,",
-    "the Words list, Search, the analysis panel, the Root finder and the Guide again, and keeps no answer from before.",
+    "the Words list, Search, the analysis panel, the Root finder again, and keeps no answer from before.",
     "Vern never reloads by itself.",
   ];
   const lines = pending.map((p) => {

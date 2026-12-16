@@ -1,5 +1,7 @@
 # OpenDocuments: one owner for an open document's reads (#454, part of #468, epic #453)
 
+> The Grammar Guide, this module's only consumer, left vern ([ADR 0004](../adr/0004-three-extensions.md)). The module and its tests stay, unused, until the owner decides its design; the Guide text below is history.
+
 `packages/vscode/src/open-documents.ts`. vscode-free, in process. The Grammar Guide is its first consumer
 (`features/guide.ts`); spell (#455), hover and analysis (#456) and the language lens (#457) follow in their own
 PRs. Design B of `vern-notes/review-2026-12/open-documents-interface.md`: readers and sweeps. This PR holds what the

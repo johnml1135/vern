@@ -154,7 +154,7 @@ export type SampleResult =
     };
 
 /**
- * What a sample may hold: a real FLEx project (.fwdata up to ~128 MiB, plus LDML and Guide files) and its Guide.
+ * What a sample may hold: a real FLEx project (.fwdata up to ~128 MiB, plus LDML files) and any text the sample ships.
  * Checked on declared sizes before anything is inflated.
  */
 export const SAMPLE_ZIP_LIMITS: ZipLimits = {

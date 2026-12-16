@@ -342,7 +342,7 @@ describe("searchFilesRouted limits", () => {
   });
 });
 
-describe("a Guide working copy's sidecar (#252)", () => {
+describe(".fw.md sidecar (#252)", () => {
   it("is skipped by extraction, so its path, GUID and hashes are no words", async () => {
     const sidecar = JSON.stringify({
       vern: 1,

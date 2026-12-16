@@ -56,7 +56,7 @@ import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SpellDeps {
-  /** Which documents are shown, and by which text editors (a document in the live Guide editor has none). */
+  /** Which documents are shown, and by which text editors (a document in a custom editor has none). */
   shown: Pick<ShownDocuments, "textEditors">;
   analysis(): AnalysisFeature | undefined;
   /** A project's engine for work nobody asked for: failures are logged, never shown. */
@@ -186,7 +186,7 @@ function viewOffsets(doc: vscode.TextDocument, shown: Pick<ShownDocuments, "text
   );
 }
 
-/** What the text editors showing `doc` can see, with a margin; the whole document when none does, as for a live Guide editor (#103). */
+/** What the text editors showing `doc` can see, with a margin; the whole document when none does, as for a document in a custom editor (#103). */
 function visibleOffsets(
   doc: vscode.TextDocument,
   shown: Pick<ShownDocuments, "textEditors">,
@@ -251,7 +251,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const outlined = new Set<string>();
   const paintMarks = (doc: vscode.TextDocument, findings: readonly SpellFinding[]): void => {
     const key = doc.uri.toString();
-    // A document that has no outlines and gets none costs nothing: a large Guide redraws its window on every scroll.
+    // A document that has no outlines and gets none costs nothing: a large file redraws its window on every scroll.
     if (!outlined.has(key) && !findings.some((f) => f.marks?.length)) return;
     // A mark is the word's own offset plus the letter's; where markup inside the word (an entity, an inline marker)
     // makes the raw text differ from the decoded word, the document no longer reads the letter there: draw nothing.

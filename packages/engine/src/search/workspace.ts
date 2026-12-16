@@ -89,7 +89,7 @@ export interface SearchLimits {
   maxFiles: number;
   maxFileBytes: number;
   maxWordforms: number;
-  /** Parses at most; the rest stay Maybe with reason `confirm.limit`. Absent: every survivor is parsed (#221). Only a caller that must stay short sets it (a Guide's live query). */
+  /** Parses at most; the rest stay Maybe with reason `confirm.limit`. Absent: every survivor is parsed (#221). Only a caller that must stay short sets it; nothing in vern does now. */
   maxConfirm?: number;
 }
 

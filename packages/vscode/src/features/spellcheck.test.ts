@@ -254,7 +254,7 @@ function setup(
     },
   };
   const deps = {
-    // No text editor shows any document: the whole of each is read, as for a document in the live Guide editor.
+    // No text editor shows any document: the whole of each is read, as for a document in a custom editor.
     shown: { textEditors: () => [] } satisfies Pick<ShownDocuments, "textEditors">,
     analysis: () =>
       ({
