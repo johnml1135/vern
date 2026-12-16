@@ -17,6 +17,7 @@ import {
   saveStems,
   storeTarget,
 } from "../added-stems.ts";
+import type { Doc, OpenDocuments, Span } from "../open-documents.ts";
 import {
   DEFAULT_SEVERITY,
   messageOf,
@@ -30,7 +31,6 @@ import {
   type AcceptedShare,
   type AddedStemsPort,
   SpellController,
-  type SpellDoc,
   type SpellOutcome,
   type StemFormUi,
   type StemNote,
@@ -39,9 +39,8 @@ import {
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, wordsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
-import { alignToLines, hasMarkup, touchesMarkup } from "../spell-lines.ts";
 import { noticeGuessOnce, noticeLegacyLists } from "../spell-notices.ts";
-import { mergeSpans, type Span, type TextEdit } from "../spell-ranges.ts";
+import { outcomeOf, progressOf, type SpellSweep, shareOf, spellSweep } from "../spell-sweep.ts";
 import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts";
 import {
   addOtherTitle,
@@ -51,11 +50,15 @@ import {
   wordIsFineNoFolderTitle,
   wordIsFineTitle,
 } from "../spell-wording.ts";
+import type { Found } from "../sweep.ts";
+import { mergeRanges } from "../sweep-blocks.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SpellDeps {
+  /** The open documents, fed by the one adapter: spell reads and checks the ones it is eligible for. */
+  docs: OpenDocuments<vscode.TextDocument>;
   /** Which documents are shown, and by which text editors (a document in the live Guide editor has none). */
   shown: Pick<ShownDocuments, "textEditors">;
   analysis(): AnalysisFeature | undefined;
@@ -105,7 +108,7 @@ export interface SpellFeature {
   onAccepted: vscode.Event<AcceptedShareEvent>;
   /** How the latest run of a document went (#225); undefined before any run or for a document not checked. */
   outcomeOf(uri: vscode.Uri): SpellOutcome | undefined;
-  /** Words checked and an estimate of all of them while a document's batches run (#225). */
+  /** Characters checked and all of them while a document is being checked, as a share (#225); undefined when idle. */
   progressOf(uri: vscode.Uri): { done: number; total: number } | undefined;
   /** A document's outcome or progress changed (or was forgotten). */
   onOutcome: vscode.Event<string>;
@@ -164,7 +167,7 @@ const settings = () => {
   return {
     enabled: c.get<boolean>("enabled") !== false,
     severity: severityOf(c),
-    debounceMs: Math.max(0, c.get<number>("debounceMs") ?? 500),
+    debounceMs: Math.max(0, c.get<number>("debounceMs") ?? 300),
   };
 };
 
@@ -172,43 +175,16 @@ const settings = () => {
 const docLength = (doc: vscode.TextDocument): number =>
   doc.lineCount === 0 ? 0 : doc.offsetAt(doc.lineAt(doc.lineCount - 1).range.end);
 
-/** Lines read beyond the screen each way, so a short scroll finds its lines checked. */
-const VISIBLE_MARGIN_LINES = 40;
-
 /** What the text editors showing `doc` can see right now, without a margin; the whole document when none does. */
 function viewOffsets(doc: vscode.TextDocument, shown: Pick<ShownDocuments, "textEditors">): Span[] {
   const editors = shown.textEditors(doc);
   if (editors.length === 0) return [[0, docLength(doc)]];
-  return mergeSpans(
+  return mergeRanges(
     editors.flatMap((e) =>
       e.visibleRanges.map((r): Span => [doc.offsetAt(r.start), doc.offsetAt(r.end)]),
     ),
   );
 }
-
-/** What the text editors showing `doc` can see, with a margin; the whole document when none does, as for a live Guide editor (#103). */
-function visibleOffsets(
-  doc: vscode.TextDocument,
-  shown: Pick<ShownDocuments, "textEditors">,
-): Span[] {
-  const editors = shown.textEditors(doc);
-  if (editors.length === 0) return [[0, docLength(doc)]];
-  return mergeSpans(
-    editors.flatMap((e) =>
-      e.visibleRanges.map((r): Span => {
-        const first = Math.max(0, r.start.line - VISIBLE_MARGIN_LINES);
-        const last = Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES);
-        return [
-          doc.offsetAt(new vscode.Position(first, 0)),
-          doc.offsetAt(doc.lineAt(last).range.end),
-        ];
-      }),
-    ),
-  );
-}
-
-const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
-  Object.create(d, { key: { get: () => d.uri.toString() } });
 
 /**
  * Squiggles on vernacular words PanGloss does not accept (`check`), a quick fix per suggestion (`suggest`, asked
@@ -221,7 +197,6 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
 export function register(context: vscode.ExtensionContext, deps: SpellDeps): SpellFeature {
   const collection = vscode.languages.createDiagnosticCollection("vern-spell");
   const caches = new Map<string, SpellCache>();
-  const docs = new Map<string, vscode.TextDocument>();
   // Open documents whose file was deleted or renamed away, until they are opened again.
   const deleted = new Set<string>();
   // Uris with diagnostics in the collection, so a delete of anything else is a no-op.
@@ -231,6 +206,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     string,
     {
       doc: vscode.TextDocument;
+      /** Every finding but those the person ignored, held ones too: Next, Previous and the quick fixes see them. */
+      all: readonly SpellFinding[];
+      /** What is drawn: `all` without the word a caret is on for the moment. */
       findings: readonly SpellFinding[];
       indexes: number[];
       /** The document version the findings were made for: after an edit their offsets are stale until the next publish. */
@@ -384,8 +362,23 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     );
   }
 
-  const controller = new SpellController<vscode.TextDocument & SpellDoc>({
+  /** The ignore lists the last checks loaded, by folder and language: what a word added since is added to, so it goes at once. */
+  const loaded = new Map<string, Set<string>>();
+  const listKey = (root: string, lang: string | undefined) => `${root}\u0000${lang ?? ""}`;
+  const isIgnored = (root: string | undefined, f: SpellFinding): boolean => {
+    const l = root ? loaded.get(listKey(root, f.lang)) : undefined;
+    if (!l) return false;
+    const w = f.word.normalize("NFC");
+    return l.has(w) || l.has(w.toLowerCase());
+  };
+
+  type SpellDocument = Doc<vscode.TextDocument>;
+  const words = async (doc: SpellDocument, signal: AbortSignal, range: Span) =>
+    (await deps.analysis()?.quietWords(doc.view, signal, range)) ?? [];
+  const controller = new SpellController<SpellDocument>({
     settings,
+    words,
+    findings: (doc) => marked.get(doc.key)?.all ?? [],
     ...(addedStems ? { addedStems } : {}),
     ...(deps.dictionaries
       ? {
@@ -418,65 +411,77 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           );
       });
     },
-    eligible: (doc) =>
-      deps.hasProject() &&
-      (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
-      deps.analysis()?.isVernDocument(doc) === true,
-    words: async (doc, signal, range) =>
-      (await deps.analysis()?.quietWords(doc, signal, range)) ?? [],
-    visible: (doc) => visibleOffsets(doc, deps.shown),
-    isActive: (doc) => vscode.window.activeTextEditor?.document === doc,
-    length: (doc) => docLength(doc),
-    markup: (doc, e) => touchesMarkup(doc, e),
-    hasMarkup: (doc) => hasMarkup(doc.getText()),
-    align: (doc, r) => alignToLines(doc, r),
     spellOf: spellEngine,
     ignored: async (doc, lang) => {
-      const root = rootOf(doc.uri);
-      return root ? ignoredWords(root, lang) : new Set();
+      const root = rootOf(doc.view.uri);
+      if (!root) return new Set();
+      const set = await ignoredWords(root, lang);
+      loaded.set(listKey(root, lang), set as Set<string>);
+      return set;
     },
-    publish: (doc, findings) => {
-      published.add(doc.uri.toString());
-      deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
-      marked.set(doc.uri.toString(), { doc, findings, indexes: [], version: doc.version });
-      showWindow(doc.uri.toString(), true);
-    },
-    settled: (doc) => {
-      // A run ended and the findings are still those of older text: it could not recheck (no engine, over the cap, not
-      // shown), so the squiggles are for text that is gone and must not stay, nor stop following the view.
-      const m = marked.get(doc.uri.toString());
-      if (m && m.doc.version !== m.version) {
-        marked.delete(doc.uri.toString());
-        published.delete(doc.uri.toString());
-        collection.delete(doc.uri);
-        paintMarks(doc, []);
-      }
-    },
-    clear: (doc) => {
-      published.delete(doc.uri.toString());
-      marked.delete(doc.uri.toString());
-      collection.delete(doc.uri);
-      paintMarks(doc, []);
-    },
-    accepted: (document, share) => acceptedShares.fire({ document, share }),
-    outcomeChanged: (key) => outcomes.fire(key),
     log: deps.log,
   });
 
-  const track = (d: vscode.TextDocument) => {
-    docs.set(d.uri.toString(), d);
-    return asDoc(d);
-  };
-  const scheduleDoc = (d: vscode.TextDocument, delay?: number, edits?: readonly TextEdit[]) =>
-    controller.schedule(track(d), delay, edits);
+  /** What the sweep found, as VS Code shows it: through the person's ignore lists, without the word a caret is on. */
+  function present(doc: SpellDocument, found: Found<SpellFinding>): void {
+    const key = doc.key;
+    const root = rootOf(doc.view.uri);
+    const all = found.findings.filter((f) => !isIgnored(root, f));
+    const held = new Set(found.held.map((f) => `${f.start}:${f.end}`));
+    const drawn = held.size === 0 ? all : all.filter((f) => !held.has(`${f.start}:${f.end}`));
+    published.add(key);
+    deps.keyboard?.show(all.find((f) => f.lang)?.lang);
+    marked.set(key, {
+      doc: doc.view,
+      all,
+      findings: drawn,
+      indexes: [],
+      version: found.version,
+    });
+    showWindow(key, true);
+    acceptedShares.fire({ document: doc.view, share: shareOf(found) });
+    outcomes.fire(key);
+  }
+  function clearDoc(doc: SpellDocument): void {
+    const key = doc.key;
+    published.delete(key);
+    marked.delete(key);
+    collection.delete(doc.view.uri);
+    paintMarks(doc.view, []);
+    acceptedShares.fire({ document: doc.view, share: undefined });
+    outcomes.fire(key);
+  }
+  /** The ignore lists changed under what is shown: draw it again without the check. */
+  function presentAll(): void {
+    for (const doc of deps.docs.all()) {
+      const found = sweep.found(doc);
+      if (found && marked.has(doc.key)) present(doc, found);
+    }
+  }
+
+  const sweep: SpellSweep<vscode.TextDocument> = spellSweep(deps.docs, {
+    controller,
+    settings,
+    words,
+    eligible: (doc) =>
+      settings().enabled &&
+      deps.hasProject() &&
+      !deleted.has(doc.key) &&
+      (doc.view.uri.scheme === "file" || doc.view.uri.scheme === "untitled") &&
+      deps.analysis()?.isVernDocument(doc.view) === true,
+    show: (found, doc) => present(doc, found),
+    clear: clearDoc,
+    log: deps.log,
+  });
+  // A failed check leaves no squiggles for text that is gone.
+  sweep.onSettled((e) => {
+    if (e.state === "failed") clearDoc(e.doc);
+    else outcomes.fire(e.doc.key);
+  });
 
   async function refreshAll(): Promise<void> {
-    // A document VS Code still lists after a delete or a lost close event must not get its diagnostics back.
-    controller.refresh(
-      [...vscode.workspace.textDocuments]
-        .filter((d) => !d.isClosed && !deleted.has(d.uri.toString()))
-        .map(track),
-    );
+    // Whatever changed (engine, grammar, lists, settings) can change any earlier verdict.
+    sweep.rerun();
   }
 
   const provider: vscode.CodeActionProvider = {
@@ -488,8 +493,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       const root = rootOf(doc.uri);
       if (wants(vscode.CodeActionKind.QuickFix)) {
         for (const d of ctx.diagnostics.filter((x) => x.source === SOURCE)) {
+          const rec = deps.docs.of(doc);
+          if (!rec) continue;
           const r = await controller.fixesFor(
-            asDoc(doc),
+            rec,
             doc.offsetAt(d.range.start),
             doc.getText(d.range),
             abort.signal,
@@ -565,7 +572,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
           actions.push(show);
         }
       }
-      const all = controller.scriptFixes(asDoc(doc));
+      const rec = deps.docs.of(doc);
+      const all = rec ? controller.scriptFixes(rec) : [];
       if (all.length > 0 && wants(vscode.CodeActionKind.SourceFixAll)) {
         const a = new vscode.CodeAction(
           "Fix all wrong-script letters",
@@ -583,6 +591,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
   };
 
+  /** A word joins the list the checks loaded, so the squiggles of it go now. */
+  const addLoaded = (root: string, lang: string | undefined, word: string): void => {
+    const k = listKey(root, lang);
+    loaded.set(k, (loaded.get(k) ?? new Set<string>()).add(word.normalize("NFC")));
+  };
+
   /** Adds words to a folder's list for a language, then rechecks the open documents once. */
   async function ignoreWords(root: string, lang: string | undefined, words: readonly string[]) {
     try {
@@ -591,8 +605,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       deps.log(`Vern spell: could not write the ignore list: ${(e as Error).message}`);
       return;
     }
-    // The list is applied after the verdict: recheck the open documents, no new `check` is needed.
-    void refreshAll();
+    // The list is applied after the verdict: what is shown is drawn again without it, no new `check` is needed.
+    for (const word of words) addLoaded(root, lang, word);
+    presentAll();
     for (const word of words) ignoreChanged.fire(word);
   }
 
@@ -615,7 +630,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       deps.log(`Vern spell: could not write the word list: ${(e as Error).message}`);
       return;
     }
-    void refreshAll();
+    addLoaded(root, lang, word);
+    presentAll();
     ignoreChanged.fire(word);
   };
 
@@ -739,7 +755,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const step = async (direction: 1 | -1): Promise<SpellFinding | undefined> => {
     const editor = vscode.window.activeTextEditor;
     if (!editor) return undefined;
-    const findings = controller.findings(editor.document.uri.toString());
+    const findings = marked.get(editor.document.uri.toString())?.all ?? [];
     if (findings.length === 0) {
       void vscode.window.showInformationMessage("Vern: every word in this document is recognized.");
       return undefined;
@@ -796,16 +812,18 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const forgetUri = (uri: vscode.Uri) => {
     const key = uri.toString();
     const under = (k: string) => k === key || k.startsWith(`${key}/`);
-    const gone = new Set([...docs.keys(), ...published].filter(under));
+    const gone = new Set([...deps.docs.all().map((d) => d.key), ...published].filter(under));
     // Early exit: a file never opened or checked has nothing to clear.
     for (const k of gone) {
-      controller.forget(k);
+      const rec = deps.docs.get(k);
       marked.delete(k);
-      const d = docs.get(k);
-      collection.delete(d ? d.uri : vscode.Uri.parse(k));
-      if (d) deleted.add(k);
+      collection.delete(rec ? rec.view.uri : vscode.Uri.parse(k));
       published.delete(k);
-      docs.delete(k);
+      if (rec) {
+        // An open document of a deleted file is not eligible any more: the sweep drops what it holds.
+        deleted.add(k);
+        sweep.rerun(rec);
+      }
     }
   };
   const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
@@ -825,38 +843,22 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.commands.registerCommand(NEXT_COMMAND, () => step(1)),
     vscode.commands.registerCommand(PREVIOUS_COMMAND, () => step(-1)),
     { dispose: () => registration?.dispose() },
-    { dispose: () => controller.dispose() },
     vscode.workspace.onDidOpenTextDocument((d) => {
-      deleted.delete(d.uri.toString());
-      scheduleDoc(d);
+      // A deleted file that is opened again is checked again.
+      if (!deleted.delete(d.uri.toString())) return;
+      const rec = deps.docs.of(d);
+      if (rec) sweep.rerun(rec);
     }),
-    vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.contentChanges.length > 0)
-        scheduleDoc(
-          e.document,
-          undefined,
-          e.contentChanges.map((c) => ({
-            start: c.rangeOffset,
-            oldLength: c.rangeLength,
-            newLength: c.text.length,
-          })),
-        );
-    }),
-    // Scrolling reads only the lines that came into view.
-    vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
-      scheduleDoc(e.textEditor.document);
-      followView(e.textEditor.document);
-    }),
+    // Scrolling moves the window of diagnostics; the sweep follows the look by itself.
+    vscode.window.onDidChangeTextEditorVisibleRanges((e) => followView(e.textEditor.document)),
     vscode.window.onDidChangeVisibleTextEditors(() => {
       for (const m of marked.values()) followView(m.doc);
     }),
     { dispose: () => follow.forEach((t) => void clearTimeout(t)) },
     vscode.workspace.onDidCloseTextDocument((d) => {
-      controller.close(track(d));
       marked.delete(d.uri.toString());
       clearTimeout(follow.get(d.uri.toString()));
       follow.delete(d.uri.toString());
-      docs.delete(d.uri.toString());
       published.delete(d.uri.toString());
       deleted.delete(d.uri.toString());
       collection.delete(d.uri);
@@ -873,7 +875,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     deps.onEngineChange(() => void refreshAll()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerActions();
-      if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
       // The source of a language changed: verdicts of the old source must not be served from the cache.
       if (e.affectsConfiguration("vern.spell.sources")) caches.clear();
       if (
@@ -892,7 +893,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   });
 
   return {
-    findings: (uri) => controller.findings(uri.toString()),
+    findings: (uri) => marked.get(uri.toString())?.all ?? [],
     markedOf: (uri) => marked.get(uri.toString())?.indexes.length ?? 0,
     refreshAll,
     clearCaches: () => caches.clear(),
@@ -901,8 +902,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     ignoreWords,
     onIgnoreChanged: ignoreChanged.event,
     onAccepted: acceptedShares.event,
-    outcomeOf: (uri) => controller.outcomeOf(uri.toString()),
-    progressOf: (uri) => controller.progressOf(uri.toString()),
+    outcomeOf: (uri) => {
+      const rec = deps.docs.get(uri.toString());
+      return rec && marked.has(rec.key) ? outcomeOf(sweep.found(rec)) : undefined;
+    },
+    progressOf: (uri) => {
+      const rec = deps.docs.get(uri.toString());
+      return rec && marked.has(rec.key) ? progressOf(sweep.found(rec)) : undefined;
+    },
     onOutcome: outcomes.event,
   };
 }

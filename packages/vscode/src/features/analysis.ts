@@ -1,9 +1,7 @@
 import { basename } from "node:path";
 import {
   type CatalogProject,
-  extractSource,
   type PanGlossEngine,
-  type Result,
   type RoutedWord,
   routedWordAtOffset,
   routedWordsOfText,
@@ -11,7 +9,6 @@ import {
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
-import type { Extraction } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type Api,
@@ -23,15 +20,19 @@ import {
 import * as vscode from "vscode";
 import { AnalysisController, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
+import { extractionReader } from "../extraction-reader.ts";
 import { hoverHtml, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
+import type { OpenDocuments } from "../open-documents.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { withProjects } from "../selection-projects.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 
 /** What the feature needs from the extension. */
 export interface AnalysisDeps {
+  /** The open documents: a document's extraction is read once per version through them (#453). */
+  docs: OpenDocuments<vscode.TextDocument>;
   /** The engine loaded on a project's copy (the open project when none is named); may prompt the user to pick a project. */
   ensureEngine(project?: string): Promise<PanGlossEngine | undefined>;
   session: ProjectSession;
@@ -412,7 +413,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   context.subscriptions.push(
     { dispose: () => hover?.dispose() },
     { dispose: () => followLatest.cancel() },
-    vscode.workspace.onDidCloseTextDocument((d) => reads.delete(d.uri.toString())),
     vscode.commands.registerCommand(OPEN, showAnalysis),
     vscode.commands.registerCommand(OPEN_DOCUMENT, showDocumentAnalysis),
     vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
@@ -422,28 +422,21 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }),
   );
 
-  const reads = new Map<
-    string,
-    { version: number; file: ReturnType<typeof sourceOf>; extraction: Extraction | null }
-  >();
-  async function readOnce(
-    doc: vscode.TextDocument,
-    signal?: AbortSignal,
-  ): Promise<Result<{ file: ReturnType<typeof sourceOf>; extraction: Extraction | null }>> {
-    const key = doc.uri.toString();
-    const hit = reads.get(key);
-    if (hit && hit.version === doc.version) return { ok: true, value: hit };
-    // The version is the one of the text read: the read yields (#253), and an edit can land meanwhile.
-    const version = doc.version;
-    const file = sourceOf(doc);
-    const got = await extractSource(file, { code, ...(signal ? { signal } : {}) });
-    if (!got.ok) return got;
-    // An aborted extraction is not kept.
-    if (signal?.aborted) return { ok: false, error: { code: "cancelled", message: "cancelled" } };
-    // Nor is one of text that has changed since: it is not the document any more.
-    if (doc.version === version) reads.set(key, { version, file, extraction: got.value });
-    return { ok: true, value: { file, extraction: got.value } };
-  }
+  // The one extraction of a document's text, shared by every consumer of the version (spell, hover, the lens).
+  const extraction = deps.docs.reader(
+    extractionReader<vscode.TextDocument>({
+      source: (view, text) => ({
+        path: view.uri.fsPath,
+        text,
+        languageId: view.languageId,
+      }),
+      code,
+      failed: (key, message) => {
+        failedReads.add(key);
+        deps.log(`Vern: ${message}`);
+      },
+    }),
+  );
 
   async function quietWords(
     doc: vscode.TextDocument,
@@ -458,14 +451,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }
     const ready = deps.dictionaryReady ? await deps.dictionaryReady() : false;
     // A long document is read in many windows: its text and extraction are made once per version (#238).
-    const once = await readOnce(doc, signal);
-    if (!once.ok) {
-      if (!signal?.aborted) {
-        failedReads.add(key);
-        deps.log(`Vern: ${once.error.message}`);
-      }
-      return [];
-    }
+    const rec = deps.docs.of(doc);
+    const once = rec ? await extraction.read(rec) : undefined;
+    if (!once || signal?.aborted) return [];
     const r = await routedWordsOfText(once.value.file, {
       routing,
       code,

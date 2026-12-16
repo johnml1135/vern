@@ -17,7 +17,7 @@ import {
   UNCHECKED_NOTE,
   wordCharacters,
 } from "@vern/engine";
-import { LatestOnly } from "./latest-only.ts";
+import type { Span } from "./open-documents.ts";
 import {
   findMisspellings,
   type QuickFix,
@@ -25,17 +25,10 @@ import {
   type SeveritySettings,
   type SpellFinding,
   scriptQuickFix,
+  shiftFinding,
 } from "./spell-checker.ts";
-import {
-  applyEditToItems,
-  applyEditToSpans,
-  mergeSpans,
-  type Span,
-  sequential,
-  subtractSpans,
-  type TextEdit,
-} from "./spell-ranges.ts";
 import { addStemTitle } from "./spell-wording.ts";
+import type { Block, BlockAnswer, BlockSummary } from "./sweep.ts";
 
 /** The most Fix to... entries the menu shows (owner order, 2026-12-09 R4 Q4). */
 export const MAX_FIXES = 5;
@@ -107,10 +100,9 @@ export interface AcceptedShare {
   readonly complete: boolean;
 }
 
-/** A document as the controller sees it: a stable key and a version that changes with every edit. */
+/** A document as the controller sees it: a stable key. */
 export interface SpellDoc {
   readonly key: string;
-  readonly version: number;
 }
 
 export interface SpellSettings {
@@ -122,30 +114,10 @@ export interface SpellSettings {
 
 export interface SpellControllerDeps<D extends SpellDoc> {
   settings(): SpellSettings;
-  /** The document is one Vern reads as vernacular, there is a project, and the scheme is checkable. */
-  eligible(doc: D): boolean;
-  /**
-   * The vernacular words of the document with their project (quiet): of `range` only when given (whole lines, so no
-   * word is cut), else of the whole document.
-   */
-  words(doc: D, signal: AbortSignal, range?: Span): Promise<RoutedWord[]>;
-  /**
-   * The offset ranges to check first: what the person can see, with some margin. Every document is checked in full:
-   * these ranges first, then the rest in batches. Absent: the whole document is checked as one batch every time
-   * (nothing is kept between runs). A document no editor shows reports its whole length.
-   */
-  visible?(doc: D): readonly Span[];
-  /** The document's length in offsets: needed to know when the checked ranges cover all of it. Absent: no run is complete. */
-  length?(doc: D): number;
-  /**
-   * `edit` (in the document as it is now) changes language markup whose effect can reach other lines: a span's
-   * `lang=`/`.v`/`.a` mark, a `:::` div or front matter. The whole document is then read again; no earlier verdict stays.
-   */
-  markup?(doc: D, edit: TextEdit): boolean;
-  /** The text holds language markup (asked after each read): any later deletion then rereads the whole document. */
-  hasMarkup?(doc: D): boolean;
-  /** `range` widened to whole lines, so a word at its edge is read whole. Absent: as given. */
-  align?(doc: D, range: Span): Span;
+  /** The vernacular words of `range` of the document (whole lines, so no word is cut), quietly. */
+  words(doc: D, signal: AbortSignal, range: Span): Promise<RoutedWord[]>;
+  /** The findings of the document as last shown, for a quick fix and "Fix all wrong-script letters". */
+  findings(doc: D): readonly SpellFinding[];
   /** A project's spell engine; may load the project. Undefined when its engine is not available. */
   spellOf(project: string): Promise<SpellEngine | undefined>;
   /** The ignore list of a document's workspace folder for a language (absent: the session language). Empty when none. */
@@ -177,26 +149,6 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   addedStems?: AddedStemsPort;
   /** Milliseconds a typed stem waits before its preview is asked (default 200). */
   previewDebounceMs?: number;
-  /** Whether the document is in the active editor: its batches go before those of the documents in the background. */
-  isActive?(doc: D): boolean;
-  /** Show the findings of the latest finished run for the document. */
-  publish(doc: D, findings: readonly SpellFinding[]): void;
-  clear(doc: D): void;
-  /**
-   * The accepted words of the latest finished run, in word characters per deciding language (the data of the
-   * language share, O30), or `undefined` when the run gave none (spell checking off, document skipped). A
-   * subscriber to check results: it never changes what is checked or when.
-   */
-  accepted?(doc: D, share: AcceptedShare | undefined): void;
-  /**
-   * Whether a run checks the whole document. Absent: it does. A run that checks only ranges (#103) reports
-   * `complete: false`, so its counts never replace the document's share.
-   */
-  covers?(doc: D): boolean;
-  /** The outcome of `key` changed (or was forgotten): ask `outcomeOf`. For the per-document status item. */
-  outcomeChanged?(key: string): void;
-  /** A run of `doc` ended without being aborted, with or without a result: `doc.version` may be newer than its findings. */
-  settled?(doc: D): void;
   /** A line for the output channel (never a popup). */
   log(line: string): void;
 }
@@ -208,41 +160,42 @@ export interface SpellControllerDeps<D extends SpellDoc> {
  */
 export type SpellOutcome = "on" | "no-words" | "engine-unavailable" | "no-check";
 
-/** A background document re-checks whether the active one is still running this often (ms). */
-export const BACKGROUND_WAIT_MS = 25;
+/** The words that go to a check (#234): a token with no letter in its language's script (English or code in a Tamil document, numbers, punctuation) is not asked of PanGloss, so it costs no screen time and is no finding. */
+export function vernacularWords(words: readonly RoutedWord[]): RoutedWord[] {
+  const scripts = new Map<string, string[]>();
+  return words.filter((w) => {
+    const tags = w.languages ?? (w.lang ? [w.lang] : []);
+    const key = tags.join("\u0001");
+    let of = scripts.get(key);
+    if (!of) {
+      of = scriptsOfTags(tags);
+      scripts.set(key, of);
+    }
+    return passesPrescreen(w.text, of);
+  });
+}
 
-/** Findings of later batches reach the host at most this often (ms); the first batch and the last always do. */
-export const PUBLISH_EVERY_MS = 750;
+/** The longest stretch of text one `words` read covers, and the longest gap between two blocks it bridges (characters). */
+const RUN_SPAN = 40_000;
+const RUN_GAP = 4_000;
 
-/** A batch of the document (whole lines) is about this many characters; a long document is checked batch by batch. */
-export const WHOLE_READ_CHUNK = 20_000;
-/** The most characters of the edited and visible lines sent in the interactive lane (about 500 words); more goes in the background (#437). */
-export const INTERACTIVE_VIEW_CHARS = 4_000;
-
-const overlaps = (spans: readonly Span[], x: { start: number; end: number }): boolean =>
-  spans.some(([a, b]) => x.start < b && x.end > a);
-
-/** What an earlier run settled for a document: which offsets it covers and what it found there. */
-interface Checked {
-  /** Offsets whose words were all checked. */
-  covered: Span[];
-  /** Offsets edited since, to be checked whatever is on screen. */
-  dirty: Span[];
-  /** The ranges of the words read in the covered text (kept for the count and for dropping an edited line's). */
-  words: { start: number; end: number }[];
-  findings: SpellFinding[];
-  /** Accepted words of the covered text with their deciding language and word characters. */
-  accepted: { start: number; end: number; language: string; chars: number }[];
-  /** Words the check judged not known, kept like `accepted` so an edit moves them (#230). */
-  unknown: { start: number; end: number }[];
-  /** Some run answered (a PanGloss with `check` decided words), so an empty share is a real one. */
-  answered: boolean;
-  /** Everything must be read again (markup changed): coverage is dropped at the next run. */
-  all: boolean;
-  /** The text held language markup when it was last read: a deletion may then have removed some. */
-  hasMarkup: boolean;
-  /** An edit moved or dropped verdicts since they were last shown. */
-  changed: boolean;
+/** Index ranges [from, to) of `blocks` (in text order) that are read together: near each other and not too long. */
+export function runsOf(blocks: readonly Block[]): [number, number][] {
+  const out: [number, number][] = [];
+  let from = 0;
+  for (let i = 1; i <= blocks.length; i++) {
+    const prev = blocks[i - 1] as Block;
+    const next = blocks[i];
+    if (
+      !next ||
+      next.start - prev.end > RUN_GAP ||
+      next.end - (blocks[from] as Block).start > RUN_SPAN
+    ) {
+      out.push([from, i]);
+      from = i;
+    }
+  }
+  return blocks.length === 0 ? [] : out;
 }
 
 /**
@@ -265,40 +218,16 @@ export function orderedLanguages(
 }
 
 /**
- * Everything about spell checking that does not need `vscode`: one `LatestOnly` per document (debounce, a new
- * edit aborts the run in flight), the off switch, the "PanGloss lacks check" state kept per project, and the
- * lazy `suggest` for a quick fix. Refreshes go through the same runners, so they cannot race an edit.
+ * Everything about spell checking that does not need `vscode` and is not the sweep's: the engine work for a slice of
+ * blocks (`check`), the "PanGloss lacks check" state kept per project, and the lazy `suggest` for a quick fix. The
+ * schedule, the order, the pauses and the placing of findings are the sweep's (`spell-sweep.ts`).
  */
 export class SpellController<D extends SpellDoc> {
   readonly #deps: SpellControllerDeps<D>;
-  readonly #runners = new Map<string, LatestOnly>();
-  readonly #found = new Map<string, SpellFinding[]>();
-  // Per document with a `visible` dep: what is already checked (#103), moved along with each edit.
-  readonly #checked = new Map<string, Checked>();
   // Per project: true when its loaded PanGloss lacks `check`. Decided only by an engine's answer.
   readonly #lacksCheck = new Map<string, boolean>();
   // Lines already written, so a persistent condition is logged once, not per keystroke. Cleared by a clean run.
   readonly #logged = new Set<string>();
-  // Per document while batches run: words checked and an estimate of all of them.
-  readonly #progresses = new Map<string, { done: number; total: number }>();
-  readonly #outcomes = new Map<string, SpellOutcome>();
-
-  /** How the latest finished run of a document went; undefined before any run, or for a document not checked. */
-  outcomeOf(key: string): SpellOutcome | undefined {
-    return this.#outcomes.get(key);
-  }
-
-  /** While a document's batches run: the words checked and an estimate of all its words; undefined when idle or done. */
-  progressOf(key: string): { done: number; total: number } | undefined {
-    return this.#progresses.get(key);
-  }
-
-  #setOutcome(key: string, o: SpellOutcome | undefined): void {
-    if (this.#outcomes.get(key) === o) return;
-    if (o) this.#outcomes.set(key, o);
-    else this.#outcomes.delete(key);
-    this.#deps.outcomeChanged?.(key);
-  }
 
   constructor(deps: SpellControllerDeps<D>) {
     this.#deps = deps;
@@ -335,349 +264,75 @@ export class SpellController<D extends SpellDoc> {
     this.#deps.log(line);
   }
 
-  findings(key: string): readonly SpellFinding[] {
-    return this.#found.get(key) ?? [];
-  }
-
-  /**
-   * Check `doc` after the debounce (or `delayMs`). A document that is not eligible is cleared and gets no runner.
-   * `edits` are the changes since the last call: the verdicts and checked ranges move with them, and only the
-   * changed text and what is newly visible is read again.
-   */
-  schedule(doc: D, delayMs?: number, edits?: readonly TextEdit[]): void {
-    if (!this.#deps.settings().enabled || !this.#deps.eligible(doc)) {
-      this.close(doc);
-      this.#deps.clear(doc);
-      this.#deps.accepted?.(doc, undefined);
-      return;
-    }
-    // An edit ends the suggests asked for the old text: serve cancels them (#447). A scroll or an open (no edits)
-    // leaves them running; a refresh cancels them itself.
-    if (edits?.length) this.#cancelSuggests(doc.key);
-    if (edits?.length) this.#applyEdits(doc, edits);
-    const r = this.#runners.get(doc.key) ?? new LatestOnly(this.#deps.settings().debounceMs);
-    this.#runners.set(doc.key, r);
-    // The active editor's document counts as running from the moment it is asked, so a background tab asked
-    // a moment earlier still waits for it.
-    if (this.#deps.isActive?.(doc) === true) this.#activeRuns.add(doc.key);
-    r.run((signal) => this.#check(doc, signal), delayMs);
-  }
-
-  /** Recheck every document now, through the runners (an edit during it replaces it). */
-  refresh(docs: readonly D[]): void {
-    for (const d of docs) {
-      // Whatever changed (engine, grammar, lists, settings) can change any earlier verdict.
-      this.#checked.delete(d.key);
-      this.#cancelSuggests(d.key);
-      this.schedule(d, 0);
-    }
-  }
-
-  /** Forget a closed document. */
-  close(doc: D): void {
-    this.forget(doc.key);
-  }
-
   // Per document, the suggest requests a quick-fix menu has in flight.
   readonly #suggesting = new Map<string, Set<AbortController>>();
 
-  #cancelSuggests(key: string): void {
+  /** An edit or a close ends the suggests asked for the old text: serve cancels them (#447). A scroll leaves them running. */
+  cancelSuggests(key: string): void {
     const open = this.#suggesting.get(key);
     if (!open) return;
     this.#suggesting.delete(key);
     for (const c of open) c.abort();
   }
 
-  /** Forget a document by key (closed, deleted or renamed away): its pending run is cancelled and a late result is dropped. */
-  forget(key: string): void {
-    this.#cancelSuggests(key);
-    this.#runners.get(key)?.cancel();
-    this.#runners.delete(key);
-    this.#activeRuns.delete(key);
-    this.#found.delete(key);
-    this.#checked.delete(key);
-    this.#progresses.delete(key);
-    this.#setOutcome(key, undefined);
-  }
-
-  #applyEdits(doc: D, edits: readonly TextEdit[]): void {
-    const c = this.#checked.get(doc.key);
-    if (!c) return;
-    for (const e of sequential(edits)) {
-      // A deletion may have removed markup the new text no longer shows: with markup in the text, reread all.
-      if (this.#deps.markup?.(doc, e) || (c.hasMarkup && e.oldLength > 0)) c.all = true;
-      c.changed = true;
-      c.accepted = applyEditToItems(c.accepted, e);
-      c.unknown = applyEditToItems(c.unknown, e);
-      c.covered = applyEditToSpans(c.covered, e);
-      c.dirty = applyEditToSpans(c.dirty, e);
-      c.words = applyEditToItems(c.words, e);
-      c.findings = applyEditToItems(c.findings, e);
-      // A deletion leaves no new text, but the words around it are joined or cut: one character stands for it.
-      c.dirty = mergeSpans([...c.dirty, [e.start, e.start + Math.max(1, e.newLength)]]);
-    }
-  }
-
-  /** The debounce setting changed: runners keep their delay, so drop them (in-flight runs are aborted). */
-  resetRunners(): void {
-    for (const r of this.#runners.values()) r.cancel();
-    this.#runners.clear();
-  }
-
-  dispose(): void {
-    this.resetRunners();
-  }
-
   /**
-   * The next batch to check, or undefined when the whole document is covered: the edited lines and what is in view
-   * first (so squiggles appear at once), then the rest of the document in order. A batch is whole lines, about
-   * `WHOLE_READ_CHUNK` characters.
+   * The engine work for one slice of blocks: the words of each block, the pre-screen, one check per project and
+   * language set, and the answer by block key with the findings relative to their block's start. Undefined when
+   * `signal` ended (an edit, a close, a new sweep): nothing is kept.
    */
-  #nextBatch(doc: D, c: Checked, length: number): { spans: Span[]; inView: boolean } | undefined {
-    const align = (r: Span): Span => this.#deps.align?.(doc, r) ?? r;
-    const dirty = mergeSpans(c.dirty.map(align));
-    // The edited lines are read again whole: what was found there is stale, and so is the coverage.
-    if (dirty.length > 0) {
-      c.covered = subtractSpans(c.covered, dirty);
-      c.words = c.words.filter((w) => !overlaps(dirty, w));
-      c.findings = c.findings.filter((f) => !overlaps(dirty, f));
-      c.accepted = c.accepted.filter((a) => !overlaps(dirty, a));
-      c.unknown = c.unknown.filter((a) => !overlaps(dirty, a));
-    }
-    c.dirty = dirty;
-    const visible = (this.#deps.visible?.(doc) ?? []).map(align);
-    const first = mergeSpans([...dirty, ...subtractSpans(visible, c.covered)]);
-    const spans = first.length > 0 ? first : subtractSpans([[0, length]], c.covered);
-    const batch: Span[] = [];
-    let room = WHOLE_READ_CHUNK;
-    for (const r of spans) {
-      for (const piece of this.#chunks(doc, r)) {
-        if (batch.length > 0 && piece[1] - piece[0] > room)
-          return { spans: batch, inView: first.length > 0 };
-        batch.push(piece);
-        room -= piece[1] - piece[0];
-        if (room <= 0) return { spans: batch, inView: first.length > 0 };
-      }
-    }
-    return batch.length > 0 ? { spans: batch, inView: first.length > 0 } : undefined;
-  }
-
-  /** Words checked so far and an estimate of all of them (words per covered character times the document's length). */
-  #progress(doc: D, c: Checked, length: number): { done: number; total: number } {
-    const done = c.words.length;
-    const coveredChars = c.covered.reduce((n, [a, b]) => n + (b - a), 0);
-    const rest = Math.max(0, length - coveredChars);
-    const total = coveredChars > 0 ? done + Math.round((done / coveredChars) * rest) : done;
-    return { done, total: Math.max(done, total) };
-  }
-
-  #setProgress(doc: D, p: { done: number; total: number } | undefined): void {
-    const had = this.#progresses.get(doc.key);
-    if (!p && !had) return;
-    if (p) this.#progresses.set(doc.key, p);
-    else this.#progresses.delete(doc.key);
-    this.#deps.outcomeChanged?.(doc.key);
-  }
-
-  /** Between batches the event loop gets a turn, so hover, typing and other documents are not starved. */
-  async #yield(doc: D, signal: AbortSignal): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await this.#waitForActive(doc, signal);
-  }
-
-  /**
-   * A document in the background waits while the active editor's document is being checked: its batches go first,
-   * so what the person is reading is never queued behind other tabs.
-   */
-  async #waitForActive(doc: D, signal: AbortSignal): Promise<void> {
-    while (
-      this.#activeRuns.size > 0 &&
-      !this.#activeRuns.has(doc.key) &&
-      !signal.aborted &&
-      this.#runners.has(doc.key)
-    )
-      await new Promise((resolve) => setTimeout(resolve, BACKGROUND_WAIT_MS));
-  }
-
-  /** Keys of the documents in the active editor whose run is in progress. */
-  readonly #activeRuns = new Set<string>();
-
-  /** `r` in pieces of whole lines of about `WHOLE_READ_CHUNK` characters; each piece starts where the last ended. */
-  #chunks(doc: D, r: Span): Span[] {
-    const out: Span[] = [];
-    let at = r[0];
-    while (at < r[1]) {
-      const to = Math.min(r[1], at + WHOLE_READ_CHUNK);
-      const end = Math.min(r[1], this.#deps.align?.(doc, [at, to])[1] ?? to);
-      const next = end > at ? end : to;
-      out.push([at, next]);
-      at = next;
-    }
-    return out;
-  }
-
-  /** The accepted share of what `c` holds, or undefined while nothing was decided. */
-  #shareOf(doc: D, c: Checked): AcceptedShare | undefined {
-    if (!c.answered || c.words.length === 0) return undefined;
-    const length = this.#deps.length?.(doc);
-    const whole =
-      length !== undefined &&
-      (length === 0 ||
-        (c.covered.length === 1 && c.covered[0]?.[0] === 0 && c.covered[0]?.[1] === length));
-    const per = new Map<string, { chars: number; words: number }>();
-    for (const a of c.accepted) {
-      const e = per.get(a.language) ?? { chars: 0, words: 0 };
-      e.chars += a.chars;
-      e.words += 1;
-      per.set(a.language, e);
-    }
-    return {
-      counts: [...per].map(([language, e]) => ({ language, ...e })),
-      unknown: c.unknown.length,
-      complete: whole && (this.#deps.covers?.(doc) ?? true),
-    };
-  }
-
-  async #check(doc: D, signal: AbortSignal): Promise<void> {
-    try {
-      await this.#checkRun(doc, signal);
-    } finally {
-      // An aborted run is followed by the run that aborted it, which asks again.
-      if (!signal.aborted) {
-        this.#activeRuns.delete(doc.key);
-        this.#deps.settled?.(doc);
-      }
-    }
-  }
-
-  async #checkRun(doc: D, signal: AbortSignal): Promise<void> {
-    const version = doc.version;
-    this.#guessBanner();
-    if (this.#deps.visible === undefined) {
-      // No ranges: the whole document is read and checked as one batch, every time.
-      const r = await this.#batch(doc, undefined, undefined, signal, version);
-      if (r) this.#setOutcome(doc.key, r.issue ?? (r.words === 0 ? "no-words" : "on"));
-      return;
-    }
-    let c = this.#checked.get(doc.key);
-    if (!c) {
-      c = {
-        covered: [],
-        dirty: [],
-        words: [],
-        findings: [],
-        accepted: [],
-        unknown: [],
-        answered: false,
-        all: false,
-        hasMarkup: false,
-        changed: false,
-      };
-      this.#checked.set(doc.key, c);
-    }
-    const length = this.#deps.length?.(doc);
-    if (length === undefined) return;
-    if (c.all) {
-      // Markup changed: no earlier verdict stays. What is in view is checked first, then the rest; an edit meanwhile
-      // continues from what is covered by then.
-      c.covered = [];
-      c.dirty = [];
-      c.words = [];
-      c.findings = [];
-      c.accepted = [];
-      c.unknown = [];
-      c.answered = false;
-      c.all = false;
-    }
-    await this.#waitForActive(doc, signal);
-    if (signal.aborted) return;
-    let issue: SpellOutcome | undefined;
-    let ran = false;
-    let lastShown = 0;
-    for (;;) {
-      const next = this.#nextBatch(doc, c, length);
-      if (!next) break;
-      const { spans: batch, inView } = next;
-      // The edited and visible lines of the active editor are what the person is looking at: they go in the
-      // interactive lane, unless a paste or a huge window makes the batch large (#437).
-      const interactive =
-        inView &&
-        this.#activeRuns.has(doc.key) &&
-        batch.reduce((n, [a, b]) => n + (b - a), 0) <= INTERACTIVE_VIEW_CHARS;
-      const r = await this.#batch(doc, c, batch, signal, version, interactive);
-      if (!r) return;
-      issue ??= r.issue;
-      const more = c.covered.reduce((n, [a, b]) => n + (b - a), 0) < length;
-      // The first batch (what is in view) is shown at once, later ones at most every `PUBLISH_EVERY_MS` and at the end:
-      // every publish hands the host all the findings, so a long document would cost batches times findings.
-      if (!ran || !more || Date.now() - lastShown >= PUBLISH_EVERY_MS) {
-        c.changed = false;
-        lastShown = Date.now();
-        this.#publish(doc, c.findings);
-        this.#deps.accepted?.(doc, this.#shareOf(doc, c));
-      }
-      ran = true;
-      this.#setProgress(doc, more ? this.#progress(doc, c, length) : undefined);
-      this.#setOutcome(doc.key, issue ?? (c.words.length === 0 ? "no-words" : "on"));
-      if (!more) break;
-      await this.#yield(doc, signal);
-      if (signal.aborted || !this.#runners.has(doc.key)) return;
-    }
-    this.#setProgress(doc, undefined);
-    if (!ran && c.changed) {
-      // Everything was settled by an earlier run; what an edit dropped is shown again.
-      c.changed = false;
-      this.#publish(doc, c.findings);
-      this.#deps.accepted?.(doc, this.#shareOf(doc, c));
-    }
-  }
-
-  /**
-   * Read and check the words of `need` (the whole document when absent) and fold the answer into `c`. Undefined when
-   * a newer edit, a cancel or a close superseded the batch (nothing is kept); else how many words it read and the
-   * first problem with the engine, if any.
-   */
-  async #batch(
+  async check(
     doc: D,
-    c: Checked | undefined,
-    need: Span[] | undefined,
+    slice: readonly Block[],
     signal: AbortSignal,
-    version: number,
-    interactive = false,
-  ): Promise<{ words: number; issue?: SpellOutcome } | undefined> {
-    const words: RoutedWord[] = [];
-    // The shared pre-screen (#234): a token with no letter in its language's script (English or code in a Tamil
-    // document, numbers, punctuation) is not asked of PanGloss, so it costs no screen time and is no finding.
-    const scripts = new Map<string, string[]>();
-    const vernacular = (w: RoutedWord): boolean => {
-      const tags = w.languages ?? (w.lang ? [w.lang] : []);
-      const key = tags.join("\u0001");
-      let of = scripts.get(key);
-      if (!of) {
-        of = scriptsOfTags(tags);
-        scripts.set(key, of);
+    lane: "interactive" | "background",
+  ): Promise<ReadonlyMap<string, BlockAnswer<SpellFinding>> | undefined> {
+    this.#guessBanner();
+    const blocks = [...slice].sort((a, b) => a.start - b.start);
+    const blockOf = (offset: number): number => {
+      let lo = 0;
+      let hi = blocks.length - 1;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        const b = blocks[mid] as Block;
+        if (offset < b.start) hi = mid - 1;
+        else if (offset >= b.end) lo = mid + 1;
+        else return mid;
       }
-      return passesPrescreen(w.text, of);
+      return -1;
     };
-    if (need) {
-      for (const r of need) {
-        const got = await this.#deps.words(doc, signal, r);
-        if (signal.aborted) return undefined;
-        // A word cut by the range's edge belongs to the range that holds its start.
-        for (const w of got) if (w.start >= r[0] && vernacular(w)) words.push(w);
+    const per = blocks.map(() => ({
+      accepted: new Map<string, { chars: number; words: number }>(),
+      unknown: 0,
+      projects: new Set<string>(),
+      /** Projects of every word of the block, whether or not a source takes it. */
+      wordProjects: new Set<string>(),
+      checked: 0,
+      findings: [] as SpellFinding[],
+    }));
+    // The words of runs of neighbouring blocks, one read each: a block is a line, a slice is many.
+    const words: RoutedWord[] = [];
+    const owner = new Map<RoutedWord, number>();
+    for (const run of runsOf(blocks)) {
+      const first = blocks[run[0]] as Block;
+      const last = blocks[run[1] - 1] as Block;
+      const got = await this.#deps.words(doc, signal, [first.start, last.end]);
+      if (signal.aborted) return undefined;
+      for (const w of vernacularWords(got)) {
+        const i = blockOf(w.start);
+        if (i < 0) continue;
+        words.push(w);
+        owner.set(w, i);
+        per[i]?.wordProjects.add(w.project);
       }
-    } else words.push(...(await this.#deps.words(doc, signal)).filter(vernacular));
-    if (signal.aborted || !this.#runners.has(doc.key)) return undefined;
+    }
     const engines = new Map<string, SpellEngine>();
     for (const p of new Set(words.map((w) => w.project))) {
       const s = await this.#deps.spellOf(p);
       if (s) engines.set(p, s);
     }
-    let issue: SpellOutcome | undefined = [...new Set(words.map((w) => w.project))].some(
-      (p) => !engines.has(p),
-    )
-      ? "engine-unavailable"
-      : undefined;
+    const noEngine = new Set(
+      [...new Set(words.map((w) => w.project))].filter((p) => !engines.has(p)),
+    );
     const flag = words.some((w) => w.dictionary) ? await this.#deps.dictionaryFlag?.() : false;
     if (signal.aborted) return undefined;
     const sourceOf = this.#deps.sourceOf;
@@ -687,12 +342,17 @@ export class SpellController<D extends SpellDoc> {
       const capable = engines.get(w.project)?.dictionariesAvailable === true || flag === true;
       const { languages: _all, ...rest } = w;
       const kept = orderedLanguages(w.project, w.lang, w.languages, sourceOf, capable);
-      return kept && kept.length > 1 ? { ...rest, languages: kept } : rest;
+      const out: RoutedWord = kept && kept.length > 1 ? { ...rest, languages: kept } : rest;
+      owner.set(out, owner.get(w) as number);
+      return out;
     });
     const seen = new Map<string, boolean>();
-    const accepted = new Map<string, { chars: number; words: number }>();
-    const acceptedWords: Checked["accepted"] = [];
-    const unknownWords: Checked["unknown"] = [];
+    for (const w of checkable) {
+      const p = per[owner.get(w) as number];
+      if (!p) continue;
+      p.projects.add(w.project);
+      p.checked++;
+    }
     // The ignore list is applied after the verdict, so the same verdicts serve a changed list.
     const lists = new Map<string, ReadonlySet<string>>();
     for (const lang of new Set(checkable.map((w) => w.lang ?? ""))) {
@@ -701,7 +361,7 @@ export class SpellController<D extends SpellDoc> {
     }
     const result = await findMisspellings(checkable, (p) => engines.get(p), {
       signal,
-      lane: interactive ? "interactive" : "background",
+      lane,
       severity: this.#deps.settings().severity,
       // Follows the check's casePolicy (written-then-lower): ignoring "kitabu" covers "Kitabu".
       ignored: (lang, word) => {
@@ -712,23 +372,25 @@ export class SpellController<D extends SpellDoc> {
       log: (line) => this.#logOnce(line),
       onAccepted: (w, v) => {
         const language = v.language ?? w.lang ?? w.languages?.[0];
-        if (!language) return;
-        const e = accepted.get(language) ?? { chars: 0, words: 0 };
+        const p = per[owner.get(w) ?? -1];
+        if (!language || !p) return;
+        const e = p.accepted.get(language) ?? { chars: 0, words: 0 };
         e.chars += wordCharacters(w.text);
         e.words += 1;
-        accepted.set(language, e);
-        acceptedWords.push({ start: w.start, end: w.end, language, chars: wordCharacters(w.text) });
+        p.accepted.set(language, e);
       },
-      onUnknown: (w) => unknownWords.push({ start: w.start, end: w.end }),
+      onUnknown: (w) => {
+        const p = per[owner.get(w) ?? -1];
+        if (p) p.unknown++;
+      },
       onUnavailable: (p) => seen.set(p, true),
       // One language group lacking `check` outweighs another that answered: unavailable wins.
       onAvailable: (p) => {
         if (!seen.has(p)) seen.set(p, false);
       },
     });
-    // A cancelled run, or a document that changed meanwhile, leaves things for the newer run to settle.
-    if (!result || signal.aborted || doc.version !== version || !this.#runners.has(doc.key))
-      return undefined;
+    // A cancelled run leaves things for the newer run to settle.
+    if (!result || signal.aborted) return undefined;
     for (const [p, lacks] of seen) {
       // The note is written when a project turns unavailable, once, and again only after it was available.
       if (lacks && this.#lacksCheck.get(p) !== true)
@@ -738,40 +400,30 @@ export class SpellController<D extends SpellDoc> {
       this.#lacksCheck.set(p, lacks);
     }
     if (seen.size > 0 && ![...seen.values()].includes(true)) this.#logged.clear();
-    if ([...seen.values()].includes(true)) issue = "no-check";
-    // A PanGloss without `check` accepted nothing because it answered nothing: no share, not an empty one.
-    // A document with no words has no share either, so nothing is assumed for it.
-    const decided = checkable.length > 0 && [...seen.values()].includes(false);
-    if (c && need) {
-      c.covered = mergeSpans([...c.covered, ...need]);
-      c.words = [...c.words, ...words.map((w) => ({ start: w.start, end: w.end }))];
-      c.findings = [...c.findings, ...result].sort((p, q) => p.start - q.start);
-      c.accepted = [...c.accepted, ...acceptedWords];
-      c.unknown = [...c.unknown, ...unknownWords];
-      if (decided) c.answered = true;
-      c.dirty = subtractSpans(c.dirty, need);
-      // Shown by the caller, which throttles the background batches.
-      c.changed = true;
-      c.hasMarkup = this.#deps.hasMarkup?.(doc) ?? false;
-      return { words: words.length, ...(issue ? { issue } : {}) };
+    for (const f of result) {
+      const i = blockOf(f.start);
+      if (i >= 0) per[i]?.findings.push(shiftFinding(f, -(blocks[i] as Block).start));
     }
-    this.#publish(doc, result);
-    this.#deps.accepted?.(
-      doc,
-      decided
-        ? {
-            counts: [...accepted].map(([language, e]) => ({ language, ...e })),
-            unknown: unknownWords.length,
-            complete: this.#deps.covers?.(doc) ?? true,
-          }
-        : undefined,
-    );
-    return { words: words.length, ...(issue ? { issue } : {}) };
-  }
-
-  #publish(doc: D, findings: readonly SpellFinding[]): void {
-    this.#found.set(doc.key, [...findings]);
-    this.#deps.publish(doc, findings);
+    const out = new Map<string, BlockAnswer<SpellFinding>>();
+    blocks.forEach((b, i) => {
+      const p = per[i] as (typeof per)[number];
+      const flags: string[] = [];
+      if ([...p.projects].some((q) => seen.get(q) === true)) flags.push("no-check");
+      if ([...p.wordProjects].some((q) => noEngine.has(q))) flags.push("engine-unavailable");
+      // A PanGloss without `check` accepted nothing because it answered nothing: no share, not an empty one.
+      if (p.checked > 0 && [...p.projects].some((q) => seen.get(q) === false))
+        flags.push("answered");
+      const summary: BlockSummary = {
+        accepted: [...p.accepted].map(([language, e]) => ({ language, ...e })),
+        unknown: p.unknown,
+        flags,
+      };
+      out.set(b.key, {
+        findings: p.findings.sort((a, c) => a.start - c.start),
+        summary,
+      });
+    });
+    return out;
   }
 
   /**
@@ -838,7 +490,7 @@ export class SpellController<D extends SpellDoc> {
       }
     | undefined
   > {
-    const f = this.#found.get(doc.key)?.find((x) => x.start === start && x.word === word);
+    const f = this.#deps.findings(doc).find((x) => x.start === start && x.word === word);
     if (!f) return undefined;
     const none = { stems: [], other: false, edit: false };
     if (f.category === "wrongScript") {
@@ -1116,10 +768,12 @@ export class SpellController<D extends SpellDoc> {
 
   /** Every wrong-script word of the last run with its corrected text: "Fix all wrong-script letters". */
   scriptFixes(doc: D): { start: number; end: number; word: string; replacement: string }[] {
-    return this.findings(doc.key).flatMap((f) =>
-      f.category === "wrongScript" && f.fix
-        ? [{ start: f.start, end: f.end, word: f.word, replacement: f.fix.word }]
-        : [],
-    );
+    return this.#deps
+      .findings(doc)
+      .flatMap((f) =>
+        f.category === "wrongScript" && f.fix
+          ? [{ start: f.start, end: f.end, word: f.word, replacement: f.fix.word }]
+          : [],
+      );
   }
 }

@@ -613,7 +613,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     vscode.workspace.onDidChangeWorkspaceFolders(configChanged),
   );
 
+  // The open documents: one record each, fed by the one adapter (#468). Guides and the documents spell can read; hover and
+  // the language lens widen what is accepted when they move onto it.
+  const openDocuments = new OpenDocuments<vscode.TextDocument>({
+    log: (line) => output.appendLine(line),
+  });
+  context.subscriptions.push({ dispose: () => openDocuments.dispose() });
+
   analysis = registerAnalysis(context, {
+    docs: openDocuments,
     ensureEngine,
     quietEngine,
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
@@ -663,6 +671,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const shown = new ShownDocuments();
   context.subscriptions.push(shown);
   const spell = registerSpell(context, {
+    docs: openDocuments,
     shown,
     keyboard: spellKeyboard,
     dictionaries: spellDictionaries.dictionaries,
@@ -930,12 +939,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       )?.[0]?.fsPath,
   };
 
-  // The open documents: one record each, fed by the one adapter (#468). Only Grammar Guides for now; spell, hover and
-  // the language lens widen what is accepted when they move onto it.
-  const openDocuments = new OpenDocuments<vscode.TextDocument>({
-    log: (line) => output.appendLine(line),
-  });
-  context.subscriptions.push({ dispose: () => openDocuments.dispose() });
   const guide = registerGuide(context, {
     shown,
     docs: openDocuments,
@@ -968,7 +971,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   // After the readers are registered: opening the documents already open runs their consumers.
   context.subscriptions.push(
-    connectOpenDocuments(openDocuments, shown, (d) => d.languageId === "fwmd"),
+    connectOpenDocuments(
+      openDocuments,
+      shown,
+      (d) => d.languageId === "fwmd" || d.uri.scheme === "file" || d.uri.scheme === "untitled",
+    ),
   );
 
   registerFwmdMarkdown(context);

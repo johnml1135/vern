@@ -21,8 +21,14 @@ import {
   type Span,
   visibleSpans,
 } from "./open-documents.ts";
-import { sequential, type TextEdit } from "./spell-ranges.ts";
-import { addEdit, mapBlocks, mergeRanges, type Region } from "./sweep-blocks.ts";
+import {
+  addEdit,
+  mapBlocks,
+  mergeRanges,
+  type Region,
+  sequential,
+  type TextEdit,
+} from "./sweep-blocks.ts";
 
 /** A part of the text that is checked as a unit. `key` is its identity: the same key means the same findings. */
 export interface Block {
@@ -139,6 +145,8 @@ export interface SweepSpec<V extends DocumentView, F extends Located> {
     slice: readonly Block[],
     ctx: { doc: Doc<V>; signal: AbortSignal; lane: Lane },
   ): Promise<ReadonlyMap<string, BlockAnswer<F>> | undefined>;
+  /** `f` moved by `by` characters (offsets inside the finding that are not `start` and `end`, such as letter marks, move too). Default: `start` and `end`. */
+  move?(finding: F, by: number): F;
   /** The span of a finding (relative to its block) that is held back while a caret is on it. Omit for no hold-back. */
   hold?(finding: F): Span;
   /** Through the gate (`doc.publish`): a version that was left is never shown. */
@@ -288,6 +296,8 @@ export function sweep<V extends DocumentView, F extends Located>(
     }),
   });
   reader.onQuiet((doc) => start(doc));
+  const moved = (f: F, by: number): F =>
+    spec.move ? spec.move(f, by) : { ...f, start: f.start + by, end: f.end + by };
 
   const emit = (e: Settled<V, F>) => {
     for (const fn of settled) {
@@ -407,7 +417,7 @@ export function sweep<V extends DocumentView, F extends Located>(
           if (!st.holds.has(id)) st.holds.set(id, now);
           const since = st.holds.get(id) as number;
           if (now - since < HOLD_MS) {
-            held.push({ ...f, start: b.start + f.start, end: b.start + f.end });
+            held.push(moved(f, b.start));
             ids.push(id);
             expires = Math.min(expires, since + HOLD_MS);
           }
@@ -443,8 +453,7 @@ export function sweep<V extends DocumentView, F extends Located>(
         const own = st.memo.get(b.key);
         if (!own) return 1;
         done += length;
-        for (const f of own.findings)
-          findings.push({ ...f, start: b.start + f.start, end: b.start + f.end });
+        for (const f of own.findings) findings.push(moved(f, b.start));
         const sum = own.summary;
         if (sum) {
           unknown += sum.unknown ?? 0;

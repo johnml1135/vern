@@ -97,6 +97,18 @@ export function marksOf(word: string, start: number, v: CheckVerdict): LetterMar
   return out.sort((a, b) => a.start - b.start);
 }
 
+/** `f` moved by `by` characters: its offsets and its letter marks (a block's findings are kept relative to the block's start). */
+export function shiftFinding<F extends SpellFinding>(f: F, by: number): F {
+  return {
+    ...f,
+    start: f.start + by,
+    end: f.end + by,
+    ...(f.marks
+      ? { marks: f.marks.map((m) => ({ ...m, start: m.start + by, end: m.end + by })) }
+      : {}),
+  };
+}
+
 /** The category of a verdict, or undefined when it is not a finding (accepted, mixed, skipped, ...). */
 export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
   switch (v.status) {

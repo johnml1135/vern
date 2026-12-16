@@ -1,5 +1,6 @@
 /** Line arithmetic for range-limited spell checking (#103). Pure: a `vscode.TextDocument` fits `LineDoc`. */
-import type { Span, TextEdit } from "./spell-ranges.ts";
+import type { Span } from "./open-documents.ts";
+import type { TextEdit } from "./sweep-blocks.ts";
 
 export interface LinePos {
   line: number;
