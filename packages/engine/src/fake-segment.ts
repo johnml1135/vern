@@ -16,7 +16,8 @@ const JOINERS = new Set(["'", "’", "‍", "‌"]);
 const isWordForming = (c: string): boolean => /^[\p{L}\p{M}\p{N}]$/u.test(c) && c !== "​";
 const WORD = /[\p{L}\p{M}\p{N}]+(?:(?:['’]|‍|‌)[\p{L}\p{M}\p{N}]+)*/gu;
 // With `hyphens: "join"` one hyphen (U+002D, U+2010, U+2011) between word-forming characters joins as well.
-const WORD_JOIN = /[\p{L}\p{M}\p{N}]+(?:(?:['’\u200d\u200c\-\u2010\u2011])[\p{L}\p{M}\p{N}]+)*/gu;
+const WORD_JOIN =
+  /[\p{L}\p{M}\p{N}]+(?:(?:['’]|\u200d|\u200c|[-\u2010\u2011])[\p{L}\p{M}\p{N}]+)*/gu;
 
 // The refusals of serve-protocol.md ("Refusals, not truncation", "Lone surrogates") that are cheap to mirror.
 const MAX_CHARS = 4096;
@@ -53,7 +54,9 @@ export function fakeSegment(req: SegmentRequest): Result<SegmentCharsResult | Se
   }
   const words: SegmentWord[] = [];
   for (const { start, end } of req.spans ?? [{ start: 0, end: req.text.length }]) {
-    for (const m of req.text.slice(start, end).matchAll(req.hyphens === "join" ? WORD_JOIN : WORD)) {
+    for (const m of req.text
+      .slice(start, end)
+      .matchAll(req.hyphens === "join" ? WORD_JOIN : WORD)) {
       words.push({ start: start + m.index, end: start + m.index + m[0].length, text: m[0] });
     }
   }

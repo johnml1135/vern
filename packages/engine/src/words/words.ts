@@ -92,7 +92,10 @@ async function segmentPieces(
     starts.push(sent.length);
     sent += `${wellFormed(p.text)}\n`;
   }
-  const r = await segmenter.segment({ mode: "words", text: sent, hyphens: "join" }, signal ? { signal } : {});
+  const r = await segmenter.segment(
+    { mode: "words", text: sent, hyphens: "join" },
+    signal ? { signal } : {},
+  );
   if (!r.ok) return r;
   const out: PieceWord[] = [];
   let i = 0;
