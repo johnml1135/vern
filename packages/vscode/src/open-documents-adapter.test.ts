@@ -22,6 +22,8 @@ const world = vi.hoisted(() => {
     open: emitter(),
     close: emitter(),
     change: emitter(),
+    ranges: emitter(),
+    selection: emitter(),
     active: emitter(),
     documents: [] as unknown[],
     activeEditor: undefined as unknown,
@@ -41,6 +43,8 @@ vi.mock("vscode", () => ({
     get activeTextEditor() {
       return world.activeEditor;
     },
+    onDidChangeTextEditorVisibleRanges: world.ranges.on,
+    onDidChangeTextEditorSelection: world.selection.on,
     onDidChangeActiveTextEditor: world.active.on,
   },
   Disposable: {
@@ -138,30 +142,41 @@ describe("connectOpenDocuments", () => {
     link.dispose();
   });
 
-  it("feeds look from the shown tabs and the active editor", () => {
+  it("feeds look from selection and visible-range events, as offsets", () => {
     const docs = new OpenDocuments<never>({ log: () => {} });
-    const guide = new FakeTextDocument("a.fwmd", "line 0\nline 1");
+    const guide = new FakeTextDocument("a.fwmd", "line 0\nline 1\nline 2\nline 3");
     world.documents = [guide];
-    const editor = { document: guide };
+    const editor = {
+      visibleRanges: [{ start: pos(0), end: pos(1, 3) }],
+      selection: { active: pos(2, 2) },
+    };
     world.activeEditor = editor;
     const { api } = fakeShown(true, [editor]);
     connectOpenDocuments(docs as never, api, () => true);
-    expect(docs.get("a.fwmd")?.look).toEqual({ shown: true, active: true });
-    world.activeEditor = undefined;
-    world.active.fire(undefined);
-    expect(docs.get("a.fwmd")?.look).toEqual({ shown: true, active: false });
+    expect(docs.get("a.fwmd")?.look).toEqual({
+      shown: true,
+      editors: [{ active: true, visible: [[0, 10]], caret: 16 }],
+    });
+    editor.visibleRanges = [{ start: pos(2), end: pos(3, 6) }];
+    editor.selection = { active: pos(3, 1) };
+    world.ranges.fire({ textEditor: { document: guide } });
+    expect(docs.get("a.fwmd")?.look.editors[0]).toEqual({
+      active: true,
+      visible: [[14, 27]],
+      caret: 22,
+    });
   });
 
-  it("a document shown only in the live Guide editor has no text editor: shown, not active", () => {
+  it("a document shown only in the live Guide editor has no text editor: shown, wholly visible", () => {
     const docs = new OpenDocuments<never>({ log: () => {} });
     const guide = new FakeTextDocument("a.fwmd", "line 0\nline 1");
     world.documents = [guide];
     const shown = fakeShown(false, []);
     connectOpenDocuments(docs as never, shown.api, () => true);
-    expect(docs.get("a.fwmd")?.look).toEqual({ shown: false, active: false });
+    expect(docs.get("a.fwmd")?.look).toEqual({ shown: false, editors: [] });
     // The tab for the live editor appears: ShownDocuments says so, and the look follows.
     shown.set(true);
     for (const fn of shown.shown.change) fn();
-    expect(docs.get("a.fwmd")?.look).toEqual({ shown: true, active: false });
+    expect(docs.get("a.fwmd")?.look).toEqual({ shown: true, editors: [] });
   });
 });

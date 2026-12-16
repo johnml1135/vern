@@ -5,6 +5,9 @@ import {
   type Lane,
   OpenDocuments,
   quietMs,
+  rankOf,
+  type Span,
+  visibleSpans,
 } from "./open-documents.ts";
 
 /** An editor document that tests edit by hand. `reopen` makes the new document VS Code makes for a file opened again. */
@@ -33,6 +36,7 @@ class FakeDoc implements DocumentView {
 interface Call {
   text: string;
   signal: AbortSignal;
+  range?: Span;
   lane: Lane;
   finish(value: string | undefined): void;
 }
@@ -51,9 +55,9 @@ function setup(settle = 0, maxWait = Number.POSITIVE_INFINITY) {
     settleMs: () => settle,
     maxWaitMs: () => maxWait,
     newState: () => ({ n: 0 }),
-    read: ({ text, lane }, signal) =>
+    read: ({ text, range, lane }, signal) =>
       new Promise((resolve) => {
-        const call: Call = { text, signal, lane, finish: resolve };
+        const call: Call = { text, signal, range, lane, finish: resolve };
         signal.addEventListener("abort", () => resolve(undefined));
         calls.push(call);
       }),
@@ -464,33 +468,83 @@ describe("typed readers (#468)", () => {
     expect(await r.read(docs.get("b") as Rec)).toBeUndefined();
   });
 
-  it("reads wait in one queue: the interactive lane first, then the active document, then first asked", async () => {
+  it("reads wait in one queue: interactive lane, then the caret's range, then visible, then the rest; the active document first", async () => {
     const started: string[] = [];
     const finishers: (() => void)[] = [];
     const docs = new OpenDocuments<FakeDoc>({ log: () => {}, concurrency: 1 });
     const r = docs.reader<string>({
       name: "q",
-      read: ({ doc, lane }) =>
+      read: ({ doc, range, lane }) =>
         new Promise((resolve) => {
-          started.push(`${doc.key}:${lane}`);
+          started.push(`${doc.key}:${range ? range.join("-") : "all"}:${lane}`);
           finishers.push(() => resolve("x"));
         }),
     });
-    for (const k of ["a", "b", "c", "d"]) docs.open(new FakeDoc(k, k));
-    docs.look("c", { shown: true, active: true });
-    const rec = (k: string) => docs.get(k) as Rec;
+    const a = new FakeDoc("a", "x".repeat(100));
+    const b = new FakeDoc("b", "x".repeat(100));
+    docs.open(a);
+    docs.open(b);
+    docs.look("a", { shown: true, editors: [{ active: true, visible: [[0, 50]], caret: 60 }] });
+    docs.look("b", { shown: true, editors: [{ active: false, visible: [[0, 100]], caret: 5 }] });
+    const ra = docs.get("a") as Rec;
+    const rb = docs.get("b") as Rec;
     // The first one starts at once (the only free place); the rest queue.
-    void r.read(rec("a"));
-    void r.read(rec("b"));
-    void r.read(rec("d"), { lane: "interactive" });
-    void r.read(rec("c"));
-    for (let i = 0; i < 4; i++) {
+    void r.read(rb, { range: [90, 100] });
+    void r.read(ra, { range: [80, 90], lane: "background" }); // the rest of a
+    void r.read(ra, { range: [10, 20] }); // visible in a
+    void r.read(ra, { range: [55, 65] }); // holds a's caret
+    void r.read(rb, { range: [0, 10] }); // b's caret
+    void r.read(rb, { range: [30, 40], lane: "interactive" });
+    for (let i = 0; i < 6; i++) {
       finishers[i]?.();
       await vi.advanceTimersByTimeAsync(0);
     }
-    expect(started).toEqual(["a:background", "d:interactive", "c:background", "b:background"]);
+    expect(started).toEqual([
+      "b:90-100:background",
+      "b:30-40:interactive",
+      "a:55-65:background",
+      "b:0-10:background",
+      "a:10-20:background",
+      "a:80-90:background",
+    ]);
   });
 
+  it("a read for a range is its own read and is not kept as the document's", async () => {
+    const { docs, reader, calls, rec } = setup();
+    docs.open(new FakeDoc("a", "one two"));
+    const part = reader.read(rec(), { range: [0, 3] });
+    expect(calls[0]?.range).toEqual([0, 3]);
+    calls[0]?.finish("one");
+    expect(await part).toEqual({ value: "one", version: 1 });
+    expect(reader.latest(rec())).toBeUndefined();
+    void reader.read(rec());
+    expect(calls).toHaveLength(2);
+  });
+
+  it("a document shown with no text editor counts as wholly visible; one not shown has nothing visible", () => {
+    expect(visibleSpans({ shown: true, editors: [] }, 40)).toEqual([[0, 40]]);
+    expect(visibleSpans({ shown: false, editors: [] }, 40)).toEqual([]);
+    expect(
+      visibleSpans(
+        {
+          shown: true,
+          editors: [
+            { active: true, visible: [[0, 10]] },
+            { active: false, visible: [[20, 30]] },
+          ],
+        },
+        40,
+      ),
+    ).toEqual([
+      [0, 10],
+      [20, 30],
+    ]);
+    expect(rankOf({ shown: true, editors: [] }, [30, 35])).toBe(1);
+    expect(rankOf({ shown: false, editors: [] }, [30, 35])).toBe(2);
+  });
+});
+
+describe("dispose and onRead (#468)", () => {
   it("after dispose the editor's late events do nothing (#468)", async () => {
     const { docs, reader, calls } = setup();
     const doc = new FakeDoc("a", "one");
@@ -505,7 +559,7 @@ describe("typed readers (#468)", () => {
     doc.edit("two");
     docs.change(doc);
     docs.open(new FakeDoc("b", "x"));
-    docs.look("a", { shown: true, active: true });
+    docs.look("a", { shown: true, editors: [] });
     docs.close(doc);
     docs.defer("late", () => seen.push("deferred"));
     await vi.advanceTimersByTimeAsync(2000);
