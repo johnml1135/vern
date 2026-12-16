@@ -202,6 +202,8 @@ interface State<F extends Located> {
   /** The findings a caret holds back, by id, and since when. */
   holds: Map<string, number>;
   heldId: string;
+  /** The run in flight (it holds no place in the queue between its slices). */
+  running: { version: number; generation: number; controller: AbortController } | undefined;
 }
 
 const yieldNow = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -282,10 +284,10 @@ export function sweep<V extends DocumentView, F extends Located>(
       covered: false,
       holds: new Map(),
       heldId: "",
+      running: undefined,
     }),
-    read: ({ doc, text }, signal) => run(doc, text, signal),
   });
-  reader.onQuiet((doc) => void reader.read(doc));
+  reader.onQuiet((doc) => start(doc));
 
   const emit = (e: Settled<V, F>) => {
     for (const fn of settled) {
@@ -309,6 +311,8 @@ export function sweep<V extends DocumentView, F extends Located>(
     st.covered = false;
     st.holds.clear();
     st.heldId = "";
+    st.running?.controller.abort();
+    st.running = undefined;
   };
   /** What was shown goes, through the gate. */
   const clearShown = (doc: Doc<V>) => {
@@ -318,10 +322,29 @@ export function sweep<V extends DocumentView, F extends Located>(
     doc.run(`${spec.name}:hold`, () => {});
     if (had) doc.publish(doc.version, () => spec.clear(doc));
   };
-  const kick = (doc: Doc<V>) => {
-    reader.forget(doc);
-    void reader.read(doc);
-  };
+  /**
+   * One run per document and version. The run is not a read of the module's queue: it waits for a place only for each
+   * slice, so it can never hold the places the slices of the same sweep wait for.
+   */
+  function start(doc: Doc<V>): void {
+    if (spec.eligible?.(doc) === false) return;
+    const st = reader.state(doc);
+    if (st.running?.version === doc.version && st.running.generation === st.generation) return;
+    st.running?.controller.abort();
+    const mine = {
+      version: doc.version,
+      generation: st.generation,
+      controller: new AbortController(),
+    };
+    st.running = mine;
+    const signal = AbortSignal.any([doc.signal, mine.controller.signal]);
+    run(doc, doc.text(), signal)
+      .catch((e) => spec.log(`Vern: ${spec.name} on ${doc.key} failed: ${errorText(e)}`))
+      .finally(() => {
+        if (st.running === mine) st.running = undefined;
+      });
+  }
+  const kick = (doc: Doc<V>) => start(doc);
   const ineligible = (doc: Doc<V>) => spec.eligible?.(doc) === false;
 
   docs.onInvalidate(() => {
@@ -748,18 +771,17 @@ export function sweep<V extends DocumentView, F extends Located>(
     if (cursor.ptr >= blocks.length && cursor.ep >= edited.length) return undefined;
     const margin = spec.slice.marginChars;
     const spans = [...visibleSpans(look, length)].sort((a, b) => a[0] - b[0]);
-    for (const [s, e] of spans) {
-      const from = Math.max(firstEndingAfter(blocks, s - margin), cursor.ptr);
-      const till = (b: Block) => b.start < e + margin;
-      const got = await take(
-        (function* () {
-          for (let i = from; i < blocks.length && till(blocks[i] as Block); i++) yield i;
-        })(),
-        capNear,
-      );
-      if (got === "stale") return "stale";
-      if (got.blocks.length > 0) return result(got, 1);
-    }
+    const got = await take(
+      (function* () {
+        for (const [s, e] of spans) {
+          const from = Math.max(firstEndingAfter(blocks, s - margin), cursor.ptr);
+          for (let i = from; i < blocks.length && (blocks[i] as Block).start < e + margin; i++)
+            yield i;
+        }
+      })(),
+      capNear,
+    );
+    if (got === "stale" || got.blocks.length > 0) return result(got, 1);
 
     // 2: the edited blocks that are not on screen.
     while (cursor.ep < edited.length && !missing(blocks[edited[cursor.ep] as number] as Block)) {

@@ -130,8 +130,11 @@ export interface ReaderSpec<V extends DocumentView, R, S> {
    * on; its callers were answered `undefined` by then, so a reader that keeps what it read in `state` takes it here.
    */
   onRead?(doc: Doc<V>, read: Read<R>): void;
-  /** The read of `text`; undefined when `signal` aborted it or it failed (the reader reports its own failures). */
-  read(
+  /**
+   * The read of `text`; undefined when `signal` aborted it or it failed (the reader reports its own failures). Absent: the
+   * reader only runs slices (`Reader.slice`) and has no whole-document read.
+   */
+  read?(
     input: { doc: Doc<V>; text: string; lineCount: number },
     signal: AbortSignal,
   ): Promise<R | undefined>;
@@ -748,7 +751,7 @@ export class OpenDocuments<V extends DocumentView> {
     this.#active++;
     const run = (async (): Promise<Read<unknown> | undefined> => {
       try {
-        const value = await reader.spec.read(
+        const value = await reader.spec.read?.(
           { doc: rec, text, lineCount: rec.lineCount },
           controller.signal,
         );

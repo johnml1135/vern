@@ -280,6 +280,8 @@ describe("sweep (#468)", () => {
     docs.open(new FakeDoc("b", "bbbb"));
     look("a", { shown: false, editors: [] });
     look("b", { shown: true, editors: [{ active: true, visible: [[0, 4]], carets: [0] }] });
+    // Both documents have asked for a place by now; the shown one gets it first.
+    await flush();
     calls[0]?.finish();
     await flush();
     expect(calls.map((c) => c.slice[0]?.key)).toEqual(["p:cccc", "p:bbbb"]);
