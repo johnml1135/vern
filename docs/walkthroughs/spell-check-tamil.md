@@ -24,7 +24,7 @@ Open the text file. After a moment the status bar on the right says **Spell: on*
 
 **If it does not work**
 
-- The status bar says **Spell: off** and a reason: no project open, the document type is not read, no grammar for the language, or this PanGloss cannot check spelling. Click it to see what to do.
+- The status bar says **Spell: off** and a reason: the document type is not read, no grammar for the language, or this PanGloss cannot check spelling. Click it to see what to do. With no project chosen Vern shows nothing at all: choose one with `Vern: Pick FieldWorks Project` from the Command Palette.
 - A skipped file says so on the file itself, not only in a log.
 
 ## 2. Read why a word is marked

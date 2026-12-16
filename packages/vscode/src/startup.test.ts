@@ -10,13 +10,10 @@ function fakeWorld() {
     started.total++;
     return { dispose: () => void live[kind]-- };
   };
-  const set = new ProjectScoped(() => [
-    make("watchers"),
-    make("watchers"),
-    make("timers"),
-    make("items"),
-    make("processes"),
-  ]);
+  const set = new ProjectScoped((add) => {
+    for (const kind of ["watchers", "watchers", "timers", "items", "processes"] as const)
+      add(make(kind));
+  });
   return { live, started, set };
 }
 
@@ -58,5 +55,42 @@ describe("ProjectScoped", () => {
     expect(w.started.total).toBe(10);
     w.set.dispose();
     expect(w.live.watchers).toBe(0);
+  });
+
+  it("after dispose a late choice starts nothing", () => {
+    const w = fakeWorld();
+    w.set.update(true);
+    w.set.dispose();
+    w.set.update(true);
+    expect(w.live).toEqual({ watchers: 0, timers: 0, items: 0, processes: 0 });
+    expect(w.set.running).toBe(false);
+    expect(w.started.total).toBe(5);
+  });
+
+  it("no project stops the set but does not end it: a later choice starts again", () => {
+    const w = fakeWorld();
+    w.set.update(true);
+    w.set.update(false);
+    w.set.update(true);
+    expect(w.set.running).toBe(true);
+    expect(w.live.watchers).toBe(2);
+  });
+
+  it("a start that throws part-way disposes what it made, rethrows, and can start again", () => {
+    const live = { n: 0 };
+    let fail = true;
+    const set = new ProjectScoped((add) => {
+      for (let i = 0; i < 3; i++) {
+        if (fail && i === 2) throw new Error("watcher failed");
+        live.n++;
+        add({ dispose: () => void live.n-- });
+      }
+    });
+    expect(() => set.update(true)).toThrow("watcher failed");
+    expect(live.n).toBe(0);
+    expect(set.running).toBe(false);
+    fail = false;
+    set.update(true);
+    expect(live.n).toBe(3);
   });
 });

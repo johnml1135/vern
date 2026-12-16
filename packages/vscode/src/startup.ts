@@ -19,14 +19,18 @@ export interface Stoppable {
 
 /**
  * The set of things that exist only while a project is chosen. `update(true)` starts them once (calling it again
- * does nothing); `update(false)` disposes every one, in reverse order, and a later `update(true)` starts a fresh set.
+ * does nothing); `update(false)` stops them all, in reverse order, and a later `update(true)` starts a fresh set.
+ * `dispose()` is the end: it stops them and nothing starts again, so a pick or a settings change that finishes
+ * after the extension is closed cannot restart the set. If starting throws part-way, what was already made is
+ * disposed and the error goes on.
  */
 export class ProjectScoped implements Stoppable {
   private live: Stoppable[] | undefined;
+  private ended = false;
+  private readonly start: (add: (d: Stoppable) => void) => void;
 
-  private readonly start: () => Stoppable[];
-
-  constructor(start: () => Stoppable[]) {
+  /** `start` registers each piece with `add` as it makes it, so a failure part-way can undo the pieces made. */
+  constructor(start: (add: (d: Stoppable) => void) => void) {
     this.start = start;
   }
 
@@ -35,13 +39,32 @@ export class ProjectScoped implements Stoppable {
   }
 
   update(chosen: boolean): void {
-    if (chosen && !this.live) this.live = this.start();
-    else if (!chosen) this.dispose();
+    if (this.ended) return;
+    if (!chosen) {
+      this.stop();
+      return;
+    }
+    if (this.live) return;
+    const made: Stoppable[] = [];
+    try {
+      this.start((d) => made.push(d));
+    } catch (e) {
+      for (const d of made.reverse()) d.dispose();
+      throw e;
+    }
+    this.live = made;
   }
 
-  dispose(): void {
+  /** No project is chosen: stop everything; a later choice starts again. */
+  private stop(): void {
     const live = this.live;
     this.live = undefined;
     for (const d of (live ?? []).reverse()) d.dispose();
+  }
+
+  /** The end: stop everything and never start again. */
+  dispose(): void {
+    this.ended = true;
+    this.stop();
   }
 }

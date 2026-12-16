@@ -3,8 +3,10 @@
 //   `npm run package`, the pinned PanGloss at packages/vscode/dist/bin or $PANGLOSS_BIN, and the public tam sample)
 // Windows, each a fresh launch with nothing touched (no sidebar, no command):
 //   baseline  no Vern installed, for the cost of the window itself
-//   noproject Vern, a folder, no project: active, nothing started, no PanGloss, no squiggle, no status text
-//   project   Vern, the same folder with the sample chosen: a squiggle on the planted misspelling, no click
+//   noproject Vern, a folder, no project: active, project-scoped set not started, no PanGloss, no squiggle, no status text
+//   project   Vern, the same folder with the sample chosen: a squiggle on the planted misspelling, no click, with a
+//             bogus `vern.pangloss.path` in the workspace settings that must be ignored
+// Not tested (a probe cannot see another extension's watchers or messages): file watchers and messages.
 // Why not a test-cli test: a test window (runTests) keeps its storage in memory, so a saved project can be neither
 // kept nor started with, and the extension restores it while it activates, before any test code runs. Here each
 // window is a plain launch of the packaged vsix with a small probe extension that observes and quits the window the
@@ -44,6 +46,13 @@ mkdirSync(folder);
 // A valid form and the planted misspelling of the integration fixture.
 const file = join(folder, "sample.txt");
 writeFileSync(file, "சென்றான் தட்டச செல்வான்\n");
+// A workspace file naming a program that does not exist: `vern.pangloss.path` has machine scope, so it must be
+// ignored. If Vern honoured it, the "project" window below would have no squiggle.
+mkdirSync(join(folder, ".vscode"));
+writeFileSync(
+  join(folder, ".vscode", "settings.json"),
+  JSON.stringify({ "vern.pangloss.path": join(work, "no-such-pangloss") }),
+);
 const userRoot = mkdtempSync(join(work, "userroot-"));
 const reps = Number(process.env.VERN_STARTUP_REPS ?? 3);
 
@@ -175,7 +184,10 @@ for (const r of rows.project) {
   check(r.notes.length === 0, `${r.name}: ${r.notes.join(" ")}`);
   check(r.active === true, `${r.name}: Vern is not active with no sidebar opened`);
   check(r.scoped === true, `${r.name}: project-scoped parts are not running`);
-  check(r.squiggleMs !== null, `${r.name}: no squiggle on the misspelling (no sidebar opened)`);
+  check(
+    r.squiggleMs !== null,
+    `${r.name}: no squiggle on the misspelling (no sidebar opened; or a workspace vern.pangloss.path was used)`,
+  );
 }
 const num = (rs, k) => median(rs.map((r) => r[k]).filter((v) => typeof v === "number"));
 console.log(

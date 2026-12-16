@@ -740,12 +740,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     };
   };
   // Everything that runs only while a project is chosen (#482), started and stopped together.
-  const scoped = new ProjectScoped(() => [
-    statusItems(),
-    pollExtras(),
-    ...watchConfigFiles(),
-    spell.watchLists(),
-  ]);
+  const scoped = new ProjectScoped((add) => {
+    add(statusItems());
+    add(pollExtras());
+    for (const w of watchConfigFiles()) add(w);
+    add(spell.watchLists());
+  });
   context.subscriptions.push(scoped);
   const syncScoped = () => {
     const wasRunning = scoped.running;

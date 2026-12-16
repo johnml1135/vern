@@ -7,7 +7,7 @@ Vern is a Preview release. These steps cover what works in 0.4.0. The [README](.
 1. Download the `.vsix` for your machine from the [releases page](https://github.com/johnml1135/vern/releases): `vern-win32-x64`, `vern-win32-arm64`, `vern-linux-x64`, `vern-linux-arm64`, `vern-linux-armhf`, `vern-alpine-x64`, `vern-alpine-arm64`, `vern-darwin-x64` or `vern-darwin-arm64`. Alpine (musl) Linux uses the `alpine` files; VS Code picks the right one from the Marketplace by itself.
 2. In VS Code run `Extensions: Install from VSIX...` and pick the file, or run `code --install-extension vern-<target>.vsix`.
 
-The vsix carries the PanGloss binary that vern is pinned to (`pangloss.pin.json`), so no download happens at first use. To try a different binary, set `vern.pangloss.path`.
+The vsix carries the PanGloss binary that vern is pinned to (`pangloss.pin.json`), so no download happens at first use. To try a different binary, set `vern.pangloss.path` in your user settings; a workspace's settings file cannot set it, because Vern now starts with the window.
 
 macOS builds are untested: the macOS PanGloss binaries are unsigned and have not been run on a Mac, so Gatekeeper may block them.
 
@@ -18,7 +18,7 @@ Vern reads a FieldWorks project's `.fwdata` file. It never writes to it. It sees
 1. Run `Vern: Pick FieldWorks Project`. The list comes from the folder in `vern.projectsFolder`. When that is empty, vern looks in `C:\ProgramData\SIL\FieldWorks\Projects` (on WSL, `/mnt/c/ProgramData/SIL/FieldWorks/Projects`).
 2. To use a project elsewhere, copy it into a folder and set `vern.projectsFolder` to that folder.
 
-Vern starts with VS Code but does nothing until a project is chosen: no status item, no file watching, no PanGloss, no messages. Once a project is chosen (here, or by listing one in `vern.grammarProjects`) it is remembered for the workspace, starts with the window, and checks the files you open; you do not need to open the Vern sidebar first. A window with no folder cannot remember a project, so there you list one in `vern.grammarProjects`.
+Vern starts with VS Code, so open files are checked without opening the Vern sidebar first. Until you choose a project it does nothing: it shows no status item and starts no PanGloss. Once a project is chosen (here, or by listing one in `vern.grammarProjects`) it is remembered for the workspace and used when the window opens. A window with no folder cannot remember a project, so there you list one in `vern.grammarProjects`. "Chosen" means the setting or the saved choice exists; if that project cannot be loaded, Vern says so once.
 
 The status bar then shows each loaded project and its state; click it to pick another. Up to `vern.engine.maxResident` (2) projects stay loaded; one idle for `vern.engine.idleMinutes` (10) is stopped.
 
