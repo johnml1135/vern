@@ -37,6 +37,7 @@ const rnd = () => {
   return seed / 2 ** 32;
 };
 
+const ignoredWords = new Set();
 const engine = new ServeEngine({ command: bin, readyTimeoutMs: 120_000, guess: false });
 const peak = { rss: 0 };
 const sample = setInterval(() => {
@@ -187,7 +188,7 @@ try {
       return [s, e < 0 ? d.text.length : e + 1];
     },
     spellOf: async () => spell,
-    ignored: async () => new Set(),
+    ignored: async () => ignoredWords,
     publish: (_d, f) => {
       const now = performance.now() - t0;
       publishes++;
@@ -264,6 +265,49 @@ try {
   const askFirst = await ask();
   const askRepeat = await ask();
   console.log(`quick-fix ask: first ${askFirst} ms, repeat ${askRepeat} ms`);
+  // "Ignore word" on that wrong word: how many `check` requests it costs, and when its squiggles go.
+  let checkAsks = 0;
+  const realCheck = engine.check.bind(engine);
+  engine.check = (...a) => {
+    checkAsks++;
+    return realCheck(...a);
+  };
+  const doc2 = { ...doc, version: 2, text: edited };
+  // Wait until the document's run has ended and nothing more comes, so the ask below starts from a settled state.
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 200));
+    if (!controller.progressOf(doc.key) && performance.now() - t0 - lastPublish > 2000) break;
+  }
+  const held = controller.findings(doc.key);
+  const pick = held[Math.floor(held.length / 2)];
+  const target = pick?.word ?? probe;
+  const mine = held.filter((f) => f.word === target).length;
+  const t3 = performance.now();
+  let goneAt;
+  let dip = held.length - mine;
+  ignoredWords.add(target);
+  publishes = 0;
+  if (typeof controller.dropWords === "function")
+    controller.dropWords([doc2], pick?.lang, [target]);
+  else controller.refresh([doc2]);
+  for (;;) {
+    const now = controller.findings(doc.key);
+    if (goneAt === undefined && !now.some((f) => f.word === target))
+      goneAt = performance.now() - t3;
+    if (goneAt !== undefined) dip = Math.min(dip, now.length);
+    if (goneAt !== undefined && performance.now() - t3 > goneAt + 1500) {
+      if (publishes === 0 || performance.now() - t0 - lastPublish > 1000) break;
+    }
+    if (performance.now() - t3 > 10 * 60_000) break;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const ignoreDone = publishes > 0 ? lastPublish + t0 - t3 : 0;
+  console.log(
+    `ignore word (${mine} occurrences of ${held.length} findings): check requests ${checkAsks}, its squiggles gone at ${goneAt?.toFixed(0)} ms, settled ${ignoreDone.toFixed(0)} ms, fewest findings meanwhile ${dip} (expected ${held.length - mine})`,
+  );
+  console.log(
+    `IGNORE ${JSON.stringify({ checkAsks, goneAt: Math.round(goneAt ?? -1), settled: Math.round(ignoreDone), lowest: dip, expected: held.length - mine })}`,
+  );
   console.log(
     `RESULT ${JSON.stringify({ first: Math.round(firstFinding ?? -1), whole: Math.round(end), edit: Math.round(editMs), refresh: Math.round(refreshMs), rssMb: Math.round(peak.rss / 1048576), pgMb: Math.round(childPeakMb()), distinct, refreshCpuNode: Math.round(refreshCpu.node * 10) / 10, refreshCpuPg: Math.round(refreshCpu.pg * 10) / 10, totalCpu: cpuNow(), askFirst, askRepeat })}`,
   );

@@ -183,6 +183,7 @@ describe("SpellController checks the whole document: what is in view first, then
     const reads = t.ranges.length;
 
     ignore.add("bad2");
+    const shown = t.published.length;
     t.c.dropWords([t.doc], "x", ["bad2"]);
     expect(words(last(t.published))).toEqual(["bad1", "bad3"]);
     expect(last(t.shares)?.unknown).toBe(2);
@@ -192,6 +193,8 @@ describe("SpellController checks the whole document: what is in view first, then
     await vi.advanceTimersByTimeAsync(2000);
     expect(t.checked.length).toBe(asks);
     expect(t.ranges.length).toBe(reads);
+    // The other squiggles never left the screen: every list shown after the click holds them.
+    for (const f of t.published.slice(shown)) expect(words(f)).toEqual(["bad1", "bad3"]);
   });
 
   it("the share is complete only once the batches cover the document", async () => {
