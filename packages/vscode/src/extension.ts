@@ -23,7 +23,7 @@ import {
   removeBackups,
   sweepPartialBackups,
 } from "./backup.ts";
-import { locateBinary, resolveBinary } from "./binary.ts";
+import { locateBinary, pinnedVersion, resolveBinary } from "./binary.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
@@ -273,6 +273,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
     resolveBinary: () => resolveBinary(() => panGloss.resolution()),
+    minVersion: pinnedVersion(context),
+    onTooOld: (message) => void vscode.window.showErrorMessage(`Vern: ${message}`),
     settings: () => {
       const cfg = vscode.workspace.getConfiguration("vern");
       return {

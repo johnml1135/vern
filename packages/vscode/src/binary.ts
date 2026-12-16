@@ -54,3 +54,11 @@ export async function resolveBinary(locate: () => Promise<Located>): Promise<str
   }
   return resolved.path;
 }
+
+/** The PanGloss version this Vern ships (the pin's tag without the `v`), the oldest it works with. */
+export function pinnedVersion(context: vscode.ExtensionContext): string {
+  const pin = parsePin(
+    readFileSync(join(context.extensionPath, "dist", "pangloss.pin.json"), "utf8"),
+  );
+  return pin.tag.replace(/^v/, "");
+}

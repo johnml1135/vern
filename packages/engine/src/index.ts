@@ -32,7 +32,12 @@ export {
   type ServeReady,
   type ServeResult,
 } from "./serve-client.ts";
-export { ServeEngine, type ServeEngineOptions } from "./serve-engine.ts";
+export {
+  ServeEngine,
+  type ServeEngineOptions,
+  versionNumbers,
+  versionRefusal,
+} from "./serve-engine.ts";
 export * from "./spell/index.ts";
 export { describeHasStemsBatch } from "./stems.ts";
 export { mapFull, mapLight, mapReadings } from "./trace-details.ts";

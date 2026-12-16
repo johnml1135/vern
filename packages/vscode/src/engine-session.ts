@@ -68,6 +68,10 @@ export interface EngineSessionDeps {
   onChange(): void;
   /** A project's serve just became ready (the edge, not every state change). */
   onReady(project: string): void;
+  /** The oldest PanGloss version Vern works with (the pin's tag without the `v`); see `ServeEngineOptions.minVersion`. */
+  minVersion?: string;
+  /** A serve reported a PanGloss older than `minVersion`: the sentence for the person, once per binary. */
+  onTooOld?(message: string): void;
   /** Seam for tests; defaults to the real serve. */
   createEngine?(opts: ServeEngineOptions): PanGlossEngine;
   /** The dictionary packs passed to each serve at start as `--dictionary` (only to a binary whose `--describe` lists the flag). */
@@ -140,6 +144,8 @@ export class EngineSession {
   readonly #described = new Map<string, Promise<unknown>>();
   readonly #stemClassFlags = new Map<string, Promise<boolean>>();
   readonly #stemsBatchFlags = new Map<string, Promise<boolean>>();
+  /** The binaries already reported as too old: the person is told once. */
+  readonly #toldOld = new Set<string>();
   readonly #costTableFlags = new Map<string, Promise<boolean>>();
   /** The warning set last reported per source project (not per cached copy, whose path changes with every FieldWorks save), so a restart or a reload with the same warnings does not tell the person again. */
   readonly #warned = new Map<string, string>();
@@ -169,6 +175,7 @@ export class EngineSession {
           command: binary,
           guess: settings.guess,
           limits: this.#limitsFor(snapshot.limits, project),
+          ...(d.minVersion ? { minVersion: d.minVersion } : {}),
           onLog: d.onLog,
           ...(stemClasses ? { stemClasses } : {}),
           ...(stemsBatch ? { stemsBatch } : {}),
@@ -189,6 +196,14 @@ export class EngineSession {
         let wasReady = false;
         e.onStateChange((st) => {
           d.onChange();
+          if (
+            st.kind === "error" &&
+            st.error.code === "pangloss_too_old" &&
+            !this.#toldOld.has(binary)
+          ) {
+            this.#toldOld.add(binary);
+            d.onTooOld?.(st.error.message);
+          }
           const ready = st.kind === "ready";
           if (ready && !wasReady && st.project === project) {
             d.onReady(project);

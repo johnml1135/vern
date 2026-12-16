@@ -46,6 +46,28 @@ function requestOptions(opts: RequestOptions): { signal?: AbortSignal; lane?: Re
   };
 }
 
+/** The numbers of a version (`0.43.2`, `v0.43.2`, `0.43.2+abc123`, `0.44.0-dev`), or undefined when there are none. */
+export function versionNumbers(v: string | undefined): [number, number, number] | undefined {
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(v ?? "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
+}
+
+/** Why a serve reporting `found` cannot be used where `needed` is the minimum, in words for the person; undefined when it can. */
+export function versionRefusal(found: string | undefined, needed: string): string | undefined {
+  const fix = "Clear the `vern.pangloss.path` setting to use the PanGloss that comes with Vern.";
+  const have = versionNumbers(found);
+  const want = versionNumbers(needed);
+  if (!want) return undefined;
+  if (!have)
+    return `The PanGloss in use reports no version, and Vern needs ${needed} or later. ${fix}`;
+  for (let i = 0; i < 3; i++) {
+    if ((have[i] as number) > (want[i] as number)) return undefined;
+    if ((have[i] as number) < (want[i] as number))
+      return `PanGloss ${found} is older than the ${needed} Vern needs. ${fix}`;
+  }
+  return undefined;
+}
+
 export interface ServeEngineOptions {
   /** Path to the pangloss binary. */
   command: string;
@@ -55,6 +77,13 @@ export interface ServeEngineOptions {
   guess?: boolean;
   /** The resolved config's limits, passed as serve flags; serve takes no other config (v0.39.24). */
   limits?: ConfigLimits;
+  /**
+   * The oldest PanGloss this Vern works with, as `ready.engine.version` says it (the pin's tag without the `v`). A
+   * server older than that, or one that reports no readable version, is stopped at start with the error
+   * `pangloss_too_old`: every feature then says the engine is unavailable and the reason is given once, never a
+   * `bad_request` per feature. Unset: no check (tests with a fake serve).
+   */
+  minVersion?: string;
   readyTimeoutMs?: number;
   requestTimeoutMs?: number;
   onLog?: (line: string) => void;
@@ -255,6 +284,17 @@ export class ServeEngine implements PanGlossEngine {
       if (this.#client !== client)
         return fail("disposed", "the engine was disposed during the load");
       const info = readyInfo(ready);
+      const tooOld = this.#opts.minVersion
+        ? versionRefusal(info.engine?.version, this.#opts.minVersion)
+        : undefined;
+      if (tooOld) {
+        await client.dispose();
+        this.#client = undefined;
+        const error: EngineError = { code: "pangloss_too_old", message: tooOld };
+        this.#opts.onLog?.(`serve: ${tooOld}`);
+        this.#set({ kind: "error", project: path, error });
+        return { ok: false, error };
+      }
       // The structured copy stays in the state; the log keeps one line per warning with its code.
       for (const d of info.diagnostics ?? [])
         this.#opts.onLog?.(`import ${d.level || "warning"} ${d.code}: ${d.description}`);
@@ -328,6 +368,9 @@ export class ServeEngine implements PanGlossEngine {
   /** The client of a loaded project; a crashed server restarts on the next call. */
   async #ready(): Promise<Result<ServeClient>> {
     if (this.#loading) await this.#loading;
+    // Too old is not a crash: starting the same binary again would only fail again.
+    if (this.#state.kind === "error" && this.#state.error.code === "pangloss_too_old")
+      return { ok: false, error: this.#state.error };
     if (this.#project && (!this.#client?.alive || this.#state.kind === "error")) {
       const loaded = await this.loadProject(this.#project);
       if (!loaded.ok) return loaded;

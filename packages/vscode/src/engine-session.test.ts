@@ -84,6 +84,33 @@ describe("EngineSession", () => {
     );
   });
 
+  it("hands the minimum PanGloss version to every serve, and tells the person once when one is too old", async () => {
+    const told: string[] = [];
+    const handlers: ((st: unknown) => void)[] = [];
+    const t = setup({
+      minVersion: "0.43.2",
+      onTooOld: (m) => void told.push(m),
+      createEngine: (o) => {
+        t.engines.push(o);
+        const e = new FakeEngine({ analyses: {}, known: [] });
+        e.onStateChange = ((h: (st: unknown) => void) => {
+          handlers.push(h);
+          return () => {};
+        }) as never;
+        return e;
+      },
+    });
+    await t.session.engineOf("/p");
+    expect(t.engines[0]?.minVersion).toBe("0.43.2");
+    const old = { kind: "error", error: { code: "pangloss_too_old", message: "too old" } };
+    for (const h of handlers) {
+      h(old);
+      h(old);
+      h({ kind: "error", error: { code: "crashed", message: "x" } });
+    }
+    expect(told).toEqual(["too old"]);
+  });
+
   it("passes stemClasses to a serve only when --describe says inventory answers it", async () => {
     const yes = setup({ hasStemClasses: async () => true });
     await yes.session.engineOf("/p");
