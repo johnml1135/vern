@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
 import { pictureFontsEnv } from "./picture-fonts.mjs";
+import { startRunTmp } from "./test-tmp.mjs";
 
 if (!process.env.DISPLAY) {
   console.error("DISPLAY is not set: run this under xvfb-run (never on a real desktop).");
@@ -28,6 +29,8 @@ if (!existsSync(bin)) {
   console.error(`no PanGloss at ${bin}: run \`node scripts/fetch-pangloss.mjs ${key}\` first.`);
   process.exit(2);
 }
+// The fixture and every test folder go in one run folder, removed at the end (#484).
+const run = startRunTmp();
 const out = process.env.VERN_INTEGRATION_DIR ?? mkdtempSync(join(tmpdir(), "vern-integration-"));
 const started = Date.now();
 const m = await prepareFixture(resolve(out), defaultCache());
@@ -40,7 +43,10 @@ const fonts = spawnSync("node", [join(root, "scripts/check-picture-fonts.mjs"), 
   stdio: "inherit",
   env: { ...process.env, ...fontEnv },
 });
-if (process.env.VERN_REQUIRE_SCREENSHOTS && fonts.status !== 0) process.exit(fonts.status ?? 1);
+if (process.env.VERN_REQUIRE_SCREENSHOTS && fonts.status !== 0) {
+  run.finish();
+  process.exit(fonts.status ?? 1);
+}
 const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
   cwd: root,
   stdio: "inherit",
@@ -53,4 +59,5 @@ const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
     VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
   },
 });
+run.finish();
 process.exit(r.status ?? 1);

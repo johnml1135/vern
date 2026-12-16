@@ -2,6 +2,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // One temporary folder per run, removed at its end (#484).
+    globalSetup: ["./scripts/vitest-global-setup.mjs"],
     projects: [
       {
         test: {
