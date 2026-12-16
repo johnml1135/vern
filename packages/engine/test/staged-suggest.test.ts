@@ -156,7 +156,7 @@ describe("SpellEngine over a staged PanGloss (#447)", () => {
     response: final,
   };
 
-  it("takes both times from ready, not from its own timeout, shows the partial marked, and caches only the final", async () => {
+  it("takes both times from ready, not from its own timeout, and shows the partial marked", async () => {
     const e = await serve(recommended, [entry]);
     const spell = new SpellEngine(e, { timeoutMs: 250 });
     const first: SuggestLookup[] = [];
@@ -169,10 +169,9 @@ describe("SpellEngine over a staged PanGloss (#447)", () => {
     });
     expect(last).toMatchObject({ kind: "ok", outcome: { complete: true } });
     expect(last).not.toHaveProperty("stillLooking");
-    // The transcript has no second entry: a repeat that reached serve would be an error.
+    // Vern keeps no answer: the transcript has no second entry, so the repeat reaches serve and is an error.
     const again = await spell.suggestions("kitbu", undefined, undefined, (l) => first.push(l));
-    expect(again).toMatchObject({ kind: "ok", outcome: { complete: true } });
-    expect(first).toHaveLength(1);
+    expect(again).toMatchObject({ kind: "error" });
   });
 
   it("keeps nothing of a partial when the ask is cancelled", async () => {

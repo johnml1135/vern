@@ -403,39 +403,6 @@ describe("suggest settings and slow mode", () => {
     expect((await slow({ maxEditsApplied: 1 })).slow).toBe(true);
   });
 
-  it("does not cache an answer given while the screen is still building, so the next ask finds it built", async () => {
-    let calls = 0;
-    const e = {
-      state: {
-        kind: "ready",
-        project: "/p",
-        loadMs: 0,
-        capabilities: ["suggest", "screen"],
-        grammar: { grammarId: "g", configHash: "c", cacheable: true },
-      },
-      suggest: async () => {
-        calls++;
-        return {
-          ok: true,
-          value: {
-            status: "suggestions",
-            suggestions: [{ word: "kitabu", kind: "edit", edits: 1 }],
-            complete: true,
-            ...(calls === 1 ? { screen: "building" } : { screen: "used" }),
-          },
-        };
-      },
-    } as unknown as PanGlossEngine;
-    const spell = new SpellEngine(e);
-    expect(await spell.suggestions("kitbu")).toMatchObject({ preparing: true });
-    const second = await spell.suggestions("kitbu");
-    expect(second).toMatchObject({ kind: "ok", slow: false });
-    expect(second).not.toHaveProperty("preparing");
-    expect(calls).toBe(2);
-    await spell.suggestions("kitbu");
-    expect(calls).toBe(2);
-  });
-
   describe("screen status: building, or permanent", () => {
     const stub = (screen: string, caps = ["suggest", "screen"]) => {
       const e = {
@@ -465,12 +432,12 @@ describe("suggest settings and slow mode", () => {
     const ask = async (s: SpellEngine, w: string) =>
       (await s.suggestions(w)) as { slow: boolean; preparing?: true };
 
-    it("is slow mode, cached, when the build has no screen capability", async () => {
+    it("is slow mode, never preparing, when the build has no screen capability", async () => {
       const e = stub("absent", ["suggest"]);
       const s = new SpellEngine(e as unknown as PanGlossEngine);
       expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
       expect((await ask(s, "kitbu")).preparing).toBeUndefined();
-      expect(e.asks).toBe(1);
+      expect(e.asks).toBe(2);
     });
 
     it("is preparing on every ask while PanGloss says building, and never kept", async () => {
@@ -793,9 +760,8 @@ describe("SpellEngine", () => {
       "kitabu",
       "kibu",
     ]);
-    // Second ask is served from the cache: the transcript holds the request once.
-    const again = await spell.suggestions("kitbu");
-    expect(again).toEqual(got);
+    // Nothing is kept here: a second ask reaches PanGloss, which answers a repeat itself.
+    expect(await spell.suggestions("kitbu")).toMatchObject({ kind: "error" });
   });
 
   it("passes a suggest error through", async () => {

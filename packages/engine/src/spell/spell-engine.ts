@@ -63,7 +63,7 @@ const labelsOf = (o: SuggestOutcome): { slow: boolean; preparing?: true } =>
     : { slow: (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1 };
 
 /**
- * Verdicts and suggestions of one project. The grammar's identity (project, grammarId, configHash) empties the
+ * Verdicts of one project (corrections are never kept here: PanGloss answers a repeat itself). The grammar's identity (project, grammarId, configHash) empties the
  * cache when it changes; every entry's own key adds the case policy and the language set, so none is shared
  * across them: the key is (grammarId, configHash, casePolicy, languages, word).
  */
@@ -71,7 +71,6 @@ export class SpellCache {
   readonly #limit: number;
   #identity: string | undefined;
   readonly verdicts = new Map<string, CheckVerdict>();
-  readonly suggestions = new Map<string, SuggestOutcome>();
   /**
    * The cost-table keys PanGloss refused, by table (`id@version`): left out of every later request, so a refusal is
    * asked once per session. Kept across grammar changes (a keyboard's keys do not change with the grammar).
@@ -88,7 +87,6 @@ export class SpellCache {
   sync(identity: string | undefined): boolean {
     if (identity !== this.#identity) {
       this.verdicts.clear();
-      this.suggestions.clear();
       this.#identity = identity;
     }
     return identity !== undefined;
@@ -287,13 +285,9 @@ export class SpellEngine {
     languages?: readonly string[],
     onPartial?: (partial: SuggestLookup) => void,
   ): Promise<SuggestLookup> {
-    const keep = this.#cache.sync(this.#identity());
     const table = this.#costTable?.(languages?.[0]);
     // PanGloss's own recommended times (`ready.suggestStaging`) are the only ones asked; with none, its defaults apply.
     const staging = this.#staging();
-    const key = `${this.#key(word, languages)}\0${this.#max}${table ? `\0${table.id}@${table.version}` : ""}`;
-    const hit = this.#cache.suggestions.get(key);
-    if (hit) return { kind: "ok", outcome: hit, ...labelsOf(hit) };
     const tableId = table ? `${table.id}@${table.version}` : undefined;
     const refused = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
     let sent = table && refused ? withoutKeys(table, refused) : table;
@@ -330,7 +324,6 @@ export class SpellEngine {
           ? { kind: "stopped" }
           : { kind: "error", error: r.error };
     const labels = labelsOf(r.value);
-    if (keep && r.value.complete && !labels.preparing) this.#cache.suggestions.set(key, r.value);
     return { kind: "ok", outcome: r.value, ...labels };
   }
 
