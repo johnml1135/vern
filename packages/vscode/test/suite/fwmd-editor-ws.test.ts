@@ -115,7 +115,8 @@ suite("live Guide editor: writing systems and the standard's checks (#319)", () 
     assert.strictEqual(guid?.range.start.line, 11);
     assert.strictEqual(guid?.severity, vscode.DiagnosticSeverity.Error);
     // The page squiggles the bad guid in the same pass.
-    await live.frame.waitForSelector(".cm-lintRange-error", { timeout: 20_000 });
+    // (attached, not visible: the `{guid=...}` markup is hidden until the caret is on its line.)
+    await live.frame.waitForSelector(".cm-lintRange-error", { state: "attached", timeout: 20_000 });
 
     // The caret on the gloss shows its source with each tier's text in the tier's language and font.
     await live.frame.locator(".cm-fw-block-gloss").first().click();
@@ -125,6 +126,14 @@ suite("live Guide editor: writing systems and the standard's checks (#319)", () 
       (await tier.evaluate((e) => getComputedStyle(e).fontFamily)).includes("Noto Serif Tamil"),
     );
     await takeScreenshot("live-writing-systems", { theme: "both", settleMs: 800 });
+
+    // With the caret on the paragraph the markup shows, and the squiggle is under the bad guid.
+    await live.frame.locator(".cm-line", { hasText: "is Arabic" }).first().click();
+    await live.frame
+      .locator(".cm-lintRange-error")
+      .first()
+      .waitFor({ state: "visible", timeout: 10_000 });
+    await takeScreenshot("live-writing-systems-check", { theme: "both", settleMs: 800 });
 
     // Fixing the keyboard in the file clears that finding; the guid stays.
     const edit = new vscode.WorkspaceEdit();
