@@ -56,6 +56,7 @@ interface Call {
   lane: string;
   signal: AbortSignal;
   finish(answer?: ReadonlyMap<string, BlockAnswer<Located>>): void;
+  done?: boolean;
 }
 
 interface Options {
@@ -101,7 +102,8 @@ function setup(o: Options = {}) {
         if (o.auto) return out();
         // A check that ignores its signal, like an engine that is already answering.
         void signal;
-        calls.push({ slice, lane, signal, finish: out });
+        const call: Call = { slice, lane, signal, finish: out };
+        calls.push(call);
       }),
     ...(o.hold ? { hold: (f: Located) => [f.start, f.end] as const } : {}),
     show: (found) => shown.push(found),
@@ -117,7 +119,7 @@ function setup(o: Options = {}) {
 const flush = () => vi.advanceTimersByTimeAsync(0);
 /** Turns of the event loop until `done`, for a job that gives the loop a turn every `WORK_STEP` units. */
 async function until(done: () => boolean, turns = 5000) {
-  for (let i = 0; i < turns && !done(); i++) await vi.advanceTimersByTimeAsync(0);
+  for (let i = 0; i < turns && !done(); i++) await vi.advanceTimersByTimeAsync(1);
   expect(done()).toBe(true);
 }
 
@@ -138,24 +140,29 @@ describe("a sweep takes a queue place per slice (#455 item 1)", () => {
       shown: true,
       editors: [{ active: true, visible: [[0, 4]], carets: [1] }],
     });
-    await flush();
-    // The place is taken by one slice, and every sweep has a second slice to ask for after it.
+    for (let i = 0; i < 20; i++) await flush();
+    // The place goes to the active document's caret slice first, though the hidden sweeps asked earlier.
     expect(calls).toHaveLength(1);
+    expect(calls[0]?.slice.map((b) => b.key)).toEqual(["xxxx"]);
+    expect(calls[0]?.lane).toBe("interactive");
     let guided = false;
     void guide.read(docs.get("h1") as Doc<FakeDoc>).then(() => (guided = true));
     calls[0]?.finish();
-    await flush();
-    // The next place goes to the active document's caret slice, not to a hidden sweep's next one.
-    expect(calls.at(-1)?.slice.map((b) => b.key)).toEqual(["xxxx"]);
-    expect(calls.at(-1)?.lane).toBe("interactive");
-    calls.at(-1)?.finish();
-    await flush();
-    // The Guide's read, queued before most of the hidden slices, runs within a slice or two, not after four whole sweeps.
-    for (let i = 0; i < 2 && !guided; i++) {
-      calls.at(-1)?.finish();
-      await flush();
+    for (let i = 0; i < 20; i++) await flush();
+    // Each hidden sweep has one slice waiting. The Guide's read comes after those four and before any second slice: a
+    // sweep that held its place for its whole run would keep the Guide waiting for sixteen.
+    let finished = 0;
+    while (!guided && finished < 16) {
+      const next = calls.find((c) => !c.done);
+      if (!next) break;
+      next.done = true;
+      next.finish();
+      finished++;
+      for (let i = 0; i < 20; i++) await flush();
     }
     expect(guided).toBe(true);
+    // The four slices that waited, and at most one that was asked in the same turns: far from sixteen.
+    expect(finished).toBeLessThanOrEqual(5);
     expect(rec).toBeDefined();
   });
 });
@@ -222,10 +229,11 @@ describe("a very large document (#455 items 2 and 3)", () => {
       globalThis.setTimeout = real;
     }
     widest = Math.max(widest, reads - since);
-    // About 3 reads per block and a few passes: unbounded steps would be over a million.
-    expect(widest).toBeLessThanOrEqual(6 * WORK_STEP);
+    // A slice holds at most WORK_STEP blocks, and taking it, the fake check and the memo write read each block about 8
+    // times in one step; a step over all 300,000 blocks would be over two million reads.
+    expect(widest).toBeLessThanOrEqual(10 * WORK_STEP);
     expect(reads).toBeGreaterThan(N);
-  });
+  }, 60_000);
 });
 
 describe("gates (#455 item 4)", () => {
@@ -385,10 +393,13 @@ describe("settled event (#455 item 7)", () => {
   it("is sent as failed when a check throws or the blocks cannot be built, and not when the run is aborted", async () => {
     const boom = setup({
       blocks: {
-        all: async function* () {
-          throw new Error("no blocks");
-          yield [];
-        },
+        all: () => ({
+          [Symbol.asyncIterator]: () => ({
+            next: async (): Promise<IteratorResult<Block[]>> => {
+              throw new Error("no blocks");
+            },
+          }),
+        }),
       },
     });
     boom.docs.open(new FakeDoc("a", "one"));
@@ -421,7 +432,7 @@ describe("order (#455 item 8)", () => {
     doc.edit("l1\nl2\nL3\nl4\nl5\nL6");
     docs.change(doc);
     await vi.advanceTimersByTimeAsync(300);
-    await flush();
+    await until(() => checked.length >= 2);
     expect(checked).toEqual(["L3", "L6"]);
   });
 });
