@@ -16,7 +16,9 @@ const realClock: SliceClock = { now: () => performance.now(), yield: yieldToLoop
  * `work` on `items` in slices of at most `size`, with a turn of the event loop between slices once `SLICE_MS` have passed
  * since the last turn. After each turn `stale` is asked: a pass for text that has changed, a document that has closed
  * or a run that was cancelled stops there and gives `undefined`, so nothing half-made is used. Items that fit in one
- * slice never wait for the loop and never ask `stale`: the caller has just checked.
+ * slice never wait for the loop and never ask `stale`: the caller has just checked. `stale` is asked only after a turn, so a
+ * pass that finishes without one is never checked: the caller publishes at once after the last slice, in the same turn.
+ * A slice is bounded by items, so it is cheap only if each item is: one 1 MB unbroken span is one heavy item.
  */
 export async function inSlices<T>(
   items: readonly T[],
