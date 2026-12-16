@@ -45,6 +45,19 @@ const isSpace = (c: string | undefined) => c === " " || c === "\t" || c === "\n"
 const inline = (name: string) => isCharacter(name) || SKIP_SPAN.has(name);
 
 /**
+ * `raw.indexOf(needle, from)`, but looks no further than `end` and finds only a match that lies wholly
+ * before it, so the cost is the size of the range and not of the rest of the file. `needle` starts with
+ * a backslash.
+ */
+function indexBefore(raw: string, needle: string, from: number, end: number): number {
+  const last = Math.min(end, raw.length) - needle.length;
+  for (let k = from; k <= last; k++) {
+    if (raw.charCodeAt(k) === 92 && raw.startsWith(needle, k)) return k;
+  }
+  return -1;
+}
+
+/**
  * Scans forward from `from` for `\name*` (or `\+name*`). Stops without consuming at the next `\v`,
  * `\c` or paragraph-level marker. `end` is after the closer, or where the scan stopped.
  */
@@ -120,8 +133,8 @@ function noteUnits(raw: string, from: number, end: number): Unit[] {
       i += m[0].length;
       const name = m[2] as string;
       if (m[3]) {
-        const k = raw.indexOf("\\*", i);
-        i = k < 0 || k >= end ? end : k + 2;
+        const k = indexBefore(raw, "\\*", i, end);
+        i = k < 0 ? end : k + 2;
         continue;
       }
       if (m[4] === "*") {
@@ -132,8 +145,7 @@ function noteUnits(raw: string, from: number, end: number): Unit[] {
       }
       if (isSpace(raw[i])) i += raw[i] === "\r" && raw[i + 1] === "\n" ? 2 : 1;
       skipping = NOTE_REFERENCE_MARKERS.has(name) || SKIP_SPAN.has(name) ? name : undefined;
-      const closer = raw.indexOf(`\\${m[1]}${name}*`, i);
-      if (closer >= 0 && closer < end) open.push(name);
+      if (indexBefore(raw, `\\${m[1]}${name}*`, i, end) >= 0) open.push(name);
       continue;
     }
     if (c === "|" && open.length > 0) attrs = true;
