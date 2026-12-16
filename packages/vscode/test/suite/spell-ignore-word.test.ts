@@ -35,7 +35,7 @@ if (args.includes("--describe")) {
     rest = lines.pop() ?? "";
     for (const l of lines) {
       try {
-        if (JSON.parse(l).op === "check") appendFileSync(log, "check\\n");
+        if (JSON.parse(l).op === "check") appendFileSync(log, "check " + Date.now() + " " + (JSON.parse(l).checks || []).length + "\\n");
       } catch {}
     }
     child.stdin.write(d);
@@ -82,8 +82,10 @@ suite("vern Ignore word in a real window", () => {
       await until(() => api.spellFindings(uri).length === 300, "300 findings of tada", 200_000);
       const before = api.spellFindings(uri);
       assert.ok(before.every((f) => f.word === "tada"));
-      await sleep(2000);
+      // Quiet first: the counts below start once PanGloss has been asked nothing for 3 s.
+      for (let last = -1; last !== checks(); await sleep(3000)) last = checks();
       const asked = checks();
+      const clickAt = Date.now();
       assert.ok(asked > 0, "the check was asked");
 
       await vscode.commands.executeCommand("vern.spell.ignoreWord", uri, before[0]?.lang, "tada");
@@ -91,6 +93,10 @@ suite("vern Ignore word in a real window", () => {
       // The watcher sees Vern's own append a moment later; a full recheck would send the document again.
       await sleep(6000);
       assert.strictEqual(api.spellFindings(uri).length, 0);
+      const timeline = readFileSync(log, "utf8").split("\n").filter(Boolean).slice(asked);
+      console.log(
+        `checks after the click (ms after, words): ${timeline.map((t) => `${Number(t.split(" ")[1]) - clickAt}/${t.split(" ")[2]}`).join(" ")}`,
+      );
       assert.strictEqual(checks(), asked, `check requests after Ignore word: ${checks() - asked}`);
       console.log(
         `METRIC ignore-word ${JSON.stringify({ checksBefore: asked, checksAfter: checks() })}`,
