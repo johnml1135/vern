@@ -8,10 +8,13 @@ For: the Writer and the Translator who read and edit a Grammar Guide (`*.fw.md`)
 - A `::: {lang=ar dir=rtl}` block draws its lines right to left in the Arabic font. The caret on a gloss shows its source with every tier's text in that tier's language (`\tx-ta` in Tamil, `\ft-en` in English).
 - Problems and the editor's squiggles also show what the standard's own checker finds that Vern's checks do not: a `keyboard:` that is not `keyman:<id>` or `system:<layout>` (warning), and a `guid=` that is not a GUID (error). A finding Vern already reports is never listed twice.
 
-![A Guide with Tamil, Arabic and a gloss, light theme](img/live-writing-systems.light.png)
+![The caret on the gloss: its source, each tier in its own language, light theme](img/live-writing-systems.light.png)
 ![The same in the dark theme](img/live-writing-systems.dark.png)
 
-The pictures show the Tamil word in a Tamil font, the Arabic paragraph right to left, the gloss source on the caret's line, and a red squiggle under `not-a-guid`.
+The pictures show the Arabic paragraph right to left, the Tamil word in a Tamil font, and the gloss source on the caret's line.
+
+![The caret on the paragraph: the markup shows and a red squiggle sits under `not-a-guid`, light theme](img/live-writing-systems-check.light.png)
+![The same in the dark theme](img/live-writing-systems-check.dark.png)
 
 ## Before you start
 
