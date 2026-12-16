@@ -293,7 +293,7 @@ export class OpenDocuments<V extends DocumentView> {
 
   /**
    * A document changed (a document with no record is opened). Aborts the run, drops what was queued, restarts the quiet
-   * period of every reader. `changes` are the edits, for `onChange` (the Guide's outline moves with them).
+   * period of every reader. `changes` are the edits, for `onChange` (a reader's derived state moves with them).
    */
   change(view: V, changes: readonly TextChange[] = []): void {
     if (this.#disposed) return;
@@ -449,7 +449,7 @@ export class OpenDocuments<V extends DocumentView> {
     return { dispose: () => void this.#closers.delete(fn) };
   }
 
-  /** Runs after each edit, once the module has moved on to the new version: the Guide's outline moves with it. */
+  /** Runs after each edit, once the module has moved on to the new version: a reader's derived state moves with it. */
   onChange(fn: (doc: Doc<V>, changes: readonly TextChange[]) => void): { dispose(): void } {
     this.#changers.add(fn);
     return { dispose: () => void this.#changers.delete(fn) };

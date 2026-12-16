@@ -42,7 +42,7 @@ import type { AnalysisFeature } from "./analysis.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 
 export interface LanguageLensDeps {
-  /** Which documents are shown: the lens is painted on their text editors, and a live Guide editor has none to paint. */
+  /** Which documents are shown: the lens is painted on their text editors. */
   shown: ShownDocuments;
   analysis(): AnalysisFeature | undefined;
   languages: LanguageHost;

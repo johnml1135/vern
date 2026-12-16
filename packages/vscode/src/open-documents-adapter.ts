@@ -4,7 +4,7 @@ import * as vscode from "vscode";
 import type { ShownDocuments } from "./features/shown-documents.ts";
 import type { Look, OpenDocuments } from "./open-documents.ts";
 
-/** What the editors show of `doc` now: shown in a tab (a text editor or the live Guide editor), and typed in. */
+/** What the editors show of `doc` now: shown in a tab (a text editor), and typed in. */
 export function lookOf(doc: vscode.TextDocument, shown: ShownDocuments): Look {
   const active = vscode.window.activeTextEditor;
   return { shown: shown.isShown(doc), active: active?.document === doc };

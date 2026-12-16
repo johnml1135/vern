@@ -23,7 +23,6 @@ interface Format {
 const FORMATS: Format[] = [
   {
     extensions: [FWMD_EXTENSION],
-    languageIds: ["fwmd"],
     prose: true,
     reader: { extractor: fwmdExtractor },
   },

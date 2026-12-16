@@ -45,7 +45,7 @@ export function wirePage(
 
 /**
  * Opens one webview panel beside the editor and wires it: page html, the typed rpc server and disposal.
- * Every panel is built here so none drifts (the Guide once lacked `retainContextWhenHidden`).
+ * Every panel is built here so none drifts.
  */
 export function openWebviewPanel(
   context: vscode.ExtensionContext,

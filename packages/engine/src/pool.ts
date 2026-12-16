@@ -113,7 +113,7 @@ export class EnginePool {
     let h = this.#handles.get(project);
     if (!h) {
       // The in-session memo sits on the handle, outside the serve it follows, so every consumer
-      // (panel, hover, Guide, search) gets analyze, peek and grammar from the same place (#74).
+      // (panel, hover, search) gets analyze, peek and grammar from the same place (#74).
       h = new CachingEngine(new PooledEngine(this, project));
       this.#handles.set(project, h);
     }

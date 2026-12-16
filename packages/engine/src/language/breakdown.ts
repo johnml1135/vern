@@ -103,7 +103,7 @@ export function languageBreakdown(spans: readonly LensSpan[]): LanguageBreakdown
 }
 
 /**
- * `languageBreakdown` of the spans added so far, a slice at a time: a 5 MB Guide has 140,000 spans, and adding them in
+ * `languageBreakdown` of the spans added so far, a slice at a time: a 5 MB `.fw.md` file has 140,000 spans, and adding them in
  * one go holds the extension host (#442). The result is the same however the spans are cut into slices.
  */
 export class BreakdownTally {

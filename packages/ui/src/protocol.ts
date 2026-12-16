@@ -1,8 +1,4 @@
-import type {
-  Occurrence,
-  WordAnalysis,
-  WorkspaceOutcome,
-} from "@vern/engine";
+import type { Occurrence, WordAnalysis, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 
 /** One word of a selection: light results carry only a status, full ones the morphs. */

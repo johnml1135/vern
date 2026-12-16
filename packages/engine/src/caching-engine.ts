@@ -34,7 +34,7 @@ export const SCREEN_CACHE_LIMIT = 16;
 /**
  * The in-session memo of word analyses (#74), at the engine seam: wraps any engine and answers `analyze` from
  * memory while the grammar it reports is unchanged. This is the only place that decides when an analysis may be
- * reused; the panel, hover, Guide checks and search all take their engine through it.
+ * reused; the panel, hover and search all take their engine through it.
  *
  * - Key: the project, `grammarId` and `configHash` from the engine's `ready` state (O10), so a root or config
  *   change, or a reload, can never serve an old answer. An engine that is not ready, reports no grammar, or says

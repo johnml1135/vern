@@ -26,9 +26,8 @@ export function esc(text: string): string {
 
 // VS Code's hover sanitiser keeps the tags and attributes listed in hover-allowlist.ts (table tags, b, i, small, span, a
 // and more). It drops class, dir, lang and every style but span colour and background-colour, so the markup carries
-// meaning in plain text and the colours are a bonus: a build that drops them still shows every row. The live editor's
-// page filters the same hover again with the shorter list in packages/fwmd-live/src/hover-guard.ts (it unwraps `small`;
-// the label text stays). See docs/design/analysis.md.
+// meaning in plain text and the colours are a bonus: a build that drops them still shows every row.
+// See docs/design/analysis.md.
 const MUTED = 'style="color:var(--vscode-descriptionForeground);"';
 const LINK = 'style="color:var(--vscode-textLink-foreground);"';
 

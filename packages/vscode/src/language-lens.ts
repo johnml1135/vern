@@ -173,7 +173,7 @@ export class LanguageLensController<D extends LensDoc> {
 }
 
 /**
- * `lensSpans` over every span of an extraction a slice at a time (a 5 MB Guide has 140,000, and one pass held the host
+ * `lensSpans` over every span of an extraction a slice at a time (a 5 MB `.fw.md` file has 140,000, and one pass held the host
  * for over 100 ms, #442). The spans are the same as one pass gives; `undefined` when `stale` says the text, the document
  * or the run is gone, and then none of it is used.
  */

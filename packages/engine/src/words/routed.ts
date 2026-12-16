@@ -49,7 +49,7 @@ export interface RoutedWord extends RawWord {
 type RoutedOptions = Pick<WordsOptions, "code" | "signal"> & { routing: WordRouting };
 
 /**
- * Words in a language no project covers (`routedWordsOfText` only; hover, the panel and the Guide never ask).
+ * Words in a language no project covers (`routedWordsOfText` only; hover and the panel never ask).
  * `tagOf` is the dictionary tag of a span's ordered languages, or undefined when none fits.
  */
 export interface DictionaryRouting {
