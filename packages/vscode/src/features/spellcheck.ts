@@ -825,14 +825,15 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const watchLists = (): vscode.Disposable => {
     const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/{ignore,words}.*.txt");
     const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
-    return vscode.Disposable.from(
+    const parts = [
       watcher,
       watcher.onDidChange(listChanged),
       watcher.onDidCreate(listChanged),
       watcher.onDidDelete(listChanged),
       deleteWatcher,
       deleteWatcher.onDidDelete((uri) => forgetUri(uri)),
-    );
+    ];
+    return { dispose: () => parts.forEach((p) => void p.dispose()) };
   };
 
   context.subscriptions.push(
