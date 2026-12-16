@@ -10,7 +10,7 @@ export function lookOf(doc: vscode.TextDocument, shown: ShownDocuments): Look {
   const editors: EditorLook[] = shown.textEditors(doc).map((e) => ({
     active: e === active,
     visible: e.visibleRanges.map((r) => [doc.offsetAt(r.start), doc.offsetAt(r.end)] as const),
-    caret: doc.offsetAt(e.selection.active),
+    carets: e.selections.map((sel) => doc.offsetAt(sel.active)),
   }));
   return { shown: shown.isShown(doc), editors };
 }
@@ -40,7 +40,13 @@ export function connectOpenDocuments(
       if (e.contentChanges.length === 0 || e.document.isClosed || !accept(e.document)) return;
       docs.change(
         e.document,
-        e.contentChanges.map((c) => ({ start: c.range.start, end: c.range.end, text: c.text })),
+        e.contentChanges.map((c) => ({
+          start: c.range.start,
+          end: c.range.end,
+          text: c.text,
+          offset: c.rangeOffset,
+          length: c.rangeLength,
+        })),
       );
       refresh(e.document);
     }),

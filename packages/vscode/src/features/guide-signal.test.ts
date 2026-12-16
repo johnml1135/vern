@@ -241,7 +241,7 @@ describe("guide.ts passes the record's signal (#468)", () => {
 describe("a very large Guide's outline moves with typing (#468)", () => {
   const BIG = "line\n".repeat(50_000);
   const at = (line: number) => ({ line, character: 0 });
-  const enter = { start: at(0), end: at(0), text: "\n" };
+  const enter = { start: at(0), end: at(0), text: "\n", offset: 0, length: 0 };
   const outlineAt = (line: number): GuideOutline => ({
     symbols: [],
     folds: [{ start: line, end: line + 5 }],

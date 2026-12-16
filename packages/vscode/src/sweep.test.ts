@@ -71,7 +71,7 @@ function setup(
     name: "test",
     quietMs: () => 300,
     slice: opts.slice ?? { chars: 20, interactiveChars: 10, marginChars: 0, budgetMs: 0 },
-    blocks: async ({ text }) => linesOf(text, opts.project?.() ?? "p"),
+    blocks: whole((text) => linesOf(text, opts.project?.() ?? "p")),
     check: (slice, { signal, lane }) =>
       new Promise((resolve) => {
         opts.onCheck?.();
@@ -82,7 +82,7 @@ function setup(
             new Map(
               slice
                 .filter((b) => b.key.slice(b.key.indexOf(":") + 1).startsWith("bad"))
-                .map((b) => [b.key, [{ start: 0, end: b.end - b.start }]]),
+                .map((b) => [b.key, { findings: [{ start: 0, end: b.end - b.start }] }]),
             ),
           );
         signal.addEventListener("abort", () => resolve(undefined));
@@ -90,6 +90,8 @@ function setup(
         calls.push({ slice, lane, signal, finish: answer });
       }),
     ...(opts.hold ? { hold: (f: Located) => [f.start, f.end] as const } : {}),
+    log: (l) => logged.push(l),
+    clear: () => {},
     show: (found) => {
       shown.push(found);
       if (opts.throwShow) throw new Error("show broke");
@@ -99,6 +101,13 @@ function setup(
   const look = (key: string, l: Look) => docs.look(key, l);
   return { docs, s, calls, shown, logged, checked, rec, look };
 }
+
+/** A block source that has only the whole text. */
+const whole = (f: (text: string) => Block[]) => ({
+  all: async function* ({ text }: { text: string }) {
+    yield f(text);
+  },
+});
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
@@ -155,7 +164,7 @@ describe("sweep (#468)", () => {
     docs.open(new FakeDoc("a", lines.join("\n")));
     look("a", {
       shown: true,
-      editors: [{ active: true, visible: [[10, 19]], caret: 12 }],
+      editors: [{ active: true, visible: [[10, 19]], carets: [12] }],
     });
     // The first request went out at open, before the look arrived: let it finish, then the look decides the rest.
     docs.invalidate();
@@ -233,8 +242,8 @@ describe("sweep (#468)", () => {
     look("a", {
       shown: true,
       editors: [
-        { active: false, visible: [[0, 4]], caret: 0 },
-        { active: true, visible: [[15, 19]], caret: 21 },
+        { active: false, visible: [[0, 4]], carets: [0] },
+        { active: true, visible: [[15, 19]], carets: [21] },
       ],
     });
     docs.invalidate();
@@ -270,7 +279,7 @@ describe("sweep (#468)", () => {
     docs.open(new FakeDoc("a", "aaaa"));
     docs.open(new FakeDoc("b", "bbbb"));
     look("a", { shown: false, editors: [] });
-    look("b", { shown: true, editors: [{ active: true, visible: [[0, 4]], caret: 0 }] });
+    look("b", { shown: true, editors: [{ active: true, visible: [[0, 4]], carets: [0] }] });
     calls[0]?.finish();
     await flush();
     expect(calls.map((c) => c.slice[0]?.key)).toEqual(["p:cccc", "p:bbbb"]);
@@ -303,7 +312,7 @@ describe("sweep (#468)", () => {
     const doc = new FakeDoc("a", text);
     look("a", { shown: true, editors: [] });
     docs.open(doc);
-    look("a", { shown: true, editors: [{ active: true, visible: [[0, 2000]], caret: 10 }] });
+    look("a", { shown: true, editors: [{ active: true, visible: [[0, 2000]], carets: [10] }] });
     await vi.advanceTimersByTimeAsync(100);
     expect(s.found(rec())?.coverage.complete).toBe(true);
     expect(s.found(rec())?.findings).toHaveLength(50);
@@ -341,11 +350,13 @@ describe("sweep (#468)", () => {
     sweep<FakeDoc, Located>(docs, {
       name: "t",
       slice: { chars: 100, interactiveChars: 100, marginChars: 0, budgetMs: 0 },
-      blocks: async ({ text }) => linesOf(text),
+      blocks: whole((text) => linesOf(text)),
       check: async (slice) => {
         if (slice[0]?.key === "p:boom") throw new Error("check broke");
         return new Map();
       },
+      log: (l) => logged.push(l),
+      clear: () => {},
       show: (f, d) => {
         seen.push(d.key);
         throw new Error(`show broke ${f.version}`);
@@ -380,8 +391,10 @@ describe("sweep (#468)", () => {
     const s2 = sweep<FakeDoc, Located>(docs2, {
       name: "wrong",
       slice: { chars: 100, interactiveChars: 100, marginChars: 0, budgetMs: 0 },
-      blocks: async ({ text }) => linesOf(text),
-      check: async () => new Map([["p:stranger", [{ start: 0, end: 1 }]]]),
+      blocks: whole((text) => linesOf(text)),
+      check: async () => new Map([["p:stranger", { findings: [{ start: 0, end: 1 }] }]]),
+      log: () => {},
+      clear: () => {},
       show: () => {},
     });
     docs2.open(new FakeDoc("a", "one"));
@@ -415,16 +428,16 @@ describe("sweep (#468)", () => {
     it("holds the finding the caret is on, but it stays in findings; it is drawn when the caret leaves", async () => {
       const { s, shown, look, rec, docs, doc } = await typing();
       doc.edit("fine\nbad word!");
-      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], caret: 10 }] });
+      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], carets: [10] }] });
       docs.change(doc);
-      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], caret: 10 }] });
+      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], carets: [10] }] });
       await vi.advanceTimersByTimeAsync(300);
       let found = s.found(rec());
       expect(found?.findings).toHaveLength(1);
       expect(found?.held).toHaveLength(1);
       const before = shown.length;
       // The caret goes to the first line: the word is drawn.
-      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], caret: 1 }] });
+      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], carets: [1] }] });
       found = s.found(rec());
       expect(shown.length).toBe(before + 1);
       expect(found?.held).toEqual([]);
@@ -435,7 +448,7 @@ describe("sweep (#468)", () => {
       const { s, shown, look, rec, docs, doc } = await typing();
       doc.edit("fine\nbad word!");
       docs.change(doc);
-      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], caret: 10 }] });
+      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], carets: [10] }] });
       await vi.advanceTimersByTimeAsync(300);
       expect(s.found(rec())?.held).toHaveLength(1);
       const before = shown.length;
@@ -454,7 +467,7 @@ describe("sweep (#468)", () => {
       look("a", { shown: true, editors: [] });
       await vi.advanceTimersByTimeAsync(300);
       expect(s.found(rec())?.held).toEqual([]);
-      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], caret: 2 }] });
+      look("a", { shown: true, editors: [{ active: true, visible: [[0, 20]], carets: [2] }] });
       expect(s.found(rec())?.held).toEqual([]);
     });
   });

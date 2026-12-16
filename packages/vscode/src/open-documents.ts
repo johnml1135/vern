@@ -22,6 +22,10 @@ export interface TextChange {
   start: { line: number; character: number };
   end: { line: number; character: number };
   text: string;
+  /** Where the replaced range began, as an offset in the text before the whole event (VS Code's `rangeOffset`). */
+  offset: number;
+  /** How many characters it held (`rangeLength`). */
+  length: number;
 }
 
 /** One text editor showing the document. */
@@ -30,8 +34,8 @@ export interface EditorLook {
   active: boolean;
   /** What the editor shows now. */
   visible: readonly Span[];
-  /** Where the active cursor is (an offset). */
-  caret?: number;
+  /** Where each cursor is (offsets), the primary one first: a multi-cursor editor has several. */
+  carets: readonly number[];
 }
 
 /**
@@ -50,9 +54,12 @@ export function visibleSpans(look: Look, length: number): readonly Span[] {
   return look.editors.flatMap((e) => e.visible);
 }
 
-/** The offset the active editor's caret is at, if any. */
-export const caretOf = (look: Look): number | undefined =>
-  (look.editors.find((e) => e.active) ?? look.editors[0])?.caret;
+/** The active editor's carets (the first editor's when none is active). */
+export const caretsOf = (look: Look): readonly number[] =>
+  (look.editors.find((e) => e.active) ?? look.editors[0])?.carets ?? [];
+
+/** The offset the active editor's primary caret is at, if any. */
+export const caretOf = (look: Look): number | undefined => caretsOf(look)[0];
 
 /** 0: the range holds the caret; 1: it is visible (a document shown in the live editor is wholly visible); 2: the rest. */
 export function rankOf(look: Look, range?: Span): 0 | 1 | 2 {
@@ -100,8 +107,8 @@ export interface Doc<V extends DocumentView> {
    */
   run(
     name: string,
-    work: (signal: AbortSignal, lane: Lane) => Promise<void> | void,
-    options?: { delayMs?: number; lane?: Lane },
+    work: (signal: AbortSignal) => Promise<void> | void,
+    options?: { delayMs?: number },
   ): void;
 }
 
@@ -125,7 +132,7 @@ export interface ReaderSpec<V extends DocumentView, R, S> {
   onRead?(doc: Doc<V>, read: Read<R>): void;
   /** The read of `text`; undefined when `signal` aborted it or it failed (the reader reports its own failures). */
   read(
-    input: { doc: Doc<V>; text: string; lineCount: number; range?: Span; lane: Lane },
+    input: { doc: Doc<V>; text: string; lineCount: number },
     signal: AbortSignal,
   ): Promise<R | undefined>;
 }
@@ -133,13 +140,14 @@ export interface ReaderSpec<V extends DocumentView, R, S> {
 /** A registered reader: its own result, state, quiet period and maximum wait. */
 export interface Reader<V extends DocumentView, R, S> {
   /**
-   * The read of the document's current version: one per version, shared by every caller; a read for a `range` is its own.
-   * Reads wait in one queue, the `lane` first, then the range that holds the caret, then the visible one, then the rest,
-   * the active document before the others. Undefined when the document is gone, has moved on, or the read was aborted. The
-   * result's `version` can be older than the document's when a read started on the maximum wait finished after more
-   * typing: check it before publishing anything tied to positions (`publish` does).
+   * The read of the document's current version: one per version, shared by every caller, whether it is waiting, running
+   * or finished. Reads wait in one queue with the slices of long jobs: the interactive slices first, then a shown
+   * document before a hidden one, the active document before the others, then first asked. Undefined when the document
+   * is gone, has moved on, or the read was aborted. The result's `version` can be older than the document's when a read
+   * started on the maximum wait finished after more typing: check it before publishing anything tied to positions
+   * (`publish` does).
    */
-  read(doc: Doc<V>, ask?: { range?: Span; lane?: Lane }): Promise<Read<R> | undefined>;
+  read(doc: Doc<V>): Promise<Read<R> | undefined>;
   /**
    * One slice of a long job (a sweep): waits in the same queue as every read, takes one of the places for the length of
    * `work` and gives it back, so a document that is checked for minutes never holds a place the person's own read, or
@@ -174,10 +182,7 @@ export const quietMs = (lineCount: number): number =>
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 interface Wanted<R> {
-  key: string;
   version: number;
-  range: Span | undefined;
-  lane: Lane;
   seq: number;
   promise: Promise<Read<R> | undefined>;
   resolve(r: Read<R> | undefined): void;
@@ -197,9 +202,9 @@ interface Job<R> {
 interface Slot<R, S> {
   readonly state: S;
   done: Read<R> | undefined;
-  /** Reads asked for and not started, by range. */
-  wanted: Map<string, Wanted<R>>;
-  running: Map<string, Job<R>>;
+  /** The read asked for and not started. */
+  wanted: Wanted<R> | undefined;
+  running: Job<R> | undefined;
   /** When the document first changed after a read last started. */
   dirtySince: number | undefined;
   /** Bumped by `invalidate`: a read begun under an older one is thrown away. */
@@ -213,7 +218,7 @@ interface ReaderImpl<V extends DocumentView, R, S> {
   readonly slotFor: (rec: Entry<V>) => Slot<R, S>;
 }
 
-/** A whole read or range read of a reader, or one slice of a long job. */
+/** A read of a reader, or one slice of a long job. */
 interface Task<V extends DocumentView> {
   rec: Entry<V>;
   reader: ReaderImpl<V, unknown, unknown>;
@@ -228,8 +233,6 @@ interface Task<V extends DocumentView> {
     cancel(): void;
   };
 }
-
-const rangeKey = (range: Span | undefined): string => (range ? `${range[0]}-${range[1]}` : "");
 
 class Entry<V extends DocumentView> implements Doc<V> {
   /** Where a throw from a publish or a run is reported. */
@@ -285,8 +288,8 @@ class Entry<V extends DocumentView> implements Doc<V> {
   }
   run(
     name: string,
-    work: (signal: AbortSignal, lane: Lane) => Promise<void> | void,
-    options: { delayMs?: number; lane?: Lane } = {},
+    work: (signal: AbortSignal) => Promise<void> | void,
+    options: { delayMs?: number } = {},
   ): void {
     const before = this.runs.get(name);
     before?.controller.abort();
@@ -304,7 +307,7 @@ class Entry<V extends DocumentView> implements Doc<V> {
           this.log(`Vern: ${name} on ${this.key} failed: ${errorText(e)}`);
       };
       try {
-        void Promise.resolve(work(controller.signal, options.lane ?? "background"))
+        void Promise.resolve(work(controller.signal))
           .catch(failed)
           .finally(() => {
             if (this.runs.get(name) === run) this.runs.delete(name);
@@ -375,10 +378,10 @@ export class OpenDocuments<V extends DocumentView> {
     rec.changedAt = now;
     for (const slot of rec.slots.values()) {
       slot.dirtySince ??= now;
-      for (const job of slot.running.values()) if (!job.forced) job.controller.abort();
+      if (slot.running && !slot.running.forced) slot.running.controller.abort();
       // A read asked for an older version is answered undefined; the next ask for this version starts the wait again.
-      for (const w of slot.wanted.values()) w.resolve(undefined);
-      slot.wanted.clear();
+      slot.wanted?.resolve(undefined);
+      slot.wanted = undefined;
     }
     this.#dropQueued(rec);
     for (const name of [...rec.timers.keys()])
@@ -442,8 +445,8 @@ export class OpenDocuments<V extends DocumentView> {
         slot = {
           state: spec.newState?.(rec) as S,
           done: undefined,
-          wanted: new Map(),
-          running: new Map(),
+          wanted: undefined,
+          running: undefined,
           dirtySince: undefined,
           epoch: 0,
         };
@@ -459,33 +462,21 @@ export class OpenDocuments<V extends DocumentView> {
       return rec === doc && rec.alive ? rec : undefined;
     };
     return {
-      read: (doc, ask = {}) => {
+      read: (doc) => {
         const rec = live(doc);
         if (!rec || spec.eligible?.(rec) === false) return Promise.resolve(undefined);
         const slot = slotFor(rec);
-        const key = rangeKey(ask.range);
         const version = rec.version;
-        if (!ask.range && slot.done?.version === version) return Promise.resolve(slot.done);
-        const running = slot.running.get(key);
+        if (slot.done?.version === version) return Promise.resolve(slot.done);
+        const running = slot.running;
         if (running?.version === version && running.epoch === slot.epoch) return running.promise;
-        const have = slot.wanted.get(key);
-        if (have?.version === version) {
-          if (ask.lane === "interactive") have.lane = "interactive";
-          return have.promise;
-        }
+        const have = slot.wanted;
+        if (have?.version === version) return have.promise;
         let resolve!: (r: Read<R> | undefined) => void;
         const promise = new Promise<Read<R> | undefined>((r) => {
           resolve = r;
         });
-        slot.wanted.set(key, {
-          key,
-          version,
-          range: ask.range,
-          lane: ask.lane ?? "background",
-          seq: ++this.#seq,
-          promise,
-          resolve,
-        });
+        slot.wanted = { version, seq: ++this.#seq, promise, resolve };
         this.#schedule(rec, impl as unknown as ReaderImpl<V, unknown, unknown>);
         return promise;
       },
@@ -529,7 +520,7 @@ export class OpenDocuments<V extends DocumentView> {
           if (!slot) continue;
           slot.epoch++;
           slot.done = undefined;
-          for (const job of slot.running.values()) job.controller.abort();
+          slot.running?.controller.abort();
         }
       },
       state: (doc) => slotFor(doc as Entry<V>).state,
@@ -583,7 +574,7 @@ export class OpenDocuments<V extends DocumentView> {
       for (const slot of rec.slots.values()) {
         slot.epoch++;
         slot.done = undefined;
-        for (const job of slot.running.values()) job.controller.abort();
+        slot.running?.controller.abort();
       }
     for (const fn of this.#invalidators) this.#guard("an invalidate handler", fn);
   }
@@ -638,9 +629,9 @@ export class OpenDocuments<V extends DocumentView> {
     rec.alive = false;
     rec.controller.abort();
     for (const slot of rec.slots.values()) {
-      for (const job of slot.running.values()) job.controller.abort();
-      for (const w of slot.wanted.values()) w.resolve(undefined);
-      slot.wanted.clear();
+      slot.running?.controller.abort();
+      slot.wanted?.resolve(undefined);
+      slot.wanted = undefined;
     }
     for (const name of [...rec.timers.keys()]) this.#cancelRec(rec, name);
     for (const run of rec.runs.values()) {
@@ -670,8 +661,8 @@ export class OpenDocuments<V extends DocumentView> {
     this.#cancelRec(rec, timer);
     if (!rec.alive) return;
     const slot = reader.slotFor(rec);
-    const waiting = [...slot.wanted.values()].filter((w) => !slot.running.has(w.key));
-    if (waiting.length === 0) return;
+    const waiting = slot.wanted;
+    if (!waiting || slot.running) return;
     const now = Date.now();
     const quietAt = rec.changedAt + (reader.spec.settleMs?.(rec.lineCount) ?? 0);
     const dueAt =
@@ -681,8 +672,7 @@ export class OpenDocuments<V extends DocumentView> {
       this.#setRec(rec, timer, () => this.#schedule(rec, reader), Math.min(quietAt, dueAt) - now);
       return;
     }
-    for (const w of waiting)
-      this.#queue.push({ rec, reader, wanted: w as Wanted<unknown>, forced: quietAt > now });
+    this.#queue.push({ rec, reader, wanted: waiting as Wanted<unknown>, forced: quietAt > now });
     this.#drain();
   }
 
@@ -696,13 +686,14 @@ export class OpenDocuments<V extends DocumentView> {
     this.#queue = keep;
   }
 
-  /** Lane, then the range's rank, then the active document, then first asked. */
+  /** An interactive slice, then the range's rank (a read has none), then the active document, then first asked. */
   #priority(t: Task<V>): number[] {
     const { rec } = t;
     const ask = t.slice ?? (t.wanted as Wanted<unknown>);
+    const slice = t.slice;
     return [
-      ask.lane === "interactive" ? 0 : 1,
-      rankOf(rec.look, ask.range),
+      slice?.lane === "interactive" ? 0 : 1,
+      rankOf(rec.look, slice?.range),
       rec.look.editors.some((e) => e.active) ? 0 : 1,
       ask.seq,
     ];
@@ -747,8 +738,8 @@ export class OpenDocuments<V extends DocumentView> {
     const wanted = task.wanted as Wanted<unknown>;
     const slot = reader.slotFor(rec);
     // The edit that came after it was queued answered it undefined and took it off the slot.
-    if (!rec.alive || slot.wanted.get(wanted.key) !== wanted) return;
-    slot.wanted.delete(wanted.key);
+    if (!rec.alive || slot.wanted !== wanted) return;
+    slot.wanted = undefined;
     slot.dirtySince = undefined;
     const version = rec.version;
     const epoch = slot.epoch;
@@ -758,16 +749,14 @@ export class OpenDocuments<V extends DocumentView> {
     const run = (async (): Promise<Read<unknown> | undefined> => {
       try {
         const value = await reader.spec.read(
-          { doc: rec, text, lineCount: rec.lineCount, range: wanted.range, lane: wanted.lane },
+          { doc: rec, text, lineCount: rec.lineCount },
           controller.signal,
         );
         if (value === undefined || controller.signal.aborted || !rec.alive || slot.epoch !== epoch)
           return undefined;
         const read = { value, version };
-        if (!wanted.range) {
-          slot.done = read;
-          this.#guard(`the read of ${rec.key}`, () => reader.spec.onRead?.(rec, read as never));
-        }
+        slot.done = read;
+        this.#guard(`the read of ${rec.key}`, () => reader.spec.onRead?.(rec, read as never));
         return read;
       } catch (e) {
         this.#opts.log(`Vern: reading ${rec.key} failed: ${errorText(e)}`);
@@ -776,10 +765,10 @@ export class OpenDocuments<V extends DocumentView> {
     })();
     // A caller asking again for the version being read gets the wanted promise, not a second read.
     const job: Job<unknown> = { version, controller, forced, epoch, promise: wanted.promise };
-    slot.running.set(wanted.key, job);
+    slot.running = job;
     void run.then((r) => {
       this.#active--;
-      if (slot.running.get(wanted.key) === job) slot.running.delete(wanted.key);
+      if (slot.running === job) slot.running = undefined;
       wanted.resolve(r);
       this.#schedule(rec, reader);
       this.#drain();

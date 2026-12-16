@@ -148,22 +148,23 @@ describe("connectOpenDocuments", () => {
     world.documents = [guide];
     const editor = {
       visibleRanges: [{ start: pos(0), end: pos(1, 3) }],
-      selection: { active: pos(2, 2) },
+      // Two cursors: the primary one first.
+      selections: [{ active: pos(2, 2) }, { active: pos(0, 1) }],
     };
     world.activeEditor = editor;
     const { api } = fakeShown(true, [editor]);
     connectOpenDocuments(docs as never, api, () => true);
     expect(docs.get("a.fwmd")?.look).toEqual({
       shown: true,
-      editors: [{ active: true, visible: [[0, 10]], caret: 16 }],
+      editors: [{ active: true, visible: [[0, 10]], carets: [16, 1] }],
     });
     editor.visibleRanges = [{ start: pos(2), end: pos(3, 6) }];
-    editor.selection = { active: pos(3, 1) };
+    editor.selections = [{ active: pos(3, 1) }];
     world.ranges.fire({ textEditor: { document: guide } });
     expect(docs.get("a.fwmd")?.look.editors[0]).toEqual({
       active: true,
       visible: [[14, 27]],
-      caret: 22,
+      carets: [22],
     });
   });
 

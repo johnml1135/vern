@@ -4,7 +4,13 @@ import type { GuideOutline } from "./guide-outline.ts";
 import { adoptOutline, newGuideState, noteEdit } from "./guide-state.ts";
 
 const at = (line: number, character = 0) => ({ line, character });
-const newLine = (line: number): TextChange => ({ start: at(line), end: at(line), text: "\n" });
+const newLine = (line: number): TextChange => ({
+  start: at(line),
+  end: at(line),
+  text: "\n",
+  offset: 0,
+  length: 0,
+});
 const heading = (name: string, line: number): GuideOutline => ({
   symbols: [
     {

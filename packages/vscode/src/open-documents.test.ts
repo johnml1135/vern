@@ -36,8 +36,6 @@ class FakeDoc implements DocumentView {
 interface Call {
   text: string;
   signal: AbortSignal;
-  range?: Span;
-  lane: Lane;
   finish(value: string | undefined): void;
 }
 
@@ -55,9 +53,9 @@ function setup(settle = 0, maxWait = Number.POSITIVE_INFINITY) {
     settleMs: () => settle,
     maxWaitMs: () => maxWait,
     newState: () => ({ n: 0 }),
-    read: ({ text, range, lane }, signal) =>
+    read: ({ text }, signal) =>
       new Promise((resolve) => {
-        const call: Call = { text, signal, range, lane, finish: resolve };
+        const call: Call = { text, signal, finish: resolve };
         signal.addEventListener("abort", () => resolve(undefined));
         calls.push(call);
       }),
@@ -468,33 +466,31 @@ describe("typed readers (#468)", () => {
     expect(await r.read(docs.get("b") as Rec)).toBeUndefined();
   });
 
-  it("reads wait in one queue: interactive lane, then the caret's range, then visible, then the rest; the active document first", async () => {
+  it("slices and reads wait in one queue: interactive lane, then the caret's range, then visible, then the rest; the active document first", async () => {
     const started: string[] = [];
     const finishers: (() => void)[] = [];
     const docs = new OpenDocuments<FakeDoc>({ log: () => {}, concurrency: 1 });
-    const r = docs.reader<string>({
-      name: "q",
-      read: ({ doc, range, lane }) =>
-        new Promise((resolve) => {
-          started.push(`${doc.key}:${range ? range.join("-") : "all"}:${lane}`);
-          finishers.push(() => resolve("x"));
-        }),
-    });
+    const r = docs.reader<string>({ name: "q", read: async () => undefined });
     const a = new FakeDoc("a", "x".repeat(100));
     const b = new FakeDoc("b", "x".repeat(100));
     docs.open(a);
     docs.open(b);
-    docs.look("a", { shown: true, editors: [{ active: true, visible: [[0, 50]], caret: 60 }] });
-    docs.look("b", { shown: true, editors: [{ active: false, visible: [[0, 100]], caret: 5 }] });
+    docs.look("a", { shown: true, editors: [{ active: true, visible: [[0, 50]], carets: [60] }] });
+    docs.look("b", { shown: true, editors: [{ active: false, visible: [[0, 100]], carets: [5] }] });
     const ra = docs.get("a") as Rec;
     const rb = docs.get("b") as Rec;
+    const slice = (doc: Rec, range: [number, number], lane?: "interactive" | "background") =>
+      r.slice(doc, { range, ...(lane ? { lane } : {}) }, () => {
+        started.push(`${doc.key}:${range.join("-")}:${lane ?? "background"}`);
+        return new Promise<void>((resolve) => finishers.push(resolve));
+      });
     // The first one starts at once (the only free place); the rest queue.
-    void r.read(rb, { range: [90, 100] });
-    void r.read(ra, { range: [80, 90], lane: "background" }); // the rest of a
-    void r.read(ra, { range: [10, 20] }); // visible in a
-    void r.read(ra, { range: [55, 65] }); // holds a's caret
-    void r.read(rb, { range: [0, 10] }); // b's caret
-    void r.read(rb, { range: [30, 40], lane: "interactive" });
+    void slice(rb, [90, 100]);
+    void slice(ra, [80, 90], "background"); // the rest of a
+    void slice(ra, [10, 20]); // visible in a
+    void slice(ra, [55, 65]); // holds a's caret
+    void slice(rb, [0, 10]); // b's caret
+    void slice(rb, [30, 40], "interactive");
     for (let i = 0; i < 6; i++) {
       finishers[i]?.();
       await vi.advanceTimersByTimeAsync(0);
@@ -509,18 +505,6 @@ describe("typed readers (#468)", () => {
     ]);
   });
 
-  it("a read for a range is its own read and is not kept as the document's", async () => {
-    const { docs, reader, calls, rec } = setup();
-    docs.open(new FakeDoc("a", "one two"));
-    const part = reader.read(rec(), { range: [0, 3] });
-    expect(calls[0]?.range).toEqual([0, 3]);
-    calls[0]?.finish("one");
-    expect(await part).toEqual({ value: "one", version: 1 });
-    expect(reader.latest(rec())).toBeUndefined();
-    void reader.read(rec());
-    expect(calls).toHaveLength(2);
-  });
-
   it("a document shown with no text editor counts as wholly visible; one not shown has nothing visible", () => {
     expect(visibleSpans({ shown: true, editors: [] }, 40)).toEqual([[0, 40]]);
     expect(visibleSpans({ shown: false, editors: [] }, 40)).toEqual([]);
@@ -529,8 +513,8 @@ describe("typed readers (#468)", () => {
         {
           shown: true,
           editors: [
-            { active: true, visible: [[0, 10]] },
-            { active: false, visible: [[20, 30]] },
+            { active: true, visible: [[0, 10]], carets: [] },
+            { active: false, visible: [[20, 30]], carets: [] },
           ],
         },
         40,
@@ -558,7 +542,10 @@ describe("slices (#455)", () => {
       },
     });
     for (const k of ["h1", "h2", "h3", "h4", "active"]) docs.open(new FakeDoc(k, "x".repeat(10)));
-    docs.look("active", { shown: true, editors: [{ active: true, visible: [[0, 10]], caret: 1 }] });
+    docs.look("active", {
+      shown: true,
+      editors: [{ active: true, visible: [[0, 10]], carets: [1] }],
+    });
     // Each hidden document sweeps 50 slices, asked one after the other like a sweep does.
     const sweep = async (key: string) => {
       const d = docs.get(key) as Rec;
@@ -574,13 +561,13 @@ describe("slices (#455)", () => {
     // Two places, both held by hidden slices; the active document's interactive read and a Guide read wait.
     expect(slices.map((x) => x.key)).toEqual(["h1", "h2"]);
     const active = docs.get("active") as Rec;
-    const read = guide.read(active, { lane: "interactive" });
+    const read = sweeping.slice(active, { lane: "interactive" }, async () => "i");
     const gread = guide.read(docs.get("h3") as Rec);
     slices.shift()?.finish();
     await vi.advanceTimersByTimeAsync(0);
     // The first place that frees goes to the interactive read, then to the Guide's, not to a hidden sweep's next slice.
-    expect(await read).toEqual({ value: "g", version: 1 });
-    expect(guideStarts).toEqual(["active"]);
+    expect(await read).toBe("i");
+    expect(guideStarts).toEqual([]);
     // The Guide's read waits for the slices queued before it (one each of the other two documents), not for a whole sweep.
     let finished = 1;
     let done = false;
@@ -592,7 +579,7 @@ describe("slices (#455)", () => {
     }
     expect(done).toBe(true);
     expect(finished).toBeLessThanOrEqual(4);
-    expect(guideStarts).toEqual(["active", "h3"]);
+    expect(guideStarts).toEqual(["h3"]);
   });
 
   it("an edit or a close answers a waiting slice undefined and runs none of it", async () => {
@@ -786,7 +773,13 @@ describe("scope and run (#468)", () => {
     docs.open(doc);
     doc.edit("two");
     docs.change(doc, [
-      { start: { line: 0, character: 0 }, end: { line: 0, character: 3 }, text: "two" },
+      {
+        start: { line: 0, character: 0 },
+        end: { line: 0, character: 3 },
+        text: "two",
+        offset: 0,
+        length: 3,
+      },
     ]);
     expect(heard).toEqual(["2:1"]);
   });
