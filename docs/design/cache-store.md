@@ -1,5 +1,7 @@
 # Persistent verdict cache: store, owner, preseeding (2026-12-07)
 
+> **Status 2026-12-16 (#448).** Vern keeps no verdict or correction cache; PanGloss v0.43.2 answers a repeat itself (#1326). Where this page describes a Vern-side cache, it is the old design.
+
 Scope: surface form -> verdict (accepted/rejected/undecided, pack, source), one namespace per (grammarId, lexiconHash), evicted whole, ~10 MB/namespace, 50 MB total, lists applied after lookup (O21; architecture doc "Caches belong at the service edge"). Labels: [obs] observed in source or a cited page, [est] my estimate, [unv] unverified.
 
 ## Facts from the PanGloss tree (seed-main, read-only)

@@ -53,7 +53,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
   const rows: [string, (w: ReturnType<typeof world>) => unknown][] = [
     ["the old serve (and its CachingEngine memo) is released", (w) => w.released],
     ["lexicon notices of the old copy", (w) => w.notices.get(w.old)],
-    ["spell verdict caches", (w) => w.spellCaches.size],
+    ["spell engine memory (refused cost-table keys)", (w) => w.spellCaches.size],
     ["Search results", (w) => w.search.state.outcome],
     ["the analysis panel", (w) => w.analysisKept()],
   ];
@@ -61,7 +61,10 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
   const extraRows: [string, (w: ReturnType<typeof world>) => unknown][] = [
     ["the extra's old serve is released", (w) => w.released],
     ["lexicon notices of the extra's old copy", (w) => w.notices.get(w.extra)],
-    ["spell verdict caches after an extra reloads", (w) => w.spellCaches.size],
+    [
+      "spell engine memory (refused cost-table keys) after an extra reloads",
+      (w) => w.spellCaches.size,
+    ],
     ["Search results after an extra reloads", (w) => w.search.state.outcome],
     ["the analysis panel after an extra reloads", (w) => w.analysisKept()],
   ];
@@ -69,7 +72,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
   const empty: Record<string, unknown> = {
     "the old serve (and its CachingEngine memo) is released": ["/cache/old/tam.fwdata"],
     "lexicon notices of the old copy": undefined,
-    "spell verdict caches": 0,
+    "spell engine memory (refused cost-table keys)": 0,
     "Search results": undefined,
     "the analysis panel": false,
   };

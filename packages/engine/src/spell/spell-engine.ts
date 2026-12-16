@@ -66,7 +66,7 @@ const labelsOf = (o: SuggestOutcome): { slow: boolean; preparing?: true } =>
  * What one project's spell checking remembers across engines: the cost-table keys PanGloss refused (#1313). Vern
  * keeps no verdicts or corrections: PanGloss answers a repeat itself.
  */
-export class SpellCache {
+export class CostTableRefusals {
   /**
    * The cost-table keys PanGloss refused, by table (`id@version`): left out of every later request, so a refusal is
    * asked once per session. Kept across grammar changes (a keyboard's keys do not change with the grammar).
@@ -90,18 +90,16 @@ export const DEFAULT_BATCH = 100;
 export const BACKGROUND_BATCH = 25;
 
 export interface SpellEngineOptions {
-  cache?: SpellCache;
+  cache?: CostTableRefusals;
   /** Words per `check` request, clamped to 1..65,536; default 100. */
   batchSize?: number;
   /** Suggestions asked per word; default 10. */
   maxSuggestions?: number;
-  /** Wall clock `suggest` may take in total; default 1000 ms. */
-  timeoutMs?: number;
-  /** Default `written-then-lower`. Part of the cache key. */
+  /** Default `written-then-lower`; sent with every `check`. */
   casePolicy?: CasePolicy;
   /**
    * The keyboard cost table for a language (the first of the request's languages), or undefined. Sent with
-   * `suggest` only when the server advertises `suggest.costTable`; part of the suggestion cache key.
+   * `suggest` only when the server advertises `suggest.costTable`.
    */
   costTable?: (language: string | undefined) => CostTable | undefined;
   /** Where a dropped cost-table key is said, once per table and session. */
@@ -164,20 +162,18 @@ export function refusedByPanGloss(table: CostTable): Set<string> {
  */
 export class SpellEngine {
   readonly #engine: PanGlossEngine;
-  readonly #cache: SpellCache;
+  readonly #cache: CostTableRefusals;
   readonly #batch: number;
   readonly #max: number;
-  readonly #timeoutMs: number;
   readonly #casePolicy: CasePolicy;
   readonly #costTable: ((language: string | undefined) => CostTable | undefined) | undefined;
   readonly #log: ((line: string) => void) | undefined;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
-    this.#cache = opts.cache ?? new SpellCache();
+    this.#cache = opts.cache ?? new CostTableRefusals();
     this.#batch = Math.min(MAX_CHECKS, Math.max(1, Math.floor(opts.batchSize ?? DEFAULT_BATCH)));
     this.#max = opts.maxSuggestions ?? 10;
-    this.#timeoutMs = opts.timeoutMs ?? 1000;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
     this.#costTable = opts.costTable;
     this.#log = opts.log;
@@ -314,15 +310,14 @@ export class SpellEngine {
   }
 
   /**
-   * Up to 3 ranked stems, each with its ranked classes, that make `word` parse (PanGloss `stems`), asked with `suggest` when the
-   * menu opens and under the same deadline (`timeoutMs`). Nothing is cached: an answer depends on the session's
+   * Up to 3 ranked stems, each with its ranked classes, that make `word` parse (PanGloss `stems`), asked when the
+   * menu opens, bounded by PanGloss's own `stems` time (1 s by default); Vern sets no deadline. Nothing is cached: an answer depends on the session's
    * lexicon, which an accepted stem changes.
    */
   async stemChoices(word: string, signal?: AbortSignal): Promise<StemLookup> {
-    const deadline = AbortSignal.timeout(this.#timeoutMs);
     const r = await this.#engine.stems([word], {
       limit: STEM_CHOICES,
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      ...(signal ? { signal } : {}),
     });
     if (!r.ok) {
       if (r.error.code === "unsupported_op") return { kind: "unavailable" };
@@ -332,12 +327,9 @@ export class SpellEngine {
     return { kind: "ok", choices: r.value.results[0]?.choices ?? [] };
   }
 
-  /** The grammar's stem classes (PanGloss `inventory`), asked under the same deadline as `stems`. Never cached. */
+  /** The grammar's stem classes (PanGloss `inventory`); Vern sets no deadline, the person's cancel ends it. Never cached. */
   async stemClasses(signal?: AbortSignal): Promise<StemClassLookup> {
-    const deadline = AbortSignal.timeout(this.#timeoutMs);
-    const r = await this.#engine.inventory({
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-    });
+    const r = await this.#engine.inventory(signal ? { signal } : {});
     if (!r.ok) {
       if (r.error.code === "unsupported_op") return { kind: "unavailable" };
       return r.error.code === "cancelled" ? { kind: "stopped" } : { kind: "error", error: r.error };

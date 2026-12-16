@@ -335,13 +335,6 @@
           "default": "off",
           "description": "A word the grammar could not decide (a time or work bound stopped the search). Default off. Values: error, warning, information, hint or off."
         },
-        "vern.spell.suggest.timeoutMs": {
-          "type": "number",
-          "default": 1000,
-          "minimum": 1,
-          "maximum": 10000,
-          "description": "Total milliseconds PanGloss may spend finding the stems that would make an unknown word parse (the Added-stem choices). Corrections for a word use the times PanGloss recommends itself, a first answer and then the final one."
-        },
         "vern.spell.suggest.maxSuggestions": {
           "type": "number",
           "default": 10,

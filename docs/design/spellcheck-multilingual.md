@@ -1,5 +1,7 @@
 # vern research: multilingual, punctuation-aware spell check (2026-12-07)
 
+> **Status 2026-12-16 (#448).** Vern keeps no verdict or correction cache; PanGloss v0.43.2 answers a repeat itself (#1326). Where this page describes a Vern-side cache, it is the old design.
+
 > **Status 2026-12-08.** Slice 1 of #8 checks vernacular spans only, through PanGloss `check`/`suggest` (see the status note in spellcheck.md). `LangChecker`, nspell/Hunspell for other languages, `languageMap` and the dictionary route are not built; the checker sends each span's project tag as `languages`.
 
 

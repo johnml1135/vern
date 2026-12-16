@@ -74,7 +74,9 @@ export interface RoutedRead {
   dictionaryTags?: string[];
 }
 
-const wordCount = (text: string): number => text.match(/[\p{L}\p{M}\p{N}]+/gu)?.length ?? 0;
+// A word joins its hyphens (U+002D, U+2010, U+2011) as PanGloss's `segment` does, so "rata-rata" is one.
+const wordCount = (text: string): number =>
+  text.match(/[\p{L}\p{M}\p{N}]+(?:[-\u2010\u2011][\p{L}\p{M}\p{N}]+)*/gu)?.length ?? 0;
 
 const overlaps = (span: Extraction["spans"][number], [a, b]: readonly [number, number]) =>
   !(span.raw[1] < a || span.raw[0] > b);

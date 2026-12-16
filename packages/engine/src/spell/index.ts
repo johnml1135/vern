@@ -3,9 +3,9 @@ export { mapCheck, mapSuggest } from "./map.ts";
 export { utf16Range } from "./positions.ts";
 export {
   BACKGROUND_BATCH,
+  CostTableRefusals,
   DEFAULT_BATCH,
   refusedByPanGloss,
-  SpellCache,
   SpellEngine,
   type SpellEngineOptions,
   STEM_CHOICES,

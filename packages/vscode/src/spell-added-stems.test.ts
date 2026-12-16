@@ -89,7 +89,6 @@ interface Setup {
   noPort?: boolean;
   /** The fake's `inventory`: absent = `--describe` lacks stemClasses; "none" = answer omits them. */
   stemClasses?: StemClassEntry[] | "none";
-  timeoutMs?: number;
   wrap?: (e: PanGlossEngine) => PanGlossEngine;
 }
 
@@ -127,7 +126,7 @@ async function setup(o: Setup = {}) {
       return true;
     },
   };
-  const spell = new SpellEngine(engine, { timeoutMs: o.timeoutMs ?? 1000 });
+  const spell = new SpellEngine(engine);
   const c = new SpellController<SpellDoc>({
     settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 0 }),
     eligible: () => true,
@@ -201,26 +200,6 @@ describe("Add stem menu", () => {
     expect((await t.c.fixesFor(doc, 0, "bad"))?.stems).toEqual([]);
     expect((await t.c.fixesFor(doc, 0, "bad"))?.stems).toEqual([]);
     expect(t.fake.stemsCalls).toHaveLength(2);
-  });
-
-  it("stops waiting for stems at suggest's deadline", async () => {
-    const t = await setup({
-      timeoutMs: 20,
-      stems: { bad: [choice("ba")] },
-      wrap: (e) =>
-        over(e, {
-          stems: (_w: string[], o: { signal?: AbortSignal }) =>
-            new Promise((resolve) =>
-              o.signal?.addEventListener("abort", () =>
-                resolve({ ok: false, error: { code: "cancelled", message: "stopped" } }),
-              ),
-            ),
-        }),
-    });
-    const started = Date.now();
-    const r = await t.c.fixesFor(doc, 0, "bad");
-    expect(r?.stems).toEqual([]);
-    expect(Date.now() - started).toBeLessThan(900);
   });
 
   it("titles a proposal with its class and carries the gloss it would save", async () => {

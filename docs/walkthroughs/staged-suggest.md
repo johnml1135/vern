@@ -20,7 +20,7 @@ VS Code builds a menu once, from what the provider returns, and has no way to ch
 
 - PanGloss stopped at its time limit without finishing: you see the list it had, with no "Still looking" entry, also when you open the menu again on that word. Editing the word starts afresh.
 - You edited the word, or closed the file: nothing is shown for the old word and nothing is written to the Output.
-- Vern asks for the times PanGloss recommends itself (`ready.suggestStaging`). `vern.spell.suggest.timeoutMs` no longer bounds corrections; it bounds the Added-stem choices.
+- Vern asks for the times PanGloss recommends itself (`ready.suggestStaging`). There is no timeout setting: PanGloss bounds corrections and the Added-stem choices itself.
 
 ## Pictures
 
@@ -36,3 +36,5 @@ The tam sample, the word `மாவீரன்ககக` (a word of the grammar
 - Writer: types prose in Tamil or Swahili, opens the menu on a flagged word. The entry says what to do in plain words; no new setting to learn.
 - Linguist: checks many words in a row. The first answer arrives sooner than the whole search; the rest costs one choice. A gap: the menu cannot refresh itself (VS Code); noted above.
 - Translator and Academic: no change unless they open the quick-fix menu.
+
+A soft hyphen (U+00AD) splits a word in PanGloss's `segment` exactly as Vern's own join did before it was deleted, so nothing changed for it.

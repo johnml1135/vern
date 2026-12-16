@@ -143,6 +143,26 @@ describe("FakeEngine segment follows the recorded answers it can", () => {
   });
 });
 
+describe("fakeSegment joins like PanGloss (the recorded hyphens:join requests)", () => {
+  const joins = recorded.filter(
+    (e) => (e.request as { hyphens?: string } | undefined)?.hyphens === "join",
+  );
+
+  it("has the eight recorded join requests", () => {
+    expect(joins).toHaveLength(8);
+  });
+
+  it("finds the same words as the binary on each of them", () => {
+    for (const e of joins) {
+      const { op: _op, ...req } = e.request as Record<string, unknown>;
+      const mine = fakeSegment(req as unknown as SegmentRequest);
+      const want = (e.response as { words?: { start: number; end: number; text: string }[] }).words;
+      expect(want, JSON.stringify(req)).toBeDefined();
+      expect(words(mine), JSON.stringify(req)).toEqual(want?.map((w) => [w.start, w.end, w.text]));
+    }
+  });
+});
+
 describe("fakeSegment refuses what the binary refuses", () => {
   it("refuses a lone surrogate, too much text, too many spans and too many chars", () => {
     expect(fakeSegment({ mode: "words", text: "a\ud800b" })).toMatchObject({

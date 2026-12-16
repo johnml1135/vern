@@ -156,9 +156,9 @@ describe("SpellEngine over a staged PanGloss (#447)", () => {
     response: final,
   };
 
-  it("takes both times from ready, not from its own timeout, and shows the partial marked", async () => {
+  it("takes both times from ready and shows the partial marked", async () => {
     const e = await serve(recommended, [entry]);
-    const spell = new SpellEngine(e, { timeoutMs: 250 });
+    const spell = new SpellEngine(e);
     const first: SuggestLookup[] = [];
     const last = await spell.suggestions("kitbu", undefined, undefined, (l) => first.push(l));
     expect(first).toHaveLength(1);

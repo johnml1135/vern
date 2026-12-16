@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CheckVerdict,
+  CostTableRefusals,
   FakeEngine,
   type PanGlossEngine,
   type Result,
   ServeEngine,
-  SpellCache,
   SpellEngine,
   type SuggestOutcome,
 } from "../src/index.ts";
@@ -754,14 +754,27 @@ describe("SpellEngine", () => {
       ["parse", "check", "suggest", "screen"],
       [{ ...suggestEntry, request: { op: "suggest", word: "kitbu", maxSuggestions: 10 } }],
     );
-    const spell = new SpellEngine(withIt, { cache: new SpellCache() });
+    const asks: string[] = [];
+    const counted = new Proxy(withIt, {
+      get(target, key) {
+        const v = Reflect.get(target, key, target);
+        if (key !== "suggest") return typeof v === "function" ? v.bind(target) : v;
+        return (w: string, o: never) => {
+          asks.push(w);
+          return target.suggest(w, o);
+        };
+      },
+    });
+    const spell = new SpellEngine(counted, { cache: new CostTableRefusals() });
     const got = await spell.suggestions("kitbu");
     expect(got.kind === "ok" && got.outcome.suggestions.map((s) => s.word)).toEqual([
       "kitabu",
       "kibu",
     ]);
-    // Nothing is kept here: a second ask reaches PanGloss, which answers a repeat itself.
-    expect(await spell.suggestions("kitbu")).toMatchObject({ kind: "error" });
+    // Nothing is kept here: a second ask reaches PanGloss (counted), which answers a repeat itself. The one-entry
+    // transcript has nothing left to say to it, so the answer here is an error.
+    await spell.suggestions("kitbu");
+    expect(asks).toEqual(["kitbu", "kitbu"]);
   });
 
   it("passes a suggest error through", async () => {
@@ -893,7 +906,7 @@ describe("SpellEngine cache key and batches", () => {
 
   it("sends the case policy and language set with every ask, keeping no verdict", async () => {
     const { engine, sent } = counting();
-    const cache = new SpellCache();
+    const cache = new CostTableRefusals();
     await new SpellEngine(engine, { cache }).verdicts(["a"]);
     await new SpellEngine(engine, { cache, casePolicy: "exact" }).verdicts(["a"]);
     await new SpellEngine(engine, { cache }).verdicts(["a"], undefined, ["swh"]);

@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import {
   type ClassChoice,
+  CostTableRefusals,
   fieldWorksWordListDir,
   type PanGlossEngine,
   type Result,
   rootsPath,
-  SpellCache,
   SpellEngine,
   UNCHECKED_NOTE,
 } from "@vern/engine";
@@ -152,11 +152,10 @@ const diagSeverity = (s: SpellSeverity): vscode.DiagnosticSeverity =>
         ? vscode.DiagnosticSeverity.Hint
         : vscode.DiagnosticSeverity.Information;
 
-/** What the spell engine is asked for: the stems deadline (serve takes 1..10,000 ms) and the correction list length (1..50). */
+/** What the spell engine is asked for: the correction list length (1..50). */
 const suggestSettings = () => {
   const c = vscode.workspace.getConfiguration("vern.spell");
   return {
-    timeoutMs: clamp(c.get<number>("suggest.timeoutMs"), 1, 10_000, 1000),
     maxSuggestions: clamp(c.get<number>("suggest.maxSuggestions"), 1, 50, 10),
   };
 };
@@ -222,7 +221,7 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
  */
 export function register(context: vscode.ExtensionContext, deps: SpellDeps): SpellFeature {
   const collection = vscode.languages.createDiagnosticCollection("vern-spell");
-  const caches = new Map<string, SpellCache>();
+  const caches = new Map<string, CostTableRefusals>();
   const docs = new Map<string, vscode.TextDocument>();
   // Open documents whose file was deleted or renamed away, until they are opened again.
   const deleted = new Set<string>();
@@ -283,7 +282,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   async function spellEngine(project: string): Promise<SpellEngine | undefined> {
     const engine = await deps.quietEngine(project);
     if (!engine) return undefined;
-    const cache = caches.get(project) ?? new SpellCache();
+    const cache = caches.get(project) ?? new CostTableRefusals();
     caches.set(project, cache);
     return new SpellEngine(engine, {
       cache,

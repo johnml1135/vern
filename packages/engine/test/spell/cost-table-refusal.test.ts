@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   type CostTable,
+  CostTableRefusals,
   type PanGlossEngine,
   refusedByPanGloss,
-  SpellCache,
   SpellEngine,
   type SuggestOptions,
   withoutKeys,
@@ -63,7 +63,7 @@ function stub(bad: string[], silent = false) {
   return { engine, asked };
 }
 
-function spell(engine: PanGlossEngine, cache: SpellCache, logs: string[]) {
+function spell(engine: PanGlossEngine, cache: CostTableRefusals, logs: string[]) {
   return new SpellEngine(engine, { cache, costTable: () => table, log: (l) => logs.push(l) });
 }
 
@@ -71,7 +71,9 @@ describe("a cost table PanGloss refuses a key of", () => {
   it("is sent whole first, then without exactly the keys the refusal names, and answers", async () => {
     const { engine, asked } = stub([AU, O]);
     const logs: string[] = [];
-    const r = await spell(engine, new SpellCache(), logs).suggestions("w", undefined, ["ta"]);
+    const r = await spell(engine, new CostTableRefusals(), logs).suggestions("w", undefined, [
+      "ta",
+    ]);
     expect(r.kind).toBe("ok");
     expect(keysOf(asked[0])).toEqual(new Set([KA, AU, E, O]));
     const last = asked[asked.length - 1];
@@ -85,7 +87,7 @@ describe("a cost table PanGloss refuses a key of", () => {
   it("is remembered for the session: the next word is sent without the keys and nothing is said again", async () => {
     const { engine, asked } = stub([AU, O]);
     const logs: string[] = [];
-    const cache = new SpellCache();
+    const cache = new CostTableRefusals();
     await spell(engine, cache, logs).suggestions("w1", undefined, ["ta"]);
     const before = asked.length;
     await spell(engine, cache, logs).suggestions("w2", undefined, ["ta"]);
@@ -97,7 +99,9 @@ describe("a cost table PanGloss refuses a key of", () => {
   it("with no key named drops only the keys PanGloss's rule refuses, never a lone U+0BC6", async () => {
     const { engine, asked } = stub([AU, O], true);
     const logs: string[] = [];
-    const r = await spell(engine, new SpellCache(), logs).suggestions("w", undefined, ["ta"]);
+    const r = await spell(engine, new CostTableRefusals(), logs).suggestions("w", undefined, [
+      "ta",
+    ]);
     expect(r.kind).toBe("ok");
     expect(keysOf(asked[asked.length - 1])).toEqual(new Set([KA, E]));
   });
@@ -105,7 +109,7 @@ describe("a cost table PanGloss refuses a key of", () => {
   it("drops nothing when it is not refused", async () => {
     const { engine, asked } = stub([]);
     const logs: string[] = [];
-    await spell(engine, new SpellCache(), logs).suggestions("w", undefined, ["ta"]);
+    await spell(engine, new CostTableRefusals(), logs).suggestions("w", undefined, ["ta"]);
     expect(asked).toHaveLength(1);
     expect(keysOf(asked[0])).toEqual(new Set([KA, AU, E, O]));
     expect(logs).toEqual([]);
@@ -113,7 +117,7 @@ describe("a cost table PanGloss refuses a key of", () => {
 
   it("gives up with PanGloss's error when the refusal names nothing the rule knows", async () => {
     const { engine } = stub([KA], true);
-    const r = await spell(engine, new SpellCache(), []).suggestions("w", undefined, ["ta"]);
+    const r = await spell(engine, new CostTableRefusals(), []).suggestions("w", undefined, ["ta"]);
     expect(r.kind).toBe("error");
   });
 });
