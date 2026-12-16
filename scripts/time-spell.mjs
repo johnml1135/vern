@@ -183,16 +183,19 @@ try {
     clear: () => {},
     log: (l) => console.log(`  log: ${l}`),
   });
-  controller.schedule(doc, 0);
   // Wait until a run has begun and then ended (progress is undefined between runs).
-  let began = false;
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 100));
-    const p = controller.progressOf(doc.key);
-    if (p) began = true;
-    else if (began && controller.outcomeOf(doc.key)) break;
-    if (performance.now() - t0 > 20 * 60_000) throw new Error("timed out after 20 minutes");
-  }
+  const settle = async (from) => {
+    let began = false;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 20));
+      const p = controller.progressOf(doc.key);
+      if (p) began = true;
+      else if (began && controller.outcomeOf(doc.key)) return;
+      if (performance.now() - from > 20 * 60_000) throw new Error("timed out after 20 minutes");
+    }
+  };
+  controller.schedule(doc, 0);
+  await settle(t0);
   const end = performance.now() - t0;
   console.log(
     `extraction: ${EVERY ? "again for every batch" : `once (${extractMs.toFixed(0)} ms)`}; ${reads} reads`,
@@ -205,6 +208,31 @@ try {
   );
   console.log(
     `publishes ${publishes}, findings ${findings}, outcome ${controller.outcomeOf(doc.key)}`,
+  );
+  // Re-checks (#459 follow-up): one word edited in the middle of the file, then a refresh of the whole document.
+  const mid = text.indexOf("\n", Math.floor(text.length / 2)) - 3;
+  const edited = `${text.slice(0, mid)}q${text.slice(mid + 1)}`;
+  // A re-check can end between two polls, so its time is the last publish after it began, once nothing came for 1 s.
+  const quiet = async (from) => {
+    publishes = 0;
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 50));
+      if (publishes > 0 && performance.now() - t0 - lastPublish > 1000) return lastPublish + t0 - from;
+      if (performance.now() - from > 20 * 60_000) throw new Error("timed out after 20 minutes");
+    }
+  };
+  const t1 = performance.now();
+  controller.schedule({ ...doc, version: 2, text: edited }, 0, [
+    { start: mid, oldLength: 1, newLength: 1 },
+  ]);
+  const editMs = await quiet(t1);
+  console.log(`re-check after one-word edit in the middle: ${editMs.toFixed(0)} ms`);
+  const t2 = performance.now();
+  controller.refresh([{ ...doc, version: 2, text: edited }]);
+  const refreshMs = await quiet(t2);
+  console.log(`re-check after refresh of the whole file: ${refreshMs.toFixed(0)} ms`);
+  console.log(
+    `RESULT ${JSON.stringify({ first: Math.round(firstFinding ?? -1), whole: Math.round(end), edit: Math.round(editMs), refresh: Math.round(refreshMs), rssMb: Math.round(peak.rss / 1048576), pgMb: Math.round(childPeakMb()) })}`,
   );
   console.log(
     `peak RSS: this process ${(peak.rss / 1048576).toFixed(0)} MB, PanGloss ${childPeakMb().toFixed(0)} MB`,
