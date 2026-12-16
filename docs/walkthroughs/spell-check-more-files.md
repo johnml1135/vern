@@ -11,7 +11,7 @@ The pictures use the public Tamil sample grammar (`tam-v0.1.0`) and the three-li
 
 ## Which files
 
-Plain text (`.txt`), Markdown (`.md`, `.markdown`, `.fw.md`) and USFM (`.usfm`, `.sfm`). Words and Search also read XML, JSON and the comments and strings of code, but Spell leaves those alone: an English `README` in a Tamil project, or JSON and code, would be a wall of squiggles. The list is one table in the code, so Words, Search and Spell cannot drift apart; a test fails if they do. To check more kinds, add them to `vern.analysis.documentSelector`.
+Plain text (`.txt`), Markdown (`.md`, `.markdown`, `.fw.md`, `.fwmd`) and USFM (`.usfm`, `.sfm`). Words and Search also read XML, JSON and the comments and strings of code, but Spell leaves those alone: an English `README` in a Tamil project, or JSON and code, would be a wall of squiggles. The list is one table in the code, so Words, Search and Spell cannot drift apart; a test fails if they do. To check more kinds, add them to `vern.analysis.documentSelector`.
 
 ## 1. Open a Markdown file
 
