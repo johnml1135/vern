@@ -71,7 +71,6 @@ const entityMark = Decoration.mark({ class: "cm-fw-entity-src" });
 
 const MOTIF_FENCES = new Set(["motif-query", "motif-claim", "motif-show"]);
 /** The info string of a gloss fence: `{.gloss #id}` (FWMD R-L2). */
-const GLOSS_INFO = /^\{[^}]*\.gloss[\s}]/;
 
 interface Fence {
   from: number;
@@ -209,33 +208,35 @@ export function buildDecorations(
   const glossLabel = (at: number): string | undefined =>
     (state.field(glossLabels, false) ?? new Map<number, string>()).get(doc.lineAt(at).number - 1);
 
-  /** A gloss fence with the caret in it is source: the fence lines dimmed, each tier's marker marked and its text in the tier's language. */
-  const glossSource = (from: number, to: number) => {
-    const first = doc.lineAt(from).number;
-    const last = doc.lineAt(to).number;
-    lineDeco("cm-fw-div-src", from, doc.line(first).to);
-    for (let n = first + 1; n <= last; n++) {
-      const ln = doc.line(n);
-      const m = /^(\\([A-Za-z]{2})(?:-(\S*))?)([ \t]+)(.*)$/.exec(ln.text);
-      if (!m) {
-        if (/^(`{3,}|~{3,})\s*$/.test(ln.text)) lineDeco("cm-fw-div-src", ln.from, ln.to);
-        continue;
-      }
-      const marker = m[1] ?? "";
-      out.push(syntax.range(ln.from, ln.from + marker.length));
-      const tag = m[3] ?? (["tx", "mb"].includes(m[2] ?? "") ? cfg.vernacular : cfg.analysis);
-      if (tag === "" || ln.from + marker.length + (m[4] ?? "").length >= ln.to) continue;
+  /**
+   * A gloss fence with the caret in it is source: the fence lines dimmed, each tier's marker marked and its text in the
+   * tier's language, read from the tree's GlossTier nodes (the tag typed after the marker, else the vernacular for
+   * `\tx` and `\mb`, the analysis language for the rest).
+   */
+  const glossSource = (fence: ReturnType<typeof syntaxTree>["topNode"]) => {
+    const first = doc.lineAt(fence.from).number;
+    const last = doc.lineAt(fence.to).number;
+    for (const n of [first, last]) lineDeco("cm-fw-div-src", doc.line(n).from, doc.line(n).to);
+    for (let tier = fence.firstChild; tier; tier = tier.nextSibling) {
+      if (tier.name !== "GlossTier") continue;
+      const marker = tier.getChild("TierMarker");
+      const text = tier.getChild("TierText");
+      if (!marker) continue;
+      out.push(syntax.range(marker.from, marker.to));
+      if (!text) continue;
+      const tagNode = tier.getChild("TierTag");
+      const kind = doc.sliceString(marker.from + 1, marker.to);
+      const tag = tagNode
+        ? doc.sliceString(tagNode.from, tagNode.to)
+        : ["tx", "mb"].includes(kind)
+          ? cfg.vernacular
+          : cfg.analysis;
       const look = spanLook(`{lang=${tag}}`, cfg);
       const spec: Record<string, string> = { class: look.classes.join(" ") };
       if (look.style) spec.style = look.style;
       if (look.lang) spec.lang = look.lang;
       if (look.dir) spec.dir = look.dir;
-      out.push(
-        Decoration.mark({ attributes: spec }).range(
-          ln.from + marker.length + (m[4] ?? "").length,
-          ln.to,
-        ),
-      );
+      out.push(Decoration.mark({ attributes: spec }).range(text.from, text.to));
     }
   };
 
@@ -286,27 +287,27 @@ export function buildDecorations(
           });
           return false;
         }
+        case "GlossFence": {
+          if (!touches(doc, lines, node.from, node.to)) {
+            out.push(
+              Decoration.replace({
+                widget: new GuideBlockWidget(
+                  fenceSource(node.from, node.to),
+                  cfg,
+                  "gloss",
+                  undefined,
+                  glossLabel(node.from),
+                ),
+                block: true,
+              }).range(node.from, node.to),
+            );
+            covered.push([node.from, node.to]);
+          } else glossSource(node.node);
+          return false;
+        }
         case "FencedCode": {
           const info = node.node.getChild("CodeInfo");
           const kind = info ? doc.sliceString(info.from, info.to).trim() : "";
-          if (GLOSS_INFO.test(kind)) {
-            if (!touches(doc, lines, node.from, node.to)) {
-              out.push(
-                Decoration.replace({
-                  widget: new GuideBlockWidget(
-                    fenceSource(node.from, node.to),
-                    cfg,
-                    "gloss",
-                    undefined,
-                    glossLabel(node.from),
-                  ),
-                  block: true,
-                }).range(node.from, node.to),
-              );
-              covered.push([node.from, node.to]);
-            } else glossSource(node.from, node.to);
-            return false;
-          }
           if (MOTIF_FENCES.has(kind) && !touches(doc, lines, node.from, node.to)) {
             out.push(
               Decoration.replace({

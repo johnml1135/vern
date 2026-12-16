@@ -11,6 +11,7 @@ import { Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import {
   type BlockContext,
+  type Element,
   type Line,
   type MarkdownConfig,
   parser as markdownParser,
@@ -50,6 +51,83 @@ function parseFrontMatterBlock(cx: BlockContext, line: Line): boolean {
   return true;
 }
 
+type Elt = (name: string, from: number, to: number) => Element;
+
+/**
+ * The parts of an attribute block the editor reads, as nodes: `lang=` and `dir=` values (AttrLang, AttrDir), and the
+ * `.v` and `.a` classes (VernacularClass, AnalysisClass) that stand for the Guide's vernacular and analysis languages.
+ * `base` is the document offset of `attrs[0]`.
+ */
+function attrParts(elt: Elt, attrs: string, base: number): Element[] {
+  const out: Element[] = [];
+  for (const it of scanAttributes(attrs, 0, attrs.length).items) {
+    if (it.kind === "class" && (it.name === "v" || it.name === "a")) {
+      out.push(
+        elt(it.name === "v" ? "VernacularClass" : "AnalysisClass", base + it.start, base + it.end),
+      );
+      continue;
+    }
+    if (it.kind !== "pair" || (it.name !== "lang" && it.name !== "dir")) continue;
+    const raw = attrs.slice(it.start, it.end);
+    const eq = raw.indexOf("=");
+    const value = /^\s*(["']?)(.*?)\1\s*$/s.exec(raw.slice(eq + 1))?.[2] ?? "";
+    if (value === "") continue;
+    const from = base + it.start + raw.indexOf(value, eq + 1);
+    out.push(elt(it.name === "lang" ? "AttrLang" : "AttrDir", from, from + value.length));
+  }
+  return out;
+}
+
+/** An opening fence of a gloss: ``` or ~~~ and an attribute block holding the `.gloss` class. */
+const GLOSS_FENCE = /^(`{3,}|~{3,})[ \t]*(\{[^}]*\.gloss[\s}].*)$/;
+/** A tier line: the marker `\tx`, an optional `-tag`, then the text. */
+const TIER_LINE = /^(\\[A-Za-z]{2})(?:-(\S*))?([ \t]+)(.*)$/;
+
+/**
+ * A gloss fence (FWMD R-L2: `{.gloss}` in a code fence) with its tiers: each line `\tx-seh text` is a GlossTier of a
+ * TierMarker, a TierTag (the language after the hyphen) and the TierText. Same fence rules as CommonMark's code fence.
+ */
+function parseGlossFence(cx: BlockContext, line: Line): boolean {
+  const open = GLOSS_FENCE.exec(line.text.slice(line.pos));
+  if (!open || line.indent - line.baseIndent >= 4) return false;
+  const fence = open[1] ?? "```";
+  const from = cx.lineStart + line.pos;
+  const infoAt =
+    cx.lineStart +
+    line.pos +
+    fence.length +
+    (/^[ \t]*/.exec(line.text.slice(line.pos + fence.length))?.[0].length ?? 0);
+  const info = open[2] ?? "";
+  const children = [
+    cx.elt("CodeMark", from, from + fence.length),
+    cx.elt("CodeInfo", infoAt, infoAt + info.trimEnd().length),
+  ];
+  let to = cx.lineStart + line.text.length;
+  const close = new RegExp(`^${fence[0] === "`" ? "`" : "~"}{${fence.length},}[ \\t]*$`);
+  while (cx.nextLine() && (line as Line & { depth: number }).depth >= cx.depth) {
+    for (const m of line.markers) children.push(m);
+    const rest = line.text.slice(line.pos);
+    to = cx.lineStart + line.text.length;
+    if (close.test(rest) && line.indent - line.baseIndent < 4) {
+      children.push(cx.elt("CodeMark", cx.lineStart + line.pos, to));
+      cx.nextLine();
+      break;
+    }
+    const t = TIER_LINE.exec(rest);
+    if (!t) continue;
+    const at = cx.lineStart + line.pos;
+    const marker = t[1] ?? "";
+    const parts = [cx.elt("TierMarker", at, at + marker.length)];
+    if (t[2])
+      parts.push(cx.elt("TierTag", at + marker.length + 1, at + marker.length + 1 + t[2].length));
+    const textAt = at + marker.length + (t[2] ? t[2].length + 1 : 0) + (t[3] ?? "").length;
+    if (textAt < at + rest.length) parts.push(cx.elt("TierText", textAt, at + rest.length));
+    children.push(cx.elt("GlossTier", at, at + rest.length, parts));
+  }
+  cx.addElement(cx.elt("GlossFence", from, to, children));
+  return true;
+}
+
 export const fwmdExtension: MarkdownConfig = {
   defineNodes: [
     { name: "FrontMatter", block: true },
@@ -57,11 +135,25 @@ export const fwmdExtension: MarkdownConfig = {
     { name: "DivFence", block: true },
     "DivMark",
     "DivAttributes",
+    "AttrLang",
+    "AttrDir",
+    "VernacularClass",
+    "AnalysisClass",
+    { name: "GlossFence", block: true },
+    "GlossTier",
+    "TierMarker",
+    "TierTag",
+    "TierText",
     "BracketedSpan",
     "SpanMark",
     "Attributes",
   ],
   parseBlock: [
+    {
+      name: "GlossFence",
+      parse: parseGlossFence,
+      before: "FencedCode",
+    },
     {
       name: "FrontMatter",
       parse: parseFrontMatterBlock,
@@ -76,14 +168,21 @@ export const fwmdExtension: MarkdownConfig = {
         const marks = /^:+/.exec(line.text)?.[0].length ?? 3;
         const children = [cx.elt("DivMark", from, cx.lineStart + marks)];
         const brace = line.text.indexOf("{");
-        if (brace >= 0)
+        if (brace >= 0) {
+          const end = line.text.trimEnd().length;
           children.push(
             cx.elt(
               "DivAttributes",
               cx.lineStart + brace,
-              cx.lineStart + line.text.trimEnd().length,
+              cx.lineStart + end,
+              attrParts(
+                (n, f, t) => cx.elt(n, f, t),
+                line.text.slice(brace, end),
+                cx.lineStart + brace,
+              ),
             ),
           );
+        }
         cx.nextLine();
         cx.addElement(cx.elt("DivFence", from, cx.prevLineEnd(), children));
         return true;
@@ -119,7 +218,16 @@ export const fwmdExtension: MarkdownConfig = {
           cx.elt("BracketedSpan", abs(at), abs(block.end), [
             cx.elt("SpanMark", abs(at), abs(at + 1)),
             cx.elt("SpanMark", abs(close), abs(close + 1)),
-            cx.elt("Attributes", abs(close + 1), abs(block.end)),
+            cx.elt(
+              "Attributes",
+              abs(close + 1),
+              abs(block.end),
+              attrParts(
+                (n, f, t) => cx.elt(n, f, t),
+                text.slice(close + 1, block.end),
+                abs(close + 1),
+              ),
+            ),
           ]),
         );
       },
@@ -136,7 +244,14 @@ export const fwmdExtension: MarkdownConfig = {
         const at = pos - cx.offset;
         const block = scanAttributes(text, at, text.length);
         if (!block.closed) return -1;
-        return cx.addElement(cx.elt("Attributes", pos, cx.offset + block.end));
+        return cx.addElement(
+          cx.elt(
+            "Attributes",
+            pos,
+            cx.offset + block.end,
+            attrParts((n, f, t) => cx.elt(n, f, t), text.slice(at, block.end), pos),
+          ),
+        );
       },
     },
   ],

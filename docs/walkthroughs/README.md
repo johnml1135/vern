@@ -13,6 +13,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Find roots, and see which classes each root can go in](root-finder-classes.md)
 - [Lists, pictures and styled paragraphs in the live editor](live-structure.md)
 - [The Guide preview draws examples and languages with the FWMD plugin](guide-preview-fwmd.md)
+- [Fonts, direction and the standard's checks in the live editor](live-writing-systems.md)
 
 ## How to write one
 
