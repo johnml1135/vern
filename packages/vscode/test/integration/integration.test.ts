@@ -216,46 +216,6 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("a slow word: the quick-fix menu opens with the first answer and Still looking..., then shows the full list (#447)", async () => {
-    // Six Tamil letters with no near neighbour in the grammar keep PanGloss's suggest busy past its first-answer time.
-    const slow = "கககககக";
-    const slowFile = file("stories/slow-word.txt");
-    writeFileSync(slowFile.fsPath, `${slow}\n`, "utf8");
-    const doc = await vscode.workspace.openTextDocument(slowFile);
-    const editor = await vscode.window.showTextDocument(doc);
-    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
-    await until(() => api.spellFindings(doc.uri).length > 0, "the slow word to be marked", 60_000);
-    const at = new vscode.Position(0, 2);
-    editor.selection = new vscode.Selection(at, at);
-    const range = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
-    const actionsOf = () =>
-      vscode.commands.executeCommand<vscode.CodeAction[]>(
-        "vscode.executeCodeActionProvider",
-        doc.uri,
-        range,
-        vscode.CodeActionKind.QuickFix.value,
-      );
-    const first = await actionsOf();
-    const looking = first.filter((a) => a.title.startsWith("Still looking..."));
-    assert.strictEqual(looking.length, 1, "one Still looking entry while PanGloss is searching");
-    await vscode.commands.executeCommand("editor.action.quickFix");
-    await takeScreenshot("staged-suggest-looking", { theme: "both", settleMs: 3000 });
-    await vscode.commands.executeCommand("hideCodeActionWidget");
-    const entry = looking[0];
-    assert.ok(entry?.command, "the entry has a command");
-    // Choosing it waits for PanGloss's final answer and opens the menu again, now without the entry.
-    await vscode.commands.executeCommand(entry.command.command, ...(entry.command.arguments ?? []));
-    await takeScreenshot("staged-suggest-full", { theme: "both", settleMs: 3000 });
-    const after = await actionsOf();
-    assert.strictEqual(
-      after.filter((a) => a.title.startsWith("Still looking...")).length,
-      0,
-      "no Still looking entry once the final answer is in",
-    );
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    unlinkSync(slowFile.fsPath);
-  });
-
   test("the add-word menu and the class picker name each class and show up to three of its roots (PanGloss classInfo, #1262)", async () => {
     const doc = await vscode.workspace.openTextDocument(file(m.story.file));
     const editor = await vscode.window.showTextDocument(doc);
@@ -1479,5 +1439,45 @@ suite("vern integration on the tam sample", () => {
     const gone = new vscode.WorkspaceEdit();
     gone.deleteFile(doc.uri);
     await vscode.workspace.applyEdit(gone);
+  });
+
+  test("a slow word: the quick-fix menu opens with the first answer and Still looking..., then shows the full list (#447)", async () => {
+    // Six Tamil letters with no near neighbour in the grammar keep PanGloss's suggest busy past its first-answer time.
+    const slow = "கககககக";
+    const slowFile = file("stories/slow-word.txt");
+    writeFileSync(slowFile.fsPath, `${slow}\n`, "utf8");
+    const doc = await vscode.workspace.openTextDocument(slowFile);
+    const editor = await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    await until(() => api.spellFindings(doc.uri).length > 0, "the slow word to be marked", 60_000);
+    const at = new vscode.Position(0, 2);
+    editor.selection = new vscode.Selection(at, at);
+    const range = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
+    const actionsOf = () =>
+      vscode.commands.executeCommand<vscode.CodeAction[]>(
+        "vscode.executeCodeActionProvider",
+        doc.uri,
+        range,
+        vscode.CodeActionKind.QuickFix.value,
+      );
+    const first = await actionsOf();
+    const looking = first.filter((a) => a.title.startsWith("Still looking..."));
+    assert.strictEqual(looking.length, 1, "one Still looking entry while PanGloss is searching");
+    await vscode.commands.executeCommand("editor.action.quickFix");
+    await takeScreenshot("staged-suggest-looking", { theme: "both", settleMs: 3000 });
+    await vscode.commands.executeCommand("hideCodeActionWidget");
+    const entry = looking[0];
+    assert.ok(entry?.command, "the entry has a command");
+    // Choosing it waits for PanGloss's final answer and opens the menu again, now without the entry.
+    await vscode.commands.executeCommand(entry.command.command, ...(entry.command.arguments ?? []));
+    await takeScreenshot("staged-suggest-full", { theme: "both", settleMs: 3000 });
+    const after = await actionsOf();
+    assert.strictEqual(
+      after.filter((a) => a.title.startsWith("Still looking...")).length,
+      0,
+      "no Still looking entry once the final answer is in",
+    );
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    unlinkSync(slowFile.fsPath);
   });
 });
