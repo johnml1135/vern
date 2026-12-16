@@ -315,6 +315,8 @@ export type SegmentRequest =
       text: string;
       spans?: SegmentSpan[];
       offsetMap?: readonly OffsetCheckpoint[];
+      /** `"join"`: one hyphen (U+002D, U+2010, U+2011) directly between two word-forming characters joins them into one word. Default `"end"`. */
+      hyphens?: "end" | "join";
     };
 
 /** One word: UTF-16 range (decoded, or raw with an offsetMap), its writing system when the grammar has any, and its text as sent. */

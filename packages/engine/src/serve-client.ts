@@ -109,7 +109,7 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
     "firstAnswerMs",
     "costTable",
   ],
-  segment: ["mode", "lang", "chars", "text", "spans", "offsetMap"],
+  segment: ["mode", "lang", "chars", "text", "spans", "offsetMap", "hyphens"],
   screen: ["words", "queries"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
   lexicon: ["document"],

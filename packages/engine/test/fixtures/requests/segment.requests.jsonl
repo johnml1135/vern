@@ -9,3 +9,11 @@
 {"op": "segment", "mode": "words", "text": "don't é", "offsetMap": [[7, 12]]}
 {"op": "segment", "mode": "words", "text": "  "}
 {"op": "segment", "mode": "isWordForming", "lang": "zz", "chars": ["a"]}
+{"op": "segment", "mode": "words", "text": "rata-rata a-b-c ka'bar-x\n", "hyphens": "join"}
+{"op": "segment", "mode": "words", "text": "a‐b a‑b a–b a—b\n", "hyphens": "join"}
+{"op": "segment", "mode": "words", "text": "-dash- a--b a- -b\n", "hyphens": "join"}
+{"op": "segment", "mode": "words", "text": "rata-\nrata a-\r\nb\n", "hyphens": "join"}
+{"op": "segment", "mode": "words", "text": "rata­rata a-­b\n", "hyphens": "join"}
+{"op": "segment", "mode": "words", "text": "word-\n", "hyphens": "join"}
+{"op": "segment", "mode": "words", "text": "x𝒜-y\n", "hyphens": "join"}
+{"op": "segment", "mode": "words", "text": "a---b a-b--c\n", "hyphens": "join"}

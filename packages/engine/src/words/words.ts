@@ -76,8 +76,8 @@ interface PieceWord {
 }
 
 /**
- * The words of the pieces by PanGloss's `segment` op, with vern's one addition: a single hyphen
- * between two words joins them (`rata-rata`), where `segment` ends a word at a hyphen. The pieces go
+ * The words of the pieces by PanGloss's `segment` op, asked with `hyphens: "join"`, so a single hyphen
+ * between two words joins them (`rata-rata`) as PanGloss itself says a word is. The pieces go
  * out as one text, a newline apart (not word-forming, so no word crosses pieces), and each word's
  * range, in UTF-16 units of that text, is placed back in its piece.
  */
@@ -92,7 +92,7 @@ async function segmentPieces(
     starts.push(sent.length);
     sent += `${wellFormed(p.text)}\n`;
   }
-  const r = await segmenter.segment({ mode: "words", text: sent }, signal ? { signal } : {});
+  const r = await segmenter.segment({ mode: "words", text: sent, hyphens: "join" }, signal ? { signal } : {});
   if (!r.ok) return r;
   const out: PieceWord[] = [];
   let i = 0;
@@ -100,11 +100,7 @@ async function segmentPieces(
     while (i + 1 < batch.length && (starts[i + 1] as number) <= w.start) i++;
     const piece = batch[i] as Piece;
     const base = starts[i] as number;
-    const word = { piece, start: w.start - base, end: w.end - base };
-    const prev = out.at(-1);
-    if (prev && prev.piece === piece && word.start === prev.end + 1 && piece.text[prev.end] === "-")
-      prev.end = word.end;
-    else out.push(word);
+    out.push({ piece, start: w.start - base, end: w.end - base });
   }
   return { ok: true, value: out };
 }

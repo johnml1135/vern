@@ -20,6 +20,47 @@ describe("the words of a text, for the panel, hover and selection", () => {
     }
   });
 
+  it("joins a word across U+2010 and U+2011 as it does across a hyphen-minus, offsets included", async () => {
+    const text = "ab\u2010cd ef\u2011gh ij-kl mn\u2013op";
+    const r = await wordsOfText(file(text), { segmenter });
+    expect(r.ok && r.value.map((w) => [w.text, w.start, w.end])).toEqual([
+      ["ab\u2010cd", 0, 5],
+      ["ef\u2011gh", 6, 11],
+      ["ij-kl", 12, 17],
+      ["mn", 18, 20],
+      ["op", 21, 23],
+    ]);
+    const at = await wordAtOffset(file(text), 2, { segmenter });
+    expect(at).toEqual({ ok: true, value: { text: "ab\u2010cd", start: 0, end: 5 } });
+  });
+
+  it("asks PanGloss to join hyphens, and takes its answer as it comes", async () => {
+    const sent: unknown[] = [];
+    const spy = {
+      segment: async (req: unknown) => {
+        sent.push(req);
+        return { ok: true as const, value: { words: [{ start: 0, end: 3, text: "a-b" }] } };
+      },
+    };
+    const r = await wordsOfText(file("a-b"), { segmenter: spy as never });
+    expect(sent).toEqual([{ mode: "words", text: "a-b\n", hyphens: "join" }]);
+    expect(r.ok && r.value.map((w) => w.text)).toEqual(["a-b"]);
+    // PanGloss said "a" and "b" apart: Vern no longer joins them itself.
+    const apart = {
+      segment: async () => ({
+        ok: true as const,
+        value: {
+          words: [
+            { start: 0, end: 1, text: "a" },
+            { start: 2, end: 3, text: "b" },
+          ],
+        },
+      }),
+    };
+    const r2 = await wordsOfText(file("a-b"), { segmenter: apart as never });
+    expect(r2.ok && r2.value.map((w) => w.text)).toEqual(["a", "b"]);
+  });
+
   it("finds a word at either edge but nothing in the gap between words", async () => {
     const text = "aa bb";
     const at = async (n: number) => {
