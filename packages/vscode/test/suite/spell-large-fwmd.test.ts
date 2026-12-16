@@ -61,21 +61,43 @@ suite("vern spell check of a massive .fw.md", () => {
     writeFileSync(file, text);
     const uri = vscode.Uri.file(file);
 
-    // Opening a 5 MB document is the workbench's own cost, so the host's heartbeat starts once it is shown. A timer that
-    // fires late is the host being blocked; each long gap is logged with its time so it can be put on a phase.
-    await vscode.window.showTextDocument(uri, { preview: false });
-    let beat = performance.now();
-    let worstGap = 0;
-    const gaps: string[] = [];
-    const t0 = beat;
-    const heart = setInterval(() => {
-      const now = performance.now();
-      const gap = now - beat - 50;
-      if (gap > 150) gaps.push(`${Math.round(gap)}ms at ${Math.round((now - t0) / 1000)}s`);
-      worstGap = Math.max(worstGap, gap);
-      beat = now;
-    }, 50);
+    // A timer that fires late is the extension host being blocked. Opening a 5 MB document costs the workbench some of
+    // that itself, so a control run with spell check off comes first and the real run may exceed it by 250 ms at most.
+    const watch = () => {
+      let beat = performance.now();
+      let worst = 0;
+      const gaps: string[] = [];
+      const t0 = beat;
+      const timer = setInterval(() => {
+        const now = performance.now();
+        const gap = now - beat - 50;
+        if (gap > 150) gaps.push(`${Math.round(gap)}ms at ${Math.round((now - t0) / 1000)}s`);
+        worst = Math.max(worst, gap);
+        beat = now;
+      }, 50);
+      return {
+        stop: () => {
+          clearInterval(timer);
+          return { worst, gaps };
+        },
+      };
+    };
+    await setSetting("vern.spell.enabled", false);
+    const controlFile = join(
+      mkdtempSync(join(tmpdir(), "vern-large-fwmd-control-")),
+      "control.fw.md",
+    );
+    writeFileSync(controlFile, text);
+    const control = watch();
+    await vscode.window.showTextDocument(vscode.Uri.file(controlFile), { preview: false });
+    await sleep(6000);
+    const baseline = control.stop();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await setSetting("vern.spell.enabled", true);
+
+    const run = watch();
     try {
+      await vscode.window.showTextDocument(uri, { preview: false });
       const lastWord = text.lastIndexOf("[tada]{.v}") + 1;
       await until(
         () => api.spellFindings(uri).some((f) => f.start >= lastWord),
@@ -83,13 +105,18 @@ suite("vern spell check of a massive .fw.md", () => {
         240_000,
       );
     } finally {
-      clearInterval(heart);
+      run.stop();
     }
-    console.log(`host gaps over 150 ms: ${gaps.join(", ") || "none"}`);
+    const { worst: worstGap, gaps } = run.stop();
+    console.log(`host gaps over 150 ms, spell off: ${baseline.gaps.join(", ") || "none"}`);
+    console.log(`host gaps over 150 ms, spell on: ${gaps.join(", ") || "none"}`);
     console.log(
-      `METRIC spell-5mb ${JSON.stringify({ bytes: text.length, hostBlockedMs: Math.round(worstGap) })}`,
+      `METRIC spell-5mb ${JSON.stringify({ bytes: text.length, hostBlockedMs: Math.round(worstGap), openOnlyMs: Math.round(baseline.worst) })}`,
     );
-    assert.ok(worstGap < 250, `the extension host was blocked ${Math.round(worstGap)} ms`);
+    assert.ok(
+      worstGap < Math.max(baseline.worst, 0) + 250,
+      `the extension host was blocked ${Math.round(worstGap)} ms (${Math.round(baseline.worst)} ms with spell check off)`,
+    );
     // Marked words only: the unmarked analysis text is never flagged.
     for (const f of api.spellFindings(uri)) {
       assert.strictEqual(
