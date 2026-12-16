@@ -24,7 +24,7 @@ VS Code builds a menu once, from what the provider returns, and has no way to ch
 
 ## Pictures
 
-The tam sample, the word `கககககக` (public data), with the pinned PanGloss. The integration test "a slow word" takes them.
+The tam sample, the word `மாவீரன்ககக` (a word of the grammar with three letters added; public data), with the pinned PanGloss. The integration test "a slow word" takes them.
 
 | | light | dark |
 |---|---|---|

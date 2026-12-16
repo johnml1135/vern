@@ -1443,8 +1443,9 @@ suite("vern integration on the tam sample", () => {
   });
 
   test("a slow word: the quick-fix menu opens with the first answer and Still looking..., then shows the full list (#447)", async () => {
-    // Six Tamil letters with no near neighbour in the grammar keep PanGloss's suggest busy past its first-answer time.
-    const slow = "கககககக";
+    // A word of the grammar with three letters added: PanGloss finds one correction at once and keeps searching past its
+    // first-answer time (checked on v0.43.2 with the tam sample).
+    const slow = "மாவீரன்ககக";
     const slowFile = file("stories/slow-word.txt");
     writeFileSync(slowFile.fsPath, `${slow}\n`, "utf8");
     const doc = await vscode.workspace.openTextDocument(slowFile);
@@ -1464,6 +1465,10 @@ suite("vern integration on the tam sample", () => {
     const first = await actionsOf();
     const looking = first.filter((a) => a.title.startsWith("Still looking..."));
     assert.strictEqual(looking.length, 1, "one Still looking entry while PanGloss is searching");
+    assert.ok(
+      first.some((a) => a.title.startsWith("Change to")),
+      `the first answer holds a correction: ${first.map((a) => a.title).join(" | ")}`,
+    );
     await vscode.commands.executeCommand("editor.action.quickFix");
     await takeScreenshot("staged-suggest-looking", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("hideCodeActionWidget");

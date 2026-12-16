@@ -165,6 +165,25 @@ const stable = (v: unknown): unknown => {
   );
 };
 
+/**
+ * PanGloss builds its screen in the background after the first `suggest`; until it is built a suggest answers
+ * `screen: "building"` capped at edit 1, which is not what the transcripts recorded. Ask a word no transcript holds until
+ * the screen is `used`, so the replay starts from the state it was recorded in. Never loosens the comparison.
+ */
+async function waitForScreen(client: ServeClient, seconds = 180): Promise<void> {
+  const until = Date.now() + seconds * 1000;
+  for (;;) {
+    const r = (await client.request("suggest", {
+      word: "zzqxjvw",
+      maxSuggestions: 10,
+      timeoutMs: 1000,
+    })) as { results?: { screen?: string }[]; screen?: string };
+    if ((r.screen ?? r.results?.[0]?.screen) === "used") return;
+    if (Date.now() > until) throw new Error(`screen not built after ${seconds} s`);
+    await new Promise((ok) => setTimeout(ok, 500));
+  }
+}
+
 // Every recorded transcript was recorded from this binary on the witness; replaying each request
 // live must give the recorded reply, so the recordings cannot drift from what the pin does.
 describe.skipIf(!bin || !fwdata)("live transcripts", () => {
@@ -196,6 +215,8 @@ describe.skipIf(!bin || !fwdata)("live transcripts", () => {
             "fwdata.missing-required-field",
             "fwdata.unrecognized-enum-value",
           ]);
+        if (entries.some((e) => (e.request as { op?: string }).op === "suggest"))
+          await waitForScreen(client);
         for (const { request, response } of entries) {
           // vern sends no per-request bounds (the session's serve flags apply), so ServeClient refuses
           // `maxWork`; that recorded stop reply is the shape the unit tests map, not a live replay.

@@ -29,11 +29,13 @@ describe.skipIf(!bin || !tam)("staged suggest on the tam sample grammar (#447)",
         suggestStaging: { firstAnswerMs: 1000, timeoutMs: 3000 },
       });
       // PanGloss builds the screen in the background; until it is built the search is capped at edit 1 and ends early.
-      for (let i = 0; i < 240; i++) {
+      let built = false;
+      for (let i = 0; i < 240 && !built; i++) {
         const r = await engine.suggest("கதைx", { maxSuggestions: 10, timeoutMs: 3000 });
-        if (r.ok && r.value.screen === "used") break;
-        await new Promise((ok) => setTimeout(ok, 500));
+        built = r.ok && r.value.screen === "used";
+        if (!built) await new Promise((ok) => setTimeout(ok, 500));
       }
+      if (!built) throw new Error("screen not built after 120 s");
       const spell = new SpellEngine(engine);
       const partials: SuggestLookup[] = [];
       const t = performance.now();
@@ -51,6 +53,7 @@ describe.skipIf(!bin || !tam)("staged suggest on the tam sample grammar (#447)",
       });
       expect(final).not.toHaveProperty("stillLooking");
       expect(took).toBeGreaterThan(2500);
+      // This last block checks the pinned PanGloss, not vern: flip it when PanGloss starts keeping stopped answers.
       // A stopped answer is not kept: the same word asked again searches again and is staged again.
       const again: SuggestLookup[] = [];
       const t2 = performance.now();
