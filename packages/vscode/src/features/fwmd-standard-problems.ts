@@ -50,6 +50,7 @@ export class StandardProblems implements vscode.Disposable {
   readonly #checker: StandardChecker;
   readonly #watched = new Map<string, Watched>();
   readonly #subs: vscode.Disposable[] = [];
+  #told = false;
   /** Fires after each finished check, with the document it was for: tests wait on it. */
   readonly #done = new vscode.EventEmitter<{ uri: vscode.Uri; result: StandardResult }>();
   readonly onDidCheck = this.#done.event;
@@ -101,6 +102,14 @@ export class StandardProblems implements vscode.Disposable {
     const abort = new AbortController();
     w.abort = abort;
     const result = await this.#checker.check(doc.getText(), abort.signal);
+    // A worker that fails is said once, with its message: no silent loss of the standard's findings.
+    const failed = this.#checker.failures.at(-1);
+    if (!result && failed !== undefined && !this.#told) {
+      this.#told = true;
+      void vscode.window.showWarningMessage(
+        `Vern could not run the FWMD standard's checker: ${failed}`,
+      );
+    }
     // A newer edit or a closed editor ended this run: nothing is published for a text that is gone.
     if (!result || abort.signal.aborted || doc.version !== version) return;
     if (this.#watched.get(doc.uri.toString()) !== w) return;

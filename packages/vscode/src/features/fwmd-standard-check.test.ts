@@ -60,6 +60,21 @@ describe("StandardChecker", () => {
     expect(c.workers).toBe(2);
   });
 
+  it("is not ended by the exit of the worker it stopped (the real worker's exit arrives after the new run starts)", async () => {
+    const made: FakeWorker[] = [];
+    const c = new StandardChecker(() => {
+      const w = new FakeWorker();
+      made.push(w);
+      return w;
+    });
+    const first = c.check("one\n");
+    const second = c.check(BAD);
+    (made[0]?.handlers.exit as ((code: number) => void) | undefined)?.(1);
+    expect(await first).toBeUndefined();
+    made[1]?.answer(made[1].pending[0] as CheckRequest);
+    expect((await second)?.findings).toHaveLength(1);
+  });
+
   it("gives nothing for an aborted signal and for a crash, and says why", async () => {
     const made: FakeWorker[] = [];
     const c = new StandardChecker(() => {

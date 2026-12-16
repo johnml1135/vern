@@ -66,13 +66,16 @@ export class StandardChecker {
         job.settle(undefined);
       }
     });
+    // A worker this checker has already stopped says nothing about the run that replaced it.
     w.on("error", (e) => {
+      if (this.#worker !== w) return;
       this.failures.push(e.message);
-      if (this.#worker === w) this.#worker = undefined;
+      this.#worker = undefined;
       this.#job?.settle(undefined);
     });
     w.on("exit", () => {
-      if (this.#worker === w) this.#worker = undefined;
+      if (this.#worker !== w) return;
+      this.#worker = undefined;
       this.#job?.settle(undefined);
     });
     this.#worker = w;
