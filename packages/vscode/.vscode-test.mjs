@@ -19,6 +19,8 @@ export default defineConfig({
   launchArgs: [
     "--disable-extensions",
     `--remote-debugging-port=${cdpPort}`,
+    // Chromium throttles the webview timers in some xvfb launches (#439); this flag alone removes the ~1 s delay.
+    "--disable-background-timer-throttling",
     // Pictures show Vern's storage paths: a neutral folder keeps the machine's own paths out of them.
     ...(process.env.VERN_TEST_USER_DATA
       ? [`--user-data-dir=${process.env.VERN_TEST_USER_DATA}`]
