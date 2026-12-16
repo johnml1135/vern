@@ -407,9 +407,12 @@ describe("suggest settings and slow mode", () => {
     expect((await slow({})).slow).toBe(false);
     expect((await slow({ screen: "used", maxEditsApplied: 2 })).slow).toBe(false);
     expect((await slow({ screen: "refused" })).slow).toBe(true);
-    // `unavailable` is the screen still building (PanGloss #1138): preparing, not slow.
-    expect(await slow({ screen: "unavailable" })).toMatchObject({ slow: false, preparing: true });
-    // The same answer from a build with no screen capability is permanent, so it is slow mode.
+    // `building` is the only status that means try again (PanGloss v0.43.2): preparing, not slow.
+    expect(await slow({ screen: "building" })).toMatchObject({ slow: false, preparing: true });
+    // The other reasons are permanent, so they are slow mode, never preparing.
+    for (const screen of ["absent", "rootsSupplied", "failed"])
+      expect(await slow({ screen })).toMatchObject({ slow: true });
+    expect((await slow({ screen: "absent" })) as object).not.toHaveProperty("preparing");
     expect((await slow({ maxEditsApplied: 1 })).slow).toBe(true);
   });
 
@@ -431,7 +434,7 @@ describe("suggest settings and slow mode", () => {
             status: "suggestions",
             suggestions: [{ word: "kitabu", kind: "edit", edits: 1 }],
             complete: true,
-            ...(calls === 1 ? { screen: "unavailable" } : { screen: "used" }),
+            ...(calls === 1 ? { screen: "building" } : { screen: "used" }),
           },
         };
       },
@@ -446,7 +449,7 @@ describe("suggest settings and slow mode", () => {
     expect(calls).toBe(2);
   });
 
-  describe("screen unavailable: building, or permanent", () => {
+  describe("screen status: building, or permanent", () => {
     const stub = (screen: string, caps = ["suggest", "screen"]) => {
       const e = {
         asks: 0,
@@ -476,7 +479,7 @@ describe("suggest settings and slow mode", () => {
       (await s.suggestions(w)) as { slow: boolean; preparing?: true };
 
     it("is slow mode, cached, when the session holds roots vern supplied", async () => {
-      const e = stub("unavailable");
+      const e = stub("rootsSupplied");
       const s = new SpellEngine(e as unknown as PanGlossEngine, { suppliedRoots: () => true });
       expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
       expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
@@ -485,7 +488,7 @@ describe("suggest settings and slow mode", () => {
     });
 
     it("is slow mode, cached, when the build has no screen capability", async () => {
-      const e = stub("unavailable", ["suggest"]);
+      const e = stub("absent", ["suggest"]);
       const s = new SpellEngine(e as unknown as PanGlossEngine);
       expect(await ask(s, "kitbu")).toMatchObject({ slow: true });
       expect((await ask(s, "kitbu")).preparing).toBeUndefined();
@@ -493,7 +496,7 @@ describe("suggest settings and slow mode", () => {
     });
 
     it("is preparing for at most PREPARING_MAX_ASKS asks to PanGloss, then slow mode and cached", async () => {
-      const e = stub("unavailable");
+      const e = stub("building");
       const s = new SpellEngine(e as unknown as PanGlossEngine);
       for (let i = 0; i < PREPARING_MAX_ASKS; i++)
         expect(await ask(s, "kitbu")).toMatchObject({ slow: false, preparing: true });
@@ -505,7 +508,7 @@ describe("suggest settings and slow mode", () => {
     });
 
     it("stops being preparing after PREPARING_MAX_MS even with asks left", async () => {
-      const e = stub("unavailable");
+      const e = stub("building");
       let t = 0;
       const s = new SpellEngine(e as unknown as PanGlossEngine, { now: () => t });
       expect(await ask(s, "kitbu")).toMatchObject({ preparing: true });
@@ -517,8 +520,8 @@ describe("suggest settings and slow mode", () => {
   });
 
   it("reads screen and maxEditsApplied from the suggest reply", async () => {
-    // Hand-written: the witness always builds the screen (`used`), so `refused` (and `unavailable`) cannot be
-    // recorded from it, nor `unavailable` (the only way is the `lexicon` op, which v0.39.25 answers `unknown_op`); the wire puts both fields on the reply, not on a group (serve-protocol.md).
+    // Hand-written: the witness always builds the screen (`used`), so `refused` and `rootsSupplied` cannot be
+    // recorded from it; the wire puts both fields on the reply, not on a group (serve-protocol.md).
     const e = await serve(
       ["suggest", "screen"],
       [
@@ -537,6 +540,36 @@ describe("suggest settings and slow mode", () => {
     );
     const r = await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 });
     expect(r).toMatchObject({ ok: true, value: { screen: "refused", maxEditsApplied: 1 } });
+  });
+
+  it("reads every v0.43.2 screen status and drops the retired `unavailable`", async () => {
+    for (const [screen, want] of [
+      ["used", "used"],
+      ["building", "building"],
+      ["absent", "absent"],
+      ["refused", "refused"],
+      ["rootsSupplied", "rootsSupplied"],
+      ["failed", "failed"],
+      ["unavailable", undefined],
+    ] as const) {
+      const e = await serve(
+        ["suggest", "screen"],
+        [
+          {
+            request: { op: "suggest", word: "q", maxSuggestions: 10, timeoutMs: 1000 },
+            response: {
+              type: "result",
+              op: "suggest",
+              word: "q",
+              screen,
+              results: [{ language: "swh", status: "none", complete: true, suggestions: [] }],
+            },
+          },
+        ],
+      );
+      const r = await e.suggest("q", { maxSuggestions: 10, timeoutMs: 1000 });
+      expect(r.ok && r.value.screen).toBe(want);
+    }
   });
 
   it("ignores a group-level screen and maxEditsApplied: only the reply's own are read", async () => {

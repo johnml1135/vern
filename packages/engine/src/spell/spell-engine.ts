@@ -59,11 +59,10 @@ const slowOf = (o: SuggestOutcome, asked: boolean): boolean =>
 
 /**
  * PanGloss builds the screen once per session in the background (#1138), so the first `suggest` can answer
- * `screen: "unavailable"` with the edit-1 set while it builds. The answer carries no reason, and `unavailable` is
- * also permanent for a build without the screen and for a session holding supplied roots (serve-protocol.md, op
- * `suggest`), so vern decides from what it knows: with no `screen` capability or with roots it supplied, it is slow
- * mode (labelled and cached); otherwise it is "preparing" for at most `PREPARING_MAX_ASKS` uncached asks or
- * `PREPARING_MAX_MS` since the first, then slow mode (labelled and cached). A `used` answer resets the count.
+ * `screen: "building"` with the edit-1 set while it builds. The status now says why (`used`, `building`, `absent`,
+ * `refused`, `rootsSupplied`, `failed`), and only `building` is "preparing", for at most `PREPARING_MAX_ASKS`
+ * uncached asks or `PREPARING_MAX_MS` since the first, then slow mode (labelled and cached). A `used` answer resets the
+ * count. (PanGloss v0.43.2 owns this decision, #1327; the bound goes with the next step.)
  */
 export const PREPARING_MAX_ASKS = 3;
 export const PREPARING_MAX_MS = 20_000;
@@ -84,7 +83,7 @@ export class SpellCache {
   #identity: string | undefined;
   readonly verdicts = new Map<string, CheckVerdict>();
   readonly suggestions = new Map<string, SuggestOutcome>();
-  /** Answers of `screen: "unavailable"` seen for this grammar, without a built screen in between. */
+  /** Answers of `screen: "building"` seen for this grammar, without a built screen in between. */
   preparing: PreparingState | undefined;
   /**
    * The cost-table keys PanGloss refused, by table (`id@version`): left out of every later request, so a refusal is
@@ -146,7 +145,7 @@ export interface SpellEngineOptions {
   costTable?: (language: string | undefined) => CostTable | undefined;
   /**
    * True when vern supplied roots to this session (the roots file holds entries): PanGloss then never uses its
-   * screen, so `screen: "unavailable"` is permanent, not a build in progress.
+   * screen (`screen: "rootsSupplied"`).
    */
   suppliedRoots?: () => boolean;
   /** Test seam: milliseconds now. */
@@ -412,9 +411,9 @@ export class SpellEngine {
     });
   }
 
-  /** Whether this answer is the screen still building: bounded, and never when `unavailable` is permanent. */
+  /** Whether this answer is the screen still building (`screen: "building"`, the only status that means try again): bounded. */
   #preparing(o: SuggestOutcome, askedSlow: boolean): boolean {
-    if (o.screen !== "unavailable") {
+    if (o.screen !== "building") {
       if (o.screen === "used") this.#cache.preparing = undefined;
       return false;
     }

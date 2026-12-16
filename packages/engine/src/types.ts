@@ -428,14 +428,19 @@ export interface Suggestion {
  * The answer of one `suggest`: the groups of every language tried, flattened in order and deduplicated.
  * `accepted` means the word itself is correct (no fix is offered); `none` means the search finished with nothing.
  */
+export type ScreenState = "used" | "building" | "absent" | "refused" | "rootsSupplied" | "failed";
+
 export interface SuggestOutcome {
   status: "suggestions" | "none" | "accepted" | "unknown-language";
   suggestions: Suggestion[];
   /** False when the search stopped early (`deadline`, `cancelled`, `max_suggestions`); the list is then what was found so far. */
   complete: boolean;
   stopReason?: string;
-  /** Whether the screen prefiltered this search; a top-level field of the reply. */
-  screen?: "used" | "unavailable" | "refused";
+  /**
+   * Why the screen did or did not back this search, a top-level field of the reply (serve-protocol.md, op `suggest`):
+   * only `building` means a later ask may find it built.
+   */
+  screen?: ScreenState;
   /** The edit distance the search was capped at; 1 when the screen was not used. Absent when not said. */
   maxEditsApplied?: number;
   /** `fieldworks` when an `accepted` answer is a person's FieldWorks "correct" mark, not the grammar or a dictionary. */

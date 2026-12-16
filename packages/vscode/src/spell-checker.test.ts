@@ -372,7 +372,7 @@ describe("a screen still building", () => {
         outcome: {
           status: "suggestions",
           complete: true,
-          screen: "unavailable",
+          screen: "building",
           suggestions: [{ word: "kitabu", kind: "edit", edits: 1 }],
         },
       },

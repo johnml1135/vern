@@ -6,6 +6,7 @@ import type {
   EngineError,
   ForeignLetter,
   Result,
+  ScreenState,
   ScriptChange,
   ScriptFix,
   Suggestion,
@@ -107,6 +108,15 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
   return { ok: true, value: out };
 }
 
+const SCREEN_STATES: readonly string[] = [
+  "used",
+  "building",
+  "absent",
+  "refused",
+  "rootsSupplied",
+  "failed",
+];
+
 const KINDS = ["script", "case", "diacritic", "edit", "phonetic"] as const;
 
 function mapSuggestion(raw: unknown): Suggestion | undefined {
@@ -132,8 +142,8 @@ export function mapSuggest(reply: ServeResult): Result<SuggestOutcome> {
   let stopReason: string | undefined;
   // `screen` and `maxEditsApplied` are top-level fields of the reply, not of a group (serve-protocol.md).
   const screen =
-    reply.screen === "used" || reply.screen === "unavailable" || reply.screen === "refused"
-      ? reply.screen
+    typeof reply.screen === "string" && SCREEN_STATES.some((x) => x === reply.screen)
+      ? (reply.screen as ScreenState)
       : undefined;
   const maxEditsApplied =
     typeof reply.maxEditsApplied === "number" ? reply.maxEditsApplied : undefined;
