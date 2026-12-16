@@ -92,9 +92,9 @@ export interface SpellFeature {
   markedOf(uri: vscode.Uri): number;
   /** Recheck every open vernacular document now (through the debounce-free runner, so an edit replaces it). */
   refreshAll(): Promise<void>;
-  /** Drop every cached verdict and suggestion (a dictionary or a language's source changed). */
+  /** Forget what the spell engines remember (the refused cost-table keys) when a dictionary or a language's source changed. */
   clearCaches(): void;
-  /** A project's spell engine on the shared verdict cache, so the Words view reuses what the squiggles learned. */
+  /** A project's spell engine, sharing its refused cost-table keys with the other engines of the project. */
   spellEngine(project: string): Promise<SpellEngine | undefined>;
   /** The ignore list of a workspace folder and language (empty when none or unreadable). */
   ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
@@ -902,7 +902,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerActions();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
-      // The source of a language changed: verdicts of the old source must not be served from the cache.
+      // The source of a language changed: nothing of the old source is kept.
       if (e.affectsConfiguration("vern.spell.sources")) caches.clear();
       if (
         e.affectsConfiguration("vern.spell") ||

@@ -63,14 +63,10 @@ const labelsOf = (o: SuggestOutcome): { slow: boolean; preparing?: true } =>
     : { slow: (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1 };
 
 /**
- * Verdicts of one project (corrections are never kept here: PanGloss answers a repeat itself). The grammar's identity (project, grammarId, configHash) empties the
- * cache when it changes; every entry's own key adds the case policy and the language set, so none is shared
- * across them: the key is (grammarId, configHash, casePolicy, languages, word).
+ * What one project's spell checking remembers across engines: the cost-table keys PanGloss refused (#1313). Vern
+ * keeps no verdicts or corrections: PanGloss answers a repeat itself.
  */
 export class SpellCache {
-  readonly #limit: number;
-  #identity: string | undefined;
-  readonly verdicts = new Map<string, CheckVerdict>();
   /**
    * The cost-table keys PanGloss refused, by table (`id@version`): left out of every later request, so a refusal is
    * asked once per session. Kept across grammar changes (a keyboard's keys do not change with the grammar).
@@ -78,25 +74,6 @@ export class SpellCache {
   readonly refusedKeys = new Map<string, Set<string>>();
   /** The tables whose dropped keys were already said on the output. */
   readonly refusalSaid = new Set<string>();
-
-  constructor(limit = 20_000) {
-    this.#limit = limit;
-  }
-
-  /** Drops everything when the grammar changed; undefined (an uncacheable build) means nothing is kept. */
-  sync(identity: string | undefined): boolean {
-    if (identity !== this.#identity) {
-      this.verdicts.clear();
-      this.#identity = identity;
-    }
-    return identity !== undefined;
-  }
-
-  setVerdict(key: string, v: CheckVerdict): void {
-    if (this.verdicts.size >= this.#limit)
-      this.verdicts.delete(this.verdicts.keys().next().value as string);
-    this.verdicts.set(key, v);
-  }
 }
 
 /** Added-stem choices the menu offers. */
@@ -206,14 +183,6 @@ export class SpellEngine {
     this.#log = opts.log;
   }
 
-  #identity(): string | undefined {
-    const st = this.#engine.state;
-    const g = st.kind === "ready" ? st.grammar : undefined;
-    return g?.cacheable
-      ? [st.kind === "ready" ? st.project : "", g.grammarId, g.configHash ?? ""].join("\0")
-      : undefined;
-  }
-
   /**
    * The loaded PanGloss holds dictionary packs (its `ready` lists `dictionaries`, #914). False while the engine
    * is not ready: a dictionary language is then left unchecked, never sent to a PanGloss that may not know it.
@@ -228,10 +197,6 @@ export class SpellEngine {
     return st.kind === "ready" ? st.suggestStaging : undefined;
   }
 
-  #key(word: string, languages: readonly string[] | undefined): string {
-    return [this.#casePolicy, (languages ?? []).join(","), word].join("\0");
-  }
-
   /**
    * One verdict per distinct word, in `languages` (absent: the session language). A cancelled run is the error
    * `cancelled`; a server without `check` is `unsupported_op`.
@@ -243,13 +208,7 @@ export class SpellEngine {
     lane: RequestLane = "interactive",
   ): Promise<Result<Map<string, CheckVerdict>>> {
     const out = new Map<string, CheckVerdict>();
-    this.#cache.sync(this.#identity());
-    const todo: string[] = [];
-    for (const w of new Set(words)) {
-      const hit = this.#cache.verdicts.get(this.#key(w, languages));
-      if (hit) out.set(w, hit);
-      else todo.push(w);
-    }
+    const todo = [...new Set(words)];
     // A background reader sends small batches: an interactive request waits behind at most one (#437).
     const batch = lane === "background" ? Math.min(this.#batch, BACKGROUND_BATCH) : this.#batch;
     for (let i = 0; i < todo.length; i += batch) {
@@ -263,17 +222,10 @@ export class SpellEngine {
         ...(signal ? { signal } : {}),
       });
       if (!r.ok) return r;
-      // The identity is read after the reply: a reload during the request must not poison the new cache.
-      const keep = this.#cache.sync(this.#identity());
       chunk.forEach((w, j) => {
         const v = r.value[j];
         if (!v) return;
         out.set(w, v);
-        if (
-          keep &&
-          (v.status === "accepted" || v.status === "misspelled" || v.status === "wrong-script")
-        )
-          this.#cache.setVerdict(this.#key(w, languages), v);
       });
     }
     return { ok: true, value: out };

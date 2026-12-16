@@ -701,7 +701,7 @@ describe("suggest settings and slow mode", () => {
 });
 
 describe("SpellEngine", () => {
-  it("dedupes, batches and caches finished verdicts only", async () => {
+  it("dedupes the words of one ask, batches them, and keeps no verdict", async () => {
     const calls: string[][] = [];
     const stub = {
       state: {
@@ -734,7 +734,7 @@ describe("SpellEngine", () => {
     ]);
     expect(calls).toEqual([["a", "b"], ["c"]]);
     await spell.verdicts(["a", "b", "c"]);
-    expect(calls).toEqual([["a", "b"], ["c"], ["c"]]);
+    expect(calls).toEqual([["a", "b"], ["c"], ["a", "b"], ["c"]]);
   });
 
   it("stops between batches on abort", async () => {
@@ -891,7 +891,7 @@ describe("SpellEngine cache key and batches", () => {
     return { engine, sent };
   };
 
-  it("does not share verdicts between case policies or language sets", async () => {
+  it("sends the case policy and language set with every ask, keeping no verdict", async () => {
     const { engine, sent } = counting();
     const cache = new SpellCache();
     await new SpellEngine(engine, { cache }).verdicts(["a"]);
@@ -901,6 +901,7 @@ describe("SpellEngine cache key and batches", () => {
     expect(sent.map((s) => s.casePolicy)).toEqual([
       "written-then-lower",
       "exact",
+      "written-then-lower",
       "written-then-lower",
     ]);
   });

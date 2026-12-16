@@ -86,7 +86,7 @@ describe("findMisspellings", () => {
     expect(sent).toEqual([["swh", "en"], ["en", "swh"], ["swh"]]);
   });
 
-  it("keys the verdict cache on the ordered language set (#180)", async () => {
+  it("sends the ordered language set with every ask, and keeps no verdict (#180)", async () => {
     const seen: (readonly string[] | undefined)[] = [];
     const engine = {
       state: {
@@ -104,6 +104,7 @@ describe("findMisspellings", () => {
     await real.verdicts(["x"], undefined, ["swh", "en"]);
     await real.verdicts(["x"], undefined, ["en", "swh"]);
     expect(seen).toEqual([
+      ["swh", "en"],
       ["swh", "en"],
       ["en", "swh"],
     ]);

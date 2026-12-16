@@ -217,7 +217,8 @@ try {
     publishes = 0;
     for (;;) {
       await new Promise((r) => setTimeout(r, 50));
-      if (publishes > 0 && performance.now() - t0 - lastPublish > 1000) return lastPublish + t0 - from;
+      if (publishes > 0 && performance.now() - t0 - lastPublish > 1000)
+        return lastPublish + t0 - from;
       if (performance.now() - from > 20 * 60_000) throw new Error("timed out after 20 minutes");
     }
   };
