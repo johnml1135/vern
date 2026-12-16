@@ -6,7 +6,6 @@ import type {
   WorkspaceOutcome,
 } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
-import type { FwmdDocument, GuideChecks } from "@vern/fwmd";
 
 /** One word of a selection: light results carry only a status, full ones the morphs. */
 export interface SelectionItem {
@@ -52,11 +51,6 @@ export interface PanelState {
 }
 
 /** Typed RPC between a webview and its host. Types only: every host reuses them. */
-/** What `guide.run` did: it ran, or why it could not (nothing to run, no open project, no project with the Guide's language). */
-export interface GuideRunResult {
-  state: "ran" | "nothing" | "no-project" | "no-grammar";
-}
-
 export interface Api {
   /** The state the host last computed for this panel. */
   "analysis.current": { params: undefined; result: PanelState };
@@ -66,22 +60,6 @@ export interface Api {
   "link.copy": { params: { link: string }; result: null };
   /** Show one word of a selection in full. */
   "analysis.show": { params: { word: string; project?: string }; result: null };
-  /** The Guide working copy the preview shows, parsed by the host from the editor buffer. */
-  "guide.current": { params: undefined; result: GuidePreview | undefined };
-  /** Read-only checks of the previewed working copy's ```{.gloss}` examples (vern #14); slower than `guide.current`, so asked separately. `undefined` when `revision` is no longer the working copy's. */
-  "guide.checks": {
-    params: { revision: number; uri: string };
-    result: GuideChecksReply | undefined;
-  };
-  /** Read-only results of the previewed working copy's `motif-query` blocks, run through morpheme search over the workspace files (vern #14). Slower than `guide.checks`, so asked separately; never starts an engine. `undefined` when `revision` is no longer the working copy's. */
-  "guide.queries": {
-    params: { revision: number; uri: string };
-    result: GuideQueriesReply | undefined;
-  };
-  /** The "Run checks" button of the preview: the same action as `vern.guide.run` (starts the engines the Guide needs, then checks and queries again; the person was told in the editor when there is nothing to run). The host posts `guide.changed` when the results are in. */
-  "guide.run": { params: undefined; result: GuideRunResult };
-  /** The preview was scrolled: reveal the source of this top-level block in the editor. Does nothing when the working copy is not visible in an editor. */
-  "guide.reveal": { params: { block: number }; result: null };
   /** What the search view shows now. */
   "search.current": { params: undefined; result: SearchState };
   /** Start a search from the query text; a running one is cancelled first. The host posts `vern.changed` as the state moves. */
@@ -245,91 +223,6 @@ export interface RootFinderState {
   /** Roots the last accept did not take (the rest were taken); absent when it took all. */
   failures?: RootAcceptFailure[];
   error?: string;
-}
-
-/** The checks of one working copy revision; the view shows them only against that revision. */
-export interface GuideChecksReply {
-  revision: number;
-  uri: string;
-  checks: GuideChecks;
-}
-
-/** One word a Guide query matched, as far as the screen and the confirming parse could say. */
-export interface GuideQueryHit {
-  wordform: string;
-  answer: SearchAnswer;
-  /** Why `maybe` or `undecided` stayed so (the engine's stable code). */
-  reason?: string;
-  occurrences: number;
-  /** The first place it was found; the view shows it, it is not clickable from the Guide. */
-  first?: Occurrence;
-}
-
-/** How a `motif-query` block fared. Never silent: a query vern cannot run says why. */
-export type GuideQueryOutcome =
-  | {
-      state: "done";
-      counts: SearchCounts;
-      /** Confirmed, then maybe, then undecided, at most `MAX_QUERY_HITS`; `hitsOmitted` more were found. */
-      hits: GuideQueryHit[];
-      hitsOmitted: number;
-      /** The project whose grammar answered. */
-      project: string;
-      files: number;
-      wordforms: number;
-      /** Distinct wordforms the cap left unsearched. */
-      truncated: number;
-      /** Files that could not be read or extracted. */
-      readErrors: number;
-    }
-  /** The grammar's screen turned the query down (a stale id, or a construct it cannot model). */
-  | { state: "refused"; code: string; message: string }
-  /** The run line or query is not one vern can run, or the search failed. */
-  | { state: "error"; code: string; message: string }
-  /** Nothing was run: no project, no project for the Guide's language, or its engine is not loaded (never started for a Guide). */
-  | {
-      state: "not-loaded";
-      reason: "no-project" | "no-grammar" | "engine-not-loaded";
-      project?: string;
-    }
-  /** Over the per-Guide limit of runs. */
-  | { state: "skipped"; message: string };
-
-export type GuideQueryResult = {
-  block: number;
-  query?: string;
-  /** Keys of the block that Motif reads and vern does not (`expect`, `columns`, `sort`); shown, never silently dropped. */
-  ignored?: string[];
-} & GuideQueryOutcome;
-
-/** The query results of one working copy revision; the view shows them only against that revision. */
-export interface GuideQueriesReply {
-  revision: number;
-  uri: string;
-  queries: GuideQueryResult[];
-}
-
-/** A paragraph of a FieldWorks text, shown read-only: FieldWorks owns it, a change goes through Motif Draft and a person's Apply. */
-export interface GuideReference {
-  guid: string;
-  kind: "text" | "paragraph" | "segment";
-  /** Where it comes from, e.g. `Kuwento, paragraph 3, segment 2`. */
-  source: string;
-  paragraphs: { runs: { ws: string; text: string }[] }[];
-  /** Paragraphs of a text left out to keep the preview short. */
-  omitted: number;
-}
-
-export interface GuidePreview {
-  document: FwmdDocument;
-  /** The editor document's version; it grows with every edit. */
-  revision: number;
-  /** The file name, for the preview's title. */
-  name: string;
-  /** The working copy's document uri; checks are shown only for the working copy they were made for. */
-  uri: string;
-  /** The texts, paragraphs and segments the working copy's links name, by lower-case guid. Absent without an open project. */
-  references?: Record<string, GuideReference>;
 }
 
 export type Method = keyof Api;

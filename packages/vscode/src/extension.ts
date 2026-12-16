@@ -27,10 +27,6 @@ import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { register as registerCspell } from "./features/cspell.ts";
-import { type FwmdEditorApi, register as registerFwmdEditor } from "./features/fwmd-editor.ts";
-import { register as registerFwmdMarkdown } from "./features/fwmd-markdown.ts";
-import { type GuideApi, register as registerGuide } from "./features/guide.ts";
-import { projectOf } from "./features/guide-source.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
@@ -49,8 +45,6 @@ import { reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
-import { OpenDocuments } from "./open-documents.ts";
-import { connectOpenDocuments } from "./open-documents-adapter.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import {
   type ChoiceInput,
@@ -112,10 +106,6 @@ export interface VernApi {
   lastAnalysis(): WordAnalysis | undefined;
   /** The word list a selection or the whole-document command produced. */
   lastSelection(): SelectionState | undefined;
-  /** The Grammar Guide viewer, working copies and editor (features/guide.ts). */
-  readonly guide: GuideApi;
-  /** The live-preview custom editor for `*.fw.md` (features/fwmd-editor.ts). */
-  readonly fwmdEditor: FwmdEditorApi;
   /** The one language-per-span resolution (language-host.ts); later features reuse it. */
   readonly languages: LanguageHost;
   /** The rows "Vern: Pick FieldWorks Project" lists now (the QuickPick is not shown). For tests (#296). */
@@ -213,7 +203,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // A reload of any grammar project, the open one or an extra, is everything or nothing (#327, #336): the serve on
   // the old copy is stopped before the reload returns, and before the views are told, so the two serves never run
   // side by side; no answer from before is served after it. grammar-reload.ts lists what is forgotten; the views
-  // listening to projectChanged (Words, Root finder, Guide, languages) follow. An analysis still holding a handle on
+  // listening to projectChanged (Words, Root finder, languages) follow. An analysis still holding a handle on
   // the old path may start it again; that serve is stopped by idleMinutes or eviction, and the pruned copy makes its
   // load fail once the cache grace period (pruneGraceMs) has passed, which the user sees as an error on a request
   // they had already superseded. Not worth a retire list in a demo.
@@ -299,7 +289,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
     onLog: (line) => output.appendLine(line),
     onChange: render,
-    // The edge into ready for a project: the Guide preview can now run the checks it had to skip.
+    // The edge into ready for a project: spell check can now answer what it had to skip.
     onReady: () => engineReady.fire(),
     // Import warnings of the project's serve (`ready.diagnostics`), each with its code in the log.
     onImportWarnings: (p, diagnostics) =>
@@ -720,7 +710,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // Restore the last project quietly; a failure shows once and the user can pick again.
   const lastPick = project();
   const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
-  // The Guide and hover read the extras as synced, so sync them now and when the setting changes (#95).
+  // Spell and hover read the extras as synced, so sync them now and when the setting changes (#95).
   const resync = () =>
     void syncExtras().then(
       () => engineReady.fire(),
@@ -930,65 +920,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       )?.[0]?.fsPath,
   };
 
-  // The open documents: one record each, fed by the one adapter (#468). Only Grammar Guides for now; spell, hover and
-  // the language lens widen what is accepted when they move onto it.
-  const openDocuments = new OpenDocuments<vscode.TextDocument>({
-    log: (line) => output.appendLine(line),
-  });
-  context.subscriptions.push({ dispose: () => openDocuments.dispose() });
-  const guide = registerGuide(context, {
-    shown,
-    docs: openDocuments,
-    log: (line) => output.appendLine(line),
-    index: () => session.index,
-    grammars: () => ({
-      // Only what is already open: a Guide check never opens a project or starts a serve.
-      catalog: catalogOf(openGrammar(), extraProjects),
-      ...defaultOf(),
-      loadedEngine: (p) => engineSession.readyEngine(p),
-      indexOf: (p) => grammarOf(p)?.index,
-    }),
-    queries: () => ({
-      catalog: catalogOf(openGrammar(), extraProjects),
-      ...defaultOf(),
-      // Loaded engines only, like the interlinear checks: a Guide never starts a serve.
-      loadedDeps: (p) => {
-        const engine = engineSession.readyEngine(p);
-        const lexicon = grammarOf(p)?.index;
-        return engine && lexicon ? { engine, lexicon } : undefined;
-      },
-      corpus: (signal) => search.corpus(signal),
-    }),
-    // "Run checks" in a Guide: the one place a Guide starts an engine, on the person's say-so.
-    startEngine: async (p) => (await ensureEngine(p)) !== undefined,
-    projectPath: project,
-    onProjectChanged: projectChanged.event,
-    onEngineReady: engineReady.event,
-  });
-
-  // After the readers are registered: opening the documents already open runs their consumers.
-  context.subscriptions.push(
-    connectOpenDocuments(openDocuments, shown, (d) => d.languageId === "fwmd"),
-  );
-
-  registerFwmdMarkdown(context);
-  const fwmdEditor = registerFwmdEditor(context, {
-    project: () => (session.index ? projectOf(session.index) : undefined),
-    queryResults: (doc) => guide.queryResults(doc),
-    index: () => session.index,
-    analyze: async (word) => {
-      const engine = await engineFor();
-      if (!engine.ok) return { ok: false, message: engine.error.message };
-      const r = await engine.value.analyze(word, { detail: "full" });
-      return r.ok ? { ok: true, value: r.value } : { ok: false, message: r.error.message };
-    },
-    glossLabels: (doc) => guide.glossLabels(doc),
-    omittedFindings: (doc) => guide.omittedFindings(doc),
-    checking: (doc) => guide.checking(doc),
-    onCheckingChanged: guide.onCheckingChanged,
-    onQueriesChanged: guide.onQueriesChanged,
-  });
-
   const words = registerWords(context, {
     search,
     languages,
@@ -1030,8 +961,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     apiVersion: 1,
     getPanGloss: () => panGloss.get(),
     onDidChangePanGloss: panGlossChanged.event,
-    guide,
-    fwmdEditor,
     languages,
     projectChoices,
     globalStorage: context.globalStorageUri.fsPath,

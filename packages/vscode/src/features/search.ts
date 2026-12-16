@@ -39,7 +39,6 @@ import { entryChoices, SearchController } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { TraceQueue } from "../trace-queue.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
-import type { QueryCorpus } from "./guide-queries.ts";
 
 export interface SearchDeps {
   /** The engine (screens and confirms) and lexicon for the open project, or why there are none. */
@@ -63,11 +62,6 @@ export interface SearchFeature {
   /** Forgets the last search: its results, its places and its Problems. For a reload of the grammar (#327). */
   reset(): void;
   /**
-   * The workspace's searchable files as a search reads them, for the Guide's live queries (#14). It leaves the
-   * search view's own file map and open-file set alone, so a Guide run never changes what a click in the results opens.
-   */
-  corpus(signal: AbortSignal): Promise<QueryCorpus | undefined>;
-  /**
    * A morpheme search over files already read (the word report's optional section), routed like the search view
    * but touching none of its state: no Problems, no result map. Uses the router when several projects are configured, else the open project.
    */
@@ -79,8 +73,8 @@ export interface SearchFeature {
     onProgress?: (p: StreamProgress) => void,
   ): Promise<Result<WorkspaceOutcome>>;
   /**
-   * The same files with the uri each was read from, for views that open a place in one (the Words view). Like
-   * `corpus` it leaves the search view's own file map alone.
+   * The same files with the uri each was read from, for views that open a place in one (the Words view). It
+   * leaves the search view's own file map alone.
    */
   workspace(
     signal: AbortSignal,
@@ -257,7 +251,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
 
   /**
    * The searchable files read into memory, within the limits (reported, not silent), for the views that hold a
-   * whole scan (Words, the Guide's queries, the word report). The search itself streams: see `candidatesOf`.
+   * whole scan (Words, the word report). The search itself streams: see `candidatesOf`.
    */
   async function readFiles(
     signal: AbortSignal,
@@ -812,17 +806,5 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       uri.scheme === "file" &&
       vscode.workspace.getWorkspaceFolder(uri) !== undefined &&
       isScannedPath(vscode.workspace.asRelativePath(uri, true), directory),
-    async corpus(signal) {
-      const sources = await deps.languages.sourcesResolver();
-      if (!sources) return undefined;
-      const { files, omitted, uris: read } = await readFiles(signal, false);
-      return {
-        files,
-        omitted,
-        code,
-        sources: (file) =>
-          sources({ path: read.get(file.path)?.fsPath ?? file.path, text: file.text }),
-      };
-    },
   };
 }

@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LIVE_GUIDE_VIEW_TYPE } from "../shown-documents.ts";
 
 // A stand-in for the vscode module: tabs, visible editors and the three events ShownDocuments listens to.
 const h = vi.hoisted(() => {
@@ -38,18 +37,9 @@ vi.mock("vscode", () => {
       this.modified = modified;
     }
   }
-  class TabInputCustom {
-    uri: Uri;
-    viewType: string;
-    constructor(uri: Uri, viewType: string) {
-      this.uri = uri;
-      this.viewType = viewType;
-    }
-  }
   return {
     TabInputText,
     TabInputTextDiff,
-    TabInputCustom,
     EventEmitter: class {
       #l: (() => void)[] = [];
       event = (l: () => void) => {
@@ -82,7 +72,7 @@ vi.mock("vscode", () => {
   };
 });
 
-const { TabInputCustom, TabInputText } = await import("vscode");
+const { TabInputText } = await import("vscode");
 const { ShownDocuments } = await import("./shown-documents.ts");
 
 const uri = (s: string) => ({ toString: () => s });
@@ -91,11 +81,6 @@ const textTab = (s: string, isActive = true) => ({
   input: new TabInputText(uri(s) as never),
   isActive,
 });
-const customTab = (s: string, isActive = true) => ({
-  input: new TabInputCustom(uri(s) as never, LIVE_GUIDE_VIEW_TYPE),
-  isActive,
-});
-
 beforeEach(() => {
   for (const k of Object.keys(h.handlers)) delete h.handlers[k];
   h.state.groups = [];
@@ -104,31 +89,21 @@ beforeEach(() => {
 });
 
 describe("ShownDocuments", () => {
-  it("shows a document held only by the live Guide editor, with no text editor to paint on", () => {
-    const guide = doc("file:///g.fw.md");
-    h.state.docs = [guide];
-    h.state.groups = [{ tabs: [customTab("file:///g.fw.md")] }];
-    const shown = new ShownDocuments();
-    expect(shown.isShown(guide as never)).toBe(true);
-    expect(shown.documents()).toEqual([guide]);
-    expect(shown.textEditors(guide as never)).toEqual([]);
-  });
-
   it("does not show a document whose tab is behind another tab, and shows it again when it comes forward", () => {
-    const guide = doc("file:///g.fw.md");
+    const first = doc("file:///g.md");
     const other = doc("file:///o.txt");
-    h.state.docs = [guide, other];
-    h.state.groups = [{ tabs: [customTab("file:///g.fw.md"), textTab("file:///o.txt", false)] }];
+    h.state.docs = [first, other];
+    h.state.groups = [{ tabs: [textTab("file:///g.md"), textTab("file:///o.txt", false)] }];
     const shown = new ShownDocuments();
     const changes = vi.fn();
     shown.onDidChangeShown(changes);
-    h.state.groups = [{ tabs: [customTab("file:///g.fw.md", false), textTab("file:///o.txt")] }];
+    h.state.groups = [{ tabs: [textTab("file:///g.md", false), textTab("file:///o.txt")] }];
     h.fire("tabs");
-    expect(shown.isShown(guide as never)).toBe(false);
+    expect(shown.isShown(first as never)).toBe(false);
     expect(shown.documents()).toEqual([other]);
-    h.state.groups = [{ tabs: [customTab("file:///g.fw.md"), textTab("file:///o.txt", false)] }];
+    h.state.groups = [{ tabs: [textTab("file:///g.md"), textTab("file:///o.txt", false)] }];
     h.fire("tabs");
-    expect(shown.isShown(guide as never)).toBe(true);
+    expect(shown.isShown(first as never)).toBe(true);
     expect(changes).toHaveBeenCalledTimes(2);
   });
 

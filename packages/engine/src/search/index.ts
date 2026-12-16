@@ -38,7 +38,6 @@ export {
   type ResolvedToken,
   resolveQuery,
 } from "./resolve.ts";
-export { queryOfRunLine } from "./run-line.ts";
 export {
   type Confirmed,
   type ConfirmOptions,

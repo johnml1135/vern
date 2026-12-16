@@ -9,8 +9,6 @@ const inputOf = (input: unknown): TabInputView => {
       original: input.original.toString(),
       modified: input.modified.toString(),
     };
-  if (input instanceof vscode.TabInputCustom)
-    return { kind: "custom", uri: input.uri.toString(), viewType: input.viewType };
   return { kind: "other" };
 };
 
@@ -20,9 +18,9 @@ const groupsNow = (): TabGroupView[] =>
   }));
 
 /**
- * The one answer to "is this document shown", for spell, the language lens and the Guide checks: a document in the
- * active tab of an editor group, held by a text editor, a diff or the live Guide editor. Only a text editor has
- * ranges to read first and decorations to paint (`textEditors`); a document shown without one is read whole.
+ * The one answer to "is this document shown", for spell and the language lens: a document in the
+ * active tab of an editor group, held by a text editor or a diff. Only a text editor has ranges to read first and
+ * decorations to paint (`textEditors`); a document shown without one is read whole.
  */
 export class ShownDocuments implements vscode.Disposable {
   readonly #shownChanged = new vscode.EventEmitter<void>();
@@ -69,7 +67,7 @@ export class ShownDocuments implements vscode.Disposable {
     return vscode.workspace.textDocuments.filter((d) => !d.isClosed && uris.has(d.uri.toString()));
   }
 
-  /** The visible text editors showing the document: none when only the live Guide editor holds it. */
+  /** The visible text editors showing the document: none when only a diff holds it. */
   textEditors(doc: vscode.TextDocument): vscode.TextEditor[] {
     const key = doc.uri.toString();
     return vscode.window.visibleTextEditors.filter((e) => e.document.uri.toString() === key);

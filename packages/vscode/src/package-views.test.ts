@@ -15,17 +15,16 @@ const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8")) a
 const c = pkg.contributes;
 
 describe("the Vern sidebar contribution (#135)", () => {
-  it("is one activity-bar container with Search, Words, the Root finder and the Grammar Guide, in that order", () => {
+  it("is one activity-bar container with Search, Words and the Root finder, in that order", () => {
     expect(c.viewsContainers.activitybar.map((x) => x.id)).toEqual(["vern"]);
     expect(c.views.vern?.map((v) => [v.id, v.type ?? "tree"])).toEqual([
       ["vern.searchView", "webview"],
       ["vern.words", "tree"],
       ["vern.rootFinder", "webview"],
-      ["vern.guide", "tree"],
     ]);
   });
 
-  it("has moved the Guide out of the Explorer and keeps no editor panel for search", () => {
+  it("keeps nothing in the Explorer and keeps no editor panel for search", () => {
     expect(c.views.explorer).toBeUndefined();
     const allViews = Object.values(c.views).flat();
     expect(allViews.some((v) => v.id === "vern.search")).toBe(false);
@@ -40,7 +39,6 @@ describe("the Vern sidebar contribution (#135)", () => {
       readFileSync(join(here, "features", "search.ts"), "utf8"),
       readFileSync(join(here, "features", "words.ts"), "utf8"),
       readFileSync(join(here, "features", "root-finder.ts"), "utf8"),
-      readFileSync(join(here, "features", "guide.ts"), "utf8"),
     ].join("\n");
     expect(code).toContain("registerWebviewViewProvider(SEARCH_VIEW");
     expect(code).toContain('SEARCH_VIEW = "vern.searchView"');
@@ -48,7 +46,6 @@ describe("the Vern sidebar contribution (#135)", () => {
     expect(code).toContain("createTreeView<Node>(WORDS_VIEW");
     expect(code).toContain("registerWebviewViewProvider(ROOT_FINDER_VIEW");
     expect(code).toContain('ROOT_FINDER_VIEW = "vern.rootFinder"');
-    expect(code).toContain('registerTreeDataProvider("vern.guide"');
   });
 
   it("declares every command the Words view's menus and code use", () => {

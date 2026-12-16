@@ -30,10 +30,10 @@ describe("the default document selector is the prose Vern reads (#224)", () => {
     for (const id of ids) expect(isSearchable("untitled", id), id).toBe(true);
   });
 
-  it("takes plain text, Markdown, Guide and USFM files", () => {
+  it("takes plain text, Markdown, .fw.md and USFM files", () => {
     for (const e of ["txt", "md", "fw.md", "usfm", "sfm"])
       expect(patterns, e).toContain(`**/*.${e}`);
-    for (const id of ["plaintext", "markdown", "fwmd"]) expect(ids, id).toContain(id);
+    for (const id of ["plaintext", "markdown"]) expect(ids, id).toContain(id);
   });
 
   it("leaves data and code files out: an English .ts or .json file gets no squiggles", () => {

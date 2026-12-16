@@ -9,7 +9,7 @@ export interface ReloadTargets {
   spell: { clearCaches(): void };
   search: { reset(): void };
   analysis: { invalidate(): void } | undefined;
-  /** Tells every view the project changed (Words, Root finder, Guide, languages, spell recheck). */
+  /** Tells every view the project changed (Words, Root finder, languages, spell recheck). */
   announce(): void;
 }
 

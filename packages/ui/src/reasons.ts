@@ -1,6 +1,6 @@
 /**
  * A `reason` code of a maybe or undecided answer, said plainly. The one map for every view that shows an
- * answer's reason (Search, the Guide's live queries); an unknown code is shown as it is.
+ * answer's reason (Search); an unknown code is shown as it is.
  */
 const REASONS: Record<string, string> = {
   "confirm.limit": "not parsed: over the limit set for this view",

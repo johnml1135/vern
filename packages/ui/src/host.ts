@@ -18,13 +18,6 @@ export { piecesOf } from "./multistr.ts";
 export type {
   Api,
   EntryChoice,
-  GuidePreview,
-  GuideQueriesReply,
-  GuideQueryHit,
-  GuideQueryOutcome,
-  GuideQueryResult,
-  GuideReference,
-  GuideRunResult,
   HostPush,
   Method,
   PanelState,

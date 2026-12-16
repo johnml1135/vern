@@ -1,10 +1,8 @@
-import { existsSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { GUIDE_EXTENSION } from "@vern/fwmd";
 import { listProjects } from "./projects.ts";
 
-// What to offer after a sample grammar is installed: use it now, try it on a small text, read its Guide intro.
+// What to offer after a sample grammar is installed: use it now and try it on a small text.
 // Pure of `vscode`: the host passes `SampleUi`, so the whole flow runs in a unit test.
 
 /**
@@ -20,8 +18,6 @@ const SAMPLE_TEXTS: Readonly<Record<string, string>> = {
 export interface SampleFiles {
   /** The sample's `.fwdata`, the one named `<lang>.fwdata` if there is more than one. */
   project: string | undefined;
-  /** `guide/intro.fw.md`, when the sample has it. */
-  intro: string | undefined;
   /** The first `.txt` file of the sample's own `corpus/` folder, when it ships one. */
   corpus: string | undefined;
 }
@@ -29,7 +25,6 @@ export interface SampleFiles {
 export async function sampleFiles(dir: string, lang: string): Promise<SampleFiles> {
   const projects = await listProjects(join(dir, "project"));
   const project = (projects.find((p) => p.name === lang) ?? projects[0])?.path;
-  const intro = join(dir, "guide", `intro${GUIDE_EXTENSION}`);
   let corpus: string | undefined;
   try {
     const names = (await readdir(join(dir, "corpus"))).filter((n) => n.endsWith(".txt")).sort();
@@ -37,7 +32,7 @@ export async function sampleFiles(dir: string, lang: string): Promise<SampleFile
   } catch {
     // No corpus folder: the sample ships no text.
   }
-  return { project, intro: existsSync(intro) ? intro : undefined, corpus };
+  return { project, corpus };
 }
 
 /** The few editor actions the flow uses. */
@@ -54,7 +49,6 @@ export interface SampleUi {
 
 export const USE_NOW = "Use this grammar now";
 export const OPEN_FOLDER = "Open folder";
-export const OPEN_GUIDE = "Open the Guide introduction";
 
 export type SampleOutcome =
   | { kind: "used"; project: string; text: "corpus" | "generated" | "none" }
@@ -63,7 +57,7 @@ export type SampleOutcome =
 /**
  * After an install: offer to use the sample's project now. On a click the project is picked (`vern.pickProject`
  * with its path), then a text to try opens: the sample's own corpus file if it ships one, else a few words of its
- * language in an untitled document. If the sample has a Guide introduction it is offered after that.
+ * language in an untitled document.
  */
 export async function offerSample(
   input: { dir: string; lang: string; tag: string },
@@ -94,9 +88,6 @@ export async function offerSample(
   } else if (generated) {
     await ui.openUntitled(generated);
     text = "generated";
-  }
-  if (files.intro && (await ui.offer("Vern: this sample has a Guide introduction.", OPEN_GUIDE))) {
-    await ui.openFile(files.intro);
   }
   return { kind: "used", project: picked, text };
 }

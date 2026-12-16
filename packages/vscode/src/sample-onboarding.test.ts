@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 import { installSample } from "./sample-grammar.ts";
 import {
   OPEN_FOLDER,
-  OPEN_GUIDE,
   offerSample,
   type SampleUi,
   sampleFiles,
@@ -16,7 +15,7 @@ import { makeZip } from "./zip.fixture.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "vern-onboard-"));
 
-/** A release zip with the real layout; `extra` adds files (a corpus, a Guide introduction). */
+/** A release zip with the real layout; `extra` adds files (a corpus). */
 async function installed(extra: Record<string, string> = {}) {
   const files: Record<string, string> = {
     "tam/project/tam.fwdata": "<languageproject/>",
@@ -82,29 +81,22 @@ describe("after a sample installs (#222)", () => {
     expect(readFileSync(project, "utf8")).toBe("<languageproject/>");
   });
 
-  it("a sample's own corpus file is opened instead, and its Guide introduction is offered after", async () => {
+  it("a sample's own corpus file is opened instead", async () => {
     const dir = await installed({
       "tam/corpus/b.txt": "b",
       "tam/corpus/a.txt": "a",
-      "tam/guide/intro.fw.md": "# intro",
     });
-    const h = harness([USE_NOW, OPEN_GUIDE]);
+    const h = harness([USE_NOW]);
     const out = await offerSample({ dir, lang: "tam", tag: "tam-v0.1.0" }, h.ui, () => {});
     expect(out).toMatchObject({ kind: "used", text: "corpus" });
     expect(h.calls).toEqual([
       `pick ${join(dir, "project", "tam.fwdata")}`,
       `file ${join(dir, "corpus", "a.txt")}`,
-      `file ${join(dir, "guide", "intro.fw.md")}`,
     ]);
-    expect(h.offers[1]?.buttons).toEqual([OPEN_GUIDE]);
   });
 
-  it("declining the Guide, dismissing, or a refused project opens nothing more", async () => {
-    const dir = await installed({ "tam/guide/intro.fw.md": "# intro" });
-    const declined = harness([USE_NOW, undefined]);
-    await offerSample({ dir, lang: "tam", tag: "t" }, declined.ui, () => {});
-    expect(declined.calls.filter((c) => c.startsWith("file"))).toEqual([]);
-
+  it("dismissing, or a refused project opens nothing", async () => {
+    const dir = await installed();
     const dismissed = harness([undefined]);
     expect(await offerSample({ dir, lang: "tam", tag: "t" }, dismissed.ui, () => {})).toEqual({
       kind: "not-used",

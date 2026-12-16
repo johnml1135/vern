@@ -85,7 +85,7 @@ describe("EntryCard", () => {
     render(<EntryCard entry={meN} ws={indonesianWs} link={link} onCopyLink={onCopy} />);
     fireEvent.click(screen.getByRole("button", { name: "Copy silfw link" }));
     expect(onCopy).toHaveBeenCalledWith(link);
-    // FieldWorks's form (FwLinkArgs.ToString; fwmd silfwUrl): the whole query percent-encoded.
+    // FieldWorks's form (FwLinkArgs.ToString): the whole query percent-encoded.
     expect(link).toBe(
       `silfw://localhost/link?database%3dMy%20Project%26tool%3dlexiconEdit%26guid%3d${meN.id}%26tag%3d`,
     );
