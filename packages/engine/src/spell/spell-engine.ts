@@ -395,7 +395,9 @@ export class SpellEngine {
       ...(stage
         ? {
             firstAnswerMs: stage.staging.firstAnswerMs,
+            // A first answer that comes after the ask was ended (an edit, a cancel, a close) is never shown.
             onPartial: (o: SuggestOutcome) =>
+              !signal?.aborted &&
               stage.onPartial({
                 kind: "ok",
                 outcome: o,

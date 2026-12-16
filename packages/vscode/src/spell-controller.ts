@@ -925,9 +925,13 @@ export class SpellController<D extends SpellDoc> {
       word,
       signal,
       await this.#suggestLanguages(f, spell),
-      (partial) => firstIn(partial),
+      (partial) => {
+        if (!signal.aborted) firstIn(partial);
+      },
     );
-    const lookup = await Promise.race([final, first]);
+    const raced = await Promise.race([final, first]);
+    // An ask ended meanwhile (an edit, a cancel, a close) shows nothing, whichever answer won the race.
+    const lookup: SuggestLookup = signal.aborted ? { kind: "stopped" } : raced;
     const stems = await stemsAsk;
     const stillLooking = lookup.kind === "ok" && lookup.stillLooking === true;
     if (stillLooking) keep(final);

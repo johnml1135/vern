@@ -63,6 +63,8 @@ function setup(
      * and answers the final one (`fix`, `fix2`), or `cancelled` when its signal aborts first.
      */
     staged?: boolean;
+    /** With `staged`: the first answer is held until `sendPartial()`, as a first answer that comes after an edit or a cancel. */
+    late?: boolean;
     /** `suggest` answers this error. */
     suggestError?: { code: string; message: string };
   } = {},
@@ -79,6 +81,10 @@ function setup(
   let finish: () => void = () => {};
   const stagedGate = new Promise<void>((r) => {
     finish = r;
+  });
+  let sendPartial: () => void = () => {};
+  const lateGate = new Promise<void>((r) => {
+    sendPartial = r;
   });
   const staged = { asks: [] as { firstAnswerMs?: number; timeoutMs?: number }[] };
   const published: [string, SpellFinding[]][] = [];
@@ -132,6 +138,7 @@ function setup(
       if (opts.staged) {
         staged.asks.push({ firstAnswerMs: o?.firstAnswerMs, timeoutMs: o?.timeoutMs });
         if (o?.signal) suggestSignals.push(o.signal);
+        if (opts.late) await lateGate;
         o?.onPartial?.({
           status: "suggestions",
           complete: false,
@@ -139,9 +146,10 @@ function setup(
           suggestions: [{ word: "fix", kind: "edit", edits: 1 }],
         });
         const sig = o?.signal;
-        const aborted = new Promise<"abort">((r) =>
-          sig?.addEventListener("abort", () => r("abort")),
-        );
+        const aborted = new Promise<"abort">((r) => {
+          if (sig?.aborted) r("abort");
+          else sig?.addEventListener("abort", () => r("abort"));
+        });
         if ((await Promise.race([stagedGate.then(() => "done" as const), aborted])) === "abort")
           return { ok: false, error: { code: "cancelled", message: "request cancelled" } };
         return {
@@ -215,6 +223,7 @@ function setup(
     signals,
     suggestSignals,
     finish: () => finish(),
+    sendPartial: () => sendPartial(),
     staged,
     published,
     cleared,
@@ -435,6 +444,31 @@ describe("SpellController lifecycle", () => {
       expect(t.suggestSignals[0]?.aborted).toBe(true);
       await t.c.answered(doc, 0, "bad");
       expect(t.logs).toEqual([]);
+    });
+
+    describe("a first answer that arrives after the ask was ended is never shown", () => {
+      const ended: [string, (t: ReturnType<typeof setup>, menu: AbortController) => void][] = [
+        ["an edit", (t) => t.c.schedule({ ...doc, version: 2 }, undefined, edit)],
+        ["the menu being cancelled", (_t, menu) => menu.abort()],
+        ["the document closing", (t) => t.c.close(doc)],
+      ];
+      for (const [name, end] of ended)
+        it(`after ${name}`, async () => {
+          const t = setup({ staged: true, late: true });
+          t.c.schedule(doc, 0);
+          await vi.advanceTimersByTimeAsync(10);
+          const menu = new AbortController();
+          const pending = t.c.fixesFor(doc, 0, "bad", menu.signal);
+          await vi.advanceTimersByTimeAsync(10);
+          end(t, menu);
+          // The first answer comes after the ask was ended, before PanGloss's cancelled reply.
+          t.sendPartial();
+          const r = await pending;
+          expect(r?.stillLooking).toBeUndefined();
+          expect(r?.fixes ?? []).toEqual([]);
+          await t.c.answered(doc, 0, "bad");
+          expect(t.logs).toEqual([]);
+        });
     });
 
     it("the menu's own token ending does not cancel the request that is still looking", async () => {
