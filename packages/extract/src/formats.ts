@@ -1,5 +1,5 @@
 import type { CodeLanguage } from "./code.ts";
-import { FWMD_EXTENSION, isFwmdFile } from "./fwmd-file.ts";
+import { FWMD_EXTENSIONS, isFwmdFile } from "./fwmd-file.ts";
 import { jsonExtractor } from "./json.ts";
 import { fwmdExtractor, markdownExtractor } from "./markdown.ts";
 import { plainTextExtractor } from "./plain.ts";
@@ -22,7 +22,7 @@ interface Format {
 /** The one table of readable formats: extension and language id to reader. */
 const FORMATS: Format[] = [
   {
-    extensions: [FWMD_EXTENSION],
+    extensions: [...FWMD_EXTENSIONS],
     prose: true,
     reader: { extractor: fwmdExtractor },
   },
@@ -82,11 +82,11 @@ export const PROSE_DOCUMENT_SELECTOR: readonly DocumentFilterSpec[] = [
   );
 
 /**
- * File names that are never read although their extension has a reader. A `.fw.md` file's sidecar
+ * File names that are never read although their extension has a reader. A `.fw.md` or `.fwmd` file's sidecar
  * (`<name>.fw.md.json`, written by the tool that made the file) is JSON, not the user's text (#252); it is skipped here, in
  * the one table every reader goes through.
  */
-const NOT_TEXT = [`${FWMD_EXTENSION}.json`];
+const NOT_TEXT = FWMD_EXTENSIONS.map((e) => `${e}.json`);
 
 /**
  * The reader for a file: by the longest matching extension, else by language id; none for a name in `NOT_TEXT`. A

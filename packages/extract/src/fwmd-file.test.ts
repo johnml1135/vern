@@ -6,6 +6,9 @@ describe("isFwmdFile", () => {
     expect(hasFwmdExtension("a/b.fw.md")).toBe(true);
     expect(hasFwmdExtension("C:\\w\\B.FW.MD")).toBe(true);
     expect(hasFwmdExtension("b.md")).toBe(false);
+    expect(hasFwmdExtension("guide-tam.fwmd")).toBe(true);
+    expect(hasFwmdExtension("C:\\w\\B.FWMD")).toBe(true);
+    expect(hasFwmdExtension("b.fwmd.json")).toBe(false);
     expect(isFwmdFile("b.fw.md")).toBe(true);
     expect(isFwmdFile("b.md")).toBe(false);
   });

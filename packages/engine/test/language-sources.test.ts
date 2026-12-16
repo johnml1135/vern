@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -202,6 +203,27 @@ describe("the search's vernacular filter uses every source", () => {
     expect(await find("a.fw.md", fw, settings({ projectDefault: "swh" }))).toEqual(["kitabu"]);
     const mapped = { languages: [], languageMap: { "": ["swh"] } };
     expect(await find("a.fw.md", fw, settings({ config: mapped }))).toEqual(["kitabu", "unmarked"]);
+  });
+});
+
+describe("a .fwmd file is the same format as a .fw.md file (#487)", () => {
+  const text = readFileSync(join(import.meta.dirname, "fixtures/small.fwmd"), "utf8");
+  const find = (path: string) =>
+    findWordforms([{ path, text }], {
+      segmenter,
+      vernacular: vernacularFilter(["swh"], (file) => languageSourcesFor(settings(), file)),
+    }).then((r) => [...r.wordforms.keys()]);
+
+  it("sends the vernacular span to the grammar and none of the English prose", async () => {
+    expect(await find("guide.fwmd")).toEqual(["kitbau"]);
+    expect(await find("GUIDE.FWMD")).toEqual(["kitbau"]);
+    expect(await find("guide.fw.md")).toEqual(["kitbau"]);
+  });
+  it("has no file-level language and no project default, like .fw.md", () => {
+    expect(fileLanguages("guide.fwmd", text)).toBeUndefined();
+    expect(
+      languageSourcesFor(settings({ projectDefault: "swh" }), { path: "g.fwmd", text }),
+    ).toEqual({});
   });
 });
 

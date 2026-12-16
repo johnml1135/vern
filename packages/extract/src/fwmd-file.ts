@@ -1,8 +1,8 @@
 // Reading a `.fw.md` file (FieldWorks Linguistic Markdown) as one more format: what makes a file one, and the few
 // front-matter keys spell check, hover and search need. Nothing here writes, checks or renders one.
 
-/** The extension of an FWMD file. */
-export const FWMD_EXTENSION = ".fw.md";
+/** The extensions of an FWMD file: `.fw.md`, and `.fwmd` (the public tam sample's guide-tam.fwmd) as the same format. */
+export const FWMD_EXTENSIONS: readonly string[] = [".fw.md", ".fwmd"];
 
 /** The newest `fwmd:` version this reader understands; a newer file is read as plain Markdown. */
 const CURRENT_VERSION = 1;
@@ -25,11 +25,13 @@ function hasFwmdMarker(text: string): boolean {
 }
 
 /** Whether a path (either separator, any case) names an FWMD file by its extension. */
-export const hasFwmdExtension = (path: string): boolean =>
-  path.toLowerCase().endsWith(FWMD_EXTENSION);
+export const hasFwmdExtension = (path: string): boolean => {
+  const lower = path.toLowerCase();
+  return FWMD_EXTENSIONS.some((e) => lower.endsWith(e));
+};
 
 /**
- * Whether a file is FWMD: a `.fw.md` file, or any `.md` / `.markdown` file whose front matter says `fwmd: 1`. Pass the
+ * Whether a file is FWMD: a `.fw.md` or `.fwmd` file, or any `.md` / `.markdown` file whose front matter says `fwmd: 1`. Pass the
  * text when it is at hand; without it only the extension is known.
  */
 export function isFwmdFile(path: string, text?: string): boolean {

@@ -16,7 +16,7 @@ export {
   type Reader,
   SEARCHABLE_EXTENSIONS,
 } from "./formats.ts";
-export { FWMD_EXTENSION, fwmdFrontMatter, isFwmdFile } from "./fwmd-file.ts";
+export { FWMD_EXTENSIONS, fwmdFrontMatter, isFwmdFile } from "./fwmd-file.ts";
 export { jsonExtractor } from "./json.ts";
 export { fwmdExtractor, markdownExtractor } from "./markdown.ts";
 export {

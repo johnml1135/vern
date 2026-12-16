@@ -476,6 +476,8 @@ describe("FWMD language on spans and divs (#316)", () => {
 describe("the format table", () => {
   it("picks the longest extension, then the language id, else nothing", () => {
     expect(formatFor("a.fw.md")).toEqual({ extractor: fwmdExtractor });
+    expect(formatFor("a.fwmd")).toEqual({ extractor: fwmdExtractor });
+    expect(formatFor("a.fwmd.json")).toBeUndefined(); // the sidecar of a .fwmd file is not the user's text
     // The editor calls a .fw.md file Markdown now; the extension still decides.
     expect(formatFor("a.fw.md", "markdown")).toEqual({ extractor: fwmdExtractor });
     expect(formatFor("A.MD")).toEqual({ extractor: markdownExtractor });
@@ -490,6 +492,7 @@ describe("the format table", () => {
       extractor: markdownExtractor,
     });
     expect(SEARCHABLE_EXTENSIONS).toContain("md");
+    expect(SEARCHABLE_EXTENSIONS).toContain("fwmd");
     expect(SEARCHABLE_EXTENSIONS).not.toContain("fw.md");
   });
   it("never reads a .fw.md sidecar as text, whatever the language id (#252)", () => {

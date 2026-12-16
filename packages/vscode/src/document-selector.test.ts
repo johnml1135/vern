@@ -30,8 +30,8 @@ describe("the default document selector is the prose Vern reads (#224)", () => {
     for (const id of ids) expect(isSearchable("untitled", id), id).toBe(true);
   });
 
-  it("takes plain text, Markdown, .fw.md and USFM files", () => {
-    for (const e of ["txt", "md", "fw.md", "usfm", "sfm"])
+  it("takes plain text, Markdown, .fw.md, .fwmd and USFM files", () => {
+    for (const e of ["txt", "md", "fw.md", "fwmd", "usfm", "sfm"])
       expect(patterns, e).toContain(`**/*.${e}`);
     for (const id of ["plaintext", "markdown"]) expect(ids, id).toContain(id);
   });
