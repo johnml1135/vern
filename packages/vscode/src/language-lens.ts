@@ -1,6 +1,16 @@
-import { acceptedBreakdown, isFontName, type LanguageBreakdown, type LensSpan } from "@vern/engine";
+import {
+  acceptedBreakdown,
+  type BreakdownTally,
+  type Extraction,
+  isFontName,
+  type LanguageBreakdown,
+  type LanguageSources,
+  type LensSpan,
+  lensSpans,
+} from "@vern/engine";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
+import { inSlices, type SliceClock } from "./slices.ts";
 import type { AcceptedShare } from "./spell-controller.ts";
 import {
   type DecorationSpec,
@@ -31,6 +41,8 @@ export interface LensState {
 export interface LensDoc {
   readonly key: string;
   readonly version: number;
+  /** True once the document has closed (a `TextDocument`'s `isClosed`): a pass for it stops. */
+  readonly isClosed?: boolean;
 }
 
 export interface LensDeps<D extends LensDoc> {
@@ -39,7 +51,8 @@ export interface LensDeps<D extends LensDoc> {
   eligible(doc: D): boolean;
   /** The language of each span of `doc`; undefined when it cannot be read (no project, aborted). */
   spans(doc: D, signal: AbortSignal): Promise<readonly LensSpan[] | undefined>;
-  breakdown(spans: readonly LensSpan[]): LanguageBreakdown;
+  /** A fresh tally the controller feeds the spans to a slice at a time. */
+  tally(): BreakdownTally;
   publish(doc: D, state: LensState): void;
   clear(doc: D): void;
 }
@@ -111,17 +124,25 @@ export class LanguageLensController<D extends LensDoc> {
   async #run(doc: D, signal: AbortSignal): Promise<void> {
     const version = doc.version;
     const spans = await this.#deps.spans(doc, signal);
-    if (signal.aborted || doc.version !== version) return;
+    if (signal.aborted || doc.version !== version || doc.isClosed === true) return;
     if (!spans) {
       this.#states.delete(doc.key);
       this.#declared.delete(doc.key);
       this.#deps.clear(doc);
       return;
     }
+    const tally = this.#deps.tally();
+    // The sum over every span is made a slice at a time; a document edited, closed or re-run meanwhile gets nothing.
+    const done = await inSlices(
+      spans,
+      (slice) => void tally.add(slice),
+      () => signal.aborted || doc.version !== version || doc.isClosed === true,
+    );
+    if (!done) return;
     const declared: LensState = {
       version,
       spans,
-      breakdown: this.#deps.breakdown(spans),
+      breakdown: tally.result(),
       basis: "declared",
     };
     this.#declared.set(doc.key, declared);
@@ -149,6 +170,31 @@ export class LanguageLensController<D extends LensDoc> {
     this.#states.set(doc.key, state);
     this.#deps.publish(doc, state);
   }
+}
+
+/**
+ * `lensSpans` over every span of an extraction a slice at a time (a 5 MB Guide has 140,000, and one pass held the host
+ * for over 100 ms, #442). The spans are the same as one pass gives; `undefined` when `stale` says the text, the document
+ * or the run is gone, and then none of it is used.
+ */
+export async function lensSpansInSlices(
+  extraction: Pick<Extraction, "spans">,
+  sources: LanguageSources,
+  stale: () => boolean,
+  clock?: SliceClock,
+  size?: number,
+): Promise<LensSpan[] | undefined> {
+  const out: LensSpan[] = [];
+  const done = await inSlices(
+    extraction.spans,
+    (slice) => {
+      for (const x of lensSpans({ spans: slice }, sources)) out.push(x);
+    },
+    stale,
+    clock,
+    size,
+  );
+  return done ? out : undefined;
 }
 
 /** One quick pick row per language, primary first. */
@@ -202,7 +248,17 @@ export function vernacularSpans(
   if (vern.length === 0) return [];
   const analysis = ids("analysis");
   const matches = (l: string, of: readonly string[]) => of.some((id) => sameLanguageScript(l, id));
-  return spans.filter((s) => matches(s.language, vern) && !matches(s.language, analysis));
+  // The answer is the language's, not the span's: asked once for each language (#442).
+  const vernacular = new Map<string, boolean>();
+  const isVernacular = (l: string) => {
+    let v = vernacular.get(l);
+    if (v === undefined) {
+      v = matches(l, vern) && !matches(l, analysis);
+      vernacular.set(l, v);
+    }
+    return v;
+  };
+  return spans.filter((s) => isVernacular(s.language));
 }
 
 /** A document longer than this (characters) is decorated in the visible range only (the spell check's approach, #216). */
@@ -259,13 +315,19 @@ export function vernacularPlan(
   const plan = new Map<string, PlannedLook>();
   if (!spans) return plan;
   const vern = vernacularSpans(spans, writingSystems);
+  // A language has one look, so it is worked out once for the language and not once for each of 140,000 spans (#442).
+  const lookOfLanguage = new Map<string, { key: string; spec: DecorationSpec } | undefined>();
   for (const span of ranges ? spansInRanges(vern, ranges) : vern) {
-    const spec = decorationSpec(look.marks, fontFor(look, span.language));
-    if (isBlank(spec)) continue;
-    const key = JSON.stringify(spec);
-    const held = plan.get(key);
+    let own = lookOfLanguage.get(span.language);
+    if (own === undefined && !lookOfLanguage.has(span.language)) {
+      const spec = decorationSpec(look.marks, fontFor(look, span.language));
+      own = isBlank(spec) ? undefined : { key: JSON.stringify(spec), spec };
+      lookOfLanguage.set(span.language, own);
+    }
+    if (!own) continue;
+    const held = plan.get(own.key);
     if (held) held.spans.push(span);
-    else plan.set(key, { spec, spans: [span] });
+    else plan.set(own.key, { spec: own.spec, spans: [span] });
   }
   return plan;
 }

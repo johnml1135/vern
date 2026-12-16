@@ -1,9 +1,8 @@
 import {
+  BreakdownTally,
   extractFiles,
   frontMatterFonts,
   type LensSpan,
-  languageBreakdown,
-  lensSpans,
   parseAppearance,
   sourceLabel,
   type VernacularAppearance,
@@ -16,10 +15,12 @@ import {
   type LensDoc,
   type LensState,
   lensPickItems,
+  lensSpansInSlices,
   type VernacularLook,
   VernacularPainter,
   type WritingSystemKinds,
 } from "../language-lens.ts";
+import { inSlices, SLICE_ITEMS } from "../slices.ts";
 import type { AcceptedShare } from "../spell-controller.ts";
 import { languageStatus } from "../status.ts";
 import {
@@ -198,9 +199,15 @@ export function register(
         // The file's own front-matter font beats the project's for the same writing system.
         fonts: [frontMatterFonts(file.path, file.text), project?.fonts ?? {}],
       });
-      return lensSpans(e.extraction, read({ path: file.path, text: file.text }));
+      const sources = read({ path: file.path, text: file.text });
+      const version = doc.version;
+      return lensSpansInSlices(
+        e.extraction,
+        sources,
+        () => signal.aborted || doc.version !== version || doc.isClosed,
+      );
     },
-    breakdown: languageBreakdown,
+    tally: () => new BreakdownTally(),
     publish: (doc, state) => {
       docs.set(doc.key, doc);
       draw(doc, state);
@@ -243,16 +250,43 @@ export function register(
   function draw(doc: vscode.TextDocument, state: LensState | undefined): void {
     const shown = settings().enabled ? state : undefined;
     for (const [i, share] of (shown?.breakdown.shares ?? []).entries()) typeOf(share.language, i);
+    const ticket = (drawTickets.get(doc.uri.toString()) ?? 0) + 1;
+    drawTickets.set(doc.uri.toString(), ticket);
+    const spans = shown?.spans ?? [];
     for (const editor of deps.shown.textEditors(doc)) {
       painter.paint(doc, editor, state);
-      for (const [language, type] of types) {
-        const spans = (shown?.spans ?? []).filter((s) => s.language === language);
-        editor.setDecorations(
-          type,
-          spans.map((s) => rangeOf(doc, s)),
-        );
-      }
+      // A document of few spans is drawn here and now, as it always was.
+      if (spans.length <= SLICE_ITEMS)
+        for (const [language, type] of types)
+          editor.setDecorations(
+            type,
+            spans.filter((s) => s.language === language).map((s) => rangeOf(doc, s)),
+          );
     }
+    if (spans.length > SLICE_ITEMS && shown) void drawLens(doc, shown, ticket);
+  }
+
+  /** The newest `draw` of each document: an older, slower one gives up when it finds itself passed. */
+  const drawTickets = new Map<string, number>();
+
+  /** The lens of a large document: the ranges are made a slice at a time, and set only when all are made, for the text they were made from. */
+  async function drawLens(doc: vscode.TextDocument, state: LensState, ticket: number) {
+    const key = doc.uri.toString();
+    const ranges = new Map<string, vscode.Range[]>();
+    const done = await inSlices(
+      state.spans,
+      (slice) => {
+        for (const s of slice) {
+          const held = ranges.get(s.language);
+          if (held) held.push(rangeOf(doc, s));
+          else ranges.set(s.language, [rangeOf(doc, s)]);
+        }
+      },
+      () => doc.isClosed || doc.version !== state.version || drawTickets.get(key) !== ticket,
+    );
+    if (!done) return;
+    for (const editor of deps.shown.textEditors(doc))
+      for (const [language, type] of types) editor.setDecorations(type, ranges.get(language) ?? []);
   }
 
   const activeState = (): { doc: vscode.TextDocument; state: LensState } | undefined => {

@@ -99,7 +99,34 @@ export interface LanguageBreakdown {
 export const PRIMARY_MIN_SHARE = 0.9;
 
 export function languageBreakdown(spans: readonly LensSpan[]): LanguageBreakdown {
-  return breakdownOf(spans.map((s) => ({ language: s.language, chars: s.chars, units: 1 })));
+  return new BreakdownTally().add(spans).result();
+}
+
+/**
+ * `languageBreakdown` of the spans added so far, a slice at a time: a 5 MB Guide has 140,000 spans, and adding them in
+ * one go holds the extension host (#442). The result is the same however the spans are cut into slices.
+ */
+export class BreakdownTally {
+  readonly #by = new Map<string, { chars: number; spans: number }>();
+  #total = 0;
+
+  add(spans: readonly LensSpan[]): this {
+    for (const s of spans) this.#addUnits(s.language, s.chars, 1);
+    return this;
+  }
+
+  /** An accepted count (the same tally fed by words, not spans). */
+  #addUnits(language: string, chars: number, units: number): void {
+    const e = this.#by.get(language) ?? { chars: 0, spans: 0 };
+    e.chars += chars;
+    e.spans += units;
+    this.#by.set(language, e);
+    this.#total += chars;
+  }
+
+  result(): LanguageBreakdown {
+    return breakdownOfTotals(this.#by, this.#total);
+  }
 }
 
 /** Accepted word characters of one language, with how many word occurrences they came from. */
@@ -132,6 +159,13 @@ function breakdownOf(
     by.set(s.language, e);
     total += s.chars;
   }
+  return breakdownOfTotals(by, total);
+}
+
+function breakdownOfTotals(
+  by: ReadonlyMap<string, { chars: number; spans: number }>,
+  total: number,
+): LanguageBreakdown {
   const shares = [...by]
     .map(([language, e]) => ({
       language,
