@@ -55,6 +55,21 @@ const childPeakMb = () => {
   return best;
 };
 
+// CPU seconds (user + system) of this process and of its PanGloss child, so a busy machine does not hide a change.
+const cpuNow = () => {
+  const own = process.cpuUsage();
+  let child = 0;
+  for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
+    try {
+      const f = readFileSync(`/proc/${pid}/stat`, "utf8");
+      const rest = f.slice(f.lastIndexOf(")") + 2).split(" ");
+      if (Number(rest[1]) !== process.pid) continue;
+      child += (Number(rest[11]) + Number(rest[12])) / 100;
+    } catch {}
+  }
+  return { node: (own.user + own.system) / 1e6, pg: child };
+};
+
 try {
   const loaded = await engine.loadProject(fwdata);
   if (!loaded.ok) throw new Error(loaded.error.message);
@@ -115,8 +130,9 @@ try {
   }
   const text = `${lines.join("\n")}\n`;
   const words = LINES * PER_LINE;
+  const distinct = new Set(text.split(/\s+/)).size;
   console.log(
-    `document: ${LINES} lines, ${words} words, ${(text.length / 1e6).toFixed(2)} M chars, ${spoiled} spoiled`,
+    `document: ${LINES} lines, ${words} words, ${(text.length / 1e6).toFixed(2)} M chars, ${spoiled} spoiled, ${distinct} distinct words`,
   );
 
   const spell = new SpellEngine(engine);
@@ -228,12 +244,28 @@ try {
   ]);
   const editMs = await quiet(t1);
   console.log(`re-check after one-word edit in the middle: ${editMs.toFixed(0)} ms`);
+  const c0 = cpuNow();
   const t2 = performance.now();
   controller.refresh([{ ...doc, version: 2, text: edited }]);
   const refreshMs = await quiet(t2);
+  const c1 = cpuNow();
+  const refreshCpu = { node: c1.node - c0.node, pg: c1.pg - c0.pg };
   console.log(`re-check after refresh of the whole file: ${refreshMs.toFixed(0)} ms`);
   console.log(
-    `RESULT ${JSON.stringify({ first: Math.round(firstFinding ?? -1), whole: Math.round(end), edit: Math.round(editMs), refresh: Math.round(refreshMs), rssMb: Math.round(peak.rss / 1048576), pgMb: Math.round(childPeakMb()) })}`,
+    `refresh CPU: node ${refreshCpu.node.toFixed(1)} s, PanGloss ${refreshCpu.pg.toFixed(1)} s`,
+  );
+  // A quick-fix ask for one wrong word, then the same ask again (a repeat).
+  const probe = edited.split(/\s+/).find((w) => w.endsWith("x")) ?? "";
+  const ask = async () => {
+    const a = performance.now();
+    await spell.suggestions(probe);
+    return Math.round(performance.now() - a);
+  };
+  const askFirst = await ask();
+  const askRepeat = await ask();
+  console.log(`quick-fix ask: first ${askFirst} ms, repeat ${askRepeat} ms`);
+  console.log(
+    `RESULT ${JSON.stringify({ first: Math.round(firstFinding ?? -1), whole: Math.round(end), edit: Math.round(editMs), refresh: Math.round(refreshMs), rssMb: Math.round(peak.rss / 1048576), pgMb: Math.round(childPeakMb()), distinct, refreshCpuNode: Math.round(refreshCpu.node * 10) / 10, refreshCpuPg: Math.round(refreshCpu.pg * 10) / 10, totalCpu: cpuNow(), askFirst, askRepeat })}`,
   );
   console.log(
     `peak RSS: this process ${(peak.rss / 1048576).toFixed(0)} MB, PanGloss ${childPeakMb().toFixed(0)} MB`,
