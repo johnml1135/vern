@@ -121,8 +121,8 @@ describe("markdown", () => {
 });
 
 describe("fwmd", () => {
-  it("extracts the mixed-scripts guide with language runs and no attribute syntax", () => {
-    const raw = readFileSync(join(here, "../../fwmd/test/guides/mixed-scripts.fw.md"), "utf8");
+  it("extracts the mixed-scripts .fw.md file with language runs and no attribute syntax", () => {
+    const raw = readFileSync(join(here, "fixtures/mixed-scripts.fw.md"), "utf8");
     const spans = fwmdExtractor.extract(raw).spans;
     const find = (t: string) => spans.find((s) => s.text === t);
     expect(find("GDR-30 Loanwords from Arabic")).toBeDefined();
@@ -476,7 +476,8 @@ describe("FWMD language on spans and divs (#316)", () => {
 describe("the format table", () => {
   it("picks the longest extension, then the language id, else nothing", () => {
     expect(formatFor("a.fw.md")).toEqual({ extractor: fwmdExtractor });
-    expect(formatFor("untitled", "fwmd")).toEqual({ extractor: fwmdExtractor });
+    // The editor calls a .fw.md file Markdown now; the extension still decides.
+    expect(formatFor("a.fw.md", "markdown")).toEqual({ extractor: fwmdExtractor });
     expect(formatFor("A.MD")).toEqual({ extractor: markdownExtractor });
     expect(formatFor("a.ts")).toEqual({ code: "typescript" });
     expect(formatFor("untitled", "python")).toEqual({ code: "python" });
@@ -491,8 +492,8 @@ describe("the format table", () => {
     expect(SEARCHABLE_EXTENSIONS).toContain("md");
     expect(SEARCHABLE_EXTENSIONS).not.toContain("fw.md");
   });
-  it("never reads a Guide working copy's sidecar as text, whatever the language id (#252)", () => {
-    expect(formatFor("guide-working-copies/phonology.fw.md.json")).toBeUndefined();
+  it("never reads a .fw.md sidecar as text, whatever the language id (#252)", () => {
+    expect(formatFor("notes/phonology.fw.md.json")).toBeUndefined();
     expect(formatFor("C:\\w\\Phonology.FW.MD.JSON", "json")).toBeUndefined();
     expect(isSearchable("a/b.fw.md.json")).toBe(false);
     // Other JSON stays readable, including a name that only ends alike.

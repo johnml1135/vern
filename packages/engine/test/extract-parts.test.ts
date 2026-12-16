@@ -23,7 +23,7 @@ describe("a large Markdown file is read in parts with the event loop turning bet
     expect(got).toEqual([]);
   }, 30_000);
 
-  it("a 5 MB FWMD Guide with fenced glosses is read without the host stopping for more than 250 ms (#264)", async () => {
+  it("a 5 MB .fw.md file with fenced glosses is read without the host stopping for more than 250 ms (#264)", async () => {
     const block = `[மரம் வீடு house]{lang=ta}\n\n\`\`\`{.gloss}\n\\tx-ta  மரம் வீடு\n\n\\ft-en  tree house\n\`\`\`\n\n`;
     const text = `---\nfwmd: 1\nvernacular: ta\n---\n\n${block.repeat(Math.ceil(5_000_000 / block.length))}`;
     // The loop's own lateness, as the extension host's heartbeat measures it. The quietest of three reads: a busy
