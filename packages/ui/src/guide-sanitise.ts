@@ -59,6 +59,9 @@ const CLASSES = new Set([
 /** Ids belong to the plugin's own example blocks (a link `[(1)](#id)` needs them); the page owns the rest. */
 const ID_TAGS = new Set(["div", "pre"]);
 const RESERVED_IDS = new Set(["root", "app", "body", "main"]);
+/** `guid-<guid>` is the anchor of a Guide section (GuideView writes it); an author's id never takes one. */
+const GUID_ANCHOR = /^guid-/i;
+const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const ENTITIES: Record<string, string> = {
   amp: "&",
@@ -128,9 +131,12 @@ function attribute(
       return ID_TAGS.has(tag) &&
         /\bexample\b|\bgloss-invalid\b/.test(classes ?? "") &&
         /^[A-Za-z][A-Za-z0-9_.:-]*$/.test(value) &&
-        !RESERVED_IDS.has(value.toLowerCase())
+        !RESERVED_IDS.has(value.toLowerCase()) &&
+        !GUID_ANCHOR.test(value)
         ? value
         : undefined;
+    case "data-guid":
+      return tag === "a" && GUID.test(value) ? value : undefined;
     case "colspan":
     case "rowspan":
       return (tag === "td" || tag === "th") && /^\d{1,3}$/.test(value) ? value : undefined;
@@ -167,10 +173,17 @@ export function sanitiseGuideHtml(html: string): string {
       ? attribute(tag, "class", found.get("class") ?? "", undefined)
       : undefined;
     const out: string[] = [];
+    // A link to FieldWorks data jumps to the section that carries the guid: the address is written from the guid,
+    // never taken from the author, so it stays on the page.
+    const guid = found.has("data-guid")
+      ? attribute(tag, "data-guid", found.get("data-guid") ?? "", undefined)
+      : undefined;
     for (const [name, raw] of found) {
+      if (name === "href" && guid !== undefined) continue;
       const v = name === "class" ? classValue : attribute(tag, name, raw, classValue);
       if (v !== undefined) out.push(` ${name}="${esc(v)}"`);
     }
+    if (guid !== undefined) out.push(` href="#guid-${esc(guid)}"`);
     return `<${tag}${out.join("")}>`;
   });
 }

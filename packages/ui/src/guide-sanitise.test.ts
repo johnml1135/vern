@@ -92,6 +92,28 @@ describe("Guide text cannot set what the page owns", () => {
   });
 });
 
+describe("a link to FieldWorks data keeps its jump to the section", () => {
+  const GUID = "7d2c9a10-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+  it("writes #guid-<guid> from a well-formed guid, and no other address", () => {
+    const html = draw(`[Sec](/grammar/Sec){.name guid=${GUID}}\n`);
+    expect(html).toContain(`href="#guid-${GUID}"`);
+    expect(html).toContain(`data-guid="${GUID}"`);
+    expect(html).not.toContain("/grammar/Sec");
+  });
+  it("drops a guid that is not well formed, and an address the author sets beside it", () => {
+    const bad = draw('[Sec](/grammar/Sec){.name guid="not a guid\\"x"}\n');
+    expect(bad).not.toContain("href");
+    expect(bad).not.toContain("data-guid");
+    const set = draw(`[Sec](/grammar/Sec){guid=${GUID} href="javascript:alert(1)"}\n`);
+    expect(set).toContain(`href="#guid-${GUID}"`);
+    expect(set).not.toContain("javascript");
+  });
+  it("keeps the guid- id prefix for the section anchors: an example block cannot take one", () => {
+    const html = draw("::: {#guid-abc .example}\n\ntext\n\n:::\n");
+    expect(html).not.toContain('id="guid-abc"');
+  });
+});
+
 describe("sanitiseGuideHtml on any HTML", () => {
   it("removes scripts, comments, unknown tags, srcset, handlers and odd quoting", () => {
     const out = sanitiseGuideHtml(

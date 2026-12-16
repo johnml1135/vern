@@ -219,6 +219,29 @@ expect: kind=plural
     expect(il.querySelector("tr.tx td")?.getAttribute("lang")).toBe("qaa");
   });
 
+  it("a link to FieldWorks data jumps to the section that carries its guid", () => {
+    const guid = "7d2c9a10-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
+    const doc = parseGuideExport(
+      `---\nfwmd: 1\nrecord: /lists/GDR/GDR-1\nguid: ${guid}\n---\n\n::: {field=title}\nOne\n:::\n`,
+    );
+    const link = parse(
+      `---\nfwmd: 1\nvernacular: seh\nanalysis: en\n---\n\nSee [One](/grammar/One){.name guid=${guid}}.\n`,
+      { tableStyles },
+    );
+    const { container } = render(
+      <>
+        <GuideView document={link} />
+        <GuideView document={doc} />
+      </>,
+    );
+    const href = container.querySelector("a[data-guid]")?.getAttribute("href");
+    expect(href).toBe(`#guid-${guid}`);
+    // The jump lands on the section's own anchor.
+    expect(
+      container.querySelector(`[id="${(href ?? "").slice(1)}"]`)?.getAttribute("data-block"),
+    ).not.toBeNull();
+  });
+
   it("gives a section heading its guid as an anchor", () => {
     const doc = parseGuideExport(
       "---\nfwmd: 1\nrecord: /lists/GDR/GDR-1\nguid: abc-1\n---\n\n::: {field=title}\nOne\n:::\n",

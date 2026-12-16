@@ -45,7 +45,7 @@ Press **Run checks** at the top of the preview.
 
 ## Right-to-left text
 
-A word marked `[x]{lang=ar}` and the cells of an Arabic example are drawn right to left in the language's font; the engine's note for the example sits under it.
+A word marked `[x]{lang=ar}` is drawn right to left in the language's font. In an Arabic example, the letters of each word run right to left inside its cell, but the columns follow the order you wrote them, left to right, as the FWMD standard specifies (its `l2-gloss-rtl` case); the engine's note for the example sits under it.
 
 ![Right-to-left: an Arabic word in a paragraph and an Arabic example, light theme](img/fwmd-preview-rtl.light.png)
 
