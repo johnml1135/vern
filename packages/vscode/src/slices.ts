@@ -20,7 +20,7 @@ const realClock: SliceClock = { now: () => performance.now(), yield: yieldToLoop
  */
 export async function inSlices<T>(
   items: readonly T[],
-  work: (slice: readonly T[]) => void,
+  work: (slice: T[]) => void,
   stale: () => boolean,
   clock: SliceClock = realClock,
   size: number = SLICE_ITEMS,

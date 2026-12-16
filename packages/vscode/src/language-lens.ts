@@ -1,13 +1,13 @@
 import {
   acceptedBreakdown,
   type BreakdownTally,
-  type Extraction,
   isFontName,
   type LanguageBreakdown,
   type LanguageSources,
   type LensSpan,
   lensSpans,
 } from "@vern/engine";
+import type { Extraction } from "@vern/extract";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
 import { inSlices, type SliceClock } from "./slices.ts";
