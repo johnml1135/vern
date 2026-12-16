@@ -383,6 +383,7 @@ export class SpellController<D extends SpellDoc> {
   readonly #suggesting = new Map<string, Set<AbortController>>();
 
   #cancelSuggests(key: string): void {
+    for (const k of this.#finished) if (k.startsWith(`${key}\0`)) this.#finished.delete(k);
     const open = this.#suggesting.get(key);
     if (!open) return;
     this.#suggesting.delete(key);
@@ -867,14 +868,27 @@ export class SpellController<D extends SpellDoc> {
     try {
       const spell = await this.#deps.spellOf(f.project);
       if (!spell) return { finding: f, fixes: [], ...none };
-      const r = await this.#fixesOf(doc, f, word, spell, own.signal, none, (p) => {
-        rest = p;
-        this.#answering.set(this.#askKey(doc, start, word), p);
-        void p.finally(() => {
-          if (this.#answering.get(this.#askKey(doc, start, word)) === p)
-            this.#answering.delete(this.#askKey(doc, start, word));
-        });
-      });
+      const key = this.#askKey(doc, start, word);
+      const r = await this.#fixesOf(
+        doc,
+        f,
+        word,
+        spell,
+        own.signal,
+        none,
+        !this.#finished.has(key),
+        (p) => {
+          rest = p;
+          void p.then(() => {
+            if (!own.signal.aborted) this.#finished.add(key);
+          });
+          this.#answering.set(this.#askKey(doc, start, word), p);
+          void p.finally(() => {
+            if (this.#answering.get(this.#askKey(doc, start, word)) === p)
+              this.#answering.delete(this.#askKey(doc, start, word));
+          });
+        },
+      );
       return r;
     } finally {
       signal?.removeEventListener("abort", onOuter);
@@ -885,6 +899,9 @@ export class SpellController<D extends SpellDoc> {
 
   // The final answers still on their way after a first answer was shown, by document, place and word.
   readonly #answering = new Map<string, Promise<unknown>>();
+  // Words whose final answer came after a first answer was shown: asked again without a first answer, so the entry
+  // does not come back for a word PanGloss gave up on (the final of a stopped search is not kept by PanGloss).
+  readonly #finished = new Set<string>();
 
   #askKey(doc: D, start: number, word: string): string {
     return `${doc.key}\0${start}\0${word}`;
@@ -892,8 +909,9 @@ export class SpellController<D extends SpellDoc> {
 
   /**
    * Resolves when PanGloss's final answer for this word is in (or the ask was cancelled), at once when none is
-   * on its way. The "Still looking..." entry waits on it, then opens the menu again: PanGloss keeps a finished
-   * answer, so the second ask is answered from its cache.
+   * on its way. The "Still looking..." entry waits on it, then opens the menu again: PanGloss may keep a finished
+   * answer (it does not for one that stopped at its deadline); the second ask is made without a first answer, so it ends in
+   * the final one and the entry is not shown again.
    */
   answered(doc: D, start: number, word: string): Promise<void> {
     return (this.#answering.get(this.#askKey(doc, start, word)) ?? Promise.resolve()).then(
@@ -909,6 +927,7 @@ export class SpellController<D extends SpellDoc> {
     spell: SpellEngine,
     signal: AbortSignal,
     none: { stems: StemOption[]; other: boolean; edit: boolean },
+    staged: boolean,
     keep: (rest: Promise<unknown>) => void,
   ) {
     const port = f.category === "notRecognized" ? this.#deps.addedStems : undefined;
@@ -925,9 +944,11 @@ export class SpellController<D extends SpellDoc> {
       word,
       signal,
       await this.#suggestLanguages(f, spell),
-      (partial) => {
-        if (!signal.aborted) firstIn(partial);
-      },
+      staged
+        ? (partial) => {
+            if (!signal.aborted) firstIn(partial);
+          }
+        : undefined,
     );
     const raced = await Promise.race([final, first]);
     // An ask ended meanwhile (an edit, a cancel, a close) shows nothing, whichever answer won the race.

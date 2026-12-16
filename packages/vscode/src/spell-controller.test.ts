@@ -86,6 +86,7 @@ function setup(
   const lateGate = new Promise<void>((r) => {
     sendPartial = r;
   });
+  const suggestOnPartial: boolean[] = [];
   const staged = { asks: [] as { firstAnswerMs?: number; timeoutMs?: number }[] };
   const published: [string, SpellFinding[]][] = [];
   const cleared: string[] = [];
@@ -138,6 +139,7 @@ function setup(
       if (opts.staged) {
         staged.asks.push({ firstAnswerMs: o?.firstAnswerMs, timeoutMs: o?.timeoutMs });
         if (o?.signal) suggestSignals.push(o.signal);
+        suggestOnPartial.push(o?.onPartial !== undefined);
         if (opts.late) await lateGate;
         o?.onPartial?.({
           status: "suggestions",
@@ -224,6 +226,7 @@ function setup(
     suggestSignals,
     finish: () => finish(),
     sendPartial: () => sendPartial(),
+    suggestOnPartial,
     staged,
     published,
     cleared,
@@ -434,6 +437,22 @@ describe("SpellController lifecycle", () => {
       expect(r?.stillLooking).toBe(true);
       // Nothing is waited for once the final answer is in.
       await t.c.answered(doc, 0, "bad");
+    });
+
+    it("a word whose final answer came is asked again without a first answer, so the entry does not come back", async () => {
+      const t = setup({ staged: true });
+      const r = await first(t);
+      expect(r?.stillLooking).toBe(true);
+      t.finish();
+      await t.c.answered(doc, 0, "bad");
+      // PanGloss does not keep an answer that stopped at its deadline: the second ask runs again, plain, to its final one.
+      const again = await t.c.fixesFor(doc, 0, "bad");
+      expect(again?.stillLooking).toBeUndefined();
+      expect(again?.fixes.map((x) => x.replacement)).toEqual(["fix", "fix2"]);
+      expect(t.suggestOnPartial).toEqual([true, false]);
+      // An edit forgets it: the next ask is staged again.
+      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      expect(await t.c.answered(doc, 0, "bad")).toBeUndefined();
     });
 
     it("an edit cancels the request that is still looking, and answered() then returns", async () => {
