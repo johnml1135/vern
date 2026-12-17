@@ -52,6 +52,10 @@ export const OPEN_A_FOLDER =
  * The entry that comes with PanGloss's first answer while it is still looking (#447). VS Code cannot refresh a menu
  * that is open, so the entry says what to do: choosing it waits for the final answer and opens the menu again.
  */
+/** Shown disabled in the menu of a word with markup inside it (#472), where no replacement is offered. */
+export const MARKUP_NO_FIX_TITLE = "Fix to... (not offered: this word has markup inside it)";
+export const MARKUP_NO_FIX_REASON =
+  "A replacement would delete the markup or note inside the word. Change the spelling by hand.";
 export const STILL_LOOKING_TITLE = "Still looking... (choose this to see the full list)";
 
 export const EDIT_ADDED_TITLE = `Edit the words added to the grammar ${FOR_LINGUISTS}...`;

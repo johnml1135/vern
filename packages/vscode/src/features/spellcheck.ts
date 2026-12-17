@@ -46,6 +46,8 @@ import { nextFinding, previousFinding, windowIndexes } from "../spell-window.ts"
 import {
   addOtherTitle,
   EDIT_ADDED_TITLE,
+  MARKUP_NO_FIX_REASON,
+  MARKUP_NO_FIX_TITLE,
   OPEN_A_FOLDER,
   STILL_LOOKING_TITLE,
   showDetailsTitle,
@@ -489,6 +491,43 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     );
   }
 
+  /**
+   * A word with markup inside it (#472): the file's text is not the word, so a replacement would delete the markup or
+   * a note. "This word is fine" and the details change no text and are offered; the menu says why there is no fix.
+   */
+  function markupActions(
+    doc: vscode.TextDocument,
+    d: vscode.Diagnostic,
+    root: string | undefined,
+  ): vscode.CodeAction[] {
+    const start = doc.offsetAt(d.range.start);
+    const f = controller.findingAt(asDoc(doc), start, doc.offsetAt(d.range.end));
+    if (!f || doc.getText(d.range) === f.word) return [];
+    const why = new vscode.CodeAction(MARKUP_NO_FIX_TITLE, vscode.CodeActionKind.QuickFix);
+    why.diagnostics = [d];
+    why.disabled = { reason: MARKUP_NO_FIX_REASON };
+    const fine = new vscode.CodeAction(
+      root
+        ? wordIsFineTitle(f.word, vscode.workspace.asRelativePath(wordsFilePath(root, f.lang)))
+        : wordIsFineNoFolderTitle(f.word),
+      vscode.CodeActionKind.QuickFix,
+    );
+    fine.diagnostics = [d];
+    fine.command = {
+      command: ADD_WORD_COMMAND,
+      title: "This word is fine",
+      arguments: [doc.uri, f.lang, f.word],
+    };
+    const show = new vscode.CodeAction(showDetailsTitle(f.word), vscode.CodeActionKind.QuickFix);
+    show.diagnostics = [d];
+    show.command = {
+      command: SHOW_ANALYSIS_COMMAND,
+      title: "Show analysis",
+      arguments: [{ word: f.word, project: f.project }],
+    };
+    return [why, fine, show];
+  }
+
   const provider: vscode.CodeActionProvider = {
     async provideCodeActions(doc, _range, ctx, token) {
       const abort = new AbortController();
@@ -504,7 +543,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             doc.getText(d.range),
             abort.signal,
           );
-          if (!r) continue;
+          if (!r) {
+            actions.push(...markupActions(doc, d, root));
+            continue;
+          }
           for (const fix of r.fixes) {
             const a = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
             a.diagnostics = [d];

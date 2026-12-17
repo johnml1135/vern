@@ -521,6 +521,33 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(all?.edit?.edits.map((e) => e[1])).toEqual(["kitabu", "kitabu"]);
   });
 
+  it.each([
+    ["markdown emphasis", "pa**lab**ra", "palabra"],
+    ["a USFM character marker", "pa\\+w lab\\+w*ra", "palabra"],
+  ])("offers This word is fine for a word with %s inside it (#472)", async (_n, text, word) => {
+    setup(undefined, [{ text: word, start: 0, end: text.length, project: "/p" }]);
+    h.state.root = "/ws";
+    const d = mkDoc("a.txt", 1, text);
+    const diags = (await shown(d)) as never[];
+    expect(diags).toHaveLength(1);
+    const acts = (await h.state.provider?.provideCodeActions(
+      d,
+      undefined,
+      { diagnostics: [diags[0]], only: undefined },
+      { onCancellationRequested: () => {} },
+    )) as {
+      title: string;
+      command?: { command: string; arguments: unknown[] };
+      edit?: unknown;
+      disabled?: { reason: string };
+    }[];
+    const fine = acts.find((a) => a.command?.command === "vern.spell.addWord");
+    expect(fine?.command?.arguments?.[2]).toBe(word);
+    // No replacement is offered, and the menu says why.
+    expect(acts.some((a) => a.edit)).toBe(false);
+    expect(acts.find((a) => a.disabled)?.title).toContain("markup");
+  });
+
   it("orders the menu: Fix to (5), This word is fine, Add stem (3), Other, Edit added words", async () => {
     const noun = {
       id: `sig_${"a".repeat(64)}`,

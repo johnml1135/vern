@@ -863,6 +863,15 @@ export class SpellController<D extends SpellDoc> {
   }
 
   /**
+   * The finding that fills `[start, end)` exactly, whatever the text there reads (#472). A word with markup inside it
+   * (an entity, an emphasis, a character marker) reads differently in the file than as the word, so `fixesFor` does not
+   * match it; the menu still offers what changes no text.
+   */
+  findingAt(doc: D, start: number, end: number): SpellFinding | undefined {
+    return this.#found.get(doc.key)?.find((x) => x.start === start && x.end === end);
+  }
+
+  /**
    * The finding at `start` (the text is `word`) with its menu: Fix to... (at most 5), Add stem... (at most 3),
    * `other` (the form), `edit` (the roots file). This is the only place `suggest` and `stems` are asked, together
    * under one deadline, and not for a wrong-script word, whose fix came with the verdict. The Added stem entries
