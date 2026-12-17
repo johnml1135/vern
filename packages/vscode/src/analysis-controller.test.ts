@@ -1,7 +1,7 @@
 import type { AnalyzeOptions, Result, WordAnalysis } from "@vern/engine";
 import { EnginePool, FakeEngine } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AnalysisController, type Analyzer } from "./analysis-controller.ts";
+import { AnalysisController, type Analyzer, caretOrigin } from "./analysis-controller.ts";
 
 const result = (word: string, detail: "full" | "light"): WordAnalysis => ({
   word,
@@ -127,6 +127,22 @@ describe("cursor following", () => {
     engine.release();
     await shown;
     expect(c.state.analysis?.word).toBe("waefrathi");
+  });
+
+  it("a caret event from the command's origin raised while the panel opens is not a move", async () => {
+    const { c, engine } = setup();
+    engine.peek = (word) => result(word, "full");
+    // The panel opens after the answer, as showAnalysis does; its caret events arrive then.
+    const opened = vi.fn(() => c.cursor("membaca", undefined, c.asked, "doc#1:0-1:0"));
+    await c.showNow("waefrathi", undefined, "doc#1:0-1:0", opened);
+    expect(opened).toHaveBeenCalled();
+    expect(c.state.analysis?.word).toBe("waefrathi");
+  });
+
+  it("caretOrigin names the document and the selection", () => {
+    expect(caretOrigin("file:///a.txt", { line: 1, character: 2 }, { line: 3, character: 4 })).toBe(
+      "file:///a.txt#1:2-3:4",
+    );
   });
 
   it("a real move to another place during a slow answer wins", async () => {

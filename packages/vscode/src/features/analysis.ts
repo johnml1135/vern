@@ -21,7 +21,7 @@ import {
   type SelectionState,
 } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { AnalysisController, type Target } from "../analysis-controller.ts";
+import { AnalysisController, caretOrigin, type Target } from "../analysis-controller.ts";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverHtml, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
@@ -313,8 +313,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }
     syncGrammar();
     // Computed before the panel opens, so the page's first request already has the answer.
-    await controller.showNow(target.word, target.project, originOf(vscode.window.activeTextEditor));
-    openPanel();
+    // The panel opens while the request is still pending: the caret events its opening raises are the command's own.
+    await controller.showNow(
+      target.word,
+      target.project,
+      originOf(vscode.window.activeTextEditor),
+      openPanel,
+    );
   }
 
   /** Every word of the active document in a plain parse (L1). */
@@ -343,10 +348,12 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       return;
     }
     syncGrammar();
-    openPanel();
     const only = words[0];
+    // Taken before the panel opens, which may change the active editor.
+    const origin = originOf(vscode.window.activeTextEditor);
+    openPanel();
     if (only && words.length === 1 && scope === "selection")
-      await controller.showNow(only.word, only.project, originOf(vscode.window.activeTextEditor));
+      await controller.showNow(only.word, only.project, origin);
     else await controller.selection(words, { scope });
   }
 
@@ -358,7 +365,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   function originOf(editor: vscode.TextEditor | undefined): string | undefined {
     if (!editor) return undefined;
     const { start, end } = editor.selection;
-    return `${editor.document.uri.toString()}#${start.line}:${start.character}-${end.line}:${end.character}`;
+    return caretOrigin(editor.document.uri.toString(), start, end);
   }
 
   /** Caret or selection moved: after a pause, read the word or words there and show them. */

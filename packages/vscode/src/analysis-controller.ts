@@ -122,12 +122,16 @@ export class AnalysisController {
     word: string,
     project?: string,
     origin?: string,
+    /** Runs once the answer is in, while the request still counts as pending (a panel opening here raises echoes). */
+    afterAnswer?: () => void,
   ): Promise<WordAnalysis | undefined> {
     this.#asked++;
     this.#pending.push(origin);
     this.clearTimer();
     try {
-      return await this.show1(word, project);
+      const answer = await this.show1(word, project);
+      afterAnswer?.();
+      return answer;
     } finally {
       this.#pending.splice(this.#pending.indexOf(origin), 1);
     }
@@ -331,4 +335,13 @@ export class AnalysisController {
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
   }
+}
+
+/** Where a command was made from: a document and a selection. Caret events from the same place are the command's own. */
+export function caretOrigin(
+  uri: string,
+  start: { line: number; character: number },
+  end: { line: number; character: number },
+): string {
+  return `${uri}#${start.line}:${start.character}-${end.line}:${end.character}`;
 }
