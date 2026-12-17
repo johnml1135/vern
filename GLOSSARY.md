@@ -42,3 +42,17 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 
 **grammar pack**: The compiled **grammar** file the **engine** reads (`.pgpack`). Built from a **project**, never written by vern. Avoid: "pack" alone, "dictionary".
+
+## Document checking
+
+**block**: A structural chunk of a document (such as a Markdown paragraph or fence, or a USFM paragraph) used as the unit of reading and checking. A block may contain zero or more **spans** and is identified by its text and what it depends on. Avoid: "chunk", "slice", "segment".
+
+**verdict**: The **engine**'s answer for a single word (such as accepted, misspelled, wrong-script, or incomplete). Avoid: "finding", "result".
+
+**finding**: A surfaced spelling issue at a position in a **block**, derived from a finished **verdict** and kept only while the document is open. Avoid: "verdict", "error", "diagnostic".
+
+**render memo**: The in-memory **findings** kept for the **blocks** of one open document so the editor can draw marks and show the known-word share without re-asking the **engine** on every edit. Never stored on disk; dropped when the block or document closes or the **grammar stamp** changes. Avoid: "verdict cache", "spell cache".
+
+**grammar stamp**: A token from the **engine** that changes whenever the loaded **grammar**, **Added stems**, or engine state that can affect **verdicts** changes, invalidating open-document **render memos**. Avoid: "fingerprint" (for the live stamp), "version".
+
+**typing hold-back**: Hiding a **finding**'s mark while a person is actively editing that word, without discarding the underlying **finding**. Avoid: "caret suppression".
