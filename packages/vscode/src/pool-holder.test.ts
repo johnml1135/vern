@@ -98,4 +98,46 @@ describe("PoolHolder", () => {
     await expect(holder.get()).rejects.toThrow("download failed");
     expect(await holder.get()).toBe(7);
   });
+
+  it("stop (#494): a build in flight is disposed on arrival, late callers get nothing and start nothing", async () => {
+    const { holder, pools, gates } = setup();
+    const early = holder.get();
+    await holder.stop();
+    const late = holder.get(); // a request that comes after the close
+    expect(await late).toBeUndefined();
+    gates[0]?.(); // the start that was in flight finishes
+    expect(await early).toBeUndefined();
+    expect(pools).toHaveLength(1); // no second process was started
+    expect(pools[0]?.disposed).toBe(true);
+    expect(holder.current()).toBeUndefined();
+    expect(holder.stopped).toBe(true);
+  });
+
+  it("resume builds again after a stop", async () => {
+    const { holder, pools, gates } = setup();
+    await holder.stop();
+    holder.resume();
+    const a = holder.get();
+    gates[0]?.();
+    expect(await a).toBe(0);
+    expect(pools).toHaveLength(1);
+    expect(holder.stopped).toBe(false);
+  });
+
+  it("a reset after a stop does not bring it back", async () => {
+    const { holder, pools } = setup();
+    await holder.stop();
+    await holder.reset();
+    expect(await holder.get()).toBeUndefined();
+    expect(pools).toHaveLength(0);
+  });
+
+  it("a holder that was never stopped builds on the first get (a project found at start)", async () => {
+    const { holder, pools, gates } = setup();
+    expect(holder.stopped).toBe(false);
+    const a = holder.get();
+    gates[0]?.();
+    expect(await a).toBe(0);
+    expect(pools).toHaveLength(1);
+  });
 });

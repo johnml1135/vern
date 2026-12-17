@@ -400,7 +400,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
           ok: false as const,
           error: { message: e instanceof Error ? e.message : String(e) },
         }));
-        if (!r || token.isCancellationRequested) return undefined;
+        // The project may have been closed while the answer was being read: nothing is drawn then (#494).
+        if (!r || token.isCancellationRequested || !hasProject()) return undefined;
         if (!r.ok)
           return new vscode.Hover(new vscode.MarkdownString(`Vern: ${md(r.error.message)}`), range);
         const a = r.value;

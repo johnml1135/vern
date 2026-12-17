@@ -83,9 +83,25 @@ exports.run = async () => {
               languageText: api.languageStatusText(),
               scoped: api.projectScopedRunning(),
               project: api.getProject() ?? null,
+              // Any hover that mentions Vern (its hover carries `command:vern.` links).
+              vernHovers: (
+                (await vscode.commands.executeCommand(
+                  "vscode.executeHoverProvider",
+                  doc.uri,
+                  new vscode.Position(0, 2),
+                )) ?? []
+              ).filter((h) => /vern/i.test(JSON.stringify(h.contents))).length,
             };
           };
           R.before = { diagnostics: diagnostics(), pangloss: panglossProcesses() };
+          // Informational: the hover before the close (it needs the engine, so it is not asserted).
+          R.before.vernHovers = (
+            (await vscode.commands.executeCommand(
+              "vscode.executeHoverProvider",
+              doc.uri,
+              new vscode.Position(0, 2),
+            )) ?? []
+          ).filter((h) => /vern/i.test(JSON.stringify(h.contents))).length;
           R.closeResults = await Promise.all([
             vscode.commands.executeCommand("vern.closeProject"),
             vscode.commands.executeCommand("vern.closeProject"),

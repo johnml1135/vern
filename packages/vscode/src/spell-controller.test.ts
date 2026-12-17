@@ -294,6 +294,20 @@ describe("SpellController lifecycle", () => {
     expect(t.c.findings(doc.key)).toEqual([]);
   });
 
+  it("a check that answers after the project was closed publishes nothing (#494)", async () => {
+    let release: () => void = () => {};
+    const t = setup({ gate: new Promise<void>((r) => (release = r)) });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(500);
+    // Closing makes every document ineligible and rechecks: the run in flight is dropped.
+    t.state.eligible = false;
+    t.c.refresh([doc]);
+    release();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.published).toEqual([]);
+    expect(t.c.findings(doc.key)).toEqual([]);
+  });
+
   it("a document forgotten by key (deleted) drops a late result and its findings", async () => {
     let release: () => void = () => {};
     const t = setup({ gate: new Promise<void>((r) => (release = r)) });

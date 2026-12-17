@@ -369,6 +369,8 @@ export class EngineSession {
   ): Promise<Result<{ engine: PanGlossEngine; snap: Snapshot }>> {
     if (!project) return noProject("pick a FieldWorks project first");
     const snap = await this.#holder.get();
+    // The one place a late caller learns the project was closed while it waited: no process was started for it.
+    if (!snap && this.#holder.stopped) return noProject("no project is chosen");
     if (!snap) {
       return {
         ok: false,
@@ -403,6 +405,19 @@ export class EngineSession {
     );
     await dropping;
     this.#deps.onChange();
+  }
+
+  /** The project was closed (#494): every PanGloss stops, one still starting is stopped when it arrives, and no request starts another until `resume`. */
+  async stop(): Promise<void> {
+    this.#deps.onLog(`pool: stop`);
+    this.#epoch++;
+    await this.#holder.stop();
+    this.#deps.onChange();
+  }
+
+  /** A project is chosen again. */
+  resume(): void {
+    this.#holder.resume();
   }
 
   /** Counts the restarts of PanGloss: a read that began under another number was cut short by one. */

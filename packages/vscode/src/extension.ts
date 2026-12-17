@@ -783,6 +783,18 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.grammarProjects")) {
+        // Once per change, never at start: a closed workspace ignores the list, so say why nothing happened (#494).
+        const listed =
+          vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+        if (closed() && listed.some((p) => p.trim() !== ""))
+          void vscode.window
+            .showInformationMessage(
+              "Vern: the project is closed, so the projects listed in vern.grammarProjects are not used. Pick a project to use them.",
+              "Pick Project",
+            )
+            .then((pick) =>
+              pick ? vscode.commands.executeCommand("vern.pickProject") : undefined,
+            );
         syncScoped();
         resync();
       }
@@ -791,7 +803,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   async function openPicked(path: string): Promise<boolean> {
     // After a close and before this pick, nothing else runs (a pick waits for a close in progress and the reverse).
-    return lifecycle.serial(async () => {
+    return lifecycle.choose(async () => {
       if (!(await session.open(path))) return false;
       const wasClosed = closed();
       await state.update(PROJECT_KEY, path);
@@ -819,7 +831,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         extraProjects = await grammarProjects.sync([]);
         trackExtras();
       },
-      stopEngines: () => engineSession.reset(),
+      stopEngines: () => engineSession.stop(),
+      resumeEngines: () => engineSession.resume(),
       forgetAnswers: async () => {
         for (const n of lexiconNotices.list()) lexiconNotices.forget(n.project);
         engineHint.recovered();

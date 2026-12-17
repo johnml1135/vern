@@ -255,6 +255,7 @@ const gone = (name, r) => {
     `${name}: language text is left: ${r.languageText}`,
   );
   check(r.scoped === false, `${name}: project-scoped parts are still running`);
+  check(!r.vernHovers, `${name}: a Vern hover is still answered`);
   check(r.project === null, `${name}: a project is still chosen`);
 };
 for (const [name, { closing, reloaded }] of Object.entries(closed)) {

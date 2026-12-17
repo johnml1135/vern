@@ -13,8 +13,10 @@ export interface CloseSteps {
   releaseOpen(): void;
   /** The projects of `vern.grammarProjects` are let go. */
   releaseExtras(): Promise<void>;
-  /** Every PanGloss process is stopped, one that is still starting included. */
+  /** Every PanGloss process is stopped, one that is still starting included, and none starts until `resumeEngines`. */
   stopEngines(): Promise<void>;
+  /** A project is being chosen: PanGloss may start again. */
+  resumeEngines(): void;
   /** Everything derived from the project is forgotten and every view is told (marks, colours, hover, panel, lists). */
   forgetAnswers(): Promise<void> | void;
 }
@@ -37,6 +39,19 @@ export class ProjectLifecycle {
       () => undefined,
     );
     return run;
+  }
+
+  /**
+   * Chooses a project: PanGloss may start before `open` runs (its first request must be answered). If `open` fails and
+   * still no project is chosen, PanGloss is stopped again, so a failed pick never leaves it running with no project.
+   */
+  choose(open: () => Promise<boolean>): Promise<boolean> {
+    return this.serial(async () => {
+      this.#steps.resumeEngines();
+      const ok = await open();
+      if (!ok && !this.#chosen()) await this.#steps.stopEngines();
+      return ok;
+    });
   }
 
   /**

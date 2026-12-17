@@ -393,6 +393,33 @@ describe("EngineSession", () => {
     expect(await pending).toMatchObject({ ok: false, error: { code: "cancelled" } });
   });
 
+  it("after stop (#494) a late engine, search or readiness request gets no_project and starts nothing", async () => {
+    let open: () => void = () => {};
+    const gate = new Promise<void>((r) => (open = r));
+    const t = setup({
+      resolveBinary: async () => {
+        await gate;
+        return "/bin/pangloss";
+      },
+    });
+    const starting = t.session.engineOf("/p"); // PanGloss is being prepared
+    await new Promise((r) => setTimeout(r, 5));
+    await t.session.stop(); // the project is closed meanwhile
+    const lateEngine = await t.session.engineOf("/p");
+    const lateSearch = await t.session.searchDepsFor("/p", lexicon);
+    open();
+    const early = await starting;
+    for (const r of [early, lateEngine, lateSearch])
+      expect(r).toMatchObject({ ok: false, error: { code: "no_project" } });
+    expect(t.engines).toHaveLength(0);
+    expect(t.session.readyEngine("/p")).toBeUndefined();
+    expect(t.session.loaded()).toEqual([]);
+    // Choosing a project again starts PanGloss at once.
+    t.session.resume();
+    expect((await t.session.engineOf("/p")).ok).toBe(true);
+    expect(t.engines).toHaveLength(1);
+  });
+
   it("hands the import warnings of a serve start to the host once, until they change", async () => {
     const seen: string[][] = [];
     const warn = (code: string) => ({ level: "warning", code, description: `${code} d` });

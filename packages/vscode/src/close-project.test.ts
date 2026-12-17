@@ -17,6 +17,7 @@ function harness(opts: { chosen?: boolean; fail?: string } = {}) {
     stopScoped: () => void log.push("stopScoped"),
     releaseOpen: () => void log.push("releaseOpen"),
     releaseExtras: step("releaseExtras"),
+    resumeEngines: () => void log.push("resumeEngines"),
     stopEngines: async () => {
       log.push("stopEngines");
       await new Promise<void>((r) => {
@@ -99,5 +100,38 @@ describe("ProjectLifecycle.close", () => {
     h.choose();
     await expect(h.life.close()).rejects.toThrow();
     expect(h.log.filter((l) => l === "remember")).toHaveLength(2);
+  });
+});
+
+describe("ProjectLifecycle.choose", () => {
+  it("lets PanGloss start before the project opens, and leaves it running when the pick works", async () => {
+    const h = harness({ chosen: false });
+    expect(await h.life.choose(async () => (h.log.push("open"), h.choose(), true))).toBe(true);
+    expect(h.log).toEqual(["resumeEngines", "open"]);
+  });
+
+  it("a pick right after a close waits for it, then resumes", async () => {
+    const h = harness({ fail: "hold" });
+    const closing = h.life.close();
+    const picking = h.life.choose(async () => (h.log.push("open"), h.choose(), true));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(h.log).not.toContain("open");
+    h.gate.open?.();
+    await closing;
+    await picking;
+    expect(h.log.slice(-2)).toEqual(["resumeEngines", "open"]);
+    expect(h.log.lastIndexOf("stopEngines")).toBeLessThan(h.log.lastIndexOf("resumeEngines"));
+  });
+
+  it("a pick that fails with no project chosen stops PanGloss again", async () => {
+    const h = harness({ chosen: false });
+    expect(await h.life.choose(async () => false)).toBe(false);
+    expect(h.log).toEqual(["resumeEngines", "stopEngines"]);
+  });
+
+  it("a pick that fails while a project is still chosen leaves PanGloss alone", async () => {
+    const h = harness({ chosen: true });
+    expect(await h.life.choose(async () => false)).toBe(false);
+    expect(h.log).toEqual(["resumeEngines"]);
   });
 });
