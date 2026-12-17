@@ -7,6 +7,7 @@ import {
   fwmdExtractor,
   isSearchable,
   markdownExtractor,
+  PROSE_DOCUMENT_SELECTOR,
   plainTextExtractor,
   SEARCHABLE_EXTENSIONS,
   usfmExtractor,
@@ -474,6 +475,13 @@ describe("FWMD language on spans and divs (#316)", () => {
 });
 
 describe("the format table", () => {
+  it("reads a file another extension calls usfm, whatever its name", () => {
+    expect(formatFor("MAT.ptx", "usfm")).toEqual({ extractor: usfmExtractor });
+    expect(formatFor("untitled", "usfm")).toEqual({ extractor: usfmExtractor });
+    expect(isSearchable("MAT.ptx", "usfm")).toBe(true);
+    expect(isSearchable("MAT.ptx")).toBe(false);
+    expect(PROSE_DOCUMENT_SELECTOR).toContainEqual({ language: "usfm" });
+  });
   it("picks the longest extension, then the language id, else nothing", () => {
     expect(formatFor("a.fw.md")).toEqual({ extractor: fwmdExtractor });
     expect(formatFor("a.fwmd")).toEqual({ extractor: fwmdExtractor });

@@ -515,6 +515,9 @@
               "language": "plaintext"
             },
             {
+              "language": "usfm"
+            },
+            {
               "pattern": "**/*.fw.md"
             },
             {

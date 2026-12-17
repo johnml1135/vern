@@ -38,7 +38,12 @@ const FORMATS: Format[] = [
     prose: true,
     reader: { extractor: plainTextExtractor },
   },
-  { extensions: [".usfm", ".sfm"], prose: true, reader: { extractor: usfmExtractor } },
+  {
+    extensions: [".usfm", ".sfm"],
+    languageIds: ["usfm"],
+    prose: true,
+    reader: { extractor: usfmExtractor },
+  },
   { extensions: [".json"], languageIds: ["json"], reader: { extractor: jsonExtractor } },
   { extensions: [".xml"], languageIds: ["xml"], reader: { extractor: xmlExtractor } },
   { extensions: [".xlf", ".xliff"], reader: { extractor: xliffExtractor } },
