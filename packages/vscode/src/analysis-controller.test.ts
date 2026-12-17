@@ -117,6 +117,30 @@ describe("cursor following", () => {
     expect(c.state.analysis?.word).toBe("waefrathi");
   });
 
+  it("a caret event from the command's own origin during its answer does not replace its word", async () => {
+    const { c, engine } = setup();
+    engine.peek = (word) => result(word, "full");
+    engine.manual = true;
+    const shown = c.showNow("waefrathi", undefined, "doc#1:0-1:0");
+    await vi.advanceTimersByTimeAsync(0);
+    c.cursor("membaca", undefined, c.asked, "doc#1:0-1:0");
+    engine.release();
+    await shown;
+    expect(c.state.analysis?.word).toBe("waefrathi");
+  });
+
+  it("a real move to another place during a slow answer wins", async () => {
+    const { c, engine } = setup();
+    engine.peek = (word) => result(word, "full");
+    engine.manual = true;
+    const shown = c.showNow("waefrathi", undefined, "doc#1:0-1:0");
+    await vi.advanceTimersByTimeAsync(0);
+    c.cursor("membaca", undefined, c.asked, "doc#4:2-4:2");
+    engine.release();
+    await shown;
+    expect(c.state.analysis?.word).toBe("membaca");
+  });
+
   it("a caret move after the command has been answered is the person's new word", async () => {
     const { c, engine } = setup();
     engine.peek = (word) => result(word, "full");

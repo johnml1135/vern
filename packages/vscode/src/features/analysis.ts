@@ -313,7 +313,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }
     syncGrammar();
     // Computed before the panel opens, so the page's first request already has the answer.
-    await controller.showNow(target.word, target.project);
+    await controller.showNow(target.word, target.project, originOf(vscode.window.activeTextEditor));
     openPanel();
   }
 
@@ -346,7 +346,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     openPanel();
     const only = words[0];
     if (only && words.length === 1 && scope === "selection")
-      await controller.showNow(only.word, only.project);
+      await controller.showNow(only.word, only.project, originOf(vscode.window.activeTextEditor));
     else await controller.selection(words, { scope });
   }
 
@@ -354,19 +354,28 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   /** A caret that moves faster than a read finishes: only the last move is read, the earlier ones aborted. */
   const followLatest = new LatestOnly(150);
 
+  /** Where a command was made from: the caret events that same place raises (a panel opening) are not a move. */
+  function originOf(editor: vscode.TextEditor | undefined): string | undefined {
+    if (!editor) return undefined;
+    const { start, end } = editor.selection;
+    return `${editor.document.uri.toString()}#${start.line}:${start.character}-${end.line}:${end.character}`;
+  }
+
   /** Caret or selection moved: after a pause, read the word or words there and show them. */
   function follow(editor: vscode.TextEditor | undefined): void {
     followLatest.cancel();
     if (!panel || !editor || !hasProject() || !isVernDoc(editor.document)) return;
     // What the caret reads must not undo a command given after the caret moved.
     const since = controller.asked;
-    followLatest.run((signal) => followNow(editor, signal, since));
+    const origin = originOf(editor);
+    followLatest.run((signal) => followNow(editor, signal, since, origin));
   }
 
   async function followNow(
     editor: vscode.TextEditor,
     signal: AbortSignal,
     since: number,
+    origin: string | undefined,
   ): Promise<void> {
     if (!panel || !hasProject()) return;
     syncGrammar();
@@ -375,13 +384,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const how = { quiet: true, signal };
     if (sel.isEmpty) {
       const at = await wordAt(doc, sel.active, how);
-      if (at?.hit && !signal.aborted) controller.cursor(at.hit.word, at.hit.project, since);
+      if (at?.hit && !signal.aborted) controller.cursor(at.hit.word, at.hit.project, since, origin);
       return;
     }
     const words = await selectionWords(doc, sel, how);
     if (signal.aborted || words.length === 0) return;
-    if (words.length === 1) controller.cursor(words[0]?.word, words[0]?.project, since);
-    else void controller.selection(words, { since });
+    if (words.length === 1) controller.cursor(words[0]?.word, words[0]?.project, since, origin);
+    else void controller.selection(words, { since, origin });
   }
 
   let hover: vscode.Disposable | undefined;
