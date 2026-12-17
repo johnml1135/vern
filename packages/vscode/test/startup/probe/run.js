@@ -70,6 +70,37 @@ exports.run = async () => {
         R.diagnostics = vscode.languages.getDiagnostics(doc.uri).map((d) => d.message);
         R.panglossAfterOpen = panglossProcesses();
         R.scopedAfterOpen = ext()?.exports?.projectScopedRunning() ?? null;
+        if (SC.close) {
+          // Close #494: closed twice at once (a double click), then everything must be gone.
+          const api = ext().exports;
+          const diagnostics = () => vscode.languages.getDiagnostics(doc.uri).length;
+          const look = async () => {
+            await sleep(1500);
+            return {
+              diagnostics: diagnostics(),
+              pangloss: panglossProcesses(),
+              statusText: api.statusText(),
+              languageText: api.languageStatusText(),
+              scoped: api.projectScopedRunning(),
+              project: api.getProject() ?? null,
+            };
+          };
+          R.before = { diagnostics: diagnostics(), pangloss: panglossProcesses() };
+          R.closeResults = await Promise.all([
+            vscode.commands.executeCommand("vern.closeProject"),
+            vscode.commands.executeCommand("vern.closeProject"),
+          ]);
+          R.afterClose = await look();
+          if (SC.project) {
+            // Choosing the same project again works at once, and closing again works too.
+            await vscode.commands.executeCommand("vern.pickProject", { path: SC.project });
+            const t2 = Date.now();
+            while (diagnostics() === 0 && Date.now() - t2 < SC.waitMs) await sleep(50);
+            R.reopened = { diagnostics: diagnostics(), scoped: api.projectScopedRunning() };
+            R.closeAgain = await vscode.commands.executeCommand("vern.closeProject");
+            R.afterSecondClose = await look();
+          }
+        }
       }
     }
   } catch (err) {

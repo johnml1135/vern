@@ -295,6 +295,8 @@ export function register(
     return doc && state ? { doc, state } : undefined;
   };
 
+  /** Whether the item is on screen: a hidden item keeps its last text, which is not on screen. */
+  let itemShown = false;
   function refreshStatus(): void {
     const s = activeState();
     const v =
@@ -305,6 +307,7 @@ export function register(
         ...(s.state.words ? { words: s.state.words } : {}),
         spellOff: vscode.workspace.getConfiguration("vern.spell").get<boolean>("enabled") === false,
       });
+    itemShown = Boolean(v);
     if (!v) {
       item.hide();
       return;
@@ -478,7 +481,7 @@ export function register(
   );
   refreshAll();
   return {
-    statusText: () => String(item.text),
+    statusText: () => (itemShown ? String(item.text) : ""),
     statusTooltip: () => String(item.tooltip ?? ""),
   };
 }

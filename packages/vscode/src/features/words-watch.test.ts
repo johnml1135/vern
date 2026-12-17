@@ -153,6 +153,7 @@ const uri = (p: string) => ({ scheme: "file", fsPath: p });
 
 function setup(opts: { watch?: boolean } = {}) {
   let reads = 0;
+  const chosen = { now: true };
   const engine = { epoch: 0, gate: Promise.resolve() };
   let gate: Promise<void> = Promise.resolve();
   const subs: { dispose(): void }[] = [];
@@ -189,6 +190,7 @@ function setup(opts: { watch?: boolean } = {}) {
       dictionaryFlag: () => false,
       engine: { epoch: () => engine.epoch, settled: () => engine.gate },
       onProjectChanged: projectChanged.event,
+      chosen: () => chosen.now,
       log: () => {},
     } as never,
   );
@@ -197,6 +199,7 @@ function setup(opts: { watch?: boolean } = {}) {
   const w = h.watchers.at(-1) as (typeof h.watchers)[number];
   return {
     feature,
+    chosen,
     w,
     engine,
     watching,
@@ -238,6 +241,22 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     t.w.handlers.delete?.(uri("/ws/c.md"));
     await settle(5000);
     expect(t.reads()).toBe(0);
+  });
+
+  it("reads nothing while no project is chosen, and nothing again once the project is closed (#494)", async () => {
+    const t = setup();
+    t.show(true);
+    await settle(10);
+    expect(t.reads()).toBe(1);
+    // Closing: the watching set is disposed, no project is chosen, the view is shown still.
+    t.chosen.now = false;
+    t.watching?.dispose();
+    expect(t.feature.controller.view().status).toBe("idle");
+    t.show(false);
+    t.show(true);
+    await settle(5000);
+    expect(t.reads()).toBe(1);
+    expect(t.feature.controller.view().status).toBe("idle");
   });
 
   it("makes one rescan of 3,000 changed files, and ignores excluded folders and other file types", async () => {

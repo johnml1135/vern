@@ -76,13 +76,13 @@ const installed = spawnSync(
 if (installed.status !== 0)
   throw new Error(`install failed: ${installed.stderr || installed.stdout}`);
 
-async function launch(name, { vern, userData, ...scenario }) {
+async function launch(name, { vern, userData, folder: openFolder = folder, ...scenario }) {
   const out = join(work, `${name}.json`);
   await new Promise((done) => {
     const child = spawn(
       executable,
       [
-        folder,
+        openFolder,
         `--extensionDevelopmentPath=${join(ext, "test/startup/probe")}`,
         "--extensions-dir",
         vern ? withVern : without,
@@ -166,6 +166,63 @@ for (let i = 1; i <= reps; i++) {
   );
 }
 
+// Close project (#494). `closed-saved`: the saved choice. `closed-listed`: the same plus the project listed in the
+// workspace's own settings file (shared by a team), which must not be edited and must not bring the project back.
+// Each closes twice at once, looks, chooses the project again, closes again, then a fresh window of the same user-data
+// dir (a reload) must start with nothing.
+const settingsText = (dir) => readFileSync(join(dir, ".vscode", "settings.json"), "utf8");
+const listedFolder = join(work, "ws-listed");
+mkdirSync(join(listedFolder, ".vscode"), { recursive: true });
+writeFileSync(join(listedFolder, "sample.txt"), readFileSync(file));
+writeFileSync(
+  join(listedFolder, ".vscode", "settings.json"),
+  JSON.stringify({ "vern.grammarProjects": [sample.project] }, null, 2),
+);
+const settingsBefore = settingsText(listedFolder);
+const listedData = mkdtempSync(join(work, "ud-listed-"));
+cpSync(prepData, listedData, { recursive: true });
+const listedPrep = await launch("prep-listed", {
+  vern: true,
+  userData: listedData,
+  folder: listedFolder,
+  mode: "prep",
+  project: sample.project,
+});
+if (listedPrep.project !== sample.project)
+  throw new Error(`prep-listed did not choose the project: ${JSON.stringify(listedPrep)}`);
+const closeCases = {
+  "closed-saved": { dir: fresh(true), folder, file },
+  "closed-listed": {
+    dir: listedData,
+    folder: listedFolder,
+    file: join(listedFolder, "sample.txt"),
+  },
+};
+const closed = {};
+for (const [name, c] of Object.entries(closeCases)) {
+  const closing = await launch(`${name}-close`, {
+    vern: true,
+    userData: c.dir,
+    folder: c.folder,
+    mode: "measure",
+    idleMs: 3000,
+    file: c.file,
+    waitMs: 30000,
+    close: true,
+    project: sample.project,
+  });
+  const reloaded = await launch(`${name}-reload`, {
+    vern: true,
+    userData: c.dir,
+    folder: c.folder,
+    mode: "measure",
+    idleMs: 6000,
+    file: c.file,
+    waitMs: 6000,
+  });
+  closed[name] = { closing, reloaded };
+}
+
 const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const failures = [];
 const check = (ok, msg) => ok || failures.push(msg);
@@ -189,6 +246,42 @@ for (const r of rows.project) {
     `${r.name}: no squiggle on the misspelling (no sidebar opened; or a workspace vern.pangloss.path was used)`,
   );
 }
+const gone = (name, r) => {
+  check(r.notes.length === 0, `${name}: ${r.notes.join(" ")}`);
+  check(r.diagnostics === 0, `${name}: ${r.diagnostics} squiggles are left`);
+  check(r.pangloss === 0, `${name}: ${r.pangloss} PanGloss processes are left`);
+  check(r.statusText === "", `${name}: status text is left: ${r.statusText}`);
+  check(
+    r.languageText === "" || r.languageText === undefined,
+    `${name}: language text is left: ${r.languageText}`,
+  );
+  check(r.scoped === false, `${name}: project-scoped parts are still running`);
+  check(r.project === null, `${name}: a project is still chosen`);
+};
+for (const [name, { closing, reloaded }] of Object.entries(closed)) {
+  check(closing.notes.length === 0, `${name}: ${closing.notes.join(" ")}`);
+  check(closing.before.diagnostics > 0, `${name}: no squiggle before the close`);
+  check(closing.before.pangloss > 0, `${name}: no PanGloss process before the close`);
+  check(
+    JSON.stringify([...closing.closeResults].sort()) === "[false,true]",
+    `${name}: a double click should close once: ${JSON.stringify(closing.closeResults)}`,
+  );
+  gone(`${name} after close`, closing.afterClose);
+  check(closing.reopened?.diagnostics > 0, `${name}: choosing the project again gave no squiggle`);
+  check(closing.closeAgain === true, `${name}: the second close did not close`);
+  gone(`${name} after second close`, closing.afterSecondClose);
+  check(reloaded.active === true, `${name}: Vern is not active after the reload`);
+  gone(`${name} after reload`, {
+    notes: reloaded.notes,
+    diagnostics: reloaded.squiggleMs === null ? 0 : 1,
+    pangloss: Math.max(reloaded.panglossAtIdle ?? 0, reloaded.panglossAfterOpen ?? 0),
+    statusText: reloaded.statusText,
+    languageText: "",
+    scoped: reloaded.scoped,
+    project: reloaded.project ?? null,
+  });
+}
+check(settingsText(listedFolder) === settingsBefore, "the workspace settings file was edited");
 const num = (rs, k) => median(rs.map((r) => r[k]).filter((v) => typeof v === "number"));
 console.log(
   [
@@ -197,7 +290,10 @@ console.log(
     `with the project chosen: active after ${num(rows.project, "activeAtMs")} ms, squiggle ${num(rows.project, "squiggleMs")} ms after opening the file, host RSS ${num(rows.project, "rssMB")} MB`,
   ].join("\n"),
 );
-writeFileSync(join(process.cwd(), "startup-activation.json"), JSON.stringify(rows, null, 1));
+writeFileSync(
+  join(process.cwd(), "startup-activation.json"),
+  JSON.stringify({ ...rows, closed }, null, 1),
+);
 if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);
