@@ -176,3 +176,6 @@ export class AnnotatedTextBuilder {
     return languages ? { ...s, languages } : s;
   }
 }
+
+/** Length of a leading byte order mark (0 or 1): it is no text, and readers start after it. */
+export const bomLength = (raw: string): number => (raw.charCodeAt(0) === 0xfeff ? 1 : 0);

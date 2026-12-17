@@ -1,4 +1,4 @@
-import { spanFromUnits, type Unit } from "./offset-map.ts";
+import { bomLength, spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Diagnostic, Extractor, Span, SpanRole } from "./types.ts";
 import {
   isCharacter,
@@ -227,7 +227,7 @@ export const usfmExtractor: Extractor = {
       while (j < n && raw[j] !== "\n" && raw[j] !== "\r") j++;
       return j;
     };
-    let i = raw.charCodeAt(0) === 0xfeff ? 1 : 0; // a leading byte order mark is no text
+    let i = bomLength(raw); // a leading byte order mark is no text
     while (i < n) {
       const c = raw[i] as string;
       if (c === "\\") {

@@ -27,4 +27,12 @@ describe.each(bodies)("%s with and without a byte order mark", (_name, extractor
       for (let k = 0; k < s.text.length; k++) expect(s.map.toRaw(k)).toBe(p.map.toRaw(k) + 1);
     }
   });
+
+  it("does not turn a mark followed by spaces into an indented code block", () => {
+    const raw = `${BOM}   Zorp blento.`;
+    const s = extractor.extract(raw).spans;
+    if (extractor === usfmExtractor) return;
+    expect(s.map((x) => x.text)).toEqual(["Zorp blento."]);
+    expect(raw.slice(...(s[0]?.raw ?? [0, 0]))).toBe("Zorp blento.");
+  });
 });

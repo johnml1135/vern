@@ -4,7 +4,7 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
 import { gfmTable } from "micromark-extension-gfm-table";
 import { fwmdFrontMatter } from "./fwmd-file.ts";
-import { OffsetMapBuilder, spanFromUnits, type Unit } from "./offset-map.ts";
+import { bomLength, OffsetMapBuilder, spanFromUnits, type Unit } from "./offset-map.ts";
 import type { Diagnostic, Extraction, Extractor, Span } from "./types.ts";
 
 const TEXT = 0;
@@ -148,15 +148,10 @@ function blank(s: string): string {
 
 const FRONT_MATTER = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
-/** A leading byte order mark is no text; the parser would drop it and shift every offset by one, so it becomes a blank. */
-const hasBom = (raw: string): boolean => raw.charCodeAt(0) === 0xfeff;
-
 function mask(raw: string, fwmd: boolean): string {
-  const bom = hasBom(raw);
-  let out = bom ? raw.slice(1) : raw;
+  let out = raw;
   const fm = FRONT_MATTER.exec(out);
   if (fm) out = blank(fm[0]) + out.slice(fm[0].length);
-  if (bom) out = " " + out;
   if (fwmd) out = out.replace(/^[ \t]*:::.*$/gm, blank);
   return out;
 }
@@ -562,12 +557,14 @@ export function* extractParts(
   fwmd: boolean,
   minPart = MIN_PART,
 ): Generator<Extraction> {
-  const masked = mask(raw, fwmd);
+  // The parser sees the text without its byte order mark; every offset it gives is shifted back by `shift`.
+  const shift = bomLength(raw);
+  const masked = mask(raw.slice(shift), fwmd);
   const lang: Lang = {};
   let divs: DivRegion[] = [];
   if (fwmd) {
     // Only the head is parsed: the front matter is the file's first lines, and the rest is not read here.
-    const head = FRONT_MATTER.exec(hasBom(raw) ? raw.slice(1) : raw)?.[0] ?? "";
+    const head = FRONT_MATTER.exec(raw.slice(shift))?.[0] ?? "";
     const fm = fwmdFrontMatter(head.replace(/\r\n/g, "\n"));
     lang.vernacular = fm?.vernacular;
     lang.analysis = fm?.analysis;
@@ -584,7 +581,7 @@ export function* extractParts(
       extensions: [gfmTable()],
       mdastExtensions: [gfmTableFromMarkdown()],
     });
-    const c = new Collector(text, from, masked.length);
+    const c = new Collector(text, from + shift, raw.length);
     c.walk(tree);
     const spans: Span[] = [];
     for (const items of c.blocks) {
@@ -601,7 +598,9 @@ export function* extractParts(
       }
     }
     // The gloss tiers of this part: a cut never falls inside a fence, so each fence is read whole in one part.
-    if (fwmd) for (const span of glossTierSpans(raw, lang.vernacular, from, to)) spans.push(span);
+    if (fwmd)
+      for (const span of glossTierSpans(raw, lang.vernacular, from + shift, to + shift))
+        spans.push(span);
     if (fwmd) spans.sort((a, b) => a.raw[0] - b.raw[0]);
     yield { spans, diagnostics: c.diagnostics };
   }
