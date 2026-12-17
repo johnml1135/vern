@@ -1,8 +1,14 @@
 import type { CheckVerdict, PanGlossEngine, RoutedWord } from "@vern/engine";
 import { SpellEngine } from "@vern/engine";
+import { stringSource } from "@vern/extract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SEVERITY } from "./spell-checker.ts";
-import { SpellController, type SpellDoc, type SpellOutcome } from "./spell-controller.ts";
+import {
+  type PreparedSpellDoc,
+  SpellController,
+  type SpellDoc,
+  type SpellOutcome,
+} from "./spell-controller.ts";
 import { type SpellStatusFacts, spellStatusView, statusReasonOf } from "./spell-status.ts";
 
 // #225: the status item names why a document is or is not spell checked.
@@ -29,7 +35,7 @@ interface Doc extends SpellDoc {
 }
 
 /** A real controller over a fake engine; `words` is what the document's read gives. */
-function run(words: RoutedWord[], opts: { ranged?: boolean; engine?: boolean } = {}) {
+function run(words: RoutedWord[], opts: { engine?: boolean } = {}) {
   const doc: Doc = { key: "file:///a.txt", version: 1, text: "x".repeat(200) };
   const engine = {
     state: { kind: "idle" },
@@ -39,12 +45,34 @@ function run(words: RoutedWord[], opts: { ranged?: boolean; engine?: boolean } =
     }),
   } as unknown as PanGlossEngine;
   const spell = new SpellEngine(engine);
+  const source = stringSource(doc.text);
+  const prepared: PreparedSpellDoc = {
+    source,
+    outline: {
+      format: { kind: "plain" },
+      length: doc.text.length,
+      blocks: [{ start: 0, end: doc.text.length, key: "b0", definitions: [], openDivs: [] }],
+      frontMatterEnd: 0,
+      indexAt: (o) => (o >= 0 && o <= doc.text.length ? 0 : -1),
+    },
+    headText: "",
+    routingKey: "test",
+    caretBlocks: [0],
+    visibleBlocks: [0],
+    hasEditors: true,
+    isActive: true,
+    readBlockWords: async () => ({
+      ok: true,
+      value: {
+        words,
+        unrouted: { unrouted: 0, unroutedLanguages: [], noLanguageWords: 0, dictionaryTags: [] },
+      },
+    }),
+  };
   const c = new SpellController<Doc>({
     settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 10 }),
     eligible: () => true,
-    words: async (_d, _s, range) =>
-      range ? words.filter((w) => w.start >= range[0] && w.end <= range[1]) : words,
-    ...(opts.ranged ? { visible: () => [[0, 200] as [number, number]], length: () => 200 } : {}),
+    prepare: async () => prepared,
     spellOf: async () => (opts.engine === false ? undefined : spell),
     ignored: async () => new Set(),
     publish: () => {},
@@ -187,5 +215,12 @@ describe("the per-document spell status item (#225)", () => {
     expect(textOf(facts({ enabled: false }))?.text).toContain("turned off in settings");
     expect(textOf(facts({ hasProject: false }))?.text).toContain("no project open");
     expect(textOf(facts({ scheme: "output" }))).toBeUndefined();
+  });
+
+  it("shows visible lines only for large files (> 20 MB / > 300k lines) with checkWholeFile command", () => {
+    const v = textOf(facts({ outcome: "on", visibleOnly: true }));
+    expect(v?.text).toBe("$(check) Spell: visible lines only");
+    expect(v?.tooltip).toContain("very large");
+    expect(v?.action).toEqual({ kind: "command", id: "vern.spell.checkWholeFile" });
   });
 });

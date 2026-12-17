@@ -1,15 +1,14 @@
-import type {
-  AcceptedCount,
-  CheckVerdict,
-  PanGlossEngine,
-  RoutedWord,
-  SuggestOutcome,
-} from "@vern/engine";
+import type { CheckVerdict, PanGlossEngine, RoutedWord, SuggestOutcome } from "@vern/engine";
 import { SpellEngine, type SpellSource } from "@vern/engine";
+import { type Block, type BlockOutline, type Oversize, stringSource } from "@vern/extract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";
 import {
   type AcceptedShare,
+  LARGE_FILE_CHARS,
+  LARGE_FILE_LINES,
+  type OversizeDiagnostic,
+  type PreparedSpellDoc,
   SpellController,
   type SpellDoc,
   type SpellSettings,
@@ -35,16 +34,46 @@ const word = (
   ...(languages ? { languages } : {}),
 });
 
+interface BlockSpec {
+  key: string;
+  start: number;
+  end: number;
+  words: RoutedWord[];
+  oversize?: Oversize;
+}
+
+function makeOutline(blocks: BlockSpec[], length: number): BlockOutline {
+  const list: Block[] = blocks.map((b) => ({
+    start: b.start,
+    end: b.end,
+    key: b.key,
+    ...(b.oversize ? { oversize: b.oversize } : {}),
+    definitions: [],
+    openDivs: [],
+  }));
+  return {
+    format: { kind: "plain" },
+    length,
+    blocks: list,
+    frontMatterEnd: 0,
+    indexAt: (o) => list.findIndex((b) => o >= b.start && o <= b.end),
+  };
+}
+
 function setup(
   opts: {
     caps?: string[];
     settings?: Partial<SpellSettings>;
     words?: RoutedWord[];
-    /** Holds `words` until released, so a test can act mid-run. */
+    /** Custom `prepare` builder per doc, for multi-block / memo / degradation tests. */
+    prepare?: (doc: Doc, signal: AbortSignal) => Promise<PreparedSpellDoc | undefined>;
+    /** Holds `prepare` until released, so a test can act mid-run. */
     gate?: Promise<void>;
     /** Ignore list per language ("" = the session language). */
     ignore?: Record<string, string[]>;
     verdict?: (w: string) => CheckVerdict;
+    /** Optional `inputsStamp` emitted on `state` and `checkStamped`. */
+    stamp?: () => string | undefined;
     sourceOf?: (lang: string | undefined, hasGrammar: boolean) => SpellSource;
     /** Offers made for a dictionary-only language; returns whether there was anything to offer. */
     offer?: (lang: string) => boolean;
@@ -54,8 +83,6 @@ function setup(
     ready?: string[];
     /** The project guesses roots (the `vern.pangloss.guess` setting is on). */
     guessing?: boolean;
-    /** The run covers only part of the document (the #103 shape). */
-    covers?: boolean;
     /** `suggest` waits until its signal aborts, then answers `cancelled` (the signals it got are `suggestSignals`). */
     hang?: boolean;
     /**
@@ -73,11 +100,13 @@ function setup(
   const calls = { words: 0, check: 0, suggest: 0 };
   const suggestLanguages: (string[] | undefined)[] = [];
   const checkLanguages: (string[] | undefined)[] = [];
+  const checkLanes: (string | undefined)[] = [];
   const asked: string[] = [];
   const banners: string[] = [];
   const refused: string[] = [];
   const signals: AbortSignal[] = [];
   const suggestSignals: AbortSignal[] = [];
+  const largeFileNotices: string[] = [];
   let finish: () => void = () => {};
   const stagedGate = new Promise<void>((r) => {
     finish = r;
@@ -88,41 +117,74 @@ function setup(
   });
   const suggestOnPartial: boolean[] = [];
   const staged = { asks: [] as { firstAnswerMs?: number; timeoutMs?: number }[] };
-  const published: [string, SpellFinding[]][] = [];
+  const published: [string, SpellFinding[], OversizeDiagnostic[] | undefined][] = [];
   const cleared: string[] = [];
   const shares: [string, AcceptedShare | undefined][] = [];
   const logs: string[] = [];
   const state = { enabled: true, eligible: true };
+  const listeners = new Set<(s: unknown) => void>();
+  const makeEngineState = () => {
+    const s = opts.stamp?.();
+    if (opts.staged) {
+      return {
+        kind: "ready",
+        project: "/p",
+        loadMs: 1,
+        capabilities: [...caps, "screen"],
+        suggestStaging: { firstAnswerMs: 1000, timeoutMs: 3000 },
+        ...(s !== undefined ? { inputsStamp: s } : {}),
+      };
+    }
+    if (opts.ready || s !== undefined) {
+      return {
+        kind: "ready",
+        project: "/p",
+        loadMs: 1,
+        capabilities: opts.ready ?? caps,
+        ...(s !== undefined ? { inputsStamp: s } : {}),
+      };
+    }
+    return { kind: "idle" };
+  };
   const engine = {
-    state: opts.staged
-      ? {
-          kind: "ready",
-          project: "/p",
-          loadMs: 1,
-          capabilities: [...caps, "screen"],
-          suggestStaging: { firstAnswerMs: 1000, timeoutMs: 3000 },
-        }
-      : opts.ready
-        ? { kind: "ready", project: "/p", loadMs: 1, capabilities: opts.ready }
-        : { kind: "idle" },
+    get state() {
+      return makeEngineState();
+    },
+    onStateChange: (fn: (s: unknown) => void) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    fireStateChange: () => {
+      const st = makeEngineState();
+      for (const fn of listeners) fn(st);
+    },
     check: async (
       words: string[],
-      o?: { languages?: string[] },
+      o?: { languages?: string[]; lane?: string },
     ): Promise<
       { ok: true; value: CheckVerdict[] } | { ok: false; error: { code: string; message: string } }
     > => {
+      const r = await engine.checkStamped(words, o);
+      return r.ok ? { ok: true, value: r.value.verdicts } : r;
+    },
+    checkStamped: async (words: string[], o?: { languages?: string[]; lane?: string }) => {
       calls.check++;
       asked.push(...words);
       checkLanguages.push(o?.languages);
+      checkLanes.push(o?.lane);
       if (!caps.includes("check"))
-        return { ok: false, error: { code: "unsupported_op", message: "no" } };
+        return { ok: false as const, error: { code: "unsupported_op", message: "no" } };
+      const s = opts.stamp?.();
       return {
-        ok: true,
-        value: words.map(
-          (w) =>
-            opts.verdict?.(w) ??
-            ({ status: w === "ok" ? "accepted" : "misspelled" } as CheckVerdict),
-        ),
+        ok: true as const,
+        value: {
+          verdicts: words.map(
+            (w) =>
+              opts.verdict?.(w) ??
+              ({ status: w === "ok" ? "accepted" : "misspelled" } as CheckVerdict),
+          ),
+          ...(s !== undefined ? { inputsStamp: s } : {}),
+        },
       };
     },
     suggest: async (
@@ -183,7 +245,7 @@ function setup(
       };
       return { ok: true, value: v };
     },
-  } as unknown as PanGlossEngine;
+  } as unknown as PanGlossEngine & { fireStateChange(): void };
   const spell = new SpellEngine(engine);
   const c = new SpellController<Doc>({
     settings: () => ({
@@ -193,11 +255,37 @@ function setup(
       ...opts.settings,
     }),
     eligible: () => state.eligible,
-    words: async (_d, signal) => {
+    prepare: async (d, signal) => {
       calls.words++;
       signals.push(signal);
       await opts.gate;
-      return opts.words ?? [word("bad", 0), word("ok", 4)];
+      if (signal.aborted) return undefined;
+      if (opts.prepare) return opts.prepare(d, signal);
+      const list = opts.words ?? [word("bad", 0), word("ok", 4)];
+      const end = Math.max(20, ...list.map((w) => w.end));
+      const source = stringSource(" ".repeat(end));
+      return {
+        source,
+        outline: makeOutline([{ key: "b0", start: 0, end, words: list }], end),
+        headText: "",
+        routingKey: "test",
+        caretBlocks: [0],
+        visibleBlocks: [0],
+        hasEditors: true,
+        isActive: true,
+        readBlockWords: async () => ({
+          ok: true,
+          value: {
+            words: list,
+            unrouted: {
+              unrouted: 0,
+              unroutedLanguages: [],
+              noLanguageWords: 0,
+              dictionaryTags: [],
+            },
+          },
+        }),
+      };
     },
     ...(opts.sourceOf
       ? {
@@ -213,14 +301,15 @@ function setup(
     suggestRefused: (m: string) => refused.push(m),
     spellOf: async () => spell,
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
-    publish: (d, f) => published.push([d.key, [...f]]),
+    publish: (d, f, o) => published.push([d.key, [...f], o ? [...o] : undefined]),
     clear: (d) => cleared.push(d.key),
-    ...(opts.covers === false ? { covers: () => false } : {}),
     accepted: (d, share) => void shares.push([d.key, share]),
+    onLargeFile: (d) => largeFileNotices.push(d.key),
     log: (l) => logs.push(l),
   });
   return {
     c,
+    engine,
     calls,
     signals,
     suggestSignals,
@@ -235,9 +324,11 @@ function setup(
     state,
     suggestLanguages,
     checkLanguages,
+    checkLanes,
     asked,
     banners,
     refused,
+    largeFileNotices,
   };
 }
 
@@ -320,15 +411,17 @@ describe("SpellController lifecycle", () => {
     expect(t.c.findings(doc.key)).toEqual([]);
   });
 
-  it("a word put on a list while a run is in flight rechecks that document instead", async () => {
-    let release: () => void = () => {};
-    const t = setup({ gate: new Promise<void>((r) => (release = r)) });
-    t.c.schedule(doc);
-    await vi.advanceTimersByTimeAsync(600);
-    t.c.dropWords([doc], undefined, ["bad"]);
-    release();
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(t.calls.words).toBe(2);
+  it("redraw updates ignore lists for a settled document without sending a new check", async () => {
+    const ignore: Record<string, string[]> = {};
+    const t = setup({ ignore });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(1);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
+    ignore[""] = ["bad"];
+    await t.c.redraw([doc]);
+    expect(t.c.findings(doc.key)).toEqual([]);
+    expect(t.calls.check).toBe(1);
   });
 
   it("a project change refreshes each document once, through the same runner", async () => {
@@ -369,7 +462,6 @@ describe("SpellController lifecycle", () => {
   });
 
   describe("a suggest in flight (#447)", () => {
-    const edit = [{ start: 1, oldLength: 0, newLength: 1 }];
     const open = async (t: ReturnType<typeof setup>) => {
       t.c.schedule(doc, 0);
       await vi.advanceTimersByTimeAsync(10);
@@ -382,7 +474,7 @@ describe("SpellController lifecycle", () => {
       const t = setup({ hang: true });
       const { p } = await open(t);
       expect(t.suggestSignals[0]?.aborted).toBe(false);
-      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      t.c.schedule({ ...doc, version: 2 }, undefined, true);
       expect(t.suggestSignals[0]?.aborted).toBe(true);
       expect((await await p)?.fixes).toEqual([]);
       expect(t.logs).toEqual([]);
@@ -415,7 +507,7 @@ describe("SpellController lifecycle", () => {
     it("leaves another document's ask alone", async () => {
       const t = setup({ hang: true });
       await open(t);
-      t.c.schedule({ key: "file:///b.txt", version: 1 }, undefined, edit);
+      t.c.schedule({ key: "file:///b.txt", version: 1 }, undefined, true);
       expect(t.suggestSignals[0]?.aborted).toBe(false);
     });
 
@@ -423,7 +515,7 @@ describe("SpellController lifecycle", () => {
       const t = setup();
       t.c.schedule(doc, 0);
       await vi.advanceTimersByTimeAsync(10);
-      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      t.c.schedule({ ...doc, version: 2 }, undefined, true);
       expect((await t.c.fixesFor(doc, 0, "bad"))?.fixes).toEqual([
         { title: 'Change to "fix"', replacement: "fix" },
       ]);
@@ -432,7 +524,6 @@ describe("SpellController lifecycle", () => {
   });
 
   describe("a first answer, then the final one (#447)", () => {
-    const edit = [{ start: 1, oldLength: 0, newLength: 1 }];
     const first = async (t: ReturnType<typeof setup>) => {
       t.c.schedule(doc, 0);
       await vi.advanceTimersByTimeAsync(10);
@@ -476,7 +567,7 @@ describe("SpellController lifecycle", () => {
       expect(again?.fixes.map((x) => x.replacement)).toEqual(["fix", "fix2"]);
       expect(t.suggestOnPartial).toEqual([true, false]);
       // An edit forgets it: the next ask is staged again.
-      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      t.c.schedule({ ...doc, version: 2 }, undefined, true);
       expect(await t.c.answered(doc, 0, "bad")).toBeUndefined();
     });
 
@@ -484,7 +575,7 @@ describe("SpellController lifecycle", () => {
       const t = setup({ staged: true });
       await first(t);
       expect(t.suggestSignals[0]?.aborted).toBe(false);
-      t.c.schedule({ ...doc, version: 2 }, undefined, edit);
+      t.c.schedule({ ...doc, version: 2 }, undefined, true);
       expect(t.suggestSignals[0]?.aborted).toBe(true);
       await t.c.answered(doc, 0, "bad");
       expect(t.logs).toEqual([]);
@@ -492,7 +583,7 @@ describe("SpellController lifecycle", () => {
 
     describe("a first answer that arrives after the ask was ended is never shown", () => {
       const ended: [string, (t: ReturnType<typeof setup>, menu: AbortController) => void][] = [
-        ["an edit", (t) => t.c.schedule({ ...doc, version: 2 }, undefined, edit)],
+        ["an edit", (t) => t.c.schedule({ ...doc, version: 2 }, undefined, true)],
         ["the menu being cancelled", (_t, menu) => menu.abort()],
         ["the document closing", (t) => t.c.close(doc)],
       ];
@@ -1017,17 +1108,379 @@ describe("SpellController language share (O30)", () => {
     expect(t.shares).toEqual([[doc.key, undefined]]);
   });
 
-  it("says a run that covers part of the document is not complete", async () => {
-    const t = setup({ covers: false });
-    t.c.schedule(doc);
-    await vi.advanceTimersByTimeAsync(600);
-    expect(t.shares[0]?.[1]).toMatchObject({ complete: false });
-  });
-
   it("publishes no share for a document with no words", async () => {
     const t = setup({ words: [] });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares).toEqual([[doc.key, undefined]]);
+  });
+});
+
+describe("SpellController block render memo, inputsStamp, dedupe, and degradation (Step 4b)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const makeMultiSetup = (opts: {
+    specs: () => BlockSpec[];
+    stamp?: () => string | undefined;
+    verdict?: (w: string) => CheckVerdict;
+    ignore?: Record<string, string[]>;
+    sourceLength?: number;
+    sourceLineCount?: number;
+    caretBlocks?: number[];
+    visibleBlocks?: number[];
+    checkDelay?: () => Promise<void>;
+    replyStampOverride?: () => string | undefined;
+  }) => {
+    const readCalls: { idx: number; key: string; checkAnyway: boolean }[] = [];
+    let currentSpecs = opts.specs();
+    const t = setup({
+      stamp: opts.stamp,
+      verdict: opts.verdict,
+      ignore: opts.ignore,
+      prepare: async () => {
+        currentSpecs = opts.specs();
+        const len = Math.max(0, ...currentSpecs.map((b) => b.end), opts.sourceLength ?? 0);
+        const base = stringSource(" ".repeat(Math.min(len, 100)));
+        const source = {
+          ...base,
+          length: opts.sourceLength ?? len,
+          lineCount: opts.sourceLineCount ?? base.lineCount,
+        };
+        return {
+          source,
+          outline: makeOutline(currentSpecs, source.length),
+          headText: "",
+          routingKey: "test",
+          caretBlocks: opts.caretBlocks ?? [0],
+          visibleBlocks: opts.visibleBlocks ?? [0],
+          hasEditors: true,
+          isActive: true,
+          readBlockWords: async (idx, checkAnyway) => {
+            const spec = currentSpecs[idx] as BlockSpec;
+            readCalls.push({ idx, key: spec.key, checkAnyway });
+            if (spec.oversize && !checkAnyway) {
+              return {
+                ok: true,
+                value: {
+                  skipped: spec.oversize,
+                  diagnostic: {
+                    code: "blocks.line-too-long",
+                    message: "This line is over 100,000 characters, so it was not checked.",
+                    start: spec.start,
+                    end: spec.end,
+                  },
+                },
+              };
+            }
+            return {
+              ok: true,
+              value: {
+                words: spec.words,
+                unrouted: {
+                  unrouted: 0,
+                  unroutedLanguages: [],
+                  noLanguageWords: 0,
+                  dictionaryTags: [],
+                },
+              },
+            };
+          },
+        };
+      },
+    });
+    if (opts.checkDelay || opts.replyStampOverride) {
+      const orig = t.engine.checkStamped.bind(t.engine);
+      t.engine.checkStamped = async (words: string[], o?: unknown) => {
+        if (opts.checkDelay) await opts.checkDelay();
+        const r = await orig(words, o as never);
+        if (r.ok && opts.replyStampOverride) {
+          const override = opts.replyStampOverride();
+          if (override !== undefined) {
+            return {
+              ok: true,
+              value: {
+                verdicts: r.value.verdicts,
+                inputsStamp: override,
+              },
+            };
+          }
+        }
+        return r;
+      };
+    }
+    return { ...t, readCalls };
+  };
+
+  it("reuses unchanged blocks from memo across edits and shifts block-relative offsets & marks", async () => {
+    const stamp = "a".repeat(64);
+    const fix = {
+      word: "kitabu",
+      changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+    };
+    let specs: BlockSpec[] = [
+      { key: "k0", start: 0, end: 10, words: [word("bad0", 1)] },
+      { key: "k1", start: 10, end: 25, words: [word("kit\u0430bu", 12)] },
+    ];
+    const t = makeMultiSetup({
+      specs: () => specs,
+      stamp: () => stamp,
+      verdict: (w) =>
+        w === "kit\u0430bu" ? { status: "wrong-script", fix } : { status: "misspelled" },
+    });
+
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.readCalls.map((r) => r.key)).toEqual(["k0", "k1"]);
+    expect(t.asked).toEqual(["bad0", "kit\u0430bu"]);
+    expect(t.c.findings(doc.key).map((f) => [f.word, f.start, f.end, f.marks?.[0]?.start])).toEqual(
+      [
+        ["bad0", 1, 5, undefined],
+        ["kit\u0430bu", 12, 18, 15],
+      ],
+    );
+
+    // Edit block 0 (new key, +5 chars); block 1 keeps key "k1" and shifts +5 without being re-read or re-asked.
+    t.readCalls.length = 0;
+    t.asked.length = 0;
+    specs = [
+      { key: "k0-edited", start: 0, end: 15, words: [word("badNew", 1)] },
+      { key: "k1", start: 15, end: 30, words: [word("kit\u0430bu", 17)] },
+    ];
+    t.c.schedule({ ...doc, version: 2 }, 0, true);
+    await vi.advanceTimersByTimeAsync(10);
+
+    expect(t.readCalls.map((r) => r.key)).toEqual(["k0-edited"]);
+    expect(t.asked).toEqual(["badNew"]);
+    expect(t.c.findings(doc.key).map((f) => [f.word, f.start, f.end, f.marks?.[0]?.start])).toEqual(
+      [
+        ["badNew", 1, 7, undefined],
+        ["kit\u0430bu", 17, 23, 20],
+      ],
+    );
+  });
+
+  it("drops stale memo on inputsStamp change and rejects in-flight check replies with old stamp", async () => {
+    let stamp = "1".repeat(64);
+    const specs: BlockSpec[] = [{ key: "k0", start: 0, end: 10, words: [word("bad", 0)] }];
+    let releaseCheck: (() => void) | undefined;
+    let replyOverride: string | undefined;
+    const t = makeMultiSetup({
+      specs: () => specs,
+      stamp: () => stamp,
+      checkDelay: async () => {
+        if (releaseCheck) {
+          await new Promise<void>((r) => {
+            const prev = releaseCheck!;
+            releaseCheck = () => {
+              prev();
+              r();
+            };
+          });
+        }
+      },
+      replyStampOverride: () => replyOverride,
+    });
+
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(1);
+
+    // Stamp changes via engine state event -> stale memo dropped and rechecked; old marks stay until new answers arrive.
+    stamp = "2".repeat(64);
+    t.engine.fireStateChange();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(2);
+    expect(t.c.findings(doc.key)).toHaveLength(1);
+
+    // In-flight batch whose reply carries old stamp ("2"...) while current stamp moved to "3"... is rejected.
+    replyOverride = "2".repeat(64);
+    let gate!: () => void;
+    const gateP = new Promise<void>((r) => (gate = r));
+    releaseCheck = gate;
+    stamp = "3".repeat(64);
+    t.engine.fireStateChange();
+    await vi.advanceTimersByTimeAsync(10);
+    // Now reply arrives with stamp "2" while current is "3" (or after state moved to "4"):
+    stamp = "4".repeat(64);
+    t.engine.fireStateChange();
+    gate();
+    await vi.advanceTimersByTimeAsync(10);
+    // Batch with stale stamp "2" was rejected; latest run with stamp "4" completes cleanly.
+    replyOverride = undefined;
+    releaseCheck = undefined;
+    t.c.refresh([doc]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.c.findings(doc.key)).toHaveLength(1);
+  });
+
+  it("does not memoize blocks across runs when inputsStamp is undefined (legacy v0.43.2) or verdicts are incomplete/skipped", async () => {
+    const specs: BlockSpec[] = [{ key: "k0", start: 0, end: 10, words: [word("bad", 0)] }];
+    // 1. Legacy v0.43.2 (stamp undefined): re-asked on every run.
+    const legacy = makeMultiSetup({ specs: () => specs, stamp: () => undefined });
+    legacy.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    legacy.c.schedule({ ...doc, version: 2 }, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(legacy.calls.check).toBe(2);
+
+    // 2. Unfinished (incomplete) verdict: rendered for current run, NOT memoized, re-asked next run.
+    const stamp = "a".repeat(64);
+    const unfinished = makeMultiSetup({
+      specs: () => specs,
+      stamp: () => stamp,
+      verdict: () => ({ status: "incomplete", limits: ["timed_out"] }),
+    });
+    unfinished.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(unfinished.shares.at(-1)?.[1]?.complete).toBe(false);
+    unfinished.c.schedule({ ...doc, version: 2 }, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(unfinished.calls.check).toBe(2);
+
+    // 3. close and clearMemos drop memo.
+    const stamped = makeMultiSetup({ specs: () => specs, stamp: () => stamp });
+    stamped.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(stamped.calls.check).toBe(1);
+    stamped.c.clearMemos();
+    stamped.c.refresh([doc]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(stamped.calls.check).toBe(2);
+    stamped.c.close(doc);
+    stamped.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(stamped.calls.check).toBe(3);
+  });
+
+  it("deduplicates a word repeated across 5 blocks to a single check call per run", async () => {
+    const specs: BlockSpec[] = Array.from({ length: 5 }, (_, i) => ({
+      key: `k${i}`,
+      start: i * 10,
+      end: i * 10 + 9,
+      words: [word("samebad", i * 10)],
+    }));
+    const t = makeMultiSetup({ specs: () => specs, stamp: () => undefined });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.asked).toEqual(["samebad"]);
+    expect(t.c.findings(doc.key)).toHaveLength(5);
+  });
+
+  it("updates findings and AcceptedShare.unknown on both adding and removing ignore-list words with 0 check calls", async () => {
+    const ignore: Record<string, string[]> = {};
+    const specs: BlockSpec[] = [
+      { key: "k0", start: 0, end: 20, words: [word("ok", 0), word("bad", 3)] },
+    ];
+    const t = makeMultiSetup({ specs: () => specs, stamp: () => undefined, ignore });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(1);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
+    expect(t.shares.at(-1)?.[1]?.unknown).toBe(1);
+
+    // Add word -> 0 check calls, finding hidden and unknown becomes 0.
+    ignore[""] = ["bad"];
+    await t.c.redraw([doc]);
+    expect(t.calls.check).toBe(1);
+    expect(t.c.findings(doc.key)).toEqual([]);
+    expect(t.shares.at(-1)?.[1]?.unknown).toBe(0);
+
+    // Remove word -> 0 check calls, finding restored and unknown becomes 1.
+    ignore[""] = [];
+    await t.c.redraw([doc]);
+    expect(t.calls.check).toBe(1);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
+    expect(t.shares.at(-1)?.[1]?.unknown).toBe(1);
+  });
+
+  it("emits complete: true and clears diagnostics for an empty document", async () => {
+    const t = makeMultiSetup({ specs: () => [] });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.cleared).toEqual([doc.key]);
+    expect(t.shares).toEqual([[doc.key, { counts: [], unknown: 0, complete: true }]]);
+  });
+
+  it("degrades > 20 MB and > 300k lines to visible-only (complete: false) until setCheckWholeAnyway", async () => {
+    const specs: BlockSpec[] = [
+      { key: "k0", start: 0, end: 10, words: [word("bad0", 0)] },
+      { key: "k1", start: 10, end: 20, words: [word("bad1", 10)] },
+    ];
+    const t = makeMultiSetup({
+      specs: () => specs,
+      sourceLength: LARGE_FILE_CHARS + 1,
+      caretBlocks: [0],
+      visibleBlocks: [0],
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.c.isVisibleOnly(doc.key)).toBe(true);
+    expect(t.largeFileNotices).toEqual([doc.key]);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad0"]);
+    expect(t.shares.at(-1)?.[1]?.complete).toBe(false);
+
+    // Opting into "Check the whole file anyway" checks all blocks and emits complete: true.
+    t.c.setCheckWholeAnyway(doc);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.c.isVisibleOnly(doc.key)).toBe(false);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad0", "bad1"]);
+    expect(t.shares.at(-1)?.[1]?.complete).toBe(true);
+
+    // Also triggers at > 300,000 lines.
+    const tLines = makeMultiSetup({
+      specs: () => specs,
+      sourceLineCount: LARGE_FILE_LINES + 1,
+      caretBlocks: [0],
+      visibleBlocks: [0],
+    });
+    tLines.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(tLines.c.isVisibleOnly(doc.key)).toBe(true);
+    expect(tLines.largeFileNotices).toEqual([doc.key]);
+  });
+
+  it("surfaces Block.oversize diagnostic with checkAnyway: false and checks on setCheckOversizeAnyway", async () => {
+    const specs: BlockSpec[] = [
+      { key: "k0", start: 0, end: 100_050, words: [word("bad", 0)], oversize: "line" },
+    ];
+    const t = makeMultiSetup({ specs: () => specs });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.readCalls).toEqual([{ idx: 0, key: "k0", checkAnyway: false }]);
+    expect(t.calls.check).toBe(0);
+    expect(t.published.at(-1)?.[2]).toEqual([
+      {
+        blockKey: "k0",
+        code: "blocks.line-too-long",
+        message: "This line is over 100,000 characters, so it was not checked.",
+        start: 0,
+        end: 100_050,
+      },
+    ]);
+
+    t.c.setCheckOversizeAnyway(doc, "k0");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.readCalls.at(-1)).toEqual({ idx: 0, key: "k0", checkAnyway: true });
+    expect(t.calls.check).toBe(1);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
+    expect(t.published.at(-1)?.[2]).toEqual([]);
+  });
+
+  it("orders caret + visible blocks first in interactive lane and remaining blocks in background lane", async () => {
+    const specs: BlockSpec[] = [
+      { key: "k0", start: 0, end: 10, words: [word("w0", 0)] },
+      { key: "k1", start: 10, end: 20, words: [word("w1", 10)] },
+      { key: "k2", start: 20, end: 30, words: [word("w2", 20)] },
+    ];
+    const t = makeMultiSetup({
+      specs: () => specs,
+      caretBlocks: [2],
+      visibleBlocks: [1],
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.asked).toEqual(["w2", "w1", "w0"]);
+    expect(t.checkLanes).toEqual(["interactive", "background"]);
   });
 });

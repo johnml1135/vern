@@ -12,6 +12,8 @@ export type SpellStatusReason =
       /** Words skipped because they carry no language (absent: not counted). */
       unmarked?: number;
       window?: { found: number; marked: number };
+      /** True when the file exceeds 20 MB / 300,000 lines and only visible lines are checked. */
+      visibleOnly?: boolean;
     }
   | { kind: "turned-off" }
   | { kind: "no-project" }
@@ -60,6 +62,7 @@ export function reasonOf(
   readFailed = false,
   progress?: { done: number; total: number },
   window?: { found: number; marked: number },
+  visibleOnly = false,
 ): SpellStatusReason {
   switch (outcome) {
     case "engine-unavailable":
@@ -83,12 +86,13 @@ export function reasonOf(
             }
           : {}),
         ...(window && window.found > window.marked ? { window } : {}),
+        ...(visibleOnly ? { visibleOnly: true } : {}),
       };
     default:
       // No words: the read failed (its engine would not start); else words in no language a grammar covers, or in
       // none at all; else the document simply has no words.
       if (readFailed) return { kind: "engine" };
-      if (!unrouted) return { kind: "on" };
+      if (!unrouted) return visibleOnly ? { kind: "on", visibleOnly: true } : { kind: "on" };
       return unrouted.languages.length === 0
         ? { kind: "no-language" }
         : { kind: "no-grammar", languages: unrouted.languages };
@@ -112,6 +116,19 @@ export function spellStatusView(r: SpellStatusReason): SpellStatusView {
       const what = r.skipped ? skippedParts(r.skipped, r.unmarked) : "";
       const skip = r.skipped ? ` (some text skipped: ${what})` : "";
       const skipNote = r.skipped ? ` Not checked: ${what}.` : "";
+      if (r.visibleOnly) {
+        const prefix = r.window
+          ? `$(check) Spell: ${r.window.found.toLocaleString("en")} words not recognized (visible lines only`
+          : "$(check) Spell: visible lines only";
+        const text = r.window
+          ? `${prefix}${r.skipped ? `; some text skipped: ${what}` : ""})`
+          : `${prefix}${skip}`;
+        return {
+          text,
+          tooltip: `This file is very large, so Vern checks only the lines you can see. Click to check the whole file anyway.${skipNote}`,
+          action: { kind: "command", id: "vern.spell.checkWholeFile" },
+        };
+      }
       if (r.window) {
         const found = r.window.found.toLocaleString("en");
         return {
@@ -198,10 +215,12 @@ export interface SpellStatusFacts {
   progress: { done: number; total: number } | undefined;
   /** Findings of the latest run and how many of them VS Code holds as diagnostics (#283). */
   window?: { found: number; marked: number };
-  /** `AnalysisFeature.unroutedOf` for the document. */
+  /** `SpellFeature.unroutedOf` for the document. */
   unrouted: Unrouted | undefined;
-  /** `AnalysisFeature.readFailed` for the document. */
+  /** `SpellFeature.readFailed` for the document. */
   readFailed: boolean;
+  /** True when the document is in large-file visible-only mode (> 20 MB or > 300,000 lines). */
+  visibleOnly?: boolean;
 }
 
 /** The reason to show for a document, or undefined for one that gets no item. First cause wins. */
@@ -210,5 +229,5 @@ export function statusReasonOf(f: SpellStatusFacts): SpellStatusReason | undefin
   if (!f.enabled) return { kind: "turned-off" };
   if (!f.hasProject) return { kind: "no-project" };
   if (!f.vernDocument) return { kind: "not-read", languageId: f.languageId };
-  return reasonOf(f.outcome, f.unrouted, f.readFailed, f.progress, f.window);
+  return reasonOf(f.outcome, f.unrouted, f.readFailed, f.progress, f.window, f.visibleOnly);
 }

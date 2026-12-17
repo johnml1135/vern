@@ -126,6 +126,51 @@ export function languageName(tag: string | undefined): string {
 }
 
 /**
+ * Converts one non-accepted verdict into a raw `SpellFinding` (before `IgnoreLists` and `severity` filtering).
+ * Returns `undefined` when the verdict is not a finding (`accepted`, `skipped`, `mixed`, `unknown-language`, etc.).
+ */
+export function verdictToRawFinding(
+  w: RoutedWord,
+  v: CheckVerdict,
+  log?: (line: string) => void,
+): SpellFinding | undefined {
+  if (v.degraded)
+    log?.(
+      `Vern spell: ${w.project} sent a wrong-script verdict without a usable fix (${v.degraded}); it is shown as not recognized.`,
+    );
+  const category = categoryOf(v);
+  if (!category) return undefined;
+  const marks = marksOf(w.text, w.start, v);
+  return {
+    start: w.start,
+    end: w.end,
+    word: w.text,
+    project: w.project,
+    ...(w.lang ? { lang: w.lang } : {}),
+    ...(w.languages ? { languages: w.languages } : {}),
+    status: v.status as SpellFinding["status"],
+    category,
+    ...(v.source === "fieldworks" ? { source: "fieldworks" as const } : {}),
+    ...(v.fix ? { fix: v.fix } : {}),
+    ...(v.limits ? { limits: v.limits } : {}),
+    ...(marks.length > 0 ? { marks } : {}),
+  };
+}
+
+/** Shifts a `SpellFinding` and its `marks` by `delta` without mutating the original object. */
+export function shiftFinding(f: SpellFinding, delta: number): SpellFinding {
+  if (delta === 0) return f;
+  return {
+    ...f,
+    start: f.start + delta,
+    end: f.end + delta,
+    ...(f.marks
+      ? { marks: f.marks.map((m) => ({ ...m, start: m.start + delta, end: m.end + delta })) }
+      : {}),
+  };
+}
+
+/**
  * The words of a document that PanGloss does not accept, in text order. One batched check per project over its
  * distinct words. A cancelled run (`signal`) returns undefined and a project whose engine is not available is skipped.
  */
@@ -196,29 +241,12 @@ export async function findMisspellings(
       const v = r.value.get(w.text);
       if (!v) continue;
       if (v.status === "accepted") opts.onAccepted?.(w, v);
-      if (v.degraded)
-        opts.log?.(
-          `Vern spell: ${project} sent a wrong-script verdict without a usable fix (${v.degraded}); it is shown as not recognized.`,
-        );
-      const category = categoryOf(v);
-      if (category && !opts.ignored?.(lang, w.text)) opts.onUnknown?.(w, v);
-      if (!category || severity[category] === "off") continue;
+      const raw = verdictToRawFinding(w, v, opts.log);
+      if (!raw) continue;
+      if (!opts.ignored?.(lang, w.text)) opts.onUnknown?.(w, v);
+      if (severity[raw.category] === "off") continue;
       if (opts.ignored?.(lang, w.text)) continue;
-      const marks = marksOf(w.text, w.start, v);
-      found.push({
-        start: w.start,
-        end: w.end,
-        word: w.text,
-        project,
-        ...(lang ? { lang } : {}),
-        ...(w.languages ? { languages: w.languages } : {}),
-        status: v.status as SpellFinding["status"],
-        category,
-        ...(v.source === "fieldworks" ? { source: "fieldworks" as const } : {}),
-        ...(v.fix ? { fix: v.fix } : {}),
-        ...(v.limits ? { limits: v.limits } : {}),
-        ...(marks.length > 0 ? { marks } : {}),
-      });
+      found.push(raw);
     }
   }
   return found.sort((a, b) => a.start - b.start);
