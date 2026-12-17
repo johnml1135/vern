@@ -354,4 +354,36 @@ describe("RootFinderController and a hidden view", () => {
     await c.rescan(true);
     expect(log.prepared).toBe(3);
   });
+
+  it("files that change while the hidden view is scanning are counted when it is shown", async () => {
+    let release: (() => void) | undefined;
+    const log = { prepared: 0 };
+    const { c } = await setup(
+      {},
+      {
+        prepare: async () => {
+          log.prepared++;
+          if (log.prepared === 2) await new Promise<void>((r) => (release = r));
+          return { ok: true, value: facts() };
+        },
+      },
+    );
+    const scanning = c.rescan(true);
+    expect(c.state().status).toBe("scanning");
+    await c.rescan(false);
+    release?.();
+    await scanning;
+    const n = log.prepared;
+    await c.shown();
+    expect(log.prepared).toBe(n + 1);
+  });
+
+  it("a count made by open() clears the stale mark, so showing the view does not count again", async () => {
+    const { c, log } = await setup();
+    await c.rescan(false);
+    await c.open();
+    const n = log.prepared;
+    await c.shown();
+    expect(log.prepared).toBe(n);
+  });
 });

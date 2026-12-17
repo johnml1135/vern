@@ -112,19 +112,22 @@ export class RootFinderController {
 
   /** The files changed under a count that is only counted: count again. A run or rows in hand are left as they are. */
   rescan(visible = true): Promise<void> {
-    if (this.#status !== "idle" || !this.#project) return Promise.resolve();
-    // A view nobody sees reads nothing: it counts again when it is shown.
+    if (!this.#project) return Promise.resolve();
+    // A view nobody sees reads nothing, whatever it was doing: it counts again when it is shown.
     if (!visible) {
-      this.#stale = true;
+      // Rows or a run in hand are left as they are (as when visible).
+      if (this.#status === "idle" || this.#status === "scanning" || this.#status === "error")
+        this.#stale = true;
       return Promise.resolve();
     }
-    this.#stale = false;
+    if (this.#status !== "idle") return Promise.resolve();
     return this.#count();
   }
 
   /** The view was shown: count again if files changed while it was hidden. */
   shown(): Promise<void> {
-    return this.#stale ? this.rescan(true) : Promise.resolve();
+    const recount = this.#stale && (this.#status === "idle" || this.#status === "error");
+    return recount ? this.#count() : Promise.resolve();
   }
 
   /** Files changed while the view was hidden. */
@@ -174,6 +177,7 @@ export class RootFinderController {
 
   /** Reads the workspace for the matching words (no PanGloss `stems` yet). */
   async #count(): Promise<void> {
+    this.#stale = false;
     const project = this.#project;
     if (!project) {
       this.#availability = "no-project";

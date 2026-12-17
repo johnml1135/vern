@@ -1429,7 +1429,10 @@ suite("vern integration on the tam sample", () => {
     // The Root finder is open and has counted: it follows the folder too, but not while it is hidden.
     await vscode.commands.executeCommand("vern.rootFinder.focus");
     await until(
-      () => api.rootFinder.state().matching !== undefined && api.wordsScans().settled,
+      () =>
+        api.rootFinder.state().matching !== undefined &&
+        api.rootFinder.state().status === "idle" &&
+        api.wordsScans().settled,
       "the Root finder to count",
       300_000,
     );

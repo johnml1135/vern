@@ -76,6 +76,8 @@ export class AnalysisController {
 
   /** Counts the requests a person made (a command, a click): a cursor move read before one must not undo it. */
   #asked = 0;
+  /** Explicit requests still being answered: the caret events they raise themselves (a panel opening) are not the person's. */
+  #explicit = 0;
 
   /** The count of explicit requests so far; a caret follow takes it when the caret moved and passes it to `cursor`. */
   get asked(): number {
@@ -87,7 +89,7 @@ export class AnalysisController {
    * `since` is `asked` when the caret moved: if a request has been made since, the word read for that move is old news.
    */
   cursor(word: string | undefined, project?: string, since?: number): void {
-    if (since !== undefined && since !== this.#asked) return;
+    if (since !== undefined && (since !== this.#asked || this.#explicit > 0)) return;
     this.clearTimer();
     if (!word) return;
     const hit = this.engines.get(project ?? "")?.analyzer?.peek?.(word, "full");
@@ -109,8 +111,13 @@ export class AnalysisController {
   /** Show `word` in full now: a command, a click in the selection list, a hover's "open in panel". */
   async showNow(word: string, project?: string): Promise<WordAnalysis | undefined> {
     this.#asked++;
+    this.#explicit++;
     this.clearTimer();
-    return this.show1(word, project);
+    try {
+      return await this.show1(word, project);
+    } finally {
+      this.#explicit--;
+    }
   }
 
   /**
@@ -121,7 +128,7 @@ export class AnalysisController {
     words: readonly Target[],
     opts: { scope?: "selection" | "document"; since?: number } = {},
   ): Promise<void> {
-    if (opts.since !== undefined && opts.since !== this.#asked) return;
+    if (opts.since !== undefined && (opts.since !== this.#asked || this.#explicit > 0)) return;
     if (opts.since === undefined) this.#asked++;
     this.clearTimer();
     // One entry per (project, word): the same spelling in two languages is two words with their own analyses.

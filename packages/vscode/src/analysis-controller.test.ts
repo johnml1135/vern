@@ -104,6 +104,27 @@ describe("cursor following", () => {
     expect(c.state.analysis?.word).toBe("membaca");
   });
 
+  it("a caret event that fires while a command is still being answered does not replace its word", async () => {
+    const { c, engine } = setup();
+    engine.peek = (word) => result(word, "full");
+    engine.manual = true;
+    const shown = c.showNow("waefrathi");
+    // The caret event comes after the command began (the panel opening raises one), and its read is a cache hit.
+    await vi.advanceTimersByTimeAsync(0);
+    c.cursor("membaca", undefined, c.asked);
+    engine.release();
+    await shown;
+    expect(c.state.analysis?.word).toBe("waefrathi");
+  });
+
+  it("a caret move after the command has been answered is the person's new word", async () => {
+    const { c, engine } = setup();
+    engine.peek = (word) => result(word, "full");
+    await c.showNow("waefrathi");
+    c.cursor("membaca", undefined, c.asked);
+    expect(c.state.analysis?.word).toBe("membaca");
+  });
+
   it("shows the engine's error as a message", async () => {
     const { c, engine } = setup();
     engine.failOn = "bad";
