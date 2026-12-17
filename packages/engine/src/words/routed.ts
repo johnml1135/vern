@@ -157,37 +157,29 @@ export async function extractSource(
   return { ok: true, value: e.extraction };
 }
 
-/**
- * The words of the file (or of `range`, raw offsets), each with the project its span goes to
- * (`chooseGrammar`, the rule search uses). Each project's words are found with that project's own
- * segmenter; a span no project matches yields none and is counted.
- */
-export async function routedWordsOfText(
+const toMetaFile = (file: { path: string; headText: string; languageId?: string }): SourceFile => ({
+  path: file.path,
+  text: file.headText,
+  ...(file.languageId ? { languageId: file.languageId } : {}),
+});
+
+async function readRoutedExtraction(
+  extraction: Extraction,
   file: SourceFile,
-  opts: RoutedOptions & {
+  opts: {
+    routing: WordRouting;
     range?: readonly [number, number];
     dictionaries?: DictionaryRouting;
-    /** The file's extraction already made by `extractSource` (null: a format nothing reads); absent: extracted here. */
-    extraction?: Extraction | null;
+    signal?: AbortSignal;
   },
 ): Promise<Result<RoutedRead>> {
-  const got: Result<Extraction | null> =
-    opts.extraction !== undefined
-      ? { ok: true, value: opts.extraction }
-      : await extractSource(file, opts);
-  if (!got.ok) return got;
-  if (!got.value)
-    return {
-      ok: true,
-      value: { words: [], unrouted: 0, unroutedLanguages: [], unroutedNoLanguageWords: 0 },
-    };
   const { choose, projects, dictionaryTags, unrouted, unroutedLanguages, unroutedNoLanguageWords } =
-    plan(got.value, file, opts.routing, opts.range, opts.dictionaries);
+    plan(extraction, file, opts.routing, opts.range, opts.dictionaries);
   const words: RoutedWord[] = [];
   for (const project of projects) {
     const seg = await opts.routing.segmenterOf(project);
     if (!seg.ok) return seg;
-    const { words: found, failed } = await wordsOfExtraction(file, got.value, {
+    const { words: found, failed } = await wordsOfExtraction(file, extraction, {
       segmenter: seg.value,
       ...vernacularOf(project, opts.routing, choose),
       ...(opts.range ? { window: opts.range } : {}),
@@ -221,7 +213,7 @@ export async function routedWordsOfText(
     const seg = await opts.routing.segmenterOf(carrier);
     if (!seg.ok) return seg;
     for (const tag of dictionaryTags) {
-      const { words: found, failed } = await wordsOfExtraction(file, got.value, {
+      const { words: found, failed } = await wordsOfExtraction(file, extraction, {
         segmenter: seg.value,
         vernacular: {
           tags: [tag],
@@ -260,6 +252,46 @@ export async function routedWordsOfText(
 }
 
 /**
+ * The words of the file (or of `range`, raw offsets), each with the project its span goes to
+ * (`chooseGrammar`, the rule search uses). Each project's words are found with that project's own
+ * segmenter; a span no project matches yields none and is counted.
+ */
+export async function routedWordsOfText(
+  file: SourceFile,
+  opts: RoutedOptions & {
+    range?: readonly [number, number];
+    dictionaries?: DictionaryRouting;
+    /** The file's extraction already made by `extractSource` (null: a format nothing reads); absent: extracted here. */
+    extraction?: Extraction | null;
+  },
+): Promise<Result<RoutedRead>> {
+  const got: Result<Extraction | null> =
+    opts.extraction !== undefined
+      ? { ok: true, value: opts.extraction }
+      : await extractSource(file, opts);
+  if (!got.ok) return got;
+  if (!got.value)
+    return {
+      ok: true,
+      value: { words: [], unrouted: 0, unroutedLanguages: [], unroutedNoLanguageWords: 0 },
+    };
+  return readRoutedExtraction(got.value, file, opts);
+}
+
+/**
+ * The routed words of an already-extracted `extraction` (for instance one `BlockReading`), using
+ * only `file.path`, `file.headText` (front matter), and optional `file.languageId` for language
+ * routing, never the full document text.
+ */
+export function routedWordsInExtraction(
+  extraction: Extraction,
+  file: { path: string; headText: string; languageId?: string },
+  opts: Pick<RoutedOptions, "routing" | "signal"> & { dictionaries?: DictionaryRouting },
+): Promise<Result<RoutedRead>> {
+  return readRoutedExtraction(extraction, toMetaFile(file), opts);
+}
+
+/**
  * The word at a raw offset within an already-extracted `extraction` (for instance one `BlockReading`)
  * and its project: the span under the offset picks the project, and only that project's segmenter
  * is asked. Only `file.path` and `file.headText` (front matter) are needed for language routing,
@@ -272,11 +304,7 @@ export async function routedWordInExtraction(
   opts: Pick<RoutedOptions, "routing" | "signal">,
 ): Promise<Result<{ word?: RoutedWord; unrouted?: true }>> {
   const window = [offset, offset] as const;
-  const metaFile: SourceFile = {
-    path: file.path,
-    text: file.headText,
-    ...(file.languageId ? { languageId: file.languageId } : {}),
-  };
+  const metaFile = toMetaFile(file);
   const { choose, projects, unrouted } = plan(extraction, metaFile, opts.routing, window);
   let maxSpan = 0;
   for (const span of extraction.spans) {

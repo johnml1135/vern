@@ -1,9 +1,10 @@
-import type { PanGlossEngine } from "./engine.ts";
+import { callCheckStamped, type PanGlossEngine } from "./engine.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
   AnalysisDetail,
   AnalyzeOptions,
   CheckOptions,
+  CheckReply,
   CheckVerdict,
   EngineState,
   InventoryOutcome,
@@ -132,6 +133,10 @@ export class CachingEngine implements PanGlossEngine {
 
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {
     return this.#inner.check(words, opts);
+  }
+
+  checkStamped(words: string[], opts?: CheckOptions): Promise<Result<CheckReply>> {
+    return callCheckStamped(this.#inner, words, opts);
   }
 
   suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>> {

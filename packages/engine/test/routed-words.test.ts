@@ -6,6 +6,7 @@ import {
   FakeEngine,
   languageSourcesFor,
   routedWordInExtraction,
+  routedWordsInExtraction,
   routedWordsOfText,
   type WordRouting,
 } from "../src/index.ts";
@@ -367,5 +368,120 @@ describe("FWMD language routing: unmarked text has no language (#316)", () => {
       words: [],
       unrouted: 3,
     });
+  });
+});
+
+describe("routedWordsInExtraction (block-level reading with headText only)", () => {
+  const tagOf = (languages: readonly string[]) => {
+    for (const l of languages) {
+      if (l === "fr" || l.startsWith("en")) return l.split("-")[0];
+    }
+    return undefined;
+  };
+
+  it("routes a single fwmd BlockReading using headText only, with DictionaryRouting and unrouted counts matching routedWordsOfText", async () => {
+    const head = '---\nfwmd: 1\nvernacular: "swh"\n---\n\n';
+    const body = "Unmarked [kitabu]{.v} [livre]{lang=fr} [unknown]{lang=xx} [ndugu]{lang=swh}\n";
+    const md = `${head}${body}`;
+    const source = stringSource(md);
+    const format = blockFormatOf((await import("@vern/extract")).fwmdExtractor);
+    const outline = await drive(scanBlocks(source, format));
+    if (!outline) throw new Error("expected outline");
+    const idx = outline.indexAt(head.length + 1);
+    const reading = readBlock(source, outline, idx);
+    if (!reading) throw new Error("expected reading");
+
+    const seenTexts: string[] = [];
+    const { r } = await routing({
+      catalog: [{ project: SWH, vernacular: ["swh"] }],
+      defaultProject: SWH,
+      sources: (f) => {
+        seenTexts.push(f.text);
+        return languageSourcesFor({ projectDefault: "swh" }, f);
+      },
+    });
+    const headText = md.slice(0, outline.frontMatterEnd);
+    const blockGot = await routedWordsInExtraction(
+      reading,
+      { path: "docs/x.fw.md", headText },
+      { routing: r, dictionaries: { tagOf } },
+    );
+    expect(seenTexts.every((t) => t === headText)).toBe(true);
+    const block = outline.blocks[idx];
+    if (!block) throw new Error("expected block");
+    const wholeGot = await routedWordsOfText(
+      { path: "docs/x.fw.md", text: md },
+      {
+        routing: r,
+        dictionaries: { tagOf },
+        range: [block.start, block.end],
+      },
+    );
+    expect(blockGot).toEqual(wholeGot);
+    expect(
+      blockGot.ok && blockGot.value.words.map((w) => [w.text, w.project, w.lang, w.dictionary]),
+    ).toEqual([
+      ["kitabu", SWH, "swh", undefined],
+      ["livre", SWH, "fr", true],
+      ["ndugu", SWH, "swh", undefined],
+    ]);
+    expect(blockGot.ok && blockGot.value.unrouted).toBe(2);
+    expect(blockGot.ok && blockGot.value.unroutedLanguages).toEqual(["xx"]);
+    expect(blockGot.ok && blockGot.value.unroutedNoLanguageWords).toBe(1);
+    expect(blockGot.ok && blockGot.value.dictionaryTags).toEqual(["fr"]);
+  });
+
+  it("carries multi-language spans in order from markdown front matter using headText only", async () => {
+    const head = "---\nlanguages: [swh, en]\n---\n\n";
+    const body = "first block\n\nkitabu ndugu\n";
+    const md = `${head}${body}`;
+    const source = stringSource(md);
+    const format = blockFormatOf((await import("@vern/extract")).markdownExtractor);
+    const outline = await drive(scanBlocks(source, format));
+    if (!outline) throw new Error("expected outline");
+    const idx = outline.indexAt(md.indexOf("kitabu"));
+    const reading = readBlock(source, outline, idx);
+    if (!reading) throw new Error("expected reading");
+
+    const seenTexts: string[] = [];
+    const { r } = await routing({
+      catalog: [{ project: SWH, vernacular: ["swh"] }],
+      defaultProject: SWH,
+      sources: (f) => {
+        seenTexts.push(f.text);
+        return languageSourcesFor({ projectDefault: "swh" }, f);
+      },
+    });
+    const headText = md.slice(0, outline.frontMatterEnd);
+    const got = await routedWordsInExtraction(
+      reading,
+      { path: "doc.md", headText },
+      { routing: r },
+    );
+    expect(got.ok && got.value.words.map((w) => [w.text, w.project, w.lang, w.languages])).toEqual([
+      ["kitabu", SWH, "swh", ["swh", "en"]],
+      ["ndugu", SWH, "swh", ["swh", "en"]],
+    ]);
+    expect(seenTexts.every((t) => t === headText)).toBe(true);
+  });
+
+  it("handles an empty extraction without asking any segmenter", async () => {
+    const { r, asked } = await routing();
+    const got = await routedWordsInExtraction(
+      { spans: [], diagnostics: [] },
+      { path: "a.md", headText: "" },
+      { routing: r, dictionaries: { tagOf } },
+    );
+    expect(got).toEqual({
+      ok: true,
+      value: {
+        words: [],
+        unrouted: 0,
+        unroutedLanguages: [],
+        unroutedNoLanguageWords: 0,
+        dictionaryTags: [],
+      },
+    });
+    expect(asked).toEqual([]);
   });
 });

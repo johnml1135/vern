@@ -10,12 +10,13 @@ import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError, type ServeResult } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
-import { mapCheck, mapSuggest } from "./spell/map.ts";
+import { mapCheckReply, mapSuggest } from "./spell/map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
 import { mapFull, mapLight, mapReadings } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
+  CheckReply,
   CheckVerdict,
   EngineError,
   EngineState,
@@ -301,11 +302,13 @@ export class ServeEngine implements PanGlossEngine {
       const doc = info.capabilities?.includes("lexicon") ? this.#opts.lexicon?.() : undefined;
       // No roots file (removed since): nothing is held, so nothing is refused.
       if (!doc) this.#opts.onLexiconResent?.(undefined);
+      let inputsStamp = info.inputsStamp;
       if (doc) {
         try {
           const answer = mapLexicon(await client.request("lexicon", { document: toWire(doc) }));
           if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
           const report = answer.value;
+          if (report.inputsStamp !== undefined) inputsStamp = report.inputsStamp;
           const notice = inactiveNotice(report);
           if (notice) this.#opts.onLog?.(`lexicon resent after start: ${notice}`);
           else if (report.compatibleMigration)
@@ -331,6 +334,7 @@ export class ServeEngine implements PanGlossEngine {
         project: path,
         loadMs: ready.loadMs,
         ...info,
+        ...(inputsStamp !== undefined ? { inputsStamp } : {}),
         ...(capabilities ? { capabilities } : {}),
       });
       return { ok: true, value: undefined };
@@ -446,6 +450,11 @@ export class ServeEngine implements PanGlossEngine {
   }
 
   async check(words: string[], opts: CheckOptions = {}): Promise<Result<CheckVerdict[]>> {
+    const r = await this.checkStamped(words, opts);
+    return r.ok ? { ok: true, value: r.value.verdicts } : r;
+  }
+
+  async checkStamped(words: string[], opts: CheckOptions = {}): Promise<Result<CheckReply>> {
     if (words.some((w) => w === "")) return fail("bad_request", "check takes non-empty words");
     const ready = await this.#ready();
     if (!ready.ok) return ready;
@@ -462,7 +471,7 @@ export class ServeEngine implements PanGlossEngine {
         },
         requestOptions(opts),
       );
-      return mapCheck(reply, words.length);
+      return mapCheckReply(reply, words.length);
     } catch (e) {
       return this.#failed(client, e);
     }
@@ -653,7 +662,17 @@ export class ServeEngine implements PanGlossEngine {
         { document: toWire(doc) },
         requestOptions(opts),
       );
-      return mapLexicon(reply);
+      const mapped = mapLexicon(reply);
+      if (
+        mapped.ok &&
+        this.#client === client &&
+        this.#state.kind === "ready" &&
+        mapped.value.inputsStamp !== undefined &&
+        mapped.value.inputsStamp !== this.#state.inputsStamp
+      ) {
+        this.#set({ ...this.#state, inputsStamp: mapped.value.inputsStamp });
+      }
+      return mapped;
     } catch (e) {
       return this.#failed(client, e);
     }

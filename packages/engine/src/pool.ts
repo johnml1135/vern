@@ -1,11 +1,12 @@
 import { CachingEngine } from "./caching-engine.ts";
-import type { PanGlossEngine } from "./engine.ts";
+import { callCheckStamped, type PanGlossEngine } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { type CatalogProject, chooseGrammar } from "./language/grammar.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
+  CheckReply,
   CheckVerdict,
   EngineState,
   InventoryOutcome,
@@ -361,6 +362,10 @@ class PooledEngine implements PanGlossEngine {
 
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>> {
     return this.#pool.use(this.#project, (e) => e.check(words, opts));
+  }
+
+  checkStamped(words: string[], opts?: CheckOptions): Promise<Result<CheckReply>> {
+    return this.#pool.use(this.#project, (e) => callCheckStamped(e, words, opts));
   }
 
   suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>> {

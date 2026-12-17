@@ -1,6 +1,7 @@
 import { isObj } from "../internal/util.ts";
 import type { ServeResult } from "../serve-client.ts";
 import type {
+  CheckReply,
   CheckStatus,
   CheckVerdict,
   EngineError,
@@ -75,8 +76,8 @@ function mapForeign(raw: unknown): ForeignLetter[] {
   );
 }
 
-/** The verdicts of a `check` reply, one per asked check. A cancel that stopped the request is the error `cancelled`. */
-export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict[]> {
+/** The verdicts of a `check` reply, one per asked check, with its `inputsStamp` when present. A cancel that stopped the request is the error `cancelled`. */
+export function mapCheckReply(reply: ServeResult, asked: number): Result<CheckReply> {
   if (reply.stopReason === "cancelled") {
     return { ok: false, error: { code: "cancelled", message: "check cancelled" } };
   }
@@ -111,7 +112,19 @@ export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict
         : {}),
     });
   }
-  return { ok: true, value: out };
+  return {
+    ok: true,
+    value: {
+      verdicts: out,
+      ...(typeof reply.inputsStamp === "string" ? { inputsStamp: reply.inputsStamp } : {}),
+    },
+  };
+}
+
+/** The verdicts of a `check` reply, one per asked check. A cancel that stopped the request is the error `cancelled`. */
+export function mapCheck(reply: ServeResult, asked: number): Result<CheckVerdict[]> {
+  const r = mapCheckReply(reply, asked);
+  return r.ok ? { ok: true, value: r.value.verdicts } : r;
 }
 
 const SCREEN_STATES: readonly string[] = [

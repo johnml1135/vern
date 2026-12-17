@@ -325,6 +325,9 @@ class StubEngine implements PanGlossEngine {
   check(): never {
     throw new Error("not used");
   }
+  checkStamped(): never {
+    throw new Error("not used");
+  }
   suggest(): never {
     throw new Error("not used");
   }

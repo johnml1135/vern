@@ -7,12 +7,14 @@ import {
   type CheckVerdict,
   CostTableRefusals,
   FakeEngine,
+  mapCheckReply,
   type PanGlossEngine,
   type Result,
   ServeEngine,
   SpellEngine,
   type SuggestOutcome,
 } from "../src/index.ts";
+import type { ServeResult } from "../src/serve-client.ts";
 
 // A fake `pangloss serve` that replays transcripts. `check` verdicts come from witness.transcript.jsonl, recorded
 // from the pinned PanGloss (scripts/record-transcript.mjs), and so are the `suggest` answers (edits, diacritic,
@@ -927,5 +929,114 @@ describe("SpellEngine cache key and batches", () => {
     const { engine: e2, sent: s2 } = counting();
     await new SpellEngine(e2, { batchSize: 0 }).verdicts(["a", "b"]);
     expect(s2.map((s) => s.words.length)).toEqual([1, 1]);
+  });
+});
+
+describe("check inputsStamp (PanGloss #1397)", () => {
+  const stampA = "a".repeat(64);
+  const stampB = "b".repeat(64);
+
+  it("mapCheckReply copies inputsStamp when present and omits it when absent or mistyped", () => {
+    const reply = (extra: Record<string, unknown>): ServeResult => ({
+      id: "1",
+      type: "result",
+      op: "check",
+      results: [{ status: "accepted" }],
+      ...extra,
+    });
+    expect(mapCheckReply(reply({ inputsStamp: stampA }), 1)).toEqual({
+      ok: true,
+      value: { verdicts: [{ status: "accepted" }], inputsStamp: stampA },
+    });
+    const without = mapCheckReply(reply({}), 1);
+    expect(without).toEqual({ ok: true, value: { verdicts: [{ status: "accepted" }] } });
+    expect(without.ok && "inputsStamp" in without.value).toBe(false);
+    const mistyped = mapCheckReply(reply({ inputsStamp: 99 }), 1);
+    expect(mistyped.ok && "inputsStamp" in mistyped.value).toBe(false);
+  });
+
+  it("ServeEngine.checkStamped and SpellEngine.verdictsStamped carry inputsStamp when present and omit on v0.43.2 replies", async () => {
+    const withStamp = await serve(
+      ["check"],
+      [
+        {
+          request: { op: "check", checks: [{ word: "ga" }] },
+          response: {
+            type: "result",
+            op: "check",
+            results: [{ status: "accepted" }],
+            inputsStamp: stampA,
+          },
+        },
+        {
+          request: {
+            op: "check",
+            checks: [{ word: "tada" }],
+            casePolicy: "written-then-lower",
+          },
+          response: {
+            type: "result",
+            op: "check",
+            results: [{ status: "misspelled" }],
+            inputsStamp: stampA,
+          },
+        },
+      ],
+    );
+    expect(await withStamp.checkStamped(["ga"])).toEqual({
+      ok: true,
+      value: { verdicts: [{ status: "accepted" }], inputsStamp: stampA },
+    });
+    const stamped = await new SpellEngine(withStamp).verdictsStamped(["tada"]);
+    expect(stamped.ok).toBe(true);
+    if (stamped.ok) {
+      expect(stamped.value.inputsStamp).toBe(stampA);
+      expect(stamped.value.verdicts.get("tada")).toEqual({ status: "misspelled" });
+    }
+
+    const legacy = await serve(
+      ["check"],
+      [
+        {
+          request: { op: "check", checks: [{ word: "ga" }] },
+          response: {
+            type: "result",
+            op: "check",
+            results: [{ status: "accepted" }],
+          },
+        },
+      ],
+    );
+    const legacyReply = await legacy.checkStamped(["ga"]);
+    expect(legacyReply).toEqual({ ok: true, value: { verdicts: [{ status: "accepted" }] } });
+    expect(legacyReply.ok && "inputsStamp" in legacyReply.value).toBe(false);
+  });
+
+  it("SpellEngine.verdictsStamped drops inputsStamp if batches disagree and falls back on check-only mocks", async () => {
+    let call = 0;
+    const changing = {
+      state: { kind: "ready", project: "/p", loadMs: 0, capabilities: ["check"] },
+      checkStamped: async (words: string[]) => ({
+        ok: true as const,
+        value: {
+          verdicts: words.map(() => ({ status: "accepted" as const })),
+          inputsStamp: call++ === 0 ? stampA : stampB,
+        },
+      }),
+    } as unknown as PanGlossEngine;
+    const mixed = await new SpellEngine(changing, { batchSize: 1 }).verdictsStamped(["a", "b"]);
+    expect(mixed.ok).toBe(true);
+    expect(mixed.ok && "inputsStamp" in mixed.value).toBe(false);
+
+    const legacyStub = {
+      state: { kind: "ready", project: "/p", loadMs: 0, capabilities: ["check"] },
+      check: async (words: string[]) => ({
+        ok: true as const,
+        value: words.map(() => ({ status: "misspelled" as const })),
+      }),
+    } as unknown as PanGlossEngine;
+    const fallback = await new SpellEngine(legacyStub).verdictsStamped(["x"]);
+    expect(fallback.ok && fallback.value.verdicts.get("x")).toEqual({ status: "misspelled" });
+    expect(fallback.ok && "inputsStamp" in fallback.value).toBe(false);
   });
 });

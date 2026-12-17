@@ -1,7 +1,10 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  type EngineState,
   FakeEngine,
   inactiveNotice,
   type LexiconDocument,
@@ -43,7 +46,11 @@ const docs = Object.fromEntries(
 const FINGERPRINT = docs.Exact.sourceGrammarFingerprint;
 
 const engines: ServeEngine[] = [];
-afterEach(() => Promise.all(engines.splice(0).map((e) => e.dispose())));
+const dirs: string[] = [];
+afterEach(async () => {
+  await Promise.all(engines.splice(0).map((e) => e.dispose()));
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
 function engine(over: Partial<ConstructorParameters<typeof ServeEngine>[0]> = {}): ServeEngine {
   const e = new ServeEngine({
     command: process.execPath,
@@ -158,6 +165,91 @@ describe("ServeEngine lexicon: the typed answer", () => {
     const empty = mapLexicon(reply({ ...good, grammarFingerprint: "" }));
     expect(empty.ok && empty.value.grammarFingerprint).toBeUndefined();
     expect(mapLexicon(reply({ ...good, grammarFingerprint: 7 }))).toMatchObject({ ok: false });
+  });
+
+  it("reads inputsStamp on mapLexicon when present and omits it when absent or mistyped", () => {
+    const stamp = "b".repeat(64);
+    const reply = (extra: Record<string, unknown>): ServeResult => ({
+      id: "1",
+      type: "result",
+      ...report(),
+      ...extra,
+    });
+    const withStamp = mapLexicon(reply({ inputsStamp: stamp }));
+    expect(withStamp.ok && withStamp.value.inputsStamp).toBe(stamp);
+    const withoutStamp = mapLexicon(reply({}));
+    expect(withoutStamp.ok && "inputsStamp" in withoutStamp.value).toBe(false);
+    const mistyped = mapLexicon(reply({ inputsStamp: 123 }));
+    expect(mistyped.ok && "inputsStamp" in mistyped.value).toBe(false);
+  });
+
+  it("updates ready.inputsStamp from resent lexicon on load, and updates state + notifies listeners on lexicon()", async () => {
+    const stampReady = "0".repeat(64);
+    const stampResent = "1".repeat(64);
+    const stampNext = "2".repeat(64);
+    const dir = mkdtempSync(join(tmpdir(), "vern-lex-stamp-"));
+    dirs.push(dir);
+    const path = join(dir, "t.jsonl");
+    const lexReply = (revision: string, inputsStamp: string) => ({
+      type: "result",
+      op: "lexicon",
+      revision,
+      changed: true,
+      exactMatch: true,
+      compatibleMigration: false,
+      inactiveEntries: [],
+      supersededEntries: [],
+      grammarFingerprint: FINGERPRINT,
+      entryCount: 1,
+      inactive: [],
+      truncated: false,
+      inputsStamp,
+    });
+    const transcript = [
+      { type: "transcript", pin: "test", schema: "pangloss.serve", schemaVersion: 4 },
+      {
+        type: "ready",
+        schema: "pangloss.serve",
+        schemaVersion: 4,
+        loadMs: 1,
+        diagnostics: [],
+        capabilities: ["lexicon"],
+        inputsStamp: stampReady,
+      },
+      {
+        request: { op: "lexicon", document: toWire(docs.Active) },
+        response: lexReply("rev_1", stampResent),
+      },
+      {
+        request: { op: "lexicon", document: toWire(docs.Exact) },
+        response: lexReply("rev_2", stampNext),
+      },
+      {
+        request: { op: "lexicon", document: toWire(docs.Exact) },
+        response: lexReply("rev_2", stampNext),
+      },
+    ];
+    writeFileSync(path, `${transcript.map((l) => JSON.stringify(l)).join("\n")}\n`);
+    const states: EngineState[] = [];
+    const e = engine({ lexicon: () => docs.Active });
+    e.onStateChange((s) => states.push(s));
+    expect(await e.loadProject(path)).toEqual({ ok: true, value: undefined });
+    expect(e.state).toMatchObject({ kind: "ready", inputsStamp: stampResent });
+    expect(states.map((s) => (s.kind === "ready" ? s.inputsStamp : s.kind))).toEqual([
+      "loading",
+      stampResent,
+    ]);
+
+    const r1 = await e.lexicon(docs.Exact);
+    expect(r1.ok && r1.value.inputsStamp).toBe(stampNext);
+    expect(e.state).toMatchObject({ kind: "ready", inputsStamp: stampNext });
+    expect(states.at(-1)).toMatchObject({ kind: "ready", inputsStamp: stampNext });
+    const countAfterChange = states.length;
+
+    // A reply with the same inputsStamp does not emit a redundant state change.
+    const r2 = await e.lexicon(docs.Exact);
+    expect(r2.ok && r2.value.inputsStamp).toBe(stampNext);
+    expect(states.length).toBe(countAfterChange);
   });
 
   it("an engine with no project loaded answers not_loaded", async () => {

@@ -24,6 +24,8 @@ export interface ServeReady {
   limits?: unknown;
   /** What PanGloss recommends for a staged `suggest` (v0.42+): both whole milliseconds. */
   suggestStaging?: unknown;
+  /** 64-hex hash of all PanGloss inputs (PanGloss #1397). */
+  inputsStamp?: string;
 }
 
 /** The records of `ready.diagnostics` that carry a code; a record's missing level or description is left blank, not invented. */
@@ -84,7 +86,10 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
       Object.entries(ready.limits).filter((e): e is [string, number] => typeof e[1] === "number"),
     );
   }
-  return out;
+  return {
+    ...out,
+    ...(typeof ready.inputsStamp === "string" ? { inputsStamp: ready.inputsStamp } : {}),
+  };
 }
 
 export interface ServeResult {

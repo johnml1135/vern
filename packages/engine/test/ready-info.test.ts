@@ -66,4 +66,11 @@ describe("readyInfo", () => {
   it("ignores mistyped fields", () => {
     expect(readyInfo({ ...base, grammarId: 5 as never, limits: [] as never })).toEqual({});
   });
+
+  it("reads inputsStamp when a string and omits it when absent or mistyped", () => {
+    const stamp = "a".repeat(64);
+    expect(readyInfo({ ...base, inputsStamp: stamp })).toEqual({ inputsStamp: stamp });
+    expect("inputsStamp" in readyInfo(base)).toBe(false);
+    expect("inputsStamp" in readyInfo({ ...base, inputsStamp: 42 as never })).toBe(false);
+  });
 });

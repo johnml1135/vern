@@ -2,6 +2,7 @@ import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
+  CheckReply,
   CheckVerdict,
   EngineState,
   InventoryOutcome,
@@ -65,6 +66,8 @@ export interface PanGlossEngine {
    * `supportsOp(engine, "check")`. An aborted `opts.signal` returns the error code `cancelled`.
    */
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>>;
+  /** Same `check` request, returning the reply's `inputsStamp` alongside the verdicts (PanGloss #1397). */
+  checkStamped?(words: string[], opts?: CheckOptions): Promise<Result<CheckReply>>;
   /**
    * Corrections for one word (PanGloss `suggest`). A server whose `ready` does not list `suggest` answers the
    * error code `unsupported_op`; callers gate on `supportsOp(engine, "suggest")` first.
@@ -107,8 +110,26 @@ export function supportsOp(engine: Pick<PanGlossEngine, "state">, op: string): b
   return st.kind === "ready" && (st.capabilities?.includes(op) ?? false);
 }
 
+/** Calls `engine.checkStamped`, falling back to `engine.check` when a minimal test mock omits `checkStamped`. */
+export async function callCheckStamped(
+  engine: Pick<PanGlossEngine, "check" | "checkStamped">,
+  words: string[],
+  opts?: CheckOptions,
+): Promise<Result<CheckReply>> {
+  if (typeof engine.checkStamped === "function") return engine.checkStamped(words, opts);
+  const r = await engine.check(words, opts);
+  return r.ok ? { ok: true, value: { verdicts: r.value } } : r;
+}
+
 /** The requests a background reader makes: scanning, checking, searching and proposing, never a person's menu. */
-export type BackgroundOps = "analyze" | "readings" | "screen" | "segment" | "check" | "stems";
+export type BackgroundOps =
+  | "analyze"
+  | "readings"
+  | "screen"
+  | "segment"
+  | "check"
+  | "checkStamped"
+  | "stems";
 
 /**
  * `engine` with these requests sent in the background lane (#437). A workspace scan, the Word Report and the other
@@ -125,6 +146,7 @@ export function inBackground<K extends BackgroundOps>(
     screen: (objects, words, opts) => e.screen(objects, words, { ...opts, lane }),
     segment: (request, opts) => e.segment(request, { ...opts, lane }),
     check: (words, opts) => e.check(words, { ...opts, lane }),
+    checkStamped: (words, opts) => callCheckStamped(e, words, { ...opts, lane }),
     stems: (words, opts) => e.stems(words, { ...opts, lane }),
   };
   // Only the requests `engine` has: a caller's Pick of one method gets that method.

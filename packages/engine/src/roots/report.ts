@@ -26,6 +26,7 @@ export function mapLexicon(reply: ServeResult): Result<LexiconReport> {
     entryCount,
     inactive,
     truncated,
+    inputsStamp,
   } = reply;
   if (typeof revision !== "string") return bad("revision must be a string");
   if (typeof changed !== "boolean") return bad("changed must be a boolean");
@@ -62,6 +63,7 @@ export function mapLexicon(reply: ServeResult): Result<LexiconReport> {
       inactiveEntries,
       supersededEntries,
       ...(grammarFingerprint ? { grammarFingerprint } : {}),
+      ...(typeof inputsStamp === "string" ? { inputsStamp } : {}),
       entryCount,
       inactive: listed,
       truncated: truncated === true,

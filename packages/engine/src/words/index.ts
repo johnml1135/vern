@@ -18,6 +18,7 @@ export {
   type RoutedRead,
   type RoutedWord,
   routedWordInExtraction,
+  routedWordsInExtraction,
   routedWordsOfText,
   type WordRouting,
 } from "./routed.ts";

@@ -1,8 +1,10 @@
 import type { CasePolicy } from "../config/types.ts";
-import { type PanGlossEngine, supportsOp } from "../engine.ts";
+import { callCheckStamped, type PanGlossEngine, supportsOp } from "../engine.ts";
 import type { CostTable } from "../keyboard/types.ts";
 import type { ClassSignature } from "../roots/types.ts";
 import type {
+  CheckOptions,
+  CheckReply,
   CheckVerdict,
   EngineError,
   RequestLane,
@@ -153,6 +155,13 @@ export function refusedByPanGloss(table: CostTable): Set<string> {
   return keys;
 }
 
+/** One `verdictsStamped` answer: the verdicts keyed by word and the consistent `inputsStamp` across batches. */
+export interface StampedVerdicts {
+  readonly verdicts: Map<string, CheckVerdict>;
+  /** 64-hex hash of the PanGloss inputs that answered every batch; absent on older binaries, empty input, or mixed stamps. */
+  readonly inputsStamp?: string | undefined;
+}
+
 /**
  * Spelling on a resident PanGloss engine. Verdicts come from `check` (distinct words, in batches, cancellable
  * by a signal); suggestions come from `suggest`, one word at a time and only when asked.
@@ -203,28 +212,69 @@ export class SpellEngine {
     languages?: readonly string[],
     lane: RequestLane = "interactive",
   ): Promise<Result<Map<string, CheckVerdict>>> {
+    const r = await this.#collectVerdicts(words, signal, languages, lane, async (chunk, opts) => {
+      const res = await this.#engine.check(chunk, opts);
+      return res.ok ? { ok: true, value: { verdicts: res.value } } : res;
+    });
+    return r.ok ? { ok: true, value: r.value.verdicts } : r;
+  }
+
+  /** Same as `verdicts`, also returning the reply's `inputsStamp` when all batches agree on one. */
+  verdictsStamped(
+    words: Iterable<string>,
+    signal?: AbortSignal,
+    languages?: readonly string[],
+    lane: RequestLane = "interactive",
+  ): Promise<Result<StampedVerdicts>> {
+    return this.#collectVerdicts(words, signal, languages, lane, (chunk, opts) =>
+      callCheckStamped(this.#engine, chunk, opts),
+    );
+  }
+
+  async #collectVerdicts(
+    words: Iterable<string>,
+    signal: AbortSignal | undefined,
+    languages: readonly string[] | undefined,
+    lane: RequestLane,
+    ask: (chunk: string[], opts: CheckOptions) => Promise<Result<CheckReply>>,
+  ): Promise<Result<StampedVerdicts>> {
     const out = new Map<string, CheckVerdict>();
     const todo = [...new Set(words)];
     // A background reader sends small batches: an interactive request waits behind at most one (#437).
     const batch = lane === "background" ? Math.min(this.#batch, BACKGROUND_BATCH) : this.#batch;
+    let inputsStamp: string | undefined;
+    let seenStamp = false;
+    let mixedStamp = false;
     for (let i = 0; i < todo.length; i += batch) {
       if (signal?.aborted)
         return { ok: false, error: { code: "cancelled", message: "spell check cancelled" } };
       const chunk = todo.slice(i, i + batch);
-      const r = await this.#engine.check(chunk, {
+      const r = await ask(chunk, {
         casePolicy: this.#casePolicy,
         lane,
         ...(languages?.length ? { languages: [...languages] } : {}),
         ...(signal ? { signal } : {}),
       });
       if (!r.ok) return r;
+      if (!seenStamp) {
+        inputsStamp = r.value.inputsStamp;
+        seenStamp = true;
+      } else if (inputsStamp !== r.value.inputsStamp) {
+        mixedStamp = true;
+      }
       chunk.forEach((w, j) => {
-        const v = r.value[j];
+        const v = r.value.verdicts[j];
         if (!v) return;
         out.set(w, v);
       });
     }
-    return { ok: true, value: out };
+    return {
+      ok: true,
+      value: {
+        verdicts: out,
+        ...(!mixedStamp && inputsStamp !== undefined ? { inputsStamp } : {}),
+      },
+    };
   }
 
   async suggestions(

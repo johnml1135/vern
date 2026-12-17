@@ -241,6 +241,8 @@ export interface LexiconReport {
   inactive: InactiveStem[];
   /** The `inactive` list was cut at 100. */
   truncated: boolean;
+  /** 64-hex hash of PanGloss inputs after this lexicon replacement (PanGloss #1397); absent on older binaries. */
+  readonly inputsStamp?: string | undefined;
 }
 
 /** Which grammar answers, from serve `ready`. Opaque ids: compare for equality only. */
@@ -262,6 +264,8 @@ export interface ReadyInfo {
   limits?: ReadyLimits;
   /** `ready.diagnostics`: the grammar's import and compile warnings, as sent; absent when the grammar loaded clean. */
   diagnostics?: ReadyDiagnostic[];
+  /** 64-hex hash of all PanGloss inputs (`ready.inputsStamp`, PanGloss #1397); absent on older binaries. */
+  readonly inputsStamp?: string | undefined;
 }
 
 /**
@@ -412,6 +416,13 @@ export interface CheckOptions extends RequestOptions {
   languages?: string[];
   /** `written-then-lower` (PanGloss default) or `exact`. */
   casePolicy?: CasePolicy;
+}
+
+/** One `check` reply: the verdicts in input order and the `inputsStamp` PanGloss stamped on it (PanGloss #1397). */
+export interface CheckReply {
+  readonly verdicts: CheckVerdict[];
+  /** 64-hex hash of the PanGloss inputs that produced these verdicts; absent on older binaries. */
+  readonly inputsStamp?: string | undefined;
 }
 
 /** `kind` and `edits` as PanGloss `suggest` reports them (serve-protocol.md, Op `suggest`, v0.39.25). */

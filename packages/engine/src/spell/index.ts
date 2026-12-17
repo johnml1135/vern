@@ -1,5 +1,5 @@
 export * from "./dictionaries.ts";
-export { mapCheck, mapSuggest } from "./map.ts";
+export { mapCheck, mapCheckReply, mapSuggest } from "./map.ts";
 export { utf16Range } from "./positions.ts";
 export {
   BACKGROUND_BATCH,
@@ -9,6 +9,7 @@ export {
   SpellEngine,
   type SpellEngineOptions,
   STEM_CHOICES,
+  type StampedVerdicts,
   type StemClassLookup,
   type StemLookup,
   type SuggestLookup,

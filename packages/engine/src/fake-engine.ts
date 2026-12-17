@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PanGlossEngine } from "./engine.ts";
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
@@ -6,6 +7,7 @@ import { morphMatches } from "./search/query.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
+  CheckReply,
   CheckVerdict,
   EngineState,
   InventoryOutcome,
@@ -118,6 +120,7 @@ export class FakeEngine implements PanGlossEngine {
       kind: "ready",
       project: path,
       loadMs: 0,
+      inputsStamp: this.#inputsStamp(),
       ...(this.#data.diagnostics?.length ? { diagnostics: this.#data.diagnostics } : {}),
       capabilities: [
         "parse",
@@ -211,16 +214,42 @@ export class FakeEngine implements PanGlossEngine {
   }
 
   async check(words: string[], opts: CheckOptions = {}): Promise<Result<CheckVerdict[]>> {
+    const r = await this.checkStamped(words, opts);
+    return r.ok ? { ok: true, value: r.value.verdicts } : r;
+  }
+
+  async checkStamped(words: string[], opts: CheckOptions = {}): Promise<Result<CheckReply>> {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     return {
       ok: true,
-      value: words.map((w): CheckVerdict => {
-        const fix = this.#data.wrongScript?.[w];
-        if (fix) return { status: "wrong-script", fix };
-        return { status: this.#known(w) ? "accepted" : "misspelled" };
-      }),
+      value: {
+        verdicts: words.map((w): CheckVerdict => {
+          const fix = this.#data.wrongScript?.[w];
+          if (fix) return { status: "wrong-script", fix };
+          return { status: this.#known(w) ? "accepted" : "misspelled" };
+        }),
+        inputsStamp: this.#inputsStamp(),
+      },
     };
+  }
+
+  #inputsStamp(): string {
+    const gone = new Set(this.#data.inactiveStems ?? []);
+    const activeEntries = (this.#lexicon?.entries ?? [])
+      .filter((e) => !gone.has(e.stem))
+      .map((e) => ({ id: e.id, stem: e.stem, signatures: e.signatures }));
+    return createHash("sha256")
+      .update(
+        JSON.stringify({
+          known: this.#data.known,
+          wrongScript: this.#data.wrongScript ?? null,
+          stems: this.#data.stems ?? null,
+          inactiveStems: this.#data.inactiveStems ?? null,
+          activeEntries,
+        }),
+      )
+      .digest("hex");
   }
 
   /** Known to the grammar, or explained by an entry of the lexicon last sent through `lexicon`. */
@@ -324,6 +353,10 @@ export class FakeEngine implements PanGlossEngine {
     if (!this.#data.stems) return fail("unsupported_op", "this fake has no lexicon");
     this.lexiconCalls++;
     this.#lexicon = doc;
+    const inputsStamp = this.#inputsStamp();
+    if (this.#state.kind === "ready" && inputsStamp !== this.#state.inputsStamp) {
+      this.#set({ ...this.#state, inputsStamp });
+    }
     const gone = new Set(this.#data.inactiveStems ?? []);
     const inactive = doc.entries
       .filter((e) => gone.has(e.stem))
@@ -342,6 +375,7 @@ export class FakeEngine implements PanGlossEngine {
         inactiveEntries: inactive.map((i) => i.id),
         supersededEntries: [],
         grammarFingerprint: this.#data.grammarFingerprint ?? "sha256_fake",
+        inputsStamp,
         entryCount: doc.entries.length,
         inactive,
         truncated: false,
