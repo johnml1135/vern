@@ -22,6 +22,12 @@ Vern starts with VS Code, so open files are checked without opening the Vern sid
 
 The status bar then shows each loaded project and its state; click it to pick another. Up to `vern.engine.maxResident` (2) projects stay loaded; one idle for `vern.engine.idleMinutes` (10) is stopped.
 
+## Close a project
+
+When you are done with a project, run `Vern: Close FieldWorks Project` (it is in the Command Palette and at the end of the `Vern: Pick FieldWorks Project` list, only while a project is chosen). Vern then does what it did before you chose one: PanGloss stops, the status bar items, squiggles, underlines and hovers go, and the Words view shows its first-use text. It stays closed when you reload the window. Your files are not touched: the project, `.pangloss/`, word lists and grammar stay as they are.
+
+If the project is listed in `vern.grammarProjects`, closing still holds for this workspace, and Vern does not edit the settings file (a team may share it). Choose a project again and the listed projects come back.
+
 ## Try a sample grammar
 
 `Vern: Download sample grammar…` (also a step in the Get started walkthrough) downloads a published sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars), the one place reusable grammar material lives; the vsix carries none. The release is pinned in `vern-sample.pin.json` (repo, tag `<lang>-v<semver>`, asset `<tag>.zip`, the published sha256, and optionally size). Vern checks the sha256 and refuses a mismatch, refuses a zip whose top level is not exactly `<lang>/` or that has an entry outside it, and unpacks into extension storage or a folder you choose, never a FieldWorks projects folder. When it finishes it opens the sample's `LICENSE` and `SOURCES.yaml` so you see the licence and where the material came from. The downloaded sample is listed in `Vern: Pick FieldWorks Project` (marked "sample grammar") whenever you pick a project, including a sample you put in a folder of your choice. A build with no sample pinned yet says "no sample pinned in this build".
