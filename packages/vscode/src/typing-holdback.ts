@@ -1,0 +1,195 @@
+/**
+ * Typing hold-back (Q14a, ADR 0005 §4): hides a finding's squiggle and marks only while a word is being
+ * actively edited (from an edit touching that word until the caret leaves it via space, punctuation, Enter,
+ * arrowing out, or clicking elsewhere). Pure: no `vscode`.
+ */
+
+export interface LinePosition {
+  readonly line: number;
+  readonly character: number;
+}
+
+export interface HoldbackDocument {
+  lineAt(line: number): {
+    readonly text: string;
+    readonly range: { readonly start: LinePosition; readonly end: LinePosition };
+  };
+  offsetAt(position: LinePosition): number;
+  positionAt(offset: number): LinePosition;
+}
+
+export interface HoldbackChange {
+  readonly rangeOffset: number;
+  readonly rangeLength: number;
+  readonly text: string;
+}
+
+export interface HoldbackSelection {
+  readonly active: LinePosition;
+  readonly isEmpty: boolean;
+}
+
+export interface HeldWord {
+  readonly start: number;
+  readonly end: number;
+  /** Pre-edit end offset when a deletion/replacement shortened a word, so stale pre-recheck findings hide too. */
+  readonly preEditEnd: number;
+}
+
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
+const HYPHEN = (cp: number) => cp === 0x2d || cp === 0x2010 || cp === 0x2011;
+
+function prevCodePointStart(text: string, index: number): number {
+  if (index <= 0) return 0;
+  const lo = text.charCodeAt(index - 1);
+  if (lo >= 0xdc00 && lo <= 0xdfff && index >= 2) {
+    const hi = text.charCodeAt(index - 2);
+    if (hi >= 0xd800 && hi <= 0xdbff) return index - 2;
+  }
+  return index - 1;
+}
+
+function nextCodePointEnd(text: string, index: number): number {
+  if (index >= text.length) return text.length;
+  const cp = text.codePointAt(index);
+  return cp !== undefined && cp > 0xffff ? index + 2 : index + 1;
+}
+
+function isWordCodePoint(text: string, index: number): boolean {
+  const cp = text.codePointAt(index);
+  if (cp === undefined) return false;
+  return WORD_CHAR.test(String.fromCodePoint(cp));
+}
+
+function isInternalHyphenLeft(text: string, index: number): boolean {
+  const cp = text.codePointAt(index);
+  if (cp === undefined || !HYPHEN(cp) || index === 0) return false;
+  return isWordCodePoint(text, prevCodePointStart(text, index));
+}
+
+function isInternalHyphenRight(text: string, index: number): boolean {
+  const cp = text.codePointAt(index);
+  if (cp === undefined || !HYPHEN(cp)) return false;
+  const next = nextCodePointEnd(text, index);
+  return next < text.length && isWordCodePoint(text, next);
+}
+
+/** Finds the `[startChar, endChar)` word span touching `cursorChar` in `lineText`. */
+function wordBoundsInLine(lineText: string, cursorChar: number): [number, number] | undefined {
+  let start = cursorChar;
+  while (start > 0) {
+    const prev = prevCodePointStart(lineText, start);
+    if (isWordCodePoint(lineText, prev) || isInternalHyphenLeft(lineText, prev)) start = prev;
+    else break;
+  }
+  let end = cursorChar;
+  while (end < lineText.length) {
+    if (isWordCodePoint(lineText, end) || isInternalHyphenRight(lineText, end))
+      end = nextCodePointEnd(lineText, end);
+    else break;
+  }
+  if (start === end) return undefined;
+  // Trim any edge hyphen if cursor sat next to one that has no word char on the other side.
+  while (start < end && !isWordCodePoint(lineText, start))
+    start = nextCodePointEnd(lineText, start);
+  while (end > start) {
+    const prev = prevCodePointStart(lineText, end);
+    if (isWordCodePoint(lineText, prev)) break;
+    end = prev;
+  }
+  return start < end ? [start, end] : undefined;
+}
+
+/**
+ * Tracks the single actively-edited word per open document.
+ * Does not activate when moving onto a word without editing it.
+ */
+export class TypingHoldback {
+  readonly #held = new Map<string, HeldWord>();
+
+  heldOf(docKey: string): HeldWord | undefined {
+    return this.#held.get(docKey);
+  }
+
+  /**
+   * Updates hold-back on a document edit. Returns `true` if the held range changed (added, moved, or cleared).
+   */
+  onEdit(docKey: string, doc: HoldbackDocument, changes: readonly HoldbackChange[]): boolean {
+    const prev = this.#held.get(docKey);
+    if (changes.length === 0) return false;
+    if (changes.length > 1) {
+      this.#held.delete(docKey);
+      return prev !== undefined;
+    }
+    const c = changes[0] as HoldbackChange;
+    // Whitespace, newlines, or pure punctuation typed into text ends any active word edit.
+    if (c.text.length > 0 && (/\s/u.test(c.text) || !WORD_CHAR.test(c.text))) {
+      this.#held.delete(docKey);
+      return prev !== undefined;
+    }
+    const caretOffset = c.rangeOffset + c.text.length;
+    const pos = doc.positionAt(caretOffset);
+    const line = doc.lineAt(pos.line);
+    const bounds = wordBoundsInLine(line.text, pos.character);
+    if (!bounds) {
+      this.#held.delete(docKey);
+      return prev !== undefined;
+    }
+    const lineStart = doc.offsetAt(line.range.start);
+    const next: HeldWord = {
+      start: lineStart + bounds[0],
+      end: lineStart + bounds[1],
+      preEditEnd: Math.max(lineStart + bounds[1], c.rangeOffset + c.rangeLength),
+    };
+    this.#held.set(docKey, next);
+    return (
+      prev === undefined ||
+      prev.start !== next.start ||
+      prev.end !== next.end ||
+      prev.preEditEnd !== next.preEditEnd
+    );
+  }
+
+  /**
+   * Checks whether the caret moved out of the actively-edited word. Never activates hold-back by itself.
+   * Returns `true` if hold-back ended (caller should redraw immediately).
+   */
+  onSelection(
+    docKey: string,
+    doc: Pick<HoldbackDocument, "offsetAt">,
+    selections: readonly HoldbackSelection[],
+  ): boolean {
+    const held = this.#held.get(docKey);
+    if (!held) return false;
+    if (selections.length !== 1 || !selections[0]?.isEmpty) {
+      this.#held.delete(docKey);
+      return true;
+    }
+    const caret = doc.offsetAt(selections[0].active);
+    if (caret < held.start || caret > held.end) {
+      this.#held.delete(docKey);
+      return true;
+    }
+    return false;
+  }
+
+  /** Whether `finding` overlaps the actively-edited word for `docKey`. */
+  isHeld(
+    docKey: string,
+    finding: { readonly start: number; readonly end: number },
+    stale = false,
+  ): boolean {
+    const held = this.#held.get(docKey);
+    if (!held) return false;
+    const end = stale ? held.preEditEnd : held.end;
+    return finding.start < end && finding.end > held.start;
+  }
+
+  onClose(docKey: string): void {
+    this.#held.delete(docKey);
+  }
+
+  clear(): void {
+    this.#held.clear();
+  }
+}

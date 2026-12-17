@@ -1,5 +1,6 @@
 /** Which findings of a large document VS Code is given as diagnostics, and stepping through all of them (#283). Pure: no `vscode`. */
-import type { Span } from "./spell-ranges.ts";
+/** A half-open offset range [start, end). */
+export type Span = readonly [number, number];
 
 /**
  * Findings handed to VS Code for one document. The extension host truncates every DiagnosticCollection to 1,000

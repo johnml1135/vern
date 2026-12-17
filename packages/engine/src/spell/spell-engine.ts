@@ -7,6 +7,7 @@ import type {
   CheckReply,
   CheckVerdict,
   EngineError,
+  EngineState,
   RequestLane,
   Result,
   StemChoice,
@@ -194,6 +195,19 @@ export class SpellEngine {
    */
   get dictionariesAvailable(): boolean {
     return supportsOp(this.#engine, DICTIONARIES_CAPABILITY);
+  }
+
+  /** Current `inputsStamp` reported by the loaded engine (`ready.inputsStamp`), or `undefined` when not ready or on older binaries. */
+  get inputsStamp(): string | undefined {
+    const st = this.#engine.state;
+    return st.kind === "ready" ? st.inputsStamp : undefined;
+  }
+
+  /** Subscribes to the underlying engine's state changes (for example `inputsStamp` updates from `lexicon`). */
+  onStateChange(listener: (state: EngineState) => void): () => void {
+    return typeof this.#engine.onStateChange === "function"
+      ? this.#engine.onStateChange(listener)
+      : () => {};
   }
 
   /** PanGloss's recommended first-answer and final times (`ready.suggestStaging`), when this build sends them. */
