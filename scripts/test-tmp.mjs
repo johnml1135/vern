@@ -1,10 +1,19 @@
 // One temporary folder per test run (#484). The tests make their own folders with mkdtemp(tmpdir()...) and never
 // delete them; a run gets `vern-test-run-*` as its TMPDIR/TMP/TEMP, so every folder lands inside it, and removes it
 // when the run ends (also when a test fails). A run that was killed leaves its folder: the next run sweeps ours
-// that are more than a day old. Cleanup never fails a run: a folder that cannot be removed (an open file on Windows)
+// that are more than a day old and whose run has ended (a marker file names the run's pid: a folder's mtime only
+// moves when a top-level entry is added, so age alone would sweep a long or quiet live run). Cleanup never fails a run: a folder that cannot be removed (an open file on Windows)
 // prints one line.
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +21,25 @@ export const RUN_PREFIX = "vern-test-run-";
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A nested runner (integration.mjs starting vscode-test) reuses its parent's folder and leaves the removal to it.
 const OWNER_ENV = "VERN_TEST_RUN_TMP";
+// The run's own marker: the pid of the process that made the folder. Only a live run keeps it fresh.
+const OWNER_FILE = ".run-owner";
+
+/** True when the folder's marker names a process that is still running (EPERM: it is, under another user). */
+function runIsAlive(dir) {
+  let pid;
+  try {
+    pid = Number.parseInt(readFileSync(join(dir, OWNER_FILE), "utf8"), 10);
+  } catch {
+    return false; // no marker (a folder from before markers, or a crash right after mkdtemp): age decides
+  }
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
 
 /** Removes a folder without following symlinks (a link is unlinked, its target stays). Never throws. */
 export function removeFolder(dir) {
@@ -44,6 +72,7 @@ export function sweepStale(base = tmpdir(), maxAgeMs = DAY_MS, now = Date.now())
       if (!st.isDirectory() || st.isSymbolicLink()) continue;
       if (uid !== undefined && st.uid !== uid) continue;
       if (now - st.mtimeMs <= maxAgeMs) continue;
+      if (runIsAlive(path)) continue;
       if (removeFolder(path)) removed++;
     } catch {
       // Gone already, or not ours to look at: leave it.
@@ -62,6 +91,7 @@ export function startRunTmp(base = tmpdir()) {
   const realBase = realpathSync(base);
   sweepStale(realBase);
   const dir = mkdtempSync(join(realBase, RUN_PREFIX));
+  writeFileSync(join(dir, OWNER_FILE), String(process.pid));
   process.env[OWNER_ENV] = dir;
   process.env.TMPDIR = process.env.TMP = process.env.TEMP = dir;
   return {

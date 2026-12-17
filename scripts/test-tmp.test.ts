@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -52,6 +53,23 @@ describe("test-tmp", () => {
     expect(existsSync(stale)).toBe(false);
     expect(existsSync(fresh)).toBe(true);
     expect(existsSync(other)).toBe(true);
+  });
+
+  it("keeps an old folder whose run is still alive, and sweeps one whose run is gone", () => {
+    const old = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+    // A live run: started by startRunTmp (marker holds this process's pid), then aged as if idle for days.
+    const live = startRunTmp(base);
+    utimesSync(live.dir, old, old);
+    // A dead run: the same marker naming a process that has ended.
+    const dead = join(base, `${RUN_PREFIX}dead`);
+    mkdirSync(dead);
+    const gone = spawnSync(process.execPath, ["-e", ""]);
+    writeFileSync(join(dead, ".run-owner"), String(gone.pid));
+    utimesSync(dead, old, old);
+    expect(sweepStale(base)).toBe(1);
+    expect(existsSync(live.dir)).toBe(true);
+    expect(existsSync(dead)).toBe(false);
+    live.finish();
   });
 
   it("does not follow a symlink: the target survives", () => {
