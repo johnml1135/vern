@@ -279,6 +279,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   const code = loadCodeExtractors(context.extensionPath);
   const collection = vscode.languages.createDiagnosticCollection("vern-spell");
   const caches = new Map<string, CostTableRefusals>();
+  const spellEngines = new Map<
+    string,
+    { engine: PanGlossEngine; maxSuggestions: number; spell: SpellEngine }
+  >();
   const docs = new Map<string, vscode.TextDocument>();
   const deleted = new Set<string>();
   const published = new Set<string>();
@@ -292,6 +296,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       oversize: readonly OversizeDiagnostic[];
       indexes: number[];
       markedCount: number;
+      hadHeld: boolean;
       version: number;
     }
   >();
@@ -335,15 +340,25 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   async function spellEngine(project: string): Promise<SpellEngine | undefined> {
     const engine = await deps.quietEngine(project);
-    if (!engine) return undefined;
+    if (!engine) {
+      spellEngines.delete(project);
+      return undefined;
+    }
+    const { maxSuggestions } = suggestSettings();
+    const cached = spellEngines.get(project);
+    if (cached && cached.engine === engine && cached.maxSuggestions === maxSuggestions) {
+      return cached.spell;
+    }
     const cache = caches.get(project) ?? new CostTableRefusals();
     caches.set(project, cache);
-    return new SpellEngine(engine, {
+    const spell = new SpellEngine(engine, {
       cache,
-      ...suggestSettings(),
+      maxSuggestions,
       costTable: (lang) => deps.keyboard?.costTable(project, lang),
       log: deps.log,
     });
+    spellEngines.set(project, { engine, maxSuggestions, spell });
+    return spell;
   }
 
   async function ignoredWords(root: string, lang: string | undefined) {
@@ -402,6 +417,36 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
   }
 
+  function toDiagnostics(
+    doc: vscode.TextDocument,
+    drawn: readonly SpellFinding[],
+    oversize: readonly OversizeDiagnostic[],
+    severity: SeveritySettings,
+  ): vscode.Diagnostic[] {
+    return [
+      ...drawn.map((f) => {
+        const d = new vscode.Diagnostic(
+          new vscode.Range(doc.positionAt(f.start), doc.positionAt(f.end)),
+          messageOf(f),
+          diagSeverity(severity[f.category]),
+        );
+        d.source = SOURCE;
+        d.code = f.category;
+        return d;
+      }),
+      ...oversize.map((o) => {
+        const d = new vscode.Diagnostic(
+          new vscode.Range(doc.positionAt(o.start), doc.positionAt(o.end)),
+          o.message,
+          vscode.DiagnosticSeverity.Information,
+        );
+        d.source = SOURCE;
+        d.code = o.code;
+        return d;
+      }),
+    ];
+  }
+
   /**
    * Gives VS Code the diagnostics for a document, filtering out any finding currently under typing hold-back
    * and capping diagnostics under `MARKER_WINDOW` (#283).
@@ -410,84 +455,40 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const m = marked.get(key);
     if (!m) return;
     const stale = m.doc.version !== m.version;
+    const held = holdback.heldOf(key);
     if (stale) {
-      const held = holdback.heldOf(key);
-      if (!held) return;
+      if (!held && !force) return;
       // Only omit the actively-edited word while waiting for the recheck, without re-windowing stale offsets.
-      const severity = settings().severity;
-      const kept = m.findings.filter((f) => !holdback.isHeld(key, f, true));
       const drawn = m.indexes
         .map((i) => m.findings[i] as SpellFinding)
         .filter((f) => !holdback.isHeld(key, f, true));
       paintMarks(m.doc, drawn);
-      collection.set(m.doc.uri, [
-        ...drawn.map((f) => {
-          const d = new vscode.Diagnostic(
-            new vscode.Range(m.doc.positionAt(f.start), m.doc.positionAt(f.end)),
-            messageOf(f),
-            diagSeverity(severity[f.category]),
-          );
-          d.source = SOURCE;
-          d.code = f.category;
-          return d;
-        }),
-        ...m.oversize.map((o) => {
-          const d = new vscode.Diagnostic(
-            new vscode.Range(m.doc.positionAt(o.start), m.doc.positionAt(o.end)),
-            o.message,
-            vscode.DiagnosticSeverity.Information,
-          );
-          d.source = SOURCE;
-          d.code = o.code;
-          return d;
-        }),
-      ]);
-      m.markedCount = Math.min(kept.length, drawn.length);
+      collection.set(m.doc.uri, toDiagnostics(m.doc, drawn, m.oversize, settings().severity));
+      m.hadHeld = held !== undefined;
+      m.markedCount = drawn.length;
       return;
     }
 
-    const visibleFindings = holdback.heldOf(key)
-      ? m.findings.filter((f) => !holdback.isHeld(key, f, false))
-      : m.findings;
     const limit = Math.max(0, MARKER_WINDOW - m.oversize.length);
-    const indexes = windowIndexes(
-      visibleFindings,
-      viewOffsets(m.doc, deps.shown, m.docLength),
-      limit,
-    );
+    // Window over all m.findings so m.indexes aligns with m.findings across stale hold-back redraws.
+    const indexes = windowIndexes(m.findings, viewOffsets(m.doc, deps.shown, m.docLength), limit);
+    const hasHeld = held !== undefined;
     const same =
       !force &&
-      !holdback.heldOf(key) &&
+      !hasHeld &&
+      !m.hadHeld &&
       indexes.length === m.indexes.length &&
       indexes.every((v, i) => v === m.indexes[i]);
-    const drawn = indexes.map((i) => visibleFindings[i] as SpellFinding);
+    const windowFindings = indexes.map((i) => m.findings[i] as SpellFinding);
+    const drawn = hasHeld
+      ? windowFindings.filter((f) => !holdback.isHeld(key, f, false))
+      : windowFindings;
     paintMarks(m.doc, drawn);
     if (same) return;
     m.indexes = indexes;
+    m.hadHeld = hasHeld;
     m.markedCount = drawn.length;
-    const severity = settings().severity;
-    collection.set(m.doc.uri, [
-      ...drawn.map((f) => {
-        const d = new vscode.Diagnostic(
-          new vscode.Range(m.doc.positionAt(f.start), m.doc.positionAt(f.end)),
-          messageOf(f),
-          diagSeverity(severity[f.category]),
-        );
-        d.source = SOURCE;
-        d.code = f.category;
-        return d;
-      }),
-      ...m.oversize.map((o) => {
-        const d = new vscode.Diagnostic(
-          new vscode.Range(m.doc.positionAt(o.start), m.doc.positionAt(o.end)),
-          o.message,
-          vscode.DiagnosticSeverity.Information,
-        );
-        d.source = SOURCE;
-        d.code = o.code;
-        return d;
-      }),
-    ]);
+    collection.set(m.doc.uri, toDiagnostics(m.doc, drawn, m.oversize, settings().severity));
   }
 
   /** A scroll or a new editor moved what is shown: the window follows once it rests. */
@@ -618,8 +619,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         ? intersectingBlockIndices(outline, visibleLineOffsetRanges(source, editors))
         : [];
 
-    const docLengths = new WeakMap<TextSource, number>();
-    docLengths.set(source, source.length);
     const m = marked.get(doc.key);
     if (m) m.docLength = source.length;
 
@@ -740,6 +739,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         oversize,
         indexes: [],
         markedCount: 0,
+        hadHeld: false,
         version: doc.version,
       });
       showWindow(doc.key, true);
@@ -785,6 +785,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   async function refreshAll(): Promise<void> {
     if (!deps.hasProject()) {
       holdback.clear();
+      spellEngines.clear();
       controller.clearMemos();
       for (const k of [...docs.keys(), ...published]) {
         controller.forget(k);
@@ -1258,7 +1259,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     ),
     { dispose: () => registration?.dispose() },
     { dispose: () => openDocsSubs?.dispose() },
-    { dispose: () => controller.dispose() },
+    {
+      dispose: () => {
+        spellEngines.clear();
+        controller.dispose();
+      },
+    },
     vscode.workspace.onDidOpenTextDocument((d) => {
       deleted.delete(d.uri.toString());
       scheduleDoc(d);
@@ -1319,6 +1325,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
       if (e.affectsConfiguration("vern.spell.sources")) {
         caches.clear();
+        spellEngines.clear();
         controller.clearMemos();
       }
       if (
@@ -1343,6 +1350,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     refreshAll,
     clearCaches: () => {
       caches.clear();
+      spellEngines.clear();
       controller.clearMemos();
     },
     spellEngine,

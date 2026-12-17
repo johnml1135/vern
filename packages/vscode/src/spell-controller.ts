@@ -464,8 +464,23 @@ export class SpellController<D extends SpellDoc> {
   /** Tracks `spell`'s `inputsStamp` and drops stale memo entries whenever its engine state changes. */
   #trackEngine(project: string, spell: SpellEngine): void {
     const prev = this.#engines.get(project);
+    if (prev === spell) {
+      if (this.#engineUnsubs.has(spell)) return;
+    } else if (prev !== undefined) {
+      let stillReferenced = false;
+      for (const [otherProj, otherSpell] of this.#engines) {
+        if (otherProj !== project && otherSpell === prev) {
+          stillReferenced = true;
+          break;
+        }
+      }
+      if (!stillReferenced) {
+        this.#engineUnsubs.get(prev)?.();
+        this.#engineUnsubs.delete(prev);
+      }
+    }
     this.#engines.set(project, spell);
-    if (prev === spell || this.#engineUnsubs.has(spell)) return;
+    if (this.#engineUnsubs.has(spell)) return;
     const unsub = spell.onStateChange((st) => {
       const nextStamp = st.kind === "ready" ? st.inputsStamp : undefined;
       this.#onProjectStampChange(project, nextStamp);
@@ -526,9 +541,12 @@ export class SpellController<D extends SpellDoc> {
     }
   }
 
-  /** Clears all per-block render memos (for project close, language/config change, source change, or invalidate). */
+  /** Clears all per-block render memos and tracked engine listeners (for project close, language/config change, source change, or invalidate). */
   clearMemos(): void {
     this.#memos.clear();
+    for (const unsub of this.#engineUnsubs.values()) unsub();
+    this.#engineUnsubs.clear();
+    this.#engines.clear();
   }
 
   /** Clears render memo entries belonging to `project` (for Added stem saves or project reloads). */
@@ -925,6 +943,7 @@ export class SpellController<D extends SpellDoc> {
     // Transient per-run caches (dropped when this run finishes or aborts).
     const runVerdicts = new Map<string, Promise<CheckVerdict | undefined> | CheckVerdict>();
     const runStamps = new Map<string, string | undefined>();
+    const seenStamps = new Map<string, string | undefined>();
     const runBlocks = new Map<string, BlockResult>();
     const engines = new Map<string, SpellEngine>();
     const missingEngines = new Set<string>();
@@ -957,10 +976,28 @@ export class SpellController<D extends SpellDoc> {
     };
 
     let ranPublish = false;
+    let dirty = false;
     let lastShown = 0;
     let hasUnavailableEngine = false;
     let hasNoCheck = false;
     let totalWordsCount = wordsDone;
+
+    const rejectStamp = (project: string, nextStamp: string | undefined): false => {
+      this.#onProjectStampChange(project, nextStamp);
+      if (!signal.aborted && this.#runners.has(doc.key)) {
+        // When memo.blocks was already empty (e.g. first run or prior wipe), #onProjectStampChange finds nothing to drop; reschedule explicitly.
+        this.schedule(doc, 0);
+      }
+      return false;
+    };
+
+    const driftedProject = (): string | undefined => {
+      for (const [proj, seen] of seenStamps) {
+        const cur = (engines.get(proj) ?? this.#engines.get(proj))?.inputsStamp;
+        if (seen !== cur) return proj;
+      }
+      return undefined;
+    };
 
     const flushBatch = async (
       batch: {
@@ -1006,6 +1043,16 @@ export class SpellController<D extends SpellDoc> {
         }
       }
 
+      // Check for cross-batch stamp drift before issuing new queries (or when queries is empty).
+      const preDrifted = driftedProject();
+      if (preDrifted !== undefined) {
+        for (const resolve of resolvers.values()) resolve(undefined);
+        return rejectStamp(
+          preDrifted,
+          (engines.get(preDrifted) ?? this.#engines.get(preDrifted))?.inputsStamp,
+        );
+      }
+
       // 2. Dispatch each (project, languages) batch via verdictsStamped and validate inputsStamp.
       for (const g of queries.values()) {
         const spell = engines.get(g.project);
@@ -1017,6 +1064,13 @@ export class SpellController<D extends SpellDoc> {
           continue;
         }
         const stampBefore = spell.inputsStamp;
+        if (seenStamps.has(g.project) && seenStamps.get(g.project) !== stampBefore) {
+          for (const dk of g.keys) {
+            runVerdicts.delete(dk);
+            resolvers.get(dk)?.(undefined);
+          }
+          return rejectStamp(g.project, stampBefore);
+        }
         const r = await spell.verdictsStamped(
           g.words,
           signal,
@@ -1042,23 +1096,24 @@ export class SpellController<D extends SpellDoc> {
         }
         const replyStamp = r.value.inputsStamp;
         const currentStamp = spell.inputsStamp;
-        // Reject in-flight batch if its reply inputsStamp disagrees with current engine state.
+        const settledStamp =
+          replyStamp !== undefined && currentStamp === replyStamp ? replyStamp : undefined;
+        const seenStamp = replyStamp !== undefined ? settledStamp : currentStamp;
+        // Reject in-flight batch if reply stamp disagrees with current engine state or prior batch's stamp.
         if (
           (replyStamp !== undefined && currentStamp !== undefined && replyStamp !== currentStamp) ||
-          (stampBefore !== undefined && currentStamp !== stampBefore)
+          (stampBefore !== undefined && currentStamp !== stampBefore) ||
+          (seenStamps.has(g.project) && seenStamps.get(g.project) !== seenStamp)
         ) {
           for (const dk of g.keys) {
             runVerdicts.delete(dk);
             resolvers.get(dk)?.(undefined);
           }
-          this.#onProjectStampChange(g.project, currentStamp);
-          return false;
+          return rejectStamp(g.project, currentStamp);
         }
         if (!seenCheckCap.has(g.project)) seenCheckCap.set(g.project, false);
-        runStamps.set(
-          g.project,
-          replyStamp !== undefined && currentStamp === replyStamp ? replyStamp : undefined,
-        );
+        runStamps.set(g.project, settledStamp);
+        seenStamps.set(g.project, seenStamp);
         for (let j = 0; j < g.keys.length; j++) {
           const dk = g.keys[j] as string;
           const word = g.words[j] as string;
@@ -1077,8 +1132,10 @@ export class SpellController<D extends SpellDoc> {
           const hit = runBlocks.get(entry.block.key);
           if (hit) {
             snapshot.blocks[entry.idx] = hit;
+            dirty = true;
             wordsDone += hit.wordCount;
             blocksDone += 1;
+            totalWordsCount += hit.wordCount;
             for (const f of hit.rawFindings) batchLangs.add(f.lang);
           }
           continue;
@@ -1138,6 +1195,7 @@ export class SpellController<D extends SpellDoc> {
           wordCount: p.wordCount,
         };
         snapshot.blocks[entry.idx] = result;
+        dirty = true;
         runBlocks.set(entry.block.key, result);
         if (finished && stampable) memo.blocks.set(entry.block.key, result);
         wordsDone += result.wordCount;
@@ -1146,6 +1204,14 @@ export class SpellController<D extends SpellDoc> {
 
       if (!(await this.#ensureIgnored(doc, batchLangs, signal))) return false;
       if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return false;
+
+      const postDrifted = driftedProject();
+      if (postDrifted !== undefined) {
+        return rejectStamp(
+          postDrifted,
+          (engines.get(postDrifted) ?? this.#engines.get(postDrifted))?.inputsStamp,
+        );
+      }
 
       for (const [p, lacks] of seenCheckCap) {
         if (lacks && this.#lacksCheck.get(p) !== true) {
@@ -1171,6 +1237,7 @@ export class SpellController<D extends SpellDoc> {
         lastShown = Date.now();
         this.#publishSnapshot(snapshot);
         this.#deps.accepted?.(doc, this.#shareOf(snapshot));
+        dirty = false;
       }
       ranPublish = true;
 
@@ -1224,6 +1291,7 @@ export class SpellController<D extends SpellDoc> {
       const runHit = runBlocks.get(block.key);
       if (runHit) {
         snapshot.blocks[item.idx] = runHit;
+        dirty = true;
         wordsDone += runHit.wordCount;
         blocksDone += 1;
         totalWordsCount += runHit.wordCount;
@@ -1270,6 +1338,7 @@ export class SpellController<D extends SpellDoc> {
           wordCount: 0,
         };
         snapshot.blocks[item.idx] = failedResult;
+        dirty = true;
         blocksDone += 1;
         continue;
       }
@@ -1294,6 +1363,7 @@ export class SpellController<D extends SpellDoc> {
           wordCount: 0,
         };
         snapshot.blocks[item.idx] = skippedResult;
+        dirty = true;
         runBlocks.set(block.key, skippedResult);
         blocksDone += 1;
         continue;
@@ -1384,23 +1454,30 @@ export class SpellController<D extends SpellDoc> {
       if (!ok) return;
     }
 
-    // In case all remaining blocks hit runBlocks/skipped/failed without triggering flushBatch:
-    if (!ranPublish) {
+    const endDrifted = driftedProject();
+    if (endDrifted !== undefined) {
+      rejectStamp(
+        endDrifted,
+        (engines.get(endDrifted) ?? this.#engines.get(endDrifted))?.inputsStamp,
+      );
+      return;
+    }
+
+    // Flush trailing runBlocks/skipped/failed blocks or throttled batches so complete/diagnostics are up to date.
+    if (dirty || !ranPublish) {
       this.#snapshots.set(doc.key, snapshot);
       this.#publishSnapshot(snapshot);
       this.#deps.accepted?.(doc, this.#shareOf(snapshot));
-      this.#setProgress(doc, undefined);
-      const outcome: SpellOutcome = hasNoCheck
-        ? "no-check"
-        : hasUnavailableEngine
-          ? "engine-unavailable"
-          : totalWordsCount === 0
-            ? "no-words"
-            : "on";
-      this.#setOutcome(doc.key, outcome);
-    } else {
-      this.#setProgress(doc, undefined);
     }
+    this.#setProgress(doc, undefined);
+    const outcome: SpellOutcome = hasNoCheck
+      ? "no-check"
+      : hasUnavailableEngine
+        ? "engine-unavailable"
+        : totalWordsCount === 0
+          ? "no-words"
+          : "on";
+    this.#setOutcome(doc.key, outcome);
   }
 
   /**

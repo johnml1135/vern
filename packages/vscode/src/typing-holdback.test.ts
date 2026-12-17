@@ -136,4 +136,80 @@ describe("TypingHoldback (Q14a)", () => {
     hb.onClose(key);
     expect(hb.heldOf(key)).toBeUndefined();
   });
+
+  it("keeps hold-back across apostrophes, typed hyphens, and ZWJ/ZWNJ joiners", () => {
+    const hb = new TypingHoldback();
+    // Swahili-style apostrophe ng'ombe (incremental typing + curly apostrophe).
+    const doc = new SimpleDoc("ng");
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 1, rangeLength: 0, text: "g" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: 2, preEditEnd: 2 });
+
+    doc.text = "ng'";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 2, rangeLength: 0, text: "'" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: 3, preEditEnd: 3 });
+    expect(hb.onSelection(key, doc, [{ active: { line: 0, character: 3 }, isEmpty: true }])).toBe(
+      false,
+    );
+
+    doc.text = "ng'ombe";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 3, rangeLength: 0, text: "ombe" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: 7, preEditEnd: 7 });
+
+    // Curly apostrophe stops hold-back only on double joiners or after whitespace.
+    doc.text = "ng\u2019ombe";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 2, rangeLength: 1, text: "\u2019" }])).toBe(false);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: 7, preEditEnd: 7 });
+
+    // Reduplicated hyphenated word: rata -> rata- -> rata-rata, while "--" or " -" clears.
+    doc.text = "rata";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 0, rangeLength: 7, text: "rata" }])).toBe(true);
+    doc.text = "rata-";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 4, rangeLength: 0, text: "-" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: 5, preEditEnd: 5 });
+    expect(hb.onSelection(key, doc, [{ active: { line: 0, character: 5 }, isEmpty: true }])).toBe(
+      false,
+    );
+    doc.text = "rata-rata";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 5, rangeLength: 0, text: "rata" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: 9, preEditEnd: 9 });
+
+    doc.text = "rata--";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 5, rangeLength: 4, text: "-" }])).toBe(true);
+    expect(hb.heldOf(key)).toBeUndefined();
+
+    // Tamil with ZWJ and Devanagari with ZWNJ.
+    const tamil = "\u0B95\u0BCD\u200D\u0BB7";
+    doc.text = "\u0B95\u0BCD";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 0, rangeLength: 6, text: "\u0B95\u0BCD" }])).toBe(
+      true,
+    );
+    doc.text = "\u0B95\u0BCD\u200D";
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 2, rangeLength: 0, text: "\u200D" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: 3, preEditEnd: 3 });
+    doc.text = tamil;
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 3, rangeLength: 0, text: "\u0BB7" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 0, end: tamil.length, preEditEnd: tamil.length });
+
+    const devanagari = "\u0915\u094D\u200C\u0937";
+    doc.text = "\u0915\u094D\u200C";
+    expect(
+      hb.onEdit(key, doc, [
+        { rangeOffset: 0, rangeLength: tamil.length, text: "\u0915\u094D\u200C" },
+      ]),
+    ).toBe(true);
+    doc.text = devanagari;
+    expect(hb.onEdit(key, doc, [{ rangeOffset: 3, rangeLength: 0, text: "\u0937" }])).toBe(true);
+    expect(hb.heldOf(key)).toEqual({
+      start: 0,
+      end: devanagari.length,
+      preEditEnd: devanagari.length,
+    });
+
+    // Leading joiner after whitespace clears hold-back.
+    doc.text = `${devanagari} -`;
+    expect(
+      hb.onEdit(key, doc, [{ rangeOffset: devanagari.length + 1, rangeLength: 0, text: "-" }]),
+    ).toBe(true);
+    expect(hb.heldOf(key)).toBeUndefined();
+  });
 });

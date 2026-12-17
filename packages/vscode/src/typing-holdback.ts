@@ -37,7 +37,22 @@ export interface HeldWord {
 }
 
 const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
-const HYPHEN = (cp: number) => cp === 0x2d || cp === 0x2010 || cp === 0x2011;
+const JOINER = (cp: number) =>
+  cp === 0x2d ||
+  cp === 0x2010 ||
+  cp === 0x2011 ||
+  cp === 0x27 ||
+  cp === 0x2019 ||
+  cp === 0x200d ||
+  cp === 0x200c;
+
+function hasWordOrJoiner(text: string): boolean {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined && (WORD_CHAR.test(ch) || JOINER(cp))) return true;
+  }
+  return false;
+}
 
 function prevCodePointStart(text: string, index: number): number {
   if (index <= 0) return 0;
@@ -61,15 +76,15 @@ function isWordCodePoint(text: string, index: number): boolean {
   return WORD_CHAR.test(String.fromCodePoint(cp));
 }
 
-function isInternalHyphenLeft(text: string, index: number): boolean {
+function isInternalJoinerLeft(text: string, index: number): boolean {
   const cp = text.codePointAt(index);
-  if (cp === undefined || !HYPHEN(cp) || index === 0) return false;
+  if (cp === undefined || !JOINER(cp) || index === 0) return false;
   return isWordCodePoint(text, prevCodePointStart(text, index));
 }
 
-function isInternalHyphenRight(text: string, index: number): boolean {
+function isInternalJoinerRight(text: string, index: number): boolean {
   const cp = text.codePointAt(index);
-  if (cp === undefined || !HYPHEN(cp)) return false;
+  if (cp === undefined || !JOINER(cp)) return false;
   const next = nextCodePointEnd(text, index);
   return next < text.length && isWordCodePoint(text, next);
 }
@@ -79,17 +94,17 @@ function wordBoundsInLine(lineText: string, cursorChar: number): [number, number
   let start = cursorChar;
   while (start > 0) {
     const prev = prevCodePointStart(lineText, start);
-    if (isWordCodePoint(lineText, prev) || isInternalHyphenLeft(lineText, prev)) start = prev;
+    if (isWordCodePoint(lineText, prev) || isInternalJoinerLeft(lineText, prev)) start = prev;
     else break;
   }
   let end = cursorChar;
   while (end < lineText.length) {
-    if (isWordCodePoint(lineText, end) || isInternalHyphenRight(lineText, end))
+    if (isWordCodePoint(lineText, end) || isInternalJoinerRight(lineText, end))
       end = nextCodePointEnd(lineText, end);
     else break;
   }
   if (start === end) return undefined;
-  // Trim any edge hyphen if cursor sat next to one that has no word char on the other side.
+  // Trim any edge joiner if cursor sat next to one that has no word char on the other side.
   while (start < end && !isWordCodePoint(lineText, start))
     start = nextCodePointEnd(lineText, start);
   while (end > start) {
@@ -122,8 +137,8 @@ export class TypingHoldback {
       return prev !== undefined;
     }
     const c = changes[0] as HoldbackChange;
-    // Whitespace, newlines, or pure punctuation typed into text ends any active word edit.
-    if (c.text.length > 0 && (/\s/u.test(c.text) || !WORD_CHAR.test(c.text))) {
+    // Whitespace, newlines, or pure non-joiner punctuation typed into text ends any active word edit.
+    if (c.text.length > 0 && (/\s/u.test(c.text) || !hasWordOrJoiner(c.text))) {
       this.#held.delete(docKey);
       return prev !== undefined;
     }
@@ -136,10 +151,13 @@ export class TypingHoldback {
       return prev !== undefined;
     }
     const lineStart = doc.offsetAt(line.range.start);
+    // Keep caret after a freshly typed trailing joiner (e.g. "ng'", "rata-") inside the held span
+    // so the matching selection update does not drop hold-back before the next letter arrives.
+    const heldEnd = lineStart + Math.max(bounds[1], c.text.length > 0 ? pos.character : bounds[1]);
     const next: HeldWord = {
       start: lineStart + bounds[0],
-      end: lineStart + bounds[1],
-      preEditEnd: Math.max(lineStart + bounds[1], c.rangeOffset + c.rangeLength),
+      end: heldEnd,
+      preEditEnd: Math.max(heldEnd, c.rangeOffset + c.rangeLength),
     };
     this.#held.set(docKey, next);
     return (

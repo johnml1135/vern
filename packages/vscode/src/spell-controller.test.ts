@@ -82,6 +82,8 @@ function setup(
     verdict?: (w: string) => CheckVerdict;
     /** Optional `inputsStamp` emitted on `state` and `checkStamped`. */
     stamp?: () => string | undefined;
+    /** Return a fresh `SpellEngine` wrapper per `spellOf` call (to test listener cleanup). */
+    freshSpell?: boolean;
     sourceOf?: (lang: string | undefined, hasGrammar: boolean) => SpellSource;
     /** Offers made for a dictionary-only language; returns whether there was anything to offer. */
     offer?: (lang: string) => boolean;
@@ -310,7 +312,7 @@ function setup(
       : {}),
     dictionaryFlag: async () => opts.flag === true,
     suggestRefused: (m: string) => refused.push(m),
-    spellOf: async () => spell,
+    spellOf: async () => (opts.freshSpell ? new SpellEngine(engine) : spell),
     ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f, o) => published.push([d.key, [...f], o ? [...o] : undefined]),
     clear: (d) => cleared.push(d.key),
@@ -321,6 +323,7 @@ function setup(
   return {
     c,
     engine,
+    listeners,
     calls,
     signals,
     suggestSignals,
@@ -1274,23 +1277,24 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
   it("drops stale memo on inputsStamp change and rejects in-flight check replies with old stamp", async () => {
     let stamp = "1".repeat(64);
     const specs: BlockSpec[] = [{ key: "k0", start: 0, end: 10, words: [word("bad", 0)] }];
+    let pauseCheck: Promise<void> | undefined;
     let releaseCheck: (() => void) | undefined;
     let replyOverride: string | undefined;
     const t = makeMultiSetup({
       specs: () => specs,
       stamp: () => stamp,
       checkDelay: async () => {
-        const prev = releaseCheck;
-        if (prev) {
-          await new Promise<void>((r) => {
-            releaseCheck = () => {
-              prev();
-              r();
-            };
-          });
+        const p = pauseCheck;
+        if (p) {
+          pauseCheck = undefined;
+          await p;
         }
       },
-      replyStampOverride: () => replyOverride,
+      replyStampOverride: () => {
+        const v = replyOverride;
+        replyOverride = undefined;
+        return v;
+      },
     });
 
     t.c.schedule(doc, 0);
@@ -1304,24 +1308,22 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     expect(t.calls.check).toBe(2);
     expect(t.c.findings(doc.key)).toHaveLength(1);
 
-    // In-flight batch whose reply carries old stamp ("2"...) while current stamp moved to "3"... is rejected.
-    replyOverride = "2".repeat(64);
-    let gate!: () => void;
-    void new Promise<void>((r) => (gate = r));
-    releaseCheck = gate;
+    // In-flight batch whose reply carries old stamp ("2"...) while current stamp moved to "4"... is rejected
+    // and auto-reschedules even when memo.blocks is already empty (no manual refresh needed).
+    pauseCheck = new Promise<void>((r) => {
+      releaseCheck = r;
+    });
     stamp = "3".repeat(64);
     t.engine.fireStateChange();
     await vi.advanceTimersByTimeAsync(10);
-    // Now reply arrives with stamp "2" while current is "3" (or after state moved to "4"):
+    // While blocked in checkStamped, state moves to "4" and the in-flight check eventually resolves with "2".
     stamp = "4".repeat(64);
     t.engine.fireStateChange();
-    gate();
+    replyOverride = "2".repeat(64);
+    releaseCheck?.();
     await vi.advanceTimersByTimeAsync(10);
-    // Batch with stale stamp "2" was rejected; latest run with stamp "4" completes cleanly.
-    replyOverride = undefined;
-    releaseCheck = undefined;
-    t.c.refresh([doc]);
-    await vi.advanceTimersByTimeAsync(10);
+    // Batch with stale stamp "2" was rejected and auto-rescheduled with stamp "4" without calling refresh().
+    expect(t.calls.check).toBe(4);
     expect(t.c.findings(doc.key)).toHaveLength(1);
   });
 
@@ -1493,5 +1495,99 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     await vi.advanceTimersByTimeAsync(10);
     expect(t.asked).toEqual(["w2", "w1", "w0"]);
     expect(t.checkLanes).toEqual(["interactive", "background"]);
+  });
+
+  it("unsubscribes replaced SpellEngine listeners across runs and clears them on clearMemos/dispose", async () => {
+    const t = setup({ freshSpell: true, stamp: () => "1".repeat(64) });
+    for (let v = 1; v <= 5; v++) {
+      t.c.schedule({ ...doc, version: v }, 0);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(t.listeners.size).toBe(1);
+    }
+    t.c.clearMemos();
+    expect(t.listeners.size).toBe(0);
+
+    t.c.schedule({ ...doc, version: 6 }, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.listeners.size).toBe(1);
+    t.c.dispose();
+    expect(t.listeners.size).toBe(0);
+  });
+
+  it("publishes trailing runBlocks duplicates and oversize skipped blocks after an earlier flushBatch", async () => {
+    // k0 (interactive) flushes first batch (ranPublish = true); trailing k1 (identical Block.key -> runBlocks)
+    // and trailing k2 (oversize -> skipped) never re-enter flushBatch and must still publish at run end.
+    const dupSpecs: BlockSpec[] = [
+      { key: "same", start: 0, end: 10, words: [word("bad", 0)] },
+      { key: "same", start: 20, end: 30, words: [word("bad", 20)] },
+    ];
+    const dup = makeMultiSetup({
+      specs: () => dupSpecs,
+      stamp: () => "a".repeat(64),
+      caretBlocks: [0],
+      visibleBlocks: [0],
+    });
+    dup.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(dup.calls.check).toBe(1);
+    expect(dup.published.at(-1)?.[1].map((f) => [f.start, f.end])).toEqual([
+      [0, 3],
+      [20, 23],
+    ]);
+    expect(dup.shares.at(-1)?.[1]?.complete).toBe(true);
+
+    const overSpecs: BlockSpec[] = [
+      { key: "k0", start: 0, end: 10, words: [word("bad", 0)] },
+      { key: "k1", start: 20, end: 100_050, words: [word("bad2", 20)], oversize: "line" },
+    ];
+    const over = makeMultiSetup({
+      specs: () => overSpecs,
+      stamp: () => "b".repeat(64),
+      caretBlocks: [0],
+      visibleBlocks: [0],
+    });
+    over.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(over.published.at(-1)?.[2]?.map((d) => d.blockKey)).toEqual(["k1"]);
+  });
+
+  it("aborts and auto-reschedules on cross-batch stamp drift even when subsequent batch has zero queries", async () => {
+    let stamp = "1".repeat(64);
+    const specs: BlockSpec[] = [
+      { key: "k0", start: 0, end: 10, words: [word("bad1", 0)] },
+      // Same word "bad1" on background block k1 -> queries.size === 0 in Batch 2!
+      { key: "k1", start: 20, end: 30, words: [word("bad1", 20)] },
+    ];
+    const t = makeMultiSetup({
+      specs: () => specs,
+      stamp: () => stamp,
+      caretBlocks: [0],
+      visibleBlocks: [0],
+      verdict: (w) =>
+        stamp === "1".repeat(64)
+          ? { status: "misspelled" }
+          : w === "bad1"
+            ? { status: "accepted" }
+            : { status: "misspelled" },
+    });
+    // Flip stamp cleanly between interactive Batch 1 and background Batch 2 before Batch 2 flushes.
+    const origCheck = t.engine.checkStamped.bind(t.engine);
+    let flipped = false;
+    t.engine.checkStamped = async (words: string[], o?: unknown) => {
+      const r = await origCheck(words, o as never);
+      if (!flipped) {
+        flipped = true;
+        stamp = "2".repeat(64);
+      }
+      return r;
+    };
+
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(20);
+    // Run 1 saw Batch 1 at stamp "1", detected drift before publishing Batch 2 (which had 0 queries),
+    // rejected mixing stamps "1" and "2", and auto-rescheduled a clean run at stamp "2".
+    expect(t.c.findings(doc.key)).toEqual([]);
+    expect(t.shares.at(-1)?.[1]?.complete).toBe(true);
+    expect(t.calls.check).toBe(2);
   });
 });

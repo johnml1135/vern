@@ -1029,6 +1029,126 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       )) as { title: string }[];
       expect(acts[0]?.title).toBe('Change to "good"');
     });
+
+    it("restores squiggle & paintMarks on space while stale === true with 0 check calls", async () => {
+      const fix = {
+        word: "kitabu",
+        changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+      };
+      const t = await setup((w) =>
+        w === "ok"
+          ? { status: "accepted" }
+          : w.includes("\u0430")
+            ? { status: "wrong-script", fix }
+            : { status: "misspelled" },
+      );
+      const d = mkDoc("space-stale.txt", 1, "kit\u0430bu");
+      const editor = {
+        document: d,
+        visibleRanges: [
+          new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, d.text.length)),
+        ],
+        selections: [new vscode.Selection(new vscode.Position(0, 6), new vscode.Position(0, 6))],
+        setDecorations: (_t: unknown, r: unknown[]) => void h.state.painted.push(r),
+      };
+      h.state.docs = [d];
+      h.state.editors = [editor];
+      h.state.active = editor;
+      t.openDocs?.open(d as never);
+
+      await shown(d);
+      expect(h.state.diagnostics.get("file:///space-stale.txt")).toHaveLength(1);
+      expect((h.state.painted.at(-1) as unknown[]).length).toBe(1);
+      const checksBefore = t.asks.check;
+
+      // Keystroke 1 inside word hides squiggle and marks (doc becomes stale: v2 != v1).
+      d.text = "kit\u0430bus";
+      d.version = 2;
+      t.openDocs?.change(d as never, []);
+      fire("change", {
+        document: d,
+        contentChanges: [{ rangeOffset: 6, rangeLength: 0, text: "s" }],
+      });
+      expect(h.state.diagnostics.get("file:///space-stale.txt")).toEqual([]);
+      expect((h.state.painted.at(-1) as unknown[]).length).toBe(0);
+
+      // Immediately type space before recheck finishes (still stale: v3 != v1): restores squiggle & marks with 0 checks.
+      d.text = "kit\u0430bus ";
+      d.version = 3;
+      t.openDocs?.change(d as never, []);
+      fire("change", {
+        document: d,
+        contentChanges: [{ rangeOffset: 7, rangeLength: 0, text: " " }],
+      });
+      expect(h.state.diagnostics.get("file:///space-stale.txt")).toHaveLength(1);
+      expect((h.state.painted.at(-1) as unknown[]).length).toBe(1);
+      expect(t.asks.check).toBe(checksBefore);
+    });
+
+    it("preserves non-held findings across stale redraws after rechecking while a preceding word is held", async () => {
+      const t = await setup((w) =>
+        w === "ok" ? { status: "accepted" } : { status: "misspelled" },
+      );
+      const d = mkDoc("shift.txt", 1, "bad second ok");
+      const editor = {
+        document: d,
+        visibleRanges: [
+          new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, d.text.length)),
+        ],
+        selections: [new vscode.Selection(new vscode.Position(0, 3), new vscode.Position(0, 3))],
+        setDecorations: (_t: unknown, r: unknown[]) => void h.state.painted.push(r),
+      };
+      h.state.docs = [d];
+      h.state.editors = [editor];
+      h.state.active = editor;
+      t.openDocs?.open(d as never);
+
+      await shown(d);
+      expect(h.state.diagnostics.get("file:///shift.txt")).toHaveLength(2);
+
+      // Edit preceding held word ("bad" -> "badx"): only "bad" hides; "second" remains visible.
+      d.text = "badx second ok";
+      d.version = 2;
+      t.openDocs?.change(d as never, []);
+      fire("change", {
+        document: d,
+        contentChanges: [{ rangeOffset: 3, rangeLength: 0, text: "x" }],
+      });
+      expect(h.state.diagnostics.get("file:///shift.txt")).toHaveLength(1);
+
+      // Recheck finishes while "badx" is still held (m.findings = [badx, second]).
+      await vi.advanceTimersByTimeAsync(600);
+      expect(h.state.diagnostics.get("file:///shift.txt")).toHaveLength(1);
+
+      // Next keystroke inside "badx" ("badxy") makes m.doc stale again: m.indexes must stay aligned with m.findings
+      // so "second" stays visible (not dropped/shifted by stale held indexing!).
+      d.text = "badxy second ok";
+      d.version = 3;
+      t.openDocs?.change(d as never, []);
+      fire("change", {
+        document: d,
+        contentChanges: [{ rangeOffset: 4, rangeLength: 0, text: "y" }],
+      });
+      const diagsWhileHeld = h.state.diagnostics.get("file:///shift.txt") as {
+        range: vscode.Range;
+      }[];
+      expect(diagsWhileHeld).toHaveLength(1);
+      // Stale window preserves the v2 "second" diagnostic at [5, 11) rather than shifting/dropping it.
+      expect(diagsWhileHeld[0]?.range.start.character).toBe(5);
+      expect(diagsWhileHeld[0]?.range.end.character).toBe(11);
+
+      // Typing space clears hold-back while stale and restores both diagnostics immediately with 0 checks.
+      const checksBeforeSpace = t.asks.check;
+      d.text = "badxy  second ok";
+      d.version = 4;
+      t.openDocs?.change(d as never, []);
+      fire("change", {
+        document: d,
+        contentChanges: [{ rangeOffset: 5, rangeLength: 0, text: " " }],
+      });
+      expect(h.state.diagnostics.get("file:///shift.txt")).toHaveLength(2);
+      expect(t.asks.check).toBe(checksBeforeSpace);
+    });
   });
 
   describe("degradation ladder (ADR 0005 §1-§2)", () => {
