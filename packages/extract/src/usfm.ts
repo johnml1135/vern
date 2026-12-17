@@ -227,7 +227,7 @@ export const usfmExtractor: Extractor = {
       while (j < n && raw[j] !== "\n" && raw[j] !== "\r") j++;
       return j;
     };
-    let i = 0;
+    let i = raw.charCodeAt(0) === 0xfeff ? 1 : 0; // a leading byte order mark is no text
     while (i < n) {
       const c = raw[i] as string;
       if (c === "\\") {

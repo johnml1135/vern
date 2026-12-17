@@ -148,10 +148,15 @@ function blank(s: string): string {
 
 const FRONT_MATTER = /^---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
+/** A leading byte order mark is no text; the parser would drop it and shift every offset by one, so it becomes a blank. */
+const hasBom = (raw: string): boolean => raw.charCodeAt(0) === 0xfeff;
+
 function mask(raw: string, fwmd: boolean): string {
-  let out = raw;
+  const bom = hasBom(raw);
+  let out = bom ? raw.slice(1) : raw;
   const fm = FRONT_MATTER.exec(out);
   if (fm) out = blank(fm[0]) + out.slice(fm[0].length);
+  if (bom) out = " " + out;
   if (fwmd) out = out.replace(/^[ \t]*:::.*$/gm, blank);
   return out;
 }
@@ -562,7 +567,7 @@ export function* extractParts(
   let divs: DivRegion[] = [];
   if (fwmd) {
     // Only the head is parsed: the front matter is the file's first lines, and the rest is not read here.
-    const head = FRONT_MATTER.exec(raw)?.[0] ?? "";
+    const head = FRONT_MATTER.exec(hasBom(raw) ? raw.slice(1) : raw)?.[0] ?? "";
     const fm = fwmdFrontMatter(head.replace(/\r\n/g, "\n"));
     lang.vernacular = fm?.vernacular;
     lang.analysis = fm?.analysis;
