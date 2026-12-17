@@ -1,9 +1,69 @@
 // The one file that connects OpenDocuments to VS Code (#468): text-document events in, what the editors show
 // as `look`, and a line-range `TextSource` adapter that never calls bare `doc.getText()`.
-import type { TextSource } from "@vern/extract";
+import {
+  type BlockFormat,
+  type BlockOutline,
+  blockFormatOf,
+  type CodeExtractors,
+  type Extractor,
+  formatFor,
+  RANGE_CHARS,
+  rangeText,
+  type TextSource,
+} from "@vern/extract";
 import * as vscode from "vscode";
 import type { ShownDocuments } from "./features/shown-documents.ts";
 import type { Look, OpenDocuments } from "./open-documents.ts";
+
+const FRONT_MATTER_HEAD_MAX = 256 * 1024;
+const FORMAT_HEAD_LINES = 200;
+
+/** Reads up to the first 200 lines / `RANGE_CHARS` to detect Markdown vs FWMD front matter without reading the body. */
+export function headForFormat(source: TextSource): string {
+  if (source.length === 0 || source.lineCount === 0) return "";
+  // A YAML front-matter opener (`---`) on line 0 cannot exceed RANGE_CHARS; skip giant single lines.
+  if (source.offsetAt(1) > RANGE_CHARS) return "";
+  const cap = Math.min(RANGE_CHARS, source.length);
+  let to = Math.min(FORMAT_HEAD_LINES, source.lineCount, source.lineAt(cap) + 1);
+  if (to > 1 && source.offsetAt(to) > RANGE_CHARS) to--;
+  return source.text(0, to);
+}
+
+/** Reads the document's front-matter slice `[0, min(outline.frontMatterEnd, 256 KB))`, reusing `head` when sufficient. */
+export function headTextFor(
+  source: TextSource,
+  outline: BlockOutline,
+  head: string | undefined,
+): string {
+  if (outline.frontMatterEnd <= 0) return "";
+  const end = Math.min(outline.frontMatterEnd, FRONT_MATTER_HEAD_MAX);
+  if (head !== undefined && end <= head.length) return head.slice(0, end);
+  return rangeText(source, 0, end);
+}
+
+/** Resolves the `BlockFormat` (and any Markdown format-detection head read) for `doc` without reading the full file. */
+export async function documentBlockFormat(
+  doc: Pick<vscode.TextDocument, "uri" | "languageId">,
+  source: TextSource,
+  code: CodeExtractors,
+): Promise<{ format: BlockFormat; head: string | undefined } | undefined> {
+  const lower = doc.uri.fsPath.toLowerCase();
+  const head =
+    lower.endsWith(".md") || lower.endsWith(".markdown") ? headForFormat(source) : undefined;
+  const reader = formatFor(doc.uri.fsPath, doc.languageId, head);
+  if (!reader) return undefined;
+  let extractor: Extractor;
+  if ("extractor" in reader) {
+    extractor = reader.extractor;
+  } else {
+    try {
+      extractor = await code.get(reader.code);
+    } catch {
+      return undefined;
+    }
+  }
+  return { format: blockFormatOf(extractor), head };
+}
 
 /**
  * Line-range `TextSource` over a `vscode.TextDocument`: caches `length` for this snapshot, clamps
@@ -83,6 +143,7 @@ export function connectOpenDocuments(
       refresh(e.document);
     }),
     vscode.window.onDidChangeActiveTextEditor(refreshAll),
+    vscode.window.onDidChangeTextEditorVisibleRanges((e) => refresh(e.textEditor.document)),
     shown.onDidChangeShown(refreshAll),
     shown.onDidChangeEditors(refreshAll),
   );

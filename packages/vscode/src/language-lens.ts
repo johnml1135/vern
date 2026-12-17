@@ -3,14 +3,10 @@ import {
   type BreakdownTally,
   isFontName,
   type LanguageBreakdown,
-  type LanguageSources,
   type LensSpan,
-  lensSpans,
 } from "@vern/engine";
-import type { Extraction } from "@vern/extract";
 import { percent } from "./format.ts";
 import { LatestOnly } from "./latest-only.ts";
-import { inSlices, type SliceClock } from "./slices.ts";
 import type { AcceptedShare } from "./spell-controller.ts";
 import {
   type DecorationSpec,
@@ -132,13 +128,7 @@ export class LanguageLensController<D extends LensDoc> {
       return;
     }
     const tally = this.#deps.tally();
-    // The sum over every span is made a slice at a time; a document edited, closed or re-run meanwhile gets nothing.
-    const done = await inSlices(
-      spans,
-      (slice) => void tally.add(slice),
-      () => signal.aborted || doc.version !== version || doc.isClosed === true,
-    );
-    if (!done) return;
+    tally.add(spans);
     const declared: LensState = {
       version,
       spans,
@@ -170,31 +160,6 @@ export class LanguageLensController<D extends LensDoc> {
     this.#states.set(doc.key, state);
     this.#deps.publish(doc, state);
   }
-}
-
-/**
- * `lensSpans` over every span of an extraction a slice at a time (a 5 MB `.fw.md` file has 140,000, and one pass held the host
- * for over 100 ms, #442). The spans are the same as one pass gives; `undefined` when `stale` says the text, the document
- * or the run is gone, and then none of it is used.
- */
-export async function lensSpansInSlices(
-  extraction: Pick<Extraction, "spans">,
-  sources: LanguageSources,
-  stale: () => boolean,
-  clock?: SliceClock,
-  size?: number,
-): Promise<LensSpan[] | undefined> {
-  const out: LensSpan[] = [];
-  const done = await inSlices(
-    extraction.spans,
-    (slice) => {
-      for (const x of lensSpans({ spans: slice }, sources)) out.push(x);
-    },
-    stale,
-    clock,
-    size,
-  );
-  return done ? out : undefined;
 }
 
 /** One quick pick row per language, primary first. */
@@ -260,9 +225,6 @@ export function vernacularSpans(
   };
   return spans.filter((s) => isVernacular(s.language));
 }
-
-/** A document longer than this (characters) is decorated in the visible range only (the spell check's approach, #216). */
-export const LARGE_DOCUMENT_CHARS = 200_000;
 
 /** The spans that overlap any of `ranges` (`[start, end)` offsets). */
 export function spansInRanges(
@@ -335,8 +297,6 @@ export function vernacularPlan(
 export interface PainterDeps<D extends { version: number }, E extends object> {
   look(doc: D): VernacularLook;
   writingSystems(): readonly WritingSystemKinds[];
-  /** The document's length in characters. */
-  length(doc: D): number;
   /** What `editor` shows, with a margin, as offsets. */
   visible(doc: D, editor: E): readonly (readonly [number, number])[];
   /** Sets the decoration of one look (`key` is its JSON) on `editor`; an empty list clears it. */
@@ -347,8 +307,8 @@ export interface PainterDeps<D extends { version: number }, E extends object> {
 
 /**
  * The vernacular decoration without `vscode`. It draws from the spans the lens read, whatever the dotted-underline
- * lens setting; never from a state older than the document; and in a large document only what is visible, so a scroll
- * redraws a large document only. A look an editor showed and the new plan lacks is cleared, so a changed setting
+ * lens setting; never from a state older than the document; and always in the visible range, so a scroll
+ * redraws the visible range. A look an editor showed and the new plan lacks is cleared, so a changed setting
  * leaves nothing of the old one.
  */
 export class VernacularPainter<D extends { version: number }, E extends object> {
@@ -363,7 +323,7 @@ export class VernacularPainter<D extends { version: number }, E extends object> 
   /** Draws `state` (undefined clears). A state older than the document is left alone: edits move the old decorations, the next state replaces them. */
   paint(doc: D, editor: E, state: LensState | undefined): void {
     if (this.#disposed || (state && state.version !== doc.version)) return;
-    const ranges = this.#large(doc) ? this.#deps.visible(doc, editor) : undefined;
+    const ranges = this.#deps.visible(doc, editor);
     const plan = vernacularPlan(
       state?.spans,
       this.#deps.look(doc),
@@ -382,17 +342,13 @@ export class VernacularPainter<D extends { version: number }, E extends object> 
     this.#drawn.set(editor, now);
   }
 
-  /** The editor scrolled: only a large document has anything to redraw. */
+  /** The editor scrolled: redraw the visible range if state is current. */
   scrolled(doc: D, editor: E, state: LensState | undefined): void {
-    if (state && this.#large(doc)) this.paint(doc, editor, state);
+    if (state) this.paint(doc, editor, state);
   }
 
   dispose(): void {
     this.#disposed = true;
     this.#deps.release();
-  }
-
-  #large(doc: D): boolean {
-    return this.#deps.length(doc) > LARGE_DOCUMENT_CHARS;
   }
 }

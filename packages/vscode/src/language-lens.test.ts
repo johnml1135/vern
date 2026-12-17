@@ -3,12 +3,10 @@ import { BreakdownTally, languageBreakdown } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fontFor,
-  LARGE_DOCUMENT_CHARS,
   LanguageLensController,
   type LensDoc,
   type LensState,
   lensPickItems,
-  lensSpansInSlices,
   sameLanguageScript,
   spansInRanges,
   type VernacularLook,
@@ -16,7 +14,6 @@ import {
   vernacularPlan,
   vernacularSpans,
 } from "./language-lens.ts";
-import { inSlices, SLICE_ITEMS, SLICE_MS, type SliceClock } from "./slices.ts";
 import { DEFAULT_MARKS, type VernacularMarks } from "./vernacular-style.ts";
 
 const sp = (language: string, chars: number): LensSpan => ({
@@ -397,20 +394,19 @@ describe("VernacularPainter wiring", () => {
   });
   const state = (version: number): LensState => ({
     version,
-    spans: [span("ta", 10), span("en", 30), span("ta", 150_000)],
+    spans: [span("ta", 10), span("en", 30), span("ta", 50), span("ta", 150_000)],
     breakdown: languageBreakdown([span("ta", 1)]),
     basis: "declared",
   });
 
-  function setup(length = 1000) {
-    const doc = { version: 1, length };
+  function setup() {
+    const doc = { version: 1 };
     const calls: { key: string; starts: number[] }[] = [];
     let marks: VernacularMarks = DEFAULT_MARKS;
     let released = 0;
     const painter = new VernacularPainter<typeof doc, object>({
       look: () => ({ marks, fonts: [] }),
       writingSystems: () => ws,
-      length: (d) => d.length,
       visible: () => [[0, 100]],
       set: (_e, key, _spec, spans) => void calls.push({ key, starts: spans.map((s) => s.start) }),
       release: () => void released++,
@@ -429,10 +425,10 @@ describe("VernacularPainter wiring", () => {
   const FERN = JSON.stringify({ themeColor: "vern.vernacularForeground" });
   const FERN_BOLD = JSON.stringify({ themeColor: "vern.vernacularForeground", fontWeight: "bold" });
 
-  it("draws the vernacular spans with no lens setting involved (the lens being off is not an input)", () => {
+  it("draws visible vernacular spans unconditionally regardless of document size (the lens being off is not an input)", () => {
     const t = setup();
     t.painter.paint(t.doc, editor, state(1));
-    expect(t.held(FERN)).toEqual([10, 150_000]);
+    expect(t.held(FERN)).toEqual([10, 50]);
     expect(t.calls).toHaveLength(1);
   });
 
@@ -442,7 +438,7 @@ describe("VernacularPainter wiring", () => {
     t.setMarks({ bold: true });
     t.painter.paint(t.doc, editor, state(1));
     expect(t.held(FERN)).toEqual([]);
-    expect(t.held(FERN_BOLD)).toEqual([10, 150_000]);
+    expect(t.held(FERN_BOLD)).toEqual([10, 50]);
     t.setMarks({ color: "none" });
     t.painter.paint(t.doc, editor, state(1));
     expect(t.held(FERN_BOLD)).toEqual([]);
@@ -467,257 +463,15 @@ describe("VernacularPainter wiring", () => {
     expect(t.calls).toEqual([]);
   });
 
-  it("a scroll in a small document redraws nothing", () => {
-    const t = setup(1000);
+  it("a scroll redraws the visible range unconditionally, and not from a stale or undefined state", () => {
+    const t = setup();
     t.painter.scrolled(t.doc, editor, state(1));
-    expect(t.calls).toEqual([]);
-  });
-
-  it("a scroll in a big document redraws the visible range, and not from a stale state", () => {
-    const t = setup(LARGE_DOCUMENT_CHARS + 1);
-    t.painter.scrolled(t.doc, editor, state(1));
-    expect(t.held(FERN)).toEqual([10]); // 150000 is outside [0,100]
+    expect(t.held(FERN)).toEqual([10, 50]); // 150000 is outside [0,100]
     t.calls.length = 0;
     t.doc.version = 2; // edited, the debounce has not published yet
     t.painter.scrolled(t.doc, editor, state(1));
     expect(t.calls).toEqual([]);
     t.painter.scrolled(t.doc, editor, undefined);
     expect(t.calls).toEqual([]);
-  });
-});
-
-/** A clock the test moves: a slice that does work moves it, and `yield` counts its turns. */
-function fakeClock() {
-  const c = { t: 0, turns: 0 };
-  const clock: SliceClock = {
-    now: () => c.t,
-    yield: async () => {
-      c.turns++;
-    },
-  };
-  return { c, clock };
-}
-
-describe("inSlices: what one slice does is bounded by count (#442)", () => {
-  it("hands out slices of at most the size, and never the whole list at once", async () => {
-    const seen: number[] = [];
-    await inSlices(
-      Array.from({ length: 10 }, (_, i) => i),
-      (slice) => void seen.push(slice.length),
-      () => false,
-      undefined,
-      3,
-    );
-    expect(seen).toEqual([3, 3, 3, 1]);
-    const big: number[] = [];
-    await inSlices(
-      Array.from({ length: 140_401 }, (_, i) => i),
-      (slice) => void big.push(slice.length),
-      () => false,
-    );
-    expect(Math.max(...big)).toBeLessThanOrEqual(SLICE_ITEMS);
-    expect(SLICE_ITEMS).toBeLessThanOrEqual(2_000);
-    expect(big.reduce((a, b) => a + b, 0)).toBe(140_401);
-  });
-
-  it("a list that fits in one slice does not yield and does not ask stale", async () => {
-    const { c, clock } = fakeClock();
-    const stale = vi.fn(() => true);
-    const ok = await inSlices(
-      [1, 2, 3],
-      () => {
-        c.t += 1000;
-      },
-      stale,
-      clock,
-      10,
-    );
-    expect(ok).toBe(true);
-    expect(c.turns).toBe(0);
-    expect(stale).not.toHaveBeenCalled();
-  });
-
-  it("yields only once the slice time has passed, and stops when stale after a turn", async () => {
-    const { c, clock } = fakeClock();
-    let calls = 0;
-    const ok = await inSlices(
-      Array.from({ length: 9 }, (_, i) => i),
-      () => {
-        calls++;
-        c.t += SLICE_MS; // each slice takes a whole slice time
-      },
-      () => calls >= 2,
-      clock,
-      3,
-    );
-    expect(ok).toBe(false);
-    expect(calls).toBe(2);
-    expect(c.turns).toBe(2);
-  });
-});
-
-describe("lensSpansInSlices gives the spans one pass gives", () => {
-  const sources = { default: "swh" } as never;
-  const spans = Array.from({ length: 5_001 }, (_, i) => ({
-    text: `word${i}`,
-    raw: [i * 10, i * 10 + 5] as [number, number],
-    map: {
-      checkpoints: [],
-      toRaw: (x: number) => x,
-      rangeToRaw: (r: readonly [number, number]) => [...r] as [number, number],
-    },
-    ...(i % 3 === 0 ? { languages: ["id"] } : {}),
-  }));
-  it("is equal to lensSpans over the whole list", async () => {
-    const { lensSpans } = await import("@vern/engine");
-    const whole = lensSpans({ spans } as never, sources);
-    const cut = await lensSpansInSlices({ spans } as never, sources, () => false, undefined, 700);
-    expect(cut).toEqual(whole);
-    expect(cut).toHaveLength(5_001);
-  });
-  it("gives nothing when the pass is stale after a turn of the loop", async () => {
-    const { c, clock } = fakeClock();
-    let n = 0;
-    const stale = () => {
-      n++;
-      return true;
-    };
-    // Each now() moves time on, so every slice boundary yields.
-    const ticking: SliceClock = { now: () => (c.t += SLICE_MS), yield: clock.yield };
-    expect(
-      await lensSpansInSlices({ spans } as never, sources, stale, ticking, 700),
-    ).toBeUndefined();
-    expect(n).toBe(1);
-  });
-});
-
-describe("LanguageLensController: a long pass over many spans (#442)", () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-
-  const many = (n: number) => Array.from({ length: n }, () => sp("swh", 10));
-
-  /** A controller whose tally takes 20 ms of fake time per slice, so each slice boundary is a turn of the loop. */
-  function slow(n: number, during: (slice: number) => void = () => {}) {
-    const doc: LensDoc & { version: number; isClosed?: boolean } = { key: "a", version: 1 };
-    const adds: number[] = [];
-    const published: { doc: unknown; state: LensState }[] = [];
-    const spans = vi.fn(async () => many(n));
-    const c = new LanguageLensController<typeof doc>({
-      debounceMs: () => 0,
-      eligible: () => true,
-      spans,
-      tally: () => {
-        const t = new BreakdownTally();
-        const add = t.add.bind(t);
-        t.add = (slice) => {
-          adds.push(slice.length);
-          during(adds.length);
-          vi.advanceTimersByTime(20);
-          return add(slice);
-        };
-        return t;
-      },
-      publish: (d, state) => void published.push({ doc: d, state }),
-      clear: () => {},
-    });
-    return { doc, c, adds, published, spans };
-  }
-  const big = 3 * SLICE_ITEMS + 1; // four slices
-
-  it("publishes the same state as one pass, from slices no larger than the bound", async () => {
-    const { doc, c, adds, published } = slow(big);
-    c.schedule(doc, 0);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(adds).toEqual([SLICE_ITEMS, SLICE_ITEMS, SLICE_ITEMS, 1]);
-    expect(published).toHaveLength(1);
-    expect(published[0]?.state.breakdown).toEqual(languageBreakdown(many(big)));
-  });
-
-  it("an edit during the pass: nothing is published for the old text and no slice runs after it", async () => {
-    const t: { doc?: { version: number } } = {};
-    const s = slow(big, (n) => {
-      if (n === 1) t.doc && t.doc.version++;
-    });
-    t.doc = s.doc;
-    s.c.schedule(s.doc, 0);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(s.adds).toHaveLength(1);
-    expect(s.published).toEqual([]);
-    expect(s.c.state("a")).toBeUndefined();
-  });
-
-  it("a close during the pass: nothing is published", async () => {
-    const t: { c?: { forget(k: string): void } } = {};
-    const s = slow(big, (n) => {
-      if (n === 1) {
-        s0.isClosed = true;
-        t.c?.forget("a");
-      }
-    });
-    const s0: { isClosed?: boolean } = s.doc;
-    t.c = s.c;
-    s.c.schedule(s.doc, 0);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(s.adds).toHaveLength(1);
-    expect(s.published).toEqual([]);
-  });
-
-  it("a document closed without a forget stops its pass too", async () => {
-    const t: { doc?: { isClosed?: boolean } } = {};
-    const s = slow(big, (n) => {
-      if (n === 1 && t.doc) t.doc.isClosed = true;
-    });
-    t.doc = s.doc;
-    s.c.schedule(s.doc, 0);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(s.adds).toHaveLength(1);
-    expect(s.published).toEqual([]);
-  });
-
-  it("close and reopen: only the pass for the reopened document publishes", async () => {
-    const reopened = { key: "a", version: 1, isClosed: false };
-    const t: { c?: LanguageLensController<typeof reopened> } = {};
-    const s = slow(big, (n) => {
-      if (n === 1) {
-        t.c?.forget("a");
-        t.c?.schedule(reopened, 0);
-      }
-    });
-    t.c = s.c as never;
-    s.c.schedule(s.doc, 0);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(s.published).toHaveLength(1);
-    expect(s.published[0]?.doc).toBe(reopened);
-    // The first pass stopped after its first slice; the second ran all four.
-    expect(s.adds).toEqual([SLICE_ITEMS, SLICE_ITEMS, SLICE_ITEMS, SLICE_ITEMS, 1]);
-  });
-
-  it("a project change (a new run) replaces a pass in flight", async () => {
-    const t: {
-      c?: LanguageLensController<{ key: string; version: number }>;
-      doc?: LensDoc & { version: number };
-    } = {};
-    let again = true;
-    const s = slow(big, (n) => {
-      if (n === 1 && again) {
-        again = false;
-        t.c?.schedule(t.doc as never, 0);
-      }
-    });
-    t.c = s.c as never;
-    t.doc = s.doc;
-    s.c.schedule(s.doc, 0);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(s.published).toHaveLength(1);
-    expect(s.adds.filter((n) => n === 1)).toHaveLength(1);
-  });
-
-  it("a document that fits in one slice never waits for the event loop", async () => {
-    const { doc, c, published } = slow(5);
-    c.schedule(doc, 0);
-    // No timer is needed beyond the run's own start: the publish happens without a turn of the loop.
-    await vi.advanceTimersByTimeAsync(0);
-    expect(published).toHaveLength(1);
   });
 });

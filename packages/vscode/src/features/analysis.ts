@@ -11,19 +11,7 @@ import {
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
-import {
-  type BlockOutline,
-  blockFormatOf,
-  drive,
-  type Extraction,
-  type Extractor,
-  formatFor,
-  RANGE_CHARS,
-  rangeText,
-  readBlock,
-  scanBlocks,
-  type TextSource,
-} from "@vern/extract";
+import { drive, type Extraction, readBlock, scanBlocks } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type Api,
@@ -39,7 +27,7 @@ import { hoverHtml, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
 import { type OpenDocuments, scopeSignal } from "../open-documents.ts";
-import { textSourceOf } from "../open-documents-adapter.ts";
+import { documentBlockFormat, headTextFor, textSourceOf } from "../open-documents-adapter.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { withProjects } from "../selection-projects.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
@@ -103,25 +91,6 @@ export interface AnalysisFeature {
 const SELECTOR_KEY = "analysis.documentSelector";
 const OPEN = "vern.showAnalysis";
 const OPEN_DOCUMENT = "vern.showDocumentAnalysis";
-const FRONT_MATTER_HEAD_MAX = 256 * 1024;
-const FORMAT_HEAD_LINES = 200;
-
-function headForFormat(source: TextSource): string {
-  if (source.length === 0 || source.lineCount === 0) return "";
-  // A YAML front-matter opener (`---`) on line 0 cannot exceed RANGE_CHARS; skip giant single lines.
-  if (source.offsetAt(1) > RANGE_CHARS) return "";
-  const cap = Math.min(RANGE_CHARS, source.length);
-  let to = Math.min(FORMAT_HEAD_LINES, source.lineCount, source.lineAt(cap) + 1);
-  if (to > 1 && source.offsetAt(to) > RANGE_CHARS) to--;
-  return source.text(0, to);
-}
-
-function headTextFor(source: TextSource, outline: BlockOutline, head: string | undefined): string {
-  if (outline.frontMatterEnd <= 0) return "";
-  const end = Math.min(outline.frontMatterEnd, FRONT_MATTER_HEAD_MAX);
-  if (head !== undefined && end <= head.length) return head.slice(0, end);
-  return rangeText(source, 0, end);
-}
 
 /** The analysis panel (#9), its entry card (#10) and the vernacular hover. */
 export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): AnalysisFeature {
@@ -221,23 +190,9 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const startVersion = doc.version;
     const rec = getOpenDocs()?.of(doc);
     const source = rec ? rec.source() : textSourceOf(doc);
-    const lower = doc.uri.fsPath.toLowerCase();
-    const head =
-      lower.endsWith(".md") || lower.endsWith(".markdown") ? headForFormat(source) : undefined;
-    const reader = formatFor(doc.uri.fsPath, doc.languageId, head);
-    if (!reader) return undefined;
-    let extractor: Extractor;
-    if ("extractor" in reader) {
-      extractor = reader.extractor;
-    } else {
-      try {
-        extractor = await code.get(reader.code);
-      } catch {
-        return undefined;
-      }
-    }
-    if (how.signal?.aborted || doc.version !== startVersion) return undefined;
-    const format = blockFormatOf(extractor);
+    const resolved = await documentBlockFormat(doc, source, code);
+    if (!resolved || how.signal?.aborted || doc.version !== startVersion) return undefined;
+    const { format, head } = resolved;
     const outline = rec
       ? await rec.outline(format, how.signal)
       : await drive(scanBlocks(source, format, { signal: how.signal }), { signal: how.signal });

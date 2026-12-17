@@ -1,6 +1,6 @@
 # OpenDocuments: one owner for an open document's record, TextSource, and BlockOutline (#454, #468, epic #453, ADR 0005)
 
-`packages/vscode/src/open-documents.ts`. vscode-free, in process. Step 2 of the text-work redesign ([ADR 0005](../adr/0005-block-based-document-checking.md)) slimmed `OpenDocuments` down to document ownership, line-range `TextSource`, abort scoping, and lazy per-version `BlockOutline` caching, and wired it to hover (`features/analysis.ts`). Steps 3 and 4 switch the language lens and spell check to the same pipeline and remove `features/analysis.ts`'s remaining whole-document `reads` / `quietWords` path.
+`packages/vscode/src/open-documents.ts`. vscode-free, in process. Step 2 of the text-work redesign ([ADR 0005](../adr/0005-block-based-document-checking.md)) slimmed `OpenDocuments` down to document ownership, line-range `TextSource`, abort scoping, and lazy per-version `BlockOutline` caching, and wired it to hover (`features/analysis.ts`). Step 3 switched the language lens and vernacular painter (`features/language-lens.ts`, `language-lens.ts`, deleting `slices.ts`) to visible-range blocks (`±40` lines) with a per-document block-relative `Block.key` cache and async cursor-block hover. Step 4 switches spell check to the same pipeline and removes `features/analysis.ts`'s remaining whole-document `reads` / `quietWords` path.
 
 ## The interface
 
@@ -23,7 +23,7 @@ docs.onChange / onClose / onInvalidate; docs.invalidate(); docs.dispose();
 
 ## The adapter
 
-`open-documents-adapter.ts` provides `textSourceOf(doc)` (line-range `TextSource` caching `length` per snapshot and reading via `doc.getText(Range)`, never bare `doc.getText()`) and `connectOpenDocuments(docs, shown, accept)` fed by text-document events, the active editor, and `ShownDocuments`. In `extension.ts`, `OpenDocuments` and `connectOpenDocuments` live inside `ProjectScoped`, so nothing runs or listens until a project is chosen (#482), and no document text is read until a feature calls `source()` or `outline()`.
+`open-documents-adapter.ts` provides `textSourceOf(doc)` (line-range `TextSource` caching `length` per snapshot and reading via `doc.getText(Range)`, never bare `doc.getText()`), shared front-matter head helpers (`headForFormat`, `headTextFor`, `documentBlockFormat`), and `connectOpenDocuments(docs, shown, accept)` fed by text-document events, the active editor, visible-range changes, and `ShownDocuments`. In `extension.ts`, `OpenDocuments` and `connectOpenDocuments` live inside `ProjectScoped`, so nothing runs or listens until a project is chosen (#482), and no document text is read until a feature calls `source()` or `outline()`.
 
 ## What it hides
 
@@ -40,4 +40,4 @@ Call bare `doc.getText()` on hover (`wordAt`), re-scan the whole file on every h
 
 ## Block reading (`packages/extract/src/blocks/`)
 
-Step 1 built the block layer, and Step 2 wired hover (`wordAt` / `provideHover` / `wordAtCursor` / `followNow`) onto it via `outline.indexAt(offset)` -> `readBlock(..., { checkAnyway: false })` -> `routedWordInExtraction`. Steps 3 to 5 switch the language lens, spell check, Words, Search, and USFM reading to blocks and delete the whole-document paths (`sourceOf`, `reads`/`quietWords`) they replace.
+Step 1 built the block layer, Step 2 wired hover (`wordAt` / `provideHover` / `wordAtCursor` / `followNow`) onto it via `outline.indexAt(offset)` -> `readBlock(..., { checkAnyway: false })` -> `routedWordInExtraction`, and Step 3 wired `features/language-lens.ts` and `VernacularPainter` onto visible-range blocks (`±40` lines, block-relative `Block.key` cache, async block hover, unconditional visible painting). Steps 4 and 5 switch spell check, Words, Search, and USFM reading to blocks and delete the whole-document paths (`sourceOf`, `reads`/`quietWords`) they replace.

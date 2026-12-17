@@ -1,12 +1,14 @@
 import {
   BreakdownTally,
-  extractFiles,
   frontMatterFonts,
+  type LanguageSources,
   type LensSpan,
+  lensSpans,
   parseAppearance,
   sourceLabel,
   type VernacularAppearance,
 } from "@vern/engine";
+import { type BlockOutline, drive, readBlock, scanBlocks, type TextSource } from "@vern/extract";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import type { LanguageHost } from "../language-host.ts";
@@ -15,12 +17,13 @@ import {
   type LensDoc,
   type LensState,
   lensPickItems,
-  lensSpansInSlices,
+  spansInRanges,
   type VernacularLook,
   VernacularPainter,
   type WritingSystemKinds,
 } from "../language-lens.ts";
-import { inSlices, SLICE_ITEMS } from "../slices.ts";
+import { type OpenDocuments, scopeSignal } from "../open-documents.ts";
+import { documentBlockFormat, headTextFor, textSourceOf } from "../open-documents-adapter.ts";
 import type { AcceptedShare } from "../spell-controller.ts";
 import { languageStatus } from "../status.ts";
 import {
@@ -56,6 +59,10 @@ export interface LanguageLensDeps {
     document: vscode.TextDocument;
     share: AcceptedShare | undefined;
   }>;
+  /** Open document records and cached outlines; falls back to transient line-range reads when absent. */
+  openDocs?:
+    | OpenDocuments<vscode.TextDocument>
+    | (() => OpenDocuments<vscode.TextDocument> | undefined);
 }
 
 export const TOGGLE = "vern.languageLens.toggle";
@@ -69,11 +76,21 @@ const VERNACULAR = "vern.vernacular";
 const MAX_VERNACULAR_TYPES = 32;
 const PALETTE = ["charts.blue", "charts.orange", "charts.green", "charts.purple", "charts.red"];
 
-type Doc = vscode.TextDocument & LensDoc;
-const asDoc = (d: vscode.TextDocument): Doc =>
-  Object.create(d, { key: { get: () => d.uri.toString() } });
+interface Doc extends LensDoc {
+  readonly textDoc: vscode.TextDocument;
+}
+const asDoc = (d: vscode.TextDocument): Doc => ({
+  key: d.uri.toString(),
+  textDoc: d,
+  get version() {
+    return d.version;
+  },
+  get isClosed() {
+    return d.isClosed;
+  },
+});
 
-/** Lines drawn beyond the screen each way in a large document, so a short scroll finds them drawn. */
+/** Lines drawn beyond the screen each way, so a short scroll finds them drawn. */
 const VISIBLE_MARGIN_LINES = 40;
 
 const settings = () => {
@@ -87,6 +104,45 @@ const settings = () => {
     ),
   };
 };
+
+interface DocBlockCache {
+  headText: string;
+  blocks: Map<string, readonly LensSpan[]>;
+}
+
+/** Expands `editor.visibleRanges` by `±VISIBLE_MARGIN_LINES` as `[startOffset, endOffset)` pairs on `source`. */
+function visibleLineOffsetRanges(
+  source: Pick<TextSource, "lineCount" | "offsetAt">,
+  editors: readonly vscode.TextEditor[],
+): [number, number][] {
+  const lastLine = Math.max(0, source.lineCount - 1);
+  const out: [number, number][] = [];
+  for (const editor of editors) {
+    for (const r of editor.visibleRanges) {
+      const startLine = Math.max(0, r.start.line - VISIBLE_MARGIN_LINES);
+      const endLine = Math.min(lastLine, r.end.line + VISIBLE_MARGIN_LINES);
+      out.push([source.offsetAt(startLine), source.offsetAt(endLine + 1)]);
+    }
+  }
+  return out;
+}
+
+/** Sorted, deduplicated block indices intersecting any of `ranges` (empty for an empty document or empty ranges). */
+function intersectingBlockIndices(
+  outline: BlockOutline,
+  ranges: readonly (readonly [number, number])[],
+): number[] {
+  const indices = new Set<number>();
+  for (const [startOffset, endOffset] of ranges) {
+    const first = outline.indexAt(startOffset);
+    if (first < 0) continue;
+    // Subtract 1 from non-empty endOffset so an end sitting on nextBlock.start does not pull in nextBlock.
+    const last = outline.indexAt(Math.max(startOffset, endOffset - 1));
+    if (last < 0) continue;
+    for (let i = first; i <= last; i++) indices.add(i);
+  }
+  return [...indices].sort((a, b) => a - b);
+}
 
 /**
  * Which language each span is in: a status bar item (the primary language, or "multilingual"; click for the
@@ -138,12 +194,128 @@ export function register(
   };
 
   // The project-file layer of each open document (its folder's `vernacular` and writing-system fonts, and the
-  // file's own front-matter fonts), read with the spans; and the live preview of the Configure command.
+  // file's own front-matter fonts), read with the visible blocks; and the live preview of the Configure command.
   const projectLooks = new Map<
     string,
     { appearance: VernacularAppearance; fonts: Record<string, string>[] }
   >();
+  // Block-relative LensSpan cache per open document, keyed by Block.key. Never persisted to disk.
+  const blockCaches = new Map<string, DocBlockCache>();
   let preview: Partial<VernacularMarks> | undefined;
+
+  const clearCaches = () => {
+    blockCaches.clear();
+    projectLooks.clear();
+  };
+
+  const getOpenDocs = () => (typeof deps.openDocs === "function" ? deps.openDocs() : deps.openDocs);
+  let attachedOpenDocs: OpenDocuments<vscode.TextDocument> | undefined;
+  let openDocsSubs: vscode.Disposable | undefined;
+  const ensureOpenDocs = () => {
+    const od = getOpenDocs();
+    if (od === attachedOpenDocs) return od;
+    openDocsSubs?.dispose();
+    openDocsSubs = undefined;
+    if (attachedOpenDocs !== undefined) clearCaches();
+    attachedOpenDocs = od;
+    if (od) {
+      openDocsSubs = vscode.Disposable.from(
+        od.onInvalidate(() => {
+          clearCaches();
+          refreshAll();
+        }),
+        od.onClose((rec) => {
+          blockCaches.delete(rec.key);
+        }),
+      );
+    }
+    return od;
+  };
+
+  /** Prunes stale keys from `doc`'s block cache, or resets it if `headText` (front-matter sources) changed. */
+  const docBlockCache = (
+    key: string,
+    headText: string,
+    outline: BlockOutline,
+  ): Map<string, readonly LensSpan[]> => {
+    let entry = blockCaches.get(key);
+    if (!entry || entry.headText !== headText) {
+      entry = { headText, blocks: new Map() };
+      blockCaches.set(key, entry);
+      return entry.blocks;
+    }
+    if (entry.blocks.size > 0) {
+      const keep = new Set<string>();
+      for (const b of outline.blocks) {
+        if (entry.blocks.has(b.key)) keep.add(b.key);
+      }
+      for (const k of entry.blocks.keys()) {
+        if (!keep.has(k)) entry.blocks.delete(k);
+      }
+    }
+    return entry.blocks;
+  };
+
+  /**
+   * Returns file-offset `LensSpan`s for block `idx`, reading from the block-relative cache on `Block.key` hit or
+   * parsing the block with `readBlock(..., { checkAnyway: false })` on miss. Returns `undefined` when aborted.
+   */
+  const readBlockSpans = (
+    cache: Map<string, readonly LensSpan[]>,
+    source: TextSource,
+    outline: BlockOutline,
+    idx: number,
+    sources: LanguageSources,
+    signal: AbortSignal,
+  ): LensSpan[] | undefined => {
+    const block = outline.blocks[idx];
+    if (!block) return [];
+    let rel = cache.get(block.key);
+    if (rel === undefined) {
+      const reading = readBlock(source, outline, idx, { signal, checkAnyway: false });
+      if (!reading || signal.aborted) return undefined;
+      const raw = reading.skipped ? [] : lensSpans(reading, sources);
+      // Block.key excludes block.start, so cache block-relative offsets and shift by +block.start on read.
+      rel = raw.map((s) => ({
+        ...s,
+        start: s.start - block.start,
+        end: s.end - block.start,
+      }));
+      cache.set(block.key, rel);
+    }
+    return rel.map((s) => ({
+      ...s,
+      start: s.start + block.start,
+      end: s.end + block.start,
+    }));
+  };
+
+  const prepareDocument = async (
+    textDoc: vscode.TextDocument,
+    startVersion: number,
+    signal: AbortSignal,
+  ) => {
+    const od = ensureOpenDocs();
+    const rec = od?.of(textDoc);
+    const isCurrent = () =>
+      deps.hasProject() &&
+      !signal.aborted &&
+      (rec ? rec.isCurrent(startVersion) : textDoc.version === startVersion && !textDoc.isClosed);
+
+    const read = await deps.languages.sourcesResolver();
+    if (!read || !isCurrent()) return undefined;
+    const source = rec ? rec.source() : textSourceOf(textDoc);
+    const fmt = await documentBlockFormat(textDoc, source, code);
+    if (!fmt || !isCurrent()) return undefined;
+    const outline = rec
+      ? await rec.outline(fmt.format, signal)
+      : await drive(scanBlocks(source, fmt.format, { signal }), { signal });
+    if (!outline || !isCurrent()) return undefined;
+    const headText = headTextFor(source, outline, fmt.head);
+    const sources = read({ path: textDoc.uri.fsPath, text: headText });
+    const cache = docBlockCache(textDoc.uri.toString(), headText, outline);
+    return { rec, source, outline, headText, sources, cache, isCurrent };
+  };
 
   /** Every layer's stored value of the marks, highest precedence first (project, workspace, user). */
   const storedLayers = (resource: vscode.Uri | undefined, projectLayer: VernacularAppearance) => {
@@ -185,37 +357,54 @@ export function register(
     debounceMs: () => settings().debounceMs,
     eligible: (doc) =>
       deps.hasProject() &&
-      (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
-      deps.analysis()?.isVernDocument(doc) === true,
+      (doc.textDoc.uri.scheme === "file" || doc.textDoc.uri.scheme === "untitled") &&
+      deps.analysis()?.isVernDocument(doc.textDoc) === true &&
+      deps.shown.textEditors(doc.textDoc).length > 0,
     async spans(doc, signal) {
-      const read = await deps.languages.sourcesResolver();
-      if (!read) return undefined;
-      const file = { path: doc.uri.fsPath, text: doc.getText(), languageId: doc.languageId };
-      const [e] = await extractFiles([file], { code, signal });
-      if (!e || !("extraction" in e)) return undefined;
-      const project = await deps.languages.vernacularFor(file);
+      const textDoc = doc.textDoc;
+      if (!deps.hasProject() || deps.shown.textEditors(textDoc).length === 0) return undefined;
+      const prepared = await prepareDocument(textDoc, doc.version, signal);
+      if (!prepared) return undefined;
+      const editors = deps.shown.textEditors(textDoc);
+      if (editors.length === 0) return undefined;
+      const project = await deps.languages.vernacularFor({
+        path: textDoc.uri.fsPath,
+        text: prepared.headText,
+      });
+      if (!prepared.isCurrent()) return undefined;
       projectLooks.set(doc.key, {
         appearance: project?.appearance ?? {},
         // The file's own front-matter font beats the project's for the same writing system.
-        fonts: [frontMatterFonts(file.path, file.text), project?.fonts ?? {}],
+        fonts: [frontMatterFonts(textDoc.uri.fsPath, prepared.headText), project?.fonts ?? {}],
       });
-      const sources = read({ path: file.path, text: file.text });
-      const version = doc.version;
-      return lensSpansInSlices(
-        e.extraction,
-        sources,
-        () => signal.aborted || doc.version !== version || doc.isClosed,
-      );
+      const ranges = visibleLineOffsetRanges(prepared.source, editors);
+      const indices = intersectingBlockIndices(prepared.outline, ranges);
+      if (indices.length === 0) return [];
+      const out: LensSpan[] = [];
+      for (const idx of indices) {
+        if (signal.aborted) return undefined;
+        const spans = readBlockSpans(
+          prepared.cache,
+          prepared.source,
+          prepared.outline,
+          idx,
+          prepared.sources,
+          signal,
+        );
+        if (!spans) return undefined;
+        for (const s of spans) out.push(s);
+      }
+      return out;
     },
     tally: () => new BreakdownTally(),
     publish: (doc, state) => {
-      docs.set(doc.key, doc);
-      draw(doc, state);
+      docs.set(doc.key, doc.textDoc);
+      draw(doc.textDoc, state);
       refreshStatus();
       codeLensChanged.fire();
     },
     clear: (doc) => {
-      draw(doc, undefined);
+      draw(doc.textDoc, undefined);
       docs.delete(doc.key);
       refreshStatus();
       codeLensChanged.fire();
@@ -225,17 +414,21 @@ export function register(
   const rangeOf = (doc: vscode.TextDocument, s: LensSpan) =>
     new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.end));
 
+  const editorVisibleOffsets = (
+    doc: vscode.TextDocument,
+    editor: vscode.TextEditor,
+  ): [number, number][] => {
+    const lastLine = Math.max(0, doc.lineCount - 1);
+    return editor.visibleRanges.map((r) => [
+      doc.offsetAt(new vscode.Position(Math.max(0, r.start.line - VISIBLE_MARGIN_LINES), 0)),
+      doc.offsetAt(doc.lineAt(Math.min(lastLine, r.end.line + VISIBLE_MARGIN_LINES)).range.end),
+    ]);
+  };
+
   const painter = new VernacularPainter<vscode.TextDocument, vscode.TextEditor>({
     look: lookOf,
     writingSystems: () => deps.writingSystems(),
-    length: (doc) => doc.offsetAt(doc.lineAt(Math.max(0, doc.lineCount - 1)).range.end),
-    visible: (doc, editor) =>
-      editor.visibleRanges.map((r) => [
-        doc.offsetAt(new vscode.Position(Math.max(0, r.start.line - VISIBLE_MARGIN_LINES), 0)),
-        doc.offsetAt(
-          doc.lineAt(Math.min(doc.lineCount - 1, r.end.line + VISIBLE_MARGIN_LINES)).range.end,
-        ),
-      ]),
+    visible: editorVisibleOffsets,
     set: (editor, key, spec, spans, doc) =>
       editor.setDecorations(
         vernTypeOf(key, spec),
@@ -246,47 +439,29 @@ export function register(
     },
   });
 
+  const drawLensTypes = (
+    doc: vscode.TextDocument,
+    editor: vscode.TextEditor,
+    shown: LensState | undefined,
+  ): void => {
+    const spans = shown?.spans ?? [];
+    const visibleSpans =
+      spans.length === 0 ? [] : spansInRanges(spans, editorVisibleOffsets(doc, editor));
+    for (const [language, type] of types)
+      editor.setDecorations(
+        type,
+        visibleSpans.filter((s) => s.language === language).map((s) => rangeOf(doc, s)),
+      );
+  };
+
   /** The lens: a decoration type per language; a type with no spans (or the lens off) gets an empty list, which clears it. */
   function draw(doc: vscode.TextDocument, state: LensState | undefined): void {
     const shown = settings().enabled ? state : undefined;
     for (const [i, share] of (shown?.breakdown.shares ?? []).entries()) typeOf(share.language, i);
-    const ticket = (drawTickets.get(doc.uri.toString()) ?? 0) + 1;
-    drawTickets.set(doc.uri.toString(), ticket);
-    const spans = shown?.spans ?? [];
     for (const editor of deps.shown.textEditors(doc)) {
       painter.paint(doc, editor, state);
-      // A document of few spans is drawn here and now, as it always was.
-      if (spans.length <= SLICE_ITEMS)
-        for (const [language, type] of types)
-          editor.setDecorations(
-            type,
-            spans.filter((s) => s.language === language).map((s) => rangeOf(doc, s)),
-          );
+      drawLensTypes(doc, editor, shown);
     }
-    if (spans.length > SLICE_ITEMS && shown) void drawLens(doc, shown, ticket);
-  }
-
-  /** The newest `draw` of each document: an older, slower one gives up when it finds itself passed. */
-  const drawTickets = new Map<string, number>();
-
-  /** The lens of a large document: the ranges are made a slice at a time, and set only when all are made, for the text they were made from. */
-  async function drawLens(doc: vscode.TextDocument, state: LensState, ticket: number) {
-    const key = doc.uri.toString();
-    const ranges = new Map<string, vscode.Range[]>();
-    const done = await inSlices(
-      state.spans,
-      (slice) => {
-        for (const s of slice) {
-          const held = ranges.get(s.language);
-          if (held) held.push(rangeOf(doc, s));
-          else ranges.set(s.language, [rangeOf(doc, s)]);
-        }
-      },
-      () => doc.isClosed || doc.version !== state.version || drawTickets.get(key) !== ticket,
-    );
-    if (!done) return;
-    for (const editor of deps.shown.textEditors(doc))
-      for (const [language, type] of types) editor.setDecorations(type, ranges.get(language) ?? []);
   }
 
   const activeState = (): { doc: vscode.TextDocument; state: LensState } | undefined => {
@@ -319,6 +494,22 @@ export function register(
 
   const redrawAll = () => {
     for (const [key, d] of docs) draw(d, controller.state(key));
+  };
+
+  const clearAll = () => {
+    clearCaches();
+    controller.resetRunners();
+    for (const [key, d] of [...docs]) {
+      controller.forget(key);
+      draw(d, undefined);
+      docs.delete(key);
+    }
+    for (const editor of vscode.window.visibleTextEditors) {
+      painter.paint(editor.document, editor, undefined);
+      for (const type of types.values()) editor.setDecorations(type, []);
+    }
+    refreshStatus();
+    codeLensChanged.fire();
   };
 
   /** `Vern: Configure Vernacular Font`: pick colour, marks and font with a live preview, then where to keep them. */
@@ -371,7 +562,13 @@ export function register(
 
   const schedule = (d: vscode.TextDocument, delay?: number) => controller.schedule(asDoc(d), delay);
   const refreshAll = () => {
-    for (const d of vscode.workspace.textDocuments) if (!d.isClosed) schedule(d, 0);
+    if (!deps.hasProject()) {
+      clearAll();
+      return;
+    }
+    for (const d of vscode.workspace.textDocuments) {
+      if (!d.isClosed && deps.shown.textEditors(d).length > 0) schedule(d, 0);
+    }
   };
 
   async function breakdown(): Promise<void> {
@@ -394,12 +591,6 @@ export function register(
     vscode.workspace
       .getConfiguration("vern")
       .get<vscode.DocumentFilter[]>("analysis.documentSelector") ?? [];
-  const spanAt = (doc: vscode.TextDocument, pos: vscode.Position) => {
-    const offset = doc.offsetAt(pos);
-    return controller
-      .state(doc.uri.toString())
-      ?.spans.find((s) => s.start <= offset && offset < s.end);
-  };
 
   let hover: vscode.Disposable | undefined;
   let lenses: vscode.Disposable | undefined;
@@ -407,17 +598,39 @@ export function register(
     hover?.dispose();
     lenses?.dispose();
     hover = vscode.languages.registerHoverProvider(selector(), {
-      provideHover(doc, pos) {
-        if (!settings().enabled) return undefined;
-        const s = spanAt(doc, pos);
-        if (!s) return undefined;
-        return new vscode.Hover(`**${s.language}** (${sourceLabel(s.source)})`, rangeOf(doc, s));
+      async provideHover(doc, pos, token) {
+        if (!settings().enabled || !deps.hasProject() || token.isCancellationRequested)
+          return undefined;
+        const startVersion = doc.version;
+        const rec = ensureOpenDocs()?.of(doc);
+        const scoped = rec ? rec.scope(token) : scopeSignal(undefined, token);
+        try {
+          const prepared = await prepareDocument(doc, startVersion, scoped.signal);
+          if (!prepared || token.isCancellationRequested) return undefined;
+          const offset = doc.offsetAt(pos);
+          const idx = prepared.outline.indexAt(offset);
+          if (idx < 0) return undefined;
+          const spans = readBlockSpans(
+            prepared.cache,
+            prepared.source,
+            prepared.outline,
+            idx,
+            prepared.sources,
+            scoped.signal,
+          );
+          if (!spans || token.isCancellationRequested || !prepared.isCurrent()) return undefined;
+          const s = spans.find((x) => x.start <= offset && offset < x.end);
+          if (!s) return undefined;
+          return new vscode.Hover(`**${s.language}** (${sourceLabel(s.source)})`, rangeOf(doc, s));
+        } finally {
+          scoped.dispose();
+        }
       },
     });
     lenses = vscode.languages.registerCodeLensProvider(selector(), {
       onDidChangeCodeLenses: codeLensChanged.event,
       provideCodeLenses(doc) {
-        if (!settings().codeLens) return [];
+        if (!settings().codeLens || !deps.hasProject()) return [];
         return (controller.state(doc.uri.toString())?.spans ?? []).map(
           (s) =>
             new vscode.CodeLens(rangeOf(doc, s), {
@@ -430,10 +643,19 @@ export function register(
   };
   registerProviders();
 
+  const shownChanged = () => {
+    redrawAll();
+    if (!deps.hasProject()) return;
+    for (const d of vscode.workspace.textDocuments) {
+      if (!d.isClosed && deps.shown.textEditors(d).length > 0) schedule(d, 0);
+    }
+  };
+
   context.subscriptions.push(
     item,
     codeLensChanged,
     { dispose: () => controller.dispose() },
+    { dispose: () => openDocsSubs?.dispose() },
     { dispose: () => hover?.dispose() },
     { dispose: () => lenses?.dispose() },
     {
@@ -445,30 +667,45 @@ export function register(
     vscode.commands.registerCommand(TOGGLE, toggle),
     vscode.commands.registerCommand(BREAKDOWN, breakdown),
     vscode.commands.registerCommand(CONFIGURE, configure),
-    deps.onChange(refreshAll),
+    deps.onChange(() => {
+      clearCaches();
+      ensureOpenDocs();
+      refreshAll();
+    }),
     deps.onAccepted((e) => controller.setAccepted(asDoc(e.document), e.share)),
-    vscode.workspace.onDidOpenTextDocument((d) => schedule(d)),
+    vscode.workspace.onDidOpenTextDocument((d) => {
+      if (deps.shown.textEditors(d).length > 0) schedule(d);
+    }),
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.contentChanges.length > 0) schedule(e.document);
+      if (e.contentChanges.length > 0 && deps.shown.textEditors(e.document).length > 0)
+        schedule(e.document);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => {
-      projectLooks.delete(d.uri.toString());
-      controller.forget(d.uri.toString());
+      const key = d.uri.toString();
+      blockCaches.delete(key);
+      projectLooks.delete(key);
+      controller.forget(key);
       draw(d, undefined);
-      docs.delete(d.uri.toString());
+      docs.delete(key);
     }),
     vscode.window.onDidChangeActiveTextEditor((e) => {
-      if (e) schedule(e.document);
+      if (e && deps.shown.textEditors(e.document).length > 0) schedule(e.document, 0);
       refreshStatus();
     }),
-    // Scrolling a large document redraws from the spans already read.
     vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
       const d = e.textEditor.document;
-      painter.scrolled(d, e.textEditor, controller.state(d.uri.toString()));
+      const state = controller.state(d.uri.toString());
+      painter.scrolled(d, e.textEditor, state);
+      drawLensTypes(
+        d,
+        e.textEditor,
+        settings().enabled && state?.version === d.version ? state : undefined,
+      );
+      if (deps.shown.textEditors(d).length > 0) schedule(d, 0);
     }),
-    // A tab switch or a text editor appearing: redraw from the spans already read.
-    deps.shown.onDidChangeShown(redrawAll),
-    deps.shown.onDidChangeEditors(redrawAll),
+    // A tab switch or a text editor appearing: redraw from cached spans and read any newly visible documents.
+    deps.shown.onDidChangeShown(shownChanged),
+    deps.shown.onDidChangeEditors(shownChanged),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerProviders();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
@@ -479,6 +716,7 @@ export function register(
       }
     }),
   );
+  ensureOpenDocs();
   refreshAll();
   return {
     statusText: () => (itemShown ? String(item.text) : ""),

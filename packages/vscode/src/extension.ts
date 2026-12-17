@@ -720,6 +720,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     writingSystems: () => session.index?.ws() ?? [],
     onChange: languagesChanged.event,
     onAccepted: spell.onAccepted,
+    openDocs: () => openDocs,
   });
 
   /** The engine on the cached copy (it screens and confirms) and the project's lexicon. */

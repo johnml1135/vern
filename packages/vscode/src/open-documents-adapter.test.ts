@@ -23,6 +23,7 @@ const world = vi.hoisted(() => {
     close: emitter(),
     change: emitter(),
     active: emitter(),
+    visibleRanges: emitter(),
     documents: [] as unknown[],
     activeEditor: undefined as unknown,
   };
@@ -61,6 +62,7 @@ vi.mock("vscode", () => {
         return world.activeEditor;
       },
       onDidChangeActiveTextEditor: world.active.on,
+      onDidChangeTextEditorVisibleRanges: world.visibleRanges.on,
     },
     Disposable: {
       from: (...ds: { dispose(): void }[]) => ({
@@ -230,6 +232,27 @@ describe("connectOpenDocuments", () => {
     shown.set(true);
     for (const fn of shown.shown.change) fn();
     expect(docs.get("a.fwmd")?.look).toEqual({ shown: true, active: false });
+  });
+  it("updates look.visible on visible-range changes and stops listening on dispose", () => {
+    const docs = new OpenDocuments<never>({ log: () => {}, source: textSourceOf as never });
+    const guide = new FakeTextDocument("a.fwmd", "line 0\nline 1\nline 2");
+    world.documents = [guide];
+    const editor = {
+      document: guide,
+      visibleRanges: [{ start: { line: 0 }, end: { line: 1 } }],
+    };
+    const { api } = fakeShown(true, [editor]);
+    const link = connectOpenDocuments(docs as never, api, () => true);
+    expect(docs.get("a.fwmd")?.look.visible).toEqual([{ start: 0, end: 1 }]);
+
+    editor.visibleRanges = [{ start: { line: 1 }, end: { line: 2 } }];
+    world.visibleRanges.fire({ textEditor: editor, visibleRanges: editor.visibleRanges });
+    expect(docs.get("a.fwmd")?.look.visible).toEqual([{ start: 1, end: 2 }]);
+
+    link.dispose();
+    editor.visibleRanges = [{ start: { line: 0 }, end: { line: 0 } }];
+    world.visibleRanges.fire({ textEditor: editor, visibleRanges: editor.visibleRanges });
+    expect(docs.get("a.fwmd")?.look.visible).toEqual([{ start: 1, end: 2 }]);
   });
 });
 
