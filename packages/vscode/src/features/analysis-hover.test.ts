@@ -5,21 +5,28 @@ import { describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({ providers: [] as { provideHover: (...a: never[]) => unknown }[] }));
 vi.mock("vscode", () => {
   class Range {
-    constructor(
-      public start: number,
-      public end: number,
-    ) {}
+    start: number;
+    end: number;
+    constructor(start: number, end: number) {
+      this.start = start;
+      this.end = end;
+    }
   }
   class MarkdownString {
     supportHtml = false;
     isTrusted: unknown;
-    constructor(public value: string) {}
+    value: string;
+    constructor(value: string) {
+      this.value = value;
+    }
   }
   class Hover {
-    constructor(
-      public contents: unknown,
-      public range: unknown,
-    ) {}
+    contents: unknown;
+    range: unknown;
+    constructor(contents: unknown, range: unknown) {
+      this.contents = contents;
+      this.range = range;
+    }
   }
   const none = () => ({ dispose() {} });
   return {
