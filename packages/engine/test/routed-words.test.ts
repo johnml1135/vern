@@ -1,9 +1,11 @@
+import { blockFormatOf, drive, readBlock, scanBlocks, stringSource } from "@vern/extract";
 import { describe, expect, it } from "vitest";
 import {
   type CatalogProject,
+  extractSource,
   FakeEngine,
   languageSourcesFor,
-  routedWordAtOffset,
+  routedWordInExtraction,
   routedWordsOfText,
   type WordRouting,
 } from "../src/index.ts";
@@ -38,9 +40,25 @@ async function routing(extra: Partial<WordRouting> = {}) {
 }
 
 describe("words routed by their span's language (#95)", () => {
+  async function wordAt(
+    f: { path: string; text: string; headText?: string },
+    offset: number,
+    r: WordRouting,
+  ) {
+    const got = await extractSource(f, {});
+    if (!got.ok) return got;
+    if (!got.value) return { ok: true as const, value: {} };
+    return routedWordInExtraction(
+      got.value,
+      { path: f.path, headText: f.headText ?? f.text },
+      offset,
+      { routing: r },
+    );
+  }
+
   it("gives the word under the cursor and the project of its span, asking only that project", async () => {
     const { r, asked } = await routing();
-    const at = (w: string) => routedWordAtOffset(file, text.indexOf(w) + 1, { routing: r });
+    const at = (w: string) => wordAt(file, text.indexOf(w) + 1, r);
     expect(await at("buku")).toEqual({
       ok: true,
       value: {
@@ -76,7 +94,7 @@ describe("words routed by their span's language (#95)", () => {
 
   it("finds no word in a span no project matches, and says so", async () => {
     const { r, asked } = await routing();
-    const got = await routedWordAtOffset(file, text.indexOf("livre") + 1, { routing: r });
+    const got = await wordAt(file, text.indexOf("livre") + 1, r);
     expect(got).toEqual({ ok: true, value: { unrouted: true } });
     expect(asked).toEqual([]);
   });
@@ -87,9 +105,7 @@ describe("words routed by their span's language (#95)", () => {
       defaultProject: "cyr",
     });
     const t = '<p xml:lang="sr-Latn">knjiga</p>';
-    const got = await routedWordAtOffset({ path: "s.xml", text: t }, t.indexOf("knjiga") + 1, {
-      routing: r,
-    });
+    const got = await wordAt({ path: "s.xml", text: t }, t.indexOf("knjiga") + 1, r);
     expect(got).toEqual({ ok: true, value: { unrouted: true } });
   });
 
@@ -100,7 +116,7 @@ describe("words routed by their span's language (#95)", () => {
         { project: SWH, vernacular: ["id"] },
       ],
     });
-    const got = await routedWordAtOffset(file, text.indexOf("buku") + 1, { routing: r });
+    const got = await wordAt(file, text.indexOf("buku") + 1, r);
     expect(got).toMatchObject({ value: { word: { project: SWH } } });
   });
 
@@ -119,8 +135,48 @@ describe("words routed by their span's language (#95)", () => {
     const { r } = await routing({
       segmenterOf: async () => ({ ok: false, error: { code: "no_project", message: "gone" } }),
     });
-    const got = await routedWordAtOffset(file, text.indexOf("buku") + 1, { routing: r });
+    const got = await wordAt(file, text.indexOf("buku") + 1, r);
     expect(got).toEqual({ ok: false, error: { code: "no_project", message: "gone" } });
+  });
+
+  it("routes from a BlockReading with only front-matter headText (no full file text) and widens for long words", async () => {
+    const head = "---\nlang: id\n---\n\n";
+    const longWord = "a".repeat(600);
+    const body = `first paragraph\n\nsecond ${longWord} end`;
+    const md = `${head}${body}`;
+    const source = stringSource(md);
+    const format = blockFormatOf((await import("@vern/extract")).markdownExtractor);
+    const outline = await drive(scanBlocks(source, format));
+    if (!outline) throw new Error("expected outline");
+    const offset = md.indexOf(longWord) + 10;
+    const idx = outline.indexAt(offset);
+    const reading = readBlock(source, outline, idx);
+    if (!reading) throw new Error("expected reading");
+    const seenTexts: string[] = [];
+    const { r } = await routing({
+      sources: (f) => {
+        seenTexts.push(f.text);
+        return languageSourcesFor({ projectDefault: "swh" }, f);
+      },
+    });
+    const got = await routedWordInExtraction(
+      reading,
+      { path: "doc.md", headText: md.slice(0, outline.frontMatterEnd) },
+      offset,
+      { routing: r },
+    );
+    expect(got).toEqual({
+      ok: true,
+      value: {
+        word: {
+          text: longWord,
+          start: md.indexOf(longWord),
+          end: md.indexOf(longWord) + longWord.length,
+          project: IND,
+        },
+      },
+    });
+    expect(seenTexts.every((t) => t === head.slice(0, outline.frontMatterEnd))).toBe(true);
   });
 });
 
@@ -131,7 +187,13 @@ describe("a project with no vernacular writing system (no language sources)", ()
       defaultProject: SWH,
     });
     const { sources: _, ...bare } = r;
-    const got = await routedWordAtOffset(file, text.indexOf("livre") + 1, { routing: bare });
+    const ext = await extractSource(file, {});
+    const got = await routedWordInExtraction(
+      ext.ok && ext.value ? ext.value : { spans: [], diagnostics: [] },
+      { path: file.path, headText: "" },
+      text.indexOf("livre") + 1,
+      { routing: bare },
+    );
     expect(got).toMatchObject({ ok: true, value: { word: { text: "livre", project: SWH } } });
   });
 });
@@ -140,7 +202,13 @@ describe("no language sources with several projects", () => {
   it("routes nothing, as routed search does, rather than sending every span to the open project", async () => {
     const { r, asked } = await routing();
     const { sources: _, ...bare } = r;
-    const got = await routedWordAtOffset(file, text.indexOf("buku") + 1, { routing: bare });
+    const ext = await extractSource(file, {});
+    const got = await routedWordInExtraction(
+      ext.ok && ext.value ? ext.value : { spans: [], diagnostics: [] },
+      { path: file.path, headText: "" },
+      text.indexOf("buku") + 1,
+      { routing: bare },
+    );
     expect(got).toEqual({ ok: true, value: { unrouted: true } });
     expect(asked).toEqual([]);
   });

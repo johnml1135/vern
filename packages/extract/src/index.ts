@@ -12,6 +12,7 @@ export {
   type Oversize,
   RANGE_CHARS,
   type ReadOptions,
+  rangeText,
   readBlock,
   readBlocks,
   type ScanOptions,

@@ -24,6 +24,7 @@ function world() {
   );
   const released: string[] = [];
   let analysisKept = true;
+  let outlinesKept = true;
   const targets = () => ({
     engine: { release: async (p: string) => void released.push(p) },
     lexiconNotices: notices,
@@ -32,6 +33,11 @@ function world() {
     analysis: {
       invalidate: () => {
         analysisKept = false;
+      },
+    },
+    openDocs: {
+      invalidate: () => {
+        outlinesKept = false;
       },
     },
     announce: () => {},
@@ -45,6 +51,7 @@ function world() {
     search,
     released,
     analysisKept: () => analysisKept,
+    outlinesKept: () => outlinesKept,
     run: () => reloadGrammar(targets(), old),
   };
 }
@@ -56,6 +63,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
     ["spell engine memory (refused cost-table keys)", (w) => w.spellCaches.size],
     ["Search results", (w) => w.search.state.outcome],
     ["the analysis panel", (w) => w.analysisKept()],
+    ["open document outlines", (w) => w.outlinesKept()],
   ];
   // The same table when an EXTRA project (vern.grammarProjects) is the one reloaded (#336).
   const extraRows: [string, (w: ReturnType<typeof world>) => unknown][] = [
@@ -67,14 +75,16 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
     ],
     ["Search results after an extra reloads", (w) => w.search.state.outcome],
     ["the analysis panel after an extra reloads", (w) => w.analysisKept()],
+    ["open document outlines after an extra reloads", (w) => w.outlinesKept()],
   ];
-  const extraEmpty: unknown[] = [["/cache/old/swh.fwdata"], undefined, 0, undefined, false];
+  const extraEmpty: unknown[] = [["/cache/old/swh.fwdata"], undefined, 0, undefined, false, false];
   const empty: Record<string, unknown> = {
     "the old serve (and its CachingEngine memo) is released": ["/cache/old/tam.fwdata"],
     "lexicon notices of the old copy": undefined,
     "spell engine memory (refused cost-table keys)": 0,
     "Search results": undefined,
     "the analysis panel": false,
+    "open document outlines": false,
   };
 
   it("fills every cache first, so the table proves something", async () => {

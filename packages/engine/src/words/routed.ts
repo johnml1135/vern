@@ -260,26 +260,34 @@ export async function routedWordsOfText(
 }
 
 /**
- * The word at a raw offset and its project, like `wordAtOffset` but routed: the span under the
- * offset picks the project, and only that project's segmenter is asked. `unrouted` is set when the
- * span there goes to no project (no word, and the host may say why).
+ * The word at a raw offset within an already-extracted `extraction` (for instance one `BlockReading`)
+ * and its project: the span under the offset picks the project, and only that project's segmenter
+ * is asked. Only `file.path` and `file.headText` (front matter) are needed for language routing,
+ * never the full document text. `unrouted` is set when the span there goes to no project.
  */
-export async function routedWordAtOffset(
-  file: SourceFile,
+export async function routedWordInExtraction(
+  extraction: Extraction,
+  file: { path: string; headText: string; languageId?: string },
   offset: number,
-  opts: RoutedOptions,
+  opts: Pick<RoutedOptions, "routing" | "signal">,
 ): Promise<Result<{ word?: RoutedWord; unrouted?: true }>> {
-  const got = await extractSource(file, opts);
-  if (!got.ok) return got;
-  if (!got.value) return { ok: true, value: {} };
   const window = [offset, offset] as const;
-  const { choose, projects, unrouted } = plan(got.value, file, opts.routing, window);
+  const metaFile: SourceFile = {
+    path: file.path,
+    text: file.headText,
+    ...(file.languageId ? { languageId: file.languageId } : {}),
+  };
+  const { choose, projects, unrouted } = plan(extraction, metaFile, opts.routing, window);
+  let maxSpan = 0;
+  for (const span of extraction.spans) {
+    if (overlaps(span, window) && span.text.length > maxSpan) maxSpan = span.text.length;
+  }
   for (const project of projects) {
     const seg = await opts.routing.segmenterOf(project);
     if (!seg.ok) return seg;
     // A word cut by the window's edge may be longer than it looks: widen the window and read again.
     for (let pad = WINDOW_PAD; ; pad *= 4) {
-      const { words, failed } = await wordsOfExtraction(file, got.value, {
+      const { words, failed } = await wordsOfExtraction(metaFile, extraction, {
         segmenter: seg.value,
         ...vernacularOf(project, opts.routing, choose),
         window,
@@ -289,7 +297,7 @@ export async function routedWordAtOffset(
       if (failed) return { ok: false, error: { code: "segment_failed", message: failed } };
       const inside = words.filter((w) => w.start <= offset && offset <= w.end);
       const hit = inside.find((w) => offset < w.end) ?? inside[0];
-      if (!hit || !(hit.cutAtStart || hit.cutAtEnd) || pad > file.text.length) {
+      if (!hit || !(hit.cutAtStart || hit.cutAtEnd) || pad > maxSpan) {
         if (hit)
           return {
             ok: true,

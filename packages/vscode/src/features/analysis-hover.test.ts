@@ -1,13 +1,24 @@
-import { FakeEngine, type WordAnalysis } from "@vern/engine";
+import { type AnalyzeOptions, FakeEngine, type WordAnalysis } from "@vern/engine";
 import { describe, expect, it, vi } from "vitest";
+import { reloadGrammar } from "../grammar-reload.ts";
+import { OpenDocuments } from "../open-documents.ts";
+import { textSourceOf } from "../open-documents-adapter.ts";
 
-// Only what the hover provider touches is real: the feature's own code, its controller and the fake engine.
+// Only what the hover provider touches is real: the feature's own code, its controller, OpenDocuments and the fake engine.
 const h = vi.hoisted(() => ({ providers: [] as { provideHover: (...a: never[]) => unknown }[] }));
 vi.mock("vscode", () => {
+  class Position {
+    readonly line: number;
+    readonly character: number;
+    constructor(line: number, character: number) {
+      this.line = line;
+      this.character = character;
+    }
+  }
   class Range {
-    start: number;
-    end: number;
-    constructor(start: number, end: number) {
+    readonly start: Position;
+    readonly end: Position;
+    constructor(start: Position, end: Position) {
       this.start = start;
       this.end = end;
     }
@@ -30,6 +41,7 @@ vi.mock("vscode", () => {
   }
   const none = () => ({ dispose() {} });
   return {
+    Position,
     Range,
     MarkdownString,
     Hover,
@@ -50,7 +62,9 @@ vi.mock("vscode", () => {
       showWarningMessage: async () => undefined,
     },
     workspace: {
-      getConfiguration: () => ({ get: () => [{ language: "plaintext" }] }),
+      getConfiguration: () => ({
+        get: () => [{ language: "plaintext" }, { language: "markdown" }],
+      }),
       onDidCloseTextDocument: none,
       onDidChangeConfiguration: none,
     },
@@ -58,6 +72,7 @@ vi.mock("vscode", () => {
   };
 });
 
+import * as vscode from "vscode";
 import { register } from "./analysis.ts";
 
 const full = (word: string): WordAnalysis => ({
@@ -71,58 +86,152 @@ const full = (word: string): WordAnalysis => ({
   elapsedMs: 0,
 });
 
-async function hoverAnswered(closeMeanwhile: boolean): Promise<unknown> {
-  {
-    h.providers.length = 0;
-    const open = { project: { cachedPath: "/c" } as unknown, index: {} as unknown };
-    const session = open as never;
-    let release: () => void = () => {};
-    let started: () => void = () => {};
-    const lookupStarted = new Promise<void>((r) => (started = r));
-    const gate = new Promise<void>((r) => (release = r));
-    const engine = new FakeEngine({ analyses: { word: full("word") }, known: ["word"] });
-    await engine.loadProject("/c");
-    const index = { ws: () => [], entry: () => undefined };
-    register(
-      { subscriptions: [], extensionPath: "/nonexistent" } as never,
-      {
-        ensureEngine: async () => {
-          started(); // the lookup is under way: the project is still open here
-          await gate; // and is held until the test says
-          return engine;
-        },
-        quietEngine: async () => engine,
-        session,
-        languages: { sourcesResolver: async () => undefined } as never,
-        routing: async () => ({
-          catalog: [{ project: "/c", vernacular: ["x"] }],
-          defaultProject: "/c",
-        }),
-        grammar: () => ({ name: "p", index }) as never,
-        log: () => {},
-        rpcCalls: [],
-      } as never,
-    );
-    const provider = h.providers.at(-1);
-    const doc = {
-      uri: { toString: () => "file:///a.txt", fsPath: "/a.txt" },
-      languageId: "plaintext",
-      version: 1,
-      getText: () => "word",
-      offsetAt: () => 1,
-      positionAt: (n: number) => n,
-    };
-    const token = { isCancellationRequested: false, onCancellationRequested: () => ({}) };
-    const pending = provider?.provideHover(doc as never, 1 as never, token as never);
-    await lookupStarted;
-    // The project is closed while the lookup is still being answered.
-    if (closeMeanwhile) {
-      open.project = undefined;
-      open.index = undefined;
-    }
-    release();
-    return await pending;
+class MockTextDocument {
+  version = 1;
+  languageId: string;
+  readonly uri: { toString(): string; fsPath: string };
+  text: string;
+  readonly getTextCalls: (vscode.Range | undefined)[] = [];
+
+  constructor(path: string, text: string, languageId = "markdown") {
+    this.text = text;
+    this.languageId = languageId;
+    this.uri = { toString: () => `file://${path}`, fsPath: path };
   }
+
+  private lineStarts(): number[] {
+    const starts = [0];
+    for (let i = 0; i < this.text.length; i++) {
+      const c = this.text.charCodeAt(i);
+      if (c === 13 && this.text.charCodeAt(i + 1) === 10) i++;
+      if (c === 13 || c === 10) starts.push(i + 1);
+    }
+    return starts;
+  }
+
+  get lineCount(): number {
+    return this.lineStarts().length;
+  }
+
+  lineAt(line: number) {
+    const starts = this.lineStarts();
+    const start = starts[line] ?? this.text.length;
+    const next = line + 1 < starts.length ? (starts[line + 1] as number) : this.text.length;
+    let end = next;
+    if (end > start && this.text.charCodeAt(end - 1) === 10) end--;
+    if (end > start && this.text.charCodeAt(end - 1) === 13) end--;
+    return {
+      range: new vscode.Range(new vscode.Position(line, 0), new vscode.Position(line, end - start)),
+    };
+  }
+
+  offsetAt(pos: { line: number; character: number }): number {
+    const starts = this.lineStarts();
+    const base = starts[Math.min(Math.max(0, pos.line), starts.length - 1)] ?? 0;
+    return Math.min(this.text.length, base + pos.character);
+  }
+
+  positionAt(offset: number): vscode.Position {
+    const clamped = Math.max(0, Math.min(offset, this.text.length));
+    const starts = this.lineStarts();
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((starts[mid] as number) <= clamped) lo = mid;
+      else hi = mid - 1;
+    }
+    return new vscode.Position(lo, clamped - (starts[lo] as number));
+  }
+
+  getText(range?: vscode.Range): string {
+    this.getTextCalls.push(range);
+    if (!range) return this.text;
+    return this.text.slice(this.offsetAt(range.start), this.offsetAt(range.end));
+  }
+}
+
+async function setupHover(
+  opts: { words?: string[]; ensureEngine?: () => Promise<FakeEngine>; withOpenDocs?: boolean } = {},
+) {
+  h.providers.length = 0;
+  const known = opts.words ?? ["word", "alpha", "beta", "gamma"];
+  const analyses = Object.fromEntries(known.map((w) => [w, full(w)]));
+  const engine = new FakeEngine({ analyses, known });
+  await engine.loadProject("/c");
+  const open = { project: { cachedPath: "/c" } as unknown, index: {} as unknown };
+  const index = { ws: () => [], entry: () => undefined };
+  const openDocs = opts.withOpenDocs
+    ? new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf })
+    : undefined;
+  const feature = register(
+    { subscriptions: [], extensionPath: "/nonexistent" } as never,
+    {
+      ensureEngine: opts.ensureEngine ?? (async () => engine),
+      quietEngine: async () => engine,
+      session: open as never,
+      languages: { sourcesResolver: async () => undefined } as never,
+      routing: async () => ({
+        catalog: [{ project: "/c", vernacular: ["x"] }],
+        defaultProject: "/c",
+      }),
+      grammar: () => ({ name: "p", index }) as never,
+      log: () => {},
+      rpcCalls: [],
+      ...(openDocs ? { openDocs: () => openDocs } : {}),
+    } as never,
+  );
+  const provider = h.providers.at(-1);
+  if (!provider) throw new Error("expected hover provider");
+  return { provider, feature, openDocs, engine, open };
+}
+
+function makeToken() {
+  const listeners = new Set<() => void>();
+  const dispose = vi.fn(() => listeners.clear());
+  const token = {
+    isCancellationRequested: false,
+    onCancellationRequested: (fn: () => void) => {
+      listeners.add(fn);
+      return { dispose };
+    },
+    cancel() {
+      this.isCancellationRequested = true;
+      for (const fn of [...listeners]) fn();
+    },
+  };
+  return { token, dispose };
+}
+
+async function hoverAnswered(closeMeanwhile: boolean): Promise<unknown> {
+  let release: () => void = () => {};
+  let started: () => void = () => {};
+  const lookupStarted = new Promise<void>((r) => (started = r));
+  const gate = new Promise<void>((r) => (release = r));
+  const base = new FakeEngine({ analyses: { word: full("word") }, known: ["word"] });
+  await base.loadProject("/c");
+  const { provider, open } = await setupHover({
+    ensureEngine: async () => {
+      started(); // the lookup is under way: the project is still open here
+      await gate; // and is held until the test says
+      return base;
+    },
+  });
+  const doc = new MockTextDocument("/a.txt", "word", "plaintext");
+  const { token } = makeToken();
+  const pending = provider.provideHover(
+    doc as never,
+    new vscode.Position(0, 1) as never,
+    token as never,
+  );
+  await lookupStarted;
+  // The project is closed while the lookup is still being answered.
+  if (closeMeanwhile) {
+    open.project = undefined;
+    open.index = undefined;
+  }
+  release();
+  return await pending;
 }
 
 describe("the hover after the project is closed (#494)", () => {
@@ -132,5 +241,224 @@ describe("the hover after the project is closed (#494)", () => {
 
   it("draws nothing when the answer arrives after the close", async () => {
     expect(await hoverAnswered(true)).toBeUndefined();
+  });
+});
+
+describe("hover block reading via OpenDocuments (Step 2)", () => {
+  const touchesLine = (calls: (vscode.Range | undefined)[], line: number) =>
+    calls.some((r) => r !== undefined && r.start.line <= line && r.end.line >= line);
+
+  it("reads via Range (never bare doc.getText()) and reuses cached BlockOutline on repeated hovers", async () => {
+    const { provider, openDocs } = await setupHover({ withOpenDocs: true });
+    if (!openDocs) throw new Error("expected openDocs");
+    // Put a middle block past line 200 so neither headForFormat (<=200 lines) nor reading block 2 touches it.
+    const filler = Array.from({ length: 205 }, () => "").join("\n");
+    const doc = new MockTextDocument(
+      "/multi.md",
+      `alpha\n\n${filler}\n\nbeta\n\ngamma`,
+      "markdown",
+    );
+    openDocs.open(doc as never);
+    const rec = openDocs.of(doc as never);
+    if (!rec) throw new Error("expected record");
+    const outlineSpy = vi.spyOn(rec, "outline");
+    const { token, dispose } = makeToken();
+
+    const gammaLine = doc.lineCount - 1;
+    const betaLine = gammaLine - 2;
+    const h1 = await provider.provideHover(
+      doc as never,
+      new vscode.Position(0, 2) as never,
+      token as never,
+    );
+    expect(h1).toBeDefined();
+    expect(doc.getTextCalls.length).toBeGreaterThan(0);
+    expect(doc.getTextCalls.every((r) => r instanceof vscode.Range)).toBe(true);
+    expect(touchesLine(doc.getTextCalls, betaLine)).toBe(true);
+    expect(dispose).toHaveBeenCalledTimes(1);
+    const firstOutline = await outlineSpy.mock.results[0]?.value;
+
+    // Second hover on another block of the same version: cached outline is reused without re-scanning beta.
+    doc.getTextCalls.length = 0;
+    const h2 = await provider.provideHover(
+      doc as never,
+      new vscode.Position(gammaLine, 2) as never,
+      token as never,
+    );
+    expect(h2).toBeDefined();
+    expect(doc.getTextCalls.every((r) => r instanceof vscode.Range)).toBe(true);
+    expect(touchesLine(doc.getTextCalls, betaLine)).toBe(false);
+    expect(touchesLine(doc.getTextCalls, gammaLine)).toBe(true);
+    const secondOutline = await outlineSpy.mock.results[1]?.value;
+    expect(secondOutline).toBe(firstOutline);
+  });
+
+  it("returns undefined cleanly for an empty document (indexAt = -1)", async () => {
+    const { provider, openDocs } = await setupHover({ withOpenDocs: true });
+    const doc = new MockTextDocument("/empty.md", "", "markdown");
+    openDocs?.open(doc as never);
+    const { token } = makeToken();
+
+    const res = await provider.provideHover(
+      doc as never,
+      new vscode.Position(0, 0) as never,
+      token as never,
+    );
+    expect(res).toBeUndefined();
+    expect(doc.getTextCalls.every((r) => r instanceof vscode.Range)).toBe(true);
+  });
+
+  it("returns undefined for an oversize block (>100 KB line) without throwing or calling checkAnyway", async () => {
+    let analyzeCalls = 0;
+    const base = new FakeEngine({ analyses: {}, known: [] });
+    await base.loadProject("/c");
+    const origAnalyze = base.analyze.bind(base);
+    base.analyze = async (...args) => {
+      analyzeCalls++;
+      return origAnalyze(...args);
+    };
+    const { provider, openDocs } = await setupHover({
+      withOpenDocs: true,
+      ensureEngine: async () => base,
+    });
+    const huge = "a".repeat(100_050);
+    const doc = new MockTextDocument("/huge.txt", huge, "plaintext");
+    openDocs?.open(doc as never);
+    const { token } = makeToken();
+
+    const res = await provider.provideHover(
+      doc as never,
+      new vscode.Position(0, 10) as never,
+      token as never,
+    );
+    expect(res).toBeUndefined();
+    expect(analyzeCalls).toBe(0);
+    expect(doc.getTextCalls.every((r) => r instanceof vscode.Range)).toBe(true);
+  });
+
+  it("forwards AbortSignal to controller.lookup and disposes token.onCancellationRequested listener", async () => {
+    let capturedSignal: AbortSignal | undefined;
+    let releaseLookup: () => void = () => {};
+    let startedLookup: () => void = () => {};
+    const lookupStarted = new Promise<void>((r) => (startedLookup = r));
+    const lookupGate = new Promise<void>((r) => (releaseLookup = r));
+
+    const base = new FakeEngine({ analyses: { word: full("word") }, known: ["word"] });
+    await base.loadProject("/c");
+    const origAnalyze = base.analyze.bind(base);
+    base.analyze = async (word: string, opts?: AnalyzeOptions) => {
+      capturedSignal = opts?.signal;
+      startedLookup();
+      await lookupGate;
+      return origAnalyze(word, opts);
+    };
+
+    const { provider, openDocs } = await setupHover({
+      withOpenDocs: true,
+      ensureEngine: async () => base,
+    });
+    const doc = new MockTextDocument("/cancel.md", "word", "markdown");
+    openDocs?.open(doc as never);
+    const { token, dispose } = makeToken();
+
+    const pending = provider.provideHover(
+      doc as never,
+      new vscode.Position(0, 1) as never,
+      token as never,
+    );
+    await lookupStarted;
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    token.cancel();
+    expect(capturedSignal?.aborted).toBe(true);
+    releaseLookup();
+    expect(await pending).toBeUndefined();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns undefined when the document is edited mid-hover (version bump)", async () => {
+    let releaseLookup: () => void = () => {};
+    let startedLookup: () => void = () => {};
+    const lookupStarted = new Promise<void>((r) => (startedLookup = r));
+    const lookupGate = new Promise<void>((r) => (releaseLookup = r));
+
+    const base = new FakeEngine({ analyses: { word: full("word") }, known: ["word"] });
+    await base.loadProject("/c");
+    const origAnalyze = base.analyze.bind(base);
+    base.analyze = async (word: string, opts?: AnalyzeOptions) => {
+      startedLookup();
+      await lookupGate;
+      return origAnalyze(word, opts);
+    };
+
+    const { provider, openDocs } = await setupHover({
+      withOpenDocs: true,
+      ensureEngine: async () => base,
+    });
+    const doc = new MockTextDocument("/edit.md", "word", "markdown");
+    openDocs?.open(doc as never);
+    const { token } = makeToken();
+
+    const pending = provider.provideHover(
+      doc as never,
+      new vscode.Position(0, 1) as never,
+      token as never,
+    );
+    await lookupStarted;
+
+    doc.text = "edited";
+    doc.version = 2;
+    openDocs?.change(doc as never, []);
+    releaseLookup();
+
+    expect(await pending).toBeUndefined();
+  });
+
+  it("clearAnswersOf / reloadGrammar / invalidate clears cached outlines so the next hover re-scans", async () => {
+    const { provider, feature, openDocs } = await setupHover({ withOpenDocs: true });
+    if (!openDocs) throw new Error("expected openDocs");
+    const filler = Array.from({ length: 205 }, () => "").join("\n");
+    const doc = new MockTextDocument(
+      "/reload.md",
+      `alpha\n\n${filler}\n\nbeta\n\ngamma`,
+      "markdown",
+    );
+    openDocs.open(doc as never);
+    const rec = openDocs.of(doc as never);
+    if (!rec) throw new Error("expected record");
+    const outlineSpy = vi.spyOn(rec, "outline");
+    const { token } = makeToken();
+
+    await provider.provideHover(doc as never, new vscode.Position(0, 2) as never, token as never);
+    const before = await outlineSpy.mock.results[0]?.value;
+
+    // Clear via reloadGrammar (what clearAnswersOf runs).
+    await reloadGrammar(
+      {
+        engine: { release: async () => {} },
+        lexiconNotices: { forget: () => {} },
+        spell: { clearCaches: () => {} },
+        search: { reset: () => {} },
+        analysis: feature,
+        openDocs,
+        announce: () => {},
+      },
+      "/c",
+    );
+
+    doc.getTextCalls.length = 0;
+    const gammaLine = doc.lineCount - 1;
+    const betaLine = gammaLine - 2;
+    const after = await provider.provideHover(
+      doc as never,
+      new vscode.Position(gammaLine, 2) as never,
+      token as never,
+    );
+    expect(after).toBeDefined();
+    const rescanned = await outlineSpy.mock.results[1]?.value;
+    expect(rescanned).not.toBe(before);
+    // Because the outline was cleared, hovering at gammaLine re-scans betaLine.
+    expect(touchesLine(doc.getTextCalls, betaLine)).toBe(true);
   });
 });

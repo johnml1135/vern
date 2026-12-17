@@ -47,6 +47,8 @@ import { reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { type ProblemSink, reportLoadProblems } from "./load-problems.ts";
+import { OpenDocuments } from "./open-documents.ts";
+import { connectOpenDocuments, textSourceOf } from "./open-documents-adapter.ts";
 import { type PanGlossInfo, PanGlossLocator } from "./pangloss-locator.ts";
 import {
   type ChoiceInput,
@@ -210,6 +212,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     changeItem.show();
   };
   let analysis: AnalysisFeature | undefined;
+  let openDocs: OpenDocuments<vscode.TextDocument> | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
   const indexOptions = { repositoryDir: repositoryDir() };
@@ -232,6 +235,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         spell,
         search,
         analysis,
+        openDocs,
         announce: () => projectChanged.fire(),
       },
       previousCachedPath,
@@ -610,6 +614,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const configChanged = () => {
     languages.invalidate();
     languagesChanged.fire();
+    openDocs?.invalidate();
     void engineSession.configFilesChanged().then((reset) => reset && analysis?.invalidate());
   };
   const watchConfigFiles = (): vscode.Disposable[] => {
@@ -637,6 +642,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     session,
     languages,
     rpcCalls,
+    openDocs: () => openDocs,
   });
 
   const spellChanged = new vscode.EventEmitter<void>();
@@ -758,6 +764,18 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   // Everything that runs only while a project is chosen (#482), started and stopped together.
   const scoped = new ProjectScoped((add) => {
+    const docs = new OpenDocuments<vscode.TextDocument>({
+      log: (line) => output.appendLine(line),
+      source: textSourceOf,
+    });
+    openDocs = docs;
+    add({
+      dispose: () => {
+        if (openDocs === docs) openDocs = undefined;
+        docs.dispose();
+      },
+    });
+    add(connectOpenDocuments(docs, shown, (doc) => analysis?.isVernDocument(doc) ?? false));
     add(statusItems());
     add(pollExtras());
     for (const w of watchConfigFiles()) add(w);

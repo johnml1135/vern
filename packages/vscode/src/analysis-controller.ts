@@ -207,15 +207,17 @@ export class AnalysisController {
     return r?.ok ? r.value : undefined;
   }
 
-  /** Like `analyze`, but keeps the engine's error; undefined when no engine is available. */
+  /** Like `analyze`, but keeps the engine's error; undefined when no engine is available or `signal` aborts. */
   async lookup(
     word: string,
     detail: AnalysisDetail = "full",
     project?: string,
+    signal?: AbortSignal,
   ): Promise<Result<WordAnalysis> | undefined> {
+    if (signal?.aborted) return undefined;
     const analyzer = await this.resolve(project);
-    if (!analyzer) return undefined;
-    return analyzer.analyze(word, { detail });
+    if (!analyzer || signal?.aborted) return undefined;
+    return analyzer.analyze(word, { detail, ...(signal ? { signal } : {}) });
   }
 
   /** The engine of `project`, remembered so the cursor can peek and a grammar change under it is noticed. */

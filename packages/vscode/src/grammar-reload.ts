@@ -9,6 +9,7 @@ export interface ReloadTargets {
   spell: { clearCaches(): void };
   search: { reset(): void };
   analysis: { invalidate(): void } | undefined;
+  openDocs?: { invalidate(): void } | undefined;
   /** Tells every view the project changed (Words, Root finder, languages, spell recheck). */
   announce(): void;
 }
@@ -19,5 +20,6 @@ export async function reloadGrammar(t: ReloadTargets, previousCachedPath: string
   t.spell.clearCaches();
   t.search.reset();
   t.analysis?.invalidate();
+  t.openDocs?.invalidate();
   t.announce();
 }

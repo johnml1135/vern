@@ -5,13 +5,25 @@ import {
   type PanGlossEngine,
   type Result,
   type RoutedWord,
-  routedWordAtOffset,
+  routedWordInExtraction,
   routedWordsOfText,
   type SourceFile,
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
-import type { Extraction } from "@vern/extract";
+import {
+  type BlockOutline,
+  blockFormatOf,
+  drive,
+  type Extraction,
+  type Extractor,
+  formatFor,
+  RANGE_CHARS,
+  rangeText,
+  readBlock,
+  scanBlocks,
+  type TextSource,
+} from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type Api,
@@ -26,6 +38,8 @@ import { loadCodeExtractors } from "../code-extractors.ts";
 import { hoverHtml, md } from "../hover-text.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { LatestOnly } from "../latest-only.ts";
+import { type OpenDocuments, scopeSignal } from "../open-documents.ts";
+import { textSourceOf } from "../open-documents-adapter.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { withProjects } from "../selection-projects.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
@@ -51,6 +65,10 @@ export interface AnalysisDeps {
   dictionaryReady?(): Promise<boolean>;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
+  /** Open document records and cached outlines; falls back to transient line-range reads when absent. */
+  openDocs?:
+    | OpenDocuments<vscode.TextDocument>
+    | (() => OpenDocuments<vscode.TextDocument> | undefined);
 }
 
 export interface AnalysisFeature {
@@ -85,10 +103,30 @@ export interface AnalysisFeature {
 const SELECTOR_KEY = "analysis.documentSelector";
 const OPEN = "vern.showAnalysis";
 const OPEN_DOCUMENT = "vern.showDocumentAnalysis";
+const FRONT_MATTER_HEAD_MAX = 256 * 1024;
+const FORMAT_HEAD_LINES = 200;
+
+function headForFormat(source: TextSource): string {
+  if (source.length === 0 || source.lineCount === 0) return "";
+  // A YAML front-matter opener (`---`) on line 0 cannot exceed RANGE_CHARS; skip giant single lines.
+  if (source.offsetAt(1) > RANGE_CHARS) return "";
+  const cap = Math.min(RANGE_CHARS, source.length);
+  let to = Math.min(FORMAT_HEAD_LINES, source.lineCount, source.lineAt(cap) + 1);
+  if (to > 1 && source.offsetAt(to) > RANGE_CHARS) to--;
+  return source.text(0, to);
+}
+
+function headTextFor(source: TextSource, outline: BlockOutline, head: string | undefined): string {
+  if (outline.frontMatterEnd <= 0) return "";
+  const end = Math.min(outline.frontMatterEnd, FRONT_MATTER_HEAD_MAX);
+  if (head !== undefined && end <= head.length) return head.slice(0, end);
+  return rangeText(source, 0, end);
+}
 
 /** The analysis panel (#9), its entry card (#10) and the vernacular hover. */
 export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): AnalysisFeature {
   const { session } = deps;
+  const getOpenDocs = () => (typeof deps.openDocs === "function" ? deps.openDocs() : deps.openDocs);
   let panel: vscode.WebviewPanel | undefined;
   let last: WordAnalysis | undefined;
   let seenKey: string | undefined;
@@ -179,14 +217,53 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   ): Promise<
     { hit?: { word: string; project: string; range: vscode.Range }; unrouted?: true } | undefined
   > {
-    const routing = await wordRouting(how.quiet);
-    if (!routing) return undefined;
-    const r = await routedWordAtOffset(sourceOf(doc), doc.offsetAt(pos), {
-      routing,
-      code,
+    if (how.signal?.aborted) return undefined;
+    const startVersion = doc.version;
+    const rec = getOpenDocs()?.of(doc);
+    const source = rec ? rec.source() : textSourceOf(doc);
+    const lower = doc.uri.fsPath.toLowerCase();
+    const head =
+      lower.endsWith(".md") || lower.endsWith(".markdown") ? headForFormat(source) : undefined;
+    const reader = formatFor(doc.uri.fsPath, doc.languageId, head);
+    if (!reader) return undefined;
+    let extractor: Extractor;
+    if ("extractor" in reader) {
+      extractor = reader.extractor;
+    } else {
+      try {
+        extractor = await code.get(reader.code);
+      } catch {
+        return undefined;
+      }
+    }
+    if (how.signal?.aborted || doc.version !== startVersion) return undefined;
+    const format = blockFormatOf(extractor);
+    const outline = rec
+      ? await rec.outline(format, how.signal)
+      : await drive(scanBlocks(source, format, { signal: how.signal }), { signal: how.signal });
+    if (!outline || how.signal?.aborted || doc.version !== startVersion) return undefined;
+    const offset = doc.offsetAt(pos);
+    const idx = outline.indexAt(offset);
+    if (idx < 0) return undefined;
+    const reading = readBlock(source, outline, idx, {
       ...(how.signal ? { signal: how.signal } : {}),
+      checkAnyway: false,
     });
-    if (!r.ok) return undefined;
+    if (!reading || reading.skipped || how.signal?.aborted || doc.version !== startVersion)
+      return undefined;
+    const headText = headTextFor(source, outline, head);
+    const routing = await wordRouting(how.quiet);
+    if (!routing || how.signal?.aborted || doc.version !== startVersion) return undefined;
+    const r = await routedWordInExtraction(
+      reading,
+      { path: doc.uri.fsPath, headText, languageId: doc.languageId },
+      offset,
+      {
+        routing,
+        ...(how.signal ? { signal: how.signal } : {}),
+      },
+    );
+    if (!r.ok || how.signal?.aborted || doc.version !== startVersion) return undefined;
     const w = r.value.word;
     if (w) return { hit: { word: w.text, project: w.project, range: rangeOf(doc, w) } };
     return r.value.unrouted ? { unrouted: true } : undefined;
@@ -407,28 +484,41 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       async provideHover(doc, pos, token) {
         if (!hasProject()) return undefined;
         syncGrammar();
-        const run = new AbortController();
-        token.onCancellationRequested(() => run.abort());
-        const at = await wordAt(doc, pos, { quiet: true, signal: run.signal });
-        if (!at?.hit || token.isCancellationRequested) return undefined;
-        const { word, range, project } = at.hit;
-        const r = await controller.lookup(word, "full", project).catch((e: unknown) => ({
-          ok: false as const,
-          error: { message: e instanceof Error ? e.message : String(e) },
-        }));
-        // The project may have been closed while the answer was being read: nothing is drawn then (#494).
-        if (!r || token.isCancellationRequested || !hasProject()) return undefined;
-        if (!r.ok)
-          return new vscode.Hover(new vscode.MarkdownString(`Vern: ${md(r.error.message)}`), range);
-        const a = r.value;
-        const index = deps.grammar(project)?.index;
-        const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word, project }]))}`;
-        const hws = index?.ws() ?? [];
-        const heads = index ? headwordsOf(a, (id) => index.entry(id), hws) : {};
-        const text = new vscode.MarkdownString(hoverHtml(a, hws, open, heads));
-        text.supportHtml = true;
-        text.isTrusted = { enabledCommands: [OPEN] };
-        return new vscode.Hover(text, range);
+        const startVersion = doc.version;
+        const rec = getOpenDocs()?.of(doc);
+        const scoped = rec ? rec.scope(token) : scopeSignal(undefined, token);
+        try {
+          const at = await wordAt(doc, pos, { quiet: true, signal: scoped.signal });
+          if (!at?.hit || token.isCancellationRequested || scoped.signal.aborted) return undefined;
+          if (rec ? !rec.isCurrent(startVersion) : doc.version !== startVersion) return undefined;
+          const { word, range, project } = at.hit;
+          const r = await controller
+            .lookup(word, "full", project, scoped.signal)
+            .catch((e: unknown) => ({
+              ok: false as const,
+              error: { message: e instanceof Error ? e.message : String(e) },
+            }));
+          // The project may have been closed while the answer was being read: nothing is drawn then (#494).
+          if (!r || token.isCancellationRequested || scoped.signal.aborted || !hasProject())
+            return undefined;
+          if (rec ? !rec.isCurrent(startVersion) : doc.version !== startVersion) return undefined;
+          if (!r.ok)
+            return new vscode.Hover(
+              new vscode.MarkdownString(`Vern: ${md(r.error.message)}`),
+              range,
+            );
+          const a = r.value;
+          const index = deps.grammar(project)?.index;
+          const open = `command:${OPEN}?${encodeURIComponent(JSON.stringify([{ word, project }]))}`;
+          const hws = index?.ws() ?? [];
+          const heads = index ? headwordsOf(a, (id) => index.entry(id), hws) : {};
+          const text = new vscode.MarkdownString(hoverHtml(a, hws, open, heads));
+          text.supportHtml = true;
+          text.isTrusted = { enabledCommands: [OPEN] };
+          return new vscode.Hover(text, range);
+        } finally {
+          scoped.dispose();
+        }
       },
     });
   }
@@ -555,12 +645,16 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     },
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
-    invalidate: () => controller.invalidate(),
+    invalidate: () => {
+      controller.invalidate();
+      getOpenDocs()?.invalidate();
+    },
     close: () => {
       followLatest.cancel();
       panel?.dispose();
       last = undefined;
       controller.invalidate();
+      getOpenDocs()?.invalidate();
     },
   };
 }
