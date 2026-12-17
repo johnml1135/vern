@@ -4,7 +4,7 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 
 ## Owner decisions
 - **vern is UI and plumbing. Anything beyond that is a PanGloss issue, not vern code** ([ADR 0002](docs/adr/0002-vern-is-ui-and-plumbing.md)). Not plumbing: caches of verdicts, suggestions or analyses; what a word is (tokenising, joining, normalising); word-list and dictionary formats; matching, ranking, filtering or generating candidates; costs and priors; feature sets; language guessing; timeouts, retries, staging or warm-up of engine work; any copy of a PanGloss rule. To build one of these, stop: open an issue in sillsdev/PanGloss naming the op or field vern needs, label the vern issue `waiting:pangloss`, and ship without it. No "for now" copy, no workaround for a PanGloss bug. When unsure, it is a PanGloss issue. vern#448 lists what was built on the wrong side; it is being deleted.
-- A feature belongs in vern only if it shows a PanGloss op that another app could use ([ADR 0003](docs/adr/0003-vern-is-a-pangloss-showcase.md)). Name the op in the issue.
+- A feature belongs in vern only if it shows a PanGloss op that another app could use ([ADR 0003](docs/adr/0003-vern-is-a-pangloss-showcase.md)). Name the op in the issue. Small self-contained conveniences for people using PanGloss day to day are the exception (the ADR lists them).
 - The Grammar Guide has left vern ([ADR 0004](docs/adr/0004-three-extensions.md)). Add no Guide code. Vern does nothing until a project is chosen.
 - No migrations, no legacy shims, no compat aliases. Delete the old thing.
 - PanGloss is pinned in `pangloss.pin.json` (tag, per-platform sha256, and the sha256 of its `LICENSE` and `THIRD_PARTY_NOTICES.md`). Change the pin only in its own commit, re-record the transcripts in that commit, and say why. Never download an unpinned binary.
@@ -17,7 +17,8 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 
 ## Safety and workflow
 - NEVER set `DISPLAY=:0`: on WSL it opens VS Code windows on the owner's desktop. Run window tests under `xvfb-run -a`, or let CI run them.
-- Never push to `main` from a worker. Work in a worktree (`stile worktree new vern <name>`), open a PR, rebase onto main before push, `--force-with-lease`.
+- Workers never push to main on their own. The vern lead, or an agent on the lead's word, lands reviewed work with green CI as a fast-forward. Never force-push main. No long-lived branches.
+- Work in a worktree (`stile worktree new vern <name>`), open a PR, rebase onto main before push, `--force-with-lease`.
 - Install from WSL only (Node 24, npm workspaces).
 - Run heavy commands (install, build, tests) as `stile run --class normal -- <cmd>`.
 

@@ -43,7 +43,7 @@ eslint 10.16.0, prettier 3.10.2, @vscode-elements/elements 2.5.1, @vscode-elemen
 - **npm workspaces**, not pnpm. Reason: npm 11 is already on the box and in WSL and on the Windows side; zero extra install for the owner or CI;
   the demo has 4 packages and esbuild bundles everything into the vsix, so pnpm's strictness buys nothing. Revisit only if install time hurts.
 - **Node 24 LTS** (`.nvmrc` = 24; `engines.node >=24`). The extension host runs on VS Code's own Electron Node, so the extension must not
-  use APIs newer than that Node: set esbuild `target: node22` and test on the stable VS Code. (UNVERIFIED which Node current stable VS Code bundles; check with `process.versions.node` in the first integration test and write it in AGENTS.md.)
+  use APIs newer than that Node: set esbuild `target: node22` and test on the stable VS Code. (UNVERIFIED which Node current stable VS Code bundles; check with `process.versions.node` in the first integration test and the esbuild target `node22` in `packages/vscode/build.mjs` is where that choice now lives.)
 - **TypeScript**: `typescript@^7` (native compiler, npm latest 7.0.2). Use `tsc -b` with project references; every package is `composite`.
   Risk: ecosystem tools (typescript-eslint, vitest type-checking) lagging TS 7 (UNVERIFIED). That is one more reason to pick Biome (below); fallback is pinning `typescript@~6`.
 - **Lint/format: Biome 2** (one tool, one config, no TS-version coupling, fast). Skip ESLint+Prettier. Add `eslint-plugin-react-hooks` only if Biome's hook rules prove too weak.
