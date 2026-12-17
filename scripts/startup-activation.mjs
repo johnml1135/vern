@@ -261,6 +261,10 @@ const gone = (name, r) => {
 for (const [name, { closing, reloaded }] of Object.entries(closed)) {
   check(closing.notes.length === 0, `${name}: ${closing.notes.join(" ")}`);
   check(closing.before.diagnostics > 0, `${name}: no squiggle before the close`);
+  check(
+    closing.before.vernHovers > 0,
+    `${name}: no Vern hover before the close, so the check after it proves nothing`,
+  );
   check(closing.before.pangloss > 0, `${name}: no PanGloss process before the close`);
   check(
     JSON.stringify([...closing.closeResults].sort()) === "[false,true]",

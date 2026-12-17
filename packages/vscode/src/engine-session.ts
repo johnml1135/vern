@@ -411,7 +411,13 @@ export class EngineSession {
   async stop(): Promise<void> {
     this.#deps.onLog(`pool: stop`);
     this.#epoch++;
-    await this.#holder.stop();
+    const dropping = this.#holder.stop();
+    // `whenSettled` waits for the pool being stopped, as for a reset.
+    this.#dropping = dropping.then(
+      () => undefined,
+      () => undefined,
+    );
+    await dropping;
     this.#deps.onChange();
   }
 
