@@ -141,6 +141,13 @@ export function register(
   const provider: vscode.WebviewViewProvider = {
     resolveWebviewView(v) {
       view = v;
+      v.onDidChangeVisibility(
+        () => {
+          if (v.visible) void controller.shown();
+        },
+        undefined,
+        context.subscriptions,
+      );
       v.webview.options = { enableScripts: true, localResourceRoots: [pageRoot(context, page)] };
       wirePage(context, v.webview, page);
       // Nothing is read until the view is first shown: counting reads every file.
@@ -167,7 +174,8 @@ export function register(
     }),
     { dispose: deps.lexiconNotices.onChange(notify) },
     deps.words.onScanInvalidated(() => {
-      if (view) void controller.rescan();
+      // A resolved view that is hidden reads nothing (the Words view reads nothing hidden either).
+      if (view) void controller.rescan(view.visible);
     }),
     deps.onProjectChanged(() => {
       reading.invalidate();

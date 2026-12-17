@@ -1426,6 +1426,13 @@ suite("vern integration on the tam sample", () => {
     rmSync(bulk, { recursive: true });
     await until(() => gone("wvbulk") && agrees(), "3,000 deleted files to go", 300_000);
 
+    // The Root finder is open and has counted: it follows the folder too, but not while it is hidden.
+    await vscode.commands.executeCommand("vern.rootFinder.focus");
+    await until(
+      () => api.rootFinder.state().matching !== undefined && api.wordsScans().settled,
+      "the Root finder to count",
+      300_000,
+    );
     // Hidden, the view reads nothing; shown again, it reads once and agrees.
     await vscode.commands.executeCommand("workbench.view.explorer");
     await until(() => !api.wordsScans().staleHidden, "the view to be settled", 5000);

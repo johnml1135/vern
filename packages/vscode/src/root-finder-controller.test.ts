@@ -339,3 +339,19 @@ describe("RootFinderController", () => {
     expect(c.state().rows.length).toBeGreaterThan(0);
   });
 });
+
+describe("RootFinderController and a hidden view", () => {
+  it("reads nothing for changed files while hidden, and counts again once when shown", async () => {
+    const { c, log } = await setup();
+    expect(log.prepared).toBe(1);
+    await c.rescan(false);
+    await c.rescan(false);
+    expect(log.prepared).toBe(1);
+    await c.shown();
+    expect(log.prepared).toBe(2);
+    await c.shown();
+    expect(log.prepared).toBe(2);
+    await c.rescan(true);
+    expect(log.prepared).toBe(3);
+  });
+});

@@ -88,6 +88,22 @@ describe("cursor following", () => {
     expect(c.state.busy).toBe(false);
   });
 
+  it("a word read for a caret move is dropped when a command asked for another word since, even from the cache", async () => {
+    const { c, engine } = setup();
+    // `membaca` is already analysed, so a caret on it is answered from the cache at once.
+    engine.peek = (word) => result(word, "full");
+    const moved = c.asked;
+    await c.showNow("waefrathi");
+    // The read for the caret move finishes after the command: its word must not replace the one asked for.
+    c.cursor("membaca", undefined, moved);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(c.state.analysis?.word).toBe("waefrathi");
+    expect(engine.calls).toEqual([{ word: "waefrathi", detail: "full" }]);
+    // A caret move after the command is the person's new word.
+    c.cursor("membaca", undefined, c.asked);
+    expect(c.state.analysis?.word).toBe("membaca");
+  });
+
   it("shows the engine's error as a message", async () => {
     const { c, engine } = setup();
     engine.failOn = "bad";

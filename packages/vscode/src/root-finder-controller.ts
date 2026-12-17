@@ -111,12 +111,28 @@ export class RootFinderController {
   }
 
   /** The files changed under a count that is only counted: count again. A run or rows in hand are left as they are. */
-  rescan(): Promise<void> {
-    return this.#status === "idle" && this.#project ? this.#count() : Promise.resolve();
+  rescan(visible = true): Promise<void> {
+    if (this.#status !== "idle" || !this.#project) return Promise.resolve();
+    // A view nobody sees reads nothing: it counts again when it is shown.
+    if (!visible) {
+      this.#stale = true;
+      return Promise.resolve();
+    }
+    this.#stale = false;
+    return this.#count();
   }
+
+  /** The view was shown: count again if files changed while it was hidden. */
+  shown(): Promise<void> {
+    return this.#stale ? this.rescan(true) : Promise.resolve();
+  }
+
+  /** Files changed while the view was hidden. */
+  #stale = false;
 
   /** The project or its settings changed: everything read is stale. */
   invalidate(): void {
+    this.#stale = false;
     this.#run?.abort();
     this.#run = undefined;
     this.#epoch++;

@@ -356,10 +356,16 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   function follow(editor: vscode.TextEditor | undefined): void {
     followLatest.cancel();
     if (!panel || !editor || !hasProject() || !isVernDoc(editor.document)) return;
-    followLatest.run((signal) => followNow(editor, signal));
+    // What the caret reads must not undo a command given after the caret moved.
+    const since = controller.asked;
+    followLatest.run((signal) => followNow(editor, signal, since));
   }
 
-  async function followNow(editor: vscode.TextEditor, signal: AbortSignal): Promise<void> {
+  async function followNow(
+    editor: vscode.TextEditor,
+    signal: AbortSignal,
+    since: number,
+  ): Promise<void> {
     if (!panel || !hasProject()) return;
     syncGrammar();
     const doc = editor.document;
@@ -367,13 +373,13 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     const how = { quiet: true, signal };
     if (sel.isEmpty) {
       const at = await wordAt(doc, sel.active, how);
-      if (at?.hit && !signal.aborted) controller.cursor(at.hit.word, at.hit.project);
+      if (at?.hit && !signal.aborted) controller.cursor(at.hit.word, at.hit.project, since);
       return;
     }
     const words = await selectionWords(doc, sel, how);
     if (signal.aborted || words.length === 0) return;
-    if (words.length === 1) controller.cursor(words[0]?.word, words[0]?.project);
-    else void controller.selection(words);
+    if (words.length === 1) controller.cursor(words[0]?.word, words[0]?.project, since);
+    else void controller.selection(words, { since });
   }
 
   let hover: vscode.Disposable | undefined;
