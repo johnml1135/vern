@@ -94,14 +94,29 @@ exports.run = async () => {
             };
           };
           R.before = { diagnostics: diagnostics(), pangloss: panglossProcesses() };
-          // Informational: the hover before the close (it needs the engine, so it is not asserted).
-          R.before.vernHovers = (
+          // The hover before the close must exist, or the check after it proves nothing: asked again for a while, since the
+          // first answer waits for the engine.
+          const hoverCount = async () =>
+            (
+              (await vscode.commands.executeCommand(
+                "vscode.executeHoverProvider",
+                doc.uri,
+                new vscode.Position(0, 2),
+              )) ?? []
+            ).filter((h) => /vern/i.test(JSON.stringify(h.contents))).length;
+          const tHover = Date.now();
+          R.before.vernHovers = await hoverCount();
+          while (R.before.vernHovers === 0 && Date.now() - tHover < 20000) {
+            await sleep(500);
+            R.before.vernHovers = await hoverCount();
+          }
+          R.before.hoverRaw = JSON.stringify(
             (await vscode.commands.executeCommand(
               "vscode.executeHoverProvider",
               doc.uri,
               new vscode.Position(0, 2),
-            )) ?? []
-          ).filter((h) => /vern/i.test(JSON.stringify(h.contents))).length;
+            )) ?? [],
+          ).slice(0, 300);
           R.closeResults = await Promise.all([
             vscode.commands.executeCommand("vern.closeProject"),
             vscode.commands.executeCommand("vern.closeProject"),
