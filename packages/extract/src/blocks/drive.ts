@@ -33,7 +33,11 @@ export async function drive<T>(
       return undefined;
     }
     const step = steps.next();
-    if (step.done) return step.value;
+    if (step.done) {
+      // An abort that came while the last step ran: the answer is for a text that has changed.
+      if (signal?.aborted) return undefined;
+      return step.value;
+    }
     if (now() - sliceStart >= sliceMs) {
       await yieldTurn();
       sliceStart = now();

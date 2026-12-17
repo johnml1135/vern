@@ -1,8 +1,8 @@
-import { divStackAfter } from "../markdown.ts";
+import { divStackAfter, isGlossOpen } from "../markdown.ts";
 import { Hasher } from "./hash.ts";
 import { type MarkdownCuts, markdownCuts, normalizeLabel } from "./scan-markdown.ts";
 import { eachLine, hashSteps, isBlank, lineHash, pickCut } from "./scan-util.ts";
-import { blockPieces, lineRanges, RANGE_CHARS, type TextSource } from "./source.ts";
+import { blockPieces, lineRanges, type TextSource } from "./source.ts";
 import { type Block, type BlockFormat, type BlockOutline, LIMITS, type Oversize } from "./types.ts";
 
 export interface ScanOptions {
@@ -139,6 +139,11 @@ function* identify(
     const text = new Hasher();
     const used = new Set<string>();
     const openDivs = divs;
+    const shape =
+      cuts.shapes.get(start) ??
+      (start === 0 && cuts.frontMatterEnd > 0 && end === cuts.frontMatterEnd
+        ? "front-matter"
+        : undefined);
     for (const piece of blockPieces(source, start, end)) {
       yield* hashSteps(text, piece);
       if (signal?.aborted) return undefined;
@@ -146,12 +151,7 @@ function* identify(
         const after = divStackAfter(piece, lang, divs);
         if (after.length !== divs.length || after.some((l, k) => l !== divs[k])) divs = after;
       }
-      if (
-        markdownLike &&
-        cuts.references.size > 0 &&
-        end - start <= RANGE_CHARS &&
-        piece.includes("[")
-      ) {
+      if (markdownLike && shape === undefined && cuts.references.size > 0 && piece.includes("[")) {
         for (const m of piece.matchAll(LABEL)) {
           const label = normalizeLabel(m[1] as string);
           if (cuts.references.has(label)) used.add(label);
@@ -159,25 +159,27 @@ function* identify(
       }
     }
     const definitions = [...used].sort();
+    // Everything the reading depends on and the text does not say: the format (for a whole-file format, which extractor
+    // and its limit), the block's shape (front matter reads as nothing where the same text elsewhere is a heading), the
+    // languages, the definitions the block uses, and the caller's own context.
+    const formatId =
+      format.kind === "whole" ? `whole:${format.extractor.id}:${format.limit}` : format.kind;
     const key = new Hasher()
       .update(
-        `${format.kind}\u0000${context}\u0000${meta}\u0000${definitions.join("\u0001")}\u0000`,
+        `${formatId}\u0000${shape ?? ""}\u0000${context}\u0000${meta}\u0000${definitions.join("\u0001")}\u0000`,
       )
       .update(`${openDivs.map((l) => l ?? "").join("\u0001")}\u0000${text.digest()}`)
       .digest();
-    const shape =
-      cuts.shapes.get(start) ??
-      (start === 0 && cuts.frontMatterEnd > 0 && end === cuts.frontMatterEnd
-        ? "front-matter"
-        : undefined);
     let oversize = cuts.oversize.get(start);
-    if (
-      oversize === undefined &&
-      shape === undefined &&
-      format.kind !== "whole" &&
-      end - start > LIMITS.blockMaxChars
-    )
-      oversize = "block";
+    if (oversize === undefined && format.kind !== "whole" && end - start > LIMITS.blockMaxChars) {
+      // A fence or HTML block is scanned by line and never read, however long, but a gloss fence is read whole: it
+      // is held to the same limit as any block, or a fence left open near the top of a file would join the file.
+      const gloss =
+        fwmd &&
+        shape === "fence" &&
+        isGlossOpen(source.text(source.lineAt(start), source.lineAt(start) + 1));
+      if (shape === undefined || gloss) oversize = "block";
+    }
     blocks.push({
       start,
       end,
@@ -234,6 +236,8 @@ export function* scanBlocks(
     vernacular: cuts.vernacular,
     analysis: cuts.analysis,
     indexAt(offset) {
+      // -1 for a text with no block (an empty one): there is no block to hold any offset.
+      if (blocks.length === 0) return -1;
       let lo = 0;
       let hi = blocks.length - 1;
       while (lo < hi) {

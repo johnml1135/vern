@@ -92,7 +92,8 @@ they replace.
   the file, never in the definitions. Reading the blocks in order is how a whole file is defined to read: the tests compare it with
   the extractors' `extract` (plain, Markdown, fwmd) span for span on seeded random documents and the repository's own Markdown. The known differences are
   a table cut in pieces (same words, other `|`) and the few constructs where markdown-it, micromark and CommonMark disagree.
-- **Limits.** A line over 100,000 characters is a block of its own, not read unless `checkAnyway`; so is a block over 64 KB that has no cut point,
+- **Limits.** A line over 100,000 characters is a block of its own, not read unless `checkAnyway`; so is a block over 64 KB that has no cut point
+  (a gloss fence included: it is read whole, so it is held to the limit; other fences and HTML are never read),
   and a whole-file format over 100,000 characters (not USFM). The reading says `skipped` and gives an info diagnostic for the notice.
 - **Stopping.** `scanBlocks` and `readBlock` take an `AbortSignal` (the document record's, aborted on edit and close) and give up within a step,
   returning `undefined`. `drive` runs a generator in 4.5 ms slices and gives the host a turn between them.

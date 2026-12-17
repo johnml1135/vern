@@ -684,6 +684,11 @@ export function readMarkdownBlock(block: MarkdownBlock): Extraction {
   return part;
 }
 
+/** Whether `first` (a block's first line) opens a gloss fence. */
+export function isGlossOpen(first: string): boolean {
+  return GLOSS_OPEN.test(first.replace(/^\uFEFF/, "").replace(/[\r\n]+$/, ""));
+}
+
 /**
  * What a fenced block or HTML block gives: nothing in Markdown (code and markup are not prose), and in fwmd the `\tx`
  * tiers of a gloss fence. A block that does not open with a gloss fence is empty without being read, so a fence as long
@@ -696,11 +701,16 @@ export function readScannedBlock(
   fwmd: boolean,
   vernacular: string | undefined,
 ): Extraction | undefined {
-  if (!fwmd || !GLOSS_OPEN.test(first.replace(/[\r\n]+$/, "")))
-    return { spans: [], diagnostics: [] };
-  const body = text();
-  if (body === undefined) return undefined;
-  return { spans: glossTierSpans(body, vernacular, 0, body.length, start), diagnostics: [] };
+  if (!fwmd || !isGlossOpen(first)) return { spans: [], diagnostics: [] };
+  const joined = text();
+  if (joined === undefined) return undefined;
+  // A byte order mark at the file's start is no text: the fence's first line must be seen without it.
+  const shift = start === 0 ? bomLength(joined) : 0;
+  const body = joined.slice(shift);
+  return {
+    spans: glossTierSpans(body, vernacular, 0, body.length, start + shift),
+    diagnostics: [],
+  };
 }
 
 /** The languages of the `:::` divs still open after `text`, when the ones in `open` were open before it. */

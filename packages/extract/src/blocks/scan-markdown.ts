@@ -57,16 +57,25 @@ function cutLine(type: string): (line: string) => boolean {
   }
 }
 
-/** The line after the front matter, or 0 when the text has none; and its text (for fwmd's languages). */
+/** The most front matter text kept to read languages from; a longer one is read as far as this and closed there. */
+const FRONT_MATTER_TEXT_CHARS = 256 * 1024;
+
+/**
+ * The line after the front matter, or 0 when the text has none; and, when `keepText` (fwmd), its text for the languages.
+ * The text is kept only up to `FRONT_MATTER_TEXT_CHARS`: a front matter that never closes is scanned to the end of the file
+ * and must not be joined on the way.
+ */
 function* frontMatter(
   source: TextSource,
+  keepText: boolean,
   signal: AbortSignal | undefined,
 ): Generator<void, { endLine: number; text: string } | undefined> {
   const none = { endLine: 0, text: "" };
   if (source.lineCount < 3) return none;
   const first = source.text(0, 1);
   if (!/^\uFEFF?---[ \t]*(?:\r\n|\r|\n)$/.test(first)) return none;
-  let text = first.replace(/^\uFEFF/, "");
+  let text = keepText ? first.replace(/^\uFEFF/, "") : "";
+  let whole = keepText;
   for (const [a, b] of lineRanges(source, 1, source.lineCount)) {
     const chunk = source.text(a, b);
     let n = a;
@@ -82,8 +91,10 @@ function* frontMatter(
       n++;
       return false;
     });
-    if (found >= 0) return { endLine: closer + 1, text: text + chunk.slice(0, found) };
-    text += chunk;
+    if (found >= 0)
+      return { endLine: closer + 1, text: whole ? text + chunk.slice(0, found) : `${text}\n---\n` };
+    if (keepText && text.length < FRONT_MATTER_TEXT_CHARS) text += chunk;
+    else whole = false;
     yield;
     if (signal?.aborted) return undefined;
   }
@@ -215,7 +226,7 @@ export function* markdownCuts(
   fwmd: boolean,
   signal: AbortSignal | undefined,
 ): Generator<void, MarkdownCuts | undefined> {
-  const fm = yield* frontMatter(source, signal);
+  const fm = yield* frontMatter(source, fwmd, signal);
   if (!fm) return undefined;
   const total = source.lineCount;
   const frontMatterEnd = fm.endLine > 0 ? source.offsetAt(fm.endLine) : 0;

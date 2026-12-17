@@ -51,7 +51,7 @@ export interface BlockOutline {
   /** The front matter's `vernacular` and `analysis` tags (fwmd). */
   readonly vernacular?: string | undefined;
   readonly analysis?: string | undefined;
-  /** The index of the block holding `offset`. */
+  /** The index of the block holding `offset`; -1 when the text has no block (it is empty). */
   indexAt(offset: number): number;
 }
 
