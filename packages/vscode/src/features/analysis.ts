@@ -1,9 +1,7 @@
 import { basename } from "node:path";
 import {
   type CatalogProject,
-  extractSource,
   type PanGlossEngine,
-  type Result,
   type RoutedWord,
   routedWordInExtraction,
   routedWordsOfText,
@@ -11,7 +9,7 @@ import {
   type WordAnalysis,
   type WordRouting,
 } from "@vern/engine";
-import { drive, type Extraction, readBlock, scanBlocks } from "@vern/extract";
+import { drive, readBlock, scanBlocks } from "@vern/extract";
 import type { ProjectIndex } from "@vern/fieldworks";
 import {
   type Api,
@@ -47,10 +45,6 @@ export interface AnalysisDeps {
   grammar(project?: string): { name: string; index: ProjectIndex } | undefined;
   /** A line for the Vern output channel. */
   log(line: string): void;
-  /** The dictionary tag a span's languages stand for when no grammar covers it (quiet word reading for spelling only). */
-  dictionaryTagOf?(languages: readonly string[]): string | undefined;
-  /** PanGloss can take dictionary packs; false keeps those spans unread (no engine starts for them) and says so once. */
-  dictionaryReady?(): Promise<boolean>;
   /** Webview method names in call order, for the integration test. */
   rpcCalls: (keyof Api)[];
   /** Open document records and cached outlines; falls back to transient line-range reads when absent. */
@@ -70,22 +64,6 @@ export interface AnalysisFeature {
   close(): void;
   /** Whether `vern.analysis.documentSelector` matches the document: the documents Vern reads as vernacular. */
   isVernDocument(doc: vscode.TextDocument): boolean;
-  /** Every vernacular word of the document with its project, quietly (a failure is logged, never shown). Empty when cancelled. */
-  quietWords(
-    doc: vscode.TextDocument,
-    signal?: AbortSignal,
-    /** Offsets to read (whole lines); absent: the whole document (#103). */
-    range?: readonly [number, number],
-  ): Promise<RoutedWord[]>;
-  /**
-   * What the latest quiet read of the document found no grammar for: the languages of the spans no project covers
-   * (empty: those spans declare none). Undefined when that read had no such span. For the spell status item (#225).
-   */
-  unroutedOf(
-    doc: vscode.TextDocument,
-  ): { languages: readonly string[]; noLanguageWords: number } | undefined;
-  /** The latest quiet read of the document failed (its project's engine could not start, or the language settings are unreadable). */
-  readFailed(doc: vscode.TextDocument): boolean;
 }
 
 const SELECTOR_KEY = "analysis.documentSelector";
@@ -482,7 +460,6 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   context.subscriptions.push(
     { dispose: () => hover?.dispose() },
     { dispose: () => followLatest.cancel() },
-    vscode.workspace.onDidCloseTextDocument((d) => reads.delete(d.uri.toString())),
     vscode.commands.registerCommand(OPEN, showAnalysis),
     vscode.commands.registerCommand(OPEN_DOCUMENT, showDocumentAnalysis),
     vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
@@ -492,112 +469,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }),
   );
 
-  const reads = new Map<
-    string,
-    { version: number; file: ReturnType<typeof sourceOf>; extraction: Extraction | null }
-  >();
-  async function readOnce(
-    doc: vscode.TextDocument,
-    signal?: AbortSignal,
-  ): Promise<Result<{ file: ReturnType<typeof sourceOf>; extraction: Extraction | null }>> {
-    const key = doc.uri.toString();
-    const hit = reads.get(key);
-    if (hit && hit.version === doc.version) return { ok: true, value: hit };
-    // The version is the one of the text read: the read yields (#253), and an edit can land meanwhile.
-    const version = doc.version;
-    const file = sourceOf(doc);
-    const got = await extractSource(file, { code, ...(signal ? { signal } : {}) });
-    if (!got.ok) return got;
-    // An aborted extraction is not kept.
-    if (signal?.aborted) return { ok: false, error: { code: "cancelled", message: "cancelled" } };
-    // Nor is one of text that has changed since: it is not the document any more.
-    if (doc.version === version) reads.set(key, { version, file, extraction: got.value });
-    return { ok: true, value: { file, extraction: got.value } };
-  }
-
-  async function quietWords(
-    doc: vscode.TextDocument,
-    signal?: AbortSignal,
-    range?: readonly [number, number],
-  ): Promise<RoutedWord[]> {
-    const key = doc.uri.toString();
-    const routing = await wordRouting(true);
-    if (!routing) {
-      if (!signal?.aborted) failedReads.add(key);
-      return [];
-    }
-    const ready = deps.dictionaryReady ? await deps.dictionaryReady() : false;
-    // A long document is read in many windows: its text and extraction are made once per version (#238).
-    const once = await readOnce(doc, signal);
-    if (!once.ok) {
-      if (!signal?.aborted) {
-        failedReads.add(key);
-        deps.log(`Vern: ${once.error.message}`);
-      }
-      return [];
-    }
-    const r = await routedWordsOfText(once.value.file, {
-      routing,
-      code,
-      extraction: once.value.extraction,
-      ...(deps.dictionaryTagOf
-        ? {
-            dictionaries: {
-              tagOf: deps.dictionaryTagOf,
-              dormant: !ready,
-            },
-          }
-        : {}),
-      ...(signal ? { signal } : {}),
-      ...(range ? { range } : {}),
-    });
-    if (!r.ok) {
-      if (!signal?.aborted) {
-        failedReads.add(key);
-        deps.log(`Vern: ${r.error.message}`);
-      }
-      return [];
-    }
-    failedReads.delete(key);
-    // The batches of one version of a document add up: a later batch with nothing skipped does not hide an earlier one's.
-    const before = unroutedReads.get(key);
-    const same = before !== undefined && before.version === doc.version && range !== undefined;
-    if (r.value.unrouted > 0 || (same && before.skipped))
-      unroutedReads.set(key, {
-        version: doc.version,
-        skipped: true,
-        languages: [...new Set([...(same ? before.languages : []), ...r.value.unroutedLanguages])],
-        noLanguageWords: (same ? before.noLanguageWords : 0) + r.value.unroutedNoLanguageWords,
-      });
-    else unroutedReads.delete(key);
-    if (!ready) {
-      for (const tag of r.value.dictionaryTags ?? []) {
-        if (dormantNoted.has(tag)) continue;
-        dormantNoted.add(tag);
-        deps.log(
-          `Vern spell: ${tag} uses a dictionary, but this PanGloss does not advertise dictionary support (needs PanGloss #914); not checked.`,
-        );
-      }
-    }
-    return r.value.words;
-  }
-  const dormantNoted = new Set<string>();
-  const failedReads = new Set<string>();
-  const unroutedReads = new Map<
-    string,
-    { version: number; skipped: boolean; languages: readonly string[]; noLanguageWords: number }
-  >();
-
   return {
     isVernDocument: isVernDoc,
-    quietWords,
-    readFailed: (doc) => failedReads.has(doc.uri.toString()),
-    unroutedOf: (doc) => {
-      const u = unroutedReads.get(doc.uri.toString());
-      return u?.skipped
-        ? { languages: u.languages, noLanguageWords: u.noLanguageWords }
-        : undefined;
-    },
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
     invalidate: () => {

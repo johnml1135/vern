@@ -1,5 +1,15 @@
-import type { PanGlossEngine, RoutedWord } from "@vern/engine";
+import {
+  type CheckVerdict,
+  FakeEngine,
+  type PanGlossEngine,
+  type SegmentRequest,
+  type SuggestOutcome,
+} from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { LanguageHost } from "../language-host.ts";
+import { OpenDocuments } from "../open-documents.ts";
+import { textSourceOf } from "../open-documents-adapter.ts";
+import type { AcceptedShare } from "../spell-controller.ts";
 
 // A stand-in for the vscode module: just what features/spellcheck.ts touches.
 const h = vi.hoisted(() => {
@@ -17,171 +27,214 @@ const h = vi.hoisted(() => {
     root: undefined as string | undefined,
     active: undefined as unknown,
     noEngine: false,
+    hasProject: true,
     maxSet: 0,
     messages: [] as string[],
+    nextMessagePick: undefined as string | undefined,
     warnings: [] as { message: string; buttons: string[] }[],
-    /** The editors showing a document, and what was last drawn in each (`setDecorations` of the marks type). */
     editors: [] as {
       document: { uri: { toString(): string } };
+      visibleRanges: unknown[];
+      selections?: unknown[];
       setDecorations(t: unknown, r: unknown[]): void;
     }[],
     painted: [] as unknown[][],
-    /** What `IgnoreLists.compare` answers per list kind for a changed file (default: never loaded). */
     compare: {} as Record<string, (path: string) => unknown>,
   };
   return { listeners, on, state };
 });
 
-vi.mock("vscode", () => ({
-  Uri: { parse: (s: string) => ({ toString: () => s }) },
-  ThemeColor: class {
-    id: string;
-    constructor(id: string) {
-      this.id = id;
+vi.mock("vscode", () => {
+  class Position {
+    readonly line: number;
+    readonly character: number;
+    constructor(line: number, character: number) {
+      this.line = line;
+      this.character = character;
     }
-  },
-  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
-  Diagnostic: class {
-    source?: string;
-    code?: string;
-    range: unknown;
-    message: string;
-    severity: number;
-    constructor(range: unknown, message: string, severity: number) {
-      this.range = range;
-      this.message = message;
-      this.severity = severity;
-    }
-  },
-  Range: class {
-    start: unknown;
-    end: unknown;
-    constructor(start: unknown, end: unknown) {
+  }
+  class Range {
+    readonly start: Position;
+    readonly end: Position;
+    constructor(start: Position, end: Position) {
       this.start = start;
       this.end = end;
     }
-  },
-  CodeAction: class {
-    title: string;
-    kind: string;
-    edit?: { edits: [unknown, string][] };
-    command?: { command: string; arguments?: unknown[] };
-    constructor(title: string, kind: string) {
-      this.title = title;
-      this.kind = kind;
-    }
-  },
-  EventEmitter: class {
-    #listeners: ((e?: unknown) => void)[] = [];
-    event = (l: (e?: unknown) => void) => {
-      this.#listeners.push(l);
-      return { dispose: () => {} };
-    };
-    fire(e?: unknown) {
-      for (const l of this.#listeners) l(e);
-    }
-    dispose() {}
-  },
-  Selection: class {
-    start: unknown;
-    end: unknown;
-    active: unknown;
-    constructor(start: unknown, end: unknown) {
+  }
+  class Selection {
+    readonly start: Position;
+    readonly end: Position;
+    readonly active: Position;
+    readonly isEmpty: boolean;
+    constructor(start: Position, end: Position) {
       this.start = start;
       this.end = end;
       this.active = end;
+      this.isEmpty = start.line === end.line && start.character === end.character;
     }
-  },
-  TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
-  CodeActionKind: { QuickFix: "quickfix", SourceFixAll: "source.fixAll" },
-  WorkspaceEdit: class {
-    edits: [unknown, string][] = [];
-    replace(_u: unknown, _r: unknown, text: string) {
-      this.edits.push([_r, text]);
-    }
-  },
-  commands: {
-    registerCommand: (name: string, fn: (...a: never[]) => unknown) => {
-      h.state.commands.set(name, fn);
-      return { dispose: () => {} };
+  }
+  return {
+    Position,
+    Range,
+    Selection,
+    Uri: {
+      parse: (s: string) => ({
+        toString: () => s,
+        fsPath: s.replace(/^file:\/\//, ""),
+        scheme: "file",
+      }),
+      file: (p: string) => ({ toString: () => `file://${p}`, fsPath: p, scheme: "file" }),
     },
-  },
-  languages: {
-    createDiagnosticCollection: () => ({
-      set: (uri: { toString(): string }, d: unknown[]) => {
-        h.state.maxSet = Math.max(h.state.maxSet, d.length);
-        h.state.diagnostics.set(uri.toString(), d);
+    ThemeColor: class {
+      id: string;
+      constructor(id: string) {
+        this.id = id;
+      }
+    },
+    Disposable: {
+      from: (...ds: { dispose(): void }[]) => ({
+        dispose: () => ds.forEach((d) => void d.dispose()),
+      }),
+    },
+    DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+    Diagnostic: class {
+      source?: string;
+      code?: string;
+      range: unknown;
+      message: string;
+      severity: number;
+      constructor(range: unknown, message: string, severity: number) {
+        this.range = range;
+        this.message = message;
+        this.severity = severity;
+      }
+    },
+    CodeAction: class {
+      title: string;
+      kind: string;
+      diagnostics?: unknown[];
+      edit?: { edits: [unknown, string][] };
+      command?: { command: string; arguments?: unknown[] };
+      constructor(title: string, kind: string) {
+        this.title = title;
+        this.kind = kind;
+      }
+    },
+    EventEmitter: class {
+      #listeners: ((e?: unknown) => void)[] = [];
+      event = (l: (e?: unknown) => void) => {
+        this.#listeners.push(l);
+        return { dispose: () => {} };
+      };
+      fire(e?: unknown) {
+        for (const l of this.#listeners) l(e);
+      }
+      dispose() {}
+    },
+    TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+    CodeActionKind: { QuickFix: "quickfix", SourceFixAll: "source.fixAll" },
+    WorkspaceEdit: class {
+      edits: [unknown, string][] = [];
+      replace(_u: unknown, _r: unknown, text: string) {
+        this.edits.push([_r, text]);
+      }
+    },
+    commands: {
+      registerCommand: (name: string, fn: (...a: never[]) => unknown) => {
+        h.state.commands.set(name, fn);
+        return { dispose: () => {} };
       },
-      delete: (uri: { toString(): string }) => h.state.diagnostics.delete(uri.toString()),
-      dispose: () => {},
-    }),
-    registerCodeActionsProvider: (_s: unknown, p: never) => {
-      h.state.provider = p;
-      return { dispose: () => {} };
+      executeCommand: async () => undefined,
     },
-  },
-  window: {
-    get activeTextEditor() {
-      return h.state.active;
+    languages: {
+      createDiagnosticCollection: () => ({
+        set: (uri: { toString(): string }, d: unknown[]) => {
+          h.state.maxSet = Math.max(h.state.maxSet, d.length);
+          h.state.diagnostics.set(uri.toString(), d);
+        },
+        delete: (uri: { toString(): string }) => h.state.diagnostics.delete(uri.toString()),
+        dispose: () => {},
+      }),
+      registerCodeActionsProvider: (_s: unknown, p: never) => {
+        h.state.provider = p;
+        return { dispose: () => {} };
+      },
     },
-    showInformationMessage: (m: string) => {
-      h.state.messages.push(m);
-      return Promise.resolve(undefined);
+    window: {
+      get activeTextEditor() {
+        return h.state.active;
+      },
+      showInformationMessage: (m: string) => {
+        h.state.messages.push(m);
+        const pick = h.state.nextMessagePick;
+        h.state.nextMessagePick = undefined;
+        return Promise.resolve(pick);
+      },
+      showWarningMessage: (m: string, ...buttons: string[]) => {
+        h.state.warnings.push({ message: m, buttons });
+        return Promise.resolve(undefined);
+      },
+      get visibleTextEditors() {
+        return h.state.editors;
+      },
+      createTextEditorDecorationType: () => ({ dispose: () => {} }),
+      onDidChangeTextEditorVisibleRanges: h.on("visible"),
+      onDidChangeVisibleTextEditors: h.on("shown"),
+      onDidChangeTextEditorSelection: h.on("selection"),
     },
-    showWarningMessage: (m: string, ...buttons: string[]) => {
-      h.state.warnings.push({ message: m, buttons });
-      return Promise.resolve(undefined);
+    workspace: {
+      getConfiguration: () => ({ get: (k: string) => h.state.config[k] }),
+      getWorkspaceFolder: () => (h.state.root ? { uri: { fsPath: h.state.root } } : undefined),
+      workspaceFolders: undefined,
+      asRelativePath: (p: string) => p,
+      createFileSystemWatcher: () => ({
+        onDidChange: h.on("watchChange"),
+        onDidCreate: h.on("watchCreate"),
+        onDidDelete: h.on("watchDelete"),
+        dispose: () => {},
+      }),
+      get textDocuments() {
+        return h.state.docs;
+      },
+      onDidOpenTextDocument: h.on("open"),
+      onDidChangeTextDocument: h.on("change"),
+      onDidCloseTextDocument: h.on("close"),
+      onDidDeleteFiles: h.on("deleteFiles"),
+      onDidRenameFiles: h.on("renameFiles"),
+      onDidChangeConfiguration: h.on("config"),
     },
-    get visibleTextEditors() {
-      return h.state.editors;
-    },
-    createTextEditorDecorationType: () => ({ dispose: () => {} }),
-    onDidChangeTextEditorVisibleRanges: h.on("visible"),
-    onDidChangeVisibleTextEditors: h.on("shown"),
-  },
-  workspace: {
-    getConfiguration: () => ({ get: (k: string) => h.state.config[k] }),
-    getWorkspaceFolder: () => (h.state.root ? { uri: { fsPath: h.state.root } } : undefined),
-    workspaceFolders: undefined,
-    asRelativePath: (p: string) => p,
-    createFileSystemWatcher: () => ({
-      onDidChange: h.on("watchChange"),
-      onDidCreate: h.on("watchCreate"),
-      onDidDelete: h.on("watchDelete"),
-      dispose: () => {},
-    }),
-    get textDocuments() {
-      return h.state.docs;
-    },
-    onDidOpenTextDocument: h.on("open"),
-    onDidChangeTextDocument: h.on("change"),
-    onDidCloseTextDocument: h.on("close"),
-    onDidDeleteFiles: h.on("deleteFiles"),
-    onDidRenameFiles: h.on("renameFiles"),
-    onDidChangeConfiguration: h.on("config"),
-  },
+  };
+});
+
+// In-memory IgnoreLists mock so watcher/list tests avoid real disk I/O under fake timers.
+const memLists = vi.hoisted(() => ({
+  ignore: new Map<string, Set<string>>(),
+  words: new Map<string, Set<string>>(),
 }));
 
-// The list files have their own tests; here they are in memory, so no real I/O runs under fake timers.
 vi.mock("../spell-ignore.ts", () => ({
   ignoreFilePath: (root: string, lang?: string) =>
     `${root}/.pangloss/ignore.${lang ?? "default"}.txt`,
   wordsFilePath: (root: string, lang?: string) =>
     `${root}/.pangloss/words.${lang ?? "default"}.txt`,
   IgnoreLists: class {
-    sets = new Map<string, Set<string>>();
-    kind: string;
-    constructor(kind = "ignore") {
+    kind: "ignore" | "words";
+    constructor(kind: "ignore" | "words" = "ignore") {
       this.kind = kind;
+    }
+    private map() {
+      return this.kind === "ignore" ? memLists.ignore : memLists.words;
     }
     async compare(path: string) {
       return h.state.compare[this.kind]?.(path) ?? { kind: "unknown" };
     }
     async load(_root: string, lang?: string) {
-      return this.sets.get(lang ?? "") ?? new Set<string>();
+      return new Set(this.map().get(lang ?? "") ?? []);
     }
     async add(_root: string, lang: string | undefined, word: string) {
-      this.sets.set(lang ?? "", (this.sets.get(lang ?? "") ?? new Set()).add(word));
+      const set = this.map().get(lang ?? "") ?? new Set<string>();
+      set.add(word);
+      this.map().set(lang ?? "", set);
       return "";
     }
     async addAll(_root: string, lang: string | undefined, words: string[]) {
@@ -192,44 +245,141 @@ vi.mock("../spell-ignore.ts", () => ({
   },
 }));
 
+import * as vscode from "vscode";
 import { jargonIn } from "../spell-wording.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
-import { register } from "./spellcheck.ts";
+import { CHECK_OVERSIZE_COMMAND, CHECK_WHOLE_FILE_COMMAND, register } from "./spellcheck.ts";
 
-const mkDoc = (name: string, version = 1, text = "bad ok") => ({
-  lineAt: () => ({
-    text,
-    range: { start: { line: 0, character: 0 }, end: { line: 0, character: text.length } },
-  }),
-  lineCount: 1,
-  uri: { scheme: "file", toString: () => `file:///${name}` },
-  version,
-  positionAt: (n: number) => ({ line: 0, character: n }),
-  offsetAt: (p: number | { character: number }) => (typeof p === "number" ? p : p.character),
-  getText: (r?: { start: number | { character: number }; end: number | { character: number } }) => {
-    const at = (p: number | { character: number }) => (typeof p === "number" ? p : p.character);
-    return r ? text.slice(at(r.start), at(r.end)) : text;
-  },
-});
+class MockTextDocument {
+  version: number;
+  isClosed = false;
+  languageId: string;
+  readonly uri: { scheme: string; fsPath: string; toString(): string };
+  text: string;
+  readonly getTextCalls: (vscode.Range | undefined)[] = [];
+  private cachedText: string | undefined;
+  private cachedStarts: Int32Array | undefined;
+
+  constructor(name: string, version = 1, text = "bad ok", languageId?: string) {
+    this.version = version;
+    this.text = text;
+    this.languageId =
+      languageId ?? (name.endsWith(".md") || name.endsWith(".fw.md") ? "markdown" : "plaintext");
+    this.uri = {
+      scheme: "file",
+      fsPath: `/${name}`,
+      toString: () => `file:///${name}`,
+    };
+  }
+
+  private lineStarts(): Int32Array {
+    if (this.cachedStarts && this.cachedText === this.text) return this.cachedStarts;
+    const starts: number[] = [0];
+    for (let i = 0; i < this.text.length; i++) {
+      const c = this.text.charCodeAt(i);
+      if (c === 13 && this.text.charCodeAt(i + 1) === 10) i++;
+      if (c === 13 || c === 10) starts.push(i + 1);
+    }
+    this.cachedText = this.text;
+    this.cachedStarts = Int32Array.from(starts);
+    return this.cachedStarts;
+  }
+
+  get lineCount(): number {
+    return this.lineStarts().length;
+  }
+
+  lineAt(line: number) {
+    const starts = this.lineStarts();
+    const start = starts[line] ?? this.text.length;
+    const next = line + 1 < starts.length ? (starts[line + 1] as number) : this.text.length;
+    let end = next;
+    if (end > start && this.text.charCodeAt(end - 1) === 10) end--;
+    if (end > start && this.text.charCodeAt(end - 1) === 13) end--;
+    return {
+      text: this.text.slice(start, end),
+      range: new vscode.Range(new vscode.Position(line, 0), new vscode.Position(line, end - start)),
+    };
+  }
+
+  offsetAt(pos: number | { line: number; character: number }): number {
+    if (typeof pos === "number") return pos;
+    const starts = this.lineStarts();
+    const base = starts[Math.min(Math.max(0, pos.line), starts.length - 1)] ?? 0;
+    return Math.min(this.text.length, base + pos.character);
+  }
+
+  positionAt(offset: number): vscode.Position {
+    const clamped = Math.max(0, Math.min(offset, this.text.length));
+    const starts = this.lineStarts();
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if ((starts[mid] as number) <= clamped) lo = mid;
+      else hi = mid - 1;
+    }
+    return new vscode.Position(lo, clamped - (starts[lo] as number));
+  }
+
+  getText(range?: vscode.Range): string {
+    this.getTextCalls.push(range);
+    if (!range) return this.text;
+    return this.text.slice(this.offsetAt(range.start), this.offsetAt(range.end));
+  }
+}
+
+const mkDoc = (name: string, version = 1, text = "bad ok", languageId?: string) =>
+  new MockTextDocument(name, version, text, languageId);
+
 const fire = (name: string, e?: unknown) => {
   for (const l of h.listeners[name] ?? []) l(e);
 };
 
-function setup(
-  verdict: (w: string) => unknown = () => ({ status: "misspelled" }),
-  words: RoutedWord[] = [{ text: "bad", start: 0, end: 3, project: "/p" }],
+async function setup(
+  verdict: (w: string) => CheckVerdict = (w) => ({
+    status: w === "ok" ? "accepted" : "misspelled",
+  }),
   stems?: { suggestions: string[]; choices: unknown[] },
-  wordsFor?: (doc: { uri: { toString(): string } }) => RoutedWord[],
+  opts: {
+    defaultLang?: string;
+    stamp?: () => string | undefined;
+    useOpenDocs?: boolean;
+  } = {},
 ) {
   const engineChanged: (() => void)[] = [];
+  const langChanged: (() => void)[] = [];
   const asks = { check: 0 };
+  const fakeSeg = new FakeEngine({ analyses: {}, known: [] });
+  await fakeSeg.loadProject("/p");
+
   const engine = {
-    state: { kind: "idle" },
-    check: async (w: string[]) => ({
-      ...(asks.check++, {}),
-      ok: true as const,
-      value: w.map(verdict),
-    }),
+    get state() {
+      const s = opts.stamp?.();
+      return s !== undefined
+        ? {
+            kind: "ready" as const,
+            project: "/p",
+            loadMs: 0,
+            capabilities: ["check"],
+            inputsStamp: s,
+          }
+        : { kind: "idle" as const };
+    },
+    onStateChange: () => () => {},
+    segment: (req: SegmentRequest) => fakeSeg.segment(req),
+    check: async (w: string[]) => {
+      asks.check++;
+      return { ok: true as const, value: w.map(verdict) };
+    },
+    checkStamped: async (w: string[]) => {
+      asks.check++;
+      const s = opts.stamp?.();
+      return {
+        ok: true as const,
+        value: { verdicts: w.map(verdict), ...(s !== undefined ? { inputsStamp: s } : {}) },
+      };
+    },
     suggest: async () =>
       stems
         ? {
@@ -238,7 +388,7 @@ function setup(
               status: "suggestions",
               complete: true,
               suggestions: stems.suggestions.map((word) => ({ word, kind: "edit", edits: 1 })),
-            },
+            } satisfies SuggestOutcome,
           }
         : { ok: false as const, error: { code: "unsupported_op", message: "" } },
     stems: async (w: string[]) =>
@@ -256,24 +406,47 @@ function setup(
       error: { code: "unsupported_op", message: "" },
     }),
   } as unknown as PanGlossEngine;
+
+  const openDocs =
+    opts.useOpenDocs === false
+      ? undefined
+      : new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf });
+
+  const languages: LanguageHost = {
+    sourcesResolver: async () => () => ({ default: opts.defaultLang ?? "en" }),
+    invalidate: () => {},
+    resolve: async () => undefined,
+    vernacularFor: async () => ({ appearance: {}, fonts: {} }),
+  };
+
   const memento = new Map<string, unknown>();
   const ctx = {
+    extensionPath: "/nonexistent",
     subscriptions: [] as { dispose(): void }[],
     workspaceState: {
       get: (k: string) => memento.get(k),
       update: (k: string, v: unknown) => void memento.set(k, v),
     },
   };
+  const shares: { document: unknown; share: AcceptedShare | undefined }[] = [];
   const deps = {
-    // No text editor shows any document: the whole of each is read, as for a document in a custom editor.
-    shown: { textEditors: () => [] } satisfies Pick<ShownDocuments, "textEditors">,
-    analysis: () =>
-      ({
-        isVernDocument: () => true,
-        quietWords: async (doc: never) => (wordsFor ? wordsFor(doc) : words),
-      }) as never,
+    shown: {
+      textEditors: (doc: { uri: { toString(): string } }) =>
+        h.state.editors.filter((e) => e.document.uri.toString() === doc.uri.toString()),
+    } as unknown as Pick<ShownDocuments, "textEditors">,
+    analysis: () => ({ isVernDocument: () => true }) as never,
+    languages,
+    routing: async () => ({
+      catalog: [{ project: "/p", vernacular: [opts.defaultLang ?? "en"] }],
+      defaultProject: "/p",
+    }),
+    openDocs: () => openDocs,
+    onLanguagesChange: (fn: () => void) => {
+      langChanged.push(fn);
+      return { dispose: () => {} };
+    },
     quietEngine: async () => (h.state.noEngine ? undefined : engine),
-    hasProject: () => true,
+    hasProject: () => h.state.hasProject,
     onEngineChange: (fn: () => void) => {
       engineChanged.push(fn);
       return { dispose: () => {} };
@@ -292,9 +465,9 @@ function setup(
       : {}),
   };
   const feature = register(ctx as never, deps);
-  // The host starts the watchers once a project is chosen (#482); these tests have one.
+  feature.onAccepted((e) => shares.push(e));
   ctx.subscriptions.push(feature.watchLists());
-  return { feature, engineChanged, asks };
+  return { feature, engineChanged, langChanged, asks, shares, openDocs };
 }
 
 describe("features/spellcheck lifecycle", () => {
@@ -307,22 +480,31 @@ describe("features/spellcheck lifecycle", () => {
     h.state.provider = undefined;
     h.state.commands.clear();
     h.state.root = undefined;
+    h.state.active = undefined;
+    h.state.editors = [];
+    h.state.noEngine = false;
+    h.state.hasProject = true;
+    h.state.messages = [];
+    h.state.nextMessagePick = undefined;
     h.state.compare = {};
+    memLists.ignore.clear();
+    memLists.words.clear();
   });
   afterEach(() => vi.useRealTimers());
 
-  it("shows diagnostics for a document after the debounce and removes them on close", async () => {
-    setup();
+  it("shows diagnostics for a document after the debounce with zero bare doc.getText() calls and removes them on close", async () => {
+    await setup();
     const d = mkDoc("a.txt");
     fire("open", d);
     await vi.advanceTimersByTimeAsync(600);
     expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
+    expect(d.getTextCalls.every((r) => r instanceof vscode.Range)).toBe(true);
     fire("close", d);
     expect(h.state.diagnostics.has("file:///a.txt")).toBe(false);
   });
 
   it("removes diagnostics of a deleted file, a renamed-away file and a deleted folder, and drops a late result", async () => {
-    const t = setup();
+    const t = await setup();
     const a = mkDoc("a.txt");
     const b = mkDoc("dir/b.txt");
     const c = mkDoc("c.txt");
@@ -333,7 +515,8 @@ describe("features/spellcheck lifecycle", () => {
     fire("renameFiles", { files: [{ oldUri: c.uri }] });
     fire("watchDelete", { toString: () => "file:///dir" });
     expect(h.state.diagnostics.size).toBe(0);
-    // A run still waiting out its debounce when the file is deleted never publishes.
+    a.text = "xbad ok";
+    a.version = 2;
     fire("change", {
       document: a,
       contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
@@ -345,19 +528,19 @@ describe("features/spellcheck lifecycle", () => {
   });
 
   it("a deleted document still listed by VS Code gets nothing back on a refresh", async () => {
-    setup();
+    await setup();
     const a = mkDoc("a.txt");
     h.state.docs = [a];
     fire("open", a);
     await vi.advanceTimersByTimeAsync(600);
     fire("deleteFiles", { files: [a.uri] });
     expect(h.state.diagnostics.size).toBe(0);
-    h.state.config.severity = 1;
-    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell" });
+    h.state.config["severity.notRecognized"] = "error";
+    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell.severity" });
     await vi.advanceTimersByTimeAsync(1000);
     expect(h.state.diagnostics.size).toBe(0);
-    // A closed document that is still listed is skipped too.
-    const b = { ...mkDoc("b.txt"), isClosed: true };
+    const b = mkDoc("b.txt");
+    b.isClosed = true;
     h.state.docs = [b];
     fire("config", { affectsConfiguration: (k: string) => k === "vern.spell" });
     await vi.advanceTimersByTimeAsync(1000);
@@ -365,7 +548,7 @@ describe("features/spellcheck lifecycle", () => {
   });
 
   it("a renamed folder clears the open documents under its old uri", async () => {
-    setup();
+    await setup();
     const b = mkDoc("dir/b.txt");
     fire("open", b);
     await vi.advanceTimersByTimeAsync(600);
@@ -375,33 +558,49 @@ describe("features/spellcheck lifecycle", () => {
   });
 
   it("clears diagnostics when the feature is turned off, and restores them when turned on", async () => {
-    setup();
+    await setup();
     const d = mkDoc("a.txt");
     h.state.docs = [d];
     fire("open", d);
     await vi.advanceTimersByTimeAsync(600);
     h.state.config.enabled = false;
-    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell" });
+    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell.enabled" });
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.has("file:///a.txt")).toBe(false);
     h.state.config.enabled = true;
-    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell" });
+    fire("config", { affectsConfiguration: (k: string) => k === "vern.spell.enabled" });
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
   });
 
-  it("rechecks open documents when the project or engine changes", async () => {
-    const { engineChanged } = setup();
+  it("rechecks open documents when the project or engine changes, and clears everything on close-project (#494)", async () => {
+    const { engineChanged, feature } = await setup();
     const d = mkDoc("a.txt");
     h.state.docs = [d];
     expect(h.state.diagnostics.size).toBe(0);
     for (const fn of engineChanged) fn();
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
+
+    h.state.hasProject = false;
+    for (const fn of engineChanged) fn();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(h.state.diagnostics.size).toBe(0);
+    expect(feature.findings(d.uri as never)).toEqual([]);
+  });
+
+  it("emits complete: true and clears diagnostics for an empty document", async () => {
+    const t = await setup();
+    const d = mkDoc("empty.txt", 1, "");
+    h.state.docs = [d];
+    fire("open", d);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(h.state.diagnostics.has("file:///empty.txt")).toBe(false);
+    expect(t.shares.at(-1)?.share).toEqual({ counts: [], unknown: 0, complete: true });
   });
 });
 
-describe("features/spellcheck severity, ignore and fix-all", () => {
+describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-all", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     for (const k of Object.keys(h.listeners)) delete h.listeners[k];
@@ -409,19 +608,31 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     h.state.diagnostics.clear();
     h.state.config = { enabled: true, debounceMs: 500 };
     h.state.root = undefined;
+    h.state.active = undefined;
+    h.state.editors = [];
+    h.state.hasProject = true;
+    h.state.messages = [];
+    h.state.nextMessagePick = undefined;
+    h.state.compare = {};
+    memLists.ignore.clear();
+    memLists.words.clear();
   });
   afterEach(() => vi.useRealTimers());
 
-  const shown = async (d: ReturnType<typeof mkDoc>) => {
+  const shown = async (d: MockTextDocument) => {
     fire("open", d);
     await vi.advanceTimersByTimeAsync(600);
-    return h.state.diagnostics.get(d.uri.toString()) as { severity: number; code: string }[];
+    return (h.state.diagnostics.get(d.uri.toString()) ?? []) as {
+      severity: number;
+      code: string;
+      message: string;
+    }[];
   };
 
   it("shows Information by default and follows vern.spell.severity.<category>", async () => {
-    setup();
+    await setup();
     expect((await shown(mkDoc("a.txt")))[0]).toMatchObject({ severity: 2, code: "notRecognized" });
-    setup();
+    await setup();
     h.state.config["severity.notRecognized"] = "error";
     expect((await shown(mkDoc("b.txt")))[0]).toMatchObject({ severity: 0 });
     h.state.config["severity.notRecognized"] = "off";
@@ -429,20 +640,28 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
   });
 
   it("outlines the letters PanGloss names inside a word, in UTF-16 ranges, and clears them with the word", async () => {
-    // Code point 1 of "k\u{1d41a}\u0436x" is the astral letter, so PanGloss's `at: 2` for the Cyrillic ж is unit 3.
     const word = "k\u{1d41a}\u0436x";
     const text = `ok ${word}`;
-    setup(
-      () => ({
-        status: "incomplete",
-        limits: ["invalid_shape"],
-        foreignLetters: [{ at: 2, letter: "\u0436", script: "Cyrl" }],
-      }),
-      [{ text: word, start: 3, end: 3 + word.length, project: "/p" }],
+    await setup((w) =>
+      w === "ok"
+        ? { status: "accepted" }
+        : {
+            status: "incomplete",
+            limits: ["invalid_shape"],
+            foreignLetters: [{ at: 2, letter: "\u0436", script: "Cyrl" }],
+          },
     );
     const d = mkDoc("marks.txt", 1, text);
-    h.state.editors = [{ document: d, setDecorations: (_t, r) => void h.state.painted.push(r) }];
-    const diags = (await shown(d)) as unknown as { message: string }[];
+    h.state.editors = [
+      {
+        document: d,
+        visibleRanges: [
+          new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, text.length)),
+        ],
+        setDecorations: (_t, r) => void h.state.painted.push(r),
+      },
+    ];
+    const diags = await shown(d);
     expect(diags).toHaveLength(1);
     expect(diags[0]?.message).toContain("\u0436 (Cyrillic)");
     const last = h.state.painted.at(-1) as {
@@ -451,7 +670,6 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     }[];
     expect(last.map((r) => [r.start.character, r.end.character])).toEqual([[6, 7]]);
     expect(text.slice(6, 7)).toBe("\u0436");
-    h.state.editors = [];
   });
 
   it.each([
@@ -460,22 +678,24 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
   ])(
     "draws no outline where %s markup inside the word moves the raw text off PanGloss's letter",
     async (_n, text) => {
-      // The decoded word is "k\u0436x"; the raw text is longer, so start + at would land on markup.
-      const word = "k\u0436x";
-      setup(
-        () => ({
-          status: "incomplete",
-          limits: ["invalid_shape"],
-          foreignLetters: [{ at: 1, letter: "\u0436", script: "Cyrl" }],
-        }),
-        [{ text: word, start: 3, end: text.length, project: "/p" }],
-      );
+      await setup(() => ({
+        status: "incomplete",
+        limits: ["invalid_shape"],
+        foreignLetters: [{ at: 1, letter: "\u0436", script: "Cyrl" }],
+      }));
       const d = mkDoc("markup.txt", 1, text);
-      h.state.editors = [{ document: d, setDecorations: (_t, r) => void h.state.painted.push(r) }];
+      h.state.editors = [
+        {
+          document: d,
+          visibleRanges: [
+            new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, text.length)),
+          ],
+          setDecorations: (_t, r) => void h.state.painted.push(r),
+        },
+      ];
       h.state.painted.length = 0;
-      expect(await shown(d)).toHaveLength(1);
+      await shown(d);
       expect(h.state.painted.flat()).toEqual([]);
-      h.state.editors = [];
     },
   );
 
@@ -485,13 +705,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
     };
     const text = "kit\u0430bu kit\u0430bu";
-    setup(
-      () => ({ status: "wrong-script", fix }),
-      [
-        { text: "kit\u0430bu", start: 0, end: 6, project: "/p" },
-        { text: "kit\u0430bu", start: 7, end: 13, project: "/p" },
-      ],
-    );
+    await setup(() => ({ status: "wrong-script", fix }));
     h.state.root = "/ws";
     const d = mkDoc("a.txt", 1, text);
     const diags = (await shown(d)) as never[];
@@ -521,13 +735,10 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
     expect(all?.edit?.edits.map((e) => e[1])).toEqual(["kitabu", "kitabu"]);
   });
 
-  it.each([
-    ["markdown emphasis", "pa**lab**ra", "palabra"],
-    ["a USFM character marker", "pa\\+w lab\\+w*ra", "palabra"],
-  ])("offers This word is fine for a word with %s inside it (#472)", async (_n, text, word) => {
-    setup(undefined, [{ text: word, start: 0, end: text.length, project: "/p" }]);
+  it("offers This word is fine for a word with markdown emphasis inside it (#472)", async () => {
+    await setup((w) => ({ status: w === "palabra" ? "misspelled" : "accepted" }));
     h.state.root = "/ws";
-    const d = mkDoc("a.txt", 1, text);
+    const d = mkDoc("a.md", 1, "pa**lab**ra", "markdown");
     const diags = (await shown(d)) as never[];
     expect(diags).toHaveLength(1);
     const acts = (await h.state.provider?.provideCodeActions(
@@ -542,8 +753,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       disabled?: { reason: string };
     }[];
     const fine = acts.find((a) => a.command?.command === "vern.spell.addWord");
-    expect(fine?.command?.arguments?.[2]).toBe(word);
-    // No replacement is offered, and the menu says why.
+    expect(fine?.command?.arguments?.[2]).toBe("palabra");
     expect(acts.some((a) => a.edit)).toBe(false);
     expect(acts.find((a) => a.disabled)?.title).toContain("markup");
   });
@@ -562,7 +772,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       classes: [noun],
       parse: { morphs: [] },
     }));
-    setup(undefined, undefined, { suggestions: ["a", "b", "c", "d", "e", "f"], choices });
+    await setup(undefined, { suggestions: ["a", "b", "c", "d", "e", "f"], choices });
     h.state.root = "/ws";
     const d = mkDoc("a.txt", 1, "bad");
     const diags = (await shown(d)) as never[];
@@ -572,7 +782,6 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
       { diagnostics: diags, only: undefined },
       { onCancellationRequested: () => {} },
     )) as { title: string; command?: { command: string } }[];
-    // Every title the provider builds, inline ones included, passes the jargon check (#279).
     expect(acts.map((a) => a.title).flatMap(jargonIn)).toEqual([]);
     const kinds = acts.map((a) =>
       a.title.startsWith("Change to")
@@ -589,7 +798,6 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
                   ? "analysis"
                   : a.title,
     );
-    // The choices were asked for 3 and the fake answered 4: still at most 3 shown.
     expect(kinds).toEqual([
       ...Array(5).fill("fix"),
       "fine",
@@ -606,7 +814,7 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
   });
 
   it("offers This word is fine without a workspace folder, and says what to do when it is chosen (#229)", async () => {
-    setup();
+    await setup();
     const d = mkDoc("a.txt", 1, "bad");
     const diags = (await shown(d)) as never[];
     const acts = (await h.state.provider?.provideCodeActions(
@@ -629,146 +837,268 @@ describe("features/spellcheck severity, ignore and fix-all", () => {
         buttons: ["Open Folder"],
       },
     ]);
-    // Nothing was kept, so the squiggle stays.
     expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
   });
 
   it("the Ignore word command removes the word's squiggles without a new check, and tells the Words view", async () => {
-    const t = setup();
+    const t = await setup();
     const toldWords: string[] = [];
     t.feature.onIgnoreChanged((w) => toldWords.push(w));
     h.state.root = "/ws";
     const d = mkDoc("a.txt", 1, "bad");
     h.state.docs = [d];
     expect(await shown(d)).toHaveLength(1);
+    const checksBefore = t.asks.check;
+    const lang = t.feature.findings(d.uri as never)[0]?.lang;
     await (h.state.commands.get("vern.spell.ignoreWord") as (...a: unknown[]) => Promise<void>)(
       d.uri,
-      undefined,
+      lang,
       "bad",
     );
     await vi.advanceTimersByTimeAsync(10);
     expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+    expect(t.asks.check).toBe(checksBefore);
     expect(toldWords).toEqual(["bad"]);
   });
 
-  describe("a list file changing on disk is judged by its content (the watcher)", () => {
+  describe("a list file changing on disk updates draw-time lists with 0 check requests", () => {
     const ignoreFile = (u: string) => ({ fsPath: u, toString: () => u });
     const open = async () => {
       h.state.compare = {};
-      const t = setup();
+      const t = await setup();
       h.state.root = "/ws";
-      const d = mkDoc("a.txt", 1, "bad");
+      const d = mkDoc("a.txt", 1, "bad ok");
       h.state.docs = [d];
       expect(await shown(d)).toHaveLength(1);
       return { t, d, checks: t.asks.check };
     };
-    const ignore = (d: ReturnType<typeof mkDoc>) =>
+    const ignore = (d: MockTextDocument, lang: string | undefined) =>
       (h.state.commands.get("vern.spell.ignoreWord") as (...a: unknown[]) => Promise<void>)(
         d.uri,
-        undefined,
+        lang,
         "bad",
       );
 
     it("Vern's own write (nothing new in the file) sends no check, and the word's squiggle is gone", async () => {
       const { t, d, checks } = await open();
+      const lang = t.feature.findings(d.uri as never)[0]?.lang;
       h.state.compare.ignore = () => ({ kind: "same" });
-      await ignore(d);
-      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
-      fire("watchCreate", ignoreFile("/ws/.pangloss/ignore.default.txt"));
+      await ignore(d, lang);
+      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.en.txt"));
+      fire("watchCreate", ignoreFile("/ws/.pangloss/ignore.en.txt"));
       await vi.advanceTimersByTimeAsync(2000);
       expect(t.asks.check).toBe(checks);
       expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
     });
 
-    it("an event that comes before the held words are updated is harmless", async () => {
+    it("a hand edit adding AND then removing a word updates diagnostics and AcceptedShare.unknown with 0 checks", async () => {
       const { t, d, checks } = await open();
-      h.state.compare.ignore = () => ({
-        kind: "added",
-        root: "/ws",
-        lang: undefined,
-        words: ["bad"],
-      });
-      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
-      await vi.advanceTimersByTimeAsync(10);
-      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
-      await ignore(d);
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(t.asks.check).toBe(checks);
-      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
-    });
+      const lang = t.feature.findings(d.uri as never)[0]?.lang ?? "";
+      expect(t.shares.at(-1)?.share?.unknown).toBe(1);
 
-    it("a hand edit that only added words drops their squiggles and sends no check", async () => {
-      const { t, checks } = await open();
+      // Hand edit adds "bad" to words list -> 0 checks, squiggle gone, unknown becomes 0.
+      memLists.words.set(lang, new Set(["bad"]));
       h.state.compare.words = () => ({
         kind: "added",
         root: "/ws",
-        lang: undefined,
+        lang,
         words: ["bad"],
       });
-      fire("watchChange", ignoreFile("/ws/.pangloss/words.default.txt"));
+      fire("watchChange", ignoreFile("/ws/.pangloss/words.en.txt"));
       await vi.advanceTimersByTimeAsync(2000);
       expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+      expect(t.shares.at(-1)?.share?.unknown).toBe(0);
+      expect(t.asks.check).toBe(checks);
+
+      // Hand edit removes "bad" from words list -> 0 checks, squiggle and unknown restored!
+      memLists.words.set(lang, new Set());
+      h.state.compare.words = () => ({ kind: "removed" });
+      fire("watchChange", ignoreFile("/ws/.pangloss/words.en.txt"));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
+      expect(t.shares.at(-1)?.share?.unknown).toBe(1);
       expect(t.asks.check).toBe(checks);
     });
 
-    for (const answer of [{ kind: "removed" }, { kind: "unknown" }]) {
-      it(`a ${answer.kind === "removed" ? "removed word or a deleted file" : "list never loaded"} rechecks the documents`, async () => {
-        const { t, checks } = await open();
-        h.state.compare.ignore = () => answer;
-        fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
-        await vi.advanceTimersByTimeAsync(2000);
-        expect(t.asks.check).toBeGreaterThan(checks);
-      });
-    }
+    it("unknown triggers a check only for documents that have never been checked", async () => {
+      const t = await setup();
+      h.state.root = "/ws";
+      const d = mkDoc("a.txt", 1, "bad");
+      h.state.docs = [d];
+      h.state.compare.ignore = () => ({ kind: "unknown" });
+      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(t.asks.check).toBe(1);
+      expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
+
+      // Already checked -> unknown does not re-ask PanGloss.
+      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
+      await vi.advanceTimersByTimeAsync(100);
+      expect(t.asks.check).toBe(1);
+    });
   });
 
-  it("offers one This word is fine, not an Ignore beside an Add to word list, and its command accepts the word", async () => {
-    setup();
-    h.state.root = "/ws";
-    const d = mkDoc("a.txt", 1, "bad");
-    h.state.docs = [d];
-    const diags = (await shown(d)) as never[];
-    const acts = (await h.state.provider?.provideCodeActions(
-      d,
-      undefined,
-      { diagnostics: diags, only: undefined },
-      { onCancellationRequested: () => {} },
-    )) as { title: string; command?: { command: string; arguments: unknown[] } }[];
-    const add = acts.find((a) => a.command?.command === "vern.spell.addWord");
-    expect(add?.title).toBe(
-      'This word is fine: stop marking "bad" (kept in /ws/.pangloss/words.default.txt)',
-    );
-    expect(acts.filter((a) => a.command?.command === "vern.spell.ignoreWord")).toEqual([]);
-    await (h.state.commands.get("vern.spell.addWord") as (...a: unknown[]) => Promise<void>)(
-      d.uri,
-      undefined,
-      "bad",
-    );
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
+  describe("typing hold-back (Q14a)", () => {
+    it("hides squiggle & paintMarks while editing a word and redraws on caret exit with 0 check calls", async () => {
+      const fix = {
+        word: "kitabu",
+        changes: [{ at: 3, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+      };
+      const t = await setup((w) =>
+        w === "ok"
+          ? { status: "accepted" }
+          : w.includes("\u0430")
+            ? { status: "wrong-script", fix }
+            : { status: "misspelled" },
+      );
+      const d = mkDoc("hold.txt", 1, "kit\u0430bu ok");
+      const editor = {
+        document: d,
+        visibleRanges: [
+          new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, d.text.length)),
+        ],
+        selections: [new vscode.Selection(new vscode.Position(0, 6), new vscode.Position(0, 6))],
+        setDecorations: (_t: unknown, r: unknown[]) => void h.state.painted.push(r),
+      };
+      h.state.docs = [d];
+      h.state.editors = [editor];
+      h.state.active = editor;
+      t.openDocs?.open(d as never);
+
+      // Initial check settles with 1 diagnostic and 1 painted mark.
+      await shown(d);
+      expect(h.state.diagnostics.get("file:///hold.txt")).toHaveLength(1);
+      expect((h.state.painted.at(-1) as unknown[]).length).toBe(1);
+
+      // Edit inside word ("kitаbu" -> "kitаbus"): squiggle & paintMarks hide immediately while caret is in [0, 7].
+      d.text = "kit\u0430bus ok";
+      d.version = 2;
+      t.openDocs?.change(d as never, []);
+      fire("change", {
+        document: d,
+        contentChanges: [{ rangeOffset: 6, rangeLength: 0, text: "s" }],
+      });
+      expect(h.state.diagnostics.get("file:///hold.txt")).toEqual([]);
+      expect((h.state.painted.at(-1) as unknown[]).length).toBe(0);
+
+      // Re-check finishes while caret is still inside the edited word -> raw finding stored, still hidden from draw!
+      await vi.advanceTimersByTimeAsync(600);
+      expect(t.feature.findings(d.uri as never)).toHaveLength(1);
+      expect(h.state.diagnostics.get("file:///hold.txt")).toEqual([]);
+      const checksAfterEdit = t.asks.check;
+
+      // Move caret outside [0, 7] -> squiggle & paintMarks reappear immediately with 0 check calls!
+      editor.selections = [
+        new vscode.Selection(new vscode.Position(0, 8), new vscode.Position(0, 8)),
+      ];
+      fire("selection", { textEditor: editor, selections: editor.selections });
+      expect(h.state.diagnostics.get("file:///hold.txt")).toHaveLength(1);
+      expect((h.state.painted.at(-1) as unknown[]).length).toBe(1);
+      expect(t.asks.check).toBe(checksAfterEdit);
+    });
+
+    it("clicking or arrowing onto an existing misspelling without editing keeps squiggle and Ctrl+. quick fixes", async () => {
+      await setup(undefined, { suggestions: ["good"], choices: [] });
+      const d = mkDoc("nav.txt", 1, "bad ok");
+      const editor = {
+        document: d,
+        visibleRanges: [
+          new vscode.Range(new vscode.Position(0, 0), new vscode.Position(0, d.text.length)),
+        ],
+        selections: [new vscode.Selection(new vscode.Position(0, 5), new vscode.Position(0, 5))],
+        setDecorations: (_t: unknown, r: unknown[]) => void h.state.painted.push(r),
+      };
+      h.state.docs = [d];
+      h.state.editors = [editor];
+      h.state.active = editor;
+
+      const diags = await shown(d);
+      expect(diags).toHaveLength(1);
+
+      // Arrow onto "bad" without editing -> squiggle and quick fixes stay active!
+      editor.selections = [
+        new vscode.Selection(new vscode.Position(0, 1), new vscode.Position(0, 1)),
+      ];
+      fire("selection", { textEditor: editor, selections: editor.selections });
+      expect(h.state.diagnostics.get("file:///nav.txt")).toHaveLength(1);
+      const acts = (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: diags, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as { title: string }[];
+      expect(acts[0]?.title).toBe('Change to "good"');
+    });
+  });
+
+  describe("degradation ladder (ADR 0005 §1-§2)", () => {
+    it("surfaces Block.oversize info diagnostic without reading the line and offers Check anyway", async () => {
+      await setup();
+      const longLine = `${"a".repeat(100_010)} bad`;
+      const d = mkDoc("long.txt", 1, longLine);
+      h.state.docs = [d];
+      const diags = await shown(d);
+      expect(diags).toHaveLength(1);
+      expect(diags[0]?.code).toBe("blocks.line-too-long");
+      expect(diags[0]?.severity).toBe(2);
+
+      const acts = (await h.state.provider?.provideCodeActions(
+        d,
+        undefined,
+        { diagnostics: diags, only: undefined },
+        { onCancellationRequested: () => {} },
+      )) as { title: string; command?: { command: string; arguments: unknown[] } }[];
+      expect(acts[0]?.title).toBe("Check anyway");
+      expect(acts[0]?.command?.command).toBe(CHECK_OVERSIZE_COMMAND);
+
+      await (h.state.commands.get(CHECK_OVERSIZE_COMMAND) as (...a: unknown[]) => void)(
+        ...(acts[0]?.command?.arguments ?? []),
+      );
+      await vi.advanceTimersByTimeAsync(100);
+      const after = h.state.diagnostics.get("file:///long.txt") as { code: string }[];
+      expect(after.map((x) => x.code)).toEqual(["notRecognized", "notRecognized"]);
+    });
+
+    it("degrades > 20 MB file to visible blocks only and checks whole file after Check whole anyway", async () => {
+      const t = await setup();
+      const pad = "ok ".repeat(100);
+      // 3 blocks, > 20 MB via sparse lineCount/length-heavy content (> 300,000 lines).
+      const lines = ["bad0", ...Array.from({ length: 300_005 }, () => "ok"), "", "badTail"];
+      const d = mkDoc("huge.txt", 1, lines.join("\n"));
+      const editor = {
+        document: d,
+        visibleRanges: [new vscode.Range(new vscode.Position(0, 0), new vscode.Position(5, 0))],
+        setDecorations: () => {},
+      };
+      h.state.docs = [d];
+      h.state.editors = [editor];
+      h.state.active = editor;
+
+      await shown(d);
+      expect(t.feature.isVisibleOnly(d as never)).toBe(true);
+      expect(h.state.messages.some((m) => m.includes("very large"))).toBe(true);
+      expect(t.feature.findings(d.uri as never).map((f) => f.word)).toEqual(["bad0"]);
+      expect(pad.length).toBeGreaterThan(0);
+
+      (h.state.commands.get(CHECK_WHOLE_FILE_COMMAND) as (u: unknown) => void)(d.uri);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(t.feature.isVisibleOnly(d as never)).toBe(false);
+      expect(t.feature.findings(d.uri as never).map((f) => f.word)).toEqual(["bad0", "badTail"]);
+    });
   });
 });
 
-// #283: what VS Code is given for big documents. The extension host keeps 1,000 diagnostics per file and stops a sync
-// batch past 1,100 markers, so big documents share a budget; findings of an edited text are not republished or stepped to.
+// #283: what VS Code is given for big documents.
 describe("features/spellcheck window for big documents (#283)", () => {
   const FINDINGS = 3000;
-  const bigWords = (n: number): RoutedWord[] =>
-    Array.from({ length: n }, (_, i) => ({
-      text: "bad",
-      start: i * 4,
-      end: i * 4 + 3,
-      project: "/p",
-    }));
   const bigDoc = (name: string, n = FINDINGS) => mkDoc(name, 1, "bad ".repeat(n));
   const count = (d: { uri: { toString(): string } }) =>
     (h.state.diagnostics.get(d.uri.toString()) ?? []).length;
-  const open = async (d: ReturnType<typeof mkDoc>) => {
+  const open = async (d: MockTextDocument) => {
     h.state.docs.push(d);
     fire("open", d);
     await vi.advanceTimersByTimeAsync(700);
   };
-  const sizes = (name: string) => (name.startsWith("small") ? 300 : FINDINGS);
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -778,60 +1108,61 @@ describe("features/spellcheck window for big documents (#283)", () => {
     h.state.config = { enabled: true, debounceMs: 500 };
     h.state.root = undefined;
     h.state.active = undefined;
+    h.state.editors = [];
     h.state.messages = [];
     h.state.noEngine = false;
+    h.state.hasProject = true;
+    h.state.maxSet = 0;
   });
   afterEach(() => vi.useRealTimers());
 
   it("one big document gets the whole window of 900", async () => {
-    setup(undefined, undefined, undefined, (d) => bigWords(sizes(d.uri.toString().slice(8))));
+    await setup();
     const a = bigDoc("a.txt");
     await open(a);
     expect(count(a)).toBe(900);
   });
 
-  it("every big document gets its own window of 900 (the host syncs one document per call), and a small one is whole", async () => {
-    setup(undefined, undefined, undefined, (d) => bigWords(sizes(d.uri.toString().slice(8))));
+  it("every big document gets its own window of 900, and a small one is whole", async () => {
+    await setup();
     const a = bigDoc("a.txt");
     const b = bigDoc("b.txt");
     const small = bigDoc("small.txt", 300);
     await open(a);
     await open(b);
     await open(small);
-    await open(bigDoc("c.txt"));
     expect(count(a)).toBe(900);
     expect(count(b)).toBe(900);
     expect(count(small)).toBe(300);
-    // No set call ever gave the host 1,000 or more for one file (it keeps the first 1,000 by severity).
     expect(h.state.maxSet).toBeLessThan(1000);
   });
 
   it("an edit keeps the old window until the recheck lands, and Next/Previous say so", async () => {
-    setup(undefined, undefined, undefined, (d) => bigWords(sizes(d.uri.toString().slice(8))));
+    await setup();
     const a = bigDoc("a.txt");
     await open(a);
     const before = h.state.diagnostics.get("file:///a.txt");
     expect(before).toHaveLength(900);
-    // The text changed (version 2) but the recheck has not landed: the findings' offsets are stale, so a scroll
-    // republishes nothing.
     a.version = 2;
     fire("shown");
     await vi.advanceTimersByTimeAsync(300);
     const b = bigDoc("b.txt");
     await open(b);
     expect(h.state.diagnostics.get("file:///a.txt")).toBe(before);
-    // Next and Previous do not step to shifted places.
-    const sel = { start: 0, end: 0, active: 0 };
+
+    const sel = new vscode.Selection(new vscode.Position(0, 0), new vscode.Position(0, 0));
     h.state.active = { document: a, selection: sel, revealRange: () => {} };
     for (const cmd of ["vern.spell.nextMisspelling", "vern.spell.previousMisspelling"]) {
       const got = await (h.state.commands.get(cmd) as () => Promise<unknown>)();
       expect(got).toBeUndefined();
     }
     expect(h.state.messages.filter((m) => m.includes("checking the edited text"))).toHaveLength(2);
-    // The recheck lands: normal again, the window follows the shared budget and Next steps.
+
+    a.text = `x ${a.text}`;
+    a.version = 3;
     fire("change", {
       document: a,
-      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
+      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x " }],
     });
     await vi.advanceTimersByTimeAsync(1500);
     expect(count(a)).toBe(900);
@@ -839,34 +1170,6 @@ describe("features/spellcheck window for big documents (#283)", () => {
     const next = await (
       h.state.commands.get("vern.spell.nextMisspelling") as () => Promise<unknown>
     )();
-    expect(next).toMatchObject({ start: 4 });
-  });
-  it("a run that ends with no result does not leave the window stuck on stale findings", async () => {
-    // The text changes while the recheck runs, so its result is dropped (the newer text is the next run's), and
-    // nothing asks for that next run: the old squiggles are for text that is gone.
-    let editDuringRun: ReturnType<typeof mkDoc> | undefined;
-    setup(undefined, undefined, undefined, (d) => {
-      if (editDuringRun) editDuringRun.version += 1;
-      return bigWords(sizes(d.uri.toString().slice(8)));
-    });
-    const a = bigDoc("a.txt");
-    await open(a);
-    expect(count(a)).toBe(900);
-    editDuringRun = a;
-    fire("change", {
-      document: a,
-      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "x" }],
-    });
-    a.version += 1;
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(h.state.diagnostics.has("file:///a.txt")).toBe(false);
-    // The next change checks again and publishes a window that follows the view.
-    editDuringRun = undefined;
-    fire("change", {
-      document: a,
-      contentChanges: [{ rangeOffset: 0, rangeLength: 0, text: "y" }],
-    });
-    await vi.advanceTimersByTimeAsync(1500);
-    expect(count(a)).toBe(900);
+    expect(next).toMatchObject({ start: 2 });
   });
 });

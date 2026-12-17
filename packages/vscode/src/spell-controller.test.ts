@@ -1,4 +1,12 @@
-import type { CheckVerdict, PanGlossEngine, RoutedWord, SuggestOutcome } from "@vern/engine";
+import type {
+  CheckOptions,
+  CheckReply,
+  CheckVerdict,
+  PanGlossEngine,
+  Result,
+  RoutedWord,
+  SuggestOutcome,
+} from "@vern/engine";
 import { SpellEngine, type SpellSource } from "@vern/engine";
 import { type Block, type BlockOutline, type Oversize, stringSource } from "@vern/extract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -160,14 +168,14 @@ function setup(
     },
     check: async (
       words: string[],
-      o?: { languages?: string[]; lane?: string },
+      o?: CheckOptions,
     ): Promise<
       { ok: true; value: CheckVerdict[] } | { ok: false; error: { code: string; message: string } }
     > => {
       const r = await engine.checkStamped(words, o);
       return r.ok ? { ok: true, value: r.value.verdicts } : r;
     },
-    checkStamped: async (words: string[], o?: { languages?: string[]; lane?: string }) => {
+    checkStamped: async (words: string[], o?: CheckOptions): Promise<Result<CheckReply>> => {
       calls.check++;
       asked.push(...words);
       checkLanguages.push(o?.languages);
@@ -245,7 +253,10 @@ function setup(
       };
       return { ok: true, value: v };
     },
-  } as unknown as PanGlossEngine & { fireStateChange(): void };
+  } as unknown as PanGlossEngine & {
+    fireStateChange(): void;
+    checkStamped(words: string[], o?: CheckOptions): Promise<Result<CheckReply>>;
+  };
   const spell = new SpellEngine(engine);
   const c = new SpellController<Doc>({
     settings: () => ({
@@ -1269,9 +1280,9 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
       specs: () => specs,
       stamp: () => stamp,
       checkDelay: async () => {
-        if (releaseCheck) {
+        const prev = releaseCheck;
+        if (prev) {
           await new Promise<void>((r) => {
-            const prev = releaseCheck!;
             releaseCheck = () => {
               prev();
               r();
@@ -1296,7 +1307,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     // In-flight batch whose reply carries old stamp ("2"...) while current stamp moved to "3"... is rejected.
     replyOverride = "2".repeat(64);
     let gate!: () => void;
-    const gateP = new Promise<void>((r) => (gate = r));
+    void new Promise<void>((r) => (gate = r));
     releaseCheck = gate;
     stamp = "3".repeat(64);
     t.engine.fireStateChange();

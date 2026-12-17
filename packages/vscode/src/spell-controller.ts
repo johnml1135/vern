@@ -770,8 +770,7 @@ export class SpellController<D extends SpellDoc> {
     }
     const anyDecided = snap.blocks.some((b) => b?.decided === true);
     if (!anyDecided) return undefined;
-    const allFinished =
-      !snap.visibleOnly && snap.blocks.every((b) => b !== undefined && b.finished);
+    const allFinished = !snap.visibleOnly && snap.blocks.every((b) => b?.finished);
     const per = new Map<string, { chars: number; words: number }>();
     let unknown = 0;
     for (const b of snap.blocks) {
@@ -1315,13 +1314,15 @@ export class SpellController<D extends SpellDoc> {
       }
 
       const sourceOf = this.#deps.sourceOf;
-      const checkable = this.#bySource(filteredWords, engines, flag === true).map((w) => {
-        if (!sourceOf || !w.lang || !w.languages || w.languages.length < 2) return w;
-        const capable = engines.get(w.project)?.dictionariesAvailable === true || flag === true;
-        const { languages: _all, ...rest } = w;
-        const kept = orderedLanguages(w.project, w.lang, w.languages, sourceOf, capable);
-        return kept.length > 1 ? { ...rest, languages: kept } : rest;
-      });
+      const checkable: RoutedWord[] = this.#bySource(filteredWords, engines, flag === true).map(
+        (w): RoutedWord => {
+          if (!sourceOf || !w.lang || !w.languages || w.languages.length < 2) return w;
+          const capable = engines.get(w.project)?.dictionariesAvailable === true || flag === true;
+          const { languages: _all, ...rest } = w;
+          const kept = orderedLanguages(w.project, w.lang, w.languages, sourceOf, capable);
+          return kept.length > 1 ? { ...rest, languages: kept } : rest;
+        },
+      );
 
       // Surface dormant dictionary notes from unrouted dictionaryTags if any.
       if (flag !== true && got.unrouted.dictionaryTags.length > 0) {

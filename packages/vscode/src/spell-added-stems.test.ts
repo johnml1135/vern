@@ -15,6 +15,7 @@ import {
   type StemChoice,
   type StemClassEntry,
 } from "@vern/engine";
+import { stringSource } from "@vern/extract";
 import { afterEach, describe, expect, it } from "vitest";
 import { saveNotice, saveStems } from "./added-stems.ts";
 import { DEFAULT_SEVERITY } from "./spell-checker.ts";
@@ -110,6 +111,10 @@ async function setup(o: Setup = {}) {
         ok: true,
         value: [{ status: "misspelled", source: "dictionary" }],
       }),
+      checkStamped: async () => ({
+        ok: true,
+        value: { verdicts: [{ status: "misspelled", source: "dictionary" }] },
+      }),
     });
   if (o.wrap) engine = o.wrap(engine);
   const adds: [string, AcceptItem][] = [];
@@ -127,10 +132,33 @@ async function setup(o: Setup = {}) {
     },
   };
   const spell = new SpellEngine(engine);
+  const source = stringSource("bad");
   const c = new SpellController<SpellDoc>({
     settings: () => ({ enabled: true, severity: DEFAULT_SEVERITY, debounceMs: 0 }),
     eligible: () => true,
-    words: async () => [{ text: "bad", start: 0, end: 3, project: "/p" }],
+    prepare: async () => ({
+      source,
+      outline: {
+        format: { kind: "plain" },
+        length: 3,
+        blocks: [{ start: 0, end: 3, key: "b0", definitions: [], openDivs: [] }],
+        frontMatterEnd: 0,
+        indexAt: () => 0,
+      },
+      headText: "",
+      routingKey: "test",
+      caretBlocks: [0],
+      visibleBlocks: [0],
+      hasEditors: true,
+      isActive: true,
+      readBlockWords: async () => ({
+        ok: true,
+        value: {
+          words: [{ text: "bad", start: 0, end: 3, project: "/p" }],
+          unrouted: { unrouted: 0, unroutedLanguages: [], noLanguageWords: 0, dictionaryTags: [] },
+        },
+      }),
+    }),
     spellOf: async () => spell,
     ignored: async () => new Set(),
     publish: () => {},

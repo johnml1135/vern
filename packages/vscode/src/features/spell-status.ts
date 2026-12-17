@@ -33,8 +33,9 @@ export function register(
       outcome: deps.spell.outcomeOf(doc.uri),
       progress: deps.spell.progressOf(doc.uri),
       window: { found: deps.spell.findings(doc.uri).length, marked: deps.spell.markedOf(doc.uri) },
-      unrouted: deps.analysis()?.unroutedOf(doc),
-      readFailed: deps.analysis()?.readFailed(doc) === true,
+      unrouted: deps.spell.unroutedOf(doc),
+      readFailed: deps.spell.readFailed(doc),
+      visibleOnly: deps.spell.isVisibleOnly(doc),
     };
   };
 
