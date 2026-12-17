@@ -90,7 +90,7 @@ exports.run = async () => {
                   doc.uri,
                   new vscode.Position(0, 2),
                 )) ?? []
-              ).filter((h) => /vern/i.test(JSON.stringify(h.contents))).length,
+              ).filter((h) => h.contents.some((c) => /vern/i.test(String(c.value ?? c)))).length,
             };
           };
           R.before = { diagnostics: diagnostics(), pangloss: panglossProcesses() };
@@ -103,7 +103,7 @@ exports.run = async () => {
                 doc.uri,
                 new vscode.Position(0, 2),
               )) ?? []
-            ).filter((h) => /vern/i.test(JSON.stringify(h.contents))).length;
+            ).filter((h) => h.contents.some((c) => /vern/i.test(String(c.value ?? c)))).length;
           const tHover = Date.now();
           R.before.vernHovers = await hoverCount();
           while (R.before.vernHovers === 0 && Date.now() - tHover < 20000) {
