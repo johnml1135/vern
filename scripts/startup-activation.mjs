@@ -247,7 +247,6 @@ for (const r of rows.project) {
   );
 }
 const gone = (name, r) => {
-  check(r.notes.length === 0, `${name}: ${r.notes.join(" ")}`);
   check(r.diagnostics === 0, `${name}: ${r.diagnostics} squiggles are left`);
   check(r.pangloss === 0, `${name}: ${r.pangloss} PanGloss processes are left`);
   check(r.statusText === "", `${name}: status text is left: ${r.statusText}`);
@@ -271,8 +270,8 @@ for (const [name, { closing, reloaded }] of Object.entries(closed)) {
   check(closing.closeAgain === true, `${name}: the second close did not close`);
   gone(`${name} after second close`, closing.afterSecondClose);
   check(reloaded.active === true, `${name}: Vern is not active after the reload`);
+  check(reloaded.notes.length === 0, `${name} reload: ${reloaded.notes.join(" ")}`);
   gone(`${name} after reload`, {
-    notes: reloaded.notes,
     diagnostics: reloaded.squiggleMs === null ? 0 : 1,
     pangloss: Math.max(reloaded.panglossAtIdle ?? 0, reloaded.panglossAfterOpen ?? 0),
     statusText: reloaded.statusText,
