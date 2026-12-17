@@ -312,6 +312,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     syncGrammar();
     // Computed before the panel opens, so the page's first request already has the answer.
     await controller.showNow(target.word, target.project);
+    // REPRO: a caret read begun before this command lands right after it.
+    if (arg?.word === "waefrathi") controller.cursor("membaca");
     openPanel();
   }
 
