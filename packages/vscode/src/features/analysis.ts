@@ -311,7 +311,12 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     }
     syncGrammar();
     // Computed before the panel opens, so the page's first request already has the answer.
+    const reproSince = controller.asked;
+    // REPRO (gap): a caret event fires while the command is still being answered.
+    if (arg?.word === "waefrathi") setTimeout(() => controller.cursor("membaca", undefined, controller.asked), 0);
     await controller.showNow(target.word, target.project);
+    // REPRO: a caret read begun before this command lands right after it.
+    if (arg?.word === "waefrathi") controller.cursor("membaca", undefined, reproSince);
     openPanel();
   }
 
