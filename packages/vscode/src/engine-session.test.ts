@@ -180,6 +180,24 @@ describe("EngineSession", () => {
     expect(engines.at(-1)?.guess).toBe(true);
   });
 
+  it("counts restarts and settles only when no restart is waiting or under way", async () => {
+    const a = setup();
+    const folder = join(a.root, "ws");
+    writeConfig(folder, { workSteps: 1 });
+    const session = a.make({ folders: () => [folder] });
+    await session.engineOf("/p");
+    expect(session.epoch).toBe(0);
+    await session.whenSettled();
+    // A changed config file is being weighed: a reader waits for the verdict, which is a restart here.
+    writeConfig(folder, { workSteps: 2 });
+    const weighed = session.configFilesChanged();
+    const epochThen = session.epoch;
+    await session.whenSettled();
+    // The reader is let go only after the restart: the epoch has already moved.
+    expect(session.epoch).toBe(epochThen + 1);
+    expect(await weighed).toBe(true);
+  });
+
   it("keeps the build when a setting event with unchanged values lands while the pool is building", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

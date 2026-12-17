@@ -205,15 +205,24 @@ export function visibleLanguages(
 }
 
 /** The view's message line: what the scan covered, with the setting to raise for each limit that cut it (#220). */
-export function coverageMessage(c: NonNullable<WordsView["coverage"]>, truncated: number): string {
+export function coverageMessage(
+  c: NonNullable<WordsView["coverage"]>,
+  truncated: number,
+  unreadable = 0,
+): string {
   const raise = [
     ...(truncated > 0 ? ["raise vern.words.maxWordforms to check more words"] : []),
-    ...(c.files.searched < c.files.total
+    ...(c.files.searched + unreadable < c.files.total
       ? ["raise vern.search.maxFiles or vern.search.maxFileSizeMB to read more files"]
       : []),
   ];
-  return `${coverageText(c)}${raise.length > 0 ? `; ${raise.join("; ")}` : ""}.`;
+  const text = `${coverageText(c)}${raise.length > 0 ? `; ${raise.join("; ")}` : ""}.`;
+  return unreadable > 0 ? `${text} ${unreadableText(unreadable)}` : text;
 }
+
+/** Files the scan could not read (or whose words PanGloss could not segment): said plainly, with the number. */
+export const unreadableText = (n: number): string =>
+  `${plural(n, "file")} could not be read. Click Refresh to try again.`;
 
 /** Tokens of the whole folder the grammar knew and did not know, whatever the filter (#354). */
 export interface KnownShare {
@@ -255,6 +264,8 @@ export interface WordsView {
   share?: KnownShare;
   /** The scan's coverage, the denominator of every count in the view and the report (#220); absent before a scan. */
   coverage?: { words: CoverageShare; files: CoverageShare };
+  /** Files of the scan that could not be read; they are not counted as searched, so the scan is never complete. */
+  unreadable: number;
   /** Words classified so far of those the filter keeps, for a progress line. */
   checked: number;
   toCheck: number;
@@ -445,6 +456,11 @@ export class ScanInvalidator {
       this.#all = false;
       this.#opts.invalidate(paths, all);
     }, this.#opts.delayMs);
+  }
+
+  /** Events are gathered and not yet handed over. */
+  get pending(): boolean {
+    return this.#timer !== undefined;
   }
 
   dispose(): void {
@@ -661,6 +677,7 @@ export class WordsController {
         groups: [...by.values()].filter((x) => x.key !== "undecided" || x.words.length > 0),
       });
     }
+    const unreadable = new Set((this.#scan?.readErrors ?? []).map((e) => e.path)).size;
     const error = this.#error ?? (test.ok ? undefined : test.error.message);
     return {
       status: this.#status,
@@ -670,7 +687,8 @@ export class WordsController {
       languages,
       truncated: this.#scan?.truncated ?? 0,
       ...(this.#scan ? { share } : {}),
-      ...(this.#scan ? { coverage: scanCoverage(this.#scan) } : {}),
+      unreadable,
+      ...(this.#scan ? { coverage: scanCoverage(this.#scan, unreadable) } : {}),
       checked: this.#checked,
       toCheck: this.#toCheck,
     };

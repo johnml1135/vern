@@ -245,6 +245,15 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
         isExcluded(vscode.workspace.asRelativePath(d.uri, true))
       )
         continue;
+      // A saved document stands for its file: VS Code keeps one open after the file was deleted, and a deleted
+      // file has no words. Unsaved text is the writer's own and is still read.
+      if (!d.isDirty && d.uri.scheme === "file") {
+        try {
+          await vscode.workspace.fs.stat(d.uri);
+        } catch {
+          continue;
+        }
+      }
       yield* candidate(d.uri);
     }
   }

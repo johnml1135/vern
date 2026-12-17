@@ -27,6 +27,7 @@ The Unknown group is one list for the whole folder. To see the unrecognized word
 
 **If it does not work**
 
+- Files you add, change, rename or delete outside VS Code (a terminal, a file manager, `git checkout`) show up in the list about a second after the last change, with no refresh. While the Words view is hidden, nothing is read; it reads again when you open it. A folder that appears with folders inside it (copied in, or made in one step) is read when it appears. Files added later to a folder inside a new folder may not show up: click Refresh.
 - "Not read yet": click **Refresh** (the circling arrow) at the top of the view.
 - A file is missing: it is bigger than `vern.search.maxFileSizeMB`, or it is not a text file Vern reads. **Vern: Word Report** lists the files it skipped.
 - Words that are not your language are in **Other language**, not in Unknown.

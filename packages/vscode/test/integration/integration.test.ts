@@ -2,6 +2,7 @@ import * as assert from "node:assert";
 import {
   appendFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -1028,6 +1029,13 @@ suite("vern integration on the tam sample", () => {
           l.groups.filter((g) => g.key === "unknown").map((g) => ({ l, g })),
         )
         .find(({ g }) => g.words.some((w) => w.word === m.unknown[0]?.word));
+    // The files were written outside VS Code: a view that was already showing follows them a quiet second later (#470).
+    await until(
+      () =>
+        api.wordsScans().settled && api.wordsView().status === "done" && unknownOf() !== undefined,
+      "the view to settle with the planted unknown words in an Unknown group",
+      300_000,
+    );
     const found = unknownOf();
     assert.ok(found, "the planted unknown words are in an Unknown group");
     const project = found.l.project;
@@ -1062,6 +1070,12 @@ suite("vern integration on the tam sample", () => {
               .filter((f) => seen.get(f) !== files?.get(f))
               .map((f) => `${f} view ${seen.get(f)} direct ${files?.get(f)}`);
             console.log(`[integration] differs ${row.word}: ${where.join("; ")}`);
+            console.log(
+              `[integration] open documents: ${vscode.workspace.textDocuments
+                .filter((d) => d.uri.scheme === "file" && /guide-/.test(d.fileName))
+                .map((d) => `${d.fileName} closed=${d.isClosed} dirty=${d.isDirty}`)
+                .join("; ")}`,
+            );
           }
           differ.push(
             `${row.word} (${g.key}): view ${row.count} in ${row.files}, direct ${tokens} in ${files?.size ?? 0}`,
@@ -1218,6 +1232,224 @@ suite("vern integration on the tam sample", () => {
       "the undecided word stays",
     );
   });
+  test("the Words view follows files added, changed, renamed and deleted outside VS Code, with one rescan for a burst (#470)", async function () {
+    // A folder that is made, moved or deleted is one read of everything, and a loaded runner takes a while over each.
+    this.timeout(1_800_000);
+    await vscode.commands.executeCommand("vern.words.focus");
+    await until(() => api.wordsView().status === "done", "the Words view", 300_000);
+    const dir = join(m.workspace, "watch-470");
+    rmSync(dir, { recursive: true, force: true });
+    // The folders are made first and left empty: a made folder is one read of everything, the files put in them are
+    // single events.
+    // They sit beside `dir` at the workspace root: VS Code's watcher reports no events for files in a folder nested
+    // in a folder made after it started (the CI diagnosis of #470), only for the workspace's own children.
+    const subDir = join(m.workspace, "watch-470-sub");
+    const bulk = join(m.workspace, "watch-470-bulk");
+    for (const d of [subDir, bulk]) rmSync(d, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    mkdirSync(subDir, { recursive: true });
+    mkdirSync(bulk, { recursive: true });
+    await until(
+      () => api.wordsScans().settled && api.wordsView().status === "done",
+      "the Words view to settle",
+      300_000,
+    );
+    // The marker words are plain Latin words no grammar knows: they land in a group of the view with their counts.
+    const rowOf = (word: string) => {
+      for (const l of api.wordsView().languages)
+        for (const g of l.groups) {
+          const row = g.words.find((w) => w.word === word);
+          if (row) return { count: row.count, files: row.files };
+        }
+      return undefined;
+    };
+    // The folder read directly: every word of every file under `dir`, counted per word.
+    const direct = (): Map<string, { count: number; files: number }> => {
+      const out = new Map<string, { count: number; files: number }>();
+      const walk = (d: string) => {
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const p = join(d, e.name);
+          if (e.isDirectory()) walk(p);
+          else {
+            const per = new Map<string, number>();
+            for (const w of readFileSync(p, "utf8").match(/[a-z]+/g) ?? [])
+              per.set(w, (per.get(w) ?? 0) + 1);
+            for (const [w, n] of per) {
+              const cur = out.get(w) ?? { count: 0, files: 0 };
+              out.set(w, { count: cur.count + n, files: cur.files + 1 });
+            }
+          }
+        }
+      };
+      for (const d of [dir, subDir, bulk]) if (existsSync(d)) walk(d);
+      return out;
+    };
+    const agrees = () => {
+      for (const [w, want] of direct()) {
+        const got = rowOf(w);
+        if (got?.count !== want.count || got.files !== want.files) return false;
+      }
+      return true;
+    };
+    const gone = (...words: string[]) => words.every((w) => rowOf(w) === undefined);
+    const quiet = async (ms: number) => {
+      const before = api.wordsScans();
+      await sleep(ms);
+      const after = api.wordsScans();
+      assert.deepStrictEqual(
+        [after.full, after.patched],
+        [before.full, before.patched],
+        "nothing was read",
+      );
+    };
+
+    // Added, changed and deleted through node:fs: the view agrees with a direct read of the folder.
+    writeFileSync(join(dir, "a.md"), "wvalpha wvalpha\n");
+    writeFileSync(join(dir, "b.md"), "wvbravo\n");
+    writeFileSync(join(dir, "c.md"), "wvcharlie wvalpha\n");
+    await until(
+      () => rowOf("wvalpha")?.count === 3 && agrees(),
+      "the added files to show",
+      300_000,
+    );
+    writeFileSync(join(dir, "b.md"), "wvbravo wvbravo wvdelta\n");
+    unlinkSync(join(dir, "c.md"));
+    await until(
+      () => agrees() && gone("wvcharlie") && rowOf("wvbravo")?.count === 2,
+      "the changed and deleted files to show",
+      300_000,
+    );
+    assert.strictEqual(rowOf("wvalpha")?.count, 2, "a deleted file's words are no longer counted");
+
+    // Renamed outside VS Code: the words stay, under the new name.
+    const placesOfWord = (word: string) =>
+      api
+        .wordsView()
+        .languages.flatMap((l) => api.wordPlaces(l.project, word))
+        .map((p) => p.path);
+    assert.ok(
+      placesOfWord("wvalpha").some((p) => p.endsWith("a.md")),
+      "before the rename the word is in a.md",
+    );
+    renameSync(join(dir, "a.md"), join(dir, "a2.md"));
+    await until(
+      () => placesOfWord("wvalpha").some((p) => p.endsWith("a2.md")) && agrees(),
+      "the renamed file",
+      300_000,
+    );
+    assert.ok(
+      !placesOfWord("wvalpha").some((p) => p.endsWith("/a.md") || p === "a.md"),
+      "the old name is gone",
+    );
+    assert.strictEqual(rowOf("wvalpha")?.count, 2);
+
+    // A deleted folder takes its files' words with it.
+    writeFileSync(join(subDir, "d.md"), "wvecho wvecho\n");
+    await until(() => rowOf("wvecho")?.count === 2, "the folder's file to show", 300_000);
+    rmSync(subDir, { recursive: true });
+    await until(() => gone("wvecho") && agrees(), "the deleted folder's words to go", 300_000);
+
+    // Events in excluded folders and of other file types are ignored.
+    mkdirSync(join(m.workspace, "node_modules", "wv470"), { recursive: true });
+    const excluded = join(m.workspace, "node_modules", "wv470", "x.md");
+    writeFileSync(excluded, "wvexcluded\n");
+    writeFileSync(join(dir, "picture.png"), "wvpicture\n");
+    await quiet(4000);
+    assert.ok(gone("wvexcluded", "wvpicture"), "excluded paths are not counted");
+    rmSync(join(m.workspace, "node_modules", "wv470"), { recursive: true, force: true });
+    // The picture is not text Vern reads, so a direct read of the folder must not count it either.
+    rmSync(join(dir, "picture.png"));
+
+    // A file open with unsaved edits keeps counting its editor text when another file changes on disk.
+    const open = await vscode.workspace.openTextDocument(vscode.Uri.file(join(dir, "b.md")));
+    await vscode.window.showTextDocument(open, { preview: false });
+    const edit = new vscode.WorkspaceEdit();
+    edit.insert(open.uri, new vscode.Position(0, 0), "wvunsaved ");
+    await vscode.workspace.applyEdit(edit);
+    assert.ok(open.isDirty, "the edit is unsaved");
+    // The same file changes on disk: it is read again and the editor's text, not the disk copy, is what counts.
+    writeFileSync(join(dir, "b.md"), "wvbravo wvbravo wvdelta wvbravo\n");
+    writeFileSync(join(dir, "e.md"), "wvfoxtrot\n");
+    await until(() => rowOf("wvfoxtrot")?.count === 1, "the new file to show", 300_000);
+    assert.strictEqual(rowOf("wvunsaved")?.count, 1, "the editor's unsaved text is still counted");
+    assert.strictEqual(rowOf("wvbravo")?.count, 2, "the editor's text, not the new disk copy");
+    // Closed without saving: the disk copy counts again.
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+    await until(
+      () => gone("wvunsaved") && rowOf("wvbravo")?.count === 3 && agrees(),
+      "the closed document to count as its file",
+      300_000,
+    );
+
+    // A change that arrives during a read is not lost.
+    const reads = api.wordsScans();
+    writeFileSync(join(dir, "f.md"), "wvgolf\n");
+    await until(
+      () => {
+        const n = api.wordsScans();
+        return n.full + n.patched > reads.full + reads.patched;
+      },
+      "the read of the first change to begin",
+      30_000,
+    );
+    writeFileSync(join(dir, "g.md"), "wvhotel\n");
+    await until(
+      () => rowOf("wvgolf") !== undefined && rowOf("wvhotel") !== undefined && agrees(),
+      "both changes to show",
+      300_000,
+    );
+
+    // 3,000 files added at once, as by a checkout: one rescan, and the view agrees with the folder.
+    const before = api.wordsScans();
+    const t0 = Date.now();
+    for (let i = 0; i < 3000; i++) writeFileSync(join(bulk, `f${i}.md`), "wvbulk\n");
+    const wrote = Date.now() - t0;
+    await until(() => rowOf("wvbulk")?.files === 3000, "3,000 added files to show", 300_000);
+    await until(() => api.wordsScans().settled, "the view to finish reading", 300_000);
+    const after = api.wordsScans();
+    console.log(
+      `[integration] 3,000 files written in ${wrote} ms: ${after.full - before.full} whole and ${after.patched - before.patched} patched reads`,
+    );
+    // The OS watcher may deliver the tail of a burst after the first read began, so a few files can follow as one
+    // small patch: the claim is one whole read for the burst, never one per file.
+    assert.strictEqual(after.full - before.full, 1, "3,000 added files caused one whole read");
+    assert.ok(after.patched - before.patched <= 1, "the tail of the burst is at most one patch");
+    // And changed at once.
+    const before2 = api.wordsScans();
+    for (let i = 0; i < 3000; i++) writeFileSync(join(bulk, `f${i}.md`), "wvbulk wvbulk\n");
+    await until(() => rowOf("wvbulk")?.count === 6000, "3,000 changed files to show", 300_000);
+    await until(() => api.wordsScans().settled, "the view to finish reading", 300_000);
+    const after2 = api.wordsScans();
+    assert.strictEqual(after2.full - before2.full, 1, "3,000 changed files caused one whole read");
+    assert.ok(after2.patched - before2.patched <= 1, "the tail of the burst is at most one patch");
+    rmSync(bulk, { recursive: true });
+    await until(() => gone("wvbulk") && agrees(), "3,000 deleted files to go", 300_000);
+
+    // Hidden, the view reads nothing; shown again, it reads once and agrees.
+    await vscode.commands.executeCommand("workbench.view.explorer");
+    await until(() => !api.wordsScans().staleHidden, "the view to be settled", 5000);
+    writeFileSync(join(dir, "h.md"), "wvindia\n");
+    await until(() => api.wordsScans().staleHidden, "the hidden view to be marked stale", 30_000);
+    const hidden = api.wordsScans();
+    await sleep(3000);
+    assert.strictEqual(rowOf("wvindia"), undefined, "a hidden view is not read");
+    assert.deepStrictEqual(
+      [api.wordsScans().full, api.wordsScans().patched],
+      [hidden.full, hidden.patched],
+    );
+    await vscode.commands.executeCommand("vern.words.focus");
+    await until(
+      () => rowOf("wvindia")?.count === 1 && agrees(),
+      "the shown view to read again",
+      300_000,
+    );
+    assert.ok(!api.wordsScans().staleHidden);
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(bulk, { recursive: true, force: true });
+    await until(() => gone("wvalpha", "wvindia"), "the folder's words to go", 300_000);
+  });
+
   test("a grammar changed in FieldWorks shows on the status bar, and one click reloads everything from the new file (#327)", async () => {
     // A COPY of the sample project: never the sample itself, never a real project.
     const copyDir = join(mkdtempSync(join(tmpdir(), "vern-changed-")), "tam");
@@ -1485,5 +1717,52 @@ suite("vern integration on the tam sample", () => {
     );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     unlinkSync(slowFile.fsPath);
+  });
+
+  test("the Words view reads a folder with folders inside it that appears outside VS Code in one step (#470)", async function () {
+    this.timeout(900_000);
+    await vscode.commands.executeCommand("vern.words.focus");
+    await until(
+      () => api.wordsScans().settled && api.wordsView().status === "done",
+      "the Words view to settle",
+      300_000,
+    );
+    const copied = join(m.workspace, "watch-470-copied");
+    const made = join(m.workspace, "watch-470-made");
+    const scratch = mkdtempSync(join(tmpdir(), "vern-watch-470-"));
+    for (const d of [copied, made]) rmSync(d, { recursive: true, force: true });
+    const rowOf = (word: string) =>
+      api
+        .wordsView()
+        .languages.flatMap((l) => l.groups.flatMap((g) => g.words))
+        .find((w) => w.word === word);
+    try {
+      // A folder with folders inside it, copied in at once.
+      mkdirSync(join(scratch, "tree", "one", "two"), { recursive: true });
+      writeFileSync(join(scratch, "tree", "top.md"), "wvcopiedtop\n");
+      writeFileSync(join(scratch, "tree", "one", "mid.md"), "wvcopiedmid wvcopiedmid\n");
+      writeFileSync(join(scratch, "tree", "one", "two", "deep.md"), "wvcopieddeep\n");
+      cpSync(join(scratch, "tree"), copied, { recursive: true });
+      // And one made in one step: folders inside folders, with a file at the bottom.
+      mkdirSync(join(made, "x", "y"), { recursive: true });
+      writeFileSync(join(made, "x", "y", "f.md"), "wvmadedeep\n");
+      await until(
+        () =>
+          rowOf("wvcopiedtop") !== undefined &&
+          rowOf("wvcopiedmid")?.count === 2 &&
+          rowOf("wvcopieddeep") !== undefined &&
+          rowOf("wvmadedeep") !== undefined,
+        "the words of the folders made in one step to show",
+        300_000,
+      );
+    } finally {
+      for (const d of [copied, made]) rmSync(d, { recursive: true, force: true });
+      rmSync(scratch, { recursive: true, force: true });
+    }
+    await until(
+      () => api.wordsScans().settled && rowOf("wvcopiedtop") === undefined,
+      "the words of the removed folders to go",
+      300_000,
+    );
   });
 });

@@ -136,6 +136,8 @@ export class EngineSession {
   readonly #deps: EngineSessionDeps;
   readonly #holder: PoolHolder<EnginePool, Snapshot>;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  #epoch = 0;
+  #dropping: Promise<void> = Promise.resolve();
   #waiters: Array<(reset: boolean) => void> = [];
   #running = false;
   #again = false;
@@ -393,8 +395,29 @@ export class EngineSession {
   /** A setting changed: drop the pool and snapshot; the next request builds afresh. */
   async reset(): Promise<void> {
     this.#deps.onLog(`pool: reset`);
-    await this.#holder.reset();
+    this.#epoch++;
+    const dropping = this.#holder.reset();
+    this.#dropping = dropping.then(
+      () => undefined,
+      () => undefined,
+    );
+    await dropping;
     this.#deps.onChange();
+  }
+
+  /** Counts the restarts of PanGloss: a read that began under another number was cut short by one. */
+  get epoch(): number {
+    return this.#epoch;
+  }
+
+  /**
+   * Resolves when PanGloss is not being restarted: a changed `pangloss.config.json` still being weighed, and a pool
+   * still being stopped, are waited for. A reader that starts then reads on the engines that stay.
+   */
+  async whenSettled(): Promise<void> {
+    if (this.#waiters.length > 0 || this.#running)
+      await new Promise<void>((done) => this.#waiters.push(() => done()));
+    await this.#dropping;
   }
 
   /**

@@ -99,10 +99,11 @@ export async function workspaceWordforms(
     });
     if (opts.signal?.aborted)
       return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
-    if (groups.length === 0) {
-      skipped.push(...found.skipped);
-      readErrors.push(...found.errors);
-    }
+    // The same files are read for every group: what could not be extracted is the same each time and counted once;
+    // a segmentation failure belongs to that group's segmenter, so it is kept from every group (once per file).
+    if (groups.length === 0) skipped.push(...found.skipped);
+    for (const e of found.errors)
+      if (!readErrors.some((x) => x.path === e.path && x.message === e.message)) readErrors.push(e);
     groups.push({ project, wordforms: found.wordforms });
   }
   // The cap is shared fairly: one word from each group in turn, so an early project cannot starve a later one.

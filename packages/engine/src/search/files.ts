@@ -53,11 +53,6 @@ export function patchExceedsLimits(files: number, bytes: number, limits: FileLim
   return files > maxFiles || bytes > maxTotalBytes;
 }
 
-/** A new folder with entries holds files the scan cannot know: read everything. An empty one holds none. */
-export function folderNeedsRescan(isDirectory: boolean, entries: number): boolean {
-  return isDirectory && entries > 0;
-}
-
 /**
  * Reads candidates in order within the limits, never reading what it leaves out, and counts each
  * kind of omission. A file that cannot be read is skipped (it went away between listing and reading).

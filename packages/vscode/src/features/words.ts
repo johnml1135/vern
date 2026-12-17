@@ -6,7 +6,6 @@ import {
   compileWordPattern,
   DEFAULT_MAX_WORDFORMS,
   DEFAULT_SEARCH_LIMITS,
-  folderNeedsRescan,
   type Occurrence,
   type PanGlossEngine,
   patchExceedsLimits,
@@ -82,6 +81,8 @@ export interface WordsDeps {
   /** Languages with an installed Hunspell pack, and whether the loaded PanGloss takes them. */
   dictionaryTags(): string[];
   dictionaryFlag(): boolean | Promise<boolean>;
+  /** PanGloss's restarts: `epoch` moves at each one, `settled` resolves when none is under way. */
+  engine: { epoch(): number; settled(): Promise<void> };
   onProjectChanged: vscode.Event<void>;
   log(line: string): void;
 }
@@ -114,6 +115,15 @@ export interface WordsFeature {
   provenance(): Promise<ReportProvenance>;
   /** A saved, renamed, deleted or new file made the shared scan stale and it was dropped. */
   onScanInvalidated: vscode.Event<void>;
+  /** Starts watching the disk for changes made outside VS Code; dispose stops it. Run it while a project is chosen. */
+  watchFiles(): vscode.Disposable;
+  /** Reads of the workspace begun so far, whole and patched (changed files only), and whether the view is stale while hidden. For tests (#470). */
+  scanCounts(): {
+    full: number;
+    patched: number;
+    staleHidden: boolean;
+    settled: boolean;
+  };
 }
 
 export interface ScopedFiles {
@@ -214,7 +224,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   let limited = false;
   /** Bytes of each file of the kept scan, for the total-bytes limit a patch must honour like a full read. */
   let sizes: ReadonlyMap<string, number> = new Map();
-  const scanFiles = async (
+  const scanOnce = async (
     signal: AbortSignal,
     only?: ReadonlySet<string>,
   ): Promise<
@@ -262,7 +272,43 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     };
   };
 
+  /**
+   * Reads while PanGloss is not being restarted. A read that a restart cut across (the engines it asked were stopped)
+   * is dropped and made again once PanGloss has settled, so a restart never leaves a scan short of words.
+   */
+  const scanFiles: typeof scanOnce = async (signal, only) => {
+    for (let attempt = 0; attempt < MAX_RESTARTED_READS; attempt++) {
+      await deps.engine.settled();
+      if (signal.aborted) break;
+      const epoch = deps.engine.epoch();
+      const r = await scanOnce(signal, only);
+      if (signal.aborted || deps.engine.epoch() === epoch) return r;
+    }
+    if (signal.aborted)
+      return { ok: false, error: { code: "cancelled", message: "word scan cancelled" } };
+    // PanGloss kept restarting: the view says so, and reads again by itself once it has settled.
+    void deps.engine.settled().then(() => {
+      clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        if (started && controller.view().errorCode === "engine_restarting")
+          void controller.refresh();
+      }, RETRY_AFTER_RESTARTS_MS);
+    });
+    return {
+      ok: false,
+      error: {
+        code: "engine_restarting",
+        message:
+          "PanGloss kept restarting while the words were read. Reading again once it has settled; or click Refresh.",
+      },
+    };
+  };
+
+  const counts = { full: 0, patched: 0 };
+  /** Files changed while the view was hidden: nothing is read until it is shown again. */
+  let staleHidden = false;
   const readWorkspace = async (signal: AbortSignal): Promise<Result<WorkspaceWords>> => {
+    counts.full++;
     const r = await scanFiles(signal);
     if (!r.ok) return r;
     uris = r.value.uris;
@@ -272,6 +318,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     return { ok: true, value: r.value.words };
   };
 
+  /** A read cut across by a PanGloss restart is made again this many times before the view says it could not read. */
+  const MAX_RESTARTED_READS = 3;
+  /** After that, the read is tried again this long after PanGloss has settled. */
+  const RETRY_AFTER_RESTARTS_MS = 1000;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   /** More changed files than this: read everything again rather than patch. */
   const MAX_PATCHED_FILES = 25;
   /** The scan kept up to date after saves, renames and deletes: only the changed files are read again. */
@@ -286,6 +337,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     });
     // The file limits cut this scan: which files the limits would keep now is only known by listing everything.
     if (limited) return noPatch("the file limits are in effect");
+    counts.patched++;
     const r = await scanFiles(signal, fsPaths);
     if (!r.ok) return r;
     // A full read began meanwhile: its `uris` are newer than anything this patch holds.
@@ -533,10 +585,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
           ? "Checking words..."
           : v.status === "idle"
             ? "Not read yet."
-            : v.languages.length === 0 && !v.coverage?.words.total
+            : v.languages.length === 0 && !v.coverage?.words.total && v.unreadable === 0
               ? say("No words found.")
               : v.coverage
-                ? say(coverageMessage(v.coverage, v.truncated))
+                ? say(coverageMessage(v.coverage, v.truncated, v.unreadable))
                 : undefined;
     void vscode.commands.executeCommand("setContext", "vern.words.filtered", filter.text !== "");
   }
@@ -577,31 +629,84 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const invalidator = new ScanInvalidator({
     known: () => [...uris.values()].map((u) => u.fsPath),
     invalidate(fsPaths, all) {
+      // A hidden view reads nothing: the scan is dropped (the Root finder and the report read again at their next use)
+      // and the view reads again when it is shown.
+      if (started && !treeView.visible) {
+        shared.reset();
+        // What the view shows is out of date and nobody sees it: it says so (not read yet) until it is shown again.
+        controller.invalidate();
+        staleHidden = true;
+        invalidated.fire();
+        return;
+      }
       const patched =
         !all &&
         fsPaths.size <= MAX_PATCHED_FILES &&
         shared.patch((base, signal) => patchWorkspace(base, fsPaths, signal), readWorkspace);
       if (!patched) shared.reset();
       invalidated.fire();
-      if (started) void (patched ? apply() : controller.refresh());
+      // The reset above already dropped the scan: a refresh that asked for a fresh read would drop the one the Root
+      // finder just began for the same event, and a burst would be read twice. `load` joins whichever read is current.
+      if (started) void (patched ? apply() : controller.load());
     },
   });
-  /** A file or folder appeared (or moved here): a file the scan would read is added, a folder means read everything. */
+  /**
+   * A file or folder appeared (or moved here): a file the scan would read is added; a folder, even an empty one, means
+   * read everything after the quiet second, for it may hold folders and files that raised no events of their own.
+   */
   async function appeared(uri: vscode.Uri): Promise<void> {
     if (deps.search.isScanned(uri)) return invalidator.created(uri.fsPath);
     try {
       if (
         deps.search.isScanned(uri, true) &&
-        folderNeedsRescan(
-          ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0,
-          // An empty folder holds nothing to read; files created in it arrive as their own events.
-          (await vscode.workspace.fs.readDirectory(uri)).length,
-        )
+        ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.Directory) !== 0
       )
         invalidator.everything();
     } catch {
       // Gone again: nothing to read.
     }
+  }
+
+  /**
+   * Files changed outside VS Code (a `git checkout`, a terminal, a file manager) raise no VS Code file events: this
+   * watcher feeds the same invalidator, so a burst of them is one update. It covers what the scan covers (the same
+   * `isScanned` test, so the same excluded folders and file types). It exists only while a project is chosen: it
+   * starts and stops with `ProjectScoped`, and since files changed while nothing watched, the first read after a
+   * start is a whole one.
+   */
+  function watchFiles(): vscode.Disposable {
+    shared.reset();
+    controller.invalidate();
+    started = false;
+    if (treeView.visible) ensureStarted();
+    const watcher = vscode.workspace.createFileSystemWatcher("**/*");
+    const changedOnDisk = (uri: vscode.Uri) => {
+      if (started && deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
+    };
+    const subs = [
+      watcher,
+      watcher.onDidChange(changedOnDisk),
+      watcher.onDidCreate((uri) => {
+        if (started) void appeared(uri);
+      }),
+      watcher.onDidDelete((uri) => {
+        if (!started) return;
+        // A file is a patch of its own path. A folder stands for the files under it, and which of them the last scan
+        // knew may not be settled yet (a read is in flight): so it is one read of everything.
+        if (deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
+        else if (deps.search.isScanned(uri, true)) invalidator.everything();
+      }),
+    ];
+    return {
+      dispose: () => {
+        for (const d of subs.reverse()) d.dispose();
+        // The project is lost: a read in flight is stopped, and nothing reads again until a project is chosen.
+        clearTimeout(retryTimer);
+        shared.reset();
+        controller.invalidate();
+        started = false;
+      },
+    };
   }
 
   context.subscriptions.push(
@@ -610,6 +715,21 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     invalidated,
     { dispose: () => invalidator.dispose() },
     vscode.workspace.onDidSaveTextDocument((d) => invalidator.touch([d.uri.fsPath])),
+    // A revert (or undo to the saved text) makes the editor's text the disk copy again without a save or a close.
+    vscode.workspace.onDidChangeTextDocument((e) => {
+      if (
+        started &&
+        e.contentChanges.length > 0 &&
+        !e.document.isDirty &&
+        e.document.uri.scheme === "file"
+      )
+        invalidator.touch([e.document.uri.fsPath]);
+    }),
+    // An open document's text stands in for its file (unsaved edits, or a file deleted while open): when it closes,
+    // the file is read as it is on disk.
+    vscode.workspace.onDidCloseTextDocument((d) => {
+      if (started && d.uri.scheme === "file") invalidator.touch([d.uri.fsPath]);
+    }),
     vscode.workspace.onDidDeleteFiles((e) => invalidator.touch(e.files.map((u) => u.fsPath))),
     vscode.workspace.onDidRenameFiles((e) => {
       invalidator.touch(e.files.map((f) => f.oldUri.fsPath));
@@ -618,9 +738,18 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     vscode.workspace.onDidCreateFiles((e) => {
       for (const f of e.files) void appeared(f);
     }),
+    { dispose: () => clearTimeout(retryTimer) },
+    { dispose: () => shared.reset() },
     { dispose: () => controller.dispose() },
     // Nothing is read until the view is first shown: a scan reads every file and may start serves.
-    treeView.onDidChangeVisibility((e) => e.visible && ensureStarted()),
+    treeView.onDidChangeVisibility((e) => {
+      if (!e.visible) return;
+      if (staleHidden) {
+        staleHidden = false;
+        started = true;
+        void controller.refresh();
+      } else ensureStarted();
+    }),
     deps.onProjectChanged(() => {
       shared.reset();
       controller.invalidate();
@@ -726,6 +855,13 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       });
     },
     onScanInvalidated: invalidated.event,
+    watchFiles,
+    scanCounts: () => ({
+      ...counts,
+      staleHidden,
+      // No changed file is waiting to be read and the view has finished what it was doing.
+      settled: !invalidator.pending && ["done", "error", "idle"].includes(controller.view().status),
+    }),
     createController: (changed) => new WordsController({ ...reading, changed }),
     reportController(scope, changed, stamp) {
       const keep =

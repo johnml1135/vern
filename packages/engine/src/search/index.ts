@@ -14,7 +14,6 @@ export {
   type FileCandidate,
   type FileLimits,
   type FileOmissions,
-  folderNeedsRescan,
   noOmissions,
   patchExceedsLimits,
   scanIsLimited,

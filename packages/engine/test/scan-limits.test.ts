@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_FILE_LIMITS,
-  folderNeedsRescan,
   noOmissions,
   patchExceedsLimits,
   scanIsLimited,
@@ -26,15 +25,5 @@ describe("patchExceedsLimits", () => {
     [1, maxTotalBytes + 1, true],
   ])("%d files, %d bytes -> %s", (n, bytes, want) => {
     expect(patchExceedsLimits(n, bytes)).toBe(want);
-  });
-});
-
-describe("folderNeedsRescan", () => {
-  it.each([
-    ["a file", false, 0, false],
-    ["an empty folder", true, 0, false],
-    ["a folder with something in it", true, 2, true],
-  ])("%s", (_n, isDirectory, entries, want) => {
-    expect(folderNeedsRescan(isDirectory, entries)).toBe(want);
   });
 });

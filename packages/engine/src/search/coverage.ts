@@ -4,11 +4,16 @@ import type { WorkspaceWords } from "./workspace-words.ts";
 /** What a word scan covered: distinct words kept of those found, files read of files listed. */
 export function scanCoverage(
   scan: Pick<WorkspaceWords, "groups" | "truncated" | "filesRead" | "filesOmitted">,
+  /** Files among those read whose words could not be read: they were not searched. */
+  unreadable = 0,
 ): SearchCoverage {
   const kept = scan.groups.reduce((n, g) => n + g.wordforms.size, 0);
   return {
     words: { searched: kept, total: kept + scan.truncated },
-    files: { searched: scan.filesRead.size, total: scan.filesRead.size + scan.filesOmitted },
+    files: {
+      searched: Math.max(0, scan.filesRead.size - unreadable),
+      total: scan.filesRead.size + scan.filesOmitted,
+    },
   };
 }
 

@@ -52,6 +52,35 @@ describe("workspaceWordforms", () => {
     expect(r.value.unrouted.get("m.xml")).toBe(1);
   });
 
+  it("keeps the read errors of every language group, so a failure in a later one is not lost", async () => {
+    const r = await workspaceWordforms([file], {
+      routing: {
+        catalog,
+        defaultProject: SWH,
+        sources: () => ({ default: "swh" }),
+        async segmenterOf(project) {
+          const e = new FakeEngine({ analyses: {}, known: [] });
+          await e.loadProject(project);
+          // The second language's serve dies; the first one is fine.
+          if (project === IND)
+            return {
+              ok: true,
+              value: Object.assign(Object.create(e), {
+                segment: async () => ({
+                  ok: false,
+                  error: { code: "exited", message: "server exited" },
+                }),
+              }),
+            };
+          return { ok: true, value: e };
+        },
+      },
+    });
+    if (!r.ok) throw new Error("unexpected");
+    expect(r.value.readErrors.map((e) => e.path)).toEqual(["m.xml"]);
+    expect(r.value.readErrors[0]?.message).toContain("server exited");
+  });
+
   it("shares one wordform cap and counts what it left out", async () => {
     const { r } = await run({ maxWordforms: 2 });
     if (!r.ok) throw new Error("unexpected");
