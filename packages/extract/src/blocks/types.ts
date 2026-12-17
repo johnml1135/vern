@@ -1,0 +1,76 @@
+import type { Extractor } from "../types.ts";
+
+/** How a text is cut into blocks and read. `whole` formats (XML, JSON, code, USFM) are one block. */
+export type BlockFormat =
+  | { readonly kind: "plain" }
+  | { readonly kind: "markdown" }
+  | { readonly kind: "fwmd" }
+  | {
+      readonly kind: "whole";
+      readonly extractor: Extractor;
+      /** Longer than this many characters: not read unless the caller says "check anyway". `Infinity`: always read. */
+      readonly limit: number;
+    };
+
+/**
+ * Why a block is not read unless the caller says "check anyway" (`ReadOptions.checkAnyway`). The UI shows a notice
+ * for it.
+ * - `line`: one line over `LONG_LINE_CHARS`, which can't be cut; it is a block of its own.
+ * - `block`: a block over `BLOCK_MAX_CHARS` that no safe cut was found in (not a fence or HTML block, which are scanned by line).
+ * - `file`: a whole-file format over its limit.
+ */
+export type Oversize = "line" | "block" | "file";
+
+/**
+ * A block that is never cut again and is not prose in Markdown: a fenced code block, HTML, or the front matter. Scanned by
+ * line, so it can be as long as the file; reading it costs no parse.
+ */
+export type BlockShape = "fence" | "html" | "front-matter";
+
+/** One block of a text: a stretch that is read, hashed and checked by itself. Blocks tile the text exactly. */
+export interface Block {
+  readonly start: number;
+  readonly end: number;
+  /** Names the block's reading: its text and everything the reading depends on. Equal keys read equal. */
+  readonly key: string;
+  readonly oversize?: Oversize;
+  readonly shape?: BlockShape;
+  /** Normalised labels of the link reference definitions the block uses (put before its text when it is read). */
+  readonly definitions: readonly string[];
+  /** Languages of the `:::` divs open where the block starts, outermost first (fwmd). */
+  readonly openDivs: readonly (string | undefined)[];
+}
+
+/** What one scan of a text found. Immutable; a new scan makes a new one. */
+export interface BlockOutline {
+  readonly format: BlockFormat;
+  readonly length: number;
+  readonly blocks: readonly Block[];
+  /** File offset where the front matter ends, 0 when there is none (Markdown, fwmd). */
+  readonly frontMatterEnd: number;
+  /** The front matter's `vernacular` and `analysis` tags (fwmd). */
+  readonly vernacular?: string | undefined;
+  readonly analysis?: string | undefined;
+  /** The index of the block holding `offset`. */
+  indexAt(offset: number): number;
+}
+
+/** Sizes and limits, with where each comes from. All are characters (UTF-16 units). */
+export const LIMITS = {
+  /** Text given to markdown-it at once (design.md: "chunks of about 16 KB"; round 2 B: every shape stays under 70 ms at 3.5x slower). */
+  chunkChars: 16 * 1024,
+  /** A chunk that is one block with nowhere to cut is doubled once, to this many times `chunkChars`, before the block is scanned by line. */
+  maxChunkGrowth: 2,
+  /** Hashing and scanning by line stop to let the host run after this many characters. */
+  stepChars: 16 * 1024,
+  /** A block longer than this is not read (`oversize: "block"`), unless it is a fence or HTML block. */
+  blockMaxChars: 64 * 1024,
+  /** A piece cut out of a long block is at least this long ... */
+  minPieceChars: 1024,
+  /** ... and at most about this long (the first cut point after it is taken). */
+  maxPieceChars: 12 * 1024,
+  /** One line over this is its own block, flagged `line` (design.md: "a single line over 100 KB can't be cut"). */
+  longLineChars: 100_000,
+  /** A whole-file format over this is not read unless asked (design.md: XML, JSON, code over 100 KB). */
+  wholeFileChars: 100_000,
+} as const;

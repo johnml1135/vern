@@ -72,3 +72,27 @@ the caret) and the shared extraction reader (`extractSource` once per version).
 
 - `Reader.forget(doc?)` (bumps an epoch, aborts what runs) serves `invalidate`.
 - `onRead` is a reader hook: the Guide needs the outline of a late read, and no caller is left to take it.
+
+## Block reading (the new layer, built in `packages/extract/src/blocks/`; nothing calls it yet)
+
+Step 1 of the text-work redesign (#453, #442). It is not wired to any feature yet, so everything above is still true of
+today's consumers. Steps 2 to 4 switch hover, the language lens, spell check, Words and Search to it and delete the readers
+they replace.
+
+- **A text source, not a string.** `TextSource` is `length`, `lineCount`, `offsetAt(line)`, `lineAt(offset)` and `text(fromLine, toLine)`.
+  VS Code answers `text` from `doc.getText(range)` and the offsets from `offsetAt` / `positionAt`; `stringSource(text)` serves a
+  file read from disk and the tests. A scan reads about 32 KB of lines at a time and never joins them.
+- **Scan** (`scanBlocks`, a generator that yields every few KB of work). Plain text is cut at blank lines. Markdown and fwmd are cut where
+  markdown-it starts a top-level block after a blank line, on text it is given in chunks of about 16 KB (the last two blocks of a chunk
+  are scanned again with the next). A block over a chunk is cut again at lines picked by their own content, except fences and HTML
+  blocks, which are scanned by line and never cut. Every other format (XML, JSON, code, USFM) is one block. The outline's blocks tile the text.
+- **Names.** A block's key is a 128-bit hash of its text, the format, the front matter's languages and the `:::` languages open where it
+  starts (fwmd), the link definitions it uses, and the caller's `context`. Equal keys read equal.
+- **Read** (`readBlock`, `readBlocks`). A block is read alone with the definitions it uses put before its text; spans have offsets in
+  the file, never in the definitions. Reading the blocks in order is how a whole file is defined to read: the tests compare it with
+  the extractors' `extract` (plain, Markdown, fwmd) span for span on seeded random documents and the repository's own Markdown. The known differences are
+  a table cut in pieces (same words, other `|`) and the few constructs where markdown-it, micromark and CommonMark disagree.
+- **Limits.** A line over 100,000 characters is a block of its own, not read unless `checkAnyway`; so is a block over 64 KB that has no cut point,
+  and a whole-file format over 100,000 characters (not USFM). The reading says `skipped` and gives an info diagnostic for the notice.
+- **Stopping.** `scanBlocks` and `readBlock` take an `AbortSignal` (the document record's, aborted on edit and close) and give up within a step,
+  returning `undefined`. `drive` runs a generator in 4.5 ms slices and gives the host a turn between them.

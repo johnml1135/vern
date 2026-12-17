@@ -270,13 +270,22 @@ interface DivRegion {
  * The `:::` divs of an fwmd file with the language each gives its content (R-L1-1): its own `lang=`, else the
  * enclosing div's. A fence with attributes opens a div, a bare one closes the innermost; an unclosed div runs to
  * the end of the file.
+ *
+ * `raw` may be one block of the file: `base` is the file offset of its first character (regions are in file offsets), and
+ * `open` the languages of the divs already open at its start, outermost first. `stack` is what is still open at its end.
  */
-function divRegions(raw: string, lang: Lang): DivRegion[] {
+function divRegions(
+  raw: string,
+  lang: Lang,
+  open: readonly SpanLang[] = [],
+  base = 0,
+): { regions: DivRegion[]; stack: SpanLang[] } {
   const out: DivRegion[] = [];
-  const stack: DivRegion[] = [];
+  const stack: DivRegion[] = open.map((l) => ({ start: -1, end: base + raw.length, lang: l }));
+  out.push(...stack);
   for (const m of raw.matchAll(/^[ \t]*:{3,}[ \t]*(.*?)[ \t]*$/gm)) {
     const rest = m[1] as string;
-    const at = m.index;
+    const at = base + m.index;
     if (rest === "") {
       const top = stack.pop();
       if (top) top.end = at;
@@ -289,13 +298,13 @@ function divRegions(raw: string, lang: Lang): DivRegion[] {
       (/(?:^|\s)\.a(?=\s|$)/.test(attrs) ? lang.analysis : undefined);
     const region = {
       start: at + m[0].length,
-      end: raw.length,
+      end: base + raw.length,
       lang: own ?? stack.at(-1)?.lang,
     };
     stack.push(region);
     out.push(region);
   }
-  return out;
+  return { regions: out, stack: stack.map((r) => r.lang) };
 }
 
 /** The language of each unit, as an index into `table`; which `[..]{..}` group it is in; and which markup units are dropped. */
@@ -433,15 +442,18 @@ function toSpans(u: Units, marked?: Marked): Span[] {
  * span in the tag's language (a bare `\tx` takes the front matter's `vernacular:`), as the word line of the old
  * `{.interlinear}` div was. Morpheme, gloss and translation tiers are not wordforms and are not read here.
  */
+const GLOSS_OPEN = /^[ \t>]*(`{3,}|~{3,})[ \t]*\{[^}\n]*\.gloss(?=[\s}])[^}\n]*\}[ \t]*$/;
+
 function glossTierSpans(
   raw: string,
   vernacular: string | undefined,
   from = 0,
   to = raw.length,
+  base = 0,
 ): Span[] {
   const spans: Span[] = [];
-  const open = /^[ \t>]*(`{3,}|~{3,})[ \t]*\{[^}\n]*\.gloss(?=[\s}])[^}\n]*\}[ \t]*$/;
-  let at = from;
+  const open = GLOSS_OPEN;
+  let at = from + base;
   let fence: string | undefined;
   for (const line of (from === 0 && to === raw.length ? raw : raw.slice(from, to)).split("\n")) {
     const text = line.endsWith("\r") ? line.slice(0, -1) : line;
@@ -568,7 +580,7 @@ export function* extractParts(
     const fm = fwmdFrontMatter(head.replace(/\r\n/g, "\n"));
     lang.vernacular = fm?.vernacular;
     lang.analysis = fm?.analysis;
-    divs = divRegions(raw, lang);
+    divs = divRegions(raw, lang).regions;
   }
   // One part ahead, so a text of a single part is parsed as it is, not copied.
   const bounds = partBounds(masked, minPart, fwmd);
@@ -577,33 +589,132 @@ export function* extractParts(
     const [from, to] = next.value;
     next = bounds.next();
     const text = from === 0 && to === masked.length ? masked : masked.slice(from, to);
-    const tree: Root = fromMarkdown(text, {
-      extensions: [gfmTable()],
-      mdastExtensions: [gfmTableFromMarkdown()],
-    });
-    const c = new Collector(text, from + shift, raw.length);
-    c.walk(tree);
-    const spans: Span[] = [];
-    for (const items of c.blocks) {
-      if (fwmd) {
-        let k = 0;
-        while (k < items.n && items.kind[k] !== TEXT) k++;
-        const at = k < items.n ? items.raw[k] : undefined;
-        const div =
-          at === undefined ? undefined : divs.findLast((d) => d.start <= at && at < d.end);
-        for (const span of toSpans(items, applyFwmdSpans(items, lang, div?.lang, c.diagnostics)))
-          spans.push(span);
-      } else {
-        for (const span of toSpans(items)) spans.push(span);
-      }
-    }
+    const part = readMasked(text, from + shift, raw.length, fwmd, lang, divs);
+    const spans = part.spans;
     // The gloss tiers of this part: a cut never falls inside a fence, so each fence is read whole in one part.
     if (fwmd)
       for (const span of glossTierSpans(raw, lang.vernacular, from + shift, to + shift))
         spans.push(span);
     if (fwmd) spans.sort((a, b) => a.raw[0] - b.raw[0]);
-    yield { spans, diagnostics: c.diagnostics };
+    yield part;
   }
+}
+
+/**
+ * The prose spans of `text`, already masked (front matter and `:::` lines blanked), whose first character is at file
+ * offset `base`; `divs` give the languages of fwmd regions, in file offsets.
+ */
+function readMasked(
+  text: string,
+  base: number,
+  fileLength: number,
+  fwmd: boolean,
+  lang: Lang,
+  divs: readonly DivRegion[],
+): Extraction {
+  const tree: Root = fromMarkdown(text, {
+    extensions: [gfmTable()],
+    mdastExtensions: [gfmTableFromMarkdown()],
+  });
+  const c = new Collector(text, base, fileLength);
+  c.walk(tree);
+  const spans: Span[] = [];
+  for (const items of c.blocks) {
+    if (fwmd) {
+      let k = 0;
+      while (k < items.n && items.kind[k] !== TEXT) k++;
+      const at = k < items.n ? items.raw[k] : undefined;
+      const div = at === undefined ? undefined : divs.findLast((d) => d.start <= at && at < d.end);
+      for (const span of toSpans(items, applyFwmdSpans(items, lang, div?.lang, c.diagnostics)))
+        spans.push(span);
+    } else {
+      for (const span of toSpans(items)) spans.push(span);
+    }
+  }
+  return { spans, diagnostics: c.diagnostics };
+}
+
+/** One block of a file, as the block reader finds it (`blocks/`). */
+export interface MarkdownBlock {
+  /** The block's text as it is in the file: with the byte order mark, front matter and `:::` lines if it holds them. */
+  readonly text: string;
+  /** File offset of `text`'s first character. */
+  readonly start: number;
+  readonly fileLength: number;
+  readonly fwmd: boolean;
+  /** File offset where the front matter ends (`bomLength` counted in), 0 when the file has none. */
+  readonly frontMatterEnd: number;
+  readonly vernacular?: string | undefined;
+  readonly analysis?: string | undefined;
+  /** Languages of the `:::` divs open where the block starts, outermost first. */
+  readonly openDivs: readonly (string | undefined)[];
+  /** Normalised labels of the link reference definitions the block uses; put before its text when it is read. */
+  readonly definitions: readonly string[];
+}
+
+/**
+ * What `extractParts` finds in one block, with offsets in the file: the block is read alone, with the definitions it
+ * uses put **before** its text (one put after is swallowed by an unclosed fence or html block). The definitions' own
+ * characters never reach a span, so no offset points into them.
+ */
+export function readMarkdownBlock(block: MarkdownBlock): Extraction {
+  const shift = block.start === 0 ? bomLength(block.text) : 0;
+  const base = block.start + shift;
+  let body = block.text.slice(shift);
+  const fm = block.frontMatterEnd - base;
+  if (fm > 0) body = blank(body.slice(0, fm)) + body.slice(fm);
+  const masked = block.fwmd ? body.replace(/^[ \t]*:::.*$/gm, blank) : body;
+  const lang: Lang = { vernacular: block.vernacular, analysis: block.analysis };
+  const divs = block.fwmd ? divRegions(body, lang, block.openDivs, base).regions : [];
+  const head =
+    block.definitions.length > 0 ? `${block.definitions.map(definitionOf).join("\n")}\n\n` : "";
+  const part = readMasked(
+    head + masked,
+    base - head.length,
+    block.fileLength,
+    block.fwmd,
+    lang,
+    divs,
+  );
+  if (block.fwmd) {
+    for (const span of glossTierSpans(body, lang.vernacular, 0, body.length, base))
+      part.spans.push(span);
+    part.spans.sort((a, b) => a.raw[0] - b.raw[0]);
+  }
+  return part;
+}
+
+/**
+ * What a fenced block or HTML block gives: nothing in Markdown (code and markup are not prose), and in fwmd the `\tx`
+ * tiers of a gloss fence. A block that does not open with a gloss fence is empty without being read, so a fence as long
+ * as the file costs nothing. `first` is the block's first line; `text` is called only when it opens a gloss.
+ */
+export function readScannedBlock(
+  first: string,
+  text: () => string | undefined,
+  start: number,
+  fwmd: boolean,
+  vernacular: string | undefined,
+): Extraction | undefined {
+  if (!fwmd || !GLOSS_OPEN.test(first.replace(/[\r\n]+$/, "")))
+    return { spans: [], diagnostics: [] };
+  const body = text();
+  if (body === undefined) return undefined;
+  return { spans: glossTierSpans(body, vernacular, 0, body.length, start), diagnostics: [] };
+}
+
+/** The languages of the `:::` divs still open after `text`, when the ones in `open` were open before it. */
+export function divStackAfter(
+  text: string,
+  lang: { vernacular?: string | undefined; analysis?: string | undefined },
+  open: readonly (string | undefined)[],
+): (string | undefined)[] {
+  return divRegions(text, lang, open).stack;
+}
+
+/** A definition of `label` for a block to be read with: what it points at is never read. */
+function definitionOf(label: string): string {
+  return `[${label}]: <x>`;
 }
 
 function makeExtractor(id: string, kind: string, fwmd: boolean): Extractor {

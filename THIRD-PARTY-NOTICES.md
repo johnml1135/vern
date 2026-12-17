@@ -26,6 +26,9 @@ The vern extension bundles or ships the components below. Each is MIT-licensed e
 - mdast-util-from-markdown 2.1.0, mdast-util-gfm-table 2.0.1, micromark-extension-gfm-table 2.1.2, decode-named-character-reference 1.3.0
   Source: https://github.com/syntax-tree/mdast-util-from-markdown and the other repositories under github.com/syntax-tree, github.com/micromark and github.com/wooorm
   Copyright (c) Titus Wormer <tituswormer@gmail.com>
+- markdown-it 14.3.4 (finds where Markdown blocks start; `packages/extract/src/blocks/`), with linkify-it 5.0.4, mdurl 2.1.0, uc.micro 2.1.0, punycode.js 2.3.1 and entities 4.5.0 (BSD-2-Clause, text below)
+  Source: https://github.com/markdown-it/markdown-it and the other repositories under github.com/markdown-it, github.com/mathiasbynens/punycode.js, github.com/fb55/entities
+  Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin (markdown-it, mdurl); Copyright (c) 2015 Vitaly Puzrin (linkify-it); Copyright Mathias Bynens (uc.micro, punycode.js); Copyright (c) Felix Böhm (entities)
 - USFM marker definitions: `markers-3.1.json` from paranext/usfm-tools, vendored in `packages/extract/vendor/usfm-tools/` (commit e33ce54d1d66564898369c0a250108894bcf060f); `usfm-markers.generated.ts` is generated from it
   Source: https://github.com/paranext/usfm-tools
   Copyright (c) 2025 SIL Global and United Bible Societies.
