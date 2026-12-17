@@ -1,6 +1,7 @@
 import * as assert from "node:assert";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -82,25 +83,39 @@ suite("vern Ignore word in a real window", () => {
       sections.push(`## Words ${i}\n`, `The form [taga]{.v} and [tada]{.v} and [ga]{.v}.`, "");
     mkdirSync(join(folder, "out"), { recursive: true });
     writeFileSync(file, sections.join("\n"));
+    let before: string | undefined;
     try {
+      before = vscode.workspace
+        .getConfiguration("vern")
+        .inspect<string>("pangloss.path")?.globalValue;
       await setSetting("pangloss.path", proxy);
       await vscode.commands.executeCommand("vern.pickProject", { path: witness });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
       const uri = vscode.Uri.file(file);
       await vscode.window.showTextDocument(uri, { preview: false });
       await until(() => api.spellFindings(uri).length === 300, "300 findings of tada", 200_000);
-      const before = api.spellFindings(uri);
-      assert.ok(before.every((f) => f.word === "tada"));
+      const found = api.spellFindings(uri);
+      assert.ok(found.every((f) => f.word === "tada"));
       // Quiet first: the counts below start once PanGloss has been asked nothing for 3 s.
       for (let last = -1; last !== checks(); await sleep(3000)) last = checks();
       const asked = checks();
       const clickAt = Date.now();
       assert.ok(asked > 0, "the check was asked");
 
-      await vscode.commands.executeCommand("vern.spell.ignoreWord", uri, before[0]?.lang, "tada");
-      await until(() => api.spellFindings(uri).length === 0, "the squiggles to go", 10_000);
-      // The watcher sees Vern's own append a moment later; a full recheck would send the document again.
-      await sleep(6000);
+      // A watcher of the test's own on the same files: it tells when the change event has reached the extension host.
+      let events = 0;
+      const mine = vscode.workspace.createFileSystemWatcher("**/.pangloss/ignore.*.txt");
+      mine.onDidChange(() => events++);
+      mine.onDidCreate(() => events++);
+      try {
+        await vscode.commands.executeCommand("vern.spell.ignoreWord", uri, found[0]?.lang, "tada");
+        await until(() => api.spellFindings(uri).length === 0, "the squiggles to go", 10_000);
+        await until(() => events > 0, "the list file's change event", 60_000);
+        // Vern's own handler of that event is asynchronous: give it a moment to act on it.
+        await sleep(1500);
+      } finally {
+        mine.dispose();
+      }
       assert.strictEqual(api.spellFindings(uri).length, 0);
       const timeline = readFileSync(log, "utf8").split("\n").filter(Boolean).slice(asked);
       console.log(
@@ -115,8 +130,11 @@ suite("vern Ignore word in a real window", () => {
       rmSync(join(folder, "out"), { recursive: true, force: true });
       rmSync(dir, { recursive: true, force: true });
       // The list file the click wrote is not tracked: the workspace guard (#269) wants the workspace as found.
-      for (const f of readdirSync(lists).filter((n) => /^ignore\..+\.txt$/.test(n)))
-        rmSync(join(lists, f), { force: true });
+      if (existsSync(lists))
+        for (const f of readdirSync(lists).filter((n) => /^ignore\..+\.txt$/.test(n)))
+          rmSync(join(lists, f), { force: true });
+      // The test's PanGloss proxy must not outlive it.
+      await setSetting("pangloss.path", before);
     }
   });
 });
