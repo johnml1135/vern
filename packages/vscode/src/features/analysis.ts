@@ -60,6 +60,8 @@ export interface AnalysisFeature {
   lastSelection(): SelectionState | undefined;
   /** Forget every computed result: the engine or its settings changed. */
   invalidate(): void;
+  /** The project was closed (#494): the panel is closed and the last results are forgotten. */
+  close(): void;
   /** Whether `vern.analysis.documentSelector` matches the document: the documents Vern reads as vernacular. */
   isVernDocument(doc: vscode.TextDocument): boolean;
   /** Every vernacular word of the document with its project, quietly (a failure is logged, never shown). Empty when cancelled. */
@@ -537,5 +539,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     lastAnalysis: () => last,
     lastSelection: () => controller.state.selection,
     invalidate: () => controller.invalidate(),
+    close: () => {
+      followLatest.cancel();
+      panel?.dispose();
+      last = undefined;
+      controller.invalidate();
+    },
   };
 }

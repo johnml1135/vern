@@ -5,11 +5,17 @@
  * "has a project" condition of its own for something it starts.
  */
 
-/** The one rule: the workspace's saved project, or any project listed in `vern.grammarProjects`. */
+/**
+ * The one rule: the workspace's saved project, or any project listed in `vern.grammarProjects`. A workspace that was
+ * closed (#494) has none until a project is chosen again, whatever the setting lists: the setting belongs to the
+ * person or team who wrote it and is never edited, so the close is remembered in the workspace's own state.
+ */
 export function projectChosen(
   saved: string | undefined,
   grammarProjects: readonly string[] | undefined,
+  closed = false,
 ): boolean {
+  if (closed) return false;
   return Boolean(saved?.trim()) || (grammarProjects ?? []).some((p) => p.trim() !== "");
 }
 

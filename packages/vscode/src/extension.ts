@@ -24,6 +24,7 @@ import {
   sweepPartialBackups,
 } from "./backup.ts";
 import { locateBinary, pinnedVersion, resolveBinary } from "./binary.ts";
+import { ProjectLifecycle } from "./close-project.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
@@ -67,6 +68,9 @@ import { notifyUnsaved } from "./unsaved-notice.ts";
 import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
 
 const PROJECT_KEY = "vern.project";
+const CLOSE_LABEL = "Close the FieldWorks project";
+/** Set by "Close project" (#494): this workspace has no project until one is chosen again, whatever `vern.grammarProjects` lists. */
+const CLOSED_KEY = "vern.projectClosed";
 /** The folder a person last browsed to when the projects folder had nothing (global state, never a setting). */
 const CHOSEN_FOLDER_KEY = "vern.chosenProjectsFolder";
 
@@ -255,6 +259,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const engineReady = new vscode.EventEmitter<void>();
   context.subscriptions.push(projectChanged, engineReady);
   const project = () => state.get<string>(PROJECT_KEY);
+  const closed = () => state.get<boolean>(CLOSED_KEY) === true;
+  /** The projects of `vern.grammarProjects`; none while the workspace is closed (the setting is never edited, #494). */
+  const listedProjects = (): string[] =>
+    closed()
+      ? []
+      : (vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? []);
+  const isChosen = () => projectChosen(project(), listedProjects(), closed());
   const cachedPath = () => session.project?.cachedPath;
   const engineState = (): EngineState => {
     const cached = cachedPath();
@@ -359,8 +370,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** Makes the open extras equal `vern.grammarProjects` (opens a cached copy each, never starts a serve). */
   async function syncExtras(): Promise<void> {
     await restoring;
-    const configured =
-      vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+    const configured = listedProjects();
     if (configured.length > 0 || extraProjects.length > 0)
       extraProjects = await grammarProjects.sync(configured);
     trackExtras();
@@ -519,6 +529,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return pick;
       },
     ),
+    vscode.commands.registerCommand("vern.closeProject", closeProject),
     vscode.commands.registerCommand("vern.reloadProject", async () => {
       await syncExtras();
       if (!session.project && extraProjects.length === 0) {
@@ -727,8 +738,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       () => engineReady.fire(),
       (e: unknown) => output.appendLine(`Vern: cannot open grammar projects: ${String(e)}`),
     );
-  const listedProjects = () =>
-    vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
 
   const statusItems = (): vscode.Disposable => {
     statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
@@ -758,7 +767,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(scoped);
   const syncScoped = () => {
     const wasRunning = scoped.running;
-    scoped.update(projectChosen(project(), listedProjects()));
+    scoped.update(isChosen());
+    void vscode.commands.executeCommand("setContext", "vern.projectChosen", isChosen());
     if (scoped.running && !wasRunning) {
       sweepBackups();
       void noticeLegacyLists({
@@ -780,10 +790,50 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   );
 
   async function openPicked(path: string): Promise<boolean> {
-    if (!(await session.open(path))) return false;
-    await state.update(PROJECT_KEY, path);
-    syncScoped();
-    return true;
+    // After a close and before this pick, nothing else runs (a pick waits for a close in progress and the reverse).
+    return lifecycle.serial(async () => {
+      if (!(await session.open(path))) return false;
+      const wasClosed = closed();
+      await state.update(PROJECT_KEY, path);
+      await state.update(CLOSED_KEY, undefined);
+      syncScoped();
+      // A project listed in `vern.grammarProjects` comes back with the pick, as at start.
+      if (wasClosed) resync();
+      return true;
+    });
+  }
+
+  /** Lets the chosen project go (#494); see close-project.ts for the order. */
+  const lifecycle: ProjectLifecycle = new ProjectLifecycle(
+    {
+      remember: async () => {
+        // A restore that is still opening the saved project finishes first, so it cannot set it again.
+        await restoring;
+        closingCopy = session.project?.cachedPath;
+        await state.update(PROJECT_KEY, undefined);
+        await state.update(CLOSED_KEY, true);
+      },
+      stopScoped: () => syncScoped(),
+      releaseOpen: () => session.close(),
+      releaseExtras: async () => {
+        extraProjects = await grammarProjects.sync([]);
+        trackExtras();
+      },
+      stopEngines: () => engineSession.reset(),
+      forgetAnswers: async () => {
+        for (const n of lexiconNotices.list()) lexiconNotices.forget(n.project);
+        engineHint.recovered();
+        await clearAnswersOf(closingCopy ?? "");
+        analysis?.close();
+      },
+    },
+    isChosen,
+  );
+  let closingCopy: string | undefined;
+
+  /** "Close project": true when a project was closed, false when none was chosen. */
+  async function closeProject(): Promise<boolean> {
+    return lifecycle.close();
   }
 
   /** `project/` folders of downloaded samples: extension storage plus any folder a download was sent to (#296). */
@@ -935,11 +985,23 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const quickPickUi: ChoiceUi = {
     warn: async (message, ...buttons) => vscode.window.showWarningMessage(message, ...buttons),
     pick: async (projects, cur) => {
-      const item = await vscode.window.showQuickPick(
-        pickerRows(projects, cur).map((r) => ({ ...r })),
-        { placeHolder: "Pick a FieldWorks project (read only)" },
-      );
-      return item?.value;
+      // The one place a person chooses a project also lets them close it (#494); the row shows only while one is chosen.
+      const close = { label: CLOSE_LABEL, value: undefined as undefined, close: true };
+      const rows: {
+        label: string;
+        description?: string;
+        detail?: string;
+        value?: unknown;
+        close?: boolean;
+      }[] = [...pickerRows(projects, cur).map((r) => ({ ...r })), ...(isChosen() ? [close] : [])];
+      const item = await vscode.window.showQuickPick(rows, {
+        placeHolder: "Pick a FieldWorks project (read only)",
+      });
+      if (item?.close) {
+        void vscode.commands.executeCommand("vern.closeProject");
+        return undefined;
+      }
+      return item?.value as Awaited<ReturnType<ChoiceUi["pick"]>>;
     },
     browse: async () => {
       // A dialog that takes files and folders shows folders only on Linux and Windows, so the person says which.
@@ -978,6 +1040,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
 
   const words = registerWords(context, {
+    chosen: isChosen,
     search,
     languages,
     catalog: currentCatalog,

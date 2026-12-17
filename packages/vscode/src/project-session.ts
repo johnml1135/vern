@@ -163,6 +163,15 @@ export class ProjectSession implements vscode.Disposable {
     this.timer.unref();
   }
 
+  /** Lets the open project go: no copy, index, watcher, poll or pending change is kept (#494). The files are not touched. */
+  close(): void {
+    this.dispose();
+    this.project = undefined;
+    this.index = undefined;
+    this.reloadPending = false;
+    this.tracker.reset();
+  }
+
   dispose(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;

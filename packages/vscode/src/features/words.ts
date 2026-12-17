@@ -84,6 +84,8 @@ export interface WordsDeps {
   /** PanGloss's restarts: `epoch` moves at each one, `settled` resolves when none is under way. */
   engine: { epoch(): number; settled(): Promise<void> };
   onProjectChanged: vscode.Event<void>;
+  /** Whether a project is chosen; with none the view reads nothing and shows its first-use text (#494). */
+  chosen(): boolean;
   log(line: string): void;
 }
 
@@ -619,7 +621,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
 
   let started = false;
   const ensureStarted = () => {
-    if (started || controller.view().status !== "idle") return;
+    if (started || controller.view().status !== "idle" || !deps.chosen()) return;
     started = true;
     void controller.refresh();
   };

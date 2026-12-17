@@ -94,3 +94,15 @@ describe("ProjectScoped", () => {
     expect(live.n).toBe(3);
   });
 });
+
+describe("projectChosen after a close (#494)", () => {
+  it("is false for a closed workspace even when the setting lists projects", () => {
+    expect(projectChosen("a.fwdata", ["b.fwdata"], true)).toBe(false);
+    expect(projectChosen(undefined, ["b.fwdata"], true)).toBe(false);
+  });
+  it("is unchanged when not closed", () => {
+    expect(projectChosen("a.fwdata", [], false)).toBe(true);
+    expect(projectChosen(undefined, ["b.fwdata"])).toBe(true);
+    expect(projectChosen(undefined, [])).toBe(false);
+  });
+});
