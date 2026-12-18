@@ -16,7 +16,7 @@ For example `... refused the suggest request: "costTable": missing field `schema
 
 - Nothing changes in your files and your text is safe. Spell checking (the underlines) keeps working; only suggestions are affected.
 - Copy the message and file an issue on johnml1135/vern with it, with your Vern and PanGloss versions (`Vern: Show Output`). It means Vern sent something PanGloss does not accept, which is a Vern bug.
-- To stop the suggestions being weighed by typing slips while it is fixed, unset `vern.spell.keyboard` for the language. A language Vern maps to a keyboard still gets that keyboard's table, so choose a layout in the setting only where you want one; a language with none mapped sends no cost table at all.
+- To stop the suggestions being weighed by typing slips while it is fixed, unset `vern.spell.keyboard` for the language. A language PanGloss maps to a keyboard still gets that keyboard's table, so choose a layout in the setting only where you want one; a language with none mapped sends no cost table at all.
 
 ## How the picture is made
 

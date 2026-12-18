@@ -10,6 +10,8 @@ import type {
   CheckVerdict,
   EngineState,
   InventoryOutcome,
+  KeyboardCostTable,
+  KeyboardCostTableRequest,
   LexiconReport,
   RequestOptions,
   Result,
@@ -398,6 +400,17 @@ class PooledEngine implements PanGlossEngine {
 
   lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>> {
     return this.#pool.use(this.#project, (e) => e.lexicon(doc, opts));
+  }
+
+  keyboardCostTable(
+    request: KeyboardCostTableRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<KeyboardCostTable>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.keyboardCostTable
+        ? e.keyboardCostTable(request, opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable")),
+    );
   }
 
   dispose(): Promise<void> {

@@ -1,4 +1,5 @@
 import { callCheckStamped, type PanGlossEngine } from "./engine.ts";
+import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import type {
   AnalysisDetail,
@@ -8,6 +9,8 @@ import type {
   CheckVerdict,
   EngineState,
   InventoryOutcome,
+  KeyboardCostTable,
+  KeyboardCostTableRequest,
   LexiconReport,
   RequestOptions,
   Result,
@@ -118,6 +121,16 @@ export class CachingEngine implements PanGlossEngine {
 
   inventory(opts?: RequestOptions): Promise<Result<InventoryOutcome>> {
     return this.#inner.inventory(opts);
+  }
+
+  /** A keyboard's table depends on no grammar and no lexicon: nothing here is remembered or dropped for it. */
+  keyboardCostTable(
+    request: KeyboardCostTableRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<KeyboardCostTable>> {
+    return this.#inner.keyboardCostTable
+      ? this.#inner.keyboardCostTable(request, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable"));
   }
 
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */

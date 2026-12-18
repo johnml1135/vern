@@ -9,15 +9,13 @@ import { describe, expect, it } from "vitest";
 import { addSpellingMarks } from "../../../../scripts/witness-copy.mjs";
 import { parseTranscript } from "../../src/fake-pangloss.ts";
 import {
-  buildCostTable,
-  bundledLayout,
   confirmWord,
-  describeHasCostTable,
   describeHasStemClasses,
   ServeClient,
   ServeEngine,
   type ServeError,
   screenMorphemes,
+  supportsOp,
 } from "../../src/index.ts";
 
 // Runs only when PANGLOSS_BIN points at a real pangloss binary (see AGENTS.md).
@@ -80,23 +78,24 @@ describe.skipIf(!bin || !fwdata)("live ServeEngine", () => {
 });
 
 describe.skipIf(!bin || !fwdata)("live suggest with a cost table (#301)", () => {
-  // The normal path: the describe fact switches `costTable` on, `ServeEngine` sends the generated table, PanGloss
-  // takes it. A table PanGloss refuses comes back as `bad_request`, so an `ok` answer shows it was sent and accepted.
-  it("sends the generated table end to end and gets no bad_request", async (ctx) => {
-    const describe = JSON.parse(execFileSync(bin as string, ["--describe"], { encoding: "utf8" }));
-    if (!describeHasCostTable(describe)) return ctx.skip();
-    const layout = bundledLayout("fr-windows");
-    if (!layout) throw new Error("no fr-windows layout");
+  // The normal path: `ready.capabilities` lists `keyboardCostTable`, PanGloss builds the table, `suggest` takes it
+  // unchanged. A table PanGloss refuses comes back as `bad_request`, so an `ok` answer shows it was accepted.
+  it("asks PanGloss for a table, sends it to suggest and gets no bad_request", async (ctx) => {
     const engine = new ServeEngine({
       command: bin as string,
       readyTimeoutMs: 60_000,
       guess: false,
-      costTable: true,
     });
     try {
       expect(await engine.loadProject(fwdata as string)).toEqual({ ok: true, value: undefined });
+      if (!supportsOp(engine, "keyboardCostTable")) return ctx.skip();
+      const kb = await engine.keyboardCostTable({ layout: "fr-windows" });
+      if (!kb.ok) throw new Error(`${kb.error.code}: ${kb.error.message}`);
+      expect(kb.value).toMatchObject({ layout: "fr-windows", chosenBy: "layout" });
+      const unknown = await engine.keyboardCostTable({ language: "sw" });
+      expect(unknown.ok ? "ok" : unknown.error.code).toBe("unknown_keyboard");
       const r = await engine.suggest("taga", {
-        costTable: buildCostTable(layout),
+        costTable: kb.value.costTable,
         maxSuggestions: 5,
       });
       expect(r.ok ? "ok" : `${r.error.code}: ${r.error.message}`).toBe("ok");

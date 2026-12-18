@@ -1,6 +1,6 @@
 # Typing costs: learning typo costs from the user's own typing (2026-12-09)
 
-Design for issue #112. Docs only, not built (owner 2026-12-09). Builds on [correction-data.md](correction-data.md) (user scope, caps, export), the keyboard prior of #111 (`packages/engine/src/keyboard/cost-table.ts`, `costs.ts`) and PanGloss ADR 0022 (`pangloss.costTable/1`, PanGloss #1058). Literature is cited from memory of the papers; numbers I could not re-read are not quoted (see Sources).
+Design for issue #112. Docs only, not built (owner 2026-12-09). Builds on [correction-data.md](correction-data.md) (user scope, caps, export), the keyboard prior of #111 (now built by PanGloss: `keyboardCostTable`, v0.44.0, #448) and PanGloss ADR 0022 (`pangloss.costTable/1`, PanGloss #1058). Literature is cited from memory of the papers; numbers I could not re-read are not quoted (see Sources).
 
 ## Premise
 
@@ -47,7 +47,7 @@ Exponential, one timestamp per file, applied lazily: before every write and ever
 
 ## 5. Blending counts with the keyboard prior into a costTable
 
-Let `P` be the keyboard table (`buildCostTable`). Its cost `c0(k)` is the listed cost, else the operation's default `d_op` from `defaultCosts` (sub, ins, del 1.0; trans 0.8) and `rho_def` a reference error rate for an unlisted pair, 1e-3 [est]. A cost is read as a rate: `rate = rho_def^cost`, so cost 1 is `rho_def` (a trans at 0.8 reads as a higher rate, by the same formula) and cost 0.5 is 0.032. For an operation on grapheme(s) `k` with decayed count `n_k` and exposure `e_k`:
+Let `P` be the keyboard table (PanGloss `keyboardCostTable`). Its cost `c0(k)` is the listed cost, else the operation's default `d_op` from `defaultCosts` (sub, ins, del 1.0; trans 0.8) and `rho_def` a reference error rate for an unlisted pair, 1e-3 [est]. A cost is read as a rate: `rate = rho_def^cost`, so cost 1 is `rho_def` (a trans at 0.8 reads as a higher rate, by the same formula) and cost 0.5 is 0.032. For an operation on grapheme(s) `k` with decayed count `n_k` and exposure `e_k`:
 
 ```
 prior_rate = rho_def ^ c0(k)              (c0 = d_op if k not in P)

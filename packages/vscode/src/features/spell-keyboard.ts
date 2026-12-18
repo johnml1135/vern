@@ -1,13 +1,19 @@
 import { readFile } from "node:fs/promises";
 import { type CostTable, KeyboardImportError } from "@vern/engine";
 import * as vscode from "vscode";
-import { SpellKeyboard } from "../spell-keyboard.ts";
+import { type KeyboardAsker, SpellKeyboard } from "../spell-keyboard.ts";
 
 export interface SpellKeyboardFeature {
-  /** The cost table of a project's language; the engine sends it only to a PanGloss that advertises support. */
-  costTable(project: string, lang: string | undefined): CostTable | undefined;
-  /** Show the keyboard resolved for a language in the status bar (undefined hides it). */
-  show(lang: string | undefined): void;
+  /**
+   * The cost table of a language, asked of the project's PanGloss (`keyboardCostTable`) and kept by its version;
+   * undefined when none is named for the language or this PanGloss builds none.
+   */
+  costTable(engine: KeyboardAsker, lang: string | undefined): Promise<CostTable | undefined>;
+  /**
+   * Show the keyboard of a language in the status bar (undefined hides it). With the project's `engine` the keyboard
+   * is asked of PanGloss now, so the bar names it before a suggestion is asked for.
+   */
+  show(lang: string | undefined, engine?: KeyboardAsker): void;
 }
 
 const IMPORT = "vern.spell.importKeyman";
@@ -27,18 +33,32 @@ export function register(
     storageDir: context.globalStorageUri.fsPath,
     setting: () => config().get<Record<string, string>>("keyboard"),
     log: deps.log,
+    warn: (message) => void vscode.window.showWarningMessage(message),
+    onResolved: (lang) => {
+      if (lang === shown) show(lang);
+    },
   });
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 48);
   item.command = IMPORT;
   let shown: string | undefined;
+  // The engine the label was last asked of, so a changed setting can ask it again.
+  let asked: KeyboardAsker | undefined;
 
-  const show = (lang: string | undefined) => {
+  const show = (lang: string | undefined, engine?: KeyboardAsker) => {
     shown = lang;
+    if (engine) asked = engine;
     if (lang === undefined) return item.hide();
     const l = kb.label(lang);
     item.text = l.text;
     item.tooltip = l.tooltip;
     item.show();
+    // The answer is cached by PanGloss version, so this asks once; it names the keyboard on the bar.
+    if (engine) void kb.costTable(engine, lang);
+  };
+
+  const refresh = () => {
+    kb.forget();
+    show(shown, asked);
   };
 
   async function importKeyman(): Promise<void> {
@@ -69,7 +89,8 @@ export function register(
         );
       }
       deps.onChange();
-      show(lang?.trim() || shown);
+      shown = lang?.trim() || shown;
+      refresh();
     } catch (e) {
       if (!(e instanceof KeyboardImportError)) throw e;
       deps.log(`keyboard import refused: ${e.message}`);
@@ -82,10 +103,10 @@ export function register(
     vscode.commands.registerCommand(IMPORT, importKeyman),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.spell.keyboard")) {
-        show(shown);
+        refresh();
         deps.onChange();
       }
     }),
   );
-  return { costTable: (project, lang) => kb.costTable(project, lang), show };
+  return { costTable: (engine, lang) => kb.costTable(engine, lang), show };
 }

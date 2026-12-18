@@ -9,8 +9,12 @@ import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  CostTable,
   EngineState,
   InventoryOutcome,
+  KeyboardCostTable,
+  KeyboardCostTableRequest,
+  KmxRecovery,
   LexiconReport,
   ReadyDiagnostic,
   RequestOptions,
@@ -47,7 +51,24 @@ const withInfo = (c: FakeStemChoice): StemChoice => ({
     ),
 });
 
+/** A layout the fake's `keyboardCostTable` knows: the CLDR id and name, the languages mapped to it. */
+export interface FakeKeyboard {
+  layout: string;
+  layoutName: string;
+  /** BCP 47 tags whose default layout this is (an exact tag, or the language of a longer one). */
+  languages?: string[];
+  /** The language map marks the pick as a guess. */
+  uncertain?: boolean;
+}
+
 export interface FakeEngineData {
+  /**
+   * The layouts `keyboardCostTable` answers. Present means the fake lists `keyboardCostTable`; a `layout` or
+   * `language` it does not map is `unknown_keyboard`, as in PanGloss. Absent: the op is not listed (`unsupported_op`).
+   */
+  keyboards?: FakeKeyboard[];
+  /** What the fake's `.kmx` reader says it recovered (default: 20 keys, no deadkeys). */
+  kmxRecovery?: Partial<KmxRecovery>;
   analyses: Record<string, WordAnalysis>;
   known: string[];
   /** Corrections per misspelled word; absent means this fake lacks `suggest`. */
@@ -127,6 +148,7 @@ export class FakeEngine implements PanGlossEngine {
         "check",
         ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
         ...(this.#data.suggestions ? ["suggest"] : []),
+        ...(this.#data.keyboards ? ["keyboardCostTable"] : []),
         ...(this.#data.stems
           ? [
               "stems",
@@ -379,6 +401,85 @@ export class FakeEngine implements PanGlossEngine {
         entryCount: doc.entries.length,
         inactive,
         truncated: false,
+      },
+    };
+  }
+
+  /** Every `keyboardCostTable` request, so a test can see what was sent. */
+  readonly keyboardCalls: KeyboardCostTableRequest[] = [];
+
+  async keyboardCostTable(
+    request: KeyboardCostTableRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<KeyboardCostTable>> {
+    this.keyboardCalls.push(request);
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    const kb = this.#data.keyboards;
+    if (!kb) return fail("unsupported_op", "this fake has no keyboardCostTable");
+    const table = (source: string): CostTable => ({
+      schema: "pangloss.costTable",
+      schemaVersion: 1,
+      id: `${source}@fake`,
+      version: "fake",
+      source,
+      defaultCosts: { sub: 1, ins: 1, del: 1, trans: 1 },
+      sub: { a: { s: 0.5 } },
+      ins: {},
+      del: {},
+      trans: {},
+    });
+    if ("kmx" in request) {
+      const id = `keyman:${request.keyboardId}`;
+      return {
+        ok: true,
+        value: {
+          costTable: table(`${id}@${request.keyboardVersion}`),
+          layout: id,
+          layoutName: id,
+          chosenBy: "kmx",
+          uncertain: false,
+          kmx: {
+            keysRecovered: 20,
+            keysNotRecovered: 0,
+            layersRecovered: ["base", "shift"],
+            layersNotRecovered: ["altgr", "altgr-shift"],
+            deadkeyRules: 0,
+            contextRules: 0,
+            otherSkippedRules: 0,
+            notes: [],
+            ...this.#data.kmxRecovery,
+          },
+        },
+      };
+    }
+    let hit: FakeKeyboard | undefined;
+    let uncertain = false;
+    if ("layout" in request) {
+      hit = kb.find((k) => k.layout === request.layout);
+    } else {
+      const parts = request.language.toLowerCase().split("-");
+      for (let n = parts.length; n >= 1 && !hit; n--) {
+        const tag = parts.slice(0, n).join("-");
+        hit = kb.find((k) => k.languages?.some((l) => l.toLowerCase() === tag));
+      }
+      uncertain = hit?.uncertain === true;
+    }
+    if (!hit)
+      return fail(
+        "unknown_keyboard",
+        "layout" in request
+          ? `no keyboard layout ${request.layout}`
+          : `no keyboard layout is mapped for ${request.language}`,
+      );
+    return {
+      ok: true,
+      value: {
+        costTable: table(`cldr:${hit.layout}`),
+        layout: hit.layout,
+        layoutName: hit.layoutName,
+        chosenBy: "layout" in request ? "layout" : "language",
+        uncertain,
       },
     };
   }

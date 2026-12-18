@@ -1,47 +1,221 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FakeEngine, type FakeEngineData, KeyboardImportError } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { fixtureKmp } from "../../engine/test/keyboard/make-kmp.ts";
-import { SpellKeyboard } from "./spell-keyboard.ts";
+import { type KeyboardAsker, SpellKeyboard } from "./spell-keyboard.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
-const make = (setting?: Record<string, string>) => {
+
+const keyboards = [
+  { layout: "fr-windows", layoutName: "French", languages: ["fr"] },
+  { layout: "pt-abnt2", layoutName: "Portuguese (Brazil)", languages: ["pt"], uncertain: true },
+  { layout: "en-windows", layoutName: "US" },
+];
+
+const make = (setting?: Record<string, string>, data: Partial<FakeEngineData> = {}) => {
   const dir = mkdtempSync(join(tmpdir(), "vern-spell-kbd-"));
   dirs.push(dir);
   const log: string[] = [];
-  return {
-    log,
-    kb: new SpellKeyboard({ storageDir: dir, setting: () => setting, log: (l) => log.push(l) }),
-  };
+  const warned: string[] = [];
+  const resolved: (string | undefined)[] = [];
+  const kb = new SpellKeyboard({
+    storageDir: dir,
+    setting: () => setting,
+    log: (l) => log.push(l),
+    warn: (m) => warned.push(m),
+    onResolved: (l) => resolved.push(l),
+  });
+  const engine = new FakeEngine({ analyses: {}, known: [], keyboards, ...data });
+  return { kb, log, warned, resolved, engine, ready: () => engine.loadProject("/p") };
 };
 
 describe("SpellKeyboard", () => {
-  it("labels the resolved keyboard", () => {
-    const { kb } = make();
+  it("asks PanGloss for the language's keyboard and labels it with the answer", async () => {
+    const { kb, engine, ready } = make();
+    await ready();
+    expect(kb.label("fr").text).toBe("$(keyboard) Keyboard"); // not asked yet
+    const t = await kb.costTable(engine, "fr");
+    expect(t?.source).toBe("cldr:fr-windows");
+    expect(engine.keyboardCalls).toEqual([{ language: "fr" }]);
     expect(kb.label("fr").text).toContain("French");
-    expect(kb.label("sw").tooltip).toContain("none named");
+    expect(kb.label("fr").tooltip).toContain("chosen for the language");
+    await kb.costTable(engine, "pt");
+    expect(kb.label("pt").tooltip).toContain("unconfirmed");
   });
 
-  it("sends no table for a language with no keyboard named, and the picked layout where the user chose it", () => {
-    expect(make().kb.costTable("p", "zzz")).toBeUndefined();
-    expect(make().kb.costTable("p", undefined)).toBeUndefined();
-    expect(make().kb.costTable("p", "fr")?.source).toBe("cldr:fr-t-k0-windows");
-    expect(make({ zzz: "fr-windows" }).kb.costTable("p", "zzz")?.source).toBe(
-      "cldr:fr-t-k0-windows",
+  it("sends no table for a language with no keyboard (unknown_keyboard), never a US QWERTY default", async () => {
+    const { kb, engine, ready } = make();
+    await ready();
+    expect(await kb.costTable(engine, "sw")).toBeUndefined();
+    expect(await kb.costTable(engine, "zzz")).toBeUndefined();
+    expect(await kb.costTable(engine, undefined)).toBeUndefined();
+    // Asked by language only; with no language nothing is asked (an empty request would answer US QWERTY).
+    expect(engine.keyboardCalls).toEqual([{ language: "sw" }, { language: "zzz" }]);
+    for (const c of engine.keyboardCalls) expect(Object.keys(c).length).toBe(1);
+    expect(kb.label("sw").text).toBe("$(keyboard) US QWERTY");
+    expect(kb.label("sw").tooltip).toContain("not weighted");
+  });
+
+  it("sends the explicit layout only where vern.spell.keyboard sets it", async () => {
+    const { kb, engine, ready } = make({ zzz: "en-windows" });
+    await ready();
+    const t = await kb.costTable(engine, "zzz");
+    expect(t?.source).toBe("cldr:en-windows");
+    expect(engine.keyboardCalls).toEqual([{ layout: "en-windows" }]);
+    expect(kb.label("zzz").tooltip).toContain("set by vern.spell.keyboard");
+    expect(await kb.costTable(engine, "sw")).toBeUndefined(); // no setting for sw: not the English table
+  });
+
+  it("reads a language-region key for a language-only setting", async () => {
+    const { kb, engine, ready } = make({ fr: "pt-abnt2" });
+    await ready();
+    expect((await kb.costTable(engine, "fr-CA"))?.source).toBe("cldr:pt-abnt2");
+  });
+
+  it("falls back to the language when a setting names a layout PanGloss lacks, and says so", async () => {
+    const { kb, engine, ready, log } = make({ fr: "zz-windows" });
+    await ready();
+    const t = await kb.costTable(engine, "fr");
+    expect(t?.source).toBe("cldr:fr-windows");
+    expect(engine.keyboardCalls).toEqual([{ layout: "zz-windows" }, { language: "fr" }]);
+    expect(log.join()).toContain("not a layout PanGloss has");
+    expect(kb.label("fr").tooltip).toContain("not a layout PanGloss has");
+  });
+
+  it("asks once per PanGloss version and request, and again after an error", async () => {
+    const { kb, engine, ready } = make();
+    await ready();
+    await Promise.all([kb.costTable(engine, "fr"), kb.costTable(engine, "fr")]);
+    await kb.costTable(engine, "fr");
+    expect(engine.keyboardCalls).toHaveLength(1);
+    // A PanGloss that does not list the op builds no tables, quietly.
+    const none = make(undefined, { keyboards: undefined });
+    await none.ready();
+    expect(await none.kb.costTable(none.engine, "fr")).toBeUndefined();
+    expect(none.log).toEqual([]);
+  });
+
+  it("keeps an answer per PanGloss version: a new version is asked again", async () => {
+    const { kb } = make();
+    let asked = 0;
+    const engineAt = (version: string) =>
+      ({
+        state: { kind: "ready", project: "/p", loadMs: 0, engine: { version } },
+        async keyboardCostTable() {
+          asked++;
+          return {
+            ok: true,
+            value: {
+              costTable: { source: `cldr:fr@${version}` },
+              layout: "fr-windows",
+              layoutName: "French",
+              chosenBy: "language",
+              uncertain: false,
+            },
+          };
+        },
+      }) as unknown as KeyboardAsker;
+    const old = engineAt("0.44.0");
+    await kb.costTable(old, "fr");
+    await kb.costTable(engineAt("0.44.0"), "fr"); // a restarted PanGloss of the same version
+    expect(asked).toBe(1);
+    expect((await kb.costTable(engineAt("0.45.0"), "fr"))?.source).toBe("cldr:fr@0.45.0");
+    expect(asked).toBe(2);
+  });
+
+  it("does not keep an error: an engine that has not loaded answers not_loaded, and is asked again", async () => {
+    const { kb, engine, log } = make();
+    expect(await kb.costTable(engine, "fr")).toBeUndefined();
+    expect(log.join()).toContain("not_loaded");
+    await engine.loadProject("/p");
+    expect((await kb.costTable(engine, "fr"))?.source).toBe("cldr:fr-windows");
+  });
+
+  it("tells the status bar when a language's keyboard becomes known", async () => {
+    const { kb, engine, ready, resolved } = make();
+    await ready();
+    await kb.costTable(engine, "fr");
+    await kb.costTable(engine, "fr");
+    expect(resolved).toEqual(["fr"]);
+    kb.forget();
+    expect(kb.label("fr").text).toBe("$(keyboard) Keyboard");
+  });
+});
+
+describe("SpellKeyboard Keyman import", () => {
+  it("imports a .kmp, keeps the raw .kmx, and sends it with its id and version through a keyman: setting", async () => {
+    const { kb, engine, ready, log } = make({ sw: "keyman:test_az" });
+    await ready();
+    expect(await kb.costTable(engine, "sw")).toBeUndefined(); // not imported: no table (not the English default)
+    expect(log.join()).toContain("not imported");
+    expect(engine.keyboardCalls).toEqual([{ language: "sw" }]);
+    expect(kb.importKmp(fixtureKmp())).toEqual({ id: "keyman:test_az", name: "Test AZ" });
+    const t = await kb.costTable(engine, "sw");
+    expect(t?.source).toBe("keyman:test_az@1.2");
+    const sent = engine.keyboardCalls.at(-1);
+    expect(sent).toMatchObject({ keyboardId: "test_az", keyboardVersion: "1.2" });
+    expect(sent && "kmx" in sent && Buffer.from(sent.kmx, "base64").subarray(0, 4).toString()).toBe(
+      "KXTS",
+    );
+    expect(kb.label("sw").text).toContain("keyman:test_az");
+    expect(kb.label("sw").tooltip).toContain("imported Keyman keyboard");
+  });
+
+  it("keeps an imported keyboard across SpellKeyboard instances (the user's files)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-spell-kbd-"));
+    dirs.push(dir);
+    const deps = { storageDir: dir, setting: () => ({ sw: "keyman:test_az" }), log: () => {} };
+    new SpellKeyboard(deps).importKmp(fixtureKmp());
+    const engine = new FakeEngine({ analyses: {}, known: [], keyboards });
+    await engine.loadProject("/p");
+    expect((await new SpellKeyboard(deps).costTable(engine, "sw"))?.source).toBe(
+      "keyman:test_az@1.2",
     );
   });
 
-  it("imports a .kmp and uses it through a keyman: setting", () => {
-    const { kb, log } = make({ sw: "keyman:test_az" });
-    expect(kb.costTable("p", "sw")).toBeUndefined(); // not imported yet: no table (not the English default), with a log line
-    expect(log.join()).toContain("not imported");
-    expect(kb.importKmp(fixtureKmp())).toEqual({ id: "keyman:test_az", name: "Test AZ" });
-    const t = kb.costTable("p", "sw");
-    expect(t?.source).toBe("keyman:test_az@1.2");
-    expect(t?.sub.a?.z).toBe(0.5);
+  it("does not use a sequence-driven keyboard (sil_ipa: keysRecovered 0), warns once, and falls back to the language", async () => {
+    const { kb, engine, ready, log, warned } = make(
+      { fr: "keyman:test_az" },
+      {
+        kmxRecovery: {
+          keysRecovered: 0,
+          notes: ["every rule needs earlier keystrokes: a sequence-driven keyboard"],
+        },
+      },
+    );
+    await ready();
+    kb.importKmp(fixtureKmp());
+    const t = await kb.costTable(engine, "fr");
+    expect(t?.source).toBe("cldr:fr-windows"); // the language's own keyboard, not a table of US characters
+    expect(engine.keyboardCalls.map((c) => ("kmx" in c ? "kmx" : Object.keys(c)[0]))).toEqual([
+      "kmx",
+      "language",
+    ]);
+    expect(log.join()).toContain("sequence-driven");
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("Test AZ");
+    expect(warned[0]).toContain("PanGloss read 0 keys");
+    await kb.costTable(engine, "fr");
+    expect(warned).toHaveLength(1); // once per package
+  });
+
+  it("uses a sequence-driven keyboard for no table when the language has none either", async () => {
+    const { kb, engine, ready } = make(
+      { sw: "keyman:test_az" },
+      { kmxRecovery: { keysRecovered: 2 } },
+    );
+    await ready();
+    kb.importKmp(fixtureKmp());
+    expect(await kb.costTable(engine, "sw")).toBeUndefined();
+  });
+
+  it("still refuses a package that is not safe, at import", () => {
+    const { kb } = make();
+    expect(() => kb.importKmp(Buffer.from("not a zip"))).toThrow(KeyboardImportError);
   });
 });

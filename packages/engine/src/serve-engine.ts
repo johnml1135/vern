@@ -3,6 +3,7 @@ import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { mapInventory } from "./inventory.ts";
+import { mapKeyboardCostTable } from "./keyboard/map.ts";
 import { toWire } from "./roots/document.ts";
 import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
@@ -21,6 +22,8 @@ import type {
   EngineError,
   EngineState,
   InventoryOutcome,
+  KeyboardCostTable,
+  KeyboardCostTableRequest,
   LexiconReport,
   RequestLane,
   RequestOptions,
@@ -103,12 +106,6 @@ export interface ServeEngineOptions {
    * added to the capabilities, and only then does `stems` send a request: a PanGloss without it has no proposals.
    */
   stemsBatch?: boolean;
-  /**
-   * `pangloss --describe` says `suggest` takes a `pangloss.costTable` v1 (`describeHasCostTable`; PanGloss v0.39.32
-   * does not list it in `ready.capabilities`). Only then does `suggest` send `costTable`, so an older binary is never
-   * sent a field it refuses.
-   */
-  costTable?: boolean;
   /**
    * The LexiconDocument PanGloss should hold for this project (the workspace's roots file), read at every start.
    * A serve whose `ready` lists `lexicon` is sent it before the load finishes, so a respawn (crash, pool eviction,
@@ -502,7 +499,7 @@ export class ServeEngine implements PanGlossEngine {
           ...(opts.maxSuggestions !== undefined ? { maxSuggestions: opts.maxSuggestions } : {}),
           ...(opts.maxEdits !== undefined ? { maxEdits: opts.maxEdits } : {}),
           ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
-          ...(opts.costTable && this.#opts.costTable ? { costTable: opts.costTable } : {}),
+          ...(opts.costTable ? { costTable: opts.costTable } : {}),
         },
         {
           ...requestOptions(opts),
@@ -673,6 +670,34 @@ export class ServeEngine implements PanGlossEngine {
         this.#set({ ...this.#state, inputsStamp: mapped.value.inputsStamp });
       }
       return mapped;
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async keyboardCostTable(
+    request: KeyboardCostTableRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<KeyboardCostTable>> {
+    // PanGloss answers a request naming nothing with US QWERTY (`chosenBy: "default"`). Vern never asks for that.
+    const named = ["layout", "language", "kmx"].filter((k) => k in request);
+    if (named.length !== 1)
+      return fail(
+        "bad_request",
+        "keyboardCostTable takes exactly one of layout, language and kmx (an empty request would answer US QWERTY)",
+      );
+    if (opts.signal?.aborted) return fail("cancelled", "keyboardCostTable cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "keyboardCostTable"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list keyboardCostTable in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request("keyboardCostTable", { ...request }, requestOptions(opts));
+      return mapKeyboardCostTable(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

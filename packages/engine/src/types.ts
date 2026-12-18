@@ -1,5 +1,4 @@
 import type { CasePolicy } from "./config/types.ts";
-import type { CostTable } from "./keyboard/types.ts";
 import type { AuthoredRef, CanonicalFeature, ClassSignature } from "./roots/types.ts";
 // Engine types. Analysis shapes follow docs/design/analysis.md (a superset of Motif's
 // ParserReadingMorph); screen rows follow PanGloss `screen-row` (index, wordform, the query's answer, reason).
@@ -477,8 +476,66 @@ export interface SuggestOptions extends RequestOptions {
   firstAnswerMs?: number;
   /** Called with the partial outcome (`complete: false`, `stopReason: "stage"`) before the final one is returned. */
   onPartial?: (partial: SuggestOutcome) => void;
-  /** Keyboard-aware edit costs. Sent only when `pangloss --describe` says `suggest` takes it (`ServeEngineOptions.costTable`); dropped otherwise. */
+  /** Keyboard-aware edit costs, from `keyboardCostTable` (PanGloss v0.44.0 takes it on every `suggest`). */
   costTable?: CostTable;
+}
+
+/**
+ * `pangloss.costTable/1` (PanGloss docs/formats/cost-table.md): sparse; listed pairs are cheaper than `defaultCosts`.
+ * PanGloss builds it (`keyboardCostTable`); vern only passes it to `suggest` unchanged.
+ */
+export interface CostTable {
+  schema: "pangloss.costTable";
+  schemaVersion: 1;
+  id: string;
+  version: string;
+  source: string;
+  defaultCosts: { sub: number; ins: number; del: number; trans: number };
+  /** `sub[intended][typed]`. */
+  sub: Record<string, Record<string, number>>;
+  ins: Record<string, number>;
+  del: Record<string, number>;
+  /** `trans["xy"]`: typed xy, meant yx. Empty means `defaultCosts.trans`. */
+  trans: Record<string, number>;
+}
+
+/** What a `keyboardCostTable` call is built from. There is no empty request: PanGloss would answer US QWERTY. */
+export type KeyboardCostTableRequest =
+  /** A CLDR layout id (`fr-windows`). */
+  | { layout: string }
+  /** A BCP 47 tag; PanGloss picks the language's layout, or answers `unknown_keyboard`. */
+  | { language: string }
+  /** A compiled Keyman keyboard: standard padded base64 of at most 512 KiB decoded. */
+  | { kmx: string; keyboardId: string; keyboardVersion: string };
+
+/** Largest `.kmx` `keyboardCostTable` takes, decoded (PanGloss `serve-protocol.md`). */
+export const KMX_MAX_BYTES = 512 * 1024;
+
+/** What PanGloss's `.kmx` reader recovered and left out (`KmxRecovery`). */
+export interface KmxRecovery {
+  /** Keys (layer and ISO position) a plain one-key rule typed; keys with no rule at all are not counted. */
+  keysRecovered: number;
+  /** Keys a rule targeted but none typed as one letter (deadkey, context rule): left out of the table. */
+  keysNotRecovered: number;
+  layersRecovered: string[];
+  layersNotRecovered: string[];
+  deadkeyRules: number;
+  contextRules: number;
+  otherSkippedRules: number;
+  /** One plain sentence per thing left out. */
+  notes: string[];
+}
+
+/** The answer of `keyboardCostTable`. */
+export interface KeyboardCostTable {
+  costTable: CostTable;
+  /** The CLDR layout id the table was built from, or `keyman:<id>` for a `kmx`. */
+  layout: string;
+  layoutName: string;
+  chosenBy: "layout" | "language" | "kmx" | "default";
+  /** A `language` pick PanGloss's map marks as a guess a person should confirm. */
+  uncertain: boolean;
+  kmx?: KmxRecovery;
 }
 
 /** Most words vern asks `stems` about in one call. v0.39.26 takes one `word` a request, so this is vern's own bound; PanGloss #1084 will batch. */

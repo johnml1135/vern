@@ -118,6 +118,7 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   screen: ["words", "queries"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
   lexicon: ["document"],
+  keyboardCostTable: ["layout", "language", "kmx", "keyboardId", "keyboardVersion"],
 };
 
 /** serve discards a request line longer than this (newline excluded) and answers `request_too_large` with a null id. */

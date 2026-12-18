@@ -2,7 +2,7 @@ import { copyFileSync, cpSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildCostTable, bundledLayout, ServeEngine } from "../../src/index.ts";
+import { ServeEngine } from "../../src/index.ts";
 
 // Integration: the public tam sample grammar (vern-sample.pin.json) with the pinned PanGloss (v0.41.0). Root finder
 // proposals read one choice per stem with its ranked `classes`, and the keyboard cost table is accepted (no bad_request).
@@ -33,7 +33,6 @@ describe.skipIf(!bin || !tam)(
         readyTimeoutMs: 120_000,
         guess: false,
         stemsBatch: true,
-        costTable: true,
       });
       const loaded = await engine.loadProject(copy);
       if (!loaded.ok) throw new Error(loaded.error.message);
@@ -75,13 +74,13 @@ describe.skipIf(!bin || !tam)(
       }
     }, 120_000);
 
-    it("accepts the keyboard cost table on suggest (no bad_request)", async () => {
-      const layout = bundledLayout("fr-windows");
-      if (!layout) throw new Error("no fr-windows layout");
+    it("accepts the keyboard cost table PanGloss builds on suggest (no bad_request)", async () => {
       const engine = await load();
       try {
+        const kb = await engine.keyboardCostTable({ layout: "fr-windows" });
+        if (!kb.ok) throw new Error(`${kb.error.code}: ${kb.error.message}`);
         const r = await engine.suggest("தட்டச", {
-          costTable: buildCostTable(layout),
+          costTable: kb.value.costTable,
           maxSuggestions: 5,
         });
         expect(r.ok ? "ok" : `${r.error.code}: ${r.error.message}`).toBe("ok");

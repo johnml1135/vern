@@ -387,7 +387,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "markdownDescription": "Keyboard used to weigh typing slips in spell suggestions, per language: `\"vern.spell.keyboard.<BCP 47 tag>\": \"<layout id>\"` (a bundled CLDR layout such as `fr-windows`, `de-osx`) or `\"keyman:<id>\"` (a keyboard imported with *Vern: Import Keyman keyboard…*). Unset: the layout Vern maps to the language; a language with none mapped is not weighted by typing slips (no US QWERTY guess). Needs the bundled PanGloss (v0.40.0 or later); an older `vern.pangloss.path` binary gets no table."
+          "markdownDescription": "Keyboard used to weigh typing slips in spell suggestions, per language: `\"vern.spell.keyboard.<BCP 47 tag>\": \"<layout id>\"` (a CLDR layout PanGloss has, such as `fr-windows`, `de-osx`) or `\"keyman:<id>\"` (a keyboard imported with *Vern: Import Keyman keyboard…*). Unset: the layout PanGloss maps to the language; a language with none mapped is not weighted by typing slips (no US QWERTY guess). Needs PanGloss v0.44.0 or later, which builds the table (`keyboardCostTable`)."
         },
         "vern.spell.sources": {
           "type": "object",

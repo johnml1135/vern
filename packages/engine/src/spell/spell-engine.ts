@@ -1,11 +1,11 @@
 import type { CasePolicy } from "../config/types.ts";
 import { callCheckStamped, type PanGlossEngine, supportsOp } from "../engine.ts";
-import type { CostTable } from "../keyboard/types.ts";
 import type { ClassSignature } from "../roots/types.ts";
 import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  CostTable,
   EngineError,
   EngineState,
   RequestLane,
@@ -86,10 +86,11 @@ export interface SpellEngineOptions {
   /** Default `written-then-lower`; sent with every `check`. */
   casePolicy?: CasePolicy;
   /**
-   * The keyboard cost table for a language (the first of the request's languages), or undefined. Sent with
-   * `suggest` only when the server advertises `suggest.costTable`.
+   * The keyboard cost table for a language (the first of the request's languages), or undefined for none (PanGloss
+   * maps no keyboard to it, or this one cannot build tables). It may be asked of PanGloss (`keyboardCostTable`), so it
+   * may answer later; `suggestions` waits for it, and sends it to `suggest` unchanged.
    */
-  costTable?: (language: string | undefined) => CostTable | undefined;
+  costTable?: (language: string | undefined) => CostTable | undefined | Promise<CostTable | undefined>;
 }
 
 /** One `verdictsStamped` answer: the verdicts keyed by word and the consistent `inputsStamp` across batches. */
@@ -111,7 +112,7 @@ export class SpellEngine {
   readonly #batch: number;
   readonly #max: number;
   readonly #casePolicy: CasePolicy;
-  readonly #costTable: ((language: string | undefined) => CostTable | undefined) | undefined;
+  readonly #costTable: SpellEngineOptions["costTable"];
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
@@ -229,7 +230,9 @@ export class SpellEngine {
     languages?: readonly string[],
     onPartial?: (partial: SuggestLookup) => void,
   ): Promise<SuggestLookup> {
-    const table = this.#costTable?.(languages?.[0]);
+    // A cancel while the table is being asked for ends the ask without a `suggest` request.
+    const table = await this.#costTable?.(languages?.[0]);
+    if (signal?.aborted) return { kind: "stopped" };
     // PanGloss's own recommended times (`ready.suggestStaging`) are the only ones asked; with none, its defaults apply.
     const staging = this.#staging();
     const stage = staging && onPartial ? { staging, onPartial } : undefined;

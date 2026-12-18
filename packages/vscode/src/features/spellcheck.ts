@@ -349,7 +349,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     }
     const spell = new SpellEngine(engine, {
       maxSuggestions,
-      costTable: (lang) => deps.keyboard?.costTable(project, lang),
+      costTable: (lang) => deps.keyboard?.costTable(engine, lang),
     });
     spellEngines.set(project, { engine, maxSuggestions, spell });
     return spell;
@@ -723,7 +723,12 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
     publish: (doc, findings, oversize = []) => {
       published.add(doc.key);
-      deps.keyboard?.show(findings.find((f) => f.lang)?.lang);
+      const named = findings.find((f) => f.lang);
+      deps.keyboard?.show(named?.lang);
+      if (named)
+        void deps.quietEngine(named.project).then((e) => {
+          if (e) deps.keyboard?.show(named.lang, e);
+        });
       const len = getOpenDocs()?.of(doc)?.source().length ?? textSourceOf(doc).length;
       marked.set(doc.key, {
         doc,

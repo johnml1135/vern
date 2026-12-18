@@ -6,6 +6,8 @@ import type {
   CheckVerdict,
   EngineState,
   InventoryOutcome,
+  KeyboardCostTable,
+  KeyboardCostTableRequest,
   LexiconReport,
   RequestOptions,
   Result,
@@ -101,6 +103,17 @@ export interface PanGlossEngine {
    * callers gate on `supportsOp(engine, "lexicon")` where they would rather not ask.
    */
   lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>>;
+  /**
+   * PanGloss serve op `keyboardCostTable` (v0.44.0, #1052): the cost table of a CLDR `layout`, of a `language`'s
+   * layout or of a Keyman `kmx`, ready for `suggest`'s `costTable`. It reads no grammar. The request names one input
+   * and never none (PanGloss would answer US QWERTY). `unknown_keyboard` is a `language` or `layout` with no CLDR
+   * layout (an answer, not a fault); a server that does not list `keyboardCostTable` answers `unsupported_op`.
+   * Optional so a minimal test double need not carry it; every engine of this package does.
+   */
+  keyboardCostTable?(
+    request: KeyboardCostTableRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<KeyboardCostTable>>;
   dispose(): Promise<void>;
 }
 

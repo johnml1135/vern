@@ -1,81 +1,253 @@
-import { createHash } from "node:crypto";
 import { join } from "node:path";
 import {
   type CostTable,
   importKmp,
+  type KeyboardCostTable,
+  type KeyboardCostTableRequest,
   KeyboardStore,
-  type ResolvedKeyboard,
-  resolveKeyboard,
+  type PanGlossEngine,
 } from "@vern/engine";
 
 export interface SpellKeyboardDeps {
   /** The extension's global storage directory. */
   storageDir: string;
-  /** `vern.spell.keyboard`: BCP 47 tag -> layout id or `keyman:<id>`. */
+  /** `vern.spell.keyboard`: BCP 47 tag -> CLDR layout id or `keyman:<id>`. */
   setting(): Record<string, string> | undefined;
   log(line: string): void;
+  /** Tell the person once that an imported keyboard cannot give a layout (it is then not used). */
+  warn?(message: string): void;
+  /** The label of `lang` is known (or changed): the status bar can show it. */
+  onResolved?(lang: string | undefined): void;
+}
+
+/** The part of an engine this needs: its state (the version that keys the cache) and `keyboardCostTable`. */
+export type KeyboardAsker = Pick<PanGlossEngine, "state" | "keyboardCostTable">;
+
+/**
+ * A Keyman keyboard that PanGloss reads fewer plain keys from than this has no layout to read: a sequence-driven
+ * keyboard (`sil_ipa`) answers a table of US characters with `kmx.keysRecovered === 0` and a note saying so. Vern's
+ * import has always refused such a keyboard (fewer than 5 direct key rules).
+ */
+export const MIN_KMX_KEYS = 5;
+
+type Answer =
+  | { kind: "ok"; value: KeyboardCostTable }
+  /** PanGloss maps no layout to it (`unknown_keyboard`). */
+  | { kind: "unknown"; message: string }
+  /** This PanGloss cannot build tables (`unsupported_op`, or an engine with no such method). */
+  | { kind: "unavailable" }
+  | { kind: "error"; message: string };
+
+/** What the status bar knows of a language: PanGloss's answer, or that it named no keyboard. */
+type Resolved =
+  | { kind: "layout"; answer: KeyboardCostTable; note?: string }
+  | { kind: "none"; note?: string };
+
+/** One thing to ask PanGloss for a language, in order; the first that gives a table is used. */
+interface Step {
+  request: KeyboardCostTableRequest;
+  /** Identifies the request without its bytes: the cache key. */
+  key: string;
+  /** Where the choice came from. */
+  origin: "setting" | "language";
+  /** The imported keyboard behind a `kmx` request. */
+  imported?: { id: string; name: string; sha256: string };
+}
+
+function lookup<T>(map: Readonly<Record<string, T>> | undefined, tag: string): T | undefined {
+  if (!map) return undefined;
+  const parts = tag.split("-");
+  for (let n = parts.length; n >= 1; n--) {
+    const v = map[parts.slice(0, n).join("-")];
+    if (v !== undefined) return v;
+  }
+  return undefined;
 }
 
 /**
- * The keyboard behind spell suggestions, with no `vscode` in it: resolves a language to a keyboard (setting, then
- * layouts.json, then US QWERTY), keeps imported Keyman keyboards in one shared folder (they are the user's files)
- * and each project's built cost tables in a folder of its own.
+ * The keyboard behind spell suggestions, with no `vscode` in it. Vern no longer builds a table: it names the keyboard
+ * (the `vern.spell.keyboard` setting, else the language) and PanGloss answers `keyboardCostTable` with the table
+ * (PanGloss #1052). The answers are kept in memory by engine version and request, so a language is asked once per
+ * PanGloss. Imported Keyman keyboards (they are the user's files) stay in one shared folder, as the raw `.kmx`.
+ *
+ * A language PanGloss maps no keyboard to (`unknown_keyboard`) gets no table: nothing is defaulted to US QWERTY, which
+ * would weigh the wrong slips. A request never names nothing.
  */
 export class SpellKeyboard {
   readonly #deps: SpellKeyboardDeps;
   readonly #imports: KeyboardStore;
-  readonly #projects = new Map<string, KeyboardStore>();
+  readonly #answers = new Map<string, Promise<Answer>>();
+  readonly #resolved = new Map<string, Resolved>();
+  readonly #warned = new Set<string>();
 
   constructor(deps: SpellKeyboardDeps) {
     this.#deps = deps;
     this.#imports = new KeyboardStore(join(deps.storageDir, "keyboards", "imported"));
   }
 
-  resolve(lang: string | undefined): ResolvedKeyboard {
-    return resolveKeyboard(lang, {
-      setting: this.#deps.setting(),
-      imported: (id) => this.#imports.imported(id),
+  /** The requests for a language, most wanted first: the explicit setting, then the language's own keyboard. */
+  #steps(lang: string | undefined): { steps: Step[]; note?: string } {
+    const steps: Step[] = [];
+    let note: string | undefined;
+    const wanted = lang ? lookup(this.#deps.setting(), lang) : undefined;
+    if (wanted?.startsWith("keyman:")) {
+      const k = this.#imports.imported(wanted.slice("keyman:".length));
+      if (k) {
+        steps.push({
+          request: { kmx: k.kmx, keyboardId: k.id, keyboardVersion: k.version },
+          key: `kmx:${k.id}@${k.version}#${k.sha256}`,
+          origin: "setting",
+          imported: { id: k.id, name: k.name, sha256: k.sha256 },
+        });
+      } else {
+        note = `vern.spell.keyboard names ${wanted}, which is not imported (run "Vern: Import Keyman keyboard")`;
+      }
+    } else if (wanted) {
+      steps.push({ request: { layout: wanted }, key: `layout:${wanted}`, origin: "setting" });
+    }
+    // Never `{}`: PanGloss would answer US QWERTY. With no language there is nothing to ask.
+    if (lang)
+      steps.push({ request: { language: lang }, key: `language:${lang}`, origin: "language" });
+    return { steps, ...(note ? { note } : {}) };
+  }
+
+  /** The engine's version once it has started; undefined before, when nothing may be read from the cache. */
+  #versionOf(engine: KeyboardAsker): string | undefined {
+    const st = engine.state;
+    return st.kind === "ready" ? (st.engine?.version ?? "") : undefined;
+  }
+
+  #ask(engine: KeyboardAsker, step: Step): Promise<Answer> {
+    const before = this.#versionOf(engine);
+    const cacheKey = (v: string) => `${v}\u0000${step.key}`;
+    if (before !== undefined) {
+      const hit = this.#answers.get(cacheKey(before));
+      if (hit) return hit;
+    }
+    const p = this.#fetch(engine, step);
+    if (before !== undefined) this.#answers.set(cacheKey(before), p);
+    void p.then((a) => {
+      if (a.kind === "error") {
+        if (before !== undefined) this.#answers.delete(cacheKey(before));
+        return;
+      }
+      // The first ask starts the engine, so its version is known only now.
+      const after = this.#versionOf(engine);
+      if (before === undefined && after !== undefined) this.#answers.set(cacheKey(after), p);
     });
+    return p;
+  }
+
+  async #fetch(engine: KeyboardAsker, step: Step): Promise<Answer> {
+    if (typeof engine.keyboardCostTable !== "function") return { kind: "unavailable" };
+    let r: Awaited<ReturnType<NonNullable<KeyboardAsker["keyboardCostTable"]>>>;
+    try {
+      r = await engine.keyboardCostTable(step.request);
+    } catch (e) {
+      return { kind: "error", message: (e as Error).message };
+    }
+    if (r.ok) return { kind: "ok", value: r.value };
+    if (r.error.code === "unknown_keyboard") return { kind: "unknown", message: r.error.message };
+    if (r.error.code === "unsupported_op") return { kind: "unavailable" };
+    return { kind: "error", message: `${r.error.code}: ${r.error.message}` };
   }
 
   /**
-   * The cost table for a project and language: cached per project by source sha256 or layout id and version.
-   * None when no keyboard is named for the language (the English fallback would weigh the wrong slips); the
-   * fallback layout is used only where the user picked it with `vern.spell.keyboard`.
+   * The cost table for a language, asked of the project's PanGloss and kept by its version. None when no keyboard is
+   * named for the language (the English fallback would weigh the wrong slips; it is sent only where the user picked
+   * it with `vern.spell.keyboard`), when this PanGloss builds no tables, or on an error (logged, asked again next
+   * time). Never rejects.
    */
-  costTable(project: string, lang: string | undefined): CostTable | undefined {
-    const r = this.resolve(lang);
-    if (r.note) this.#deps.log(`keyboard: ${r.note}`);
-    if (r.origin === "default") return undefined;
-    const key = createHash("sha256").update(project).digest("hex").slice(0, 16);
-    let store = this.#projects.get(key);
-    if (!store) {
-      store = new KeyboardStore(join(this.#deps.storageDir, "keyboards", key));
-      this.#projects.set(key, store);
+  async costTable(engine: KeyboardAsker, lang: string | undefined): Promise<CostTable | undefined> {
+    const { steps, note: setNote } = this.#steps(lang);
+    let note = setNote;
+    if (note) this.#deps.log(`keyboard: ${note}`);
+    for (const step of steps) {
+      const a = await this.#ask(engine, step);
+      if (a.kind === "unavailable") return undefined;
+      if (a.kind === "error") {
+        this.#deps.log(`keyboard: PanGloss could not build the table for ${step.key.split("#")[0]}: ${a.message}`);
+        return undefined;
+      }
+      if (a.kind === "unknown") {
+        // Only a setting can name a layout PanGloss lacks; the language step is the end of the road.
+        if (step.origin === "setting") {
+          note = `vern.spell.keyboard names ${(step.request as { layout: string }).layout}, which is not a layout PanGloss has`;
+          this.#deps.log(`keyboard: ${note}`);
+        }
+        continue;
+      }
+      const kmx = a.value.kmx;
+      if (step.imported && kmx && kmx.keysRecovered < MIN_KMX_KEYS) {
+        // A sequence-driven keyboard such as sil_ipa: PanGloss answers a table of US characters and says why.
+        const why = kmx.notes.join(" ") || "a sequence-driven or mnemonic keyboard has no key layout";
+        note = `${step.imported.name} has no direct key rules to read (PanGloss read ${kmx.keysRecovered} keys: ${why})`;
+        this.#deps.log(`keyboard: ${note}`);
+        if (!this.#warned.has(step.imported.sha256)) {
+          this.#warned.add(step.imported.sha256);
+          this.#deps.warn?.(
+            `Vern: the Keyman keyboard ${step.imported.name} is not used for spelling: ${note}. The language's own keyboard is used instead.`,
+          );
+        }
+        continue;
+      }
+      this.#set(lang, { kind: "layout", answer: a.value, ...(note ? { note } : {}) });
+      return a.value.costTable;
     }
-    return store.tableFor(r.layout);
+    this.#set(lang, { kind: "none", ...(note ? { note } : {}) });
+    return undefined;
   }
 
-  /** What the status bar shows for a language. */
+  #set(lang: string | undefined, r: Resolved): void {
+    const key = lang ?? "";
+    const was = this.#resolved.get(key);
+    this.#resolved.set(key, r);
+    if (JSON.stringify(was) !== JSON.stringify(r)) this.#deps.onResolved?.(lang);
+  }
+
+  /** Forget what the status bar knows (a setting or an import changed it); the answers PanGloss gave stay. */
+  forget(): void {
+    this.#resolved.clear();
+  }
+
+  /** What the status bar shows for a language: what PanGloss answered, or a placeholder until it has. */
   label(lang: string | undefined): { text: string; tooltip: string } {
-    const r = this.resolve(lang);
-    const why = {
-      setting: "set by vern.spell.keyboard",
-      "layouts.json": r.uncertain
-        ? "chosen for the language (unconfirmed)"
-        : "chosen for the language",
-      default: "none named for the language, so suggestions are not weighted by typing slips",
-    }[r.origin];
+    const r = this.#resolved.get(lang ?? "");
+    const click = "Click to import a Keyman keyboard.";
+    if (!r)
+      return {
+        text: "$(keyboard) Keyboard",
+        tooltip: `Spell suggestions weigh typing slips by the keyboard PanGloss maps to ${lang ?? "the language"}; it is named once the project's PanGloss has answered. ${click}`,
+      };
+    const why = r.note ? ` ${r.note}.` : "";
+    if (r.kind === "none")
+      return {
+        text: "$(keyboard) US QWERTY",
+        tooltip: `Spell suggestions are not weighted by typing slips: no keyboard is named for ${lang ?? "the language"}.${why} ${click}`,
+      };
+    const a = r.answer;
+    const reason = {
+      layout: "set by vern.spell.keyboard",
+      kmx: "an imported Keyman keyboard, set by vern.spell.keyboard",
+      language: a.uncertain ? "chosen for the language (unconfirmed)" : "chosen for the language",
+      default: "not named for the language",
+    }[a.chosenBy];
     return {
-      text: `$(keyboard) ${r.layout.name}`,
-      tooltip: `Spell suggestions weigh typing slips for ${r.layout.id}: ${why}.${r.note ? ` ${r.note}.` : ""} Click to import a Keyman keyboard.`,
+      text: `$(keyboard) ${a.layoutName}`,
+      tooltip: `Spell suggestions weigh typing slips for ${a.layout}: ${reason}.${why} ${click}`,
     };
   }
 
   /** Reads a .kmp the user picked and keeps it for `keyman:<id>` settings. Throws `KeyboardImportError` on unsafe input. */
   importKmp(bytes: Uint8Array): { id: string; name: string } {
     const r = importKmp(bytes);
-    this.#imports.saveImported(r.layout);
-    return { id: r.layout.id, name: r.layout.name };
+    this.#imports.saveImported({
+      id: r.id,
+      name: r.name,
+      version: r.version,
+      sha256: r.sha256,
+      kmx: r.kmx.toString("base64"),
+    });
+    return { id: `keyman:${r.id}`, name: r.name };
   }
 }

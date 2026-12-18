@@ -129,23 +129,6 @@ describe("EngineSession", () => {
     expect(no.engines[0]?.stemsBatch ?? false).toBe(false);
   });
 
-  it("passes costTable to a serve only when --describe says suggest takes it, read once per binary", async () => {
-    let asked = 0;
-    const yes = setup({
-      hasCostTable: async () => {
-        asked++;
-        return true;
-      },
-    });
-    await yes.session.engineOf("/p");
-    await yes.session.engineOf("/q");
-    expect(yes.engines.map((e) => e.costTable)).toEqual([true, true]);
-    expect(asked).toBe(1);
-    const no = setup({ hasCostTable: async () => false });
-    await no.session.engineOf("/p");
-    expect(no.engines[0]?.costTable).toBeUndefined();
-  });
-
   it("hands search the project's own engine, which screens and confirms", async () => {
     const { session } = setup();
     const first = await session.searchDepsFor("/p", lexicon);
