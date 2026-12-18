@@ -65,20 +65,6 @@ const labelsOf = (o: SuggestOutcome): { slow: boolean; preparing?: true } =>
     ? { slow: false, preparing: true }
     : { slow: (o.screen !== undefined && o.screen !== "used") || o.maxEditsApplied === 1 };
 
-/**
- * What one project's spell checking remembers across engines: the cost-table keys PanGloss refused (#1313). Vern
- * keeps no verdicts or corrections: PanGloss answers a repeat itself.
- */
-export class CostTableRefusals {
-  /**
-   * The cost-table keys PanGloss refused, by table (`id@version`): left out of every later request, so a refusal is
-   * asked once per session. Kept across grammar changes (a keyboard's keys do not change with the grammar).
-   */
-  readonly refusedKeys = new Map<string, Set<string>>();
-  /** The tables whose dropped keys were already said on the output. */
-  readonly refusalSaid = new Set<string>();
-}
-
 /** Added-stem choices the menu offers. */
 export const STEM_CHOICES = 3;
 
@@ -93,7 +79,6 @@ export const DEFAULT_BATCH = 100;
 export const BACKGROUND_BATCH = 25;
 
 export interface SpellEngineOptions {
-  cache?: CostTableRefusals;
   /** Words per `check` request, clamped to 1..65,536; default 100. */
   batchSize?: number;
   /** Suggestions asked per word; default 10. */
@@ -105,55 +90,6 @@ export interface SpellEngineOptions {
    * `suggest` only when the server advertises `suggest.costTable`.
    */
   costTable?: (language: string | undefined) => CostTable | undefined;
-  /** Where a dropped cost-table key is said, once per table and session. */
-  log?: (line: string) => void;
-}
-
-/** What `suggest` answers for a key it refuses: `"costTable.sub.ஐ.ஔ" key "ஔ" must be one lowercase grapheme in NFC ...`. */
-const REFUSED_KEY = /key "([^"]+)" must be one lowercase grapheme/u;
-
-/**
- * The cost table without the given keys, in every place a key can stand (`sub` rows and columns, `ins`, `del`,
- * and the pairs of `trans`).
- */
-export function withoutKeys(table: CostTable, keys: ReadonlySet<string>): CostTable {
-  if (keys.size === 0) return table;
-  const sub: CostTable["sub"] = {};
-  for (const [a, row] of Object.entries(table.sub)) {
-    if (keys.has(a)) continue;
-    const kept = Object.fromEntries(Object.entries(row).filter(([b]) => !keys.has(b)));
-    if (Object.keys(kept).length > 0) sub[a] = kept;
-  }
-  const only = (m: Record<string, number>) =>
-    Object.fromEntries(Object.entries(m).filter(([k]) => !keys.has(k)));
-  return {
-    ...table,
-    sub,
-    ins: only(table.ins),
-    del: only(table.del),
-    trans: Object.fromEntries(
-      Object.entries(table.trans).filter(([k]) => ![...keys].some((x) => k.includes(x))),
-    ),
-  };
-}
-
-/**
- * The keys PanGloss's current rule refuses that its refusal did not name: a key whose decomposition holds a
- * spacing mark (Mc, canonical class 0) after its first character, such as Tamil au U+0B94 (U+0B92 U+0BD7) or
- * U+0BCA (U+0BC6 U+0BBE). PanGloss's `is_mark` ignores such marks, so it counts the key as two graphemes
- * (sillsdev/PanGloss#1313). A lone U+0BC6 is accepted and stays. Delete this with the PanGloss fix.
- */
-export function refusedByPanGloss(table: CostTable): Set<string> {
-  const keys = new Set<string>();
-  const add = (k: string) => {
-    if (/.\p{Mc}/u.test(k.normalize("NFD"))) keys.add(k);
-  };
-  for (const [a, row] of Object.entries(table.sub)) {
-    add(a);
-    for (const b of Object.keys(row)) add(b);
-  }
-  for (const k of [...Object.keys(table.ins), ...Object.keys(table.del)]) add(k);
-  return keys;
 }
 
 /** One `verdictsStamped` answer: the verdicts keyed by word and the consistent `inputsStamp` across batches. */
@@ -172,21 +108,17 @@ export interface StampedVerdicts {
  */
 export class SpellEngine {
   readonly #engine: PanGlossEngine;
-  readonly #cache: CostTableRefusals;
   readonly #batch: number;
   readonly #max: number;
   readonly #casePolicy: CasePolicy;
   readonly #costTable: ((language: string | undefined) => CostTable | undefined) | undefined;
-  readonly #log: ((line: string) => void) | undefined;
 
   constructor(engine: PanGlossEngine, opts: SpellEngineOptions = {}) {
     this.#engine = engine;
-    this.#cache = opts.cache ?? new CostTableRefusals();
     this.#batch = Math.min(MAX_CHECKS, Math.max(1, Math.floor(opts.batchSize ?? DEFAULT_BATCH)));
     this.#max = opts.maxSuggestions ?? 10;
     this.#casePolicy = opts.casePolicy ?? "written-then-lower";
     this.#costTable = opts.costTable;
-    this.#log = opts.log;
   }
 
   /**
@@ -300,35 +232,8 @@ export class SpellEngine {
     const table = this.#costTable?.(languages?.[0]);
     // PanGloss's own recommended times (`ready.suggestStaging`) are the only ones asked; with none, its defaults apply.
     const staging = this.#staging();
-    const tableId = table ? `${table.id}@${table.version}` : undefined;
-    const refused = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
-    let sent = table && refused ? withoutKeys(table, refused) : table;
     const stage = staging && onPartial ? { staging, onPartial } : undefined;
-    let r = await this.#suggestWith(word, languages, signal, sent, stage);
-    // PanGloss refuses a cost-table key it does not accept and names it: leave out that key and ask again. A refusal
-    // that names no key gets the keys its current rule refuses (sillsdev/PanGloss#1313) once. Never a key it accepts.
-    for (
-      let tries = 0;
-      table && tableId && sent && !r.ok && r.error.code === "bad_request" && tries < 64;
-      tries++
-    ) {
-      const named = REFUSED_KEY.exec(r.error.message)?.[1];
-      const drop = named ? new Set([named]) : refusedByPanGloss(sent);
-      const had = this.#cache.refusedKeys.get(tableId) ?? new Set<string>();
-      const fresh = [...drop].filter((k) => !had.has(k));
-      if (fresh.length === 0) break;
-      for (const k of fresh) had.add(k);
-      this.#cache.refusedKeys.set(tableId, had);
-      sent = withoutKeys(table, had);
-      r = await this.#suggestWith(word, languages, signal, sent, stage);
-    }
-    const dropped = tableId ? this.#cache.refusedKeys.get(tableId) : undefined;
-    if (tableId && dropped && dropped.size > 0 && r.ok && !this.#cache.refusalSaid.has(tableId)) {
-      this.#cache.refusalSaid.add(tableId);
-      this.#log?.(
-        `Vern spell: PanGloss refused cost-table keys of ${tableId}, left out for this session: ${[...dropped].join(" ")} (PanGloss#1313)`,
-      );
-    }
+    const r = await this.#suggestWith(word, languages, signal, table, stage);
     if (!r.ok)
       return r.error.code === "unsupported_op"
         ? { kind: "unavailable" }

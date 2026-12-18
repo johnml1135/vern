@@ -13,7 +13,7 @@ It already happened. By 2026-12-15 vern had built, in TypeScript, work that belo
 - word-list and FieldWorks `.dic` parsing, and NFC handling of word sets;
 - the hyphen join that decides what a word is;
 - keyboard cost tables and their key-cost priors;
-- a copy of a PanGloss grapheme rule (`refusedByPanGloss`) to work around a refusal.
+- a copy of a PanGloss grapheme rule to work around a refusal (removed once PanGloss v0.44.0 fixed it, sillsdev/PanGloss#1313).
 
 Each was quicker than an issue at the time. Each made vern the place where spelling logic lived, and no other app could use it.
 

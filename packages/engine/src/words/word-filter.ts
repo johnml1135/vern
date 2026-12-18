@@ -2,7 +2,8 @@ import type { CheckStatus, Result } from "../types.ts";
 
 /**
  * Where a wordform stands for one language. `undecided`: PanGloss did not settle it (`incomplete`, `skipped`,
- * `unknown-language`, `mixed`, `wrong-script`), so it is neither accused as unknown nor cleared.
+ * `unknown-language`, `mixed`, `wrong-script`), so it is neither accused as unknown nor cleared. A grammar's `ignored`
+ * status is `ignored`; its `other-script` status is `other-language`.
  */
 export type WordClass = "unknown" | "accepted" | "other-language" | "ignored" | "undecided";
 
@@ -36,6 +37,8 @@ export function classifyWord(f: WordFacts): WordClass {
   if (f.ignored) return "ignored";
   if (f.routing !== "own") return "other-language";
   if (f.status === "accepted") return "accepted";
+  if (f.status === "ignored") return "ignored";
+  if (f.status === "other-script") return "other-language";
   // Another script is another language whatever the grammar says of it (`incomplete` and `wrong-script` included).
   if (f.outsideScript) return "other-language";
   if (f.status === "misspelled") return f.acceptedElsewhere ? "other-language" : "unknown";

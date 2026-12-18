@@ -30,6 +30,7 @@ const CHECK_STATUSES: readonly string[] = [
   "mixed",
   "skipped",
   "wrong-script",
+  "other-script",
 ];
 
 /** The swaps of a `fix` or a suggestion's `changes`; undefined when one lacks a field the protocol always sends. */
@@ -93,12 +94,8 @@ export function mapCheckReply(reply: ServeResult, asked: number): Result<CheckRe
     const degraded = raw.status === "wrong-script" && !fix;
     const foreign = mapForeign(raw.foreignLetters);
     out.push({
-      // `ignored` (v0.43.2, a person's word list) is a word PanGloss does not mark: it is not a misspelling.
-      status: (degraded
-        ? "misspelled"
-        : raw.status === "ignored"
-          ? "accepted"
-          : raw.status) as CheckStatus,
+      // `ignored` (a person's word list) and `other-script` (v0.44.0) keep their own status: neither is `accepted`.
+      status: (degraded ? "misspelled" : raw.status) as CheckStatus,
       ...(fix ? { fix } : {}),
       ...(foreign.length > 0 ? { foreignLetters: foreign } : {}),
       ...(degraded ? { degraded: "malformed-wrong-script-fix" as const } : {}),

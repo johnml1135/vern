@@ -1,6 +1,7 @@
 import { FakeEngine, type RoutedWord, SpellEngine } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import {
+  categoryOf,
   DEFAULT_SEVERITY,
   findMisspellings,
   marksOf,
@@ -288,6 +289,14 @@ describe("quickFixes", () => {
       ),
     ).toEqual([]);
     expect(log[0]).toMatch(/boom/);
+  });
+});
+
+describe("categoryOf", () => {
+  it("draws no squiggle for `ignored` or `other-script`", () => {
+    expect(categoryOf({ status: "ignored" })).toBeUndefined();
+    expect(categoryOf({ status: "other-script" })).toBeUndefined();
+    expect(categoryOf({ status: "misspelled" })).toBe("notRecognized");
   });
 });
 

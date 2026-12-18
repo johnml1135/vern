@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import {
   type CatalogProject,
   type ClassChoice,
-  CostTableRefusals,
   fieldWorksWordListDir,
   type PanGlossEngine,
   type Result,
@@ -278,7 +277,6 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
 export function register(context: vscode.ExtensionContext, deps: SpellDeps): SpellFeature {
   const code = loadCodeExtractors(context.extensionPath);
   const collection = vscode.languages.createDiagnosticCollection("vern-spell");
-  const caches = new Map<string, CostTableRefusals>();
   const spellEngines = new Map<
     string,
     { engine: PanGlossEngine; maxSuggestions: number; spell: SpellEngine }
@@ -349,13 +347,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     if (cached && cached.engine === engine && cached.maxSuggestions === maxSuggestions) {
       return cached.spell;
     }
-    const cache = caches.get(project) ?? new CostTableRefusals();
-    caches.set(project, cache);
     const spell = new SpellEngine(engine, {
-      cache,
       maxSuggestions,
       costTable: (lang) => deps.keyboard?.costTable(project, lang),
-      log: deps.log,
     });
     spellEngines.set(project, { engine, maxSuggestions, spell });
     return spell;
@@ -385,7 +379,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         [item],
       );
       if (!saved.ok) return saved;
-      caches.clear();
       controller.invalidateProject(project);
       void refreshAll();
       const notice = saveNotice(saved.value.applied, saved.value.fingerprint);
@@ -1324,7 +1317,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (e.affectsConfiguration("vern.analysis.documentSelector")) registerActions();
       if (e.affectsConfiguration("vern.spell.debounceMs")) controller.resetRunners();
       if (e.affectsConfiguration("vern.spell.sources")) {
-        caches.clear();
         spellEngines.clear();
         controller.clearMemos();
       }
@@ -1349,7 +1341,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     markedOf: (uri) => marked.get(uri.toString())?.markedCount ?? 0,
     refreshAll,
     clearCaches: () => {
-      caches.clear();
       spellEngines.clear();
       controller.clearMemos();
     },

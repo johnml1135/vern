@@ -33,6 +33,11 @@ describe("classifyWord", () => {
       expect(classifyWord(facts("a", { status }))).toBe("undecided");
   });
 
+  it("reads a grammar's `ignored` as ignored and its `other-script` as another language", () => {
+    expect(classifyWord(facts("a", { status: "ignored" }))).toBe("ignored");
+    expect(classifyWord(facts("a", { status: "other-script" }))).toBe("other-language");
+  });
+
   it("puts a span that routes elsewhere or nowhere in another language, whatever a grammar says", () => {
     expect(classifyWord(facts("a", { routing: "elsewhere", status: undefined }))).toBe(
       "other-language",

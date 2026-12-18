@@ -110,6 +110,10 @@ export function categoryOf(v: CheckVerdict): SpellCategory | undefined {
     case "incomplete":
       // `invalid_shape` (a letter outside the language's alphabet) is a misspelling to a writer; any other limit is a bound.
       return v.limits?.includes("invalid_shape") ? "invalidShape" : "incomplete";
+    case "ignored":
+    case "other-script":
+      // A word on a person's word list, or in another script than the language's: no squiggle either way.
+      return undefined;
     default:
       return undefined;
   }

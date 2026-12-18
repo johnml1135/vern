@@ -349,7 +349,9 @@ export type SegmentResult<R extends SegmentRequest> = R extends { mode: "words" 
 /**
  * One word's spelling verdict, from PanGloss `check` (serve-protocol.md, "Op `check`"). `misspelled` means the
  * search finished and found nothing; `incomplete` means a bound stopped it, so the word may still be right.
- * `skipped` is a check a cancel stopped before it was reached. The statuses are never folded into a boolean.
+ * `skipped` is a check a cancel stopped before it was reached. `ignored` is a word on a person's word list: PanGloss
+ * does not mark it, but it is not `accepted` either. `other-script` is a word written in another script than the
+ * language's (it carries `foreignLetters`, no `limits`). The statuses are never folded into a boolean.
  */
 export type CheckStatus =
   | "accepted"
@@ -358,7 +360,9 @@ export type CheckStatus =
   | "unknown-language"
   | "mixed"
   | "skipped"
-  | "wrong-script";
+  | "wrong-script"
+  | "ignored"
+  | "other-script";
 
 /**
  * One look-alike swap (serve-protocol.md, "Wrong-script letters", ADR 0021). `at` counts CODE POINTS from 0 in the

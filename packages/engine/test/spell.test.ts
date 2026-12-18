@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   type CheckVerdict,
-  CostTableRefusals,
   FakeEngine,
   mapCheckReply,
   type PanGlossEngine,
@@ -474,7 +473,7 @@ describe("suggest settings and slow mode", () => {
     expect(r).toMatchObject({ ok: true, value: { screen: "refused", maxEditsApplied: 1 } });
   });
 
-  it("reads the check status `ignored` as not misspelled instead of refusing the reply", async () => {
+  it("keeps the check status `ignored` as `ignored`, not `accepted`", async () => {
     const e = await serve(
       ["check"],
       [
@@ -489,7 +488,31 @@ describe("suggest settings and slow mode", () => {
       ],
     );
     const r = await e.check(["q"]);
-    expect(r).toMatchObject({ ok: true, value: [{ status: "accepted" }] });
+    expect(r).toMatchObject({ ok: true, value: [{ status: "ignored" }] });
+  });
+
+  it("reads the v0.44.0 check status `other-script` with its foreignLetters", () => {
+    const reply: ServeResult = {
+      id: "1",
+      type: "result",
+      op: "check",
+      results: [
+        {
+          status: "other-script",
+          foreignLetters: [{ at: 0, letter: "λ", script: "Grek" }],
+        },
+        { status: "ignored" },
+      ],
+    };
+    expect(mapCheckReply(reply, 2)).toEqual({
+      ok: true,
+      value: {
+        verdicts: [
+          { status: "other-script", foreignLetters: [{ at: 0, letter: "λ", script: "Grek" }] },
+          { status: "ignored" },
+        ],
+      },
+    });
   });
 
   it("reads every v0.43.2 screen status and drops the retired `unavailable`", async () => {
@@ -767,7 +790,7 @@ describe("SpellEngine", () => {
         };
       },
     });
-    const spell = new SpellEngine(counted, { cache: new CostTableRefusals() });
+    const spell = new SpellEngine(counted);
     const got = await spell.suggestions("kitbu");
     expect(got.kind === "ok" && got.outcome.suggestions.map((s) => s.word)).toEqual([
       "kitabu",
@@ -908,11 +931,10 @@ describe("SpellEngine cache key and batches", () => {
 
   it("sends the case policy and language set with every ask, keeping no verdict", async () => {
     const { engine, sent } = counting();
-    const cache = new CostTableRefusals();
-    await new SpellEngine(engine, { cache }).verdicts(["a"]);
-    await new SpellEngine(engine, { cache, casePolicy: "exact" }).verdicts(["a"]);
-    await new SpellEngine(engine, { cache }).verdicts(["a"], undefined, ["swh"]);
-    await new SpellEngine(engine, { cache }).verdicts(["a"], undefined, ["swh"]);
+    await new SpellEngine(engine).verdicts(["a"]);
+    await new SpellEngine(engine, { casePolicy: "exact" }).verdicts(["a"]);
+    await new SpellEngine(engine).verdicts(["a"], undefined, ["swh"]);
+    await new SpellEngine(engine).verdicts(["a"], undefined, ["swh"]);
     expect(sent.map((s) => s.casePolicy)).toEqual([
       "written-then-lower",
       "exact",
