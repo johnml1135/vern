@@ -165,10 +165,10 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
       search: {
         workspace: async (_signal: AbortSignal, only?: ReadonlySet<string>) => {
           reads++;
-          await gate;
           const entries = [...files]
             .filter((p) => !only || only.has(p))
             .map((p) => [p.replace(/^\/ws\//, ""), uri(p)] as const);
+          await gate;
           return {
             files: [],
             omitted: { files: 0, oversize: 0, overTotal: 0 },
@@ -352,7 +352,7 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     expect(t.counts()).toMatchObject({ full: 1, patched: 0 });
   });
 
-  it("does not drop a delete of a newly scanned file or folder while a read is in flight", async () => {
+  it("defers deletes while a read is in flight: touches newly scanned files/folders without aborting on non-text/unknown deletes", async () => {
     const t = setup({ files: ["/ws/a.md", "/ws/fresh.md"] });
     const release = t.hold();
     t.show(true);
@@ -360,19 +360,53 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     expect(t.reads()).toBe(1); // the initial read is in flight; `uris` is not settled yet
     t.files.delete("/ws/fresh.md");
     t.w.handlers.delete?.(uri("/ws/fresh.md"));
+    expect(t.counts().settled).toBe(false);
     release();
     await settle();
-    expect(t.counts()).toMatchObject({ full: 1, patched: 1 });
+    expect(t.counts()).toMatchObject({ full: 1, patched: 1, settled: true });
 
-    // A folder deleted while a read is in flight triggers a full read even if the previous scan had no files under it.
+    // A folder deleted while a patched read is in flight removes its newly scanned file once `uris` commits.
     const release2 = t.hold();
+    t.files.add("/ws/texts/new.md");
     t.w.handlers.create?.(uri("/ws/texts/new.md"));
     await settle();
     expect(t.reads()).toBe(3); // patched read is in flight
+    t.files.delete("/ws/texts/new.md");
     t.w.handlers.delete?.(uri("/ws/texts"));
     release2();
     await settle();
-    expect(t.counts().full).toBe(2);
+    expect(t.counts()).toMatchObject({ full: 1, patched: 3, settled: true });
+
+    // Deleting a non-text file, excluded file, or unknown folder while a read is in flight does not abort or rescan.
+    wf.aborted = false;
+    const release3 = t.hold();
+    t.w.handlers.change?.(uri("/ws/a.md"));
+    await settle();
+    expect(t.reads()).toBe(5);
+    t.w.handlers.delete?.(uri("/ws/picture.png"));
+    t.w.handlers.delete?.(uri("/ws/node_modules/wv470/x.md"));
+    t.w.handlers.delete?.(uri("/ws/unknown-dir"));
+    release3();
+    await settle(10);
+    expect(wf.aborted).toBe(false);
+    expect(t.counts().settled).toBe(true);
+    await settle(5000);
+    expect(t.counts()).toMatchObject({ full: 1, patched: 4, settled: true });
+  });
+
+  it("reports settled false while another consumer has a shared scan in flight", async () => {
+    const t = setup({ files: ["/ws/a.md"] });
+    t.show(true);
+    await settle(10);
+    expect(t.counts().settled).toBe(true);
+    const root = t.feature.createController(() => {});
+    const release = t.hold();
+    const pending = root.refresh();
+    expect(t.feature.controller.view().status).toBe("done");
+    expect(t.counts().settled).toBe(false);
+    release();
+    await pending;
+    expect(t.counts().settled).toBe(true);
   });
 
   it("does not schedule an extra patched scan for a trailing child delete after a deleted folder scan finishes", async () => {

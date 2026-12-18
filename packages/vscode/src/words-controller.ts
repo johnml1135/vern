@@ -291,9 +291,11 @@ export class SharedScan {
   #generation = 0;
   readonly #times = new WeakMap<WorkspaceWords, Date>();
   readonly #now: () => Date;
+  readonly #onSettled: ((ok: boolean) => void) | undefined;
 
-  constructor(now: () => Date = () => new Date()) {
+  constructor(now: () => Date = () => new Date(), onSettled?: (ok: boolean) => void) {
     this.#now = now;
+    this.#onSettled = onSettled;
   }
 
   /** Bumped by every `reset`: a view holding a scan of an older generation must read again. */
@@ -312,12 +314,14 @@ export class SharedScan {
   }
 
   reset(): void {
+    const wasInFlight = this.inFlight;
     if (this.#current) {
       this.#current.dropped = true;
       this.#current.abort();
     }
     this.#current = undefined;
     this.#generation++;
+    if (wasInFlight) this.#onSettled?.(false);
   }
 
   /**
@@ -361,14 +365,18 @@ export class SharedScan {
       promise: read.then(
         (r) => {
           entry.settled = true;
+          const active = this.#current === entry;
           // A failed or cancelled read is not kept.
-          if (!r.ok && this.#current === entry) this.#current = undefined;
+          if (!r.ok && active) this.#current = undefined;
           if (r.ok) this.#times.set(r.value, this.#now());
+          if (active) this.#onSettled?.(r.ok);
           return r;
         },
         (e) => {
           entry.settled = true;
-          if (this.#current === entry) this.#current = undefined;
+          const active = this.#current === entry;
+          if (active) this.#current = undefined;
+          if (active) this.#onSettled?.(false);
           throw e;
         },
       ),

@@ -438,8 +438,9 @@ describe("SharedScan patch and in-flight reads", () => {
     expect(reads).toBe(2);
   });
 
-  it("reports inFlight while a read or patch is running, and false once settled, failed, or reset", async () => {
-    const shared = new SharedScan();
+  it("reports inFlight while a read or patch is running, and false once settled, failed, rejected, or reset", async () => {
+    const settled: boolean[] = [];
+    const shared = new SharedScan(undefined, (ok) => settled.push(ok));
     expect(shared.inFlight).toBe(false);
     let releaseRead: ((r: Result<WorkspaceWords>) => void) | undefined;
     const p1 = shared.get(
@@ -454,6 +455,7 @@ describe("SharedScan patch and in-flight reads", () => {
     releaseRead?.({ ok: true, value: scan });
     await p1;
     expect(shared.inFlight).toBe(false);
+    expect(settled).toEqual([true]);
 
     let releasePatch: ((r: Result<WorkspaceWords>) => void) | undefined;
     shared.patch(
@@ -466,9 +468,34 @@ describe("SharedScan patch and in-flight reads", () => {
     expect(shared.inFlight).toBe(true);
     shared.reset();
     expect(shared.inFlight).toBe(false);
+    expect(settled).toEqual([true, false]);
     releasePatch?.({ ok: true, value: scan });
     await Promise.resolve();
     expect(shared.inFlight).toBe(false);
+    expect(settled).toEqual([true, false]);
+
+    // { ok: false } result resets inFlight to false and notifies onSettled(false).
+    const failed = await shared.get(
+      async () => ({ ok: false, error: { code: "boom", message: "failed" } }),
+      new AbortController().signal,
+      false,
+    );
+    expect(failed.ok).toBe(false);
+    expect(shared.inFlight).toBe(false);
+    expect(settled).toEqual([true, false, false]);
+
+    // Rejected promise resets inFlight to false and notifies onSettled(false).
+    await expect(
+      shared.get(
+        async () => {
+          throw new Error("boom");
+        },
+        new AbortController().signal,
+        false,
+      ),
+    ).rejects.toThrow("boom");
+    expect(shared.inFlight).toBe(false);
+    expect(settled).toEqual([true, false, false, false]);
   });
 });
 

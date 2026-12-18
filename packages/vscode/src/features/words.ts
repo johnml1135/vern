@@ -216,8 +216,14 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   /** The language the view is narrowed to (`languageKey`), or all. */
   let language = ALL_LANGUAGES;
 
+  /** Paths deleted while a scan is in flight: checked against `uris` via `touch` once the scan commits. */
+  const pendingDeletes = new Set<string>();
   /** One scan for the tree and the Root finder: neither reads the workspace twice. */
-  const shared = new SharedScan();
+  const shared = new SharedScan(undefined, (ok) => {
+    const paths = [...pendingDeletes];
+    pendingDeletes.clear();
+    if (ok && started && paths.length > 0) invalidator.touch(paths);
+  });
   /**
    * The wordforms of the workspace's files, or of `only` (fsPaths) alone for an update. Where files were read from
    * (`uris`) moves with the scan that is kept, never with a read that was dropped meanwhile.
@@ -669,17 +675,13 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
 
   /**
    * A file or folder went away: while idle, `uris` already holds every scanned file, so `touch` drops any
-   * trailing child event or non-text/empty path that the scan never read; while a read is in flight, its file
-   * list is not settled yet, so a scanned file or folder still schedules a follow-up read.
+   * trailing child event or non-text/empty path that the scan never read; while a read is in flight, defer `touch`
+   * until the scan commits `uris` so newly-seen deletes are checked without aborting on non-text/unknown deletes.
    */
   function deleted(uri: vscode.Uri): void {
     if (!started) return;
-    if (!shared.inFlight) {
-      invalidator.touch([uri.fsPath]);
-      return;
-    }
-    if (deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
-    else if (deps.search.isScanned(uri, true)) invalidator.everything();
+    if (shared.inFlight) pendingDeletes.add(uri.fsPath);
+    else invalidator.touch([uri.fsPath]);
   }
 
   /**
@@ -711,6 +713,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         for (const d of subs.reverse()) d.dispose();
         // The project is lost: a read in flight is stopped, and nothing reads again until a project is chosen.
         clearTimeout(retryTimer);
+        pendingDeletes.clear();
         shared.reset();
         controller.invalidate();
         started = false;
@@ -872,8 +875,12 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     scanCounts: () => ({
       ...counts,
       staleHidden,
-      // No changed file is waiting to be read and the view has finished what it was doing.
-      settled: !invalidator.pending && ["done", "error", "idle"].includes(controller.view().status),
+      // No scan is in flight, no changed/deleted path is waiting, and the view has finished what it was doing.
+      settled:
+        !shared.inFlight &&
+        pendingDeletes.size === 0 &&
+        !invalidator.pending &&
+        ["done", "error", "idle"].includes(controller.view().status),
     }),
     createController: (changed) => new WordsController({ ...reading, changed }),
     reportController(scope, changed, stamp) {
