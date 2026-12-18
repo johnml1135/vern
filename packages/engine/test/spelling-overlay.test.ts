@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { ServeEngine } from "../src/index.ts";
 
-// spelling.transcript.jsonl was recorded on the real v0.43.2 binary (scripts/record-transcript.mjs with VERN_SPELLING=1,
+// spelling.transcript.jsonl was recorded on the real v0.44.0 binary (scripts/record-transcript.mjs with VERN_SPELLING=1,
 // requests in fixtures/requests/spelling.requests.jsonl) on the witness plus the wordforms of SPELLING_MARKS in
 // scripts/witness-copy.mjs: PanGloss #1113, the FieldWorks SpellingStatus overlay on `check` and `suggest`. The live
 // test replays it against the binary.
@@ -50,8 +50,9 @@ describe("the FieldWorks spelling overlay", () => {
     const near = await e.suggest("gaa", { maxSuggestions: 10, timeoutMs: 1000 });
     if (!near.ok) throw new Error(near.error.message);
     const words = near.value.suggestions.map((s) => s.word);
-    expect(words).toEqual(["ba"]);
-    // the grammar alone offers ga, taga, ba and da (witness.transcript.jsonl); ga, taga and da are marked incorrect
+    expect(words).toEqual(["Da", "tada", "ba"]);
+    // the grammar alone offers ga, taga, ba and da (witness.transcript.jsonl); v0.44.0 also offers Da and tada
+    // (marked correct in FieldWorks), while ga, taga and da (marked incorrect) are excluded.
     expect(words).not.toContain("ga");
     expect(words).not.toContain("taga");
     expect(words).not.toContain("da");

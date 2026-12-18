@@ -149,7 +149,7 @@ describe("ServeEngine lifecycle", () => {
       },
       grammarIdParts: { semantic: expect.any(String), engineBuild: expect.any(String) },
       capabilities: expect.arrayContaining(["parse"]),
-      engine: { version: "0.43.2" },
+      engine: { version: "0.44.0" },
       limits: { workSteps: 5000000000, memMib: 100 },
     });
     const r = await e.analyze("membaca");
@@ -250,7 +250,7 @@ describe("ServeEngine lifecycle", () => {
 });
 
 describe("ServeEngine.stemPreview (the Other... form)", () => {
-  // Recorded on PanGloss v0.40.0 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
+  // Recorded on PanGloss v0.44.0 with PanGloss's own stems-guess.xml (scripts/record-transcript.mjs). FakePangloss answers
   // only a request that matches the recorded body key for key, so a parse here proves what went on the wire.
   const cls = {
     id: "sig_d076fd483498f32f374dfdf06ca6f4c854acc1c4d45e32ca9bff09db2ffb63b0",
@@ -265,7 +265,7 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
     const e = await loaded("stems");
     expect(await e.stemPreview("dad", "da", cls)).toEqual({
       ok: true,
-      value: { parses: true, parse: { morphemes: ["da", "PAST"], rootIndex: 0 } },
+      value: { parses: true, parse: { morphemes: ["da", "mrEd"], rootIndex: 0 } },
     });
     expect(await e.stemPreview("dad", "d", cls)).toEqual({
       ok: true,
@@ -280,7 +280,7 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
       r.ok && r.value.results[0]?.choices.map((c) => [c.stem, c.classes.length, c.parse.morphemes]),
     ).toEqual([
       ["dad", 2, ["dad"]],
-      ["da", 1, ["da", "PAST"]],
+      ["da", 1, ["da", "mrEd"]],
     ]);
     expect(r.ok && r.value.results.map((x) => [x.word, x.status, x.choices.length])).toEqual([
       ["dad", "choices", 2],
