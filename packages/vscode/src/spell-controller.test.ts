@@ -84,7 +84,7 @@ function setup(
     stamp?: () => string | undefined;
     /** Return a fresh `SpellEngine` wrapper per `spellOf` call (to test listener cleanup). */
     freshSpell?: boolean;
-    sourceOf?: (lang: string | undefined, hasGrammar: boolean) => SpellSource;
+    sourceOf?: (lang: string | undefined, hasGrammar: boolean, project: string) => SpellSource;
     /** Offers made for a dictionary-only language; returns whether there was anything to offer. */
     offer?: (lang: string) => boolean;
     /** The binary takes `serve --dictionary` (known before any pack is loaded). */
@@ -302,8 +302,8 @@ function setup(
     },
     ...(opts.sourceOf
       ? {
-          sourceOf: (_p: string, l: string | undefined, g: boolean) =>
-            opts.sourceOf?.(l, g) ?? "grammar",
+          sourceOf: (p: string, l: string | undefined, g: boolean) =>
+            opts.sourceOf?.(l, g, p) ?? "grammar",
         }
       : {}),
     ...(opts.offer ? { offerDictionary: opts.offer } : {}),
@@ -1646,5 +1646,44 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     expect(t.c.findings(doc.key)).toEqual([]);
     expect(t.shares.at(-1)?.[1]?.complete).toBe(true);
     expect(t.calls.check).toBe(2);
+  });
+
+  it("memoizes sourceOf per unique (project, lang, hasGrammar) within a check run and refreshes on the next run", async () => {
+    const seen = new Map<string, number>();
+    const words: RoutedWord[] = [
+      ...Array.from({ length: 20 }, (_, i) => word(`ta${i}`, i * 5, "ta")),
+      ...Array.from({ length: 20 }, (_, i) => word(`en${i}`, 200 + i * 5, "en", true)),
+      ...Array.from({ length: 10 }, (_, i) => ({
+        ...word(`mix${i}`, 400 + i * 6, "ta", undefined, ["ta", "en"]),
+        project: "/p2",
+      })),
+    ];
+    const t = setup({
+      words,
+      ready: ["check", "dictionaries"],
+      sourceOf: (lang, hasGrammar, project) => {
+        const k = `${project}|${lang ?? ""}|${hasGrammar}`;
+        seen.set(k, (seen.get(k) ?? 0) + 1);
+        return hasGrammar ? "grammar" : "dictionary";
+      },
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect([...seen.entries()].sort()).toEqual([
+      ["/p2|en|false", 1],
+      ["/p2|ta|true", 1],
+      ["/p|en|false", 1],
+      ["/p|ta|true", 1],
+    ]);
+
+    seen.clear();
+    t.c.schedule({ ...doc, version: 2 }, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    expect([...seen.entries()].sort()).toEqual([
+      ["/p2|en|false", 1],
+      ["/p2|ta|true", 1],
+      ["/p|en|false", 1],
+      ["/p|ta|true", 1],
+    ]);
   });
 });

@@ -965,6 +965,19 @@ export class SpellController<D extends SpellDoc> {
     };
 
     const scripts = new Map<string, string[]>();
+    const rawSourceOf = this.#deps.sourceOf;
+    const sources = new Map<string, SpellSource>();
+    const sourceOf = rawSourceOf
+      ? (project: string, lang: string | undefined, hasGrammar: boolean): SpellSource => {
+          const key = `${project}\u0001${lang === undefined ? "\u0002" : lang}\u0001${hasGrammar ? "1" : "0"}`;
+          let src = sources.get(key);
+          if (src === undefined) {
+            src = rawSourceOf(project, lang, hasGrammar);
+            sources.set(key, src);
+          }
+          return src;
+        }
+      : undefined;
     // Grammar-backed words go to PanGloss whatever their script: `check` says `other-script` (no squiggle) or, for a
     // whole-word look-alike, `wrong-script` (#448, PanGloss#1348). A word with no letter never goes. A dictionary
     // never answers `other-script`, so its foreign-script words are still screened here.
@@ -972,7 +985,7 @@ export class SpellController<D extends SpellDoc> {
       // A dictionary also serves a secondary vernacular writing system that `vern.spell.sources` sets to it, and
       // `#bySource` reads the source the same way.
       const viaDictionary =
-        w.dictionary === true || this.#deps.sourceOf?.(w.project, w.lang, true) === "dictionary";
+        w.dictionary === true || sourceOf?.(w.project, w.lang, true) === "dictionary";
       if (!viaDictionary) return hasLetter(w.text);
       const tags = w.languages ?? (w.lang ? [w.lang] : []);
       const key = tags.join("\u0001");
@@ -1392,16 +1405,18 @@ export class SpellController<D extends SpellDoc> {
         if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return;
       }
 
-      const sourceOf = this.#deps.sourceOf;
-      const checkable: RoutedWord[] = this.#bySource(filteredWords, engines, flag === true).map(
-        (w): RoutedWord => {
-          if (!sourceOf || !w.lang || !w.languages || w.languages.length < 2) return w;
-          const capable = engines.get(w.project)?.dictionariesAvailable === true || flag === true;
-          const { languages: _all, ...rest } = w;
-          const kept = orderedLanguages(w.project, w.lang, w.languages, sourceOf, capable);
-          return kept.length > 1 ? { ...rest, languages: kept } : rest;
-        },
-      );
+      const checkable: RoutedWord[] = this.#bySource(
+        filteredWords,
+        engines,
+        flag === true,
+        sourceOf,
+      ).map((w): RoutedWord => {
+        if (!sourceOf || !w.lang || !w.languages || w.languages.length < 2) return w;
+        const capable = engines.get(w.project)?.dictionariesAvailable === true || flag === true;
+        const { languages: _all, ...rest } = w;
+        const kept = orderedLanguages(w.project, w.lang, w.languages, sourceOf, capable);
+        return kept.length > 1 ? { ...rest, languages: kept } : rest;
+      });
 
       // Surface dormant dictionary notes from unrouted dictionaryTags if any.
       if (flag !== true && got.unrouted.dictionaryTags.length > 0) {
@@ -1497,8 +1512,8 @@ export class SpellController<D extends SpellDoc> {
     words: readonly RoutedWord[],
     engines: ReadonlyMap<string, SpellEngine>,
     flag: boolean,
+    sourceOf = this.#deps.sourceOf,
   ): RoutedWord[] {
-    const sourceOf = this.#deps.sourceOf;
     if (!sourceOf) return [...words];
     return words.filter((w) => {
       const src = sourceOf(w.project, w.lang, w.dictionary !== true);

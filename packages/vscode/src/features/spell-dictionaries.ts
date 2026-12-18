@@ -40,9 +40,17 @@ export function register(
   context: vscode.ExtensionContext,
   deps: { log(line: string): void; onChange(): void },
 ): SpellDictionariesFeature {
+  const UNSET = Symbol();
+  let cachedSources: unknown = UNSET;
+  const readSources = (): unknown => {
+    if (cachedSources === UNSET) {
+      cachedSources = vscode.workspace.getConfiguration("vern.spell").get("sources");
+    }
+    return cachedSources;
+  };
   const dictionaries = new SpellDictionaries({
     storageDir: context.globalStorageUri.fsPath,
-    setting: () => vscode.workspace.getConfiguration("vern.spell").get("sources"),
+    setting: readSources,
     declined: {
       get: () => context.globalState.get<string[]>(DECLINED_KEY) ?? [],
       set: (tags) => context.globalState.update(DECLINED_KEY, [...tags]),
@@ -84,6 +92,7 @@ export function register(
       ? vscode.ConfigurationTarget.Workspace
       : vscode.ConfigurationTarget.Global;
     await cfg.update("sources", { ...cur, [tag]: "dictionary" }, target);
+    cachedSources = UNSET;
   }
 
   async function download(): Promise<void> {
@@ -149,6 +158,9 @@ export function register(
   context.subscriptions.push(
     vscode.commands.registerCommand(DOWNLOAD, download),
     vscode.commands.registerCommand(ADD, add),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("vern.spell.sources")) cachedSources = UNSET;
+    }),
   );
   return { dictionaries, offer };
 }
