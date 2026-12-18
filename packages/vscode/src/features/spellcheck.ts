@@ -1,7 +1,9 @@
 import { existsSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import {
   type CatalogProject,
   type ClassChoice,
+  emptyWordListsToml,
   fieldWorksWordListDir,
   type PanGlossEngine,
   type Result,
@@ -9,6 +11,8 @@ import {
   routedWordsInExtraction,
   SpellEngine,
   UNCHECKED_NOTE,
+  type WordListKind,
+  WordListsError,
   type WordRouting,
 } from "@vern/engine";
 import { type BlockOutline, drive, readBlock, scanBlocks, type TextSource } from "@vern/extract";
@@ -46,7 +50,7 @@ import {
   type StemOption,
 } from "../spell-controller.ts";
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
-import { IgnoreLists, wordsFilePath } from "../spell-ignore.ts";
+import { languageOfListFile, WordListStore, wordListsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
 import { keyboardShower } from "../spell-keyboard.ts";
 import { noticeGuessOnce } from "../spell-notices.ts";
@@ -106,6 +110,18 @@ export interface SpellDeps {
   vernacularLanguages?(): string[];
   /** The open project's default vernacular language: the one a span with no declared language is in. */
   defaultVernacular?(): string | undefined;
+  /**
+   * The engines running now, each with the vernacular tags of its project. Never starts one: a list change reaches an
+   * engine that is up, and an engine that starts later is handed the files when it starts (`wordLists` of the engine
+   * session).
+   */
+  loadedEngines?(): readonly {
+    project: string;
+    engine: PanGlossEngine;
+    vernacular: readonly string[];
+  }[];
+  /** The pangloss binary (for `import-fieldworks-words`), prepared; undefined when it could not be. */
+  panglossBinary?(): Promise<string | undefined>;
   /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
   addedStems?: StemStoreDeps;
 }
@@ -123,11 +139,11 @@ export interface SpellFeature {
   clearCaches(): void;
   /** A project's spell engine, sharing its refused cost-table keys with the other engines of the project. */
   spellEngine(project: string): Promise<SpellEngine | undefined>;
-  /** The ignore list of a workspace folder and language (empty when none or unreadable). */
+  /** The words on the word lists of a workspace folder and language, accepted and ignored alike (empty when none or unreadable). */
   ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
-  /** Adds words to the ignore list of a workspace folder and language (the Root finder's Ignore words). */
+  /** Adds words to the ignored list of a workspace folder and language (the Root finder's Ignore words). */
   ignoreWords(root: string, lang: string | undefined, words: readonly string[]): Promise<void>;
-  /** A word was added to an ignore list. */
+  /** A word was added to a word list. */
   onIgnoreChanged: vscode.Event<string>;
   /** The accepted words of each finished check (O30), `undefined` counts when a document has none. */
   onAccepted: vscode.Event<AcceptedShareEvent>;
@@ -272,8 +288,10 @@ const asDoc = (d: vscode.TextDocument): vscode.TextDocument & SpellDoc =>
 
 /**
  * Squiggles on vernacular words PanGloss does not accept (`check`), quick fixes (`suggest`),
- * draw-time `.pangloss/{ignore,words}.*.txt` filtering, typing hold-back (Q14a), and large-file /
- * oversize-block degradation. Block-based reading & memo logic lives in `SpellController`.
+ * draw-time severity filtering, typing hold-back (Q14a), and large-file /
+ * oversize-block degradation. Block-based reading & memo logic lives in `SpellController`. The workspace's
+ * `.pangloss/word-lists.<language>.toml` files are PanGloss's to apply: this keeps them, sends them to the engines
+ * (`wordLists`) and lets the new `inputsStamp` recheck.
  */
 export function register(context: vscode.ExtensionContext, deps: SpellDeps): SpellFeature {
   const code = loadCodeExtractors(context.extensionPath);
@@ -324,11 +342,18 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       if (e.document.uri.toString() === key) e.setDecorations(markType, ranges);
   };
 
-  const lists = new IgnoreLists("ignore");
-  const wordLists = new IgnoreLists("words");
-  const rootOf = (uri: vscode.Uri): string | undefined =>
-    (vscode.workspace.getWorkspaceFolder(uri) ?? vscode.workspace.workspaceFolders?.[0])?.uri
-      .fsPath;
+  const store = new WordListStore();
+  /**
+   * The folder the word lists live in: the first workspace folder, as Added stems do, because PanGloss holds one list
+   * per language for a project, not one per folder.
+   */
+  const listsRoot = (): string | undefined => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  /**
+   * The tag a list is kept under: a span with no declared language is in the open project's default vernacular
+   * language, the only tag `wordLists` takes for it (`default` is no language a project holds).
+   */
+  const listTag = (lang: string | undefined): string | undefined =>
+    lang ?? deps.defaultVernacular?.();
 
   const ignoreChanged = new vscode.EventEmitter<string>();
   context.subscriptions.push(ignoreChanged);
@@ -363,7 +388,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   async function ignoredWords(root: string, lang: string | undefined) {
     try {
-      return new Set([...(await lists.load(root, lang)), ...(await wordLists.load(root, lang))]);
+      return await store.listed(root, listTag(lang));
     } catch (e) {
       deps.log(
         `Vern spell: could not read the word lists of ${lang ?? "the session language"}: ${(e as Error).message}`,
@@ -723,10 +748,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     prepare: prepareDocument,
     isActive: (doc) => vscode.window.activeTextEditor?.document === doc,
     spellOf: spellEngine,
-    ignored: async (doc, lang) => {
-      const root = rootOf(doc.uri);
-      return root ? ignoredWords(root, lang) : new Set();
-    },
     publish: (doc, findings, oversize = []) => {
       published.add(doc.key);
       const named = findings.find((f) => f.lang);
@@ -814,7 +835,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     why.disabled = { reason: MARKUP_NO_FIX_REASON };
     const fine = new vscode.CodeAction(
       root
-        ? wordIsFineTitle(f.word, vscode.workspace.asRelativePath(wordsFilePath(root, f.lang)))
+        ? wordIsFineTitle(
+            f.word,
+            vscode.workspace.asRelativePath(wordListsFilePath(root, listTag(f.lang))),
+          )
         : wordIsFineNoFolderTitle(f.word),
       vscode.CodeActionKind.QuickFix,
     );
@@ -840,7 +864,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       token.onCancellationRequested(() => abort.abort());
       const actions: vscode.CodeAction[] = [];
       const wants = (k: vscode.CodeActionKind) => !ctx.only || ctx.only.contains(k);
-      const root = rootOf(doc.uri);
+      const root = listsRoot();
       if (wants(vscode.CodeActionKind.QuickFix)) {
         for (const d of ctx.diagnostics.filter((x) => x.source === SOURCE)) {
           if (typeof d.code === "string" && d.code.startsWith("blocks.")) {
@@ -890,7 +914,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
             root
               ? wordIsFineTitle(
                   r.finding.word,
-                  vscode.workspace.asRelativePath(wordsFilePath(root, r.finding.lang)),
+                  vscode.workspace.asRelativePath(wordListsFilePath(root, listTag(r.finding.lang))),
                 )
               : wordIsFineNoFolderTitle(r.finding.word),
             vscode.CodeActionKind.QuickFix,
@@ -965,55 +989,90 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     },
   };
 
-  const redrawRootDocs = (root: string) =>
-    controller.redraw(openEligibleDocs().filter((d) => rootOf(d.uri) === root));
+  /** The text PanGloss should hold for a list: the file as it is (comments and all), or an empty document when there is no file. */
+  const listsDocument = async (root: string, tag: string): Promise<string> =>
+    (await store.readRaw(root, tag)) ?? emptyWordListsToml(tag);
 
-  /** Adds words to a folder's list for a language, then redraws open documents with 0 check calls. */
-  async function ignoreWords(root: string, lang: string | undefined, words: readonly string[]) {
+  /**
+   * Sends a language's lists to every engine that is up and holds the language (`wordLists`). A new `inputsStamp` then
+   * drops that project's memo and checks again with PanGloss's verdict cache warm, visible blocks first and the old marks
+   * on screen until the new answers arrive. Never starts an engine: one that starts later is handed the files then.
+   * A refusal (a language the project does not hold, a document PanGloss will not read) is logged and skipped.
+   */
+  async function pushLists(root: string, tag: string | undefined): Promise<void> {
+    if (!tag) return;
+    const wanted = tag.toLowerCase();
+    const up = (deps.loadedEngines?.() ?? []).filter((e) =>
+      e.vernacular.some((v) => v.toLowerCase() === wanted),
+    );
+    if (up.length === 0) return;
+    let document: string;
     try {
-      for (const word of words) await lists.add(root, lang, word);
+      document = await listsDocument(root, tag);
     } catch (e) {
-      deps.log(`Vern spell: could not write the ignore list: ${(e as Error).message}`);
+      deps.log(`Vern spell: could not read the ${tag} word lists: ${(e as Error).message}`);
       return;
     }
-    await redrawRootDocs(root);
-    for (const word of words) ignoreChanged.fire(word);
+    for (const { project, engine } of up) {
+      const r = await engine.wordLists?.({ document });
+      if (r && !r.ok)
+        deps.log(
+          `Vern spell: PanGloss did not take the ${tag} word lists for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
+        );
+    }
   }
 
-  const ignoreWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
-    const root = rootOf(uri);
+  /** Puts words on one list of a language in the lists folder, then hands the file to PanGloss. False when it could not be written. */
+  async function addToList(
+    root: string,
+    lang: string | undefined,
+    kind: WordListKind,
+    words: readonly string[],
+  ): Promise<boolean> {
+    const tag = listTag(lang);
+    try {
+      await store.addAll(root, tag, kind, words);
+    } catch (e) {
+      deps.log(`Vern spell: could not write the word list: ${(e as Error).message}`);
+      if (e instanceof WordListsError)
+        void vscode.window.showWarningMessage(
+          `Vern: ${e.message}. Fix .pangloss/word-lists.${tag ?? "default"}.toml, then try again.`,
+        );
+      return false;
+    }
+    await pushLists(root, tag);
+    for (const word of words) ignoreChanged.fire(word);
+    return true;
+  }
+
+  /** Adds words to the ignored list of a folder and language: not flagged, and not offered or counted as known. */
+  const ignoreWords = async (root: string, lang: string | undefined, words: readonly string[]) => {
+    await addToList(root, lang, "ignored", words);
+  };
+
+  const ignoreWord = async (_uri: vscode.Uri, lang: string | undefined, word: string) => {
+    const root = listsRoot();
     if (root) await ignoreWords(root, lang, [word]);
   };
 
-  const addWord = async (uri: vscode.Uri, lang: string | undefined, word: string) => {
-    const root = rootOf(uri);
+  const addWord = async (_uri: vscode.Uri, lang: string | undefined, word: string) => {
+    const root = listsRoot();
     if (!root) {
       const open = "Open Folder";
       const pick = await vscode.window.showWarningMessage(`Vern: ${OPEN_A_FOLDER}`, open);
       if (pick === open) await vscode.commands.executeCommand("workbench.action.files.openFolder");
       return;
     }
-    try {
-      await wordLists.add(root, lang, word);
-    } catch (e) {
-      deps.log(`Vern spell: could not write the word list: ${(e as Error).message}`);
-      return;
-    }
-    await redrawRootDocs(root);
-    ignoreChanged.fire(word);
+    await addToList(root, lang, "accepted", [word]);
   };
 
-  /** Copies FieldWorks' added words for the open projects' vernacular languages into the workspace word lists. */
+  /** Merges FieldWorks' added words for the open projects' vernacular languages into the workspace word lists (`pangloss import-fieldworks-words`). */
   const importWords = async () => {
-    const folders = vscode.workspace.workspaceFolders ?? [];
-    if (folders.length === 0) {
+    const root = listsRoot();
+    if (!root) {
       void vscode.window.showInformationMessage("Vern: open a folder to import word lists into.");
       return;
     }
-    const folder =
-      folders.length === 1 ? folders[0] : await vscode.window.showWorkspaceFolderPick();
-    if (!folder) return;
-    const root = folder.uri.fsPath;
     const dir = fieldWorksWordListDir(
       process.platform,
       process.env,
@@ -1025,23 +1084,49 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       );
       return;
     }
+    const binary = await deps.panglossBinary?.();
+    if (!binary) {
+      void vscode.window.showWarningMessage(
+        "Vern: PanGloss is not available, so FieldWorks' words cannot be imported yet.",
+      );
+      return;
+    }
     const languages = deps.vernacularLanguages?.() ?? [];
     try {
-      const defaultLanguage = deps.defaultVernacular?.();
-      const done = await importFieldWorksWords({
+      const { done, failed } = await importFieldWorksWords({
+        binary,
         dir,
         root,
         languages,
-        ...(defaultLanguage ? { defaultLanguage } : {}),
-        words: wordLists,
+        store,
       });
+      for (const d of done) if (d.added > 0) await pushLists(root, d.lang);
       const added = done.reduce((n, d) => n + d.added, 0);
-      void vscode.window.showInformationMessage(
-        done.length === 0
-          ? `Vern: no FieldWorks word list in ${dir} matches ${languages.join(", ") || "a project language"}.`
-          : `Vern: imported ${added} new word${added === 1 ? "" : "s"} from ${done.map((d) => d.file).join(", ")} into .pangloss/words.<language>.txt.`,
-      );
-      if (added > 0) await redrawRootDocs(root);
+      const kept = done.reduce((n, d) => n + d.keptIgnored, 0);
+      const skipped = done.flatMap((d) => d.skipped);
+      const notes = [
+        kept > 0
+          ? `${kept} already on your ignored list stay${kept === 1 ? "s" : ""} ignored.`
+          : "",
+        skipped.length > 0
+          ? `PanGloss left out ${skipped.length} entr${skipped.length === 1 ? "y" : "ies"} that hold${skipped.length === 1 ? "s" : ""} white space (first: ${JSON.stringify(skipped[0]?.entry)}, line ${skipped[0]?.line}).`
+          : "",
+      ].filter((n) => n !== "");
+      if (done.length === 0 && failed.length === 0)
+        void vscode.window.showInformationMessage(
+          `Vern: no FieldWorks word list in ${dir} matches ${languages.join(", ") || "a project language"}.`,
+        );
+      else if (done.length > 0)
+        void vscode.window.showInformationMessage(
+          [
+            `Vern: imported ${added} new word${added === 1 ? "" : "s"} from ${done.map((d) => d.file).join(", ")} into .pangloss/word-lists.<language>.toml.`,
+            ...notes,
+          ].join(" "),
+        );
+      for (const f of failed)
+        void vscode.window.showErrorMessage(
+          `Vern: could not import the FieldWorks words for ${f.lang} from ${dir}: ${f.message}`,
+        );
     } catch (e) {
       void vscode.window.showErrorMessage(
         `Vern: could not read FieldWorks word lists in ${dir}: ${(e as Error).message}`,
@@ -1162,31 +1247,17 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   };
   registerActions();
 
-  // Draw-time list changes reload the list sets and redraw from held `rawFindings` — 0 PanGloss `check` calls.
+  // A list file changed on disk (a hand edit, a pull, a delete): PanGloss is sent the file again, or an empty document
+  // when it is gone. It dedupes (`changed: false`), so Vern's own write, which also lands here, costs nothing.
   const listChanged = async (uri: vscode.Uri) => {
+    const root = listsRoot();
+    // A folder other than the lists folder is not what PanGloss holds.
+    if (!root || resolve(dirname(dirname(uri.fsPath))) !== resolve(root)) return;
+    store.invalidate(uri.fsPath);
     try {
-      const changes = [await lists.compare(uri.fsPath), await wordLists.compare(uri.fsPath)];
-      if (changes.some((c) => c.kind === "removed")) {
-        lists.invalidate();
-        wordLists.invalidate();
-        await controller.redraw(openEligibleDocs());
-        return;
-      }
-      if (changes.some((c) => c.kind === "added")) {
-        await controller.redraw(openEligibleDocs());
-        return;
-      }
-      if (changes.every((c) => c.kind === "unknown")) {
-        lists.invalidate();
-        wordLists.invalidate();
-        const unchecked = openEligibleDocs().filter((d) => !controller.hasSnapshot(d.key));
-        if (unchecked.length > 0) controller.refresh(unchecked);
-      }
+      await pushLists(root, languageOfListFile(uri.fsPath));
     } catch (e) {
-      deps.log(`Vern spell: could not read a changed word list: ${(e as Error).message}`);
-      lists.invalidate();
-      wordLists.invalidate();
-      await controller.redraw(openEligibleDocs());
+      deps.log(`Vern spell: could not send a changed word list: ${(e as Error).message}`);
     }
   };
 
@@ -1207,7 +1278,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   };
 
   const watchLists = (): vscode.Disposable => {
-    const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/{ignore,words}.*.txt");
+    const watcher = vscode.workspace.createFileSystemWatcher("**/.pangloss/word-lists.*.toml");
     const deleteWatcher = vscode.workspace.createFileSystemWatcher("**/*", true, true, false);
     const parts = [
       watcher,

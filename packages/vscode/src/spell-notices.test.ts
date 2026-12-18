@@ -22,8 +22,7 @@ describe("old .vern/spell lists", () => {
     expect(await run()).toEqual([]);
     expect(shown).toHaveLength(1);
     expect(shown[0]).toContain("no longer read");
-    expect(shown[0]).toContain(".pangloss/ignore.<language>.txt");
-    expect(shown[0]).toContain(".pangloss/words.<language>.txt");
+    expect(shown[0]).toContain(".pangloss/word-lists.<language>.toml");
   });
 
   it("says nothing for a folder without the old lists", async () => {

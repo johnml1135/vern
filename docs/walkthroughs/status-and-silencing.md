@@ -37,7 +37,7 @@ Press `Ctrl+.` on an underlined word.
 
 **What you should see**
 
-- **This word is fine: stop marking "…"** keeps the word in `.pangloss/words.<language>.txt` in your folder. The underline goes and the known share rises.
+- **This word is fine: stop marking "…"** keeps the word in the accepted words of `.pangloss/word-lists.<language>.toml` in your folder. The underline goes and the known share rises.
 - Entries marked **(for linguists)**, including adding the word to the grammar, sit below it. You can skip them.
 - File opened without a folder: the entry says "(needs a folder open)"; choosing it explains that Vern keeps the words in a folder, with **Open Folder**. Nothing is kept until you do.
 

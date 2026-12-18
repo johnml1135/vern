@@ -10,7 +10,7 @@ Several vern features invite linguistic logic in TypeScript: fuzzy morpheme matc
 It already happened. By 2026-12-15 vern had built, in TypeScript, work that belongs to PanGloss (vern#448 lists the cleanup):
 - a verdict cache and a suggestion cache;
 - a "preparing / slow" grace policy, and a plan for a prebuild call and staged follow-up requests;
-- word-list and FieldWorks `.dic` parsing, and NFC handling of word sets;
+- word-list and FieldWorks `.dic` parsing, and NFC handling of word sets (removed once PanGloss v0.45.0 took word lists, `pangloss-word-lists/v2`, the `wordLists` op and `import-fieldworks-words`, sillsdev/PanGloss#1328);
 - the hyphen join that decides what a word is;
 - keyboard cost tables and their key-cost priors;
 - a copy of a PanGloss grapheme rule to work around a refusal (removed once PanGloss v0.44.0 fixed it, sillsdev/PanGloss#1313).

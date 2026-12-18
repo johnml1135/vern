@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -10,7 +10,9 @@ import {
   type RoutedSearchDeps,
   readRoots,
   type WordAnalysis,
+  type WordListsRequest,
   type WorkspaceDeps,
+  wordListPath,
 } from "@vern/engine";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type { Api, EntryChoice, SearchState, SelectionState } from "@vern/ui/host";
@@ -318,6 +320,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     // The workspace's roots file for the project's default language: a respawned serve is handed it again.
     lexiconOf: rootsOf,
     onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
+    // The workspace's word lists for the project's languages: a respawned serve is handed them again.
+    wordListsOf,
     onLog: (line) => output.appendLine(line),
     onChange: render,
     // The edge into ready for a project: spell check can now answer what it had to skip.
@@ -482,6 +486,28 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     if (!folder || !lang) return undefined;
     const read = readRoots(folder, lang);
     return read.ok ? read.value : undefined;
+  }
+
+  /**
+   * The `.pangloss/word-lists.<language>.toml` files of the workspace's first folder (where Vern keeps them) for each
+   * vernacular language of `cached`, as `wordLists` requests. A language with no file sends nothing; PanGloss refuses a
+   * language the project does not hold, which the engine logs.
+   */
+  function wordListsOf(cached: string): WordListsRequest[] {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!folder) return [];
+    const tags = catalogOf(openGrammar(), extraProjects).find(
+      (c) => c.project === cached,
+    )?.vernacular;
+    return [...new Set(tags ?? [])].flatMap((tag): WordListsRequest[] => {
+      try {
+        return [{ document: readFileSync(wordListPath(folder, tag), "utf8") }];
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+          output.appendLine(`Vern: could not read the ${tag} word lists: ${(e as Error).message}`);
+        return [];
+      }
+    });
   }
 
   async function quietEngine(project?: string): Promise<PanGlossEngine | undefined> {
@@ -694,6 +720,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     hasProject: () => session.project !== undefined && session.index !== undefined,
     defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
     vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),
+    loadedEngines: () =>
+      catalogOf(openGrammar(), extraProjects).flatMap((c) => {
+        const engine = engineSession.readyEngine(c.project);
+        return engine ? [{ project: c.project, engine, vernacular: c.vernacular }] : [];
+      }),
+    panglossBinary: () => resolveBinary(() => panGloss.resolution()),
     addedStems: {
       workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
       nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),

@@ -24,6 +24,8 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordListsReport,
+  WordListsRequest,
   WordReadings,
 } from "./types.ts";
 
@@ -131,6 +133,16 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.keyboardCostTable
       ? this.#inner.keyboardCostTable(request, opts)
       : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable"));
+  }
+
+  /**
+   * Word lists are read after PanGloss's verdict cache and are no part of a parse or a screen: nothing remembered here is
+   * dropped for them.
+   */
+  wordLists(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>> {
+    return this.#inner.wordLists
+      ? this.#inner.wordLists(request, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no wordLists"));
   }
 
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */

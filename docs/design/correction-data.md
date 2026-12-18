@@ -28,7 +28,7 @@ Derived, not stored: per-edit-operation statistics (substitution `c->k`, deletio
 
 Recommendation: **both, with a one-way promotion between them.**
 - User scope (default, written): machine-local, per writing system, not shared. Raw events land here. This is where privacy-sensitive free corrections stay.
-- Workspace scope (opt-in, shareable): `.pangloss/corrections.<lang>.jsonl`, beside `roots.<lang>.json` and `words.<lang>.txt` (O17), so the team gets the same list through the repo. Entries arrive only by an explicit "share these corrections" action that copies aggregated pairs (typed, chosen, count) and never free-correction text without a confirm.
+- Workspace scope (opt-in, shareable): `.pangloss/corrections.<lang>.jsonl`, beside `roots.<lang>.json` and `word-lists.<lang>.toml` (O17), so the team gets the same list through the repo. Entries arrive only by an explicit "share these corrections" action that copies aggregated pairs (typed, chosen, count) and never free-correction text without a confirm.
 - Reading merges both; workspace wins on conflicts. vern never reads a FieldWorks project to fill it.
 
 **Decided (owner, 2026-12-08):** v1 is user scope only. Workspace sharing comes later.

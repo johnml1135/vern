@@ -244,6 +244,27 @@ export interface LexiconReport {
   readonly inputsStamp?: string | undefined;
 }
 
+/**
+ * What `wordLists` takes (exactly one): a `pangloss-word-lists/v2` document as TOML text, or the `path` of a UTF-8 TOML
+ * file. Vern sends text, so an unsaved or just-rewritten list needs no file and the serve reads what Vern read.
+ */
+export type WordListsRequest = { document: string } | { path: string };
+
+/** The answer to serve op `wordLists` (PanGloss #1328, v0.45.0). */
+export interface WordListsReport {
+  /** The language as the session writes it. */
+  language: string;
+  /** SHA-256 of the canonical text, the value `import-fieldworks-words` reports too. */
+  sourceSha256: string;
+  /** How many accepted and ignored words the session now holds for the language. */
+  accepted: number;
+  ignored: number;
+  /** False when the session already held exactly these lists (or none, for an empty document). */
+  changed: boolean;
+  /** 64-hex hash of PanGloss inputs after this replacement. */
+  readonly inputsStamp?: string | undefined;
+}
+
 /** Which grammar answers, from serve `ready`. Opaque ids: compare for equality only. */
 export interface GrammarInfo {
   grammarId: string;
@@ -402,10 +423,11 @@ export interface CheckVerdict {
   /** Why an `incomplete` verdict is incomplete (`capped`, `timed_out`, `invalid_shape`, ...). */
   limits?: string[];
   /**
-   * Which source decided: `grammar` (the default when absent), a published `dictionary`, or `fieldworks` when a
-   * person's FieldWorks SpellingStatus mark on the wordform decided (PanGloss #1113; `form` is then the form the mark was found on).
+   * Which source decided: `grammar` (the default when absent), a published `dictionary`, `fieldworks` when a
+   * person's FieldWorks SpellingStatus mark on the wordform decided (PanGloss #1113; `form` is then the form the mark was found on), or
+   * `wordlist` when a person's own word list did (`accepted` or `ignored`, PanGloss #1328).
    */
-  source?: "grammar" | "dictionary" | "fieldworks";
+  source?: "grammar" | "dictionary" | "fieldworks" | "wordlist";
   /** Set when the reply was malformed and this verdict was lowered to what could be trusted. */
   degraded?: "malformed-wrong-script-fix";
   /** Only on `wrong-script`: the word with its look-alike letters replaced. */

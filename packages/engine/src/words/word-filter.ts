@@ -22,8 +22,11 @@ export interface WordFacts {
   status?: CheckStatus;
   /** Another loaded language accepts it: its grammar, or its Hunspell dictionary. */
   acceptedElsewhere: boolean;
-  /** On the language's ignore list. */
-  ignored: boolean;
+  /**
+   * On the language's word lists, read by the host: only for a span no grammar covers (`unrouted`), which PanGloss
+   * cannot answer for. A grammar's own words answer `ignored` through `status`.
+   */
+  ignored?: boolean;
 }
 
 /**

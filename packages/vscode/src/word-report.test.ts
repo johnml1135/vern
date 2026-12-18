@@ -475,7 +475,7 @@ describe("provenanceOf (S5, S6)", () => {
     ]);
     expect(p.settings).toEqual([
       "Limits in force: vern.words.maxWordforms 20000, vern.search.maxFiles 50000, vern.search.maxFileSizeMB 10.",
-      "tam (ta) in corpus: 12 ignored or accepted words (.pangloss ignore and words lists), 3 Added stems.",
+      "tam (ta) in corpus: 12 ignored or accepted words (.pangloss word lists), 3 Added stems.",
     ]);
   });
 

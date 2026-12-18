@@ -373,7 +373,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       generation: () => shared.generation,
       async classify(project, words, signal): Promise<Result<Map<string, WordClass>>> {
         if (project === undefined) {
-          // No grammar covers these spans: another language, unless on the (default-language) ignore list.
+          // No grammar covers these spans, so PanGloss cannot apply a word list to them: another language, unless the word
+          // is on the (default-language) word lists, read here.
           const ignored = await ignoredFor([]);
           return {
             ok: true,
@@ -390,13 +391,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
           };
         const catalog = await deps.catalog();
         const tags = catalog.find((c) => c.project === project)?.vernacular ?? [];
-        const ignored = await ignoredFor(tags);
         return classifyOwnWords(
           words,
           {
             verdicts: (w, s) => spell.verdicts(w, s, undefined, "background"),
             acceptors: await acceptorsFor(project, spell, catalog, tags),
-            ignored,
           },
           signal,
         );
@@ -412,7 +411,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     },
   });
 
-  /** The ignore lists of every workspace folder for the default language and each of `tags`. */
+  /** The word lists of every workspace folder for the default language and each of `tags`, for spans no grammar covers. */
   async function ignoredFor(tags: readonly string[]): Promise<Set<string>> {
     const out = new Set<string>();
     for (const folder of vscode.workspace.workspaceFolders ?? [])

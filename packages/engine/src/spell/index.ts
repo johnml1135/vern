@@ -12,4 +12,5 @@ export {
   type StemLookup,
   type SuggestLookup,
 } from "./spell-engine.ts";
+export { mapWordLists } from "./word-lists-map.ts";
 export * from "./wordlists.ts";

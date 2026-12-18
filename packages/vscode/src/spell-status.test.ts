@@ -74,7 +74,6 @@ function run(words: RoutedWord[], opts: { engine?: boolean } = {}) {
     eligible: () => true,
     prepare: async () => prepared,
     spellOf: async () => (opts.engine === false ? undefined : spell),
-    ignored: async () => new Set(),
     publish: () => {},
     clear: () => {},
     log: () => {},

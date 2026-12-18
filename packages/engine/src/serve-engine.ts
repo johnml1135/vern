@@ -12,6 +12,7 @@ import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError, type ServeResult } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheckReply, mapSuggest } from "./spell/map.ts";
+import { mapWordLists } from "./spell/word-lists-map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
 import { mapFull, mapLight, mapReadings } from "./trace-details.ts";
 import type {
@@ -38,6 +39,8 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordListsReport,
+  WordListsRequest,
   WordReadings,
 } from "./types.ts";
 import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
@@ -119,6 +122,14 @@ export interface ServeEngineOptions {
    */
   onLexiconResent?: (notice: string | undefined) => void;
   /**
+   * The word lists PanGloss should hold for this project (the workspace's `.pangloss/word-lists.<language>.toml` files),
+   * read at every start. A serve whose `ready` lists `wordLists` is sent each before the load finishes, so a respawn (crash,
+   * pool eviction, reload) never loses them. What `wordLists()` last sent for a language is sent after these, so a
+   * list changed since they were read still wins. A refused send (a language the project does not hold, a document
+   * PanGloss refuses) is logged and skipped: the load still succeeds and the other languages are still sent.
+   */
+  wordLists?: () => readonly WordListsRequest[];
+  /**
    * A pack PanGloss refused at start (a `fatal` bad_request naming its `language`, or none when it names no one and
    * every pack is dropped). The engine drops that pack, restarts and remembers it for the project, so this fires once
    * per refusal; the host shows it.
@@ -173,6 +184,10 @@ export class ServeEngine implements PanGlossEngine {
   #epoch = 0;
   readonly #listeners = new Set<(s: EngineState) => void>();
   readonly #opts: ServeEngineOptions;
+  /** The latest `wordLists` request PanGloss took, per language (lowercase): sent again to every serve started later. */
+  readonly #wordLists = new Map<string, WordListsRequest>();
+  /** The project `#wordLists` were sent to. */
+  #wordListsOf: string | undefined;
 
   constructor(opts: ServeEngineOptions) {
     this.#opts = opts;
@@ -264,6 +279,9 @@ export class ServeEngine implements PanGlossEngine {
     const old = this.#client;
     this.#client = undefined;
     await old?.dispose();
+    // Lists sent to another project's serve are not this project's.
+    if (this.#wordListsOf !== path) this.#wordLists.clear();
+    this.#wordListsOf = path;
     this.#project = path;
     this.#set({ kind: "loading", project: path });
     const { command, readyTimeoutMs, requestTimeoutMs, onLog } = this.#opts;
@@ -322,6 +340,12 @@ export class ServeEngine implements PanGlossEngine {
         if (this.#client !== client)
           return fail("disposed", "the engine was disposed during the load");
       }
+      if (info.capabilities?.includes("wordLists")) {
+        const sent = await this.#resendWordLists(client);
+        if (sent !== undefined) inputsStamp = sent;
+        if (this.#client !== client)
+          return fail("disposed", "the engine was disposed during the load");
+      }
       const capabilities =
         this.#opts.stemsBatch && info.capabilities?.includes("stems")
           ? [...info.capabilities, STEMS_BATCH_CAPABILITY]
@@ -364,6 +388,39 @@ export class ServeEngine implements PanGlossEngine {
       this.#set({ kind: "error", project: path, error });
       return { ok: false, error };
     }
+  }
+
+  /**
+   * Sends the project's word lists to a serve that just started: the host's files first, then what `wordLists()` last
+   * sent per language. One that PanGloss refuses (a language the project does not hold, a document it will not read)
+   * is logged and skipped, never a failed load. Returns the last `inputsStamp` PanGloss answered with.
+   */
+  async #resendWordLists(client: ServeClient): Promise<string | undefined> {
+    let stamp: string | undefined;
+    let requests: WordListsRequest[];
+    try {
+      requests = [...(this.#opts.wordLists?.() ?? []), ...this.#wordLists.values()];
+    } catch (e) {
+      this.#opts.onLog?.(
+        `word lists not sent after start: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return undefined;
+    }
+    for (const request of requests) {
+      if (this.#client !== client) return stamp;
+      try {
+        const answer = mapWordLists(await client.request("wordLists", { ...request }));
+        if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
+        if (answer.value.inputsStamp !== undefined) stamp = answer.value.inputsStamp;
+      } catch (e) {
+        const error = asError(e);
+        const why = error.reason ? ` (${error.reason})` : "";
+        this.#opts.onLog?.(
+          `word lists${error.language ? ` for ${error.language}` : ""} not sent after start${why}: ${error.message}`,
+        );
+      }
+    }
+    return stamp;
   }
 
   /** The client of a loaded project; a crashed server restarts on the next call. */
@@ -668,6 +725,44 @@ export class ServeEngine implements PanGlossEngine {
         mapped.value.inputsStamp !== this.#state.inputsStamp
       ) {
         this.#set({ ...this.#state, inputsStamp: mapped.value.inputsStamp });
+      }
+      return mapped;
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async wordLists(
+    request: WordListsRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<WordListsReport>> {
+    const given = ["document", "path"].filter(
+      (k) => typeof (request as Record<string, unknown>)[k] === "string",
+    );
+    if (given.length !== 1 || Object.keys(request).length !== 1)
+      return fail("bad_request", "wordLists takes exactly one of document and path");
+    if (opts.signal?.aborted) return fail("cancelled", "wordLists cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "wordLists"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list wordLists in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request("wordLists", { ...request }, requestOptions(opts));
+      const mapped = mapWordLists(reply);
+      if (mapped.ok && this.#client === client) {
+        // Kept per language, so a serve started later (a crash, an eviction) is sent the same lists.
+        this.#wordLists.set(mapped.value.language.toLowerCase(), { ...request });
+        if (
+          this.#state.kind === "ready" &&
+          mapped.value.inputsStamp !== undefined &&
+          mapped.value.inputsStamp !== this.#state.inputsStamp
+        ) {
+          this.#set({ ...this.#state, inputsStamp: mapped.value.inputsStamp });
+        }
       }
       return mapped;
     } catch (e) {

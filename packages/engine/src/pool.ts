@@ -25,6 +25,8 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordListsReport,
+  WordListsRequest,
   WordReadings,
 } from "./types.ts";
 
@@ -410,6 +412,14 @@ class PooledEngine implements PanGlossEngine {
       e.keyboardCostTable
         ? e.keyboardCostTable(request, opts)
         : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable")),
+    );
+  }
+
+  wordLists(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.wordLists
+        ? e.wordLists(request, opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no wordLists")),
     );
   }
 

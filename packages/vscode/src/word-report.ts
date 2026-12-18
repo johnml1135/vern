@@ -53,7 +53,7 @@ export function provenanceOf(input: {
     });
     for (const l of p.lists)
       settings.push(
-        `${p.name} (${l.lang}) in ${l.folder}: ${l.listed} ignored or accepted ${l.listed === 1 ? "word" : "words"} (.pangloss ignore and words lists), ${
+        `${p.name} (${l.lang}) in ${l.folder}: ${l.listed} ignored or accepted ${l.listed === 1 ? "word" : "words"} (.pangloss word lists), ${
           l.stems === undefined
             ? "Added stems unreadable"
             : `${l.stems} Added ${l.stems === 1 ? "stem" : "stems"}`

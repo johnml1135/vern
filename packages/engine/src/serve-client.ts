@@ -118,6 +118,7 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   screen: ["words", "queries"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
   lexicon: ["document"],
+  wordLists: ["document", "path"],
   keyboardCostTable: ["layout", "language", "kmx", "keyboardId", "keyboardVersion"],
 };
 
@@ -176,11 +177,12 @@ function unknownFields(op: string, params: Record<string, unknown>): string | un
   return undefined;
 }
 
-/** A serve `error` line as a ServeError, keeping `reason` and `supported`. */
+/** A serve `error` line as a ServeError, keeping `reason`, `supported` and the `language` of a refused word list. */
 function errorOf(msg: Record<string, unknown>): ServeError {
   return new ServeError(String(msg.code), String(msg.message), {
     ...(typeof msg.reason === "string" ? { reason: msg.reason } : {}),
     ...(typeof msg.supported === "number" ? { supported: msg.supported } : {}),
+    ...(typeof msg.language === "string" ? { language: msg.language } : {}),
   });
 }
 

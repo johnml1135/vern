@@ -177,8 +177,6 @@ export interface SpellControllerDeps<D extends SpellDoc> {
   prepare(doc: D, signal: AbortSignal): Promise<PreparedSpellDoc | { failed: true } | undefined>;
   /** A project's spell engine; may load the project. Undefined when its engine is not available. */
   spellOf(project: string): Promise<SpellEngine | undefined>;
-  /** The ignore list of a document's workspace folder for a language (absent: the session language). Empty when none. */
-  ignored(doc: D, lang: string | undefined): Promise<ReadonlySet<string>>;
   /**
    * The spelling source of a project's language (vern.spell.sources, else the grammar, else an installed
    * dictionary, else none). Absent: every language is the project's grammar.
@@ -315,12 +313,6 @@ export function orderedLanguages(
   return kept.length > 1 ? kept : [lang];
 }
 
-/** Whether `word` is on a list (NFC, as written or lower-cased: ignoring "kitabu" covers "Kitabu"): one rule for draw-time filtering. */
-export const onWordList = (list: ReadonlySet<string>, word: string): boolean => {
-  const w = word.normalize("NFC");
-  return list.has(w) || list.has(w.toLowerCase());
-};
-
 const dedupeKey = (project: string, languages: readonly string[], word: string): string =>
   `${project}\0${languages.join("\u0001")}\0${word}`;
 
@@ -337,8 +329,10 @@ const shiftOversize = (
 
 /**
  * Everything about spell checking that does not need `vscode`: block-based reading & render memo
- * (bounded by ADR 0002 & `inputsStamp`), single-run word deduplication, draw-time ignore/severity
- * filtering, degradation flags, `LatestOnly` scheduling, and lazy `suggest`/stems for quick fixes.
+ * (bounded by ADR 0002 & `inputsStamp`), single-run word deduplication, draw-time severity
+ * filtering, degradation flags, `LatestOnly` scheduling, and lazy `suggest`/stems for quick fixes. A person's word
+ * lists are PanGloss's to apply (an `ignored` verdict is no finding, an `accepted` one counts as known): a change to
+ * them arrives as a new `inputsStamp`.
  */
 export class SpellController<D extends SpellDoc> {
   readonly #deps: SpellControllerDeps<D>;
@@ -349,8 +343,6 @@ export class SpellController<D extends SpellDoc> {
   readonly #memos = new Map<string, DocMemo>();
   /** Latest run's per-block snapshot for draw-time filtering, `AcceptedShare`, and `unroutedOf`. */
   readonly #snapshots = new Map<string, DocSnapshot<D>>();
-  /** Cached ignore+words sets per document key and language (`""` = session language). */
-  readonly #ignoreSets = new Map<string, Map<string, ReadonlySet<string>>>();
   /** Per document read failures and large-file degradation state. */
   readonly #readFailed = new Set<string>();
   readonly #visibleOnlyDocs = new Set<string>();
@@ -420,7 +412,7 @@ export class SpellController<D extends SpellDoc> {
     return this.#inRun.has(key);
   }
 
-  /** Filtered findings (after `IgnoreLists` and `severity`, before draw-time typing hold-back). */
+  /** Filtered findings (after `severity`, before draw-time typing hold-back). */
   findings(key: string): readonly SpellFinding[] {
     return this.#found.get(key) ?? [];
   }
@@ -591,30 +583,15 @@ export class SpellController<D extends SpellDoc> {
   }
 
   /**
-   * Reloads ignore lists for `docs` (or all tracked snapshots) and redraws diagnostics, `paintMarks`, and
-   * `AcceptedShare` from held `rawFindings` with zero PanGloss `check` requests.
+   * Draws `docs` (or all tracked snapshots) again from the held `rawFindings` with zero PanGloss `check` requests:
+   * for a change of severity setting. A changed word list is not drawn here; it changes PanGloss's `inputsStamp`,
+   * which drops the memo and checks again.
    */
   async redraw(docs?: readonly D[]): Promise<void> {
     const targets = docs ?? [...this.#snapshots.values()].map((s) => s.doc);
     for (const d of targets) {
       if (!this.#deps.settings().enabled || !this.#deps.eligible(d)) continue;
       const snap = this.#snapshots.get(d.key);
-      const langs = new Set<string>();
-      if (snap) {
-        for (const b of snap.blocks) {
-          if (!b) continue;
-          for (const f of b.rawFindings) langs.add(f.lang ?? "");
-        }
-      }
-      const existing = this.#ignoreSets.get(d.key);
-      if (existing) for (const l of existing.keys()) langs.add(l);
-      if (langs.size > 0) {
-        const map = new Map<string, ReadonlySet<string>>();
-        for (const l of langs) {
-          map.set(l, await this.#deps.ignored(d, l === "" ? undefined : l));
-        }
-        this.#ignoreSets.set(d.key, map);
-      }
       if (snap) {
         this.#publishSnapshot(snap);
         this.#deps.accepted?.(d, this.#shareOf(snap));
@@ -650,7 +627,6 @@ export class SpellController<D extends SpellDoc> {
     this.#found.delete(key);
     this.#memos.delete(key);
     this.#snapshots.delete(key);
-    this.#ignoreSets.delete(key);
     this.#readFailed.delete(key);
     this.#visibleOnlyDocs.delete(key);
     this.#largeFileNoticed.delete(key);
@@ -673,7 +649,6 @@ export class SpellController<D extends SpellDoc> {
     this.#engines.clear();
     this.clearMemos();
     this.#snapshots.clear();
-    this.#ignoreSets.clear();
     this.#docs.clear();
   }
 
@@ -699,34 +674,6 @@ export class SpellController<D extends SpellDoc> {
       this.#runners.has(doc.key)
     )
       await new Promise((resolve) => setTimeout(resolve, BACKGROUND_WAIT_MS));
-  }
-
-  #isIgnored(docKey: string, lang: string | undefined, word: string): boolean {
-    const map = this.#ignoreSets.get(docKey);
-    if (!map) return false;
-    const set = map.get(lang ?? "");
-    return set !== undefined && onWordList(set, word);
-  }
-
-  async #ensureIgnored(
-    doc: D,
-    langs: Iterable<string | undefined>,
-    signal: AbortSignal,
-  ): Promise<boolean> {
-    let map = this.#ignoreSets.get(doc.key);
-    if (!map) {
-      map = new Map();
-      this.#ignoreSets.set(doc.key, map);
-    }
-    for (const lang of langs) {
-      const k = lang ?? "";
-      if (!map.has(k)) {
-        const set = await this.#deps.ignored(doc, lang);
-        if (signal.aborted) return false;
-        map.set(k, set);
-      }
-    }
-    return true;
   }
 
   #docMemo(docKey: string, headText: string, routingKey: string, outline: BlockOutline): DocMemo {
@@ -775,7 +722,6 @@ export class SpellController<D extends SpellDoc> {
       if (b.oversize) oversize.push(shiftOversize(b.oversize, block));
       for (const f of b.rawFindings) {
         if (severity[f.category] === "off") continue;
-        if (this.#isIgnored(snap.doc.key, f.lang, f.word)) continue;
         filtered.push(shiftFinding(f, block.start));
       }
     }
@@ -801,9 +747,7 @@ export class SpellController<D extends SpellDoc> {
         e.words += c.words;
         per.set(c.language, e);
       }
-      for (const f of b.rawFindings) {
-        if (!this.#isIgnored(snap.doc.key, f.lang, f.word)) unknown += 1;
-      }
+      unknown += b.rawFindings.length;
     }
     return {
       counts: [...per].map(([language, e]) => ({ language, ...e })),
@@ -911,7 +855,6 @@ export class SpellController<D extends SpellDoc> {
 
     // Apply memo hits up front so only uncached/stale/unfinished blocks are read & checked.
     const todo: { idx: number; interactive: boolean }[] = [];
-    const memoLangs = new Set<string | undefined>();
     let wordsDone = 0;
     let blocksDone = 0;
     for (const item of queue) {
@@ -921,14 +864,12 @@ export class SpellController<D extends SpellDoc> {
         snapshot.blocks[item.idx] = hit;
         wordsDone += hit.wordCount;
         blocksDone += 1;
-        for (const f of hit.rawFindings) memoLangs.add(f.lang);
       } else {
         todo.push(item);
       }
     }
 
     if (todo.length === 0) {
-      if (!(await this.#ensureIgnored(doc, memoLangs, signal))) return;
       if (doc.version !== version || !this.#runners.has(doc.key)) return;
       this.#snapshots.set(doc.key, snapshot);
       this.#publishSnapshot(snapshot);
@@ -1148,7 +1089,6 @@ export class SpellController<D extends SpellDoc> {
       }
 
       // 3. Finalize each block in this batch (building block-relative BlockResult).
-      const batchLangs = new Set<string | undefined>();
       for (const entry of batch) {
         if (!entry.pending) {
           // Identical Block.key already resolved earlier in this batch or run.
@@ -1159,7 +1099,6 @@ export class SpellController<D extends SpellDoc> {
             wordsDone += hit.wordCount;
             blocksDone += 1;
             totalWordsCount += hit.wordCount;
-            for (const f of hit.rawFindings) batchLangs.add(f.lang);
           }
           continue;
         }
@@ -1202,7 +1141,6 @@ export class SpellController<D extends SpellDoc> {
           }
           const raw = verdictToRawFinding(w, v, (line) => this.#logOnce(line));
           if (raw) {
-            batchLangs.add(raw.lang);
             rawFindings.push(shiftFinding(raw, -entry.block.start));
           }
         }
@@ -1225,7 +1163,6 @@ export class SpellController<D extends SpellDoc> {
         blocksDone += 1;
       }
 
-      if (!(await this.#ensureIgnored(doc, batchLangs, signal))) return false;
       if (signal.aborted || doc.version !== version || !this.#runners.has(doc.key)) return false;
 
       const postDrifted = driftedProject();

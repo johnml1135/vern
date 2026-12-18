@@ -39,7 +39,6 @@ const h = vi.hoisted(() => {
       setDecorations(t: unknown, r: unknown[]): void;
     }[],
     painted: [] as unknown[][],
-    compare: {} as Record<string, (path: string) => unknown>,
   };
   return { listeners, on, state };
 });
@@ -185,7 +184,9 @@ vi.mock("vscode", () => {
     workspace: {
       getConfiguration: () => ({ get: (k: string) => h.state.config[k] }),
       getWorkspaceFolder: () => (h.state.root ? { uri: { fsPath: h.state.root } } : undefined),
-      workspaceFolders: undefined,
+      get workspaceFolders() {
+        return h.state.root ? [{ uri: { fsPath: h.state.root } }] : undefined;
+      },
       asRelativePath: (p: string) => p,
       createFileSystemWatcher: () => ({
         onDidChange: h.on("watchChange"),
@@ -206,42 +207,56 @@ vi.mock("vscode", () => {
   };
 });
 
-// In-memory IgnoreLists mock so watcher/list tests avoid real disk I/O under fake timers.
+// In-memory WordListStore mock so list tests avoid real disk I/O under fake timers. `readRaw` is a recognizable text
+// (`accepted:a,b|ignored:c`), or undefined when nothing is held (a deleted file).
 const memLists = vi.hoisted(() => ({
-  ignore: new Map<string, Set<string>>(),
-  words: new Map<string, Set<string>>(),
+  lists: new Map<string, { accepted: Set<string>; ignored: Set<string> }>(),
+  /** The `(root, lang, kind, words)` of each write, in order. */
+  writes: [] as { root: string; lang: string | undefined; kind: string; words: string[] }[],
+  invalidated: [] as (string | undefined)[],
+  /** A thrown message for the next write (a file PanGloss would refuse). */
+  refuseWrite: undefined as string | undefined,
 }));
 
 vi.mock("../spell-ignore.ts", () => ({
-  ignoreFilePath: (root: string, lang?: string) =>
-    `${root}/.pangloss/ignore.${lang ?? "default"}.txt`,
-  wordsFilePath: (root: string, lang?: string) =>
-    `${root}/.pangloss/words.${lang ?? "default"}.txt`,
-  IgnoreLists: class {
-    kind: "ignore" | "words";
-    constructor(kind: "ignore" | "words" = "ignore") {
-      this.kind = kind;
+  wordListsFilePath: (root: string, lang?: string) =>
+    `${root}/.pangloss/word-lists.${lang ?? "default"}.toml`,
+  languageOfListFile: (p: string) => {
+    const m = /word-lists\.(.+)\.toml$/.exec(p);
+    return m && m[1] !== "default" ? m[1] : undefined;
+  },
+  listedWords: () => new Set<string>(),
+  WordListStore: class {
+    async readRaw(_root: string, lang?: string) {
+      const l = memLists.lists.get(lang ?? "");
+      return l
+        ? `accepted:${[...l.accepted].join(",")}|ignored:${[...l.ignored].join(",")}`
+        : undefined;
     }
-    private map() {
-      return this.kind === "ignore" ? memLists.ignore : memLists.words;
+    async listed(_root: string, lang?: string) {
+      const l = memLists.lists.get(lang ?? "");
+      return new Set([...(l?.accepted ?? []), ...(l?.ignored ?? [])]);
     }
-    async compare(path: string) {
-      return h.state.compare[this.kind]?.(path) ?? { kind: "unknown" };
+    async addAll(root: string, lang: string | undefined, kind: string, words: string[]) {
+      if (memLists.refuseWrite) {
+        const message = memLists.refuseWrite;
+        memLists.refuseWrite = undefined;
+        const { WordListsError } = await import("@vern/engine");
+        throw new WordListsError(message);
+      }
+      memLists.writes.push({ root, lang, kind, words: [...words] });
+      const l = memLists.lists.get(lang ?? "") ?? { accepted: new Set(), ignored: new Set() };
+      const [to, from] = kind === "accepted" ? [l.accepted, l.ignored] : [l.ignored, l.accepted];
+      for (const w of words) {
+        from.delete(w);
+        to.add(w);
+      }
+      memLists.lists.set(lang ?? "", l);
+      return { path: "", added: words.length, text: "" };
     }
-    async load(_root: string, lang?: string) {
-      return new Set(this.map().get(lang ?? "") ?? []);
+    invalidate(path?: string) {
+      memLists.invalidated.push(path);
     }
-    async add(_root: string, lang: string | undefined, word: string) {
-      const set = this.map().get(lang ?? "") ?? new Set<string>();
-      set.add(word);
-      this.map().set(lang ?? "", set);
-      return "";
-    }
-    async addAll(_root: string, lang: string | undefined, words: string[]) {
-      for (const w of words) await this.add(_root, lang, w);
-      return ["", words.length];
-    }
-    invalidate() {}
   },
 }));
 
@@ -345,11 +360,20 @@ async function setup(
     defaultLang?: string;
     stamp?: () => string | undefined;
     useOpenDocs?: boolean;
+    /** Runs when the engine takes a `wordLists` request: a test changes what PanGloss answers and its stamp here. */
+    onWordLists?: (request: { document: string }) => void;
+    /** What the engine answers `wordLists` instead of success. */
+    wordListsError?: { code: string; message: string; reason?: string };
+    /** No engine is up: `loadedEngines` is empty. */
+    noLoadedEngines?: boolean;
   } = {},
 ) {
   const engineChanged: (() => void)[] = [];
   const langChanged: (() => void)[] = [];
   const asks = { check: 0 };
+  const wordLists: { document: string }[] = [];
+  const logs: string[] = [];
+  const stateListeners = new Set<(s: unknown) => void>();
   const fakeSeg = new FakeEngine({ analyses: {}, known: [] });
   await fakeSeg.loadProject("/p");
 
@@ -361,12 +385,31 @@ async function setup(
             kind: "ready" as const,
             project: "/p",
             loadMs: 0,
-            capabilities: ["check"],
+            capabilities: ["check", "wordLists"],
             inputsStamp: s,
           }
         : { kind: "idle" as const };
     },
-    onStateChange: () => () => {},
+    onStateChange: (fn: (s: unknown) => void) => {
+      stateListeners.add(fn);
+      return () => stateListeners.delete(fn);
+    },
+    wordLists: async (request: { document: string }) => {
+      wordLists.push(request);
+      if (opts.wordListsError) return { ok: false as const, error: opts.wordListsError };
+      opts.onWordLists?.(request);
+      for (const fn of stateListeners) fn(engine.state);
+      return {
+        ok: true as const,
+        value: {
+          language: "en",
+          sourceSha256: "f".repeat(64),
+          accepted: 0,
+          ignored: 0,
+          changed: true,
+        },
+      };
+    },
     segment: (req: SegmentRequest) => fakeSeg.segment(req),
     check: async (w: string[]) => {
       asks.check++;
@@ -451,7 +494,12 @@ async function setup(
       engineChanged.push(fn);
       return { dispose: () => {} };
     },
-    log: () => {},
+    log: (line: string) => void logs.push(line),
+    defaultVernacular: () => opts.defaultLang ?? "en",
+    loadedEngines: () =>
+      opts.noLoadedEngines
+        ? []
+        : [{ project: "/p", engine, vernacular: [opts.defaultLang ?? "en"] }],
     ...(stems
       ? {
           addedStems: {
@@ -467,7 +515,7 @@ async function setup(
   const feature = register(ctx as never, deps);
   feature.onAccepted((e) => shares.push(e));
   ctx.subscriptions.push(feature.watchLists());
-  return { feature, engineChanged, langChanged, asks, shares, openDocs };
+  return { feature, engineChanged, langChanged, asks, shares, openDocs, wordLists, logs };
 }
 
 describe("features/spellcheck lifecycle", () => {
@@ -486,9 +534,10 @@ describe("features/spellcheck lifecycle", () => {
     h.state.hasProject = true;
     h.state.messages = [];
     h.state.nextMessagePick = undefined;
-    h.state.compare = {};
-    memLists.ignore.clear();
-    memLists.words.clear();
+    memLists.lists.clear();
+    memLists.writes.length = 0;
+    memLists.invalidated.length = 0;
+    memLists.refuseWrite = undefined;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -613,9 +662,11 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     h.state.hasProject = true;
     h.state.messages = [];
     h.state.nextMessagePick = undefined;
-    h.state.compare = {};
-    memLists.ignore.clear();
-    memLists.words.clear();
+    memLists.lists.clear();
+    memLists.writes.length = 0;
+    memLists.invalidated.length = 0;
+    memLists.refuseWrite = undefined;
+    h.state.warnings.length = 0;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -840,101 +891,161 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
   });
 
-  it("the Ignore word command removes the word's squiggles without a new check, and tells the Words view", async () => {
-    const t = await setup();
-    const toldWords: string[] = [];
-    t.feature.onIgnoreChanged((w) => toldWords.push(w));
-    h.state.root = "/ws";
-    const d = mkDoc("a.txt", 1, "bad");
-    h.state.docs = [d];
-    expect(await shown(d)).toHaveLength(1);
-    const checksBefore = t.asks.check;
-    const lang = t.feature.findings(d.uri as never)[0]?.lang;
-    await (h.state.commands.get("vern.spell.ignoreWord") as (...a: unknown[]) => Promise<void>)(
-      d.uri,
-      lang,
-      "bad",
-    );
-    await vi.advanceTimersByTimeAsync(10);
-    expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
-    expect(t.asks.check).toBe(checksBefore);
-    expect(toldWords).toEqual(["bad"]);
-  });
+  describe("word lists go to PanGloss, which applies them (#448)", () => {
+    const cmd = (name: string) => h.state.commands.get(name) as (...a: unknown[]) => Promise<void>;
+    const listFile = (u: string) => ({ fsPath: u, toString: () => u });
+    const asked = (verdict: CheckVerdict, listed: Set<string>) => (w: string) =>
+      listed.has(w) ? ({ status: "ignored", source: "wordlist" } as CheckVerdict) : verdict;
+    const bad = (w: string): CheckVerdict => ({ status: w === "ok" ? "accepted" : "misspelled" });
 
-  describe("a list file changing on disk updates draw-time lists with 0 check requests", () => {
-    const ignoreFile = (u: string) => ({ fsPath: u, toString: () => u });
-    const open = async () => {
-      h.state.compare = {};
-      const t = await setup();
+    it("Ignore word writes the ignored list, sends it to the engine that is up, and the new inputsStamp rechecks: the squiggle stays until the new answers arrive", async () => {
+      let stamp = "1".repeat(64);
+      const listed = new Set<string>();
+      const t = await setup((w) => asked(bad(w), listed)(w), undefined, {
+        stamp: () => stamp,
+        onWordLists: () => {
+          listed.add("bad");
+          stamp = "2".repeat(64);
+        },
+      });
+      const toldWords: string[] = [];
+      t.feature.onIgnoreChanged((w) => toldWords.push(w));
       h.state.root = "/ws";
-      const d = mkDoc("a.txt", 1, "bad ok");
+      const d = mkDoc("a.txt", 1, "bad");
       h.state.docs = [d];
       expect(await shown(d)).toHaveLength(1);
-      return { t, d, checks: t.asks.check };
-    };
-    const ignore = (d: MockTextDocument, lang: string | undefined) =>
-      (h.state.commands.get("vern.spell.ignoreWord") as (...a: unknown[]) => Promise<void>)(
-        d.uri,
-        lang,
-        "bad",
-      );
+      expect(t.asks.check).toBe(1);
 
-    it("Vern's own write (nothing new in the file) sends no check, and the word's squiggle is gone", async () => {
-      const { t, d, checks } = await open();
-      const lang = t.feature.findings(d.uri as never)[0]?.lang;
-      h.state.compare.ignore = () => ({ kind: "same" });
-      await ignore(d, lang);
-      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.en.txt"));
-      fire("watchCreate", ignoreFile("/ws/.pangloss/ignore.en.txt"));
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(t.asks.check).toBe(checks);
-      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
-    });
-
-    it("a hand edit adding AND then removing a word updates diagnostics and AcceptedShare.unknown with 0 checks", async () => {
-      const { t, d, checks } = await open();
-      const lang = t.feature.findings(d.uri as never)[0]?.lang ?? "";
-      expect(t.shares.at(-1)?.share?.unknown).toBe(1);
-
-      // Hand edit adds "bad" to words list -> 0 checks, squiggle gone, unknown becomes 0.
-      memLists.words.set(lang, new Set(["bad"]));
-      h.state.compare.words = () => ({
-        kind: "added",
-        root: "/ws",
-        lang,
-        words: ["bad"],
-      });
-      fire("watchChange", ignoreFile("/ws/.pangloss/words.en.txt"));
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
-      expect(t.shares.at(-1)?.share?.unknown).toBe(0);
-      expect(t.asks.check).toBe(checks);
-
-      // Hand edit removes "bad" from words list -> 0 checks, squiggle and unknown restored!
-      memLists.words.set(lang, new Set());
-      h.state.compare.words = () => ({ kind: "removed" });
-      fire("watchChange", ignoreFile("/ws/.pangloss/words.en.txt"));
-      await vi.advanceTimersByTimeAsync(2000);
+      // A span with no declared language is in the project's default vernacular language: `en`, never `default`.
+      await cmd("vern.spell.ignoreWord")(d.uri, undefined, "bad");
+      expect(memLists.writes).toEqual([
+        { root: "/ws", lang: "en", kind: "ignored", words: ["bad"] },
+      ]);
+      expect(t.wordLists).toEqual([{ document: "accepted:|ignored:bad" }]);
+      expect(toldWords).toEqual(["bad"]);
+      // Nothing is drawn away by Vern: PanGloss's answer does it.
       expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
-      expect(t.shares.at(-1)?.share?.unknown).toBe(1);
-      expect(t.asks.check).toBe(checks);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(t.asks.check).toBe(2);
+      expect(h.state.diagnostics.get("file:///a.txt")).toEqual([]);
     });
 
-    it("unknown triggers a check only for documents that have never been checked", async () => {
+    it("This word is fine writes the accepted list, and a word on the ignored list moves over", async () => {
       const t = await setup();
       h.state.root = "/ws";
       const d = mkDoc("a.txt", 1, "bad");
       h.state.docs = [d];
-      h.state.compare.ignore = () => ({ kind: "unknown" });
-      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
-      await vi.advanceTimersByTimeAsync(100);
-      expect(t.asks.check).toBe(1);
-      expect(h.state.diagnostics.get("file:///a.txt")).toHaveLength(1);
+      await cmd("vern.spell.ignoreWord")(d.uri, "en", "bad");
+      await cmd("vern.spell.addWord")(d.uri, "en", "bad");
+      expect(memLists.writes.map((w) => [w.lang, w.kind])).toEqual([
+        ["en", "ignored"],
+        ["en", "accepted"],
+      ]);
+      expect(t.wordLists.map((r) => r.document)).toEqual([
+        "accepted:|ignored:bad",
+        "accepted:bad|ignored:",
+      ]);
+    });
 
-      // Already checked -> unknown does not re-ask PanGloss.
-      fire("watchChange", ignoreFile("/ws/.pangloss/ignore.default.txt"));
-      await vi.advanceTimersByTimeAsync(100);
-      expect(t.asks.check).toBe(1);
+    it("sends nothing and starts nothing when no engine is up; the file is still written", async () => {
+      const t = await setup(undefined, undefined, { noLoadedEngines: true });
+      h.state.root = "/ws";
+      const d = mkDoc("a.txt", 1, "bad");
+      await cmd("vern.spell.ignoreWord")(d.uri, "en", "bad");
+      expect(memLists.writes).toHaveLength(1);
+      expect(t.wordLists).toEqual([]);
+    });
+
+    it("sends to an engine only for a language its project holds", async () => {
+      const t = await setup(undefined, undefined, { defaultLang: "sw" });
+      h.state.root = "/ws";
+      const d = mkDoc("a.txt", 1, "bad");
+      await cmd("vern.spell.ignoreWord")(d.uri, "xx", "bad");
+      expect(memLists.writes).toHaveLength(1);
+      expect(t.wordLists).toEqual([]);
+      await cmd("vern.spell.ignoreWord")(d.uri, "SW", "bad");
+      expect(t.wordLists).toHaveLength(1);
+    });
+
+    it("logs PanGloss's refusal (a language it does not hold) and goes on", async () => {
+      const t = await setup(undefined, undefined, {
+        wordListsError: { code: "bad_request", message: "no source holds en", reason: "language" },
+      });
+      h.state.root = "/ws";
+      const d = mkDoc("a.txt", 1, "bad");
+      await cmd("vern.spell.ignoreWord")(d.uri, "en", "bad");
+      expect(
+        t.logs.some(
+          (l) => l.includes("did not take the en word lists") && l.includes("(language)"),
+        ),
+      ).toBe(true);
+    });
+
+    it("tells the person, and writes nothing, when the file is one PanGloss would refuse", async () => {
+      const t = await setup();
+      h.state.root = "/ws";
+      memLists.refuseWrite = 'word lists: "format" is missing; expected "pangloss-word-lists/v2"';
+      const d = mkDoc("a.txt", 1, "bad");
+      await cmd("vern.spell.addWord")(d.uri, "en", "bad");
+      expect(memLists.writes).toEqual([]);
+      expect(t.wordLists).toEqual([]);
+      expect(h.state.warnings.at(-1)?.message).toContain("word-lists.en.toml");
+      expect(h.state.warnings.at(-1)?.message).toContain('"format" is missing');
+    });
+
+    it("keeps the ignored list of a project-less span at the default file and sends it nowhere", async () => {
+      const t = await setup();
+      h.state.root = "/ws";
+      const d = mkDoc("a.txt", 1, "bad");
+      await cmd("vern.spell.ignoreWord")(d.uri, "default", "bad");
+      expect(t.wordLists).toEqual([]);
+    });
+
+    describe("a list file changing on disk", () => {
+      it("sends the file as it is to the engine that is up, with nothing redrawn by Vern", async () => {
+        const t = await setup();
+        h.state.root = "/ws";
+        memLists.lists.set("en", { accepted: new Set(["a", "b"]), ignored: new Set(["c"]) });
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(memLists.invalidated).toEqual(["/ws/.pangloss/word-lists.en.toml"]);
+        expect(t.wordLists).toEqual([{ document: "accepted:a,b|ignored:c" }]);
+        fire("watchCreate", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(t.wordLists).toHaveLength(2);
+      });
+
+      it("sends an empty canonical document for a language whose file was deleted", async () => {
+        const t = await setup();
+        h.state.root = "/ws";
+        fire("watchDelete", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(t.wordLists).toEqual([
+          {
+            document:
+              'format = "pangloss-word-lists/v2"\nlanguage = "en"\naccepted = []\nignored = []\n',
+          },
+        ]);
+      });
+
+      it("ignores a file of another folder and the project-less default file", async () => {
+        const t = await setup();
+        h.state.root = "/ws";
+        fire("watchChange", listFile("/other/.pangloss/word-lists.en.toml"));
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.default.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(t.wordLists).toEqual([]);
+      });
+
+      it("does not wake an engine that is not up", async () => {
+        const t = await setup(undefined, undefined, { noLoadedEngines: true });
+        h.state.root = "/ws";
+        memLists.lists.set("en", { accepted: new Set(["a"]), ignored: new Set() });
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(t.wordLists).toEqual([]);
+        expect(h.state.diagnostics.size).toBe(0);
+      });
     });
   });
 

@@ -21,7 +21,7 @@ Sources: docs/design research reports (analysis, spellcheck, search, guide, plat
 - L18 Paratext = React components only: amended by O23 and O33 (native via `createProcess` first). (amended by O23, O33)
 - L20 (first and revised entries): superseded by O8. Hunspell lives inside PanGloss through Spellbook packs, and there is no nspell anywhere.
 - L21 single declared language per span: amended by O11 (a language set), O18 and O24-O25 (priority order, per-sentence detection among declared languages).
-- L24 hunspell dictionaries and word lists: amended. National dictionaries load through PanGloss (O8), and imported word lists become accepted words in `.pangloss/words.<lang>.txt` (O17).
+- L24 hunspell dictionaries and word lists: amended. National dictionaries load through PanGloss (O8), and imported word lists become accepted words in `.pangloss/word-lists.<lang>.toml` (O17, amended by PanGloss's `pangloss-word-lists/v2`, #448).
 
 Analysis
 - L1 Full detail (`traceDetails`) only for the cursor word, the selection (≤ 50 words) and hover. Whole documents get a plain parse until PanGloss upstream item 1 lands.
@@ -82,7 +82,7 @@ Platform
   - Hosts that hand over plain text with language runs (LibreOffice, Firefox fields) skip layer 1.
   - We own spelling on a page; other linters (e.g. XML) may coexist.
 - O16 (Q2) Vern is the app and mascot, "powered by PanGloss". "FieldWorks data" and "FieldWorks grammar" are prominent. Motif appears only for the Markdown (fwmd) format and AI editing capabilities. Shared things (data files, config) are named PanGloss.
-- O17 (Q3) Engine-owned user data lives in `.pangloss/`: roots.<lang>.json (LexiconDocument), words.<lang>.txt, ignore.<lang>.txt, pangloss.config.json. `.vern/` holds only vern UI state.
+- O17 (Q3) Engine-owned user data lives in `.pangloss/`: roots.<lang>.json (LexiconDocument), word-lists.<lang>.toml (accepted and ignored words, `pangloss-word-lists/v2`; was words.<lang>.txt and ignore.<lang>.txt), pangloss.config.json. `.vern/` holds only vern UI state.
 - O18 (Q4, reshapes O11) Languages:
   - Order matters (borrowed words), and languages can be declared globally in config.
   - Language may be detected per sentence, which revises "never detected".

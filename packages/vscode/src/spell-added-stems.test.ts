@@ -160,7 +160,6 @@ async function setup(o: Setup = {}) {
       }),
     }),
     spellOf: async () => spell,
-    ignored: async () => new Set(),
     publish: () => {},
     clear: () => {},
     log: (l) => logs.push(l),

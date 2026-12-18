@@ -30,7 +30,7 @@ export async function noticeLegacyLists(opts: {
     now.push(root);
     told.add(root);
     opts.show(
-      `Vern: ${join(root, LEGACY_SPELL_DIR)} is no longer read. Word lists now live in .pangloss/ignore.<language>.txt (Ignore word) and .pangloss/words.<language>.txt (accepted words); copy the words over by hand.`,
+      `Vern: ${join(root, LEGACY_SPELL_DIR)} is no longer read. Word lists now live in .pangloss/word-lists.<language>.toml (This word is fine, Ignore word); copy the words over by hand.`,
     );
   }
   if (now.length > 0) await opts.memento.update(LEGACY_KEY, [...told]);

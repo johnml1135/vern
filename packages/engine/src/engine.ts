@@ -21,6 +21,8 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordListsReport,
+  WordListsRequest,
   WordReadings,
 } from "./types.ts";
 
@@ -114,6 +116,15 @@ export interface PanGlossEngine {
     request: KeyboardCostTableRequest,
     opts?: RequestOptions,
   ): Promise<Result<KeyboardCostTable>>;
+  /**
+   * PanGloss serve op `wordLists` (v0.45.0, #1328): replaces one language's accepted and ignored words, sent as a
+   * `pangloss-word-lists/v2` document. An empty document clears the language. The language must be one the project holds
+   * (else `bad_request` with `reason: "language"`). The engine keeps the latest request per language and sends it again
+   * to a serve it starts afterwards, so a respawn never loses the lists. The reply's `inputsStamp` changes the
+   * engine's state, as `lexicon`'s does. A server that does not list `wordLists` answers `unsupported_op`.
+   * Optional so a minimal test double need not carry it; every engine of this package does.
+   */
+  wordLists?(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>>;
   dispose(): Promise<void>;
 }
 

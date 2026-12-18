@@ -77,8 +77,11 @@ function setup(
     prepare?: (doc: Doc, signal: AbortSignal) => Promise<PreparedSpellDoc | undefined>;
     /** Holds `prepare` until released, so a test can act mid-run. */
     gate?: Promise<void>;
-    /** Ignore list per language ("" = the session language). */
-    ignore?: Record<string, string[]>;
+    /**
+     * What PanGloss's word lists answer, per language ("" = the session language): a listed word is `ignored` or
+     * `accepted` (both `source: "wordlist"`), written or lower case, before any `verdict`.
+     */
+    lists?: Record<string, { accepted?: string[]; ignored?: string[] }>;
     verdict?: (w: string) => CheckVerdict;
     /** Optional `inputsStamp` emitted on `state` and `checkStamped`. */
     stamp?: () => string | undefined;
@@ -185,11 +188,21 @@ function setup(
       if (!caps.includes("check"))
         return { ok: false as const, error: { code: "unsupported_op", message: "no" } };
       const s = opts.stamp?.();
+      const listed = (w: string): CheckVerdict | undefined => {
+        const l = opts.lists?.[o?.languages?.[0] ?? ""];
+        const forms = [w, w.toLowerCase()].map((f) => f.normalize("NFC"));
+        if (forms.some((f) => l?.ignored?.includes(f)))
+          return { status: "ignored", source: "wordlist" };
+        if (forms.some((f) => l?.accepted?.includes(f)))
+          return { status: "accepted", source: "wordlist" };
+        return undefined;
+      };
       return {
         ok: true as const,
         value: {
           verdicts: words.map(
             (w) =>
+              listed(w) ??
               opts.verdict?.(w) ??
               ({ status: w === "ok" ? "accepted" : "misspelled" } as CheckVerdict),
           ),
@@ -313,7 +326,6 @@ function setup(
     dictionaryFlag: async () => opts.flag === true,
     suggestRefused: (m: string) => refused.push(m),
     spellOf: async () => (opts.freshSpell ? new SpellEngine(engine) : spell),
-    ignored: async (_d, lang) => new Set(opts.ignore?.[lang ?? ""] ?? []),
     publish: (d, f, o) => published.push([d.key, [...f], o ? [...o] : undefined]),
     clear: (d) => cleared.push(d.key),
     accepted: (d, share) => void shares.push([d.key, share]),
@@ -425,16 +437,34 @@ describe("SpellController lifecycle", () => {
     expect(t.c.findings(doc.key)).toEqual([]);
   });
 
-  it("redraw updates ignore lists for a settled document without sending a new check", async () => {
-    const ignore: Record<string, string[]> = {};
-    const t = setup({ ignore });
+  it("a changed word list is a new inputsStamp: the memo is dropped, the old marks stay until the new answers arrive, and an ignored word is then unmarked", async () => {
+    const lists: NonNullable<Parameters<typeof setup>[0]>["lists"] = {};
+    let stamp = "1".repeat(64);
+    const t = setup({ lists, stamp: () => stamp });
     t.c.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.calls.check).toBe(1);
     expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
-    ignore[""] = ["bad"];
-    await t.c.redraw([doc]);
+    const shown = t.published.length;
+
+    // PanGloss took `wordLists`: its stamp moves.
+    lists[""] = { ignored: ["bad"] };
+    stamp = "2".repeat(64);
+    t.engine.fireStateChange();
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
+    expect(t.published).toHaveLength(shown);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(2);
     expect(t.c.findings(doc.key)).toEqual([]);
+  });
+
+  it("nothing redraws a list by itself: redraw only draws the held findings again, with no check", async () => {
+    const t = setup();
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+    const shown = t.published.length;
+    await t.c.redraw([doc]);
+    expect(t.published).toHaveLength(shown + 1);
     expect(t.calls.check).toBe(1);
   });
 
@@ -683,7 +713,7 @@ describe("SpellController lifecycle", () => {
   });
 });
 
-describe("SpellController categories, ignore list and wrong-script", () => {
+describe("SpellController categories, word lists and wrong-script", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
   const run = async (t: ReturnType<typeof setup>) => {
@@ -715,14 +745,15 @@ describe("SpellController categories, ignore list and wrong-script", () => {
     expect(await run(off)).toEqual([]);
   });
 
-  it("applies the ignore list after the verdict, per language, by NFC form", async () => {
+  it("draws nothing for an `ignored` verdict (a word list), per language, and counts it as neither known nor unknown", async () => {
     const t = setup({
       words: [word("bad", 0, "sw"), word("bad", 4, "xx"), word("cafe\u0301", 8)],
-      ignore: { sw: ["bad"], "": ["caf\u00e9"] },
+      lists: { sw: { ignored: ["bad"] }, "": { ignored: ["caf\u00e9"] } },
     });
     const out = await run(t);
     expect(out.map((f) => [f.word, f.lang])).toEqual([["bad", "xx"]]);
     expect(t.calls.check).toBe(3);
+    expect(t.shares.at(-1)?.[1]).toMatchObject({ unknown: 1, counts: [] });
   });
 
   it("offers the verdict's fix for a wrong-script word without asking suggest, and lists fix-all", async () => {
@@ -745,8 +776,11 @@ describe("SpellController categories, ignore list and wrong-script", () => {
     ]);
   });
 
-  it("ignoring a word also covers its capitalised form (written-then-lower)", async () => {
-    const t = setup({ words: [word("Bad", 0), word("bad", 4)], ignore: { "": ["bad"] } });
+  it("draws nothing for a capitalised form of a listed word (PanGloss reads written, then lower case)", async () => {
+    const t = setup({
+      words: [word("Bad", 0), word("bad", 4)],
+      lists: { "": { ignored: ["bad"] } },
+    });
     expect(await run(t)).toEqual([]);
   });
 });
@@ -1138,16 +1172,22 @@ describe("SpellController language share (O30)", () => {
     expect(t.shares).toEqual([[doc.key, { counts: [], unknown: 1, complete: true }]]);
   });
 
-  it("counts the words not known beside the accepted ones, an ignored word in neither (#230)", async () => {
+  it("counts a word list's accepted word as known and its ignored word in neither share (#230, #448)", async () => {
     const t = setup({
-      words: [word("kitabu", 0), word("bad", 7), word("bad", 11), word("zzz", 15)],
+      words: [
+        word("kitabu", 0),
+        word("bad", 7),
+        word("bad", 11),
+        word("zzz", 15),
+        word("mtu", 20, "swh"),
+      ],
       verdict: (w) => ({ status: w === "kitabu" ? "accepted" : "misspelled", language: "swh" }),
-      ignore: { "": ["zzz"] },
+      lists: { "": { ignored: ["zzz"] }, swh: { accepted: ["mtu"] } },
     });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
     expect(t.shares[0]?.[1]?.unknown).toBe(2);
-    expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 6, words: 1 }]);
+    expect(t.shares[0]?.[1]?.counts).toEqual([{ language: "swh", chars: 9, words: 2 }]);
   });
 
   it("takes the checked language when the verdict names none", async () => {
@@ -1195,7 +1235,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     specs: () => BlockSpec[];
     stamp?: () => string | undefined;
     verdict?: (w: string) => CheckVerdict;
-    ignore?: Record<string, string[]>;
+    lists?: Record<string, { accepted?: string[]; ignored?: string[] }>;
     sourceLength?: number;
     sourceLineCount?: number;
     caretBlocks?: number[];
@@ -1208,7 +1248,7 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     const t = setup({
       stamp: opts.stamp,
       verdict: opts.verdict,
-      ignore: opts.ignore,
+      lists: opts.lists,
       prepare: async () => {
         currentSpecs = opts.specs();
         const len = Math.max(0, ...currentSpecs.map((b) => b.end), opts.sourceLength ?? 0);
@@ -1437,29 +1477,35 @@ describe("SpellController block render memo, inputsStamp, dedupe, and degradatio
     expect(t.c.findings(doc.key)).toHaveLength(5);
   });
 
-  it("updates findings and AcceptedShare.unknown on both adding and removing ignore-list words with 0 check calls", async () => {
-    const ignore: Record<string, string[]> = {};
+  it("a word list change, arriving as a new inputsStamp, updates findings and AcceptedShare.unknown both ways; old marks stay until the recheck answers", async () => {
+    const lists: Record<string, { accepted?: string[]; ignored?: string[] }> = {};
+    let stamp = "a".repeat(64);
     const specs: BlockSpec[] = [
       { key: "k0", start: 0, end: 20, words: [word("ok", 0), word("bad", 3)] },
     ];
-    const t = makeMultiSetup({ specs: () => specs, stamp: () => undefined, ignore });
+    const t = makeMultiSetup({ specs: () => specs, stamp: () => stamp, lists });
     t.c.schedule(doc, 0);
     await vi.advanceTimersByTimeAsync(10);
     expect(t.calls.check).toBe(1);
     expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
     expect(t.shares.at(-1)?.[1]?.unknown).toBe(1);
 
-    // Add word -> 0 check calls, finding hidden and unknown becomes 0.
-    ignore[""] = ["bad"];
-    await t.c.redraw([doc]);
-    expect(t.calls.check).toBe(1);
+    // Ignore the word -> a new stamp; the finding stays until the recheck's answers arrive, then goes.
+    lists[""] = { ignored: ["bad"] };
+    stamp = "b".repeat(64);
+    t.engine.fireStateChange();
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(2);
     expect(t.c.findings(doc.key)).toEqual([]);
     expect(t.shares.at(-1)?.[1]?.unknown).toBe(0);
 
-    // Remove word -> 0 check calls, finding restored and unknown becomes 1.
-    ignore[""] = [];
-    await t.c.redraw([doc]);
-    expect(t.calls.check).toBe(1);
+    // Take it off the list -> another stamp; the finding returns.
+    lists[""] = {};
+    stamp = "c".repeat(64);
+    t.engine.fireStateChange();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(3);
     expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["bad"]);
     expect(t.shares.at(-1)?.[1]?.unknown).toBe(1);
   });

@@ -22,6 +22,7 @@ import {
   resolveConfig,
   ServeEngine,
   type ServeEngineOptions,
+  type WordListsRequest,
   type WorkspaceDeps,
 } from "@vern/engine";
 import { PoolHolder } from "./pool-holder.ts";
@@ -79,6 +80,12 @@ export interface EngineSessionDeps {
   lexiconOf?(project: string): LexiconDocument | undefined;
   /** What became of that resend for a project: PanGloss's refusal message, or undefined when it took the roots. */
   onLexiconResent?(project: string, refusal: string | undefined): void;
+  /**
+   * The word lists (`.pangloss/word-lists.<language>.toml` of the workspace) a project's serve is handed at every
+   * start, one request per language the project holds, when PanGloss lists `wordLists`. A refused one is logged and
+   * skipped: the others and the load go on.
+   */
+  wordListsOf?(project: string): readonly WordListsRequest[];
   /** PanGloss refused a dictionary pack at start; the host tells the person (see `ServeEngineOptions.onPackRefused`). */
   onPackRefused?(project: string, language: string | undefined, message: string): void;
   /** A project's serve started with import warnings (`ready.diagnostics`), once per change in the set of warnings; the host tells the person. */
@@ -180,6 +187,7 @@ export class EngineSession {
           ...(d.onLexiconResent
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
             : {}),
+          ...(d.wordListsOf ? { wordLists: () => d.wordListsOf?.(project) ?? [] } : {}),
           ...(d.dictionaries && dictionaryFlag
             ? {
                 dictionaries: d.dictionaries,

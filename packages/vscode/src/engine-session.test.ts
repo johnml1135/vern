@@ -111,6 +111,23 @@ describe("EngineSession", () => {
     expect(told).toEqual(["too old"]);
   });
 
+  it("hands each serve the word lists of its own project, read at every start", async () => {
+    const asked: string[] = [];
+    const t = setup({
+      wordListsOf: (p) => {
+        asked.push(p);
+        return [{ document: `lists of ${p}` }];
+      },
+    });
+    await t.session.engineOf("/p");
+    expect(t.engines[0]?.wordLists?.()).toEqual([{ document: "lists of /p" }]);
+    expect(t.engines[0]?.wordLists?.()).toEqual([{ document: "lists of /p" }]);
+    expect(asked).toEqual(["/p", "/p"]);
+    const none = setup();
+    await none.session.engineOf("/p");
+    expect(none.engines[0]?.wordLists).toBeUndefined();
+  });
+
   it("passes stemClasses to a serve only when --describe says inventory answers it", async () => {
     const yes = setup({ hasStemClasses: async () => true });
     await yes.session.engineOf("/p");

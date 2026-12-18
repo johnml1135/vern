@@ -21,11 +21,11 @@ Open-document reading and checking is built around one time-sliced scheduler in 
 3. **Per-block render memo and ADR 0002.** Vern keeps a per-block **render memo** in memory under five limits agreed with the PanGloss lead, fitting [ADR 0002](0002-vern-is-ui-and-plumbing.md) because it serves only the active editor view and keeps PanGloss as the sole authority on **verdicts**:
    - kept only for blocks currently in an open document (dropped when the block or document closes, never written to disk);
    - used only for that document's editor marks and known-word share (hover, Words, suggestions, and other documents ask the **engine** directly);
-   - dropped whenever the **grammar stamp** changes (`sillsdev/PanGloss#1397`), with old marks allowed to stay on screen while the re-check runs without counting as current;
+   - dropped whenever the **inputs stamp** changes (`sillsdev/PanGloss#1397`), with old marks allowed to stay on screen while the re-check runs without counting as current;
    - stores only finished answers (`incomplete` and `skipped` verdicts are asked again);
    - stores no suggestions, morphological analyses, or accepted-word lists.
 
-   Ignore and Add word lists (`.pangloss/ignore.*`, `words.*`) are vern's own lists applied at draw time, so adding or removing a word hides or unhides **findings** without re-asking PanGloss. Adding a new **Added stem**, by contrast, alters PanGloss's lexicon and **grammar stamp**, triggering a full background re-check (visible blocks first) while keeping old marks until new answers arrive.
+   **Word lists** (`.pangloss/word-lists.<language>.toml`, `pangloss-word-lists/v2`) are PanGloss's to apply, as **Added stems** are (amended for `sillsdev/PanGloss#1328`, `vern#448`). Vern sends them with `wordLists` when a session loads (and on a reconnect or reload, as it does the lexicon) and on every edit (Add word, Ignore word, a file change or delete), which alters PanGloss's **inputs stamp**. That triggers a fast cached background re-check (visible blocks first, old marks kept until new answers arrive), exactly as a new **Added stem** does, while PanGloss keeps its own word-verdict cache warm (a list is read after it). An **accepted word** answers `accepted` and counts as known in the known-word share; an **ignored word** answers `ignored`, draws no mark and is counted neither as known nor as unknown. Vern no longer filters **findings** by list at draw time. Draw time still re-applies severity settings with no `check` calls.
 
 4. **Typing hold-back.** A **finding**'s squiggle is hidden only while a word is being actively edited (from an edit touching that word until the caret leaves it via space, punctuation, Enter, arrowing out, or clicking elsewhere). Clicking or arrowing onto an existing misspelling keeps the squiggle, lightbulb, and `Ctrl+.` quick fixes. The underlying **finding** stays in the **render memo** (only the draw step omits the diagnostic, which also keeps unfinished words out of Problems while typing), and the status-bar share stays on the last complete figure until the re-check finishes.
 
@@ -33,7 +33,7 @@ Open-document reading and checking is built around one time-sliced scheduler in 
    1. Block reading (with proof of ~16 KB chunking across shapes, unjoined line-range reads, scan cancellation on text change, the 100 KB line limit, and real USFM translations).
    2. Hover.
    3. Visible-line vernacular colours.
-   4. Spell check (waits on `sillsdev/PanGloss#1397` for the **grammar stamp**).
+   4. Spell check (waits on `sillsdev/PanGloss#1397` for the **inputs stamp**).
    5. USFM block reading via `machine.js` (waits on a `machine.js` release).
 
 ## Consequences

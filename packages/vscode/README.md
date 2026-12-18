@@ -8,7 +8,7 @@ Vern is also an example of putting PanGloss into an app of your own: the extensi
 
 ## What it does
 
-- **Spell check from the grammar.** A word the grammar does not accept gets a squiggle; in a very long list the squiggles follow the lines you are looking at, the status bar gives the true total, and Next/Previous Misspelling step through all of them. Severity, an ignore list, a word list and limits are settings. A span in a language with no grammar project can use that language's Hunspell dictionary, which Vern offers to download once per language with its licence shown first.
+- **Spell check from the grammar.** A word the grammar does not accept gets a squiggle; in a very long list the squiggles follow the lines you are looking at, the status bar gives the true total, and Next/Previous Misspelling step through all of them. Severity and limits are settings; accepted and ignored words are kept in `.pangloss/word-lists.<language>.toml`. A span in a language with no grammar project can use that language's Hunspell dictionary, which Vern offers to download once per language with its licence shown first.
 - **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss rules words out first and a parse confirms the rest.
 - **Root Finder.** Proposes roots for words the grammar rejects, so you can accept, edit or reject them into a roots file. Nothing goes into FieldWorks.
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens every parse.

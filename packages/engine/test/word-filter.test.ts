@@ -181,10 +181,19 @@ describe("classifyOwnWords", () => {
     value: new Map(words.map((w) => [w, verdict(table[w] ?? "misspelled")])),
   });
 
-  it("asks other languages only about rejected words, and not about ignored ones", async () => {
+  it("asks other languages only about rejected words: an `ignored` verdict from PanGloss's word lists is class ignored and is not offered to them", async () => {
     const asked: string[][] = [];
-    const r = await classifyOwnWords(["nyumba", "kitabu", "livre", "kalamu", "привет"], {
-      verdicts: verdicts({ nyumba: "accepted", привет: "other-script" }),
+    const sent: string[] = [];
+    const r = await classifyOwnWords(["nyumba", "kitabu", "livre", "kalamu", "привет", "jina"], {
+      verdicts: async (words) => {
+        sent.push(...words);
+        return verdicts({
+          nyumba: "accepted",
+          привет: "other-script",
+          kalamu: "ignored",
+          jina: "accepted",
+        })(words);
+      },
       acceptors: [
         {
           label: "French",
@@ -194,7 +203,6 @@ describe("classifyOwnWords", () => {
           },
         },
       ],
-      ignored: new Set(["kalamu"]),
     });
     if (!r.ok) throw new Error("unexpected");
     expect(Object.fromEntries(r.value)).toEqual({
@@ -203,7 +211,10 @@ describe("classifyOwnWords", () => {
       livre: "other-language",
       kalamu: "ignored",
       привет: "other-language",
+      jina: "accepted",
     });
+    // The grammar is asked about every word with a letter, the ignored one included: PanGloss answers it.
+    expect(sent).toContain("kalamu");
     expect(asked).toEqual([["kitabu", "livre"]]);
   });
 
@@ -223,7 +234,6 @@ describe("classifyOwnWords", () => {
         };
       },
       acceptors: [],
-      ignored: new Set(),
     });
     if (!r.ok) throw new Error("unexpected");
     expect(sent).toEqual(["kitabu", "привет"]);
@@ -242,7 +252,6 @@ describe("classifyOwnWords", () => {
         };
       },
       acceptors: [],
-      ignored: new Set(),
     });
     if (!r.ok) throw new Error("unexpected");
     expect(sent).toEqual(["реро"]);
@@ -260,7 +269,6 @@ describe("classifyOwnWords", () => {
         };
       },
       acceptors: [],
-      ignored: new Set(),
     });
     if (!r.ok) throw new Error("unexpected");
     expect(sent).toEqual(["kitabu"]);
@@ -276,7 +284,6 @@ describe("classifyOwnWords", () => {
           accepts: async () => ({ ok: false, error: { code: "boom", message: "boom" } }),
         },
       ],
-      ignored: new Set(),
     });
     expect(r).toMatchObject({ ok: false, error: { code: "boom" } });
   });

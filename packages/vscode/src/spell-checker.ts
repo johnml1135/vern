@@ -130,7 +130,7 @@ export function languageName(tag: string | undefined): string {
 }
 
 /**
- * Converts one non-accepted verdict into a raw `SpellFinding` (before `IgnoreLists` and `severity` filtering).
+ * Converts one non-accepted verdict into a raw `SpellFinding` (before `severity` filtering).
  * Returns `undefined` when the verdict is not a finding (`accepted`, `skipped`, `mixed`, `unknown-language`, etc.).
  */
 export function verdictToRawFinding(
@@ -187,8 +187,6 @@ export async function findMisspellings(
     lane?: "interactive" | "background";
     /** A category set to `off` produces no finding. Default `DEFAULT_SEVERITY`. */
     severity?: SeveritySettings;
-    /** The ignore list, applied after the verdict: a word it holds is not a finding. */
-    ignored?: (lang: string | undefined, word: string) => boolean;
     log?: (line: string) => void;
     /** Called for a project whose PanGloss lacks `check`: it is skipped quietly, not an error. */
     onUnavailable?: (project: string) => void;
@@ -196,7 +194,7 @@ export async function findMisspellings(
     onAvailable?: (project: string) => void;
     /** Called for each occurrence PanGloss accepted, with its verdict (the language that decided is on it): the data of the language share (O30). */
     onAccepted?: (word: RoutedWord, verdict: CheckVerdict) => void;
-    /** Called for each occurrence PanGloss judged not known (any finding category, whatever its severity setting); not for an ignored word: the status bar's "words not known" (#230). */
+    /** Called for each occurrence PanGloss judged not known (any finding category, whatever its severity setting); not for an `ignored` word: the status bar's "words not known" (#230). */
     onUnknown?: (word: RoutedWord, verdict: CheckVerdict) => void;
   } = {},
 ): Promise<SpellFinding[] | undefined> {
@@ -220,7 +218,7 @@ export async function findMisspellings(
   }
   const severity = opts.severity ?? DEFAULT_SEVERITY;
   const found: SpellFinding[] = [];
-  for (const { project, lang, languages, list } of groups.values()) {
+  for (const { project, languages, list } of groups.values()) {
     const spell = spellOf(project);
     if (!spell) continue;
     const r = await spell.verdicts(
@@ -247,9 +245,8 @@ export async function findMisspellings(
       if (v.status === "accepted") opts.onAccepted?.(w, v);
       const raw = verdictToRawFinding(w, v, opts.log);
       if (!raw) continue;
-      if (!opts.ignored?.(lang, w.text)) opts.onUnknown?.(w, v);
+      opts.onUnknown?.(w, v);
       if (severity[raw.category] === "off") continue;
-      if (opts.ignored?.(lang, w.text)) continue;
       found.push(raw);
     }
   }

@@ -51,8 +51,14 @@ Terms as docs/design uses them. Terms only, no implementation.
 
 **finding**: A surfaced spelling issue at a position in a **block**, derived from a finished **verdict** and kept only while the document is open. Avoid: "verdict", "error", "diagnostic".
 
-**render memo**: The in-memory **findings** kept for the **blocks** of one open document so the editor can draw marks and show the known-word share without re-asking the **engine** on every edit. Never stored on disk; dropped when the block or document closes or the **grammar stamp** changes. Avoid: "verdict cache", "spell cache".
+**render memo**: The in-memory **findings** kept for the **blocks** of one open document so the editor can draw marks and show the known-word share without re-asking the **engine** on every edit. Never stored on disk; dropped when the block or document closes or the **inputs stamp** changes. Avoid: "verdict cache", "spell cache".
 
-**grammar stamp**: A token from the **engine** that changes whenever the loaded **grammar**, **Added stems**, or engine state that can affect **verdicts** changes, invalidating open-document **render memos**. Avoid: "fingerprint" (for the live stamp), "version".
+**inputs stamp**: A token from the **engine** that changes whenever the loaded **grammar**, **Added stems**, **word lists**, or engine state that can affect **verdicts** changes, invalidating open-document **render memos**. Avoid: "grammar stamp", "fingerprint" (for the live stamp), "version".
+
+**word list**: A per-language file of **accepted words** and **ignored words** stored in the workspace and read by the **engine** when checking and suggesting. Avoid: "ignore file", "user dictionary".
+
+**accepted word**: A word a person marks as correct in a **word list** — offered by suggestions and counted as known, without a word class or a Motif **Draft** (unlike an **Added stem**). Avoid: "Added stem" (for a flat word without a word class).
+
+**ignored word**: A word a person asks not to be flagged in a **word list**, with no claim that it belongs to the language (such as a foreign word or name) — omitted from suggestions and not counted as known. Avoid: "accepted word", "skipped word".
 
 **typing hold-back**: Hiding a **finding**'s mark while a person is actively editing that word, without discarding the underlying **finding**. Avoid: "caret suppression".

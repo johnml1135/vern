@@ -1,9 +1,16 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { PanGlossEngine } from "./engine.ts";
 import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { morphMatches } from "./search/query.ts";
+import {
+  formatWordListsToml,
+  parseWordListsToml,
+  type WordLists,
+  WordListsError,
+} from "./spell/wordlists.ts";
 import type {
   AnalyzeOptions,
   CheckOptions,
@@ -32,6 +39,8 @@ import type {
   SuggestOptions,
   SuggestOutcome,
   WordAnalysis,
+  WordListsReport,
+  WordListsRequest,
   WordReadings,
 } from "./types.ts";
 import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
@@ -99,6 +108,13 @@ export interface FakeEngineData {
   diagnostics?: ReadyDiagnostic[];
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
   noLexicon?: boolean;
+  /** Leave `wordLists` out of the capabilities, as a PanGloss older than v0.45.0. */
+  noWordLists?: boolean;
+  /**
+   * The languages the fake's project holds, as `wordLists` accepts them (compared ASCII case-insensitively). Absent: any
+   * language. A language not listed is `bad_request` with `reason: "language"`, as in PanGloss.
+   */
+  heldLanguages?: string[];
   /** The `grammarFingerprint` `lexicon` answers (default `sha256_fake`). */
   grammarFingerprint?: string;
   /** Stems whose entry `lexicon` reports inactive (the grammar no longer has the class), as PanGloss would. */
@@ -149,6 +165,7 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
         ...(this.#data.suggestions ? ["suggest"] : []),
         ...(this.#data.keyboards ? ["keyboardCostTable"] : []),
+        ...(this.#data.noWordLists ? [] : ["wordLists"]),
         ...(this.#data.stems
           ? [
               "stems",
@@ -247,6 +264,8 @@ export class FakeEngine implements PanGlossEngine {
       ok: true,
       value: {
         verdicts: words.map((w): CheckVerdict => {
+          const listed = this.#listedVerdict(w);
+          if (listed) return listed;
           const fix = this.#data.wrongScript?.[w];
           if (fix) return { status: "wrong-script", fix };
           return { status: this.#known(w) ? "accepted" : "misspelled" };
@@ -261,6 +280,9 @@ export class FakeEngine implements PanGlossEngine {
     const activeEntries = (this.#lexicon?.entries ?? [])
       .filter((e) => !gone.has(e.stem))
       .map((e) => ({ id: e.id, stem: e.stem, signatures: e.signatures }));
+    const lists = [...this.#lists.values()]
+      .map((l) => formatWordListsToml(l.language, l.accepted, l.ignored))
+      .sort();
     return createHash("sha256")
       .update(
         JSON.stringify({
@@ -269,9 +291,78 @@ export class FakeEngine implements PanGlossEngine {
           stems: this.#data.stems ?? null,
           inactiveStems: this.#data.inactiveStems ?? null,
           activeEntries,
+          ...(lists.length > 0 ? { lists } : {}),
         }),
       )
       .digest("hex");
+  }
+
+  /** Lists last sent through `wordLists`, by language (lowercase). */
+  readonly #lists = new Map<string, WordLists>();
+  /** Every `wordLists` request, so a test can see what was sent and in what order. */
+  readonly wordListsCalls: WordListsRequest[] = [];
+
+  /** A listed word is `ignored` (silence) or `accepted` (both with `source: "wordlist"`); written, then lower case. */
+  #listedVerdict(word: string): CheckVerdict | undefined {
+    const forms = [word, word.toLowerCase()].map((f) => f.normalize("NFD"));
+    for (const kind of ["ignored", "accepted"] as const)
+      for (const l of this.#lists.values())
+        if (forms.some((f) => l[kind].includes(f))) return { status: kind, source: "wordlist" };
+    return undefined;
+  }
+
+  async wordLists(
+    request: WordListsRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<WordListsReport>> {
+    this.wordListsCalls.push(request);
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    if (this.#data.noWordLists) return fail("unsupported_op", "this fake has no wordLists");
+    let lists: WordLists;
+    try {
+      const text = "document" in request ? request.document : readFileSync(request.path, "utf8");
+      lists = parseWordListsToml(text);
+    } catch (e) {
+      return fail(
+        "bad_request",
+        e instanceof WordListsError ? e.message : `word lists: unreadable (${String(e)})`,
+      );
+    }
+    const key = lists.language.toLowerCase();
+    const held = this.#data.heldLanguages;
+    if (held && !held.some((h) => h.toLowerCase() === key))
+      return {
+        ok: false,
+        error: {
+          code: "bad_request",
+          message: `no spelling source holds the language ${JSON.stringify(lists.language)}`,
+          language: lists.language,
+          reason: "language",
+        },
+      };
+    const before = this.#lists.get(key);
+    const canonical = formatWordListsToml(lists.language, lists.accepted, lists.ignored);
+    const changed =
+      before === undefined
+        ? lists.accepted.length + lists.ignored.length > 0
+        : formatWordListsToml(before.language, before.accepted, before.ignored) !== canonical;
+    if (lists.accepted.length + lists.ignored.length === 0) this.#lists.delete(key);
+    else this.#lists.set(key, lists);
+    const inputsStamp = this.#inputsStamp();
+    if (this.#state.kind === "ready" && inputsStamp !== this.#state.inputsStamp)
+      this.#set({ ...this.#state, inputsStamp });
+    return {
+      ok: true,
+      value: {
+        language: lists.language,
+        sourceSha256: createHash("sha256").update(canonical).digest("hex"),
+        accepted: lists.accepted.length,
+        ignored: lists.ignored.length,
+        changed,
+        inputsStamp,
+      },
+    };
   }
 
   /** Known to the grammar, or explained by an entry of the lexicon last sent through `lexicon`. */

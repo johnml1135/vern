@@ -99,7 +99,10 @@ export function mapCheckReply(reply: ServeResult, asked: number): Result<CheckRe
       ...(fix ? { fix } : {}),
       ...(foreign.length > 0 ? { foreignLetters: foreign } : {}),
       ...(degraded ? { degraded: "malformed-wrong-script-fix" as const } : {}),
-      ...(raw.source === "grammar" || raw.source === "dictionary" || raw.source === "fieldworks"
+      ...(raw.source === "grammar" ||
+      raw.source === "dictionary" ||
+      raw.source === "fieldworks" ||
+      raw.source === "wordlist"
         ? { source: raw.source }
         : {}),
       ...(typeof raw.language === "string" ? { language: raw.language } : {}),
