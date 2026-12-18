@@ -53,7 +53,9 @@ export class KeyboardStore {
     if (memo) return memo;
     if (!this.#dir) return undefined;
     try {
-      const hit: unknown = JSON.parse(readFileSync(join(this.#dir, `keyman-${safe(id)}.json`), "utf8"));
+      const hit: unknown = JSON.parse(
+        readFileSync(join(this.#dir, `keyman-${safe(id)}.json`), "utf8"),
+      );
       if (!isImported(hit)) return undefined;
       this.#imported.set(id, hit);
       return hit;

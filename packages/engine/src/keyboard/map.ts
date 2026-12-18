@@ -45,7 +45,11 @@ const CHOSEN_BY = ["layout", "language", "kmx", "default"] as const;
  */
 export function mapKeyboardCostTable(reply: ServeResult): Result<KeyboardCostTable> {
   const { costTable, layout, layoutName, chosenBy, uncertain, kmx } = reply;
-  if (!isObj(costTable) || costTable.schema !== "pangloss.costTable" || costTable.schemaVersion !== 1)
+  if (
+    !isObj(costTable) ||
+    costTable.schema !== "pangloss.costTable" ||
+    costTable.schemaVersion !== 1
+  )
     return bad("costTable must be a pangloss.costTable version 1");
   if (typeof layout !== "string") return bad("layout must be a string");
   if (typeof layoutName !== "string") return bad("layoutName must be a string");

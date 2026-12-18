@@ -90,7 +90,9 @@ export interface SpellEngineOptions {
    * maps no keyboard to it, or this one cannot build tables). It may be asked of PanGloss (`keyboardCostTable`), so it
    * may answer later; `suggestions` waits for it, and sends it to `suggest` unchanged.
    */
-  costTable?: (language: string | undefined) => CostTable | undefined | Promise<CostTable | undefined>;
+  costTable?: (
+    language: string | undefined,
+  ) => CostTable | undefined | Promise<CostTable | undefined>;
 }
 
 /** One `verdictsStamped` answer: the verdicts keyed by word and the consistent `inputsStamp` across batches. */

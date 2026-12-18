@@ -42,7 +42,9 @@ function versionOf(raw: string): string {
 export function importKmp(bytes: Uint8Array, opts: { keyboard?: string } = {}): KeymanImport {
   const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const entries = openZip(buf);
-  const kmxs = entries.filter((e) => e.name.toLowerCase().endsWith(".kmx") && !e.name.includes("/"));
+  const kmxs = entries.filter(
+    (e) => e.name.toLowerCase().endsWith(".kmx") && !e.name.includes("/"),
+  );
   const pick = opts.keyboard ? kmxs.find((e) => e.name === `${opts.keyboard}.kmx`) : kmxs[0];
   if (!pick)
     throw new KeyboardImportError(

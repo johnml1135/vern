@@ -65,7 +65,10 @@ interface Entry {
 }
 
 // Hand-written in the shape of PanGloss v0.44.0's serve-protocol.md (`keyboardCostTable`).
-async function serve(entries: Entry[], capabilities = ["parse", "check", "suggest", "keyboardCostTable"]) {
+async function serve(
+  entries: Entry[],
+  capabilities = ["parse", "check", "suggest", "keyboardCostTable"],
+) {
   const dir = mkdtempSync(join(tmpdir(), "vern-kbd-op-"));
   dirs.push(dir);
   const path = join(dir, "t.jsonl");
@@ -189,7 +192,9 @@ describe("keyboardCostTable op", () => {
 
   it("refuses a reply that is not a pangloss.costTable/1, and one missing a field", () => {
     const reply = (over: object) => ({ id: "1", ...answer, ...over }) as never;
-    expect(mapKeyboardCostTable(reply({ costTable: { ...table, schemaVersion: 2 } })).ok).toBe(false);
+    expect(mapKeyboardCostTable(reply({ costTable: { ...table, schemaVersion: 2 } })).ok).toBe(
+      false,
+    );
     expect(mapKeyboardCostTable(reply({ chosenBy: "guess" })).ok).toBe(false);
     expect(mapKeyboardCostTable(reply({ uncertain: undefined })).ok).toBe(false);
     expect(mapKeyboardCostTable(reply({ kmx: { keysRecovered: "many" } })).ok).toBe(false);
@@ -286,4 +291,3 @@ describe("SpellEngine with a keyboard table", () => {
     expect(slow.calls).toHaveLength(0);
   });
 });
-

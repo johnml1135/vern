@@ -166,7 +166,9 @@ export class SpellKeyboard {
       const a = await this.#ask(engine, step);
       if (a.kind === "unavailable") return undefined;
       if (a.kind === "error") {
-        this.#deps.log(`keyboard: PanGloss could not build the table for ${step.key.split("#")[0]}: ${a.message}`);
+        this.#deps.log(
+          `keyboard: PanGloss could not build the table for ${step.key.split("#")[0]}: ${a.message}`,
+        );
         return undefined;
       }
       if (a.kind === "unknown") {
@@ -180,7 +182,8 @@ export class SpellKeyboard {
       const kmx = a.value.kmx;
       if (step.imported && kmx && kmx.keysRecovered < MIN_KMX_KEYS) {
         // A sequence-driven keyboard such as sil_ipa: PanGloss answers a table of US characters and says why.
-        const why = kmx.notes.join(" ") || "a sequence-driven or mnemonic keyboard has no key layout";
+        const why =
+          kmx.notes.join(" ") || "a sequence-driven or mnemonic keyboard has no key layout";
         note = `${step.imported.name} has no direct key rules to read (PanGloss read ${kmx.keysRecovered} keys: ${why})`;
         this.#deps.log(`keyboard: ${note}`);
         if (!this.#warned.has(step.imported.sha256)) {

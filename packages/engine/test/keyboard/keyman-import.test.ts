@@ -129,7 +129,12 @@ describe("KeyboardStore", () => {
       kmx: r.kmx.toString("base64"),
     });
     const back = new KeyboardStore(dir).imported("test_az");
-    expect(back).toMatchObject({ id: "test_az", name: "Test AZ", version: "1.2", sha256: r.sha256 });
+    expect(back).toMatchObject({
+      id: "test_az",
+      name: "Test AZ",
+      version: "1.2",
+      sha256: r.sha256,
+    });
     expect(Buffer.from(back?.kmx ?? "", "base64").equals(r.kmx)).toBe(true);
     expect(new KeyboardStore(dir).imported("nope")).toBeUndefined();
   });
