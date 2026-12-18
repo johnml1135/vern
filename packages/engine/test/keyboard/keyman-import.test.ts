@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -46,7 +46,7 @@ describe("Keyman package import", () => {
 
   it("keeps an id and version PanGloss takes: at most 64 characters, no control character or @", () => {
     const longId = `${"k".repeat(65)}.kmx`;
-    expect(() => importKmp(makeZip([{ name: longId, data: makeKmx([]) }]))).toThrow(/at most 64/);
+    expect(() => importKmp(makeZip([{ name: longId, data: makeKmx([]) }]))).toThrow(/1 to 64/);
     expect(() => importKmp(makeZip([{ name: "a@b.kmx", data: makeKmx([]) }]))).toThrow(
       KeyboardImportError,
     );
@@ -58,6 +58,12 @@ describe("Keyman package import", () => {
     ).version;
     expect(v).toHaveLength(64);
     expect(v).not.toContain("@");
+  });
+
+  it("refuses a package whose keyboard has no name (an entry called just .kmx)", () => {
+    expect(() => importKmp(makeZip([{ name: ".kmx", data: makeKmx([]) }]))).toThrow(
+      KeyboardImportError,
+    );
   });
 
   it("refuses a keyboard larger than PanGloss reads (512 KiB)", () => {
@@ -137,5 +143,24 @@ describe("KeyboardStore", () => {
     });
     expect(Buffer.from(back?.kmx ?? "", "base64").equals(r.kmx)).toBe(true);
     expect(new KeyboardStore(dir).imported("nope")).toBeUndefined();
+  });
+
+  it("does not take a file an earlier Vern wrote (layers, no .kmx) for an imported keyboard", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-kbd-"));
+    dirs.push(dir);
+    writeFileSync(
+      join(dir, "keyman-old_az.json"),
+      JSON.stringify({
+        id: "keyman:old_az",
+        name: "Old AZ",
+        version: "1.0",
+        source: "keyman:old_az@1.0",
+        sha256: "0".repeat(64),
+        layers: { base: { D01: "a" } },
+      }),
+    );
+    expect(new KeyboardStore(dir).imported("old_az")).toBeUndefined();
+    writeFileSync(join(dir, "keyman-bad.json"), "not json");
+    expect(new KeyboardStore(dir).imported("bad")).toBeUndefined();
   });
 });

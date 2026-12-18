@@ -184,6 +184,21 @@ describe("keyboardCostTable op", () => {
     expect(two).toMatchObject({ ok: false, error: { code: "bad_request" } });
   });
 
+  it("checks values, not keys: undefined, empty or missing fields never serialize as {}", async () => {
+    const e = await serve([]);
+    for (const bad of [
+      { layout: undefined },
+      { language: "" },
+      { layout: "fr-windows", language: undefined, kmx: undefined },
+      { kmx: "AAAA" },
+      { kmx: "AAAA", keyboardId: "k", keyboardVersion: "" },
+    ])
+      expect(
+        await e.keyboardCostTable(bad as unknown as KeyboardCostTableRequest),
+        JSON.stringify(bad),
+      ).toMatchObject({ ok: false, error: { code: "bad_request" } });
+  });
+
   it("is unsupported_op where ready does not list it (a wasm build, an older PanGloss)", async () => {
     const e = await serve([], ["parse", "check", "suggest"]);
     const r = await e.keyboardCostTable({ language: "fr" });

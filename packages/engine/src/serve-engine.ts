@@ -680,8 +680,17 @@ export class ServeEngine implements PanGlossEngine {
     opts: RequestOptions = {},
   ): Promise<Result<KeyboardCostTable>> {
     // PanGloss answers a request naming nothing with US QWERTY (`chosenBy: "default"`). Vern never asks for that.
-    const named = ["layout", "language", "kmx"].filter((k) => k in request);
-    if (named.length !== 1)
+    // A value, not a key: `{ layout: undefined }` would serialize as `{}` and be answered with US QWERTY.
+    const given = (k: string) => {
+      const v = (request as Record<string, unknown>)[k];
+      return typeof v === "string" && v !== "";
+    };
+    const named = ["layout", "language", "kmx"].filter(given);
+    if (
+      named.length !== 1 ||
+      Object.keys(request).some((k) => !given(k)) ||
+      (named[0] === "kmx" && !(given("keyboardId") && given("keyboardVersion")))
+    )
       return fail(
         "bad_request",
         "keyboardCostTable takes exactly one of layout, language and kmx (an empty request would answer US QWERTY)",

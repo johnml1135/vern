@@ -53,9 +53,9 @@ export function importKmp(bytes: Uint8Array, opts: { keyboard?: string } = {}): 
         : `no keyboard ${opts.keyboard} in the package (has ${kmxs.map((e) => e.name).join(", ")})`,
     );
   const id = pick.name.replace(/\.kmx$/i, "");
-  if (id.length > ID_MAX || REFUSED_IN_ID.test(id))
+  if (id === "" || id.length > ID_MAX || REFUSED_IN_ID.test(id))
     throw new KeyboardImportError(
-      `${pick.name} cannot be used: a keyboard id is at most ${ID_MAX} characters with no control character or @`,
+      `${pick.name} cannot be used: a keyboard id is 1 to ${ID_MAX} characters with no control character or @`,
     );
   const kmx = pick.read();
   if (kmx.length > KMX_MAX_BYTES)

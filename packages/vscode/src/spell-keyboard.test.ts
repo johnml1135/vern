@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { FakeEngine, type FakeEngineData, KeyboardImportError } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { fixtureKmp } from "../../engine/test/keyboard/make-kmp.ts";
-import { type KeyboardAsker, SpellKeyboard } from "./spell-keyboard.ts";
+import { type KeyboardAsker, keyboardShower, SpellKeyboard } from "./spell-keyboard.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -144,6 +144,92 @@ describe("SpellKeyboard", () => {
     expect(resolved).toEqual(["fr"]);
     kb.forget();
     expect(kb.label("fr").text).toBe("$(keyboard) Keyboard");
+  });
+});
+
+describe("SpellKeyboard status bar", () => {
+  it("warm asks a ready engine and names the keyboard", async () => {
+    const { kb, engine, ready } = make();
+    await ready();
+    await kb.warm(engine, "fr");
+    expect(engine.keyboardCalls).toEqual([{ language: "fr" }]);
+    expect(kb.label("fr").text).toContain("French");
+  });
+
+  it("warm never wakes an idle engine, and reads its kept answers at the last version seen", async () => {
+    const { kb, engine, ready } = make();
+    await ready();
+    await kb.warm(engine, "fr");
+    // The engine goes idle (the pool evicted it), the label is forgotten (a setting changed).
+    await engine.dispose();
+    expect(engine.state.kind).toBe("idle");
+    kb.forget();
+    await kb.warm(engine, "fr");
+    expect(engine.keyboardCalls).toHaveLength(1); // nothing sent to the idle engine
+    expect(kb.label("fr").text).toContain("French"); // read from the kept answer
+    // A language never asked: nothing is sent and the label stays a placeholder.
+    await kb.warm(engine, "pt");
+    expect(engine.keyboardCalls).toHaveLength(1);
+    expect(kb.label("pt").text).toBe("$(keyboard) Keyboard");
+    // A suggestion still asks, which starts an engine.
+    expect(await kb.costTable(engine, "pt")).toBeUndefined(); // the fake answers not_loaded when idle
+    expect(engine.keyboardCalls).toHaveLength(2);
+  });
+
+  it("leaves the placeholder when this PanGloss has no keyboardCostTable", async () => {
+    const { kb, engine, ready } = make(undefined, { keyboards: undefined });
+    await ready();
+    expect(kb.label("fr").text).toBe("$(keyboard) Keyboard");
+    await kb.warm(engine, "fr");
+    expect(kb.label("fr").text).toBe("$(keyboard) US QWERTY");
+    expect(kb.label("fr").tooltip).toContain("does not build keyboard tables");
+  });
+});
+
+describe("keyboardShower", () => {
+  const later = () => {
+    let release: (e: KeyboardAsker) => void = () => {};
+    const p = new Promise<KeyboardAsker>((r) => {
+      release = r;
+    });
+    return { p, release };
+  };
+  const stub = (): KeyboardAsker => ({ state: { kind: "idle" } }) as KeyboardAsker;
+
+  it("does not let an older publish's engine overwrite a newer language or a hidden bar", async () => {
+    const shown: (string | undefined)[] = [];
+    const first = later();
+    const second = later();
+    const engines = [first.p, second.p];
+    const show = keyboardShower(
+      { show: (lang, engine) => shown.push(engine ? `${lang}+engine` : lang) },
+      () => engines.shift() as Promise<KeyboardAsker>,
+    );
+    show({ lang: "fr", project: "p" });
+    show({ lang: "pt", project: "p" });
+    first.release(stub());
+    await first.p;
+    await Promise.resolve();
+    expect(shown).toEqual(["fr", "pt"]); // the late fr engine is dropped
+    second.release(stub());
+    await second.p;
+    await Promise.resolve();
+    expect(shown).toEqual(["fr", "pt", "pt+engine"]);
+  });
+
+  it("a publish with no language hides the bar and drops an engine still on its way", async () => {
+    const shown: (string | undefined)[] = [];
+    const slow = later();
+    const show = keyboardShower(
+      { show: (lang, engine) => shown.push(engine ? `${lang}+engine` : lang) },
+      () => slow.p,
+    );
+    show({ lang: "fr", project: "p" });
+    show(undefined);
+    slow.release(stub());
+    await slow.p;
+    await Promise.resolve();
+    expect(shown).toEqual(["fr", undefined]);
   });
 });
 

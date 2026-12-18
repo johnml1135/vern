@@ -48,6 +48,7 @@ import {
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import { IgnoreLists, wordsFilePath } from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
+import { keyboardShower } from "../spell-keyboard.ts";
 import { noticeGuessOnce } from "../spell-notices.ts";
 import {
   MARKER_WINDOW,
@@ -335,6 +336,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   context.subscriptions.push(acceptedShares);
   const outcomes = new vscode.EventEmitter<string>();
   context.subscriptions.push(outcomes);
+
+  const showKeyboard = keyboardShower(
+    { show: (lang, engine) => deps.keyboard?.show(lang, engine) },
+    (project) => deps.quietEngine(project),
+  );
 
   async function spellEngine(project: string): Promise<SpellEngine | undefined> {
     const engine = await deps.quietEngine(project);
@@ -724,11 +730,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     publish: (doc, findings, oversize = []) => {
       published.add(doc.key);
       const named = findings.find((f) => f.lang);
-      deps.keyboard?.show(named?.lang);
-      if (named)
-        void deps.quietEngine(named.project).then((e) => {
-          if (e) deps.keyboard?.show(named.lang, e);
-        });
+      showKeyboard(named?.lang ? { lang: named.lang, project: named.project } : undefined);
       const len = getOpenDocs()?.of(doc)?.source().length ?? textSourceOf(doc).length;
       marked.set(doc.key, {
         doc,

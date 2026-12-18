@@ -52,8 +52,8 @@ export function register(
     item.text = l.text;
     item.tooltip = l.tooltip;
     item.show();
-    // The answer is cached by PanGloss version, so this asks once; it names the keyboard on the bar.
-    if (engine) void kb.costTable(engine, lang);
+    // Names the keyboard on the bar from a ready engine, or from answers already kept; it never starts an idle PanGloss.
+    if (engine) void kb.warm(engine, lang);
   };
 
   const refresh = () => {
