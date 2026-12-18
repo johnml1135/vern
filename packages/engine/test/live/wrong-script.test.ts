@@ -6,7 +6,7 @@ import { ServeEngine, SpellEngine, utf16Range } from "../../src/index.ts";
 
 // Integration (#198, #448): the pinned PanGloss on the public tam sample grammar, answering what vern builds on:
 // foreignLetters with code-point positions, the refusal of a word over 64 characters, and what PanGloss says of a
-// whole English word in a Tamil project (why the prescreen of #353 stays until PanGloss can say "another language").
+// whole English word in a Tamil project (`other-script`, PanGloss#1348: vern's grammar prescreen is gone).
 // The tam sample has no look-alike letters of another script, so `wrong-script` itself is covered by the unit tests
 // (hand-written replies in the shape of the v0.42.0 protocol) and was probed on a Latin-script grammar.
 const bin = process.env.PANGLOSS_BIN;
@@ -45,9 +45,9 @@ describe.skipIf(!bin || !tam)(
           foreignLetters: [{ at: 4, letter: "x", script: "Latn" }],
         });
         expect(utf16Range(mixed, 4, "x")).toEqual({ start: 4, end: 5 });
-        // The recorded answer for a whole English word: every letter is named foreign and the word is not wrong-script.
-        // PanGloss has no field that says "this is another language", so vern's prescreen cannot be deleted.
-        expect(e?.status).toBe("incomplete");
+        // A whole English word: PanGloss v0.44.0 (#1348) says `other-script` (every letter is foreign, and some has no
+        // Tamil look-alike), so vern no longer prescreens it for a grammar.
+        expect(e?.status).toBe("other-script");
         expect(e?.foreignLetters?.map((l) => l.letter)).toEqual([..."hello"]);
 
         // A word over 64 characters is PanGloss's bad_request, not vern's rule, and the serve goes on answering.

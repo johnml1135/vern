@@ -16,7 +16,6 @@ import {
   type SourceFile,
   type SpellEngine,
   scanIsLimited,
-  scriptsOfTags,
   type WordClass,
   type WorkspaceWords,
   workspaceWordforms,
@@ -392,7 +391,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
             verdicts: (w, s) => spell.verdicts(w, s, undefined, "background"),
             acceptors: await acceptorsFor(project, spell, catalog, tags),
             ignored,
-            scripts: scriptsOfTags(tags),
           },
           signal,
         );

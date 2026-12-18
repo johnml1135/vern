@@ -35,6 +35,7 @@ export {
   type FilteredWords,
   factsOfClass,
   filterUnknownWords,
+  hasLetter,
   outsideScript,
   passesPrescreen,
   prescreen,

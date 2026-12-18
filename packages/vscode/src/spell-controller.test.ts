@@ -981,39 +981,79 @@ describe("SpellController pre-screen (#234)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("never asks PanGloss for words with no letter in the language's script, and keeps a look-alike mix", async () => {
+  it("asks PanGloss about a grammar's word in another script, and about a look-alike mix; never about a word with no letter", async () => {
     const t = setup({
       words: [
         word("\u0b85\u0b85", 0, "ta"),
         word("hello", 5, "ta"),
         word("user_id", 11, "ta"),
         word("2024", 19, "ta"),
+        word("___", 24, "ta"),
         // Latin a inside Tamil letters: a wrong-script look-alike, which PanGloss reports.
-        word("\u0b85a\u0b85", 24, "ta"),
+        word("\u0b85a\u0b85", 28, "ta"),
       ],
       verdict: () => ({ status: "accepted", language: "ta" }),
     });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked.sort()).toEqual(["\u0b85\u0b85", "\u0b85a\u0b85"].sort());
-    // Words never asked are not unknown either.
+    expect(t.asked.sort()).toEqual(["\u0b85\u0b85", "hello", "user_id", "\u0b85a\u0b85"].sort());
     expect(t.shares[0]?.[1]?.unknown).toBe(0);
   });
 
-  it("does not flag a word wholly in another script (kept until PanGloss says a word is another language: BLOCKED-PANGLOSS on #448)", async () => {
+  it("draws nothing for a word PanGloss calls other-script, and does not count it unknown", async () => {
     const t = setup({
       words: [
-        // A Cyrillic look-alike of a Latin word, typed entirely in Cyrillic, in a Latin project.
-        word("\u043e\u0440", 0, "sw"),
-        // Latin transliteration in a Tamil project.
-        word("sellvaal", 4, "ta"),
-        word("kitabu", 13, "sw"),
+        word("sellvaal", 0, "ta"),
+        // Cyrillic with no Latin look-alike for every letter, in a Latin project.
+        word("\u043f\u0440\u0438\u0432\u0435\u0442", 9, "sw"),
+        word("kitabu", 16, "sw"),
       ],
+      verdict: (w) => (w === "kitabu" ? { status: "misspelled" } : { status: "other-script" }),
     });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked).toEqual(["kitabu"]);
+    expect(t.asked.sort()).toEqual(
+      ["kitabu", "sellvaal", "\u043f\u0440\u0438\u0432\u0435\u0442"].sort(),
+    );
+    expect(t.published.at(-1)?.[1].map((f) => f.word)).toEqual(["kitabu"]);
     expect(t.shares[0]?.[1]?.unknown).toBe(1);
+  });
+
+  it("surfaces a whole-word look-alike (Cyrillic \u0440\u0435\u0440\u043e in a Latin grammar) as wrong-script with its fix", async () => {
+    const fix = {
+      word: "pepo",
+      changes: [
+        { at: 0, from: "\u0440", to: "p", fromScript: "Cyrl", toScript: "Latn" },
+        { at: 1, from: "\u0435", to: "e", fromScript: "Cyrl", toScript: "Latn" },
+        { at: 2, from: "\u0440", to: "p", fromScript: "Cyrl", toScript: "Latn" },
+        { at: 3, from: "\u043e", to: "o", fromScript: "Cyrl", toScript: "Latn" },
+      ],
+    };
+    const t = setup({
+      words: [word("\u0440\u0435\u0440\u043e", 0, "sw")],
+      verdict: () => ({ status: "wrong-script", fix }),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked).toEqual(["\u0440\u0435\u0440\u043e"]);
+    expect(t.c.scriptFixes(doc)).toEqual([
+      { start: 0, end: 4, word: "\u0440\u0435\u0440\u043e", replacement: "pepo" },
+    ]);
+  });
+
+  it("still screens a dictionary-only word in another script, but asks the dictionary for a word in its own", async () => {
+    const t = setup({
+      words: [
+        word("\u043f\u0440\u0438\u0432\u0435\u0442", 0, "en", true),
+        word("2024", 7, "en", true),
+        word("wrong", 12, "en", true),
+      ],
+      ready: ["check", "dictionaries"],
+      sourceOf: (_l, g) => (g ? "grammar" : "dictionary"),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked).toEqual(["wrong"]);
   });
 
   it("with no known script drops only the words that have no letter", async () => {

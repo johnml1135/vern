@@ -7,6 +7,7 @@ import {
   type ClassSignature,
   classPickerFromCatalog,
   classText,
+  hasLetter,
   passesPrescreen,
   type Result,
   type RoutedWord,
@@ -964,7 +965,11 @@ export class SpellController<D extends SpellDoc> {
     };
 
     const scripts = new Map<string, string[]>();
+    // Grammar-backed words go to PanGloss whatever their script: `check` says `other-script` (no squiggle) or, for a
+    // whole-word look-alike, `wrong-script` (#448, PanGloss#1348). A word with no letter never goes. A dictionary
+    // never answers `other-script`, so its foreign-script words are still screened here.
     const vernacular = (w: RoutedWord): boolean => {
+      if (w.dictionary !== true) return hasLetter(w.text);
       const tags = w.languages ?? (w.lang ? [w.lang] : []);
       const key = tags.join("\u0001");
       let of = scripts.get(key);

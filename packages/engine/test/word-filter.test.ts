@@ -20,7 +20,6 @@ const facts = (word: string, over: Partial<WordFacts> = {}): WordFacts => ({
   routing: "own",
   status: "misspelled",
   acceptedElsewhere: false,
-  outsideScript: false,
   ignored: false,
   ...over,
 });
@@ -47,15 +46,14 @@ describe("classifyWord", () => {
     );
   });
 
-  it("puts a rejected word that another language accepts, or that is in another script, in another language", () => {
+  it("puts a rejected word that another language accepts in another language", () => {
     expect(classifyWord(facts("a", { acceptedElsewhere: true }))).toBe("other-language");
-    expect(classifyWord(facts("a", { outsideScript: true }))).toBe("other-language");
   });
 
-  // Red on the old order: only `misspelled` words were tested against the script.
-  it("puts a word outside the script in another language whatever the grammar's status", () => {
+  // Only the grammar's `other-script` says a word is in another script; a look-alike (`wrong-script`) is not that.
+  it("leaves a wrong-script look-alike and an incomplete word undecided, whatever their letters", () => {
     for (const status of ["incomplete", "wrong-script", "unknown-language", "mixed"] as const)
-      expect(classifyWord(facts("привет", { status, outsideScript: true }))).toBe("other-language");
+      expect(classifyWord(facts("привет", { status }))).toBe("undecided");
   });
 
   it("keeps a word this grammar accepts accepted even when another language does too", () => {
@@ -73,7 +71,7 @@ describe("filterUnknownWords", () => {
   const words = [
     facts("kitabu"),
     facts("livre", { acceptedElsewhere: true }),
-    facts("привет", { outsideScript: true }),
+    facts("привет", { status: "other-script" }),
     facts("nyumba", { status: "accepted" }),
     facts("kalamu", { ignored: true }),
     facts("kikombe", { routing: "unrouted", status: undefined }),
@@ -186,7 +184,7 @@ describe("classifyOwnWords", () => {
   it("asks other languages only about rejected words, and not about ignored ones", async () => {
     const asked: string[][] = [];
     const r = await classifyOwnWords(["nyumba", "kitabu", "livre", "kalamu", "привет"], {
-      verdicts: verdicts({ nyumba: "accepted" }),
+      verdicts: verdicts({ nyumba: "accepted", привет: "other-script" }),
       acceptors: [
         {
           label: "French",
@@ -197,7 +195,6 @@ describe("classifyOwnWords", () => {
         },
       ],
       ignored: new Set(["kalamu"]),
-      scripts: ["Latn"],
     });
     if (!r.ok) throw new Error("unexpected");
     expect(Object.fromEntries(r.value)).toEqual({
@@ -210,9 +207,51 @@ describe("classifyOwnWords", () => {
     expect(asked).toEqual([["kitabu", "livre"]]);
   });
 
-  it("never asks the grammar about a word wholly in another script, and still lists it as other language (#234)", async () => {
+  it("asks the grammar about a word wholly in another script, and reads its `other-script` as other language (#448)", async () => {
     const sent: string[] = [];
     const r = await classifyOwnWords(["kitabu", "привет"], {
+      verdicts: async (words) => {
+        sent.push(...words);
+        return {
+          ok: true as const,
+          value: new Map(
+            words.map((w) => [
+              w,
+              { status: w === "привет" ? ("other-script" as const) : ("misspelled" as const) },
+            ]),
+          ),
+        };
+      },
+      acceptors: [],
+      ignored: new Set(),
+    });
+    if (!r.ok) throw new Error("unexpected");
+    expect(sent).toEqual(["kitabu", "привет"]);
+    expect(r.value.get("привет")).toBe("other-language");
+    expect(r.value.get("kitabu")).toBe("unknown");
+  });
+
+  it("sends a whole-word look-alike to the grammar and leaves its wrong-script undecided, not other language (vern#198)", async () => {
+    const sent: string[] = [];
+    const r = await classifyOwnWords(["реро"], {
+      verdicts: async (words) => {
+        sent.push(...words);
+        return {
+          ok: true as const,
+          value: new Map(words.map((w) => [w, { status: "wrong-script" as const }])),
+        };
+      },
+      acceptors: [],
+      ignored: new Set(),
+    });
+    if (!r.ok) throw new Error("unexpected");
+    expect(sent).toEqual(["реро"]);
+    expect(r.value.get("реро")).toBe("undecided");
+  });
+
+  it("does not ask about a word with no letter (it is never other-script)", async () => {
+    const sent: string[] = [];
+    const r = await classifyOwnWords(["kitabu", "123", "___"], {
       verdicts: async (words) => {
         sent.push(...words);
         return {
@@ -222,11 +261,10 @@ describe("classifyOwnWords", () => {
       },
       acceptors: [],
       ignored: new Set(),
-      scripts: ["Latn"],
     });
     if (!r.ok) throw new Error("unexpected");
     expect(sent).toEqual(["kitabu"]);
-    expect(r.value.get("привет")).toBe("other-language");
+    expect(r.value.get("123")).toBe("undecided");
   });
 
   it("passes an acceptor's error on", async () => {
@@ -239,7 +277,6 @@ describe("classifyOwnWords", () => {
         },
       ],
       ignored: new Set(),
-      scripts: [],
     });
     expect(r).toMatchObject({ ok: false, error: { code: "boom" } });
   });

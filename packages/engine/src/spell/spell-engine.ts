@@ -102,7 +102,7 @@ export interface StampedVerdicts {
 /**
  * Spelling on a resident PanGloss engine. Verdicts come from `check` (distinct words, in batches, cancellable
  * by a signal); suggestions come from `suggest`, one word at a time and only when asked.
- * Only finished verdicts (`accepted`, `misspelled`, `wrong-script`) are cached: an `incomplete` one is asked again.
+ * Nothing is cached here (an `incomplete` verdict is a first answer, #447): a caller that keeps verdicts keeps them.
  * There is no gate on the engine's `state`: a pooled engine is idle until a request loads it, so "this PanGloss
  * lacks the op" is decided only by a loaded server's `unsupported_op` answer.
  */

@@ -1,5 +1,5 @@
 import type { CheckVerdict, Result } from "../types.ts";
-import { classifyWord, outsideScript, type WordClass } from "./word-filter.ts";
+import { classifyWord, hasLetter, type WordClass } from "./word-filter.ts";
 
 /** Another language that may claim a word this language's grammar rejected: its grammar or a dictionary. */
 export interface Acceptor {
@@ -14,8 +14,6 @@ export interface ClassifyDeps {
   verdicts(words: string[], signal?: AbortSignal): Promise<Result<Map<string, CheckVerdict>>>;
   acceptors: readonly Acceptor[];
   ignored: ReadonlySet<string>;
-  /** Unicode script names of the language's writing systems (`scriptsOfTags`). */
-  scripts: readonly string[];
 }
 
 /**
@@ -30,10 +28,10 @@ export async function classifyOwnWords(
 ): Promise<Result<Map<string, WordClass>>> {
   const out = new Map<string, WordClass>();
   const ignored = (w: string) => deps.ignored.has(w.normalize("NFC"));
-  // The prescreen (#282): a word wholly in another script is "other language" whatever the grammar says of it, so
-  // PanGloss is not asked. It stays in the result, so it still shows in its group with its counts.
-  const outside = new Map(words.map((w) => [w, outsideScript(w, deps.scripts)]));
-  const asked = words.filter((w) => !ignored(w) && !outside.get(w));
+  // A word wholly in another script is PanGloss's to say (`check` answers `other-script`, which reads as "other
+  // language"; a whole-word look-alike answers `wrong-script`), so it is asked like any other (#448, PanGloss#1348).
+  // A word with no letter (digits, punctuation) is never `other-script`, so it is not asked; it stays undecided.
+  const asked = words.filter((w) => !ignored(w) && hasLetter(w));
   const v = await deps.verdicts(asked, signal);
   if (!v.ok) return v;
   const rejected = asked.filter((w) => {
@@ -59,7 +57,6 @@ export async function classifyOwnWords(
         routing: "own",
         ...(ignored(w) ? {} : { status: v.value.get(w)?.status ?? "skipped" }),
         acceptedElsewhere: claimed.has(w),
-        outsideScript: outside.get(w) ?? false,
         ignored: ignored(w),
       }),
     );

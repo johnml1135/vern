@@ -22,16 +22,15 @@ export interface WordFacts {
   status?: CheckStatus;
   /** Another loaded language accepts it: its grammar, or its Hunspell dictionary. */
   acceptedElsewhere: boolean;
-  /** Every letter is outside the language's writing-system script (see `outsideScript`). */
-  outsideScript: boolean;
   /** On the language's ignore list. */
   ignored: boolean;
 }
 
 /**
- * The one reading of the facts, in this order: ignored; a span routed away; accepted by this grammar;
- * a word outside the script (whatever the grammar said); a rejected word that another language accepts;
- * a rejected word (`misspelled`) is unknown; anything else is undecided.
+ * The one reading of the facts, in this order: ignored; a span routed away; accepted by this grammar; a word
+ * wholly in another script (the grammar's `other-script`, PanGloss#1348); a rejected word that another language
+ * accepts; a rejected word (`misspelled`) is unknown; anything else is undecided (a whole-word look-alike,
+ * `wrong-script`, included).
  */
 export function classifyWord(f: WordFacts): WordClass {
   if (f.ignored) return "ignored";
@@ -39,8 +38,6 @@ export function classifyWord(f: WordFacts): WordClass {
   if (f.status === "accepted") return "accepted";
   if (f.status === "ignored") return "ignored";
   if (f.status === "other-script") return "other-language";
-  // Another script is another language whatever the grammar says of it (`incomplete` and `wrong-script` included).
-  if (f.outsideScript) return "other-language";
   if (f.status === "misspelled") return f.acceptedElsewhere ? "other-language" : "unknown";
   return "undecided";
 }
@@ -106,6 +103,14 @@ export function scriptsOfTags(tags: readonly string[]): string[] {
 const LETTER = /\p{L}/u;
 const SCRIPT_CACHE = new Map<string, RegExp>();
 
+/**
+ * True when the word has a letter. A word of digits, punctuation, underscores or marks only is never `other-script`
+ * to PanGloss (it keeps its own status), so it is not sent to `check` at all.
+ */
+export function hasLetter(word: string): boolean {
+  return LETTER.test(word);
+}
+
 /** One test per word: is any letter of it in `scripts`? (`v` flag: letters intersected with the scripts' class.) */
 function letterIn(scripts: readonly string[]): RegExp {
   const key = scripts.join(",");
@@ -140,9 +145,10 @@ export function passesPrescreen(word: string, scripts: readonly string[]): boole
 
 /**
  * The words that pass `passesPrescreen`, in order, and how many it removed. Callers today: morpheme search
- * (`searchWorkspaceStream`, through `findWordformsIn`'s `prescreenScripts`). Spell check and the Words view do
- * not use it yet (#234 stays open for them). Note that a word with no letter at all (digits, punctuation) is
- * removed even when no scripts are known; only the script test is skipped then.
+ * (`searchWorkspaceStream`, through `findWordformsIn`'s `prescreenScripts`, since `screen` and `parse` do not
+ * answer `other-script`) and the spell check of dictionary-only spans (a dictionary never does). Grammar-backed
+ * spell check and the Words view leave the script test to PanGloss's `check`. Note that a word with no letter at
+ * all (digits, punctuation) is removed even when no scripts are known; only the script test is skipped then.
  */
 export function prescreen(
   words: Iterable<string>,
@@ -214,7 +220,6 @@ export function factsOfClass(word: string, count: number, cls: WordClass): WordF
     count,
     routing: "own" as const,
     acceptedElsewhere: false,
-    outsideScript: false,
     ignored: false,
   };
   switch (cls) {
