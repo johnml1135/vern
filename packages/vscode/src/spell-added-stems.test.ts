@@ -281,6 +281,45 @@ describe("Other... form", () => {
     expect(notes).toMatchObject([{ kind: "parses" }]);
   });
 
+  it("displays morphemeInfo forms in Other... live preview instead of raw FieldWorks GUIDs", async () => {
+    const GUID = "e923d8f9-4236-40fd-8332-a5876aa9510c";
+    const t = await setup({
+      stems: {
+        tada: [
+          {
+            ...choice("dada", NOUN),
+            parse: { morphemes: [GUID, "dada"], rootIndex: 1 },
+            morphemeInfo: {
+              [GUID]: { form: "ta-", gloss: "2SG", kind: "prefix" },
+              dada: { form: "WRONG" },
+            },
+          },
+        ],
+        dad: [choice("dad", NOUN)],
+      },
+    });
+    const withAffix = await t.c.previewStem("/p", "tada", "dada", NOUN, false);
+    expect(withAffix).toEqual({ kind: "parses", message: '"tada" parses: ta-+dada.' });
+
+    const rootOnly = await t.c.previewStem("/p", "dad", "dad", NOUN, false);
+    expect(rootOnly).toEqual({ kind: "parses", message: '"dad" parses: dad.' });
+
+    const fallback = await setup({
+      stems: {
+        tada: [
+          {
+            ...choice("dada", NOUN),
+            parse: { morphemes: [GUID, "dada"], rootIndex: 1 },
+          },
+        ],
+      },
+    });
+    expect(await fallback.c.previewStem("/p", "tada", "dada", NOUN, false)).toEqual({
+      kind: "parses",
+      message: `"tada" parses: ${GUID}+dada.`,
+    });
+  });
+
   it("refuses to save a stem the word does not parse with", async () => {
     const t = await setup({ stems: { bad: [choice("ba")] }, previewParses: () => false });
     const { form, notes } = ui({ stem: "zz" });

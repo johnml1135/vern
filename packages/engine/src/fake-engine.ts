@@ -345,12 +345,21 @@ export class FakeEngine implements PanGlossEngine {
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const table = this.#data.stems;
     if (!table) return fail("unsupported_op", "this fake has no stems");
+    const match = (table[word] ?? []).find(
+      (c) => c.stem === stem && c.classes.some((k) => k.id === cls.id),
+    );
     const parses = this.#data.previewParses
       ? this.#data.previewParses(word, stem, cls.id)
-      : (table[word] ?? []).some((c) => c.stem === stem && c.classes.some((k) => k.id === cls.id));
+      : match !== undefined;
+    if (!parses) return { ok: true, value: { parses: false } };
+    const parse = match?.parse ?? { morphemes: [stem], rootIndex: 0 };
     return {
       ok: true,
-      value: parses ? { parses, parse: { morphemes: [stem], rootIndex: 0 } } : { parses },
+      value: {
+        parses: true,
+        parse,
+        ...(match?.morphemeInfo !== undefined ? { morphemeInfo: match.morphemeInfo } : {}),
+      },
     };
   }
 

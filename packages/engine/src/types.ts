@@ -573,6 +573,16 @@ export interface ClassInfo {
 }
 
 /**
+ * Display metadata for a non-root morpheme in a `stems` parse (PanGloss #1432, v0.45.0): `form` is the surface or
+ * citation form (never empty), `gloss` the authored gloss when present, and `kind` the affix kind when known.
+ */
+export interface MorphemeDisplayInfo {
+  readonly form: string;
+  readonly gloss?: string;
+  readonly kind?: string;
+}
+
+/**
  * One proposed root for a word: the stem (one choice per stem), the classes that fit it best first (each a
  * `ClassSignature`, whose `id` is the key), and the parse the word gets with the first class.
  */
@@ -585,6 +595,11 @@ export interface StemChoice {
   /** The naming info of each of `classes`, by class id (the reply's `classInfo`, one entry per class of this choice). */
   info: Record<string, ClassInfo>;
   parse: StemParse;
+  /**
+   * Display info for each non-root morpheme in `parse.morphemes` (`i !== parse.rootIndex`), keyed by authored
+   * morpheme key (from the reply's `morphemeInfo`).
+   */
+  morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>;
 }
 
 /** What a word's proposal came to: `unavailable` is a grammar with no lexical pattern to guess from, `accepted` a word it already parses. */
@@ -616,6 +631,11 @@ export interface StemsOutcome {
 export interface StemPreview {
   parses: boolean;
   parse?: StemParse;
+  /**
+   * Display info for each non-root morpheme in `parse.morphemes` (`i !== parse.rootIndex`), keyed by authored
+   * morpheme key (from the reply's `morphemeInfo`).
+   */
+  morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>;
 }
 
 /**

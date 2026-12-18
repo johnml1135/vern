@@ -1,4 +1,4 @@
-import type { StemParse, WordStems } from "../types.ts";
+import type { MorphemeDisplayInfo, StemParse, WordStems } from "../types.ts";
 import type { ClassSignature } from "./types.ts";
 
 /** An unknown word with its token count and the choices PanGloss proposed for it. */
@@ -14,6 +14,7 @@ export interface RootWord {
   word: string;
   count: number;
   parse: StemParse;
+  morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>;
 }
 
 /** A root candidate: one stem, with the classes that fit it and every unknown word it explains. */
@@ -73,7 +74,12 @@ export function groupCandidates(proposals: readonly WordProposal[]): RootCandida
         tallies.set(key, new Map());
       }
       if (row.words.some((w) => w.word === p.word)) continue;
-      row.words.push({ word: p.word, count: p.count, parse: c.parse });
+      row.words.push({
+        word: p.word,
+        count: p.count,
+        parse: c.parse,
+        ...(c.morphemeInfo !== undefined ? { morphemeInfo: c.morphemeInfo } : {}),
+      });
       row.wordCount++;
       row.tokens += p.count;
       const tally = tallies.get(key) as Map<string, ClassTally>;

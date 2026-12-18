@@ -249,6 +249,53 @@ describe("RootFinderController", () => {
     expect(row?.words[0]?.morphs).toEqual([{ form: row?.stem, kind: "stem" }]);
   });
 
+  it("displays morphemeInfo form, gloss and kind instead of raw FieldWorks GUIDs and leaves rootIndex untouched", async () => {
+    const GUID = "e923d8f9-4236-40fd-8332-a5876aa9510c";
+    const { c } = await setup(
+      {
+        stems: {
+          tada: [
+            {
+              stem: "dada",
+              classes: [NOUN],
+              info: { [NOUN.id]: { name: "noun", parts: [], sampleRoots: [] } },
+              parse: { morphemes: [GUID, "dada", "sfx_missing"], rootIndex: 1 },
+              morphemeInfo: {
+                [GUID]: { form: "ta-", gloss: "2SG", kind: "prefix" },
+                // Even if morphemeInfo has an entry matching the stem string, rootIndex stays untouched.
+                dada: { form: "WRONG", kind: "affix" },
+              },
+            },
+          ],
+          ga: [choice("ga", NOUN)],
+        },
+      },
+      {
+        prepare: async () => ({
+          ok: true,
+          value: [factsOfClass("tada", 4, "unknown"), factsOfClass("ga", 2, "unknown")],
+        }),
+      },
+    );
+    await c.run();
+    const tadaRow = c.state().rows.find((r) => r.stem === "dada");
+    expect(tadaRow?.words[0]).toMatchObject({
+      word: "tada",
+      parse: "ta-+dada+sfx_missing",
+      morphs: [
+        { form: "ta-", gloss: "2SG", kind: "prefix" },
+        { form: "dada", kind: "stem" },
+        { form: "sfx_missing", kind: "affix" },
+      ],
+    });
+    const gaRow = c.state().rows.find((r) => r.stem === "ga");
+    expect(gaRow?.words[0]).toMatchObject({
+      word: "ga",
+      parse: "ga",
+      morphs: [{ form: "ga", kind: "stem" }],
+    });
+  });
+
   it("says which stems PanGloss cannot use, why, and what to do, while the roots stay saved", async () => {
     const { c, target } = await setup({ inactiveStems: ["kitab"] });
     await c.run();

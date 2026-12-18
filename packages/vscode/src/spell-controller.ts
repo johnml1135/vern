@@ -7,6 +7,7 @@ import {
   type ClassSignature,
   classPickerFromCatalog,
   classText,
+  formatStemParse,
   hasLetter,
   passesPrescreen,
   type Result,
@@ -1809,7 +1810,7 @@ export class SpellController<D extends SpellDoc> {
     }
     if (!r.value.parses)
       return { kind: "refused", message: `"${word}" does not parse with the stem "${stem}".` };
-    const text = r.value.parse?.morphemes.join("+");
+    const text = r.value.parse ? formatStemParse(r.value.parse, r.value.morphemeInfo) : undefined;
     return { kind: "parses", message: `"${word}" parses${text ? `: ${text}` : ""}.` };
   }
 

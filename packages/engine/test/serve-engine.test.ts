@@ -265,7 +265,11 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
     const e = await loaded("stems");
     expect(await e.stemPreview("dad", "da", cls)).toEqual({
       ok: true,
-      value: { parses: true, parse: { morphemes: ["da", "mrEd"], rootIndex: 0 } },
+      value: {
+        parses: true,
+        parse: { morphemes: ["da", "mrEd"], rootIndex: 0 },
+        morphemeInfo: { mrEd: { form: "-d", kind: "suffix" } },
+      },
     });
     expect(await e.stemPreview("dad", "d", cls)).toEqual({
       ok: true,
@@ -277,10 +281,16 @@ describe("ServeEngine.stemPreview (the Other... form)", () => {
     const e = await loaded("stems");
     const r = await e.stems(["dad", "zzzq", "ga"], { limit: 3 });
     expect(
-      r.ok && r.value.results[0]?.choices.map((c) => [c.stem, c.classes.length, c.parse.morphemes]),
+      r.ok &&
+        r.value.results[0]?.choices.map((c) => [
+          c.stem,
+          c.classes.length,
+          c.parse.morphemes,
+          c.morphemeInfo,
+        ]),
     ).toEqual([
-      ["dad", 2, ["dad"]],
-      ["da", 1, ["da", "mrEd"]],
+      ["dad", 2, ["dad"], {}],
+      ["da", 1, ["da", "mrEd"], { mrEd: { form: "-d", kind: "suffix" } }],
     ]);
     expect(r.ok && r.value.results.map((x) => [x.word, x.status, x.choices.length])).toEqual([
       ["dad", "choices", 2],

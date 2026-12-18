@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
+import { FakeEngine } from "../src/fake-engine.ts";
+import { groupCandidates } from "../src/roots/candidates.ts";
 import { posSignature } from "../src/roots/document.ts";
 import type { ServeResult } from "../src/serve-client.ts";
-import { mapStems } from "../src/stems.ts";
+import {
+  displayMorpheme,
+  formatStemParse,
+  mapMorphemeInfo,
+  mapStemPreview,
+  mapStems,
+} from "../src/stems.ts";
 
 const NOUN = posSignature({ id: "n", label: "noun" }, 3);
 const wire = (classInfo: unknown): ServeResult =>
@@ -59,5 +67,168 @@ describe("mapStems classInfo (PanGloss v0.41.0, #1262)", () => {
   ])("refuses a reply whose classInfo is %s", (_n, classInfo) => {
     const r = mapStems(wire(classInfo), ["kitabu"]);
     expect(!r.ok && r.error.code).toBe("bad_reply");
+  });
+});
+
+describe("mapStems / mapStemPreview morphemeInfo (PanGloss v0.45.0, #1432)", () => {
+  const GUID = "e923d8f9-4236-40fd-8332-a5876aa9510c";
+  const batchReply = (
+    morphemeInfo: unknown,
+    morphemes: string[] = [GUID, "dada"],
+    rootIndex = 1,
+  ): ServeResult =>
+    ({
+      id: "1",
+      type: "result",
+      complete: true,
+      classInfo: { [NOUN.id]: INFO },
+      morphemeInfo,
+      results: [
+        {
+          word: "tada",
+          status: "choices",
+          complete: true,
+          choices: [{ stem: "dada", classes: [NOUN], parse: { morphemes, rootIndex } }],
+        },
+      ],
+    }) as unknown as ServeResult;
+
+  const previewReply = (
+    morphemeInfo: unknown,
+    morphemes: string[] = [GUID, "dada"],
+    rootIndex = 1,
+  ): ServeResult =>
+    ({
+      id: "1",
+      type: "result",
+      op: "stems",
+      word: "tada",
+      status: "choices",
+      complete: true,
+      classInfo: { [NOUN.id]: INFO },
+      morphemeInfo,
+      choices: [{ stem: "dada", classes: [NOUN], parse: { morphemes, rootIndex } }],
+    }) as unknown as ServeResult;
+
+  it("mapMorphemeInfo parses form, optional gloss/kind, and ignores null or absent optionals", () => {
+    expect(mapMorphemeInfo({ form: "ta-", gloss: "2SG", kind: "prefix" })).toEqual({
+      form: "ta-",
+      gloss: "2SG",
+      kind: "prefix",
+    });
+    expect(mapMorphemeInfo({ form: "-d", gloss: null, kind: null })).toEqual({ form: "-d" });
+    expect(mapMorphemeInfo({ form: "-d" })).toEqual({ form: "-d" });
+    expect(mapMorphemeInfo({ form: "" })).toBeUndefined();
+    expect(mapMorphemeInfo({})).toBeUndefined();
+    expect(mapMorphemeInfo({ form: "-d", gloss: 42 })).toBeUndefined();
+    expect(mapMorphemeInfo({ form: "-d", kind: false })).toBeUndefined();
+    expect(mapMorphemeInfo(null)).toBeUndefined();
+  });
+
+  it("attaches per-choice morphemeInfo and keeps parse.morphemes unchanged as authored keys", () => {
+    const r = mapStems(
+      batchReply({
+        [GUID]: { form: "ta-", gloss: "2SG", kind: "prefix" },
+        unused: { form: "-x", gloss: null },
+      }),
+      ["tada"],
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const c = r.value.results[0]?.choices[0];
+    expect(c?.parse).toEqual({ morphemes: [GUID, "dada"], rootIndex: 1 });
+    expect(c?.morphemeInfo).toEqual({ [GUID]: { form: "ta-", gloss: "2SG", kind: "prefix" } });
+  });
+
+  it("accepts empty morphemeInfo for root-only parses and empty choices", () => {
+    const rootOnly = mapStems(batchReply({}, ["dada"], 0), ["tada"]);
+    expect(rootOnly.ok && rootOnly.value.results[0]?.choices[0]?.morphemeInfo).toEqual({});
+
+    const none = mapStems(
+      {
+        id: "1",
+        type: "result",
+        complete: true,
+        classInfo: {},
+        morphemeInfo: {},
+        results: [{ word: "zzz", status: "none", choices: [], complete: true }],
+      } as unknown as ServeResult,
+      ["zzz"],
+    );
+    expect(none.ok).toBe(true);
+  });
+
+  it.each([
+    ["null", null],
+    ["not an object", []],
+    ["an entry with empty form", { [GUID]: { form: "" } }],
+    ["an entry missing form", { [GUID]: { gloss: "2SG" } }],
+    ["an entry with non-string gloss", { [GUID]: { form: "ta-", gloss: 1 } }],
+    ["a non-root key missing", {}],
+  ])("refuses a batch reply whose morphemeInfo is %s", (_n, morphemeInfo) => {
+    const r = mapStems(batchReply(morphemeInfo), ["tada"]);
+    expect(!r.ok && r.error.code).toBe("bad_reply");
+  });
+
+  it("maps morphemeInfo on StemPreview and refuses malformed preview morphemeInfo", () => {
+    const ok = mapStemPreview(
+      previewReply({ [GUID]: { form: "ta-", gloss: null, kind: "prefix" } }),
+    );
+    expect(ok).toEqual({
+      ok: true,
+      value: {
+        parses: true,
+        parse: { morphemes: [GUID, "dada"], rootIndex: 1 },
+        morphemeInfo: { [GUID]: { form: "ta-", kind: "prefix" } },
+      },
+    });
+    const bad = mapStemPreview(previewReply({ [GUID]: { form: "" } }));
+    expect(!bad.ok && bad.error.code).toBe("bad_reply");
+    const missing = mapStemPreview(previewReply({}));
+    expect(!missing.ok && missing.error.code).toBe("bad_reply");
+  });
+
+  it("displayMorpheme and formatStemParse resolve non-root keys, leave rootIndex untouched, and fall back to key", () => {
+    const info = { [GUID]: { form: "ta-" }, dada: { form: "WRONG" } };
+    expect(displayMorpheme(GUID, info)).toBe("ta-");
+    expect(displayMorpheme("unknown", info)).toBe("unknown");
+    expect(displayMorpheme(GUID, undefined)).toBe(GUID);
+    expect(formatStemParse({ morphemes: [GUID, "dada"], rootIndex: 1 }, info)).toBe("ta-+dada");
+    expect(formatStemParse({ morphemes: [GUID, "dada"], rootIndex: 1 })).toBe(`${GUID}+dada`);
+    expect(formatStemParse({ morphemes: ["dada"], rootIndex: 0 }, info)).toBe("dada");
+  });
+
+  it("preserves morphemeInfo through groupCandidates and FakeEngine", async () => {
+    const info = { [GUID]: { form: "ta-", gloss: "2SG", kind: "prefix" } };
+    const e = new FakeEngine({
+      analyses: {},
+      known: [],
+      stems: {
+        tada: [
+          {
+            stem: "dada",
+            classes: [NOUN],
+            parse: { morphemes: [GUID, "dada"], rootIndex: 1 },
+            morphemeInfo: info,
+          },
+        ],
+      },
+    });
+    await e.loadProject("/p");
+    const stems = await e.stems(["tada"]);
+    expect(stems.ok && stems.value.results[0]?.choices[0]?.morphemeInfo).toEqual(info);
+    const preview = await e.stemPreview("tada", "dada", NOUN);
+    expect(preview).toEqual({
+      ok: true,
+      value: {
+        parses: true,
+        parse: { morphemes: [GUID, "dada"], rootIndex: 1 },
+        morphemeInfo: info,
+      },
+    });
+    const rows = groupCandidates([
+      { word: "tada", count: 3, choices: stems.ok ? (stems.value.results[0]?.choices ?? []) : [] },
+    ]);
+    expect(rows[0]?.words[0]?.morphemeInfo).toEqual(info);
   });
 });

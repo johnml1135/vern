@@ -6,6 +6,7 @@ import type { ServeResult } from "./serve-client.ts";
 import type {
   ClassInfo,
   EngineError,
+  MorphemeDisplayInfo,
   Result,
   StemChoice,
   StemParse,
@@ -25,6 +26,65 @@ const bad = (message: string): { ok: false; error: EngineError } => ({
 });
 
 const STATUSES: readonly string[] = ["choices", "none", "accepted", "unavailable"];
+
+function setOwnEntry<T>(target: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/**
+ * Display metadata for a non-root morpheme as PanGloss v0.45.0 sends it (#1432): `{form, gloss?, kind?}`.
+ * `form` must be a non-empty string; `gloss` and `kind` are optional strings (`null`/absent ignored).
+ */
+export function mapMorphemeInfo(raw: unknown): MorphemeDisplayInfo | undefined {
+  if (!isObj(raw) || typeof raw.form !== "string" || raw.form === "") return undefined;
+  if (raw.gloss !== undefined && raw.gloss !== null && typeof raw.gloss !== "string")
+    return undefined;
+  if (raw.kind !== undefined && raw.kind !== null && typeof raw.kind !== "string") return undefined;
+  return {
+    form: raw.form,
+    ...(typeof raw.gloss === "string" ? { gloss: raw.gloss } : {}),
+    ...(typeof raw.kind === "string" ? { kind: raw.kind } : {}),
+  };
+}
+
+function parseMorphemeInfoMap(
+  raw: unknown,
+): Result<Readonly<Record<string, MorphemeDisplayInfo>> | undefined> {
+  if (raw === undefined) return { ok: true, value: undefined };
+  if (!isObj(raw)) return bad("morphemeInfo must be an object");
+  const out: Record<string, MorphemeDisplayInfo> = {};
+  for (const [key, val] of Object.entries(raw)) {
+    const mapped = mapMorphemeInfo(val);
+    if (!mapped) return bad(`morphemeInfo has no valid entry for morpheme ${JSON.stringify(key)}`);
+    setOwnEntry(out, key, mapped);
+  }
+  return { ok: true, value: out };
+}
+
+/** Display form for a non-root morpheme key using `morphemeInfo`, falling back to the raw key when absent. */
+export function displayMorpheme(
+  key: string,
+  morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>,
+): string {
+  return morphemeInfo !== undefined && Object.hasOwn(morphemeInfo, key)
+    ? (morphemeInfo[key] as MorphemeDisplayInfo).form
+    : key;
+}
+
+/** A `StemParse` formatted as `+`-joined display forms, leaving the stem at `rootIndex` untouched. */
+export function formatStemParse(
+  parse: StemParse,
+  morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>,
+): string {
+  return parse.morphemes
+    .map((m, i) => (i === parse.rootIndex ? m : displayMorpheme(m, morphemeInfo)))
+    .join("+");
+}
 
 function mapParse(raw: unknown): StemParse | undefined {
   if (!isObj(raw) || !Array.isArray(raw.morphemes)) return undefined;
@@ -46,7 +106,12 @@ function mapParse(raw: unknown): StemParse | undefined {
 const isWireClass = (c: unknown): c is ClassSignature & { properNoun?: boolean } =>
   isClassSignature(c) && /^sig_[0-9a-f]{64}$/.test(c.id);
 
-function mapChoices(raw: unknown[], who: string, classInfo: unknown): Result<StemChoice[]> {
+function mapChoices(
+  raw: unknown[],
+  who: string,
+  classInfo: unknown,
+  morphemeInfo: Readonly<Record<string, MorphemeDisplayInfo>> | undefined,
+): Result<StemChoice[]> {
   if (!isObj(classInfo)) return bad("classInfo must be an object");
   const choices: StemChoice[] = [];
   for (const c of raw) {
@@ -77,19 +142,35 @@ function mapChoices(raw: unknown[], who: string, classInfo: unknown): Result<Ste
       info[signature.id] = named;
       if (flag === true) names.push(signature.id);
     }
+    let choiceMorphemes: Record<string, MorphemeDisplayInfo> | undefined;
+    if (morphemeInfo !== undefined) {
+      choiceMorphemes = {};
+      for (const [i, key] of parse.morphemes.entries()) {
+        if (i === parse.rootIndex) continue;
+        if (!Object.hasOwn(morphemeInfo, key))
+          return bad(`a choice for ${who} has no morphemeInfo for morpheme ${JSON.stringify(key)}`);
+        setOwnEntry(choiceMorphemes, key, morphemeInfo[key] as MorphemeDisplayInfo);
+      }
+    }
     choices.push({
       stem: c.stem,
       classes,
       info,
       parse,
       ...(names.length > 0 ? { properNoun: names } : {}),
+      ...(choiceMorphemes !== undefined ? { morphemeInfo: choiceMorphemes } : {}),
     });
   }
   return { ok: true, value: choices };
 }
 
 /** One per-word answer, as a batch result and as the preview both give it. */
-function mapWord(raw: unknown, asked: string | undefined, classInfo: unknown): Result<WordStems> {
+function mapWord(
+  raw: unknown,
+  asked: string | undefined,
+  classInfo: unknown,
+  morphemeInfo: Readonly<Record<string, MorphemeDisplayInfo>> | undefined,
+): Result<WordStems> {
   const who = JSON.stringify(asked);
   if (
     !isObj(raw) ||
@@ -100,7 +181,7 @@ function mapWord(raw: unknown, asked: string | undefined, classInfo: unknown): R
     typeof raw.complete !== "boolean"
   )
     return bad(`a result is not the answer for ${who}`);
-  const choices = mapChoices(raw.choices, who, classInfo);
+  const choices = mapChoices(raw.choices, who, classInfo, morphemeInfo);
   if (!choices.ok) return choices;
   return {
     ok: true,
@@ -130,9 +211,11 @@ export function mapStems(reply: ServeResult, asked: readonly string[]): Result<S
     return bad(
       "a stopped answer with no result must be a cancel: a deadline reports the first word",
     );
+  const morphemes = parseMorphemeInfoMap(reply.morphemeInfo);
+  if (!morphemes.ok) return morphemes;
   const out: WordStems[] = [];
   for (const [i, raw] of results.entries()) {
-    const w = mapWord(raw, asked[i], reply.classInfo);
+    const w = mapWord(raw, asked[i], reply.classInfo, morphemes.value);
     if (!w.ok) return w;
     out.push(w.value);
   }
@@ -160,10 +243,13 @@ export function describeHasStemsBatch(describe: unknown): boolean {
  * parse, none is a no; a stopped answer (`complete: false`) is an error, never a "no".
  */
 export function mapStemPreview(reply: ServeResult): Result<StemPreview> {
+  const morphemes = parseMorphemeInfoMap(reply.morphemeInfo);
+  if (!morphemes.ok) return morphemes;
   const word = mapWord(
     reply,
     typeof reply.word === "string" ? reply.word : undefined,
     reply.classInfo,
+    morphemes.value,
   );
   if (!word.ok) return word;
   if (!word.value.complete)
@@ -176,5 +262,12 @@ export function mapStemPreview(reply: ServeResult): Result<StemPreview> {
     };
   const [one] = word.value.choices;
   if (one === undefined) return { ok: true, value: { parses: false } };
-  return { ok: true, value: { parses: true, parse: one.parse } };
+  return {
+    ok: true,
+    value: {
+      parses: true,
+      parse: one.parse,
+      ...(one.morphemeInfo !== undefined ? { morphemeInfo: one.morphemeInfo } : {}),
+    },
+  };
 }

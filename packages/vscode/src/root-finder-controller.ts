@@ -6,7 +6,9 @@ import {
   classPickerFromCatalog,
   type EngineError,
   filterUnknownWords,
+  formatStemParse,
   groupCandidates,
+  type MorphemeDisplayInfo,
   type PanGlossEngine,
   proposeStems,
   type Result,
@@ -59,9 +61,12 @@ const ROOT_FINDER_DOCS =
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cancelled = (e: EngineError) => e.code === "cancelled";
 
-/** A parse as text: its morphemes joined with `+`. */
-export function parseText(p: StemParse): string {
-  return p.morphemes.join("+");
+/** A parse as text: its morphemes joined with `+`, resolving non-root keys via `morphemeInfo`. */
+export function parseText(
+  p: StemParse,
+  morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>,
+): string {
+  return formatStemParse(p, morphemeInfo);
 }
 
 const emptyFilter = (): WordPattern => ({ pattern: "" });
@@ -484,13 +489,21 @@ export class RootFinderController {
           words: r.words.map((w) => ({
             word: w.word,
             count: w.count,
-            parse: parseText(w.parse),
+            parse: parseText(w.parse, w.morphemeInfo),
             ...(w.parse.morphemes.length > 0
               ? {
-                  morphs: w.parse.morphemes.map((form, i) => ({
-                    form,
-                    kind: i === w.parse.rootIndex ? ("stem" as const) : ("affix" as const),
-                  })),
+                  morphs: w.parse.morphemes.map((m, i) => {
+                    if (i === w.parse.rootIndex) return { form: m, kind: "stem" as const };
+                    const info =
+                      w.morphemeInfo !== undefined && Object.hasOwn(w.morphemeInfo, m)
+                        ? w.morphemeInfo[m]
+                        : undefined;
+                    return {
+                      form: info?.form ?? m,
+                      ...(info?.gloss !== undefined ? { gloss: info.gloss } : {}),
+                      kind: info?.kind && info.kind !== "stem" ? info.kind : ("affix" as const),
+                    };
+                  }),
                 }
               : {}),
           })),
