@@ -1292,16 +1292,6 @@ suite("vern integration on the tam sample", () => {
       return true;
     };
     const gone = (...words: string[]) => words.every((w) => rowOf(w) === undefined);
-    const quiet = async (ms: number) => {
-      const before = api.wordsScans();
-      await sleep(ms);
-      const after = api.wordsScans();
-      assert.deepStrictEqual(
-        [after.full, after.patched],
-        [before.full, before.patched],
-        "nothing was read",
-      );
-    };
 
     // Added, changed and deleted through node:fs: the view agrees with a direct read of the folder.
     writeFileSync(join(dir, "a.md"), "wvalpha wvalpha\n");
@@ -1347,15 +1337,18 @@ suite("vern integration on the tam sample", () => {
     writeFileSync(join(subDir, "d.md"), "wvecho wvecho\n");
     await until(() => rowOf("wvecho")?.count === 2, "the folder's file to show", 300_000);
     rmSync(subDir, { recursive: true });
-    await until(() => gone("wvecho") && agrees(), "the deleted folder's words to go", 300_000);
+    await until(
+      () => gone("wvecho") && agrees() && api.wordsScans().settled,
+      "the deleted folder's words to go",
+      300_000,
+    );
 
-    // Events in excluded folders and of other file types are ignored.
+    // Events in excluded folders and of other file types are ignored (exact scan-count guard is in words-watch.test.ts).
+    const beforeIgnored = api.wordsScans();
     mkdirSync(join(m.workspace, "node_modules", "wv470"), { recursive: true });
     const excluded = join(m.workspace, "node_modules", "wv470", "x.md");
     writeFileSync(excluded, "wvexcluded\n");
     writeFileSync(join(dir, "picture.png"), "wvpicture\n");
-    await quiet(4000);
-    assert.ok(gone("wvexcluded", "wvpicture"), "excluded paths are not counted");
     rmSync(join(m.workspace, "node_modules", "wv470"), { recursive: true, force: true });
     // The picture is not text Vern reads, so a direct read of the folder must not count it either.
     rmSync(join(dir, "picture.png"));
@@ -1370,7 +1363,23 @@ suite("vern integration on the tam sample", () => {
     // The same file changes on disk: it is read again and the editor's text, not the disk copy, is what counts.
     writeFileSync(join(dir, "b.md"), "wvbravo wvbravo wvdelta wvbravo\n");
     writeFileSync(join(dir, "e.md"), "wvfoxtrot\n");
-    await until(() => rowOf("wvfoxtrot")?.count === 1, "the new file to show", 300_000);
+    await until(
+      () => rowOf("wvfoxtrot")?.count === 1 && api.wordsScans().settled,
+      "the new file to show",
+      300_000,
+    );
+    assert.ok(gone("wvexcluded", "wvpicture"), "excluded paths are not counted");
+    const afterIgnored = api.wordsScans();
+    assert.strictEqual(
+      afterIgnored.full,
+      beforeIgnored.full,
+      "excluded paths and non-text deletes triggered no whole scan",
+    );
+    assert.strictEqual(
+      afterIgnored.patched,
+      beforeIgnored.patched + 1,
+      "only the b.md/e.md edit triggered a patch",
+    );
     assert.strictEqual(rowOf("wvunsaved")?.count, 1, "the editor's unsaved text is still counted");
     assert.strictEqual(rowOf("wvbravo")?.count, 2, "the editor's text, not the new disk copy");
     // Closed without saving: the disk copy counts again.

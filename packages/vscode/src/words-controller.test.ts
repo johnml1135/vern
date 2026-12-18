@@ -437,6 +437,39 @@ describe("SharedScan patch and in-flight reads", () => {
     expect(c.view().truncated).toBe(2);
     expect(reads).toBe(2);
   });
+
+  it("reports inFlight while a read or patch is running, and false once settled, failed, or reset", async () => {
+    const shared = new SharedScan();
+    expect(shared.inFlight).toBe(false);
+    let releaseRead: ((r: Result<WorkspaceWords>) => void) | undefined;
+    const p1 = shared.get(
+      () =>
+        new Promise((res) => {
+          releaseRead = res;
+        }),
+      new AbortController().signal,
+      false,
+    );
+    expect(shared.inFlight).toBe(true);
+    releaseRead?.({ ok: true, value: scan });
+    await p1;
+    expect(shared.inFlight).toBe(false);
+
+    let releasePatch: ((r: Result<WorkspaceWords>) => void) | undefined;
+    shared.patch(
+      () =>
+        new Promise((res) => {
+          releasePatch = res;
+        }),
+      async () => ({ ok: true, value: scan }),
+    );
+    expect(shared.inFlight).toBe(true);
+    shared.reset();
+    expect(shared.inFlight).toBe(false);
+    releasePatch?.({ ok: true, value: scan });
+    await Promise.resolve();
+    expect(shared.inFlight).toBe(false);
+  });
 });
 
 describe("ScanInvalidator", () => {

@@ -151,8 +151,9 @@ import { register } from "./words.ts";
 
 const uri = (p: string) => ({ scheme: "file", fsPath: p });
 
-function setup(opts: { watch?: boolean } = {}) {
+function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
   let reads = 0;
+  const files = new Set(opts.files);
   const chosen = { now: true };
   const engine = { epoch: 0, gate: Promise.resolve() };
   let gate: Promise<void> = Promise.resolve();
@@ -162,13 +163,16 @@ function setup(opts: { watch?: boolean } = {}) {
     { subscriptions: subs } as never,
     {
       search: {
-        workspace: async () => {
+        workspace: async (_signal: AbortSignal, only?: ReadonlySet<string>) => {
           reads++;
           await gate;
+          const entries = [...files]
+            .filter((p) => !only || only.has(p))
+            .map((p) => [p.replace(/^\/ws\//, ""), uri(p)] as const);
           return {
             files: [],
             omitted: { files: 0, oversize: 0, overTotal: 0 },
-            uris: new Map(),
+            uris: new Map(entries),
             code: undefined,
           };
         },
@@ -199,6 +203,7 @@ function setup(opts: { watch?: boolean } = {}) {
   const w = h.watchers.at(-1) as (typeof h.watchers)[number];
   return {
     feature,
+    files,
     chosen,
     w,
     engine,
@@ -318,28 +323,109 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     expect(t.reads()).toBe(1);
   });
 
-  it("reads again for a deleted file and a file created or renamed outside VS Code", async () => {
-    const t = setup();
+  it("reads again for a deleted known file and a file created or renamed outside VS Code", async () => {
+    const t = setup({ files: ["/ws/texts/old.md", "/ws/texts/a.md"] });
     t.show(true);
     await settle(10);
+    t.files.delete("/ws/texts/old.md");
     t.w.handlers.delete?.(uri("/ws/texts/old.md"));
     await settle();
     expect(t.reads()).toBe(2);
     // A rename outside is a delete of the old path and a create of the new one: one update.
+    t.files.delete("/ws/texts/a.md");
+    t.files.add("/ws/texts/a2.md");
     t.w.handlers.delete?.(uri("/ws/texts/a.md"));
     t.w.handlers.create?.(uri("/ws/texts/a2.md"));
     await settle();
     expect(t.reads()).toBe(3);
   });
 
-  it("reads everything again for a deleted folder, even one no read has met yet", async () => {
-    const t = setup();
+  it("ignores a deleted file or folder not in the last scan when idle", async () => {
+    const t = setup({ files: ["/ws/a.md"] });
     t.show(true);
     await settle(10);
     expect(t.counts()).toMatchObject({ full: 1, patched: 0 });
-    t.w.handlers.delete?.(uri("/ws/texts"));
+    t.w.handlers.delete?.(uri("/ws/unknown.md"));
+    t.w.handlers.delete?.(uri("/ws/empty-dir"));
+    expect(t.counts().settled).toBe(true);
+    await settle(5000);
+    expect(t.counts()).toMatchObject({ full: 1, patched: 0 });
+  });
+
+  it("does not drop a delete of a newly scanned file or folder while a read is in flight", async () => {
+    const t = setup({ files: ["/ws/a.md", "/ws/fresh.md"] });
+    const release = t.hold();
+    t.show(true);
+    await settle(10);
+    expect(t.reads()).toBe(1); // the initial read is in flight; `uris` is not settled yet
+    t.files.delete("/ws/fresh.md");
+    t.w.handlers.delete?.(uri("/ws/fresh.md"));
+    release();
     await settle();
-    expect(t.counts()).toMatchObject({ full: 2 });
+    expect(t.counts()).toMatchObject({ full: 1, patched: 1 });
+
+    // A folder deleted while a read is in flight triggers a full read even if the previous scan had no files under it.
+    const release2 = t.hold();
+    t.w.handlers.create?.(uri("/ws/texts/new.md"));
+    await settle();
+    expect(t.reads()).toBe(3); // patched read is in flight
+    t.w.handlers.delete?.(uri("/ws/texts"));
+    release2();
+    await settle();
+    expect(t.counts().full).toBe(2);
+  });
+
+  it("does not schedule an extra patched scan for a trailing child delete after a deleted folder scan finishes", async () => {
+    const many = Array.from({ length: 30 }, (_, i) => `/ws/sub/f${i}.md`);
+    const t = setup({ files: ["/ws/a.md", ...many] });
+    t.show(true);
+    await settle(10);
+    expect(t.counts()).toMatchObject({ full: 1, patched: 0 });
+    for (const p of many) t.files.delete(p);
+    t.w.handlers.delete?.(uri("/ws/sub"));
+    await settle();
+    expect(t.counts()).toMatchObject({ full: 2, patched: 0 });
+    // Trailing child delete arrives after the full scan already dropped `/ws/sub/*` from `known()`.
+    t.w.handlers.delete?.(uri("/ws/sub/f0.md"));
+    expect(t.counts().settled).toBe(true);
+    await settle(5000);
+    expect(t.counts()).toMatchObject({ full: 2, patched: 0 });
+
+    // Small folder (1 file) deleted by `onDidDelete(sub)` followed by trailing `onDidDelete(sub/d.md)`: 1 patch, never 2.
+    const t2 = setup({ files: ["/ws/a.md", "/ws/small/d.md"] });
+    t2.show(true);
+    await settle(10);
+    t2.files.delete("/ws/small/d.md");
+    t2.w.handlers.delete?.(uri("/ws/small"));
+    await settle();
+    expect(t2.counts()).toMatchObject({ full: 1, patched: 1 });
+    t2.w.handlers.delete?.(uri("/ws/small/d.md"));
+    expect(t2.counts().settled).toBe(true);
+    await settle(5000);
+    expect(t2.counts()).toMatchObject({ full: 1, patched: 1 });
+  });
+
+  it("does not arm the invalidator or increment scans for excluded folders and non-text files", async () => {
+    const t = setup({ files: ["/ws/a.md"] });
+    t.show(true);
+    await settle(10);
+    expect(t.counts()).toMatchObject({ full: 1, patched: 0 });
+    for (const p of [
+      "/ws/node_modules/wv470/x.md",
+      "/ws/node_modules/wv470",
+      "/ws/picture.png",
+      "/ws/.git/COMMIT_EDITMSG",
+      "/ws/out/a.md",
+    ]) {
+      h.state.dirs.add("/ws/node_modules/wv470");
+      t.w.handlers.create?.(uri(p));
+      t.w.handlers.change?.(uri(p));
+      t.w.handlers.delete?.(uri(p));
+      await Promise.resolve();
+      expect(t.counts().settled).toBe(true);
+    }
+    await settle(5000);
+    expect(t.counts()).toMatchObject({ full: 1, patched: 0 });
   });
 
   it("a change that arrives during a read is not lost", async () => {

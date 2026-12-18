@@ -285,6 +285,7 @@ export class SharedScan {
         abort(): void;
         /** `reset` dropped this read: a waiter that did not cancel itself goes on to the new one. */
         dropped: boolean;
+        settled: boolean;
       }
     | undefined;
   #generation = 0;
@@ -298,6 +299,11 @@ export class SharedScan {
   /** Bumped by every `reset`: a view holding a scan of an older generation must read again. */
   get generation(): number {
     return this.#generation;
+  }
+
+  /** True while a read or patch has started and has not yet settled its file list. */
+  get inFlight(): boolean {
+    return this.#current !== undefined && !this.#current.settled;
   }
 
   /** When this scan finished reading (a scan this object handed out); undefined for any other. */
@@ -351,12 +357,21 @@ export class SharedScan {
       ctl,
       abort,
       dropped: false,
-      promise: read.then((r) => {
-        // A failed or cancelled read is not kept.
-        if (!r.ok && this.#current === entry) this.#current = undefined;
-        if (r.ok) this.#times.set(r.value, this.#now());
-        return r;
-      }),
+      settled: false,
+      promise: read.then(
+        (r) => {
+          entry.settled = true;
+          // A failed or cancelled read is not kept.
+          if (!r.ok && this.#current === entry) this.#current = undefined;
+          if (r.ok) this.#times.set(r.value, this.#now());
+          return r;
+        },
+        (e) => {
+          entry.settled = true;
+          if (this.#current === entry) this.#current = undefined;
+          throw e;
+        },
+      ),
     };
     return entry;
   }

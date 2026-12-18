@@ -668,6 +668,21 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   }
 
   /**
+   * A file or folder went away: while idle, `uris` already holds every scanned file, so `touch` drops any
+   * trailing child event or non-text/empty path that the scan never read; while a read is in flight, its file
+   * list is not settled yet, so a scanned file or folder still schedules a follow-up read.
+   */
+  function deleted(uri: vscode.Uri): void {
+    if (!started) return;
+    if (!shared.inFlight) {
+      invalidator.touch([uri.fsPath]);
+      return;
+    }
+    if (deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
+    else if (deps.search.isScanned(uri, true)) invalidator.everything();
+  }
+
+  /**
    * Files changed outside VS Code (a `git checkout`, a terminal, a file manager) raise no VS Code file events: this
    * watcher feeds the same invalidator, so a burst of them is one update. It covers what the scan covers (the same
    * `isScanned` test, so the same excluded folders and file types). It exists only while a project is chosen: it
@@ -689,13 +704,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       watcher.onDidCreate((uri) => {
         if (started) void appeared(uri);
       }),
-      watcher.onDidDelete((uri) => {
-        if (!started) return;
-        // A file is a patch of its own path. A folder stands for the files under it, and which of them the last scan
-        // knew may not be settled yet (a read is in flight): so it is one read of everything.
-        if (deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
-        else if (deps.search.isScanned(uri, true)) invalidator.everything();
-      }),
+      watcher.onDidDelete(deleted),
     ];
     return {
       dispose: () => {
@@ -730,10 +739,14 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     vscode.workspace.onDidCloseTextDocument((d) => {
       if (started && d.uri.scheme === "file") invalidator.touch([d.uri.fsPath]);
     }),
-    vscode.workspace.onDidDeleteFiles((e) => invalidator.touch(e.files.map((u) => u.fsPath))),
+    vscode.workspace.onDidDeleteFiles((e) => {
+      for (const u of e.files) deleted(u);
+    }),
     vscode.workspace.onDidRenameFiles((e) => {
-      invalidator.touch(e.files.map((f) => f.oldUri.fsPath));
-      for (const f of e.files) void appeared(f.newUri);
+      for (const f of e.files) {
+        deleted(f.oldUri);
+        if (started) void appeared(f.newUri);
+      }
     }),
     vscode.workspace.onDidCreateFiles((e) => {
       for (const f of e.files) void appeared(f);
