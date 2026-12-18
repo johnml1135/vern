@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import {
   type CatalogProject,
   type ClassChoice,
@@ -50,7 +50,13 @@ import {
   type StemOption,
 } from "../spell-controller.ts";
 import type { SpellDictionaries } from "../spell-dictionaries.ts";
-import { languageOfListFile, WordListStore, wordListsFilePath } from "../spell-ignore.ts";
+import {
+  changedWords,
+  languageOfListFile,
+  samePath,
+  WordListStore,
+  wordListsFilePath,
+} from "../spell-ignore.ts";
 import { importFieldWorksWords } from "../spell-import.ts";
 import { keyboardShower } from "../spell-keyboard.ts";
 import { noticeGuessOnce } from "../spell-notices.ts";
@@ -1100,7 +1106,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         languages,
         store,
       });
-      for (const d of done) if (d.added > 0) await pushLists(root, d.lang);
+      for (const d of done) {
+        if (d.added > 0) await pushLists(root, d.lang);
+        for (const word of d.addedWords) ignoreChanged.fire(word);
+      }
       const added = done.reduce((n, d) => n + d.added, 0);
       const kept = done.reduce((n, d) => n + d.keptIgnored, 0);
       const skipped = done.flatMap((d) => d.skipped);
@@ -1248,17 +1257,23 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   registerActions();
 
   // A list file changed on disk (a hand edit, a pull, a delete): PanGloss is sent the file again, or an empty document
-  // when it is gone. It dedupes (`changed: false`), so Vern's own write, which also lands here, costs nothing.
+  // when it is gone. It dedupes (`changed: false`), so Vern's own write, which also lands here, costs nothing. The words
+  // whose place changed are told to the Words view, as for Add word and Ignore word, so it reads their class again.
   const listChanged = async (uri: vscode.Uri) => {
     const root = listsRoot();
     // A folder other than the lists folder is not what PanGloss holds.
-    if (!root || resolve(dirname(dirname(uri.fsPath))) !== resolve(root)) return;
+    if (!root || samePath(dirname(dirname(uri.fsPath))) !== samePath(root)) return;
+    const tag = languageOfListFile(uri.fsPath);
+    const read = () => store.load(root, tag).catch(() => undefined);
+    const before = await read();
     store.invalidate(uri.fsPath);
+    const after = await read();
     try {
-      await pushLists(root, languageOfListFile(uri.fsPath));
+      await pushLists(root, tag);
     } catch (e) {
       deps.log(`Vern spell: could not send a changed word list: ${(e as Error).message}`);
     }
+    for (const word of changedWords(before, after)) ignoreChanged.fire(word);
   };
 
   const forgetUri = (uri: vscode.Uri) => {

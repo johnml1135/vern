@@ -257,14 +257,16 @@ describe("ServeEngine wordLists", () => {
     expect(e.state).toMatchObject({ kind: "ready", inputsStamp: stamp("0") });
   });
 
-  it("sends the lists again to a serve it starts after a crash: the host's files, then what wordLists last sent", async () => {
+  it("after a crash sends only the host's files, read fresh: a file edited or deleted while the serve was down is neither overwritten nor brought back", async () => {
     const seed = doc("swh", ["kitabu"]);
     const later = doc("swh", ["kitabu", "mtu"]);
+    const edited = doc("swh", ["nyumba"]);
     const path = transcript(
       ["parse", "wordLists"],
       [
         entry(seed, result("swh", 1, 0, stamp("1"))),
         entry(later, result("swh", 2, 0, stamp("2"))),
+        entry(edited, result("swh", 1, 0, stamp("3"))),
         {
           request: { op: "parse", word: "boom", traceDetails: true },
           response: { type: "crash", exitCode: 3 },
@@ -272,18 +274,51 @@ describe("ServeEngine wordLists", () => {
       ],
     );
     const log: string[] = [];
-    const e = engine({ wordLists: () => [{ document: seed }], onLog: (l) => log.push(l) });
+    let onDisk: WordListsRequest[] = [{ document: seed }];
+    const e = engine({ wordLists: () => onDisk, onLog: (l) => log.push(l) });
     await e.loadProject(path);
     expect(e.state).toMatchObject({ inputsStamp: stamp("1") });
     expect(await e.wordLists({ document: later })).toMatchObject({ ok: true });
     expect(e.state).toMatchObject({ inputsStamp: stamp("2") });
 
-    // The serve dies; the next request starts a new one. Each recorded answer is used once per process, so the new
-    // serve answers `seed` (stamp 1) then `later` (stamp 2) only if both were sent, in that order.
+    // The serve dies and the file is edited meanwhile: the new serve gets the edit and not `later`, which would answer
+    // stamp 2 after it (each recorded answer is used once per process).
+    onDisk = [{ document: edited }];
     expect((await e.analyze("boom")).ok).toBe(false);
     await e.analyze("kitabu");
-    expect(e.state).toMatchObject({ kind: "ready", inputsStamp: stamp("2") });
+    expect(e.state).toMatchObject({ kind: "ready", inputsStamp: stamp("3") });
     expect(log.filter((l) => l.startsWith("serve: start")).length).toBe(2);
+
+    // A file deleted while it was down is not resurrected either: nothing is sent, the ready stamp stands.
+    onDisk = [];
+    await e.dispose();
+    await e.loadProject(path);
+    expect(e.state).toMatchObject({ kind: "ready", inputsStamp: stamp("0") });
+  });
+
+  it("without a host that supplies the files, sends again after a crash what wordLists last sent", async () => {
+    const first = doc("swh", ["kitabu"]);
+    const later = doc("swh", ["kitabu", "mtu"]);
+    const path = transcript(
+      ["parse", "wordLists"],
+      [
+        entry(first, result("swh", 1, 0, stamp("1"))),
+        entry(later, result("swh", 2, 0, stamp("2"))),
+        {
+          request: { op: "parse", word: "boom", traceDetails: true },
+          response: { type: "crash", exitCode: 3 },
+        },
+      ],
+    );
+    const e = engine();
+    await e.loadProject(path);
+    await e.wordLists({ document: first });
+    await e.wordLists({ document: later });
+    expect(e.state).toMatchObject({ inputsStamp: stamp("2") });
+    expect((await e.analyze("boom")).ok).toBe(false);
+    await e.analyze("kitabu");
+    // The new serve answers `later` (stamp 2) only if the last request was sent again.
+    expect(e.state).toMatchObject({ kind: "ready", inputsStamp: stamp("2") });
   });
 
   it("forgets the lists sent for one project when another is loaded", async () => {

@@ -25,8 +25,32 @@ export function languageOfListFile(path: string): string | undefined {
   return tag === "default" ? undefined : tag;
 }
 
-const same = (p: string): string =>
+/** A path as a key: resolved, and lower case on Windows, where drive letters and folders are not case sensitive. */
+export const samePath = (p: string): string =>
   process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+
+/**
+ * The words whose place changed between two readings of a language's lists (a word added, dropped, or moved from one list
+ * to the other), as NFC. An absent reading is no change at all (a file that could not be read), so nothing is named.
+ */
+export function changedWords(
+  before: WordLists | undefined,
+  after: WordLists | undefined,
+): string[] {
+  if (!before || !after) return [];
+  const place = (l: WordLists) => {
+    const m = new Map<string, string>();
+    for (const w of l.accepted) m.set(w, "accepted");
+    for (const w of l.ignored) m.set(w, "ignored");
+    return m;
+  };
+  const a = place(before);
+  const b = place(after);
+  const out = new Set<string>();
+  for (const [w, k] of a) if (b.get(w) !== k) out.add(w.normalize("NFC"));
+  for (const [w, k] of b) if (a.get(w) !== k) out.add(w.normalize("NFC"));
+  return [...out];
+}
 
 /** The words of both lists as written (NFC): what a draw-time lookup compares against. */
 export const listedWords = (lists: WordLists): Set<string> =>
@@ -47,14 +71,14 @@ export class WordListStore {
   /** The lists of `lang` in `root`: empty when there is no file. Throws `WordListsError` for a file PanGloss would refuse. */
   async load(root: string, lang: string | undefined): Promise<WordLists> {
     const path = wordListPath(root, lang);
-    const kept = this.#lists.get(same(path));
+    const kept = this.#lists.get(samePath(path));
     if (kept) return kept;
     const text = await this.readRaw(root, lang);
     const lists =
       text === undefined
         ? { language: lang ?? "default", accepted: [], ignored: [] }
         : parseWordListsToml(text);
-    this.#lists.set(same(path), lists);
+    this.#lists.set(samePath(path), lists);
     return lists;
   }
 
@@ -110,7 +134,14 @@ export class WordListStore {
     root: string,
     lang: string | undefined,
     words: readonly string[],
-  ): Promise<{ path: string; added: number; kept: number; text: string | undefined }> {
+  ): Promise<{
+    path: string;
+    added: number;
+    kept: number;
+    /** The words new to `accepted`, as NFC. */
+    words: string[];
+    text: string | undefined;
+  }> {
     const path = wordListPath(root, lang);
     const lists = await this.load(root, lang);
     const ignored = new Set(lists.ignored);
@@ -118,9 +149,9 @@ export class WordListStore {
     const nfd = [...new Set(words.map((w) => w.normalize("NFD")))];
     const kept = nfd.filter((w) => ignored.has(w)).length;
     const fresh = nfd.filter((w) => !ignored.has(w) && !accepted.has(w));
-    if (fresh.length === 0) return { path, added: 0, kept, text: undefined };
+    if (fresh.length === 0) return { path, added: 0, kept, words: [], text: undefined };
     const r = await this.#write(path, withWords(lists, "accepted", fresh), fresh.length);
-    return { ...r, kept };
+    return { ...r, kept, words: fresh.map((w) => w.normalize("NFC")) };
   }
 
   async #write(
@@ -139,13 +170,13 @@ export class WordListStore {
       await rm(tmp, { force: true });
       throw e;
     }
-    this.#lists.set(same(path), lists);
+    this.#lists.set(samePath(path), lists);
     return { path, added, text };
   }
 
   /** A list file changed on disk: read it again on next use. */
   invalidate(path?: string): void {
     if (path === undefined) this.#lists.clear();
-    else this.#lists.delete(same(path));
+    else this.#lists.delete(samePath(path));
   }
 }

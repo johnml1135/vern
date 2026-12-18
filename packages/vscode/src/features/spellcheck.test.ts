@@ -226,7 +226,41 @@ vi.mock("../spell-ignore.ts", () => ({
     return m && m[1] !== "default" ? m[1] : undefined;
   },
   listedWords: () => new Set<string>(),
+  samePath: (p: string) => p,
+  changedWords: (
+    before?: { accepted: string[]; ignored: string[] },
+    after?: { accepted: string[]; ignored: string[] },
+  ) => {
+    if (!before || !after) return [];
+    const place = (l: { accepted: string[]; ignored: string[] }) =>
+      new Map([
+        ...l.accepted.map((w) => [w, "accepted"] as const),
+        ...l.ignored.map((w) => [w, "ignored"] as const),
+      ]);
+    const a = place(before);
+    const b = place(after);
+    return [
+      ...new Set([
+        ...[...a].filter(([w, k]) => b.get(w) !== k).map(([w]) => w),
+        ...[...b].filter(([w, k]) => a.get(w) !== k).map(([w]) => w),
+      ]),
+    ];
+  },
   WordListStore: class {
+    /** What `load` last gave, until the file is invalidated: a reading of the lists as held in memory. */
+    cache = new Map<string, { language: string; accepted: string[]; ignored: string[] }>();
+    async load(_root: string, lang?: string) {
+      const hit = this.cache.get(lang ?? "");
+      if (hit) return hit;
+      const l = memLists.lists.get(lang ?? "");
+      const read = {
+        language: lang ?? "default",
+        accepted: [...(l?.accepted ?? [])],
+        ignored: [...(l?.ignored ?? [])],
+      };
+      this.cache.set(lang ?? "", read);
+      return read;
+    }
     async readRaw(_root: string, lang?: string) {
       const l = memLists.lists.get(lang ?? "");
       return l
@@ -234,8 +268,8 @@ vi.mock("../spell-ignore.ts", () => ({
         : undefined;
     }
     async listed(_root: string, lang?: string) {
-      const l = memLists.lists.get(lang ?? "");
-      return new Set([...(l?.accepted ?? []), ...(l?.ignored ?? [])]);
+      const l = await this.load(_root, lang);
+      return new Set([...l.accepted, ...l.ignored]);
     }
     async addAll(root: string, lang: string | undefined, kind: string, words: string[]) {
       if (memLists.refuseWrite) {
@@ -252,10 +286,12 @@ vi.mock("../spell-ignore.ts", () => ({
         to.add(w);
       }
       memLists.lists.set(lang ?? "", l);
+      this.cache.delete(lang ?? "");
       return { path: "", added: words.length, text: "" };
     }
     invalidate(path?: string) {
       memLists.invalidated.push(path);
+      this.cache.clear();
     }
   },
 }));
@@ -1026,6 +1062,39 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
               'format = "pangloss-word-lists/v2"\nlanguage = "en"\naccepted = []\nignored = []\n',
           },
         ]);
+      });
+
+      it("tells the Words view the words a hand edit or a delete changed, once the engine has the file", async () => {
+        const t = await setup();
+        h.state.root = "/ws";
+        const told: string[] = [];
+        t.feature.onIgnoreChanged((w) => told.push(w));
+        memLists.lists.set("en", { accepted: new Set(["a"]), ignored: new Set(["c"]) });
+        // The lists as held: read once, as the Words view's lookup does.
+        await t.feature.ignoredWords("/ws", "en");
+        memLists.lists.set("en", { accepted: new Set(["a", "b"]), ignored: new Set() });
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(told.sort()).toEqual(["b", "c"]);
+        expect(t.wordLists).toHaveLength(1);
+
+        told.length = 0;
+        memLists.lists.clear();
+        fire("watchDelete", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(told.sort()).toEqual(["a", "b"]);
+      });
+
+      it("tells nothing for Vern's own write, which the watcher then reports", async () => {
+        const t = await setup();
+        h.state.root = "/ws";
+        const d = mkDoc("a.txt", 1, "bad");
+        await cmd("vern.spell.addWord")(d.uri, "en", "bad");
+        const told: string[] = [];
+        t.feature.onIgnoreChanged((w) => told.push(w));
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(told).toEqual([]);
       });
 
       it("ignores a file of another folder and the project-less default file", async () => {

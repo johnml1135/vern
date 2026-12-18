@@ -20,6 +20,8 @@ export interface ImportedWords {
   total: number;
   /** Words that were not in `accepted` yet. */
   added: number;
+  /** Those words (NFC), so a view that shows them can read their class again. */
+  addedWords: string[];
   /** Words already `ignored`: they stay ignored, so an explicit "do not flag" is never turned into "accepted". */
   keptIgnored: number;
   /** Entries PanGloss left out (a word with white space after escapes, which no word can match). */
@@ -141,6 +143,7 @@ export async function importFieldWorksWords(opts: {
           file: basename(isObj(result) && typeof result.source === "string" ? result.source : ""),
           total: imported.accepted.length,
           added: merged.added,
+          addedWords: merged.words,
           keptIgnored: merged.kept,
           skipped: skippedOf(result),
         });

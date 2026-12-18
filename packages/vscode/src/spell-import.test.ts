@@ -93,12 +93,21 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
     });
     expect(r.failed).toEqual([]);
     expect(r.done).toEqual([
-      { lang: "ngq", file: "ngq.dic", total: 2, added: 2, keptIgnored: 0, skipped: [] },
+      {
+        lang: "ngq",
+        file: "ngq.dic",
+        total: 2,
+        added: 2,
+        addedWords: ["chenchihi", "embunduki"],
+        keptIgnored: 0,
+        skipped: [],
+      },
       {
         lang: "fil-Latn-PH",
         file: "fil_Latn_PH.dic",
         total: 1,
         added: 1,
+        addedWords: ["bahay"],
         keptIgnored: 0,
         skipped: [],
       },
@@ -176,7 +185,12 @@ describe("importing FieldWorks added words with pangloss import-fieldworks-words
       store: new WordListStore(),
       run: fakePangloss(),
     });
-    expect(r.done[0]).toMatchObject({ total: 2, added: 1, keptIgnored: 1 });
+    expect(r.done[0]).toMatchObject({
+      total: 2,
+      added: 1,
+      addedWords: ["embunduki"],
+      keptIgnored: 1,
+    });
     expect(readFileSync(wordListsFilePath(root, "ngq"), "utf8")).toBe(
       `${head("ngq")}accepted = [\n  "embunduki",\n  "mine",\n]\nignored = [\n  "Yerusalemu",\n  "chenchihi",\n]\n`,
     );

@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { WordListsError } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  changedWords,
   languageOfListFile,
   listedWords,
   WordListStore,
@@ -193,6 +194,20 @@ describe("WordListStore", () => {
     );
     const again = await new WordListStore().mergeAccepted(root, "sw", ["mtu", "Yerusalemu"]);
     expect(again).toMatchObject({ added: 0, kept: 1, text: undefined });
+  });
+
+  it("names the words whose place changed between two readings: added, dropped, moved; nothing for an unreadable one", () => {
+    const l = (accepted: string[], ignored: string[]) => ({ language: "sw", accepted, ignored });
+    expect(
+      changedWords(
+        l(["a", "b", "cafe\u0301"], ["c"]),
+        l(["a", "c", "d"], ["b", "cafe\u0301"]),
+      ).sort(),
+    ).toEqual(["b", "c", "caf\u00e9", "d"]);
+    expect(changedWords(l(["a"], []), l(["a"], []))).toEqual([]);
+    expect(changedWords(l(["a"], ["b"]), l([], []))).toEqual(["a", "b"]);
+    expect(changedWords(undefined, l(["a"], []))).toEqual([]);
+    expect(changedWords(l(["a"], []), undefined)).toEqual([]);
   });
 
   it("lists the words of both lists as NFC, for a lookup with no grammar", () => {

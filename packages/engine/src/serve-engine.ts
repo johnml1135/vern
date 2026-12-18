@@ -124,8 +124,10 @@ export interface ServeEngineOptions {
   /**
    * The word lists PanGloss should hold for this project (the workspace's `.pangloss/word-lists.<language>.toml` files),
    * read at every start. A serve whose `ready` lists `wordLists` is sent each before the load finishes, so a respawn (crash,
-   * pool eviction, reload) never loses them. What `wordLists()` last sent for a language is sent after these, so a
-   * list changed since they were read still wins. A refused send (a language the project does not hold, a document
+   * pool eviction, reload) never loses them. They are always read fresh, as `lexicon` is, and are the only lists sent
+   * at a start: a file edited or deleted while the serve was down is never overwritten or brought back by what
+   * `wordLists()` sent before. Without this option the engine keeps the last request per language and sends those after
+   * a respawn instead. A refused send (a language the project does not hold, a document
    * PanGloss refuses) is logged and skipped: the load still succeeds and the other languages are still sent.
    */
   wordLists?: () => readonly WordListsRequest[];
@@ -184,7 +186,7 @@ export class ServeEngine implements PanGlossEngine {
   #epoch = 0;
   readonly #listeners = new Set<(s: EngineState) => void>();
   readonly #opts: ServeEngineOptions;
-  /** The latest `wordLists` request PanGloss took, per language (lowercase): sent again to every serve started later. */
+  /** Without the `wordLists` option: the latest request PanGloss took, per language (lowercase), sent again to every serve started later. */
   readonly #wordLists = new Map<string, WordListsRequest>();
   /** The project `#wordLists` were sent to. */
   #wordListsOf: string | undefined;
@@ -399,7 +401,7 @@ export class ServeEngine implements PanGlossEngine {
     let stamp: string | undefined;
     let requests: WordListsRequest[];
     try {
-      requests = [...(this.#opts.wordLists?.() ?? []), ...this.#wordLists.values()];
+      requests = this.#opts.wordLists ? [...this.#opts.wordLists()] : [...this.#wordLists.values()];
     } catch (e) {
       this.#opts.onLog?.(
         `word lists not sent after start: ${e instanceof Error ? e.message : String(e)}`,
@@ -755,7 +757,10 @@ export class ServeEngine implements PanGlossEngine {
       const mapped = mapWordLists(reply);
       if (mapped.ok && this.#client === client) {
         // Kept per language, so a serve started later (a crash, an eviction) is sent the same lists.
-        this.#wordLists.set(mapped.value.language.toLowerCase(), { ...request });
+        // With a host that supplies the files at every start (`wordLists` option) they are always read fresh, as the
+        // lexicon is: a file edited or deleted while the serve was down must not be overwritten or brought back.
+        if (!this.#opts.wordLists)
+          this.#wordLists.set(mapped.value.language.toLowerCase(), { ...request });
         if (
           this.#state.kind === "ready" &&
           mapped.value.inputsStamp !== undefined &&
