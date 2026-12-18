@@ -969,7 +969,11 @@ export class SpellController<D extends SpellDoc> {
     // whole-word look-alike, `wrong-script` (#448, PanGloss#1348). A word with no letter never goes. A dictionary
     // never answers `other-script`, so its foreign-script words are still screened here.
     const vernacular = (w: RoutedWord): boolean => {
-      if (w.dictionary !== true) return hasLetter(w.text);
+      // A dictionary also serves a secondary vernacular writing system that `vern.spell.sources` sets to it, and
+      // `#bySource` reads the source the same way.
+      const viaDictionary =
+        w.dictionary === true || this.#deps.sourceOf?.(w.project, w.lang, true) === "dictionary";
+      if (!viaDictionary) return hasLetter(w.text);
       const tags = w.languages ?? (w.lang ? [w.lang] : []);
       const key = tags.join("\u0001");
       let of = scripts.get(key);

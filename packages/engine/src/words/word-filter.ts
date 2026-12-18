@@ -194,7 +194,7 @@ export interface FilteredWords {
 
 /**
  * The first stage of the Root finder: the words that are unknown (`misspelled` under their span's grammar),
- * not another language (routing, outside the script, accepted by another loaded language, ignored), and
+ * not another language (routing, `other-script`, accepted by another loaded language, ignored), and
  * matching the pattern. A bad pattern is an error value.
  */
 export function filterUnknownWords(
