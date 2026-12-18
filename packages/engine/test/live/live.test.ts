@@ -27,7 +27,15 @@ describe.skipIf(!bin)("live pangloss", () => {
     expect(describeHasStemClasses(describe)).toBe(true);
     const stems = describe.interfaces.serveOps.stems;
     expect(stems.batch).toBe("results");
-    expect(stems.request).toEqual(["words", "limit", "word", "stem", "class", "timeoutMs"]);
+    expect(stems.request).toEqual([
+      "words",
+      "limit",
+      "word",
+      "stem",
+      "class",
+      "timeoutMs",
+      "documentId",
+    ]);
     expect(stems.choice.parse).toEqual(["morphemes", "rootIndex"]);
     expect(describe.interfaces.serveOps.lexicon.documentSchemaVersion).toBe(2);
   });
