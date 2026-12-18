@@ -158,24 +158,29 @@ function RowEditor({
   );
 }
 
-/** A word's parse by morpheme, hyphen-joined, the stem marked; without morphs the parse text as PanGloss gave it. */
+/** A word's parse by morpheme, hyphen-joined (without doubling existing edge hyphens), the stem marked; without morphs the parse text as PanGloss gave it. */
 function Parse({ word, stem }: { word: RootWordState; stem: string }) {
   if (!word.morphs || word.morphs.length === 0) {
     return <span className="vern-roots-parse vern-vernacular">{word.parse}</span>;
   }
+  const morphs = word.morphs;
   return (
     <span className="vern-roots-parse vern-vernacular">
-      {word.morphs.map((m, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: morphs repeat forms; position is their identity
-        <span key={i}>
-          {i > 0 ? "-" : ""}
-          {m.kind === "stem" || (m.kind === undefined && m.form === stem) ? (
-            <mark className="vern-roots-stem-mark">{m.form}</mark>
-          ) : (
-            m.form
-          )}
-        </span>
-      ))}
+      {morphs.map((m, i) => {
+        const prev = i > 0 ? morphs[i - 1]?.form : undefined;
+        const sep = i > 0 && !prev?.endsWith("-") && !m.form.startsWith("-") ? "-" : "";
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: morphs repeat forms; position is their identity
+          <span key={i} title={m.gloss || undefined}>
+            {sep}
+            {m.kind === "stem" || (m.kind === undefined && m.form === stem) ? (
+              <mark className="vern-roots-stem-mark">{m.form}</mark>
+            ) : (
+              m.form
+            )}
+          </span>
+        );
+      })}
     </span>
   );
 }

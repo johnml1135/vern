@@ -281,7 +281,7 @@ describe("RootFinderController", () => {
     const tadaRow = c.state().rows.find((r) => r.stem === "dada");
     expect(tadaRow?.words[0]).toMatchObject({
       word: "tada",
-      parse: "ta-+dada+sfx_missing",
+      parse: "ta-dada+sfx_missing",
       morphs: [
         { form: "ta-", gloss: "2SG", kind: "prefix" },
         { form: "dada", kind: "stem" },

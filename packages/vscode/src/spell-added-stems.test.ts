@@ -295,14 +295,34 @@ describe("Other... form", () => {
             },
           },
         ],
-        dad: [choice("dad", NOUN)],
+        dad: [
+          {
+            ...choice("da", NOUN),
+            parse: { morphemes: ["da", "mrEd"], rootIndex: 0 },
+            morphemeInfo: { mrEd: { form: "-d", kind: "suffix" } },
+          },
+        ],
+        bare: [
+          {
+            ...choice("re", NOUN),
+            parse: { morphemes: ["pfx", "re"], rootIndex: 1 },
+            morphemeInfo: { pfx: { form: "ba" } },
+          },
+        ],
+        root: [choice("root", NOUN)],
       },
     });
     const withAffix = await t.c.previewStem("/p", "tada", "dada", NOUN, false);
-    expect(withAffix).toEqual({ kind: "parses", message: '"tada" parses: ta-+dada.' });
+    expect(withAffix).toEqual({ kind: "parses", message: '"tada" parses: ta-dada.' });
 
-    const rootOnly = await t.c.previewStem("/p", "dad", "dad", NOUN, false);
-    expect(rootOnly).toEqual({ kind: "parses", message: '"dad" parses: dad.' });
+    const withSuffix = await t.c.previewStem("/p", "dad", "da", NOUN, false);
+    expect(withSuffix).toEqual({ kind: "parses", message: '"dad" parses: da-d.' });
+
+    const withBare = await t.c.previewStem("/p", "bare", "re", NOUN, false);
+    expect(withBare).toEqual({ kind: "parses", message: '"bare" parses: ba+re.' });
+
+    const rootOnly = await t.c.previewStem("/p", "root", "root", NOUN, false);
+    expect(rootOnly).toEqual({ kind: "parses", message: '"root" parses: root.' });
 
     const fallback = await setup({
       stems: {

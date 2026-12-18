@@ -76,14 +76,26 @@ export function displayMorpheme(
     : key;
 }
 
-/** A `StemParse` formatted as `+`-joined display forms, leaving the stem at `rootIndex` untouched. */
+/**
+ * A `StemParse` formatted as display forms, joining with `+` unless an adjacent form already carries `-`,
+ * leaving the stem at `rootIndex` untouched.
+ */
 export function formatStemParse(
   parse: StemParse,
   morphemeInfo?: Readonly<Record<string, MorphemeDisplayInfo>>,
 ): string {
-  return parse.morphemes
-    .map((m, i) => (i === parse.rootIndex ? m : displayMorpheme(m, morphemeInfo)))
-    .join("+");
+  const forms = parse.morphemes.map((m, i) =>
+    i === parse.rootIndex ? m : displayMorpheme(m, morphemeInfo),
+  );
+  let out = "";
+  for (const [i, cur] of forms.entries()) {
+    if (i > 0) {
+      const prev = forms[i - 1] as string;
+      out += prev.endsWith("-") || cur.startsWith("-") ? "" : "+";
+    }
+    out += cur;
+  }
+  return out;
 }
 
 function mapParse(raw: unknown): StemParse | undefined {

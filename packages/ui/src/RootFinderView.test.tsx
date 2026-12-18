@@ -156,6 +156,41 @@ describe("RootFinderView", () => {
     expect(within(tree).getByText("stem1+b")).toBeTruthy();
   });
 
+  it("avoids doubling edge hyphens on morphemeInfo forms and shows gloss tooltips", () => {
+    const state = base({
+      rows: [
+        {
+          key: "da",
+          stem: "da",
+          classId: "sig_n",
+          classLabel: "noun",
+          classes: [{ id: "sig_n", label: "noun", sampleRoots: [] }],
+          wordCount: 1,
+          tokens: 1,
+          words: [
+            {
+              word: "tadad",
+              count: 1,
+              parse: "ta-da-d",
+              morphs: [
+                { form: "ta-", gloss: "2SG", kind: "prefix" },
+                { form: "da", kind: "stem" },
+                { form: "-d", gloss: "PST", kind: "suffix" },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    render(<RootFinderView {...props(state)} />);
+    fireEvent.click(screen.getAllByRole("treeitem")[0] as HTMLElement);
+    const tree = screen.getByRole("tree");
+    const stem = within(tree).getByText("da", { selector: "mark" });
+    expect(stem.parentElement?.parentElement?.textContent).toBe("ta-da-d");
+    expect(within(tree).getByTitle("2SG").textContent).toBe("ta-");
+    expect(within(tree).getByTitle("PST").textContent).toBe("-d");
+  });
+
   it("accepts and rejects one row from its own buttons", () => {
     const p = props(base());
     render(<RootFinderView {...p} />);

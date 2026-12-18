@@ -188,14 +188,44 @@ describe("mapStems / mapStemPreview morphemeInfo (PanGloss v0.45.0, #1432)", () 
     expect(!missing.ok && missing.error.code).toBe("bad_reply");
   });
 
-  it("displayMorpheme and formatStemParse resolve non-root keys, leave rootIndex untouched, and fall back to key", () => {
-    const info = { [GUID]: { form: "ta-" }, dada: { form: "WRONG" } };
+  it("displayMorpheme and formatStemParse resolve non-root keys, leave rootIndex untouched, and avoid +- with hyphenated affixes", () => {
+    const info = {
+      [GUID]: { form: "ta-" },
+      sfx: { form: "-d" },
+      bare: { form: "ta" },
+      dada: { form: "WRONG" },
+    };
     expect(displayMorpheme(GUID, info)).toBe("ta-");
     expect(displayMorpheme("unknown", info)).toBe("unknown");
     expect(displayMorpheme(GUID, undefined)).toBe(GUID);
-    expect(formatStemParse({ morphemes: [GUID, "dada"], rootIndex: 1 }, info)).toBe("ta-+dada");
+    expect(formatStemParse({ morphemes: [GUID, "dada"], rootIndex: 1 }, info)).toBe("ta-dada");
+    expect(formatStemParse({ morphemes: ["da", "sfx"], rootIndex: 0 }, info)).toBe("da-d");
+    expect(formatStemParse({ morphemes: [GUID, "da", "sfx"], rootIndex: 1 }, info)).toBe("ta-da-d");
+    expect(formatStemParse({ morphemes: ["bare", "dada"], rootIndex: 1 }, info)).toBe("ta+dada");
     expect(formatStemParse({ morphemes: [GUID, "dada"], rootIndex: 1 })).toBe(`${GUID}+dada`);
     expect(formatStemParse({ morphemes: ["dada"], rootIndex: 0 }, info)).toBe("dada");
+  });
+
+  it("handles prototype-property keys like constructor, __proto__ and missing toString safely", () => {
+    const wireJson = JSON.parse(
+      `{"id":"1","type":"result","complete":true,"classInfo":${JSON.stringify({ [NOUN.id]: INFO })},"morphemeInfo":{"constructor":{"form":"ta-","gloss":"2SG","kind":"prefix"},"__proto__":{"form":"-d","kind":"suffix"}},"results":[{"word":"tad","status":"choices","complete":true,"choices":[{"stem":"da","classes":[${JSON.stringify(NOUN)}],"parse":{"morphemes":["constructor","da","__proto__"],"rootIndex":1}}]}]}`,
+    ) as ServeResult;
+    const r = mapStems(wireJson, ["tad"]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const mInfo = r.value.results[0]?.choices[0]?.morphemeInfo;
+    expect(mInfo).toBeDefined();
+    expect(Object.getPrototypeOf(mInfo)).toBe(Object.prototype);
+    expect(Object.hasOwn(mInfo as object, "constructor")).toBe(true);
+    expect(Object.hasOwn(mInfo as object, "__proto__")).toBe(true);
+    expect(displayMorpheme("toString", mInfo)).toBe("toString");
+    expect(
+      formatStemParse({ morphemes: ["constructor", "da", "__proto__"], rootIndex: 1 }, mInfo),
+    ).toBe("ta-da-d");
+
+    // Inherited Object.prototype property must not satisfy a missing non-root key.
+    const missingProto = mapStems(batchReply({}, ["toString", "dada"], 1), ["tada"]);
+    expect(!missingProto.ok && missingProto.error.code).toBe("bad_reply");
   });
 
   it("preserves morphemeInfo through groupCandidates and FakeEngine", async () => {
