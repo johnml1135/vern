@@ -514,17 +514,20 @@ export class FakeEngine implements PanGlossEngine {
     if (this.#data.lexiconRows === undefined) {
       return fail("unsupported_op", "this fake has no lexiconSearch");
     }
+    const inactive = new Set(this.#data.inactiveStems ?? []);
     const allRows: LexiconSearchRow[] = [
       ...this.#data.lexiconRows,
-      ...(this.#lexicon?.entries.map((e) => ({
-        entryGuid: e.id,
-        kind: "root" as const,
-        form: e.stem,
-        ...(e.gloss ? { gloss: e.gloss } : {}),
-        matchedField: "form" as const,
-        matchedSpans: [],
-        score: 0,
-      })) ?? []),
+      ...(this.#lexicon?.entries
+        .filter((e) => !inactive.has(e.id))
+        .map((e) => ({
+          entryGuid: e.id,
+          kind: "root" as const,
+          form: e.stem,
+          ...(e.gloss ? { gloss: e.gloss } : {}),
+          matchedField: "form" as const,
+          matchedSpans: [],
+          score: 0,
+        })) ?? []),
     ];
     const q = query.trim();
     const norm = (s: string) => (opts.matchCase ? s : s.toLowerCase());

@@ -13,7 +13,7 @@ describe("utf8SpansToUtf16", () => {
     expect(utf8ByteLength(text)).toBe(19);
     const spans = utf8SpansToUtf16(text, [{ start: 1, end: 19 }]);
     expect(spans).toEqual([{ start: 1, end: 7 }]);
-    expect(text.slice(spans[0]!.start, spans[0]!.end)).toBe("வில்லை");
+    expect(text.slice(spans[0]?.start, spans[0]?.end)).toBe("வில்லை");
   });
 
   it("slices a mid-word Tamil syllable with pulli and vowel sign accurately", () => {
@@ -22,7 +22,7 @@ describe("utf8SpansToUtf16", () => {
     // 'கிறா' starts at byte 12 and ends at byte 24
     const spans = utf8SpansToUtf16(text, [{ start: 12, end: 24 }]);
     expect(spans).toEqual([{ start: 4, end: 8 }]);
-    expect(text.slice(spans[0]!.start, spans[0]!.end)).toBe("கிறா");
+    expect(text.slice(spans[0]?.start, spans[0]?.end)).toBe("கிறா");
   });
 
   it("handles mixed ASCII, Tamil, and astral (4-byte UTF-8 / 2-unit UTF-16) characters", () => {
@@ -32,11 +32,11 @@ describe("utf8SpansToUtf16", () => {
     // 'செல்' is bytes 5..17 -> UTF-16 3..7
     const spans = utf8SpansToUtf16(text, [{ start: 5, end: 17 }]);
     expect(spans).toEqual([{ start: 3, end: 7 }]);
-    expect(text.slice(spans[0]!.start, spans[0]!.end)).toBe("செல்");
+    expect(text.slice(spans[0]?.start, spans[0]?.end)).toBe("செல்");
     // '😀' is bytes 1..5 -> UTF-16 1..3
     const emoji = utf8SpansToUtf16(text, [{ start: 1, end: 5 }]);
     expect(emoji).toEqual([{ start: 1, end: 3 }]);
-    expect(text.slice(emoji[0]!.start, emoji[0]!.end)).toBe("😀");
+    expect(text.slice(emoji[0]?.start, emoji[0]?.end)).toBe("😀");
   });
 
   it("normalizes NFD input to NFC before mapping byte offsets", () => {
@@ -46,7 +46,7 @@ describe("utf8SpansToUtf16", () => {
     // In NFC, 'é' is 2 bytes, 'x' is bytes 2..3 -> UTF-16 1..2
     const spans = utf8SpansToUtf16(nfd, [{ start: 2, end: 3 }]);
     expect(spans).toEqual([{ start: 1, end: 2 }]);
-    expect(nfc.slice(spans[0]!.start, spans[0]!.end)).toBe("x");
+    expect(nfc.slice(spans[0]?.start, spans[0]?.end)).toBe("x");
   });
 
   it("clamps out-of-range and mid-codepoint offsets safely and drops empty spans", () => {

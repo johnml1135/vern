@@ -1,4 +1,4 @@
-import type { Result, WorkspaceOutcome } from "@vern/engine";
+import type { LexiconDocument, Result, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, MultiStr, WsInfo } from "@vern/fieldworks/types";
 import {
   ENTRY_CHOICE_LIMIT,
@@ -198,6 +198,7 @@ function choiceOf(e: Entry, list: readonly WsInfo[], sense = e.senses[0], id = e
 export function entryChoices(
   index: EntryIndex | undefined,
   q: { text: string } | { id: string } | { sample: true },
+  supplied?: LexiconDocument,
 ): EntryChoice[] | null {
   if (!index) return null;
   const list = index.ws();
@@ -230,7 +231,17 @@ export function entryChoices(
     const entryId = entryMatch?.[1] ?? q.id;
     const msaId = entryMatch?.[2]?.toLowerCase();
     const e = index.entry(entryId);
-    if (!e) return [];
+    if (!e) {
+      const sup = supplied?.entries.find(
+        (item) =>
+          item.id === entryId ||
+          (entryId.startsWith("sup_") && item.id === `pgl_${entryId.slice(4)}`),
+      );
+      if (!sup) return [];
+      const sigId = sup.signatures[0];
+      const sig = sigId ? supplied?.signatures.find((s) => s.id === sigId) : undefined;
+      return [{ id: q.id, form: sup.stem, category: sig?.pos?.label ?? "", gloss: sup.gloss }];
+    }
     const sense = msaId
       ? (e.senses.find((s) => s.msaId?.toLowerCase() === msaId) ?? e.senses[0])
       : e.senses[0];

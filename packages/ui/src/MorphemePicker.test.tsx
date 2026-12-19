@@ -312,11 +312,120 @@ describe("MorphemePicker", () => {
     });
     const list = await screen.findByRole("listbox");
     const opts = within(list).getAllByRole("option");
-    fireEvent.mouseEnter(opts[0]!);
+    expect(opts[0]).toBeDefined();
+    if (opts[0]) fireEvent.mouseEnter(opts[0]);
     await screen.findByLabelText("Entry செல்");
     expect(onEntryGet).toHaveBeenCalledWith("e-root");
     const chosen = document.querySelectorAll('.vern-entry-sense[data-chosen="true"]');
     expect(chosen).toHaveLength(1);
     expect(chosen[0]?.textContent).toContain("go");
+  });
+
+  it("clears entryCache and loadedAbbrs when resetKey changes", async () => {
+    const firstEntry: Entry = {
+      id: "e-root",
+      lexemeForm: { ta: "செல்" },
+      headword: { ta: "செல்" },
+      morphType: { en: "root" },
+      allomorphs: [],
+      senses: [{ id: "s1", msaId: "m1", gloss: { en: "before reload" }, posAbbr: { en: "v" } }],
+      entryRefs: [],
+    };
+    const reloadedEntry: Entry = {
+      id: "e-root",
+      lexemeForm: { ta: "செல்" },
+      headword: { ta: "செல்" },
+      morphType: { en: "root" },
+      allomorphs: [],
+      senses: [{ id: "s1", msaId: "m1", gloss: { en: "after reload" }, posAbbr: { en: "v" } }],
+      entryRefs: [],
+    };
+    const onEntryGet = vi
+      .fn<(id: string) => Promise<Entry | undefined>>()
+      .mockResolvedValueOnce(firstEntry)
+      .mockResolvedValueOnce(reloadedEntry);
+    const onSearch = vi
+      .fn<() => Promise<MorphemeSearchReply>>()
+      .mockResolvedValueOnce({
+        kind: "ok",
+        outcome: baseOutcome,
+        featureAbbreviations: {
+          grammar: [{ abbreviation: "pst", fullForm: "old past", standard: true }],
+          standard: [],
+          undefined: [],
+        },
+      })
+      .mockResolvedValueOnce({ kind: "ok", outcome: baseOutcome });
+
+    const { rerender } = render(
+      <MorphemePicker
+        value=""
+        onChange={() => {}}
+        onSearch={onSearch}
+        onPick={() => {}}
+        onEntryGet={onEntryGet}
+        entryWs={ws}
+        resetKey={1}
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: "Morpheme" }), {
+      target: { value: "செல்" },
+    });
+    const list1 = await screen.findByRole("listbox");
+    const opt1 = within(list1).getAllByRole("option")[0];
+    if (opt1) fireEvent.mouseEnter(opt1);
+    await screen.findByText("before reload");
+    expect(screen.getByText("tense:pst").getAttribute("title")).toContain("old past");
+
+    rerender(
+      <MorphemePicker
+        value=""
+        onChange={() => {}}
+        onSearch={onSearch}
+        onPick={() => {}}
+        onEntryGet={onEntryGet}
+        entryWs={ws}
+        resetKey={2}
+      />,
+    );
+    expect(screen.queryByRole("listbox")).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Morpheme" }), {
+      target: { value: "ச" },
+    });
+    const list2 = await screen.findByRole("listbox");
+    expect(screen.getByText("tense:pst").getAttribute("title")).toBe("tense:pst");
+    const opt2 = within(list2).getAllByRole("option")[0];
+    if (opt2) fireEvent.mouseEnter(opt2);
+    await screen.findByText("after reload");
+    expect(onEntryGet).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders an error alert cleanly when onSearch rejects", async () => {
+    const onSearch = vi.fn(async () => {
+      throw new Error("transport closed");
+    });
+    render(<MorphemePicker value="" onChange={() => {}} onSearch={onSearch} onPick={() => {}} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Morpheme" }), {
+      target: { value: "go" },
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("transport closed");
+  });
+
+  it("forwards seed.limit to onSearch instead of hardcoding 50", async () => {
+    const onSearch = vi.fn(
+      async (): Promise<MorphemeSearchReply> => ({ kind: "ok", outcome: baseOutcome }),
+    );
+    render(
+      <MorphemePicker
+        value=""
+        onChange={() => {}}
+        onSearch={onSearch}
+        onPick={() => {}}
+        seed={{ query: "inff", limit: 8 }}
+      />,
+    );
+    await screen.findByRole("listbox");
+    expect(onSearch).toHaveBeenCalledWith(expect.objectContaining({ query: "inff", limit: 8 }));
   });
 });

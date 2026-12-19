@@ -105,7 +105,10 @@ export interface ServeEngineOptions {
   dictionaries?: () => readonly DictionaryPack[];
   /** `pangloss --describe` lists `--dictionary` for `serve` (`describeHasDictionaryFlag`). Default false. */
   dictionaryFlag?: boolean;
-  /** `pangloss --describe` says `inventory` answers `stemClasses` (`describeHasStemClasses`). Default false. */
+  /**
+   * @deprecated `inventory()` now gates directly on `supportsOp(this, "inventory")`; retained for caller
+   * compatibility. Default false.
+   */
   stemClasses?: boolean;
   /**
    * `pangloss --describe` says `stems` takes `words[]` (`describeHasStemsBatch`). Only then is `STEMS_BATCH_CAPABILITY`

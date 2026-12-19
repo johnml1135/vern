@@ -454,7 +454,7 @@ function tokenOfPick(row: LexiconSearchRow): string {
 
 const suppressSearchDropdown = (v: string): boolean => {
   const t = v.trim();
-  return t.includes("|") || /^(?:entry|msa|root\.class):/i.test(t);
+  return t.startsWith("{") || t.includes("|") || /^(?:entry|msa|root\.class):/i.test(t);
 };
 
 export function SearchView({
@@ -490,6 +490,7 @@ export function SearchView({
   const [text, setText] = useState(initial.free);
   const [picked, setPicked] = useState<EntryChoice[]>([]);
   const [noLexicon, setNoLexicon] = useState(false);
+  const [pickerDismiss, setPickerDismiss] = useState(0);
   const [shown, setShown] = useState<Filter>({ confirmed: true, maybe: true, undecided: true });
   const running = state.status === "running";
 
@@ -552,6 +553,7 @@ export function SearchView({
     ...(text.trim() === "" ? [] : [text.trim()]),
   ].join(" | ");
   const submit = () => {
+    setPickerDismiss((n) => n + 1);
     if (!running && query !== "") onRun(query);
   };
   const o = state.outcome;
@@ -618,6 +620,8 @@ export function SearchView({
               ? { featureAbbreviations: state.featureAbbreviations }
               : {})}
             showFullFeatureNames={state.showFullFeatureNames ?? false}
+            resetKey={`${state.project ?? ""}:${state.resetKey ?? 0}`}
+            dismissKey={pickerDismiss}
             {...(state.picker ? { seed: state.picker } : {})}
             suppressDropdown={suppressSearchDropdown}
             trailingAction={

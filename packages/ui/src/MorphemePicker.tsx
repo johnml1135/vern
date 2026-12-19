@@ -70,6 +70,10 @@ export interface MorphemePickerProps {
   defaultFiltersOpen?: boolean;
   /** Optional seed for test automation to populate and open the picker dropdown. */
   seed?: MorphemeSearchParams;
+  /** Incrementing or changing this key clears entry/abbreviation caches (e.g. on grammar reload). */
+  resetKey?: string | number;
+  /** Incrementing this key closes any open dropdown (e.g. when submitting a search). */
+  dismissKey?: number;
   /** Optional button placed at the right end of the input row (e.g. Search/Cancel in SearchView). */
   trailingAction?: ReactNode;
 }
@@ -148,7 +152,7 @@ export function pickMatchedElementIndex(
       bestIndex = i;
     }
   }
-  return bestIndex >= 0 ? bestIndex : 0;
+  return Math.max(bestIndex, 0);
 }
 
 function mergeRanges(ranges: readonly [number, number][]): [number, number][] {
@@ -220,6 +224,8 @@ export function MorphemePicker({
   collapsibleFilters = true,
   defaultFiltersOpen = true,
   seed,
+  resetKey,
+  dismissKey,
   trailingAction,
 }: MorphemePickerProps) {
   const baseId = useId();
@@ -227,6 +233,7 @@ export function MorphemePicker({
   const optId = (i: number) => `${baseId}-opt-${i}`;
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const trailingRef = useRef<HTMLSpanElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const asked = useRef(0);
 
@@ -245,6 +252,7 @@ export function MorphemePicker({
   const [reply, setReply] = useState<MorphemeSearchReply | undefined>();
   const [counts, setCounts] = useState<LexiconFacetCounts | undefined>();
   const [loadedAbbrs, setLoadedAbbrs] = useState<FeatureAbbreviations | undefined>();
+  const [settledResetKey, setSettledResetKey] = useState(resetKey);
 
   const effectiveKind = lockedKind ?? kind;
   const effectiveAbbrs = featureAbbreviations ?? loadedAbbrs;
@@ -255,6 +263,24 @@ export function MorphemePicker({
     entry: Entry;
   } | null>(null);
 
+  const isResetting = settledResetKey !== resetKey;
+  if (isResetting) {
+    setSettledResetKey(resetKey);
+    setLoadedAbbrs(undefined);
+    setPreviewEntry(null);
+    setReply(undefined);
+    setCounts(undefined);
+    setOpen(false);
+    setActiveIndex(-1);
+    setHoveredIndex(-1);
+  }
+
+  const closePopup = useCallback(() => {
+    setOpen(false);
+    setActiveIndex(-1);
+    setHoveredIndex(-1);
+  }, []);
+
   const runSearch = useCallback(
     (
       query: string,
@@ -264,14 +290,14 @@ export function MorphemePicker({
         slot?: string;
         matchCase: boolean;
         wholeWord: boolean;
+        limit?: number;
       },
       shouldOpen: boolean,
     ) => {
       if (suppressDropdown?.(query)) {
         asked.current++;
         setReply(undefined);
-        setOpen(false);
-        setActiveIndex(-1);
+        closePopup();
         return;
       }
       const mine = ++asked.current;
@@ -282,20 +308,29 @@ export function MorphemePicker({
         ...(opts.slot ? { slot: opts.slot } : {}),
         ...(opts.matchCase ? { matchCase: true } : {}),
         ...(opts.wholeWord ? { wholeWord: true } : {}),
-        limit: 50,
-      }).then((res) => {
-        if (mine !== asked.current) return;
-        setReply(res);
-        if (res.kind === "ok") {
-          setCounts(res.outcome.counts);
-          if (res.featureAbbreviations) setLoadedAbbrs(res.featureAbbreviations);
-        }
-        setActiveIndex(-1);
-        setHoveredIndex(-1);
-        if (shouldOpen) setOpen(true);
-      });
+        limit: opts.limit ?? 50,
+      })
+        .then((res) => {
+          if (mine !== asked.current) return;
+          setReply(res);
+          if (res.kind === "ok") {
+            setCounts(res.outcome.counts);
+            if (res.featureAbbreviations) setLoadedAbbrs(res.featureAbbreviations);
+          }
+          setActiveIndex(-1);
+          setHoveredIndex(-1);
+          if (shouldOpen) setOpen(true);
+        })
+        .catch((err: unknown) => {
+          if (mine !== asked.current) return;
+          const message = err instanceof Error ? err.message : String(err);
+          setReply({ kind: "error", message });
+          setActiveIndex(-1);
+          setHoveredIndex(-1);
+          if (shouldOpen) setOpen(true);
+        });
     },
-    [onSearch, suppressDropdown],
+    [onSearch, suppressDropdown, closePopup],
   );
 
   const currentOpts = useMemo(
@@ -310,7 +345,8 @@ export function MorphemePicker({
   );
 
   const rows = reply?.kind === "ok" ? reply.outcome.rows : [];
-  const showPopup = open && reply !== undefined && !(suppressDropdown?.(value) ?? false);
+  const showPopup =
+    !isResetting && open && reply !== undefined && !(suppressDropdown?.(value) ?? false);
 
   const previewIndex = hoveredIndex >= 0 ? hoveredIndex : activeIndex;
   const previewRow =
@@ -340,11 +376,27 @@ export function MorphemePicker({
         ...(seed.slot ? { slot: seed.slot } : {}),
         matchCase: seed.matchCase ?? false,
         wholeWord: seed.wholeWord ?? false,
+        ...(seed.limit !== undefined ? { limit: seed.limit } : {}),
       },
       true,
     );
   }, [seed, lockedKind, onChange, runSearch]);
 
+  const prevResetKey = useRef(resetKey);
+  useEffect(() => {
+    if (prevResetKey.current === resetKey) return;
+    prevResetKey.current = resetKey;
+    entryCache.current.clear();
+  }, [resetKey]);
+
+  const prevDismissKey = useRef(dismissKey);
+  useEffect(() => {
+    if (prevDismissKey.current === dismissKey) return;
+    prevDismissKey.current = dismissKey;
+    closePopup();
+  }, [dismissKey, closePopup]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resetKey intentionally re-runs when caches are cleared
   useEffect(() => {
     const entryGuid = previewRow?.entryGuid;
     if (!entryGuid || !onEntryGet) {
@@ -357,15 +409,19 @@ export function MorphemePicker({
       return;
     }
     let live = true;
-    void onEntryGet(entryGuid).then((entry) => {
-      entryCache.current.set(entryGuid, entry ?? null);
-      if (!live) return;
-      setPreviewEntry(entry ? { entryGuid, entry } : null);
-    });
+    void Promise.resolve(onEntryGet(entryGuid))
+      .then((entry) => {
+        if (!live) return;
+        entryCache.current.set(entryGuid, entry ?? null);
+        setPreviewEntry(entry ? { entryGuid, entry } : null);
+      })
+      .catch(() => {
+        if (live) setPreviewEntry(null);
+      });
     return () => {
       live = false;
     };
-  }, [previewRow?.entryGuid, onEntryGet]);
+  }, [previewRow?.entryGuid, onEntryGet, resetKey]);
 
   useEffect(() => {
     if (activeIndex < 0) return;
@@ -459,13 +515,12 @@ export function MorphemePicker({
         e.preventDefault();
         pickRow(rows[activeIndex]);
       } else {
+        closePopup();
         onEnter?.();
       }
     } else if (e.key === "Escape" && open) {
       e.preventDefault();
-      setOpen(false);
-      setActiveIndex(-1);
-      setHoveredIndex(-1);
+      closePopup();
     }
   };
 
@@ -473,15 +528,14 @@ export function MorphemePicker({
     const el = containerRef.current;
     if (!el) return;
     const onFocusOut = (e: FocusEvent) => {
-      if (!el.contains(e.relatedTarget as Node | null)) {
-        setOpen(false);
-        setActiveIndex(-1);
-        setHoveredIndex(-1);
+      const next = e.relatedTarget as Node | null;
+      if (!el.contains(next) || trailingRef.current?.contains(next)) {
+        closePopup();
       }
     };
     el.addEventListener("focusout", onFocusOut);
     return () => el.removeEventListener("focusout", onFocusOut);
-  }, []);
+  }, [closePopup]);
 
   const rowKeys = useMemo(
     () =>
@@ -538,7 +592,7 @@ export function MorphemePicker({
             onClick={() => setFiltersOpen((v) => !v)}
           />
         ) : null}
-        {trailingAction}
+        {trailingAction ? <span ref={trailingRef}>{trailingAction}</span> : null}
       </div>
 
       {filtersOpen || !collapsibleFilters ? (

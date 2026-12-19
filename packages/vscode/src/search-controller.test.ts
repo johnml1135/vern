@@ -325,6 +325,51 @@ describe("entryChoices", () => {
     ]);
   });
 
+  it("hydrates Added stems from suppliedLexicon even when index holds over 500 roots", () => {
+    const bigEntries = Array.from({ length: 600 }, (_, i) =>
+      entry(`r${i}`, `stem${i}`, `gloss${i}`, "v"),
+    );
+    const bigIdx = {
+      entryIds: () => bigEntries.map((e) => e.id),
+      entry: (id: string) => bigEntries.find((e) => e.id === id),
+      ws: () => ws,
+    };
+    const supplied = {
+      schemaVersion: 2,
+      grammarName: "tam",
+      sourceGrammarFingerprint: "sha256_fake",
+      glossLanguage: "en",
+      signatures: [
+        {
+          id: "sig_v",
+          pos: { id: "pos_v", label: "Verb" },
+          features: [],
+          mpr: [],
+          canonicalEncoding: "Verb",
+          entryCount: 1,
+        },
+      ],
+      entries: [
+        {
+          id: "pgl_added_501",
+          stem: "புது",
+          gloss: "new",
+          signatures: ["sig_v"],
+          dateCreated: "2026-12-15 00:00:00.000",
+          dateModified: "2026-12-15 00:00:00.000",
+          authority: "supplied" as const,
+          state: "active" as const,
+        },
+      ],
+    };
+    expect(entryChoices(bigIdx, { id: "entry:pgl_added_501" }, supplied)).toEqual([
+      { id: "entry:pgl_added_501", form: "புது", category: "Verb", gloss: "new" },
+    ]);
+    expect(entryChoices(bigIdx, { id: "entry:sup_added_501" }, supplied)).toEqual([
+      { id: "entry:sup_added_501", form: "புது", category: "Verb", gloss: "new" },
+    ]);
+  });
+
   it("is null, not empty, without an index, so the view can say no lexicon is loaded", () => {
     expect(entryChoices(undefined, { text: "ga" })).toBeNull();
     expect(entryChoices(undefined, { id: "g1" })).toBeNull();

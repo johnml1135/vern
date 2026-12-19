@@ -8,6 +8,7 @@ import {
   type FileCandidate,
   type FileOmissions,
   isSearchable,
+  type LexiconDocument,
   needsTrace,
   type Occurrence,
   type PanGlossEngine,
@@ -49,6 +50,8 @@ export interface SearchDeps {
   ensureSearch(): Promise<Result<WorkspaceDeps>>;
   /** Full engine handle for `lexiconSearch` and `inventory` (`featureAbbreviations`). */
   ensureEngine?(): Promise<Result<PanGlossEngine>>;
+  /** Supplied/Added stems (`LexiconDocument`) for hydrating Added-stem chips past PanGloss's 500-root search limit. */
+  suppliedLexicon?: () => LexiconDocument | undefined;
   /**
    * When more than one project is configured (`vern.grammarProjects`): the catalog, default and
    * per-project deps a routed search needs, less the file sources the feature supplies. Undefined:
@@ -453,9 +456,17 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     },
     () => void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush),
   );
+  let lastCachedPath = deps.session.project?.cachedPath;
+  let resetKey = 0;
+
   const syncProject = () => {
     const p = deps.session.project;
     const name = p ? basename(p.sourcePath, ".fwdata") : undefined;
+    if (p?.cachedPath !== lastCachedPath) {
+      lastCachedPath = p?.cachedPath;
+      cachedFeatureAbbrs = undefined;
+      resetKey += 1;
+    }
     if (name !== controller.state.project) controller.setProject(name);
   };
 
@@ -512,6 +523,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       ...(ws ? { ws } : {}),
       ...(abbrs ? { featureAbbreviations: abbrs } : {}),
       ...(pickerSeed ? { picker: pickerSeed } : {}),
+      resetKey,
       showFullFeatureNames: showFullFeatureNamesSetting(),
     };
   }
@@ -558,27 +570,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     };
   }
 
-  async function hydrateEntries(
-    q: Api["search.entries"]["params"],
-  ): Promise<Api["search.entries"]["result"]> {
-    const direct = entryChoices(deps.session.index, q);
-    if (direct === null || direct.length > 0 || !("id" in q)) return direct;
-    // Added stems (`sup_*` / `pgl_*`) live in PanGloss's supplied lexicon, not ProjectIndex.
-    const rawId = /^entry:([^:\s]+)/.exec(q.id)?.[1] ?? q.id;
-    const engRes = await fullEngine();
-    if (!engRes.ok || typeof engRes.value.lexiconSearch !== "function") return direct;
-    const found = await engRes.value.lexiconSearch("", { kind: "root", limit: 500 });
-    if (!found.ok) return direct;
-    const row = found.value.rows.find((r) => r.entryGuid === rawId);
-    if (!row) return direct;
-    return [
-      {
-        id: q.id,
-        form: row.form,
-        category: row.category ?? "",
-        gloss: row.gloss ?? "",
-      },
-    ];
+  function hydrateEntries(q: Api["search.entries"]["params"]): Api["search.entries"]["result"] {
+    return entryChoices(deps.session.index, q, deps.suppliedLexicon?.());
   }
 
   const handlers: Handlers = {
@@ -910,11 +903,13 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       controller.reset();
       cachedFeatureAbbrs = undefined;
       pickerSeed = undefined;
+      resetKey += 1;
       uris = new Map();
       openPaths = new Set();
       shown.clear();
       unrouted.clear();
       problems.clear();
+      void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
     },
     async morphemeWords(text, files, read, signal, onProgress) {
       const q = parseQueryText(text);

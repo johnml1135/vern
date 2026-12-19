@@ -96,8 +96,8 @@ export interface PanGlossEngine {
     opts?: RequestOptions,
   ): Promise<Result<StemPreview>>;
   /**
-   * PanGloss serve op `inventory`, reduced to its `stemClasses` (v0.39.26). Answers `unsupported_op` where the
-   * binary's `--describe` does not say `inventory` answers `stemClasses`; callers read that, not a missing field.
+   * PanGloss serve op `inventory` (stem classes from v0.39.26 and `featureAbbreviations` from v0.46.0). Answers
+   * `unsupported_op` where `ready` does not list `inventory`; callers gate on `supportsOp(engine, "inventory")`.
    */
   inventory(opts?: RequestOptions): Promise<Result<InventoryOutcome>>;
   /**

@@ -751,7 +751,8 @@ describe("SearchView morpheme picker", () => {
     fireEvent.change(screen.getByLabelText("Query"), { target: { value: "ga" } });
     const list = await screen.findByRole("listbox");
     const opts = within(list).getAllByRole("option");
-    fireEvent.click(opts[0]!);
+    expect(opts[0]).toBeDefined();
+    if (opts[0]) fireEvent.click(opts[0]);
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(document.body.textContent).not.toContain("GUID-1");
     expect((screen.getByLabelText("Query") as HTMLInputElement).value).toBe("");
@@ -783,7 +784,9 @@ describe("SearchView morpheme picker", () => {
     const input = screen.getByLabelText("Query");
     fireEvent.change(input, { target: { value: "ga" } });
     const list = await screen.findByRole("listbox");
-    fireEvent.click(within(list).getAllByRole("option")[0]!);
+    const opt = within(list).getAllByRole("option")[0];
+    expect(opt).toBeDefined();
+    if (opt) fireEvent.click(opt);
     fireEvent.change(input, { target: { value: "root.class:Verb" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1:MSA-1 | root.class:Verb");
@@ -817,6 +820,33 @@ describe("SearchView morpheme picker", () => {
     fireEvent.change(screen.getByLabelText("Query"), { target: { value: "read" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(p.onRun).toHaveBeenCalledWith("read");
+  });
+
+  it("closes the morpheme popup when Search is clicked or Enter submits free text", async () => {
+    const p = view({}, { onMorphemes: vi.fn(async () => okMorphemes()) });
+    const input = screen.getByLabelText("Query");
+    fireEvent.change(input, { target: { value: "ga" } });
+    await screen.findByRole("listbox");
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(p.onRun).toHaveBeenCalledWith("ga");
+    expect(screen.queryByRole("listbox")).toBeNull();
+
+    fireEvent.change(input, { target: { value: "go" } });
+    await screen.findByRole("listbox");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(p.onRun).toHaveBeenLastCalledWith("go");
+    expect(p.onRun).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("suppresses the morpheme popup for JSON queries starting with {", () => {
+    const onMorphemes = vi.fn(async () => okMorphemes());
+    view({}, { onMorphemes });
+    fireEvent.change(screen.getByLabelText("Query"), {
+      target: { value: '{"version":"motif.query.v2"}' },
+    });
+    expect(onMorphemes).not.toHaveBeenCalled();
+    expect(screen.queryByRole("listbox")).toBeNull();
   });
 });
 

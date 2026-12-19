@@ -99,6 +99,27 @@ describe("mapLexiconSearch", () => {
       },
     ],
     ["bad counts", { rows: [], totalMatched: 0, didYouMean: null, counts: { kind: {} } }],
+    [
+      "non-string optional row field",
+      {
+        rows: [
+          { kind: "root", form: "a", gloss: 42, matchedField: "form", matchedSpans: [], score: 0 },
+        ],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    ],
+    [
+      "non-string stopReason",
+      {
+        rows: [],
+        totalMatched: 0,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+        stopReason: 123,
+      },
+    ],
   ])("rejects malformed reply: %s", (_name, reply) => {
     const r = mapLexiconSearch({ id: "1", type: "result", ...reply } as ServeResult);
     expect(!r.ok && r.error.code).toBe("bad_reply");
@@ -206,6 +227,38 @@ describe("CachingEngine, PooledEngine, and FakeEngine lexiconSearch", () => {
     expect(second.ok && second.value.totalMatched).toBe(1);
     expect(second.ok && second.value.rows[0]?.entryGuid).toBe("sup_1");
     expect(inner.lexiconSearchCalls).toHaveLength(2);
+  });
+
+  it("FakeEngine excludes inactiveStems from supplied lexiconSearch results", async () => {
+    const inner = new FakeEngine({
+      analyses: {},
+      known: [],
+      stems: {},
+      lexiconRows: rows,
+      inactiveStems: ["sup_dead"],
+    });
+    await inner.loadProject("/p");
+    await inner.lexicon({
+      schemaVersion: 2,
+      grammarName: "tam",
+      sourceGrammarFingerprint: "sha256_fake",
+      glossLanguage: null,
+      signatures: [],
+      entries: [
+        {
+          id: "sup_dead",
+          stem: "பழைய",
+          gloss: "old",
+          signatures: ["sig_a"],
+          dateCreated: "2026-12-15 00:00:00.000",
+          dateModified: "2026-12-15 00:00:00.000",
+          authority: "supplied",
+          state: "active",
+        },
+      ],
+    });
+    const res = await inner.lexiconSearch("பழைய");
+    expect(res.ok && res.value.totalMatched).toBe(0);
   });
 
   it("PooledEngine forwards lexiconSearch", async () => {

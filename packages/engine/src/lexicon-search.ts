@@ -34,7 +34,10 @@ const bad = (message: string): { ok: false; error: EngineError } => ({
   error: { code: "bad_reply", message: `lexiconSearch: ${message}` },
 });
 
-const optString = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
+function optString(v: unknown): string | undefined | null {
+  if (v === undefined || v === null) return undefined;
+  return typeof v === "string" ? v : null;
+}
 
 function optStringArray(v: unknown): string[] | undefined | null {
   if (v === undefined || v === null) return undefined;
@@ -85,6 +88,16 @@ function mapRow(raw: unknown): LexiconSearchRow | undefined {
   const gloss = optString(raw.gloss);
   const category = optString(raw.category);
   const slot = optString(raw.slot);
+  if (
+    entryGuid === null ||
+    senseGuid === null ||
+    msaGuid === null ||
+    citationForm === null ||
+    gloss === null ||
+    category === null ||
+    slot === null
+  )
+    return undefined;
 
   return {
     ...(entryGuid !== undefined ? { entryGuid } : {}),
@@ -145,6 +158,7 @@ export function mapLexiconSearch(reply: ServeResult): Result<LexiconSearchOutcom
   const counts = mapCounts(reply.counts);
   if (!counts) return bad("counts is malformed");
   const stopReason = optString(reply.stopReason);
+  if (stopReason === null) return bad("stopReason must be a string");
   return {
     ok: true,
     value: {

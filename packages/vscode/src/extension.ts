@@ -776,6 +776,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const search: SearchFeature = registerSearch(context, {
     ensureSearch,
     ensureEngine: () => engineFor(),
+    suppliedLexicon: () => {
+      const p = cachedPath();
+      return p ? rootsOf(p) : undefined;
+    },
     routing,
     session,
     languages,

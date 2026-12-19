@@ -111,13 +111,6 @@
   color: var(--vern-fg);
 }
 
-.vern-morpheme-row[aria-selected="true"] .vern-morpheme-gloss,
-.vern-morpheme-row[aria-selected="true"] .vern-morpheme-citation,
-.vern-morpheme-row[aria-selected="true"] .vern-morpheme-kind,
-.vern-morpheme-row[aria-selected="true"] .vern-morpheme-allos {
-  color: inherit;
-}
-
 .vern-morpheme-badges {
   display: inline-flex;
   flex-wrap: wrap;
@@ -155,6 +148,10 @@
   color: var(--vern-feature);
 }
 
+.vern-morpheme-row[aria-selected="true"] .vern-morpheme-gloss,
+.vern-morpheme-row[aria-selected="true"] .vern-morpheme-citation,
+.vern-morpheme-row[aria-selected="true"] .vern-morpheme-kind,
+.vern-morpheme-row[aria-selected="true"] .vern-morpheme-allos,
 .vern-morpheme-row[aria-selected="true"] .vern-morpheme-feature {
   color: inherit;
 }

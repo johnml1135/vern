@@ -175,6 +175,8 @@ export interface SearchState {
   featureAbbreviations?: FeatureAbbreviations;
   /** Mirrors `vern.morphemes.showFullFeatureNames` (default false). */
   showFullFeatureNames?: boolean;
+  /** Monotonic counter incremented when the project switches or reloads, to invalidate webview caches. */
+  resetKey?: number;
   /** Test-only seed to open the morpheme picker in integration screenshots. */
   picker?: MorphemeSearchParams;
 }
