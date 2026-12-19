@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- Vern now ships PanGloss v0.48.0 (adds the `textPolicy` and `classify` serve ops, `check` `text`/`spans`/`hyphens`/`detectLanguages` [PanGloss#916](https://github.com/sillsdev/PanGloss/issues/916), `unsegmentableAt` [PanGloss#1457](https://github.com/sillsdev/PanGloss/issues/1457), and `pangloss pack` with `.pgpack` container v2 loading in `serve` [PanGloss#138](https://github.com/sillsdev/PanGloss/issues/138)); Vern does not use the new ops yet.
+
 - Vern now ships PanGloss v0.47.0 (adds multi-grammar `serve` support with optional `language`/`grammarId` selectors in `--describe` [PanGloss#914](https://github.com/sillsdev/PanGloss/issues/914), analyzer-serve parity [PanGloss#1459](https://github.com/sillsdev/PanGloss/issues/1459), hardened `.pgpack` loading [PanGloss#1463](https://github.com/sillsdev/PanGloss/issues/1463), and `pangloss screen --cache-dir` [PanGloss#664](https://github.com/sillsdev/PanGloss/issues/664)).
 
 - New **Build a Word** sidebar view (`vern.buildWord`, command **Vern: Build a Word**): pick a root with `MorphemePicker`, add and reorder inflectional affix chips guided by PanGloss `templates`, inspect fern-green generated surfaces with colour-coded `morphSpans`, `attested` corpus badges, plain failure notes + expandable **Which rule blocked it** traces, and **Copy word** / **Search for this word** actions ([#292](https://github.com/johnml1135/vern/issues/292)).
