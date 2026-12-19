@@ -7,6 +7,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./spans": {
+      "types": "./src/utf8-spans.ts",
+      "default": "./src/utf8-spans.ts"
     }
   },
   "dependencies": {

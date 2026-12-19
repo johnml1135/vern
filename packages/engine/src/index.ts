@@ -42,6 +42,7 @@ export * from "./spell/index.ts";
 export { describeHasStemsBatch, displayMorpheme, formatStemParse } from "./stems.ts";
 export { mapFull, mapLight, mapReadings } from "./trace-details.ts";
 export * from "./types.ts";
+export { utf8ByteLength, utf8SpansToUtf16 } from "./utf8-spans.ts";
 export * from "./words/index.ts";
 export {
   KEYBOARD_ZIP_LIMITS,

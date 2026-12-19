@@ -286,6 +286,8 @@ export interface ReadyInfo {
   diagnostics?: ReadyDiagnostic[];
   /** 64-hex hash of all PanGloss inputs (`ready.inputsStamp`, PanGloss #1397); absent on older binaries. */
   readonly inputsStamp?: string | undefined;
+  /** Whether the grammar has a non-empty script inventory (`ready.hasScriptInventory`, PanGloss #1441). */
+  hasScriptInventory?: boolean;
 }
 
 /**
@@ -677,6 +679,26 @@ export interface StemClassEntry {
   info: ClassInfo;
 }
 
+/** Standard Leipzig feature abbreviation and its English full form (`inventory.featureAbbreviations.standard`). */
+export interface StandardFeatureAbbreviation {
+  abbreviation: string;
+  fullForm: string;
+}
+
+/** One feature abbreviation used by the project's grammar (`inventory.featureAbbreviations.grammar`). */
+export interface GrammarFeatureAbbreviation {
+  abbreviation: string;
+  fullForm?: string;
+  standard: boolean;
+}
+
+/** Feature abbreviations returned by PanGloss `inventory` (`#1308`). */
+export interface FeatureAbbreviations {
+  standard: StandardFeatureAbbreviation[];
+  grammar: GrammarFeatureAbbreviation[];
+  undefined: string[];
+}
+
 /**
  * The answer of `inventory`, reduced to what vern reads. `stemClasses` absent: the grammar cannot hold added stems
  * (never an empty list). A stopped answer (`complete: false`) lists the classes reached so far.
@@ -685,6 +707,67 @@ export interface InventoryOutcome {
   complete: boolean;
   stopReason?: string;
   stemClasses?: StemClassEntry[];
+  featureAbbreviations?: FeatureAbbreviations;
+}
+
+export type LexiconMorphemeKind =
+  | "root"
+  | "prefix"
+  | "suffix"
+  | "infix"
+  | "clitic"
+  | "circumfix"
+  | "affix";
+
+export type LexiconMatchedField = "form" | "allomorph" | "citationForm" | "gloss" | "feature";
+
+export interface MatchedSpan {
+  start: number;
+  end: number;
+}
+
+export interface LexiconSearchOptions extends RequestOptions {
+  kind?: LexiconMorphemeKind;
+  category?: string;
+  slot?: string;
+  matchCase?: boolean;
+  wholeWord?: boolean;
+  limit?: number;
+  costTable?: CostTable;
+  maxWork?: number;
+  wordTimeoutMs?: number;
+  maxMemMib?: number;
+}
+
+export interface LexiconSearchRow {
+  entryGuid?: string;
+  senseGuid?: string;
+  msaGuid?: string;
+  kind: LexiconMorphemeKind;
+  form: string;
+  citationForm?: string;
+  allomorphs?: string[];
+  gloss?: string;
+  category?: string;
+  slot?: string;
+  features?: string[];
+  matchedField: LexiconMatchedField;
+  matchedSpans: MatchedSpan[];
+  score: number;
+}
+
+export interface LexiconFacetCounts {
+  kind: Record<string, number>;
+  category: Record<string, number>;
+  slot: Record<string, number>;
+}
+
+export interface LexiconSearchOutcome {
+  rows: LexiconSearchRow[];
+  totalMatched: number;
+  didYouMean: string | null;
+  counts: LexiconFacetCounts;
+  stopReason?: string;
 }
 
 export interface StemsOptions extends RequestOptions {

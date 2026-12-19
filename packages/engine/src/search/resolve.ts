@@ -78,8 +78,30 @@ export function resolveQuery(q: unknown, lexicon: Lexicon): Result<ResolvedQuery
       out.push(b);
       continue;
     }
+    const restricted = /^entry:([^:]+):([^:]+)$/.exec(morph);
+    if (restricted) {
+      const entryId = restricted[1] as string;
+      const msaId = restricted[2] as string;
+      const key = entryId.toLowerCase();
+      const set = restrict.get(key) ?? new Set<string>();
+      set.add(msaId.toLowerCase());
+      restrict.set(key, set);
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ morph: `entry:${entryId}` });
+      }
+      continue;
+    }
     const explicit = /^entry:(.+)$/.exec(morph);
-    if (explicit) unrestricted.add((explicit[1] as string).toLowerCase());
+    if (explicit) {
+      const key = (explicit[1] as string).toLowerCase();
+      unrestricted.add(key);
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push(b);
+      }
+      continue;
+    }
     const cat = CATEGORY.exec(morph);
     const isGloss = !cat && PLAIN.test(morph) && !GUID.test(morph.trim());
     if (!cat && !isGloss) {

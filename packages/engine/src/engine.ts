@@ -9,6 +9,8 @@ import type {
   KeyboardCostTable,
   KeyboardCostTableRequest,
   LexiconReport,
+  LexiconSearchOptions,
+  LexiconSearchOutcome,
   RequestOptions,
   Result,
   ScreenObject,
@@ -116,6 +118,11 @@ export interface PanGlossEngine {
     request: KeyboardCostTableRequest,
     opts?: RequestOptions,
   ): Promise<Result<KeyboardCostTable>>;
+  /**
+   * PanGloss serve op `lexiconSearch` (v0.46.0, #1310 v1+v2): searches the grammar's senses/MSAs and active
+   * supplied stems by form, allomorph, citationForm, gloss or feature with facet counts and fuzzy suggestions.
+   */
+  lexiconSearch?(query: string, opts?: LexiconSearchOptions): Promise<Result<LexiconSearchOutcome>>;
   /**
    * PanGloss serve op `wordLists` (v0.45.0, #1328): replaces one language's accepted and ignored words, sent as a
    * `pangloss-word-lists/v2` document. An empty document clears the language. The language must be one the project holds

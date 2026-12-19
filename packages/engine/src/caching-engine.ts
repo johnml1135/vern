@@ -12,6 +12,8 @@ import type {
   KeyboardCostTable,
   KeyboardCostTableRequest,
   LexiconReport,
+  LexiconSearchOptions,
+  LexiconSearchOutcome,
   RequestOptions,
   Result,
   ScreenObject,
@@ -143,6 +145,13 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.wordLists
       ? this.#inner.wordLists(request, opts)
       : Promise.resolve(fail("unsupported_op", "this engine has no wordLists"));
+  }
+
+  /** Active supplied stems change per `lexicon` op, so `lexiconSearch` is never cached here. */
+  lexiconSearch(query: string, opts?: LexiconSearchOptions): Promise<Result<LexiconSearchOutcome>> {
+    return this.#inner.lexiconSearch
+      ? this.#inner.lexiconSearch(query, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSearch"));
   }
 
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */

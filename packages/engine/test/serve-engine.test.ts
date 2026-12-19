@@ -374,8 +374,15 @@ describe("ServeEngine.inventory (the grammar's stem classes)", () => {
     expect(r.ok && "stemClasses" in r.value).toBe(false);
   });
 
-  it("answers unsupported_op, sending nothing, where --describe does not say stemClasses", async () => {
-    const e = await withFlag("inventory-stem-classes", false);
+  it("gates on supportsOp(inventory), so grammars without stemClasses still expose featureAbbreviations", async () => {
+    const e = await withFlag("inventory-cannot-add", false);
+    const r = await e.inventory();
+    expect(r.ok && r.value.stemClasses).toBeUndefined();
+    expect(r.ok && r.value.featureAbbreviations?.standard.length).toBeGreaterThan(90);
+  });
+
+  it("answers unsupported_op when ready does not list inventory", async () => {
+    const e = await withFlag("stems-stopped", true);
     const r = await e.inventory();
     expect(!r.ok && r.error.code).toBe("unsupported_op");
   });

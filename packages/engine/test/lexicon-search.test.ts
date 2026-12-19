@@ -1,0 +1,261 @@
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import {
+  CachingEngine,
+  createRouter,
+  EnginePool,
+  FakeEngine,
+  type Lexicon,
+  type LexiconSearchRow,
+  resolveQuery,
+  ServeEngine,
+} from "../src/index.ts";
+import { mapLexiconSearch } from "../src/lexicon-search.ts";
+import type { ServeResult } from "../src/serve-client.ts";
+
+const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
+const fixture = (name: string) =>
+  fileURLToPath(new URL(`./fixtures/${name}.transcript.jsonl`, import.meta.url));
+
+describe("mapLexiconSearch", () => {
+  it("maps valid rows, counts, didYouMean, and stopReason", () => {
+    const r = mapLexiconSearch({
+      id: "1",
+      type: "result",
+      rows: [
+        {
+          entryGuid: "e1",
+          senseGuid: "s1",
+          msaGuid: "m1",
+          kind: "suffix",
+          form: "-ான்",
+          citationForm: "ான்",
+          allomorphs: ["-ான்"],
+          gloss: "3SG.M",
+          category: "v",
+          slot: "terminal-PNG",
+          features: ["num:sg", "gen:m"],
+          matchedField: "gloss",
+          matchedSpans: [{ start: 0, end: 3 }],
+          score: 0.1,
+        },
+      ],
+      totalMatched: 1,
+      didYouMean: null,
+      counts: { kind: { suffix: 1 }, category: { v: 1 }, slot: { "terminal-PNG": 1 } },
+      stopReason: "work_limit",
+    } as ServeResult);
+    expect(r).toEqual({
+      ok: true,
+      value: {
+        rows: [
+          {
+            entryGuid: "e1",
+            senseGuid: "s1",
+            msaGuid: "m1",
+            kind: "suffix",
+            form: "-ான்",
+            citationForm: "ான்",
+            allomorphs: ["-ான்"],
+            gloss: "3SG.M",
+            category: "v",
+            slot: "terminal-PNG",
+            features: ["num:sg", "gen:m"],
+            matchedField: "gloss",
+            matchedSpans: [{ start: 0, end: 3 }],
+            score: 0.1,
+          },
+        ],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: { suffix: 1 }, category: { v: 1 }, slot: { "terminal-PNG": 1 } },
+        stopReason: "work_limit",
+      },
+    });
+  });
+
+  it.each([
+    [
+      "non-list rows",
+      { rows: {}, totalMatched: 0, didYouMean: null, counts: { kind: {}, category: {}, slot: {} } },
+    ],
+    [
+      "invalid kind",
+      {
+        rows: [{ kind: "bad", form: "a", matchedField: "form", matchedSpans: [], score: 0 }],
+        totalMatched: 1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    ],
+    [
+      "negative totalMatched",
+      {
+        rows: [],
+        totalMatched: -1,
+        didYouMean: null,
+        counts: { kind: {}, category: {}, slot: {} },
+      },
+    ],
+    ["bad counts", { rows: [], totalMatched: 0, didYouMean: null, counts: { kind: {} } }],
+  ])("rejects malformed reply: %s", (_name, reply) => {
+    const r = mapLexiconSearch({ id: "1", type: "result", ...reply } as ServeResult);
+    expect(!r.ok && r.error.code).toBe("bad_reply");
+  });
+});
+
+describe("ServeEngine.lexiconSearch (live transcript)", () => {
+  it("replays recorded v0.46.0 inventory.featureAbbreviations and lexiconSearch queries", async () => {
+    const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
+    try {
+      expect(await e.loadProject(fixture("lexicon-search"))).toEqual({
+        ok: true,
+        value: undefined,
+      });
+      expect(e.state.kind === "ready" && e.state.hasScriptInventory).toBe(true);
+
+      const inv = await e.inventory();
+      expect(inv.ok && inv.value.featureAbbreviations?.standard.length).toBeGreaterThan(90);
+
+      const browse = await e.lexiconSearch("", { limit: 10 });
+      expect(browse.ok && browse.value.totalMatched).toBe(5);
+      expect(browse.ok && browse.value.counts.kind).toEqual({ prefix: 2, root: 3 });
+
+      const ga = await e.lexiconSearch("ga", { limit: 10 });
+      expect(ga.ok && ga.value.rows[0]?.form).toBe("ga");
+
+      const filtered = await e.lexiconSearch("ta", {
+        kind: "prefix",
+        slot: "prefixSlot",
+        limit: 10,
+      });
+      expect(filtered.ok && filtered.value.rows.map((r) => r.gloss)).toEqual(["TA2", "TA1"]);
+
+      const exact = await e.lexiconSearch("TA1", { matchCase: true, wholeWord: true, limit: 10 });
+      expect(exact.ok && exact.value.rows[0]?.matchedField).toBe("gloss");
+
+      const typo = await e.lexiconSearch("bax", { limit: 10 });
+      expect(typo.ok && typo.value.didYouMean).toBe("ba");
+    } finally {
+      await e.dispose();
+    }
+  });
+
+  it("validates empty category/slot and aborted signals before sending", async () => {
+    const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
+    expect((await e.lexiconSearch("a", { category: "" })).ok).toBe(false);
+    expect((await e.lexiconSearch("a", { slot: "" })).ok).toBe(false);
+    const ac = new AbortController();
+    ac.abort();
+    const cancelled = await e.lexiconSearch("a", { signal: ac.signal });
+    expect(!cancelled.ok && cancelled.error.code).toBe("cancelled");
+  });
+});
+
+describe("CachingEngine, PooledEngine, and FakeEngine lexiconSearch", () => {
+  const rows: LexiconSearchRow[] = [
+    {
+      entryGuid: "e1",
+      senseGuid: "s1",
+      msaGuid: "m1",
+      kind: "root",
+      form: "செல்",
+      gloss: "go",
+      category: "v",
+      matchedField: "form",
+      matchedSpans: [],
+      score: 0,
+    },
+  ];
+
+  it("CachingEngine passes lexiconSearch through without caching across lexicon() edits", async () => {
+    const inner = new FakeEngine({
+      analyses: {},
+      known: [],
+      stems: {},
+      lexiconRows: rows,
+    });
+    await inner.loadProject("/p");
+    const cached = new CachingEngine(inner);
+
+    const first = await cached.lexiconSearch("புது");
+    expect(first.ok && first.value.totalMatched).toBe(0);
+
+    await cached.lexicon({
+      schemaVersion: 2,
+      grammarName: "tam",
+      sourceGrammarFingerprint: "sha256_fake",
+      glossLanguage: null,
+      signatures: [],
+      entries: [
+        {
+          id: "sup_1",
+          stem: "புது",
+          gloss: "new",
+          signatures: ["sig_a"],
+          dateCreated: "2026-12-15 00:00:00.000",
+          dateModified: "2026-12-15 00:00:00.000",
+          authority: "supplied",
+          state: "active",
+        },
+      ],
+    });
+
+    const second = await cached.lexiconSearch("புது");
+    expect(second.ok && second.value.totalMatched).toBe(1);
+    expect(second.ok && second.value.rows[0]?.entryGuid).toBe("sup_1");
+    expect(inner.lexiconSearchCalls).toHaveLength(2);
+  });
+
+  it("PooledEngine forwards lexiconSearch", async () => {
+    const pool = new EnginePool({
+      create: () => new FakeEngine({ analyses: {}, known: [], lexiconRows: rows }),
+    });
+    const route = createRouter(pool);
+    const engine = route({ project: join("/tmp", "p.fwdata") });
+    const res = await engine.lexiconSearch?.("go");
+    expect(res?.ok && res.value.rows[0]?.form).toBe("செல்");
+    await pool.dispose();
+  });
+});
+
+describe("resolveQuery with entry:<entryGuid>:<msaGuid> sense restriction", () => {
+  const lexicon: Lexicon = {
+    msasByGloss: () => [],
+    stemMsasByCategory: () => [],
+    classToken: () => undefined,
+    entryOfForm: () => undefined,
+  };
+
+  it("narrows an entry:entryGuid:msaGuid token into restrict while sending entry:entryGuid to screen", () => {
+    const r = resolveQuery(
+      {
+        version: "motif.query.v2",
+        from: "wordforms",
+        where: { morph: "entry:ENTRY-1:MSA-2" },
+      },
+      lexicon,
+    );
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.value.query).toEqual({
+      version: "motif.query.v2",
+      from: "wordforms",
+      where: { morph: "entry:ENTRY-1" },
+    });
+    expect(r.value.restrict).toEqual(new Map([["entry-1", new Set(["msa-2"])]]));
+  });
+
+  it("lifts restriction when an unrestricted entry:entryGuid is also present", () => {
+    const r = resolveQuery(
+      {
+        version: "motif.query.v2",
+        from: "wordforms",
+        where: { or: [{ morph: "entry:ENTRY-1:MSA-2" }, { morph: "entry:ENTRY-1" }] },
+      },
+      lexicon,
+    );
+    expect(r.ok && r.value.restrict.size).toBe(0);
+  });
+});

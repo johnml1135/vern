@@ -77,6 +77,39 @@ describe("mapInventory", () => {
     });
   });
 
+  it("maps featureAbbreviations alongside or without stemClasses", () => {
+    const r = mapInventory({
+      complete: true,
+      featureAbbreviations: {
+        standard: [{ abbreviation: "PST", fullForm: "past" }],
+        grammar: [
+          { abbreviation: "pst", fullForm: "past", standard: true },
+          { abbreviation: "v-ut", fullForm: null, standard: false },
+        ],
+        undefined: ["v-ut"],
+      },
+    });
+    expect(r).toEqual({
+      ok: true,
+      value: {
+        complete: true,
+        featureAbbreviations: {
+          standard: [{ abbreviation: "PST", fullForm: "past" }],
+          grammar: [
+            { abbreviation: "pst", fullForm: "past", standard: true },
+            { abbreviation: "v-ut", standard: false },
+          ],
+          undefined: ["v-ut"],
+        },
+      },
+    });
+  });
+
+  it("fails when featureAbbreviations is malformed", () => {
+    const r = mapInventory({ complete: true, featureAbbreviations: { standard: "bad" } });
+    expect(!r.ok && r.error.code).toBe("bad_reply");
+  });
+
   it.each([
     ["a non-list", { complete: true, stemClasses: {} }],
     ["a bad id", { complete: true, stemClasses: [cls({ id: "nope" })] }],

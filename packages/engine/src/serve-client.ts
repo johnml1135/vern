@@ -26,6 +26,8 @@ export interface ServeReady {
   suggestStaging?: unknown;
   /** 64-hex hash of all PanGloss inputs (PanGloss #1397). */
   inputsStamp?: string;
+  /** Whether the grammar has a non-empty script inventory (PanGloss #1441). */
+  hasScriptInventory?: boolean;
 }
 
 /** The records of `ready.diagnostics` that carry a code; a record's missing level or description is left blank, not invented. */
@@ -89,6 +91,9 @@ export function readyInfo(ready: ServeReady): ReadyInfo {
   return {
     ...out,
     ...(typeof ready.inputsStamp === "string" ? { inputsStamp: ready.inputsStamp } : {}),
+    ...(typeof ready.hasScriptInventory === "boolean"
+      ? { hasScriptInventory: ready.hasScriptInventory }
+      : {}),
   };
 }
 
@@ -118,6 +123,19 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   screen: ["words", "queries"],
   stems: ["words", "limit", "timeoutMs", "word", "stem", "class"],
   lexicon: ["document"],
+  lexiconSearch: [
+    "query",
+    "kind",
+    "category",
+    "slot",
+    "matchCase",
+    "wholeWord",
+    "limit",
+    "costTable",
+    "maxWork",
+    "wordTimeoutMs",
+    "maxMemMib",
+  ],
   wordLists: ["document", "path"],
   keyboardCostTable: ["layout", "language", "kmx", "keyboardId", "keyboardVersion"],
 };

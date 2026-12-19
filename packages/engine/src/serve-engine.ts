@@ -4,6 +4,7 @@ import { type PanGlossEngine, supportsOp } from "./engine.ts";
 import { fail } from "./internal/util.ts";
 import { mapInventory } from "./inventory.ts";
 import { mapKeyboardCostTable } from "./keyboard/map.ts";
+import { mapLexiconSearch } from "./lexicon-search.ts";
 import { toWire } from "./roots/document.ts";
 import { inactiveNotice, mapLexicon, refusalNotice } from "./roots/report.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
@@ -26,6 +27,8 @@ import type {
   KeyboardCostTable,
   KeyboardCostTableRequest,
   LexiconReport,
+  LexiconSearchOptions,
+  LexiconSearchOutcome,
   RequestLane,
   RequestOptions,
   Result,
@@ -686,18 +689,57 @@ export class ServeEngine implements PanGlossEngine {
   }
 
   async inventory(opts: RequestOptions = {}): Promise<Result<InventoryOutcome>> {
-    if (!this.#opts.stemClasses)
-      return fail(
-        "unsupported_op",
-        "this PanGloss's --describe does not say inventory answers stemClasses",
-      );
     if (opts.signal?.aborted) return fail("cancelled", "inventory cancelled");
     const ready = await this.#ready();
     if (!ready.ok) return ready;
+    if (!supportsOp(this, "inventory"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list inventory in its ready capabilities",
+      );
     const client = ready.value;
     try {
       const reply = await client.request("inventory", {}, requestOptions(opts));
       return mapInventory(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async lexiconSearch(
+    query: string,
+    opts: LexiconSearchOptions = {},
+  ): Promise<Result<LexiconSearchOutcome>> {
+    if (opts.category === "") return fail("bad_request", "lexiconSearch category cannot be empty");
+    if (opts.slot === "") return fail("bad_request", "lexiconSearch slot cannot be empty");
+    if (opts.signal?.aborted) return fail("cancelled", "lexiconSearch cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "lexiconSearch"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list lexiconSearch in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "lexiconSearch",
+        {
+          query,
+          ...(opts.kind !== undefined ? { kind: opts.kind } : {}),
+          ...(opts.category !== undefined ? { category: opts.category } : {}),
+          ...(opts.slot !== undefined ? { slot: opts.slot } : {}),
+          ...(opts.matchCase !== undefined ? { matchCase: opts.matchCase } : {}),
+          ...(opts.wholeWord !== undefined ? { wholeWord: opts.wholeWord } : {}),
+          ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
+          ...(opts.costTable !== undefined ? { costTable: opts.costTable } : {}),
+          ...(opts.maxWork !== undefined ? { maxWork: opts.maxWork } : {}),
+          ...(opts.wordTimeoutMs !== undefined ? { wordTimeoutMs: opts.wordTimeoutMs } : {}),
+          ...(opts.maxMemMib !== undefined ? { maxMemMib: opts.maxMemMib } : {}),
+        },
+        requestOptions(opts),
+      );
+      return mapLexiconSearch(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

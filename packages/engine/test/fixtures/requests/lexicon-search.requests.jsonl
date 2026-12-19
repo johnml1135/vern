@@ -1,0 +1,6 @@
+{"op": "inventory"}
+{"op": "lexiconSearch", "query": "", "limit": 10}
+{"op": "lexiconSearch", "query": "ga", "limit": 10}
+{"op": "lexiconSearch", "query": "ta", "kind": "prefix", "slot": "prefixSlot", "limit": 10}
+{"op": "lexiconSearch", "query": "TA1", "matchCase": true, "wholeWord": true, "limit": 10}
+{"op": "lexiconSearch", "query": "bax", "limit": 10}

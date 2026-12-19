@@ -18,11 +18,16 @@ import type {
   CheckVerdict,
   CostTable,
   EngineState,
+  FeatureAbbreviations,
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
   KmxRecovery,
+  LexiconFacetCounts,
   LexiconReport,
+  LexiconSearchOptions,
+  LexiconSearchOutcome,
+  LexiconSearchRow,
   ReadyDiagnostic,
   RequestOptions,
   Result,
@@ -100,10 +105,19 @@ export interface FakeEngineData {
   previewParses?: (word: string, stem: string, classId: string) => boolean;
   /**
    * What `inventory` lists as `stemClasses`. Absent: the fake's `--describe` does not say `inventory` answers
-   * `stemClasses` (it answers `unsupported_op`). `"none"`: it does, and the answer omits the field (the grammar cannot
-   * hold added stems). A list, possibly empty: it does, and the answer holds it.
+   * `stemClasses` (it answers `unsupported_op` unless `featureAbbreviations` is set). `"none"`: it does, and the
+   * answer omits the field (the grammar cannot hold added stems). A list, possibly empty: it does, and the answer holds it.
    */
   stemClasses?: StemClassEntry[] | "none";
+  /** Feature abbreviations returned by `inventory` (`#1308`). */
+  featureAbbreviations?: FeatureAbbreviations;
+  /** Fixture rows for `lexiconSearch` (`#1310`). */
+  lexiconRows?: LexiconSearchRow[];
+  /** Custom `lexiconSearch` handler for unit tests (`didYouMean`, `stopReason`, errors). */
+  lexiconSearch?: (
+    query: string,
+    opts?: LexiconSearchOptions,
+  ) => LexiconSearchOutcome | Result<LexiconSearchOutcome>;
   /** What `ready.diagnostics` holds (import warnings with their codes). Absent: none. */
   diagnostics?: ReadyDiagnostic[];
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
@@ -165,6 +179,12 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.screen === "no-screen" ? [] : ["screen"]),
         ...(this.#data.suggestions ? ["suggest"] : []),
         ...(this.#data.keyboards ? ["keyboardCostTable"] : []),
+        ...(this.#data.stemClasses !== undefined || this.#data.featureAbbreviations !== undefined
+          ? ["inventory"]
+          : []),
+        ...(this.#data.lexiconRows !== undefined || this.#data.lexiconSearch !== undefined
+          ? ["lexiconSearch"]
+          : []),
         ...(this.#data.noWordLists ? [] : ["wordLists"]),
         ...(this.#data.stems
           ? [
@@ -461,11 +481,89 @@ export class FakeEngine implements PanGlossEngine {
     if (!this.#loaded) return fail("not_loaded", "no project loaded");
     if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
     const table = this.#data.stemClasses;
-    if (table === undefined) return fail("unsupported_op", "this fake has no stemClasses");
+    const abbrs = this.#data.featureAbbreviations;
+    if (table === undefined && abbrs === undefined)
+      return fail("unsupported_op", "this fake has no stemClasses");
     this.inventoryCalls++;
     return {
       ok: true,
-      value: { complete: true, ...(table === "none" ? {} : { stemClasses: table }) },
+      value: {
+        complete: true,
+        ...(table !== undefined && table !== "none" ? { stemClasses: table } : {}),
+        ...(abbrs !== undefined ? { featureAbbreviations: abbrs } : {}),
+      },
+    };
+  }
+
+  /** Every `lexiconSearch` call made on this fake. */
+  readonly lexiconSearchCalls: { query: string; opts: LexiconSearchOptions }[] = [];
+
+  async lexiconSearch(
+    query: string,
+    opts: LexiconSearchOptions = {},
+  ): Promise<Result<LexiconSearchOutcome>> {
+    this.lexiconSearchCalls.push({ query, opts });
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    if (opts.category === "") return fail("bad_request", "lexiconSearch category cannot be empty");
+    if (opts.slot === "") return fail("bad_request", "lexiconSearch slot cannot be empty");
+    if (this.#data.lexiconSearch) {
+      const res = this.#data.lexiconSearch(query, opts);
+      return "ok" in res ? res : { ok: true, value: res };
+    }
+    if (this.#data.lexiconRows === undefined) {
+      return fail("unsupported_op", "this fake has no lexiconSearch");
+    }
+    const allRows: LexiconSearchRow[] = [
+      ...this.#data.lexiconRows,
+      ...(this.#lexicon?.entries.map((e) => ({
+        entryGuid: e.id,
+        kind: "root" as const,
+        form: e.stem,
+        ...(e.gloss ? { gloss: e.gloss } : {}),
+        matchedField: "form" as const,
+        matchedSpans: [],
+        score: 0,
+      })) ?? []),
+    ];
+    const q = query.trim();
+    const norm = (s: string) => (opts.matchCase ? s : s.toLowerCase());
+    const nq = norm(q);
+    const matchedQuery = allRows.filter((row) => {
+      if (nq === "") return true;
+      const fields = [
+        row.form,
+        row.citationForm ?? "",
+        row.gloss ?? "",
+        ...(row.allomorphs ?? []),
+        ...(row.features ?? []),
+      ];
+      return fields.some((f) => {
+        const nf = norm(f);
+        return opts.wholeWord ? nf.split(/\s+/).some((tok) => tok === nq) : nf.includes(nq);
+      });
+    });
+    const counts: LexiconFacetCounts = { kind: {}, category: {}, slot: {} };
+    for (const r of matchedQuery) {
+      counts.kind[r.kind] = (counts.kind[r.kind] ?? 0) + 1;
+      if (r.category) counts.category[r.category] = (counts.category[r.category] ?? 0) + 1;
+      if (r.slot) counts.slot[r.slot] = (counts.slot[r.slot] ?? 0) + 1;
+    }
+    const filtered = matchedQuery.filter((r) => {
+      if (opts.kind && r.kind !== opts.kind) return false;
+      if (opts.category && r.category?.toLowerCase() !== opts.category.toLowerCase()) return false;
+      if (opts.slot && r.slot?.toLowerCase() !== opts.slot.toLowerCase()) return false;
+      return true;
+    });
+    const limit = opts.limit ?? 50;
+    return {
+      ok: true,
+      value: {
+        rows: filtered.slice(0, limit),
+        totalMatched: filtered.length,
+        didYouMean: null,
+        counts,
+      },
     };
   }
 
