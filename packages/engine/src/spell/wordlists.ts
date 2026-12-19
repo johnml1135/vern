@@ -11,13 +11,13 @@ export type WordListKind = "accepted" | "ignored";
 export const PANGLOSS_DIR = ".pangloss";
 
 /** A tag keeps its letters, digits and `-`; any other character becomes `~hex~`, so two tags never share a file. */
-const safe = (lang: string | undefined) =>
+export const fileTag = (lang: string | undefined) =>
   (lang ?? "").replace(/[^A-Za-z0-9-]/g, (c) => `~${(c.codePointAt(0) ?? 0).toString(16)}~`) ||
   "default";
 
 /** `<workspace folder>/.pangloss/word-lists.<language>.toml` (`default` when no language is known). */
 export const wordListPath = (root: string, lang: string | undefined): string =>
-  join(root, PANGLOSS_DIR, `word-lists.${safe(lang)}.toml`);
+  join(root, PANGLOSS_DIR, `word-lists.${fileTag(lang)}.toml`);
 
 /** One language's lists, as PanGloss reads them: NFD, sorted by code point, no duplicates, no word in both. */
 export interface WordLists {

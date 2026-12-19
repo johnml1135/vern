@@ -29,6 +29,8 @@ import type {
   SuggestOutcome,
   TemplatesOptions,
   TemplatesOutcome,
+  TextPolicyOutcome,
+  TextPolicyRequest,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -150,6 +152,24 @@ export class CachingEngine implements PanGlossEngine {
     return this.#inner.wordLists
       ? this.#inner.wordLists(request, opts)
       : Promise.resolve(fail("unsupported_op", "this engine has no wordLists"));
+  }
+
+  /**
+   * A changed text policy can change what a word is, so every remembered analysis and screen is dropped with it (as with
+   * `lexicon`). An unchanged one, or a refusal, drops nothing. The inner engine's `inputsStamp` already tells the callers.
+   */
+  async textPolicy(
+    request: TextPolicyRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<TextPolicyOutcome>> {
+    if (!this.#inner.textPolicy) return fail("unsupported_op", "this engine has no textPolicy");
+    const r = await this.#inner.textPolicy(request, opts);
+    if (r.ok && r.value.changed) {
+      this.#cache.clear();
+      this.#screens.clear();
+      this.#inflight.clear();
+    }
+    return r;
   }
 
   /** Active supplied stems change per `lexicon` op, so `lexiconSearch` is never cached here. */

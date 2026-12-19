@@ -7,6 +7,13 @@ export { describeHasStemClasses } from "./inventory.ts";
 export * from "./keyboard/index.ts";
 export * from "./language/index.ts";
 export {
+  type DownloadedPack,
+  downloadPack,
+  MAX_PACK_BYTES,
+  PACK_ALLOWLIST,
+  type PackDownloadOptions,
+} from "./pack-download.ts";
+export {
   createRouter,
   DEFAULT_IDLE_MS,
   DEFAULT_MAX_LOADED,

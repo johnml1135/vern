@@ -26,6 +26,8 @@ import type {
   SuggestOutcome,
   TemplatesOptions,
   TemplatesOutcome,
+  TextPolicyOutcome,
+  TextPolicyRequest,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -146,6 +148,18 @@ export interface PanGlossEngine {
    * Optional so a minimal test double need not carry it; every engine of this package does.
    */
   wordLists?(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>>;
+  /**
+   * PanGloss serve op `textPolicy` (v0.48.0, #1460): reads (`get`), replaces (`set`, a `pangloss-text-policy/v1` document or
+   * path) or removes (`clear`) the workspace layer of the session's text policy, and answers the merged policy with the
+   * origin of each key. It holds one policy for the session: a document naming another `language` than the session's is
+   * `bad_request` with `reason: "language"`. The reply's `inputsStamp` changes the engine's state, as `wordLists`'s does.
+   * The engine never keeps a `set` to send again: the host's files are read at every start (`ServeEngineOptions.textPolicy`).
+   * A server that does not list `textPolicy` answers `unsupported_op`. Optional so a minimal test double need not carry it.
+   */
+  textPolicy?(
+    request: TextPolicyRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<TextPolicyOutcome>>;
   dispose(): Promise<void>;
 }
 

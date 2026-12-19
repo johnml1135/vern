@@ -157,6 +157,10 @@
         "title": "Vern: Import FieldWorks Added Words"
       },
       {
+        "command": "vern.textPolicy.edit",
+        "title": "Vern: Text Policy (what counts as a word)"
+      },
+      {
         "command": "vern.spell.addStem",
         "title": "Vern: Add Stem for an Unrecognized Word"
       },

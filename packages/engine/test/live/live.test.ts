@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -349,6 +349,120 @@ describe.skipIf(!bin || !fwdata)("live cancel", () => {
       });
     } finally {
       await engine.dispose();
+    }
+  }, 120_000);
+});
+
+// textPolicy (PanGloss v0.48.0, #1460) on PanGloss's own HermitCrab XML grammar, so only the binary is needed.
+const xmlGrammar = fileURLToPath(new URL("../fixtures/grammars/stems-guess.xml", import.meta.url));
+describe.skipIf(!bin)("live textPolicy", () => {
+  it("replays text-policy.transcript.jsonl as recorded", async () => {
+    const { entries } = parseTranscript(
+      readFileSync(new URL("../fixtures/text-policy.transcript.jsonl", import.meta.url), "utf8"),
+    );
+    const client = new ServeClient({
+      command: bin as string,
+      args: ["serve", "--project", xmlGrammar, "--guess=false"],
+      readyTimeoutMs: 60_000,
+    });
+    try {
+      await client.start();
+      for (const { request, response } of entries) {
+        const { op, ...params } = request as { op: string } & Record<string, unknown>;
+        const got = await client.request(op, params).then(
+          ({ id: _id, ...r }) => r,
+          (e: ServeError) => ({ type: "error", code: e.code, message: e.message }),
+        );
+        expect(stable(got), JSON.stringify(request).slice(0, 120)).toEqual(stable(response));
+      }
+    } finally {
+      await client.dispose();
+    }
+  }, 120_000);
+
+  it("takes a file by path, hands the host's files at a start, and the stamp follows", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-textpolicy-live-"));
+    const file = join(dir, "text-policy.toml");
+    writeFileSync(file, 'format = "pangloss-text-policy/v1"\n[non_word_rules]\nurls = true\n');
+    const first = new ServeEngine({ command: bin as string, readyTimeoutMs: 60_000, guess: false });
+    try {
+      expect(await first.loadProject(xmlGrammar)).toEqual({ ok: true, value: undefined });
+      const ready = first.state.kind === "ready" ? first.state.inputsStamp : undefined;
+      const set = await first.textPolicy({ mode: "set", path: file });
+      expect(set).toMatchObject({
+        ok: true,
+        value: {
+          changed: true,
+          hasWorkspaceOverride: true,
+          policy: { nonWordRules: { urls: true, emails: false } },
+        },
+      });
+      const stamp = set.ok ? set.value.inputsStamp : "";
+      expect(stamp).toMatch(/^[0-9a-f]{64}$/);
+      expect(stamp).not.toBe(ready);
+      expect(first.state).toMatchObject({ kind: "ready", inputsStamp: stamp });
+      // `ignored` is all Vern reads of the verdict; `source: "policy"` and `ruleId` are in the recorded transcript's wire reply.
+      const verdicts = await first.check(["https://example.org/x"]);
+      expect(verdicts).toMatchObject({ ok: true, value: [{ status: "ignored" }] });
+    } finally {
+      await first.dispose();
+    }
+
+    // A serve started with the host's files holds the same policy before ready: the same stamp, so a restart rechecks nothing.
+    const text = readFileSync(file, "utf8");
+    const log: string[] = [];
+    const second = new ServeEngine({
+      command: bin as string,
+      readyTimeoutMs: 60_000,
+      guess: false,
+      onLog: (l) => log.push(l),
+      textPolicy: () => [{ mode: "set", document: text }],
+    });
+    try {
+      expect(await second.loadProject(xmlGrammar)).toEqual({ ok: true, value: undefined });
+      const got = await second.textPolicy({});
+      expect(got).toMatchObject({
+        ok: true,
+        value: { changed: false, hasWorkspaceOverride: true },
+      });
+      expect(second.state).toMatchObject({
+        kind: "ready",
+        inputsStamp: got.ok ? got.value.inputsStamp : "",
+      });
+      expect(log.some((l) => l.includes("text policy not sent"))).toBe(false);
+    } finally {
+      await second.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("skips a refused file at a start without failing the load", async () => {
+    const log: string[] = [];
+    const e = new ServeEngine({
+      command: bin as string,
+      readyTimeoutMs: 60_000,
+      guess: false,
+      onLog: (l) => log.push(l),
+      textPolicy: () => [
+        {
+          mode: "set",
+          document: 'format = "pangloss-text-policy/v1"\n[non_word_rules]\nnope = true\n',
+        },
+        {
+          mode: "set",
+          document: 'format = "pangloss-text-policy/v1"\n[non_word_rules]\nemails = true\n',
+        },
+      ],
+    });
+    try {
+      expect(await e.loadProject(xmlGrammar)).toEqual({ ok: true, value: undefined });
+      expect(log.filter((l) => l.includes("text policy not sent after start")).length).toBe(1);
+      expect(await e.textPolicy({})).toMatchObject({
+        ok: true,
+        value: { policy: { nonWordRules: { emails: true } } },
+      });
+    } finally {
+      await e.dispose();
     }
   }, 120_000);
 });

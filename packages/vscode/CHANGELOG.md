@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- New command **Vern: Text Policy** ([#523](https://github.com/johnml1135/vern/issues/523)): shows the text policy PanGloss holds with where each value comes from, and turns the `[non_word_rules]` switches (web addresses, email addresses, #hashtags, @mentions and more) on or off by writing only that key to `.pangloss/text-policy.<language>.toml`; Vern sends the files to PanGloss at every start and when they change, and the Writer's squiggles recheck.
+
 - Vern now ships PanGloss v0.48.0 (adds the `textPolicy` and `classify` serve ops, `check` `text`/`spans`/`hyphens`/`detectLanguages` [PanGloss#916](https://github.com/sillsdev/PanGloss/issues/916), `unsegmentableAt` [PanGloss#1457](https://github.com/sillsdev/PanGloss/issues/1457), and `pangloss pack` with `.pgpack` container v2 loading in `serve` [PanGloss#138](https://github.com/sillsdev/PanGloss/issues/138)); Vern does not use the new ops yet.
 
 - Vern now ships PanGloss v0.47.0 (adds multi-grammar `serve` support with optional `language`/`grammarId` selectors in `--describe` [PanGloss#914](https://github.com/sillsdev/PanGloss/issues/914), analyzer-serve parity [PanGloss#1459](https://github.com/sillsdev/PanGloss/issues/1459), hardened `.pgpack` loading [PanGloss#1463](https://github.com/sillsdev/PanGloss/issues/1463), and `pangloss screen --cache-dir` [PanGloss#664](https://github.com/sillsdev/PanGloss/issues/664)).

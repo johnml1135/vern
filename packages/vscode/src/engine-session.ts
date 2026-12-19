@@ -22,6 +22,7 @@ import {
   resolveConfig,
   ServeEngine,
   type ServeEngineOptions,
+  type TextPolicyRequest,
   type WordListsRequest,
   type WorkspaceDeps,
 } from "@vern/engine";
@@ -86,6 +87,12 @@ export interface EngineSessionDeps {
    * skipped: the others and the load go on.
    */
   wordListsOf?(project: string): readonly WordListsRequest[];
+  /**
+   * The text policy (`.pangloss/text-policy.<language>.toml` of the workspace) a project's serve is handed at every
+   * start, as `set` requests, when PanGloss lists `textPolicy`. Read fresh each time: nothing sent before is replayed. A
+   * refused one (another language than the session's) is logged and skipped: the others and the load go on.
+   */
+  textPolicyOf?(project: string): readonly TextPolicyRequest[];
   /** PanGloss refused a dictionary pack at start; the host tells the person (see `ServeEngineOptions.onPackRefused`). */
   onPackRefused?(project: string, language: string | undefined, message: string): void;
   /** A project's serve started with import warnings (`ready.diagnostics`), once per change in the set of warnings; the host tells the person. */
@@ -188,6 +195,7 @@ export class EngineSession {
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
             : {}),
           ...(d.wordListsOf ? { wordLists: () => d.wordListsOf?.(project) ?? [] } : {}),
+          ...(d.textPolicyOf ? { textPolicy: () => d.textPolicyOf?.(project) ?? [] } : {}),
           ...(d.dictionaries && dictionaryFlag
             ? {
                 dictionaries: d.dictionaries,

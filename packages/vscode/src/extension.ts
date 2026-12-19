@@ -9,6 +9,8 @@ import {
   type Result,
   type RoutedSearchDeps,
   readRoots,
+  type TextPolicyRequest,
+  textPolicyRequests,
   type WordAnalysis,
   type WordListsRequest,
   type WorkspaceDeps,
@@ -51,6 +53,7 @@ import { register as registerSpellDictionaries } from "./features/spell-dictiona
 import { register as registerSpellKeyboard } from "./features/spell-keyboard.ts";
 import { register as registerSpellStatus } from "./features/spell-status.ts";
 import { register as registerSpell } from "./features/spellcheck.ts";
+import { register as registerTextPolicy } from "./features/text-policy.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
 import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
@@ -342,6 +345,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
     // The workspace's word lists for the project's languages: a respawned serve is handed them again.
     wordListsOf,
+    // The workspace's text policy for the project's languages, read fresh at every start too.
+    textPolicyOf,
     onLog: (line) => output.appendLine(line),
     onChange: render,
     // The edge into ready for a project: spell check can now answer what it had to skip.
@@ -528,6 +533,30 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return [];
       }
     });
+  }
+
+  /**
+   * The `.pangloss/text-policy.<language>.toml` files of the workspace's first folder for these vernacular tags, as
+   * `textPolicy` `set` requests, read fresh from disk (the default language's file last: PanGloss holds one policy and
+   * a file naming no language would otherwise replace it).
+   */
+  function textPolicyFor(
+    tags: readonly string[],
+    defaultTag: string | undefined,
+  ): TextPolicyRequest[] {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!folder) return [];
+    return textPolicyRequests(folder, tags, defaultTag, (m) => output.appendLine(`Vern: ${m}`));
+  }
+
+  function textPolicyOf(cached: string): TextPolicyRequest[] {
+    const tags = catalogOf(openGrammar(), extraProjects).find(
+      (c) => c.project === cached,
+    )?.vernacular;
+    const defaultTag = grammarOf(cached)
+      ?.index.ws()
+      .find((w) => w.kind === "vern" && w.isDefault)?.id;
+    return textPolicyFor(tags ?? [], defaultTag);
   }
 
   async function quietEngine(project?: string): Promise<PanGlossEngine | undefined> {
@@ -725,6 +754,19 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const dictionaryFeature = spellDictionaries;
   const shown = new ShownDocuments();
   context.subscriptions.push(shown);
+  registerTextPolicy(context, {
+    workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
+    loadedEngines: () =>
+      catalogOf(openGrammar(), extraProjects).flatMap((c) => {
+        const engine = engineSession.readyEngine(c.project);
+        return engine ? [{ project: c.project, engine, vernacular: c.vernacular }] : [];
+      }),
+    engine: () => ensureEngine(),
+    requestsFor: (tags) =>
+      textPolicyFor(tags, session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id),
+    log: (line) => output.appendLine(line),
+  });
   const spell = registerSpell(context, {
     shown,
     keyboard: spellKeyboard,

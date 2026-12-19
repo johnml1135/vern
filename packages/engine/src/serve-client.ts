@@ -137,6 +137,7 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
     "maxMemMib",
   ],
   wordLists: ["document", "path"],
+  textPolicy: ["mode", "document", "path"],
   keyboardCostTable: ["layout", "language", "kmx", "keyboardId", "keyboardVersion"],
   templates: ["pos", "maxWork", "wordTimeoutMs", "maxMemMib"],
   generate: [

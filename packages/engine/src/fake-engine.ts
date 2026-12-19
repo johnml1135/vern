@@ -5,6 +5,7 @@ import { fakeSegment } from "./fake-segment.ts";
 import { fail } from "./internal/util.ts";
 import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { morphMatches } from "./search/query.ts";
+import { parseTextPolicyDelta, policyKey, TextPolicyError } from "./spell/text-policy.ts";
 import {
   formatWordListsToml,
   parseWordListsToml,
@@ -30,6 +31,8 @@ import type {
   LexiconSearchOptions,
   LexiconSearchOutcome,
   LexiconSearchRow,
+  NonWordRules,
+  NonWordRulesProvenance,
   ReadyDiagnostic,
   RequestOptions,
   Result,
@@ -47,12 +50,14 @@ import type {
   SuggestOutcome,
   TemplatesOptions,
   TemplatesOutcome,
+  TextPolicyOutcome,
+  TextPolicyRequest,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
   WordReadings,
 } from "./types.ts";
-import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
+import { NON_WORD_RULE_KEYS, STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
 
 /** A fake proposal: `info` (the reply's `classInfo` entries) is derived from each class's part of speech when left out. */
 export type FakeStemChoice = Omit<StemChoice, "info"> & { info?: StemChoice["info"] };
@@ -137,6 +142,8 @@ export interface FakeEngineData {
   noLexicon?: boolean;
   /** Leave `wordLists` out of the capabilities, as a PanGloss older than v0.45.0. */
   noWordLists?: boolean;
+  /** Leave `textPolicy` out of the capabilities, as a PanGloss older than v0.48.0. */
+  noTextPolicy?: boolean;
   /**
    * The languages the fake's project holds, as `wordLists` accepts them (compared ASCII case-insensitively). Absent: any
    * language. A language not listed is `bad_request` with `reason: "language"`, as in PanGloss.
@@ -201,6 +208,7 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.templates !== undefined ? ["templates"] : []),
         ...(this.#data.generate !== undefined ? ["generate"] : []),
         ...(this.#data.noWordLists ? [] : ["wordLists"]),
+        ...(this.#data.noTextPolicy ? [] : ["textPolicy"]),
         ...(this.#data.stems
           ? [
               "stems",
@@ -327,6 +335,7 @@ export class FakeEngine implements PanGlossEngine {
           inactiveStems: this.#data.inactiveStems ?? null,
           activeEntries,
           ...(lists.length > 0 ? { lists } : {}),
+          ...(this.#policy ? { policy: this.#policy } : {}),
         }),
       )
       .digest("hex");
@@ -396,6 +405,116 @@ export class FakeEngine implements PanGlossEngine {
         ignored: lists.ignored.length,
         changed,
         inputsStamp,
+      },
+    };
+  }
+
+  /** The workspace layer last `set` through `textPolicy` (undefined: none, or cleared). */
+  #policy: { language?: string; rules: Record<string, boolean | number> } | undefined;
+  /** Every `textPolicy` request, so a test can see what was sent and in what order. */
+  readonly textPolicyCalls: TextPolicyRequest[] = [];
+
+  /**
+   * Holds one `pangloss-text-policy/v1` workspace layer, as PanGloss does: `[non_word_rules]` and `language` only (the rest
+   * of a document is read as PanGloss would and ignored here), and no rule is applied by `check`: what a rule matches is PanGloss's.
+   */
+  async textPolicy(
+    request: TextPolicyRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<TextPolicyOutcome>> {
+    this.textPolicyCalls.push(request);
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    if (this.#data.noTextPolicy) return fail("unsupported_op", "this fake has no textPolicy");
+    const given = request as { mode?: string; document?: string; path?: string };
+    const mode =
+      given.mode ?? (given.document !== undefined || given.path !== undefined ? "set" : "get");
+    let changed = false;
+    if (mode === "clear") {
+      changed = this.#policy !== undefined;
+      this.#policy = undefined;
+    } else if (mode === "set") {
+      if ((given.document === undefined) === (given.path === undefined))
+        return fail("bad_request", "textPolicy set takes exactly one of document and path");
+      try {
+        const text = given.document ?? readFileSync(given.path as string, "utf8");
+        const delta = parseTextPolicyDelta(text);
+        const held = this.#data.heldLanguages;
+        if (
+          delta.language !== undefined &&
+          held &&
+          !held.some((h) => h.toLowerCase() === delta.language?.toLowerCase())
+        )
+          return {
+            ok: false,
+            error: {
+              code: "bad_request",
+              message: `the text policy is for ${JSON.stringify(delta.language)}, not this session's language`,
+              language: delta.language,
+              reason: "language",
+            },
+          };
+        const rules: Record<string, boolean | number> = { ...delta.nonWordRules };
+        if (delta.allCapsMinLen !== undefined) rules.allCapsMinLen = delta.allCapsMinLen;
+        const next = {
+          ...(delta.language !== undefined ? { language: delta.language } : {}),
+          rules,
+        };
+        changed = JSON.stringify(next) !== JSON.stringify(this.#policy);
+        this.#policy = next;
+      } catch (e) {
+        return fail(
+          "bad_request",
+          e instanceof TextPolicyError ? e.message : `text policy: unreadable (${String(e)})`,
+        );
+      }
+    }
+    const inputsStamp = this.#inputsStamp();
+    if (this.#state.kind === "ready" && inputsStamp !== this.#state.inputsStamp)
+      this.#set({ ...this.#state, inputsStamp });
+    return { ok: true, value: this.#policyOutcome(changed, inputsStamp) };
+  }
+
+  #policyOutcome(changed: boolean, inputsStamp: string): TextPolicyOutcome {
+    const set = this.#policy?.rules ?? {};
+    const rules: Record<string, boolean | number> = {};
+    const origin: Record<string, "default" | "workspace"> = {};
+    for (const key of NON_WORD_RULE_KEYS) {
+      rules[key] = (set[key] as boolean | undefined) ?? false;
+      origin[key] = key in set ? "workspace" : "default";
+    }
+    rules.allCapsMinLen = (set.allCapsMinLen as number | undefined) ?? 2;
+    origin.allCapsMinLen = "allCapsMinLen" in set ? "workspace" : "default";
+    const language = this.#policy?.language;
+    return {
+      changed,
+      hasPgpackBaseline: false,
+      hasWorkspaceOverride: this.#policy !== undefined,
+      inputsStamp,
+      sourceSha256: createHash("sha256")
+        .update(JSON.stringify([language, Object.keys(rules).map((k) => [policyKey(k), rules[k]])]))
+        .digest("hex"),
+      policy: {
+        format: "pangloss-text-policy/v1",
+        ...(language !== undefined ? { language } : {}),
+        contactLanguages: { ordered: [] },
+        nonWordRules: rules as unknown as NonWordRules,
+        normalization: { casePolicy: "preserve", equivalences: [], unicode: "nfc" },
+        pack: {},
+        segmentation: { joiners: [], strippableEdgeChars: [] },
+      },
+      provenance: {
+        language: language !== undefined ? "workspace" : "default",
+        nonWordRules: origin as unknown as NonWordRulesProvenance,
+        contactLanguages: { ordered: "default" },
+        normalization: {
+          caseLocale: "default",
+          casePolicy: "default",
+          equivalences: "default",
+          unicode: "default",
+        },
+        pack: { sha256: "default", url: "default" },
+        segmentation: { joiners: "default", strippableEdgeChars: "default" },
       },
     };
   }

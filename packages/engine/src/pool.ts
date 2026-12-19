@@ -30,6 +30,8 @@ import type {
   SuggestOutcome,
   TemplatesOptions,
   TemplatesOutcome,
+  TextPolicyOutcome,
+  TextPolicyRequest,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -450,6 +452,17 @@ class PooledEngine implements PanGlossEngine {
       e.wordLists
         ? e.wordLists(request, opts)
         : Promise.resolve(fail("unsupported_op", "this engine has no wordLists")),
+    );
+  }
+
+  textPolicy(
+    request: TextPolicyRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<TextPolicyOutcome>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.textPolicy
+        ? e.textPolicy(request, opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no textPolicy")),
     );
   }
 

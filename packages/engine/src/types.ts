@@ -265,6 +265,81 @@ export interface WordListsReport {
   readonly inputsStamp?: string | undefined;
 }
 
+/** Where a text-policy value comes from: the three layers of `pangloss-text-policy/v1`, or this request. */
+export type PolicyOrigin = "default" | "pgpack" | "workspace" | "request";
+
+/** The eleven `[non_word_rules]` switches (the numeric `allCapsMinLen` is not one). */
+export const NON_WORD_RULE_KEYS = [
+  "allCaps",
+  "camelCase",
+  "digitMixed",
+  "emails",
+  "emojiMixed",
+  "hashtags",
+  "mentions",
+  "noLetter",
+  "pathsAndDates",
+  "snakeCase",
+  "urls",
+] as const;
+export type NonWordRuleKey = (typeof NON_WORD_RULE_KEYS)[number];
+
+/** The effective `[non_word_rules]`: PanGloss answers every switch, so none is absent. */
+export type NonWordRules = Record<NonWordRuleKey, boolean> & { allCapsMinLen: number };
+
+/** Where each `[non_word_rules]` value came from. */
+export type NonWordRulesProvenance = Record<NonWordRuleKey | "allCapsMinLen", PolicyOrigin>;
+
+/**
+ * The merged `pangloss-text-policy/v1` PanGloss holds (`default` < `pgpack` < `workspace`). The parts Vern does not edit
+ * (`normalization`, `segmentation`, `contactLanguages`, `pack`) are kept as PanGloss answered them.
+ */
+export interface EffectiveTextPolicy {
+  format: string;
+  language?: string | undefined;
+  contactLanguages: { ordered?: string[] };
+  nonWordRules: NonWordRules;
+  normalization: Record<string, unknown>;
+  pack: { sha256?: string | null; url?: string | null };
+  segmentation: { joiners?: string[]; strippableEdgeChars?: string[] };
+}
+
+/** Per-key origin of an `EffectiveTextPolicy`; only `nonWordRules` is read key by key, the rest is kept whole. */
+export interface TextPolicyProvenance {
+  language: PolicyOrigin;
+  nonWordRules: NonWordRulesProvenance;
+  contactLanguages: Record<string, PolicyOrigin>;
+  normalization: Record<string, PolicyOrigin>;
+  pack: Record<string, PolicyOrigin>;
+  segmentation: Record<string, PolicyOrigin>;
+}
+
+/**
+ * What serve op `textPolicy` takes (PanGloss v0.48.0, #1460). `get` and `clear` carry no document; `set` carries exactly
+ * one of `document` (TOML text, as Vern reads it) and `path` (a UTF-8 file of at most 256 KiB). No `mode` means `set`
+ * with a document or path, else `get`.
+ */
+export type TextPolicyRequest =
+  | { mode?: "get" | "clear" }
+  | { mode?: "set"; document: string }
+  | { mode?: "set"; path: string };
+
+/** The answer to serve op `textPolicy`. */
+export interface TextPolicyOutcome {
+  /** False when the session already held exactly this workspace policy. */
+  changed: boolean;
+  /** A `.pgpack` of the project embeds a baseline policy. */
+  hasPgpackBaseline: boolean;
+  /** A workspace delta (`set`) is in force. */
+  hasWorkspaceOverride: boolean;
+  /** 64-hex hash of PanGloss inputs after this request; a new value rechecks what was checked. */
+  inputsStamp: string;
+  /** SHA-256 of the canonical effective policy. */
+  sourceSha256: string;
+  policy: EffectiveTextPolicy;
+  provenance: TextPolicyProvenance;
+}
+
 /** Which grammar answers, from serve `ready`. Opaque ids: compare for equality only. */
 export interface GrammarInfo {
   grammarId: string;

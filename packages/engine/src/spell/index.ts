@@ -12,5 +12,7 @@ export {
   type StemLookup,
   type SuggestLookup,
 } from "./spell-engine.ts";
+export * from "./text-policy.ts";
+export { mapTextPolicy } from "./text-policy-map.ts";
 export { mapWordLists } from "./word-lists-map.ts";
 export * from "./wordlists.ts";

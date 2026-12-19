@@ -1,0 +1,9 @@
+{"op": "textPolicy", "mode": "get"}
+{"op": "textPolicy", "mode": "set", "document": "format = \"pangloss-text-policy/v1\"\n\n[non_word_rules]\nurls = true\nemails = true\n"}
+{"op": "check", "checks": [{"word": "https://example.org/x"}]}
+{"op": "textPolicy"}
+{"op": "textPolicy", "mode": "set", "document": "format = \"pangloss-text-policy/v1\"\n\n[non_word_rules]\nurls = true\nemails = true\n"}
+{"op": "textPolicy", "mode": "set", "document": "format = \"pangloss-text-policy/v1\"\n\n[non_word_rules]\nurl = true\n"}
+{"op": "textPolicy", "mode": "set", "document": "format = \"pangloss-word-lists/v2\"\n"}
+{"op": "textPolicy", "mode": "clear"}
+{"op": "textPolicy", "mode": "clear"}

@@ -14,6 +14,7 @@ import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError, type ServeResult } from "./serve-client.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheckReply, mapSuggest } from "./spell/map.ts";
+import { mapTextPolicy } from "./spell/text-policy-map.ts";
 import { mapWordLists } from "./spell/word-lists-map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
 import { mapTemplates } from "./templates.ts";
@@ -47,6 +48,8 @@ import type {
   SuggestOutcome,
   TemplatesOptions,
   TemplatesOutcome,
+  TextPolicyOutcome,
+  TextPolicyRequest,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -143,6 +146,16 @@ export interface ServeEngineOptions {
    * PanGloss refuses) is logged and skipped: the load still succeeds and the other languages are still sent.
    */
   wordLists?: () => readonly WordListsRequest[];
+  /**
+   * The text policy PanGloss should hold for this project (the workspace's `.pangloss/text-policy.<language>.toml` files),
+   * read at every start, as `wordLists` is. A serve whose `ready` lists `textPolicy` is sent each (`set`) before the load
+   * finishes, so a respawn (crash, pool eviction, reload) never loses it. PanGloss holds one policy per session, so a
+   * file naming another language is refused (`bad_request`, `reason: "language"`): that is logged and skipped, the load
+   * still succeeds and the other files are still sent. Unlike `wordLists` there is no fallback: without this option
+   * nothing is sent at a start, and a `textPolicy()` sent before is never replayed (a file edited or deleted while the
+   * serve was down must not be overwritten or brought back by a stale copy).
+   */
+  textPolicy?: () => readonly TextPolicyRequest[];
   /**
    * A pack PanGloss refused at start (a `fatal` bad_request naming its `language`, or none when it names no one and
    * every pack is dropped). The engine drops that pack, restarts and remembers it for the project, so this fires once
@@ -360,6 +373,12 @@ export class ServeEngine implements PanGlossEngine {
         if (this.#client !== client)
           return fail("disposed", "the engine was disposed during the load");
       }
+      if (info.capabilities?.includes("textPolicy")) {
+        const sent = await this.#resendTextPolicy(client);
+        if (sent !== undefined) inputsStamp = sent;
+        if (this.#client !== client)
+          return fail("disposed", "the engine was disposed during the load");
+      }
       const capabilities =
         this.#opts.stemsBatch && info.capabilities?.includes("stems")
           ? [...info.capabilities, STEMS_BATCH_CAPABILITY]
@@ -432,6 +451,37 @@ export class ServeEngine implements PanGlossEngine {
         this.#opts.onLog?.(
           `word lists${error.language ? ` for ${error.language}` : ""} not sent after start${why}: ${error.message}`,
         );
+      }
+    }
+    return stamp;
+  }
+
+  /**
+   * Sends the host's text-policy files to a serve that just started, read fresh (never a copy kept from an earlier
+   * start). One PanGloss refuses (another language than the session's, a document it will not read) is logged and
+   * skipped, never a failed load. Returns the last `inputsStamp` PanGloss answered with.
+   */
+  async #resendTextPolicy(client: ServeClient): Promise<string | undefined> {
+    let stamp: string | undefined;
+    let requests: TextPolicyRequest[];
+    try {
+      requests = [...(this.#opts.textPolicy?.() ?? [])];
+    } catch (e) {
+      this.#opts.onLog?.(
+        `text policy not sent after start: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return undefined;
+    }
+    for (const request of requests) {
+      if (this.#client !== client) return stamp;
+      try {
+        const answer = mapTextPolicy(await client.request("textPolicy", { ...request }));
+        if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
+        stamp = answer.value.inputsStamp;
+      } catch (e) {
+        const error = asError(e);
+        const why = error.reason ? ` (${error.reason})` : "";
+        this.#opts.onLog?.(`text policy not sent after start${why}: ${error.message}`);
       }
     }
     return stamp;
@@ -938,6 +988,51 @@ export class ServeEngine implements PanGlossEngine {
     try {
       const reply = await client.request("keyboardCostTable", { ...request }, requestOptions(opts));
       return mapKeyboardCostTable(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async textPolicy(
+    request: TextPolicyRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<TextPolicyOutcome>> {
+    const given = request as Record<string, unknown>;
+    const mode =
+      given.mode ??
+      (typeof given.document === "string" || typeof given.path === "string" ? "set" : "get");
+    const docs = ["document", "path"].filter((k) => typeof given[k] === "string");
+    if (
+      Object.keys(given).some((k) => !["mode", "document", "path"].includes(k)) ||
+      !["get", "set", "clear"].includes(mode as string) ||
+      Object.keys(given).some((k) => k !== "mode" && typeof given[k] !== "string") ||
+      docs.length !== (mode === "set" ? 1 : 0)
+    )
+      return fail(
+        "bad_request",
+        "textPolicy takes mode get or clear alone, or mode set with exactly one of document and path",
+      );
+    if (opts.signal?.aborted) return fail("cancelled", "textPolicy cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "textPolicy"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list textPolicy in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request("textPolicy", { ...request }, requestOptions(opts));
+      const mapped = mapTextPolicy(reply);
+      if (
+        mapped.ok &&
+        this.#client === client &&
+        this.#state.kind === "ready" &&
+        mapped.value.inputsStamp !== this.#state.inputsStamp
+      ) {
+        this.#set({ ...this.#state, inputsStamp: mapped.value.inputsStamp });
+      }
+      return mapped;
     } catch (e) {
       return this.#failed(client, e);
     }
