@@ -21,13 +21,13 @@ suite("vern sidebar views (#135)", () => {
     );
     assert.deepStrictEqual(
       manifest.contributes.views.vern?.map((v) => v.id),
-      ["vern.searchView", "vern.words", "vern.rootFinder"],
+      ["vern.searchView", "vern.words", "vern.rootFinder", "vern.buildWord"],
     );
     assert.strictEqual(manifest.contributes.views.explorer, undefined);
 
     // VS Code adds a `<view>.focus` command for each registered view: the providers are all there.
     const commands = await vscode.commands.getCommands(true);
-    for (const id of ["vern.searchView", "vern.words", "vern.rootFinder"])
+    for (const id of ["vern.searchView", "vern.words", "vern.rootFinder", "vern.buildWord"])
       assert.ok(commands.includes(`${id}.focus`), `${id} is registered`);
     assert.ok(!commands.includes("vern.search.focus"), "no vern.search view remains");
     for (const c of [
@@ -39,6 +39,7 @@ suite("vern sidebar views (#135)", () => {
       "vern.words.ignoreWord",
       "vern.wordReport",
       "vern.vernacular.configure",
+      "vern.buildWord",
     ])
       assert.ok(commands.includes(c), c);
   });

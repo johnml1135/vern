@@ -19,6 +19,7 @@ import {
   extractFiles,
   ServeEngine,
   type SourceFile,
+  utf8OffsetsToUtf16,
   vernacularFilter,
   wordsOfExtraction,
 } from "@vern/engine";
@@ -1843,7 +1844,7 @@ suite("vern integration on the tam sample", () => {
     assert.strictEqual(api.searchState().showFullFeatureNames, false);
 
     // Capture light and dark screenshots of the Search view with the MorphemePicker dropdown open
-    const others = ["vern.words", "vern.rootFinder"];
+    const others = ["vern.words", "vern.rootFinder", "vern.buildWord"];
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: others,
       destinationId: "workbench.panel.markers",
@@ -1859,6 +1860,105 @@ suite("vern integration on the tam sample", () => {
     );
     await takeScreenshot("find-a-morpheme", { theme: "both", settleMs: 3000 });
     api.openMorphemePicker(undefined);
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: others,
+      destinationId: "workbench.view.extension.vern",
+    });
+    await vscode.commands.executeCommand("workbench.view.extension.vern");
+  });
+
+  test("Build a Word: builds செல் + past + 3SG.M via templates & generate, asserts surface/spans, and captures screenshots (#292)", async () => {
+    const roots = await api.searchMorphemes({ query: "செல்", kind: "root" });
+    assert.strictEqual(roots.kind, "ok", JSON.stringify(roots));
+    const goRoot = roots.outcome.rows.find((r) => r.gloss === "go");
+    assert.ok(goRoot?.entryGuid && goRoot?.msaGuid, "found root செல் ('go') with MSA");
+
+    await api.buildWordSetRoot({
+      key: `${goRoot.entryGuid}:${goRoot.msaGuid}#1`,
+      entryGuid: goRoot.entryGuid,
+      msaGuid: goRoot.msaGuid,
+      form: goRoot.form,
+      gloss: goRoot.gloss,
+      category: goRoot.category,
+      kind: "root",
+    });
+
+    const st1 = api.buildWordState();
+    assert.ok(st1.templates && st1.templates.templates.length > 0, "templates loaded for verb");
+    const tv = st1.templates.templates.find((t) => t.name === "T-V");
+    assert.ok(tv, "T-V template present");
+    const medialTense = tv.slots.find((s) => s.name === "medial-tense");
+    const terminalPng = tv.slots.find((s) => s.name === "terminal-PNG");
+    const pstAffix = medialTense?.affixes.find((a) => a.gloss === "PST" && a.forms.includes("-ற"));
+    const m3Affix = terminalPng?.affixes.find(
+      (a) => a.gloss?.startsWith("3SG.M") && a.forms.includes("-ான்"),
+    );
+    assert.ok(pstAffix?.entryGuid && pstAffix?.msaGuid, "found PST affix in medial-tense");
+    assert.ok(m3Affix?.entryGuid && m3Affix?.msaGuid, "found 3SG.M affix in terminal-PNG");
+
+    await api.buildWordSetAffixes([
+      {
+        key: `${pstAffix.entryGuid}:${pstAffix.msaGuid}#1`,
+        entryGuid: pstAffix.entryGuid,
+        msaGuid: pstAffix.msaGuid,
+        form: pstAffix.forms.join(" / "),
+        gloss: pstAffix.gloss,
+        category: goRoot.category,
+        slot: "medial-tense",
+      },
+      {
+        key: `${m3Affix.entryGuid}:${m3Affix.msaGuid}#2`,
+        entryGuid: m3Affix.entryGuid,
+        msaGuid: m3Affix.msaGuid,
+        form: m3Affix.forms.join(" / "),
+        gloss: m3Affix.gloss,
+        category: goRoot.category,
+        slot: "terminal-PNG",
+      },
+    ]);
+
+    const st2 = api.buildWordState();
+    const hitSeed = st2.outcome?.seeds.find((s) => s.surfaces.length > 0);
+    assert.ok(hitSeed, "at least one seed produced a surface");
+    const surf = hitSeed.surfaces[0];
+    assert.strictEqual(surf?.surface, "சென்றான்");
+    assert.strictEqual(surf?.attested, true, "சென்றான் attested in integration workspace");
+
+    const ms = surf?.morphSpans?.[0];
+    assert.ok(ms, "morphSpans present");
+    const nfd = surf.normalized ?? surf.surface;
+    const itemToChip = st2.itemToChip ?? [-1, 1, 0];
+    const spanTextForChip = (chipIdx: number) => {
+      const item = itemToChip.indexOf(chipIdx);
+      const m = ms.morphemes.find((x) => x.item === item);
+      const offsets =
+        m?.spans?.map((r) => r.offsets).filter((o): o is [number, number] => o !== null) ?? [];
+      return utf8OffsetsToUtf16(
+        nfd,
+        offsets.map(([start, end]) => ({ start, end })),
+      )
+        .map((u) => nfd.slice(u.start, u.end))
+        .join("");
+    };
+    assert.strictEqual(spanTextForChip(-1), "சென்");
+    assert.strictEqual(spanTextForChip(0), "ற");
+    assert.strictEqual(spanTextForChip(1), "ான்");
+
+    // Capture light and dark screenshots of the Build a Word view
+    const others = ["vern.searchView", "vern.words", "vern.rootFinder"];
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: others,
+      destinationId: "workbench.panel.markers",
+    });
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    const callsBefore = api.rpcCalls.filter((c) => c === "buildWord.current").length;
+    await vscode.commands.executeCommand("vern.buildWord.focus");
+    await until(
+      () => api.rpcCalls.filter((c) => c === "buildWord.current").length > callsBefore,
+      "Build a Word webview to fetch buildWord.current for screenshot",
+      30_000,
+    );
+    await takeScreenshot("build-a-word", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: others,
       destinationId: "workbench.view.extension.vern",

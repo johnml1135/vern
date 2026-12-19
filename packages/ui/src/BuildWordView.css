@@ -218,15 +218,13 @@
 }
 
 .vern-bw-spans {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px;
-  font-size: 1.05em;
+  display: block;
+  font-size: 1.15em;
+  line-height: 1.5;
 }
 
 .vern-bw-span-piece {
-  padding: 0 3px 2px;
+  padding: 0 0 2px;
   border-bottom: 2px solid transparent;
   font-weight: 600;
 }
