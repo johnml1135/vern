@@ -12,6 +12,7 @@
 !dist/THIRD-PARTY-NOTICES.md
 !dist/search/**
 !dist/roots/**
+!dist/build-word/**
 !dist/pangloss-notices/**
 !CHANGELOG.md
 !README.md

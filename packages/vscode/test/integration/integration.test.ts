@@ -1868,6 +1868,15 @@ suite("vern integration on the tam sample", () => {
   });
 
   test("Build a Word: builds செல் + past + 3SG.M via templates & generate, asserts surface/spans, and captures screenshots (#292)", async () => {
+    // Ensure the Build a Word webview is mounted before mutating state so vern.changed refreshes it deterministically
+    // whether retainContextWhenHidden already kept it alive from an earlier test or not.
+    await vscode.commands.executeCommand("vern.buildWord.focus");
+    await until(
+      () => api.rpcCalls.filter((c) => c === "buildWord.current").length >= 1,
+      "Build a Word webview to mount and fetch initial buildWord.current",
+      30_000,
+    );
+
     const roots = await api.searchMorphemes({ query: "செல்", kind: "root" });
     assert.strictEqual(roots.kind, "ok", JSON.stringify(roots));
     const goRoot = roots.outcome.rows.find((r) => r.gloss === "go");
@@ -1896,6 +1905,7 @@ suite("vern integration on the tam sample", () => {
     assert.ok(pstAffix?.entryGuid && pstAffix?.msaGuid, "found PST affix in medial-tense");
     assert.ok(m3Affix?.entryGuid && m3Affix?.msaGuid, "found 3SG.M affix in terminal-PNG");
 
+    const callsBefore = api.rpcCalls.filter((c) => c === "buildWord.current").length;
     await api.buildWordSetAffixes([
       {
         key: `${pstAffix.entryGuid}:${pstAffix.msaGuid}#1`,
@@ -1951,7 +1961,6 @@ suite("vern integration on the tam sample", () => {
       destinationId: "workbench.panel.markers",
     });
     await vscode.commands.executeCommand("workbench.action.closePanel");
-    const callsBefore = api.rpcCalls.filter((c) => c === "buildWord.current").length;
     await vscode.commands.executeCommand("vern.buildWord.focus");
     await until(
       () => api.rpcCalls.filter((c) => c === "buildWord.current").length > callsBefore,
