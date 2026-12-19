@@ -35,6 +35,9 @@ describe.skipIf(!bin)("live pangloss", () => {
       "class",
       "timeoutMs",
       "documentId",
+      "detail",
+      "detailStems",
+      "detailLimit",
     ]);
     expect(stems.choice.parse).toEqual(["morphemes", "rootIndex"]);
     expect(describe.interfaces.serveOps.lexicon.documentSchemaVersion).toBe(2);
