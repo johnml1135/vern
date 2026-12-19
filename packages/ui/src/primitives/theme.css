@@ -36,6 +36,15 @@
   --vern-error: var(--vscode-editorError-foreground);
   --vern-contrast: var(--vscode-contrastBorder, transparent);
   --vern-active-contrast: var(--vscode-contrastActiveBorder, transparent);
+  --vern-vernacular: var(--vscode-vern-vernacularForeground, #4f7942);
+  --vern-feature: var(
+    --vscode-charts-purple,
+    var(--vscode-symbolIcon-enumeratorForeground, #652d90)
+  );
+  --vern-highlight-bg: var(
+    --vscode-editor-findMatchHighlightBackground,
+    color-mix(in srgb, var(--vscode-focusBorder) 25%, transparent)
+  );
 }
 
 /* Webview roots: the VS Code font at the editor's UI size. */

@@ -1,10 +1,20 @@
 export { AnalysisPanel, type AnalysisPanelProps } from "./AnalysisPanel.tsx";
 export { EntryCard, type EntryCardProps, type EntryMatch, silfwLink } from "./EntryCard.tsx";
+export {
+  type FeatureDisplay,
+  type MorphemeFilter,
+  MorphemePicker,
+  type MorphemePickerProps,
+  pickMatchedElementIndex,
+  resolveFeatureDisplay,
+} from "./MorphemePicker.tsx";
 export type {
   Api,
   EntryChoice,
   HostPush,
   Method,
+  MorphemeSearchParams,
+  MorphemeSearchReply,
   PanelState,
   RootAcceptFailure,
   RootAcceptItem,

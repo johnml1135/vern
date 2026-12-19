@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { WorkspaceOutcome } from "@vern/engine";
+import type { LexiconSearchRow, WorkspaceOutcome } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EntryChoice, SearchState } from "./protocol.ts";
+import type { EntryChoice, MorphemeSearchReply, SearchState } from "./protocol.ts";
 import css from "./SearchView.css?inline";
 import { SearchView } from "./SearchView.tsx";
 import { membaca } from "./sample.ts";
@@ -67,6 +67,17 @@ const view = (state: Partial<SearchState>, extra = {}) => {
     onExport: vi.fn(),
     onTrace: vi.fn(),
     onEntries: vi.fn(async (): Promise<EntryChoice[] | null> => []),
+    onMorphemes: vi.fn(
+      async (): Promise<MorphemeSearchReply> => ({
+        kind: "ok",
+        outcome: {
+          rows: [],
+          totalMatched: 0,
+          didYouMean: null,
+          counts: { kind: {}, category: {}, slot: {} },
+        },
+      }),
+    ),
     ...extra,
   };
   render(<SearchView state={{ query: "", status: "idle", ...state }} {...props} />);
@@ -522,6 +533,17 @@ describe("SearchView results", () => {
       onExport: vi.fn(),
       onTrace,
       onEntries: vi.fn(async (): Promise<EntryChoice[] | null> => []),
+      onMorphemes: vi.fn(
+        async (): Promise<MorphemeSearchReply> => ({
+          kind: "ok",
+          outcome: {
+            rows: [],
+            totalMatched: 0,
+            didYouMean: null,
+            counts: { kind: {}, category: {}, slot: {} },
+          },
+        }),
+      ),
     };
     const { rerender } = render(
       <SearchView state={{ query: "", status: "running", outcome: untraced }} {...props} />,
@@ -638,42 +660,78 @@ describe("SearchView results", () => {
 });
 
 describe("SearchView morpheme picker", () => {
-  const choices: EntryChoice[] = [
-    { id: "GUID-1", form: "ga", category: "v", gloss: "go" },
-    { id: "GUID-2", form: "gambar", category: "n", gloss: "picture" },
+  const rows: LexiconSearchRow[] = [
+    {
+      entryGuid: "GUID-1",
+      senseGuid: "SENSE-1",
+      msaGuid: "MSA-1",
+      kind: "root",
+      form: "ga",
+      category: "v",
+      gloss: "go",
+      matchedField: "form",
+      matchedSpans: [{ start: 0, end: 2 }],
+      score: 0,
+    },
+    {
+      entryGuid: "GUID-2",
+      senseGuid: "SENSE-2",
+      msaGuid: "MSA-2",
+      kind: "suffix",
+      form: "-an",
+      category: "v",
+      slot: "terminal-PNG",
+      gloss: "3SG.M",
+      matchedField: "gloss",
+      matchedSpans: [{ start: 0, end: 3 }],
+      score: 0.1,
+    },
   ];
-  it("lists entries as form · category · 'gloss' while typing", async () => {
-    const onEntries = vi.fn(async () => choices);
-    view({}, { onEntries });
+  const okMorphemes = (list = rows): MorphemeSearchReply => ({
+    kind: "ok",
+    outcome: {
+      rows: list,
+      totalMatched: list.length,
+      didYouMean: null,
+      counts: { kind: { root: 1, suffix: 1 }, category: { v: 2 }, slot: { "terminal-PNG": 1 } },
+    },
+  });
+
+  it("lists morphemes via search.morphemes while typing", async () => {
+    const onMorphemes = vi.fn(async () => okMorphemes());
+    view({}, { onMorphemes });
     fireEvent.change(screen.getByLabelText("Query"), { target: { value: "ga" } });
     const list = await screen.findByRole("listbox");
-    expect(onEntries).toHaveBeenCalledWith({ text: "ga" });
+    expect(onMorphemes).toHaveBeenCalledWith(expect.objectContaining({ query: "ga" }));
+    const opts = within(list).getAllByRole("option");
+    expect(opts).toHaveLength(2);
+    expect(opts[0]?.textContent).toContain("ga");
+    expect(opts[0]?.textContent).toContain("go");
+  });
+
+  it("is keyboard-usable: Down moves the active option, Enter chooses an affix as msa:<msaGuid>", async () => {
+    const p = view({}, { onMorphemes: vi.fn(async () => okMorphemes()) });
+    const input = screen.getByRole("combobox", { name: "Query" });
+    fireEvent.change(input, { target: { value: "ga" } });
+    const list = await screen.findByRole("listbox");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(
       within(list)
         .getAllByRole("option")
-        .map((o) => o.textContent),
-    ).toEqual(["ga · v · 'go'", "gambar · n · 'picture'"]);
-  });
-
-  it("is keyboard-usable: Down moves the active option, Enter chooses it", async () => {
-    const p = view({}, { onEntries: vi.fn(async () => choices) });
-    const input = screen.getByRole("combobox", { name: "Query" });
-    fireEvent.change(input, { target: { value: "ga" } });
-    await screen.findByRole("listbox");
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    fireEvent.keyDown(input, { key: "ArrowDown" });
-    expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-selected"))).toEqual([
-      "false",
-      "true",
-    ]);
+        .map((o) => o.getAttribute("aria-selected")),
+    ).toEqual(["false", "true"]);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(p.onRun).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-2");
+    expect(p.onRun).toHaveBeenCalledWith("msa:MSA-2");
   });
 
   it("says no lexicon is loaded instead of showing an empty list", async () => {
-    view({}, { onEntries: vi.fn(async () => null) });
+    view(
+      {},
+      { onMorphemes: vi.fn(async (): Promise<MorphemeSearchReply> => ({ kind: "no-project" })) },
+    );
     fireEvent.change(screen.getByRole("combobox", { name: "Query" }), { target: { value: "ga" } });
     expect(await screen.findByText(/No lexicon is loaded/)).toBeTruthy();
     expect(screen.queryByRole("listbox")).toBeNull();
@@ -688,33 +746,54 @@ describe("SearchView morpheme picker", () => {
     expect(document.body.textContent).not.toContain("not in this project");
   });
 
-  it("choosing an entry sets the query to entry:<id> without ever showing the id", async () => {
-    const p = view({}, { onEntries: vi.fn(async () => choices) });
+  it("choosing a root sense sets the query to entry:<entryGuid>:<msaGuid> without ever showing the id", async () => {
+    const p = view({}, { onMorphemes: vi.fn(async () => okMorphemes()) });
     fireEvent.change(screen.getByLabelText("Query"), { target: { value: "ga" } });
-    fireEvent.click(await screen.findByRole("option", { name: "ga · v · 'go'" }));
+    const list = await screen.findByRole("listbox");
+    const opts = within(list).getAllByRole("option");
+    fireEvent.click(opts[0]!);
     expect(screen.queryByRole("listbox")).toBeNull();
     expect(document.body.textContent).not.toContain("GUID-1");
     expect((screen.getByLabelText("Query") as HTMLInputElement).value).toBe("");
     expect(screen.getByRole("button", { name: "Remove ga · v · 'go'" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1");
+    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1:MSA-1");
+  });
+
+  it("choosing an Added stem (sup_* with no msaGuid) sets entry:<entryGuid> without restriction", async () => {
+    const supRow: LexiconSearchRow = {
+      entryGuid: "sup_added_1",
+      kind: "root",
+      form: "புது",
+      gloss: "new",
+      matchedField: "form",
+      matchedSpans: [],
+      score: 0,
+    };
+    const p = view({}, { onMorphemes: vi.fn(async () => okMorphemes([supRow])) });
+    fireEvent.change(screen.getByLabelText("Query"), { target: { value: "புது" } });
+    const list = await screen.findByRole("listbox");
+    fireEvent.click(within(list).getByRole("option"));
+    fireEvent.click(screen.getByRole("button", { name: "Search" }));
+    expect(p.onRun).toHaveBeenCalledWith("entry:sup_added_1");
   });
 
   it("joins picked entries and free text with |, and a picked entry can be removed", async () => {
-    const p = view({}, { onEntries: vi.fn(async () => choices) });
+    const p = view({}, { onMorphemes: vi.fn(async () => okMorphemes()) });
     const input = screen.getByLabelText("Query");
     fireEvent.change(input, { target: { value: "ga" } });
-    fireEvent.click(await screen.findByRole("option", { name: "ga · v · 'go'" }));
+    const list = await screen.findByRole("listbox");
+    fireEvent.click(within(list).getAllByRole("option")[0]!);
     fireEvent.change(input, { target: { value: "root.class:Verb" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1 | root.class:Verb");
+    expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1:MSA-1 | root.class:Verb");
     fireEvent.click(screen.getByRole("button", { name: "Remove ga · v · 'go'" }));
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
     expect(p.onRun).toHaveBeenLastCalledWith("root.class:Verb");
   });
 
   it("shows a query that names an entry by the entry's label, not its id", async () => {
-    const onEntries = vi.fn(async () => [choices[0] as EntryChoice]);
+    const onEntries = vi.fn(async () => [{ id: "GUID-1", form: "ga", category: "v", gloss: "go" }]);
     view({ query: "entry:GUID-1 | AV" }, { onEntries });
     expect(await screen.findByRole("button", { name: "Remove ga · v · 'go'" })).toBeTruthy();
     expect(onEntries).toHaveBeenCalledWith({ id: "GUID-1" });
@@ -782,6 +861,7 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
       onExport={() => {}}
       onTrace={() => {}}
       onEntries={async () => null}
+      onMorphemes={async () => ({ kind: "no-project" })}
     />
   );
   const gainFocus = () => fireEvent.focus(window);

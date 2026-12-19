@@ -4,6 +4,7 @@
   font-family: var(--vern-font);
   padding: 8px 12px;
   box-sizing: border-box;
+  min-height: 100vh;
   max-width: 100%;
   min-width: 0;
   overflow-x: hidden;

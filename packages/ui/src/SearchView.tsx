@@ -1,10 +1,12 @@
 import type {
   Analysis,
+  LexiconSearchRow,
   Occurrence,
   SearchAnswer,
   WorkspaceHit,
   WorkspaceOutcome,
 } from "@vern/engine";
+import type { Entry } from "@vern/fieldworks/types";
 import {
   Fragment,
   memo,
@@ -20,7 +22,6 @@ import {
   Badge,
   Button,
   Chip,
-  Combobox,
   IconButton,
   ToggleChip,
   Tree,
@@ -29,7 +30,13 @@ import {
 import "./primitives/theme.css";
 import "./SearchView.css";
 import { markRange } from "./graphemes.ts";
-import type { EntryChoice, SearchState } from "./protocol.ts";
+import { MorphemePicker } from "./MorphemePicker.tsx";
+import type {
+  EntryChoice,
+  MorphemeSearchParams,
+  MorphemeSearchReply,
+  SearchState,
+} from "./protocol.ts";
 import { reasonText } from "./reasons.ts";
 
 export interface SearchViewProps {
@@ -43,10 +50,14 @@ export interface SearchViewProps {
   onExport: (action: "copy-tsv" | "save-csv") => void;
   /** Ask the host to trace these confirmed hits, whose rows are on screen without their morph line (`search.trace`, #284). */
   onTrace: (hits: { wordform: string; project?: string }[]) => void;
-  /** The morpheme picker's lexicon lookup (`search.entries`); `null` when no lexicon is loaded. */
+  /** The morpheme picker's chip hydration & sample lookup (`search.entries`); `null` when no lexicon is loaded. */
   onEntries: (
     q: { text: string } | { id: string } | { sample: true },
   ) => Promise<EntryChoice[] | null>;
+  /** Find a Morpheme search (`search.morphemes`). */
+  onMorphemes: (params: MorphemeSearchParams) => Promise<MorphemeSearchReply>;
+  /** Loads full entry details for EntryCard hover/focus previews (`entry.get`). */
+  onEntryGet?: (id: string) => Promise<Entry | undefined>;
 }
 
 /** What each failure means to the person who typed the query. */
@@ -379,7 +390,9 @@ function errorGroups(errors: WorkspaceOutcome["readErrors"]): [string, string[]]
   return [...by];
 }
 
-const ENTRY_PREFIX = /^entry:(\S+)$/;
+const ENTRY_PREFIX = /^entry:([^:\s]+)$/;
+const RESTRICTED_ENTRY_PREFIX = /^entry:([^:\s]+):([^:\s]+)$/;
+const MSA_PREFIX = /^msa:(\S+)$/;
 const labelOf = (c: EntryChoice) =>
   [c.form, c.category, c.gloss ? `'${c.gloss}'` : ""].filter((x) => x !== "").join(" \u00B7 ");
 const UNKNOWN_ENTRY: Omit<EntryChoice, "id"> = {
@@ -396,24 +409,53 @@ const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What the resolved-token line calls a token: a gloss or category as typed; an entry by its label, never its id. */
 function resolvedName(r: { kind: string; token: string }, picked: readonly EntryChoice[]): string {
-  const hit = picked.find((c) => c.id.toLowerCase() === r.token.toLowerCase());
+  const t = r.token.toLowerCase();
+  const hit = picked.find((c) => {
+    const cid = c.id.toLowerCase();
+    return cid === t || cid === `entry:${t}` || cid.startsWith(`entry:${t}:`) || cid === `msa:${t}`;
+  });
   if (hit) return `entry ${hit.form}`;
   if (r.kind === "entry" || r.kind === "msa" || GUID.test(r.token)) return "an entry";
   return `${r.kind} ${r.token}`;
 }
 
-/** The query's `entry:<id>` items are chips; the rest is free text. */
-function splitQuery(query: string): { ids: string[]; free: string } {
+interface QueryChipRef {
+  token: string;
+  lookupId: string;
+}
+
+/** The query's `entry:<id>`, `entry:<id>:<msa>`, and `msa:<id>` items are chips; the rest is free text. */
+function splitQuery(query: string): { chips: QueryChipRef[]; free: string } {
   const parts = query.split("|").map((x) => x.trim());
-  const ids: string[] = [];
+  const chips: QueryChipRef[] = [];
   const free: string[] = [];
   for (const p of parts) {
-    const m = ENTRY_PREFIX.exec(p);
-    if (m?.[1]) ids.push(m[1]);
-    else if (p !== "") free.push(p);
+    const plain = ENTRY_PREFIX.exec(p);
+    if (plain?.[1]) {
+      chips.push({ token: p, lookupId: plain[1] });
+    } else if (RESTRICTED_ENTRY_PREFIX.test(p) || MSA_PREFIX.test(p)) {
+      chips.push({ token: p, lookupId: p });
+    } else if (p !== "") {
+      free.push(p);
+    }
   }
-  return { ids, free: free.join(" | ") };
+  return { chips, free: free.join(" | ") };
 }
+
+/** Builds the query token for one sense pick per vern#293 owner rulings. */
+function tokenOfPick(row: LexiconSearchRow): string {
+  if (row.kind !== "root" && row.msaGuid) return `msa:${row.msaGuid}`;
+  if (row.kind === "root" && row.entryGuid && row.msaGuid)
+    return `entry:${row.entryGuid}:${row.msaGuid}`;
+  if (row.entryGuid) return `entry:${row.entryGuid}`;
+  if (row.msaGuid) return `msa:${row.msaGuid}`;
+  return row.form;
+}
+
+const suppressSearchDropdown = (v: string): boolean => {
+  const t = v.trim();
+  return t.includes("|") || /^(?:entry|msa|root\.class):/i.test(t);
+};
 
 export function SearchView({
   state,
@@ -424,6 +466,8 @@ export function SearchView({
   onExport,
   onTrace,
   onEntries,
+  onMorphemes,
+  onEntryGet,
 }: SearchViewProps) {
   const root = useRef<HTMLDivElement>(null);
   const runningNow = useRef(false);
@@ -445,10 +489,8 @@ export function SearchView({
   const initial = splitQuery(state.query);
   const [text, setText] = useState(initial.free);
   const [picked, setPicked] = useState<EntryChoice[]>([]);
-  const [options, setOptions] = useState<EntryChoice[]>([]);
   const [noLexicon, setNoLexicon] = useState(false);
   const [shown, setShown] = useState<Filter>({ confirmed: true, maybe: true, undecided: true });
-  const asked = useRef(0);
   const running = state.status === "running";
 
   const lookup = useRef(onEntries);
@@ -456,14 +498,19 @@ export function SearchView({
   const openRef = useRef(onOpen);
   openRef.current = onOpen;
   const open = useCallback((o: Occurrence) => openRef.current(o), []);
-  // A query that names entries shows their labels; the ids never reach the screen.
+  // A query that names entries or MSAs shows their labels; the ids never reach the screen.
   useEffect(() => {
     let live = true;
+    const { chips } = splitQuery(state.query);
     void Promise.all(
-      splitQuery(state.query).ids.map(async (id) => {
-        const found = await lookup.current({ id });
-        if (found === null) return { id, ...NO_LEXICON_ENTRY, lexicon: false };
-        return { ...(found[0] ?? { id, ...UNKNOWN_ENTRY }), lexicon: true };
+      chips.map(async ({ token, lookupId }) => {
+        const found = await lookup.current({ id: lookupId });
+        if (found === null) return { id: token, ...NO_LEXICON_ENTRY, lexicon: false };
+        const choice = found[0];
+        return {
+          ...(choice ? { ...choice, id: token } : { id: token, ...UNKNOWN_ENTRY }),
+          lexicon: true,
+        };
       }),
     ).then((found) => {
       if (!live) return;
@@ -489,27 +536,19 @@ export function SearchView({
     };
   }, [noMatch]);
 
-  const type = (value: string) => {
-    setText(value);
-    const mine = ++asked.current;
-    if (value.trim() === "" || value.includes("|") || /^\S+:/.test(value.trim())) {
-      setOptions([]);
-      return;
-    }
-    void onEntries({ text: value }).then((found) => {
-      if (mine !== asked.current) return;
-      setNoLexicon(found === null);
-      setOptions(found ?? []);
-    });
-  };
-  const choose = (c: EntryChoice) => {
-    asked.current++;
-    setPicked((p) => (p.some((x) => x.id === c.id) ? p : [...p, c]));
+  const chooseMorpheme = (row: LexiconSearchRow) => {
+    const token = tokenOfPick(row);
+    const choice: EntryChoice = {
+      id: token,
+      form: row.form,
+      category: row.category ?? "",
+      gloss: row.gloss ?? "",
+    };
+    setPicked((p) => (p.some((x) => x.id === token) ? p : [...p, choice]));
     setText("");
-    setOptions([]);
   };
   const query = [
-    ...picked.map((c) => `entry:${c.id}`),
+    ...picked.map((c) => (c.id.includes(":") ? c.id : `entry:${c.id}`)),
     ...(text.trim() === "" ? [] : [text.trim()]),
   ].join(" | ");
   const submit = () => {
@@ -565,17 +604,33 @@ export function SearchView({
               ))}
             </div>
           ) : null}
-          <Combobox
+          <MorphemePicker
             label="Query"
             value={text}
             placeholder="Morpheme or entry; or gloss, root.class:Verb  (separate with |)"
-            onChange={type}
+            onChange={setText}
+            onSearch={onMorphemes}
+            onPick={chooseMorpheme}
             onEnter={submit}
-            options={options.map((c) => ({ id: c.id, label: labelOf(c) }))}
-            onChoose={(opt) => {
-              const c = options.find((x) => x.id === opt.id);
-              if (c) choose(c);
-            }}
+            {...(onEntryGet ? { onEntryGet } : {})}
+            {...(state.ws ? { entryWs: state.ws } : {})}
+            {...(state.featureAbbreviations
+              ? { featureAbbreviations: state.featureAbbreviations }
+              : {})}
+            showFullFeatureNames={state.showFullFeatureNames ?? false}
+            {...(state.picker ? { seed: state.picker } : {})}
+            suppressDropdown={suppressSearchDropdown}
+            trailingAction={
+              running ? (
+                <Button variant="secondary" onClick={onCancel}>
+                  Cancel
+                </Button>
+              ) : (
+                <Button disabled={query === ""} onClick={submit}>
+                  Search
+                </Button>
+              )
+            }
           />
           {noLexicon ? (
             <Alert>
@@ -584,15 +639,6 @@ export function SearchView({
             </Alert>
           ) : null}
         </div>
-        {running ? (
-          <Button variant="secondary" onClick={onCancel}>
-            Cancel
-          </Button>
-        ) : (
-          <Button disabled={query === ""} onClick={submit}>
-            Search
-          </Button>
-        )}
       </div>
       {state.project ? <p className="vern-muted">Project {state.project}</p> : null}
       {state.status === "idle" ? <Alert>Type a query to search the workspace.</Alert> : null}

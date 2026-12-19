@@ -20,6 +20,8 @@ export type {
   EntryChoice,
   HostPush,
   Method,
+  MorphemeSearchParams,
+  MorphemeSearchReply,
   PanelState,
   RootAcceptFailure,
   RootAcceptItem,

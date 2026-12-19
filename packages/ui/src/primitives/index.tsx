@@ -82,7 +82,9 @@ export function IconButton({ icon, label, pressed, disabled, onClick }: IconButt
 
 export interface FieldToggle {
   /** Visible text, for example `Aa` or `.*`. */
-  text: string;
+  text?: string;
+  /** Optional codicon name, rendered instead of `text` when present. */
+  icon?: string;
   /** The accessible name and tooltip, for example `Match case`. */
   label: string;
   pressed: boolean;
@@ -141,7 +143,7 @@ export function TextField({
           aria-pressed={t.pressed}
           onClick={() => t.onToggle(!t.pressed)}
         >
-          {t.text}
+          {t.icon ? <Codicon name={t.icon} /> : t.text}
         </button>
       ))}
     </div>

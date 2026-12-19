@@ -1,4 +1,11 @@
-import type { Occurrence, WordAnalysis, WorkspaceOutcome } from "@vern/engine";
+import type {
+  FeatureAbbreviations,
+  LexiconMorphemeKind,
+  LexiconSearchOutcome,
+  Occurrence,
+  WordAnalysis,
+  WorkspaceOutcome,
+} from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 
 /** One word of a selection: light results carry only a status, full ones the morphs. */
@@ -81,6 +88,11 @@ export interface Api {
     params: { text: string } | { id: string } | { sample: true };
     result: EntryChoice[] | null;
   };
+  /** Find a Morpheme picker search backed by PanGloss `lexiconSearch`. */
+  "search.morphemes": {
+    params: MorphemeSearchParams;
+    result: MorphemeSearchReply;
+  };
   /** What the Root finder shows now. */
   "roots.current": { params: undefined; result: RootFinderState };
   /** A new filter (and optionally another language): cancels a run in flight, clears the rows and recounts the matching words. */
@@ -100,6 +112,27 @@ export interface Api {
   /** Reveal an occurrence in an editor. */
   "occurrence.open": { params: { occurrence: Occurrence }; result: null };
 }
+
+/** Parameters for `search.morphemes` (`MorphemePicker` -> `engine.lexiconSearch`). */
+export interface MorphemeSearchParams {
+  query: string;
+  kind?: LexiconMorphemeKind;
+  category?: string;
+  slot?: string;
+  matchCase?: boolean;
+  wholeWord?: boolean;
+  limit?: number;
+}
+
+/** Reply from `search.morphemes`, keeping errors and no-project explicit. */
+export type MorphemeSearchReply =
+  | {
+      kind: "ok";
+      outcome: LexiconSearchOutcome;
+      featureAbbreviations?: FeatureAbbreviations;
+    }
+  | { kind: "no-project" }
+  | { kind: "error"; message: string };
 
 /** How many entries the picker lists at most. */
 export const ENTRY_CHOICE_LIMIT = 12;
@@ -136,6 +169,14 @@ export interface SearchState {
   /** The folder the search reads, relative to its workspace folder; absent: the whole workspace. */
   scope?: string;
   project?: string;
+  /** Writing systems for EntryCard previews in the morpheme picker. */
+  ws?: WsInfo[];
+  /** Cached PanGloss `inventory.featureAbbreviations` for feature formatting and tooltips. */
+  featureAbbreviations?: FeatureAbbreviations;
+  /** Mirrors `vern.morphemes.showFullFeatureNames` (default false). */
+  showFullFeatureNames?: boolean;
+  /** Test-only seed to open the morpheme picker in integration screenshots. */
+  picker?: MorphemeSearchParams;
 }
 
 /** How far a running search has got. */
