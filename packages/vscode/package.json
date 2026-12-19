@@ -375,6 +375,11 @@
           "minimum": 1,
           "markdownDescription": "Most distinct vernacular words a morpheme search screens. Only words with a letter in the project's script count; English, code and numbers use none of it. Words past the limit are counted in the results."
         },
+        "vern.morphemes.showFullFeatureNames": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show the full name next to each standard feature abbreviation in morpheme pickers (instead of showing it only on hover)."
+        },
         "vern.words.maxWordforms": {
           "type": "number",
           "default": 20000,

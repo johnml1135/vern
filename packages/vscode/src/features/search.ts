@@ -4,11 +4,13 @@ import {
   DEFAULT_FILE_LIMITS,
   DEFAULT_SEARCH_LIMITS,
   exportSearch,
+  type FeatureAbbreviations,
   type FileCandidate,
   type FileOmissions,
   isSearchable,
   needsTrace,
   type Occurrence,
+  type PanGlossEngine,
   parseQueryText,
   type Result,
   type RoutedSearchDeps,
@@ -21,13 +23,14 @@ import {
   searchMostFrequent,
   searchWorkspaceStream,
   searchWorkspaceStreamRouted,
+  supportsOp,
   traceHits,
   vernacularFilter,
   type WorkspaceDeps,
   type WorkspaceOutcome,
 } from "@vern/engine";
 import type { CodeExtractors, Diagnostic } from "@vern/extract";
-import type { Api, Handlers, HostPush, SearchState } from "@vern/ui/host";
+import type { Api, Handlers, HostPush, MorphemeSearchReply, SearchState } from "@vern/ui/host";
 import * as vscode from "vscode";
 import { loadCodeExtractors } from "../code-extractors.ts";
 import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
@@ -39,10 +42,13 @@ import { entryChoices, SearchController } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { TraceQueue } from "../trace-queue.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
+import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SearchDeps {
   /** The engine (screens and confirms) and lexicon for the open project, or why there are none. */
   ensureSearch(): Promise<Result<WorkspaceDeps>>;
+  /** Full engine handle for `lexiconSearch` and `inventory` (`featureAbbreviations`). */
+  ensureEngine?(): Promise<Result<PanGlossEngine>>;
   /**
    * When more than one project is configured (`vern.grammarProjects`): the catalog, default and
    * per-project deps a routed search needs, less the file sources the feature supplies. Undefined:
@@ -52,6 +58,8 @@ export interface SearchDeps {
   session: ProjectSession;
   /** Language per span from every declared source (#20). */
   languages: LanguageHost;
+  /** Active keyboard cost table provider for fuzzy morpheme search scoring. */
+  keyboard?: SpellKeyboardFeature;
   rpcCalls: (keyof Api)[];
 }
 
@@ -59,6 +67,10 @@ export interface SearchFeature {
   state(): SearchState;
   /** Test only: each untraced parse of the next searches waits this long (ms), so a test can watch a slow search. 0 ends it. */
   slowParses(ms: number): void;
+  /** Run a Find a Morpheme search directly (for tests). */
+  searchMorphemes(params: Api["search.morphemes"]["params"]): Promise<MorphemeSearchReply>;
+  /** Test only: seed and open the Search view's MorphemePicker dropdown for screenshots. */
+  openMorphemePicker(params: Api["search.morphemes"]["params"] | undefined): void;
   /** Forgets the last search: its results, its places and its Problems. For a reload of the grammar (#327). */
   reset(): void;
   /**
@@ -459,10 +471,120 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     await openPlace(uri, range);
   }
 
+  /** Cached `inventory.featureAbbreviations` for the current open project copy; invalidated on `reset()`. */
+  let cachedFeatureAbbrs:
+    | { cachedPath: string; featureAbbreviations: FeatureAbbreviations | undefined }
+    | undefined;
+  let pickerSeed: Api["search.morphemes"]["params"] | undefined;
+
+  async function featureAbbreviationsOf(
+    engine: PanGlossEngine,
+  ): Promise<FeatureAbbreviations | undefined> {
+    const cachedPath = deps.session.project?.cachedPath;
+    if (!cachedPath) return undefined;
+    if (cachedFeatureAbbrs?.cachedPath === cachedPath)
+      return cachedFeatureAbbrs.featureAbbreviations;
+    if (!supportsOp(engine, "inventory")) return undefined;
+    const inv = await engine.inventory();
+    if (!inv.ok) return undefined;
+    cachedFeatureAbbrs = {
+      cachedPath,
+      featureAbbreviations: inv.value.featureAbbreviations,
+    };
+    return inv.value.featureAbbreviations;
+  }
+
+  function showFullFeatureNamesSetting(): boolean {
+    return vscode.workspace
+      .getConfiguration("vern")
+      .get<boolean>("morphemes.showFullFeatureNames", false);
+  }
+
+  function enrichedState(): SearchState {
+    const ws = deps.session.index?.ws();
+    const abbrs =
+      deps.session.project?.cachedPath &&
+      cachedFeatureAbbrs?.cachedPath === deps.session.project.cachedPath
+        ? cachedFeatureAbbrs.featureAbbreviations
+        : undefined;
+    return {
+      ...controller.state,
+      ...(ws ? { ws } : {}),
+      ...(abbrs ? { featureAbbreviations: abbrs } : {}),
+      ...(pickerSeed ? { picker: pickerSeed } : {}),
+      showFullFeatureNames: showFullFeatureNamesSetting(),
+    };
+  }
+
+  async function fullEngine(): Promise<Result<PanGlossEngine>> {
+    if (deps.ensureEngine) return deps.ensureEngine();
+    const s = await deps.ensureSearch();
+    return s.ok ? { ok: true, value: s.value.engine as PanGlossEngine } : s;
+  }
+
+  async function searchMorphemes(
+    params: Api["search.morphemes"]["params"],
+  ): Promise<MorphemeSearchReply> {
+    if (!deps.session.project) return { kind: "no-project" };
+    const engRes = await fullEngine();
+    if (!engRes.ok) {
+      if (engRes.error.code === "no_project") return { kind: "no-project" };
+      return { kind: "error", message: engRes.error.message };
+    }
+    const engine = engRes.value;
+    if (typeof engine.lexiconSearch !== "function") {
+      return { kind: "error", message: "this PanGloss does not support lexiconSearch" };
+    }
+    const featureAbbreviations = await featureAbbreviationsOf(engine);
+    const vernLang =
+      deps.session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id ??
+      deps.session.index?.ws().find((w) => w.kind === "vern")?.id;
+    const costTable =
+      vernLang && deps.keyboard ? await deps.keyboard.costTable(engine, vernLang) : undefined;
+    const res = await engine.lexiconSearch(params.query, {
+      ...(params.kind !== undefined ? { kind: params.kind } : {}),
+      ...(params.category !== undefined ? { category: params.category } : {}),
+      ...(params.slot !== undefined ? { slot: params.slot } : {}),
+      ...(params.matchCase !== undefined ? { matchCase: params.matchCase } : {}),
+      ...(params.wholeWord !== undefined ? { wholeWord: params.wholeWord } : {}),
+      ...(params.limit !== undefined ? { limit: params.limit } : {}),
+      ...(costTable !== undefined ? { costTable } : {}),
+    });
+    if (!res.ok) return { kind: "error", message: res.error.message };
+    return {
+      kind: "ok",
+      outcome: res.value,
+      ...(featureAbbreviations ? { featureAbbreviations } : {}),
+    };
+  }
+
+  async function hydrateEntries(
+    q: Api["search.entries"]["params"],
+  ): Promise<Api["search.entries"]["result"]> {
+    const direct = entryChoices(deps.session.index, q);
+    if (direct === null || direct.length > 0 || !("id" in q)) return direct;
+    // Added stems (`sup_*` / `pgl_*`) live in PanGloss's supplied lexicon, not ProjectIndex.
+    const rawId = /^entry:([^:\s]+)/.exec(q.id)?.[1] ?? q.id;
+    const engRes = await fullEngine();
+    if (!engRes.ok || typeof engRes.value.lexiconSearch !== "function") return direct;
+    const found = await engRes.value.lexiconSearch("", { kind: "root", limit: 500 });
+    if (!found.ok) return direct;
+    const row = found.value.rows.find((r) => r.entryGuid === rawId);
+    if (!row) return direct;
+    return [
+      {
+        id: q.id,
+        form: row.form,
+        category: row.category ?? "",
+        gloss: row.gloss ?? "",
+      },
+    ];
+  }
+
   const handlers: Handlers = {
     "search.current": () => {
       syncProject();
-      return controller.state;
+      return enrichedState();
     },
     "search.run": ({ query }) => {
       void runWithProgress(query);
@@ -484,7 +606,9 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       await traceShown(hits);
       return null;
     },
-    "search.entries": (q) => entryChoices(deps.session.index, q),
+    "search.entries": (q) => hydrateEntries(q),
+    "search.morphemes": (params) => searchMorphemes(params),
+    "entry.get": ({ id }) => deps.session.index?.entry(id),
     "occurrence.open": async ({ occurrence }) => {
       await open(occurrence);
       return null;
@@ -725,6 +849,11 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
 
   context.subscriptions.push(
     problems,
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("vern.morphemes.showFullFeatureNames")) {
+        void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
+      }
+    }),
     vscode.window.registerWebviewViewProvider(SEARCH_VIEW, provider, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
@@ -771,9 +900,16 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     slowParses: (ms) => {
       parseDelayMs = ms;
     },
-    state: () => controller.state,
+    searchMorphemes,
+    openMorphemePicker(params) {
+      pickerSeed = params;
+      void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);
+    },
+    state: () => enrichedState(),
     reset() {
       controller.reset();
+      cachedFeatureAbbrs = undefined;
+      pickerSeed = undefined;
       uris = new Map();
       openPaths = new Set();
       shown.clear();

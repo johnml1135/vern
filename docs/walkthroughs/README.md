@@ -3,6 +3,7 @@
 A walkthrough is the page a person reads to learn one thing Vern does: the steps they take, a picture of what they see at each step, and what to do when it does not go as planned. Every pull request that changes what a user sees or does ships one (see "Definition of done" in [AGENTS.md](../../AGENTS.md)). Write in the plain words of the person at the keyboard ([personas](../personas.md)), not the words of the code: a Writer has never heard of a "parse" or a "serve".
 
 - [Pick the sample grammar again, and search for the right thing](sample-and-search-hints.md)
+- [Find a morpheme by form, gloss, feature, or slot](find-a-morpheme.md)
 - [A slow word: "Still looking..." in the quick-fix menu](staged-suggest.md)
 - [Spell check a Tamil file](spell-check-tamil.md), the worked example to copy
 - [Spell check Markdown, USFM and other files](spell-check-more-files.md)

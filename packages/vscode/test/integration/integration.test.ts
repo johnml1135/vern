@@ -1784,4 +1784,75 @@ suite("vern integration on the tam sample", () => {
       300_000,
     );
   });
+
+  test("Find a Morpheme: lexiconSearch handles misspelled Tamil, gloss, feature, slot filter, <50ms latency, and renders the picker dropdown (#293)", async () => {
+    const misspelled = await api.searchMorphemes({ query: "நடந்த்" });
+    assert.strictEqual(misspelled.kind, "ok", JSON.stringify(misspelled));
+    assert.ok(misspelled.outcome.didYouMean, "misspelled Tamil query produces didYouMean");
+    assert.ok(
+      misspelled.outcome.rows.some(
+        (r) => r.form === "நடத்து" || r.form === misspelled.outcome.didYouMean,
+      ),
+      "misspelled Tamil query returns fuzzy suggestions",
+    );
+    assert.ok(
+      (misspelled.featureAbbreviations?.standard.length ?? 0) > 90,
+      "featureAbbreviations loaded from inventory",
+    );
+
+    const gloss = await api.searchMorphemes({ query: "past" });
+    assert.strictEqual(gloss.kind, "ok");
+    assert.ok(gloss.outcome.totalMatched > 0, "partial gloss 'past' finds morphemes");
+
+    const feat = await api.searchMorphemes({ query: "vform:inf" });
+    assert.strictEqual(feat.kind, "ok");
+    assert.ok(
+      feat.outcome.rows.some((r) => r.features?.includes("vform:inf")),
+      "feature label 'vform:inf' finds matching suffix",
+    );
+
+    const bySlot = await api.searchMorphemes({ query: "", slot: "medial-tense" });
+    assert.strictEqual(bySlot.kind, "ok");
+    assert.ok(bySlot.outcome.rows.length > 0);
+    for (const r of bySlot.outcome.rows) assert.strictEqual(r.slot, "medial-tense");
+
+    // Warm keystroke latency budget (< 50 ms)
+    for (const q of ["ச", "செ", "செல்", "past", "3SG"]) {
+      const t0 = performance.now();
+      const r = await api.searchMorphemes({ query: q, limit: 50 });
+      const ms = performance.now() - t0;
+      assert.strictEqual(r.kind, "ok");
+      console.log(`[integration] lexiconSearch("${q}") took ${ms.toFixed(1)} ms`);
+      assert.ok(ms < 50, `warm keystroke "${q}" took ${ms.toFixed(1)} ms (budget 50 ms)`);
+    }
+
+    // Setting vern.morphemes.showFullFeatureNames updates searchState live
+    await setSetting("morphemes.showFullFeatureNames", true);
+    assert.strictEqual(api.searchState().showFullFeatureNames, true);
+    await setSetting("morphemes.showFullFeatureNames", false);
+    assert.strictEqual(api.searchState().showFullFeatureNames, false);
+
+    // Capture light and dark screenshots of the Search view with the MorphemePicker dropdown open
+    const others = ["vern.words", "vern.rootFinder"];
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: others,
+      destinationId: "workbench.panel.markers",
+    });
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    await vscode.commands.executeCommand("vern.searchView.focus");
+    const callsBefore = api.rpcCalls.filter((c) => c === "search.morphemes").length;
+    api.openMorphemePicker({ query: "inff", limit: 8 });
+    await until(
+      () => api.rpcCalls.filter((c) => c === "search.morphemes").length > callsBefore,
+      "MorphemePicker to query search.morphemes for screenshot",
+      30_000,
+    );
+    await takeScreenshot("find-a-morpheme", { theme: "both", settleMs: 3000 });
+    api.openMorphemePicker(undefined);
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: others,
+      destinationId: "workbench.view.extension.vern",
+    });
+    await vscode.commands.executeCommand("workbench.view.extension.vern");
+  });
 });

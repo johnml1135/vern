@@ -35,6 +35,8 @@ function App() {
       onExport={(action) => void rpc.call("search.export", { action })}
       onTrace={(hits) => void rpc.call("search.trace", { hits })}
       onEntries={(q) => rpc.call("search.entries", q)}
+      onMorphemes={(params) => rpc.call("search.morphemes", params)}
+      onEntryGet={(id) => rpc.call("entry.get", { id })}
       onOpen={(occurrence) => void rpc.call("occurrence.open", { occurrence })}
     />
   );

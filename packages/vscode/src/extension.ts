@@ -15,7 +15,14 @@ import {
   wordListPath,
 } from "@vern/engine";
 import { openProject, ProjectIndex } from "@vern/fieldworks";
-import type { Api, EntryChoice, SearchState, SelectionState } from "@vern/ui/host";
+import type {
+  Api,
+  EntryChoice,
+  MorphemeSearchParams,
+  MorphemeSearchReply,
+  SearchState,
+  SelectionState,
+} from "@vern/ui/host";
 import * as vscode from "vscode";
 import {
   anyInside,
@@ -131,6 +138,10 @@ export interface VernApi {
   searchState(): SearchState;
   /** Test only: waits this long (ms) before each untraced parse of the next searches; 0 ends it. Does nothing outside ExtensionMode.Test. */
   slowSearchParses(ms: number): void;
+  /** Runs `search.morphemes` directly (for integration tests). */
+  searchMorphemes(params: MorphemeSearchParams): Promise<MorphemeSearchReply>;
+  /** Test only: opens the Search view's MorphemePicker dropdown with a seed query/filter. */
+  openMorphemePicker(params: MorphemeSearchParams | undefined): void;
   /** The Words view's current groups, filter and error (features/words.ts). */
   wordsView(): WordsView;
   /** The Words view's message line (the share, the language and the filter, then what the scan covered; #378). */
@@ -764,9 +775,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   }
   const search: SearchFeature = registerSearch(context, {
     ensureSearch,
+    ensureEngine: () => engineFor(),
     routing,
     session,
     languages,
+    keyboard: spellKeyboard,
     rpcCalls,
   });
 
@@ -1159,6 +1172,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     slowSearchParses: (ms) => {
       // A test hook: a production host ignores it.
       if (context.extensionMode === vscode.ExtensionMode.Test) search.slowParses(ms);
+    },
+    searchMorphemes: (params) => search.searchMorphemes(params),
+    openMorphemePicker: (params) => {
+      if (context.extensionMode === vscode.ExtensionMode.Test) search.openMorphemePicker(params);
     },
     wordsView: () => words.controller.view(),
     wordsMessage: () => words.message() as string | undefined,

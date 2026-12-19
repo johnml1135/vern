@@ -299,6 +299,32 @@ describe("entryChoices", () => {
     expect(entryChoices(index, { id: "zz" })).toEqual([]);
   });
 
+  it("hydrates entry:<id>:<msa> and msa:<id> to the matching sense", () => {
+    const multi: Entry = {
+      id: "e-multi",
+      headword: { id: "ta-" },
+      lexemeForm: { id: "ta-" },
+      morphType: {},
+      allomorphs: [],
+      entryRefs: [],
+      senses: [
+        { id: "s1", msaId: "m1", gloss: { en: "TA1" }, posAbbr: { en: "v" } },
+        { id: "s2", msaId: "m2", gloss: { en: "TA2" }, posAbbr: { en: "v" } },
+      ],
+    };
+    const multiIdx = {
+      entryIds: () => [multi.id],
+      entry: (id: string) => (id === multi.id ? multi : undefined),
+      ws: () => ws,
+    };
+    expect(entryChoices(multiIdx, { id: "entry:e-multi:m2" })).toEqual([
+      { id: "entry:e-multi:m2", form: "ta-", category: "v", gloss: "TA2" },
+    ]);
+    expect(entryChoices(multiIdx, { id: "msa:m2" })).toEqual([
+      { id: "msa:m2", form: "ta-", category: "v", gloss: "TA2" },
+    ]);
+  });
+
   it("is null, not empty, without an index, so the view can say no lexicon is loaded", () => {
     expect(entryChoices(undefined, { text: "ga" })).toBeNull();
     expect(entryChoices(undefined, { id: "g1" })).toBeNull();

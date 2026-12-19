@@ -180,10 +180,9 @@ const firstOf = (ms: MultiStr | undefined, list: readonly WsInfo[], kind: "vern"
   return Object.values(ms).find((t) => t !== "") ?? "";
 };
 
-function choiceOf(e: Entry, list: readonly WsInfo[]): EntryChoice {
-  const sense = e.senses[0];
+function choiceOf(e: Entry, list: readonly WsInfo[], sense = e.senses[0], id = e.id): EntryChoice {
   return {
-    id: e.id,
+    id,
     form: firstOf(e.headword, list, "vern") || firstOf(e.lexemeForm, list, "vern"),
     category: firstOf(sense?.posAbbr, list, "analysis"),
     gloss: firstOf(sense?.gloss, list, "analysis"),
@@ -192,7 +191,9 @@ function choiceOf(e: Entry, list: readonly WsInfo[]): EntryChoice {
 
 /**
  * The picker's entries: for typed text, those whose form starts with it, then whose first gloss starts with it,
- * then whose form contains it (ignoring case), at most `ENTRY_CHOICE_LIMIT`; for an id, that one entry. `null` when there is no project index: the view says no lexicon is loaded.
+ * then whose form contains it (ignoring case), at most `ENTRY_CHOICE_LIMIT`; for an id (`<entryId>`,
+ * `entry:<entryId>`, `entry:<entryId>:<msaId>`, or `msa:<msaId>`), that one entry/sense. `null` when there is
+ * no project index: the view says no lexicon is loaded.
  */
 export function entryChoices(
   index: EntryIndex | undefined,
@@ -215,8 +216,25 @@ export function entryChoices(
     return found.sort((a, b) => Number(plain(b)) - Number(plain(a)));
   }
   if ("id" in q) {
-    const e = index.entry(q.id);
-    return e ? [choiceOf(e, list)] : [];
+    const msaMatch = /^msa:([^:\s]+)$/.exec(q.id);
+    if (msaMatch?.[1]) {
+      const target = msaMatch[1].toLowerCase();
+      for (const id of index.entryIds()) {
+        const e = index.entry(id);
+        const sense = e?.senses.find((s) => s.msaId?.toLowerCase() === target);
+        if (e && sense) return [choiceOf(e, list, sense, q.id)];
+      }
+      return [];
+    }
+    const entryMatch = /^entry:([^:\s]+)(?::([^:\s]+))?$/.exec(q.id);
+    const entryId = entryMatch?.[1] ?? q.id;
+    const msaId = entryMatch?.[2]?.toLowerCase();
+    const e = index.entry(entryId);
+    if (!e) return [];
+    const sense = msaId
+      ? (e.senses.find((s) => s.msaId?.toLowerCase() === msaId) ?? e.senses[0])
+      : e.senses[0];
+    return [choiceOf(e, list, sense, q.id)];
   }
   const t = q.text.trim().toLowerCase();
   if (t === "") return [];
