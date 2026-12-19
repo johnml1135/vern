@@ -9,6 +9,8 @@ import type {
   CheckReply,
   CheckVerdict,
   EngineState,
+  GenerateOutcome,
+  GenerateRequest,
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
@@ -26,6 +28,8 @@ import type {
   StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
+  TemplatesOptions,
+  TemplatesOutcome,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -411,6 +415,22 @@ class PooledEngine implements PanGlossEngine {
       e.lexiconSearch
         ? e.lexiconSearch(query, opts)
         : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSearch")),
+    );
+  }
+
+  templates(pos?: string, opts?: TemplatesOptions): Promise<Result<TemplatesOutcome>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.templates
+        ? e.templates(pos, opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no templates")),
+    );
+  }
+
+  generate(req: GenerateRequest, opts?: RequestOptions): Promise<Result<GenerateOutcome>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.generate
+        ? e.generate(req, opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no generate")),
     );
   }
 

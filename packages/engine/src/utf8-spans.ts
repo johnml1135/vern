@@ -12,18 +12,16 @@ export function utf8ByteLength(text: string): number {
 }
 
 /**
- * Converts UTF-8 byte offsets `[start, end)` on NFC text into UTF-16 code-unit ranges for JS `string.slice()`.
+ * Converts UTF-8 byte offsets `[start, end)` on `text` into UTF-16 code-unit ranges for JS `string.slice()`.
  * Byte offsets landing mid-codepoint expand outward to whole code points so surrogate pairs are never split.
  */
-export function utf8SpansToUtf16(text: string, spans: readonly MatchedSpan[]): MatchedSpan[] {
+function convertUtf8Spans(text: string, spans: readonly MatchedSpan[]): MatchedSpan[] {
   if (spans.length === 0) return [];
-  const nfc = text.normalize("NFC");
-  // Build code-point boundary tables: byteStarts[k]..byteEnds[k] -> utf16Starts[k]..utf16Ends[k].
   const byteBounds: number[] = [0];
   const utf16Bounds: number[] = [0];
   let bytePos = 0;
-  for (let i = 0; i < nfc.length; ) {
-    const cp = nfc.codePointAt(i) ?? 0;
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i) ?? 0;
     const u16Len = cp > 0xffff ? 2 : 1;
     const u8Len = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4;
     bytePos += u8Len;
@@ -35,8 +33,7 @@ export function utf8SpansToUtf16(text: string, spans: readonly MatchedSpan[]): M
 
   const byteToUtf16Start = (b: number): number => {
     if (b <= 0) return 0;
-    if (b >= totalBytes) return nfc.length;
-    // Largest boundary <= b (floor to code-point start).
+    if (b >= totalBytes) return text.length;
     let lo = 0;
     let hi = byteBounds.length - 1;
     while (lo < hi) {
@@ -49,8 +46,7 @@ export function utf8SpansToUtf16(text: string, spans: readonly MatchedSpan[]): M
 
   const byteToUtf16End = (b: number): number => {
     if (b <= 0) return 0;
-    if (b >= totalBytes) return nfc.length;
-    // Smallest boundary >= b (ceil to code-point end).
+    if (b >= totalBytes) return text.length;
     let lo = 0;
     let hi = byteBounds.length - 1;
     while (lo < hi) {
@@ -71,4 +67,20 @@ export function utf8SpansToUtf16(text: string, spans: readonly MatchedSpan[]): M
     if (end > start) out.push({ start, end });
   }
   return out;
+}
+
+/**
+ * Converts UTF-8 byte offsets `[start, end)` on NFC text (e.g. `lexiconSearch.matchedSpans`)
+ * into UTF-16 code-unit ranges for JS `string.slice()`.
+ */
+export function utf8SpansToUtf16(text: string, spans: readonly MatchedSpan[]): MatchedSpan[] {
+  return convertUtf8Spans(text.normalize("NFC"), spans);
+}
+
+/**
+ * Converts UTF-8 byte offsets `[start, end)` on an exact string (e.g. NFD `generate.morphSpans`
+ * offsets into `surface.normalized ?? surface.surface`) without changing normalization.
+ */
+export function utf8OffsetsToUtf16(text: string, spans: readonly MatchedSpan[]): MatchedSpan[] {
+  return convertUtf8Spans(text, spans);
 }

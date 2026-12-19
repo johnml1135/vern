@@ -19,6 +19,8 @@ import type {
   CostTable,
   EngineState,
   FeatureAbbreviations,
+  GenerateOutcome,
+  GenerateRequest,
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
@@ -43,6 +45,8 @@ import type {
   StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
+  TemplatesOptions,
+  TemplatesOutcome,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -118,6 +122,15 @@ export interface FakeEngineData {
     query: string,
     opts?: LexiconSearchOptions,
   ) => LexiconSearchOutcome | Result<LexiconSearchOutcome>;
+  /** Fixture or handler for `templates` (`#1309`). */
+  templates?:
+    | TemplatesOutcome
+    | Record<string, TemplatesOutcome>
+    | ((pos?: string, opts?: TemplatesOptions) => TemplatesOutcome | Result<TemplatesOutcome>);
+  /** Fixture or handler for `generate`. */
+  generate?:
+    | GenerateOutcome
+    | ((req: GenerateRequest, opts?: RequestOptions) => GenerateOutcome | Result<GenerateOutcome>);
   /** What `ready.diagnostics` holds (import warnings with their codes). Absent: none. */
   diagnostics?: ReadyDiagnostic[];
   /** Leave `lexicon` out of the capabilities, as a PanGloss that predates the op. */
@@ -185,6 +198,8 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.lexiconRows !== undefined || this.#data.lexiconSearch !== undefined
           ? ["lexiconSearch"]
           : []),
+        ...(this.#data.templates !== undefined ? ["templates"] : []),
+        ...(this.#data.generate !== undefined ? ["generate"] : []),
         ...(this.#data.noWordLists ? [] : ["wordLists"]),
         ...(this.#data.stems
           ? [
@@ -568,6 +583,56 @@ export class FakeEngine implements PanGlossEngine {
         counts,
       },
     };
+  }
+
+  /** How many `templates` calls reached this fake. */
+  templatesCalls: (string | undefined)[] = [];
+
+  async templates(pos?: string, opts: TemplatesOptions = {}): Promise<Result<TemplatesOutcome>> {
+    this.templatesCalls.push(pos);
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (opts.signal?.aborted) return fail("cancelled", "templates cancelled");
+    if (pos === "") return fail("bad_request", "templates pos cannot be empty");
+    const t = this.#data.templates;
+    if (t === undefined) return fail("unsupported_op", "this fake has no templates");
+    if (typeof t === "function") {
+      const res = t(pos, opts);
+      return "ok" in res ? res : { ok: true, value: res };
+    }
+    if ("templates" in t && Array.isArray(t.templates)) {
+      return { ok: true, value: t as TemplatesOutcome };
+    }
+    const map = t as Record<string, TemplatesOutcome>;
+    const key = pos ?? "";
+    const found = map[key] ?? map[""];
+    if (!found) return fail("bad_request", `unknown pos ${pos}`);
+    return { ok: true, value: found };
+  }
+
+  /** Every `generate` request sent to this fake. */
+  readonly generateCalls: GenerateRequest[] = [];
+
+  async generate(
+    req: GenerateRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<GenerateOutcome>> {
+    this.generateCalls.push(req);
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    const effective = opts.signal ?? req.signal;
+    if (effective?.aborted) return fail("cancelled", "generate cancelled");
+    if (req.attestedWords !== undefined && req.attestedWordsFile !== undefined) {
+      return fail(
+        "bad_request",
+        "generate takes at most one of attestedWords and attestedWordsFile",
+      );
+    }
+    const g = this.#data.generate;
+    if (g === undefined) return fail("unsupported_op", "this fake has no generate");
+    if (typeof g === "function") {
+      const res = g(req, opts);
+      return "ok" in res ? res : { ok: true, value: res };
+    }
+    return { ok: true, value: g };
   }
 
   async lexicon(doc: LexiconDocument, opts: RequestOptions = {}): Promise<Result<LexiconReport>> {

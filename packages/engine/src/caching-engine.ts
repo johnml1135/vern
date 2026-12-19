@@ -8,6 +8,8 @@ import type {
   CheckReply,
   CheckVerdict,
   EngineState,
+  GenerateOutcome,
+  GenerateRequest,
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
@@ -25,6 +27,8 @@ import type {
   StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
+  TemplatesOptions,
+  TemplatesOutcome,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -63,6 +67,7 @@ export class CachingEngine implements PanGlossEngine {
   readonly #cache = new Map<string, WordAnalysis>();
   readonly #inflight = new Map<string, Promise<Result<WordAnalysis>>>();
   readonly #screens = new Map<string, ScreenResult>();
+  readonly #templates = new Map<string, TemplatesOutcome>();
   #grammar: string | undefined;
 
   constructor(inner: PanGlossEngine, opts: { limit?: number } = {}) {
@@ -154,6 +159,37 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no lexiconSearch"));
   }
 
+  /** Inflectional templates are fixed per grammar (`lexicon` never changes them); cached per `(identity, pos ?? "")`. */
+  async templates(pos?: string, opts?: TemplatesOptions): Promise<Result<TemplatesOutcome>> {
+    if (!this.#inner.templates) {
+      return fail("unsupported_op", "this engine has no templates");
+    }
+    const identity = this.#identity();
+    const bounded =
+      opts?.signal !== undefined ||
+      opts?.maxWork !== undefined ||
+      opts?.wordTimeoutMs !== undefined ||
+      opts?.maxMemMib !== undefined;
+    if (identity === undefined || bounded || pos === "") {
+      return this.#inner.templates(pos, opts);
+    }
+    const key = pos ?? "";
+    const hit = this.#templates.get(key);
+    if (hit) return { ok: true, value: structuredClone(hit) };
+    const r = await this.#inner.templates(pos, opts);
+    if (r.ok && identity === this.#identity()) {
+      this.#templates.set(key, structuredClone(r.value));
+    }
+    return r;
+  }
+
+  /** `generate` depends on user-selected morphemes and attested lists; always passed through uncached. */
+  generate(req: GenerateRequest, opts?: RequestOptions): Promise<Result<GenerateOutcome>> {
+    return this.#inner.generate
+      ? this.#inner.generate(req, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no generate"));
+  }
+
   /** A new lexicon changes what parses, so every remembered analysis and screen is dropped with it. */
   async lexicon(doc: LexiconDocument, opts?: RequestOptions): Promise<Result<LexiconReport>> {
     const r = await this.#inner.lexicon(doc, opts);
@@ -189,6 +225,7 @@ export class CachingEngine implements PanGlossEngine {
     this.#screens.clear();
     this.#cache.clear();
     this.#inflight.clear();
+    this.#templates.clear();
     this.#grammar = undefined;
   }
 
@@ -228,6 +265,7 @@ export class CachingEngine implements PanGlossEngine {
       this.#screens.clear();
       this.#cache.clear();
       this.#inflight.clear();
+      this.#templates.clear();
       this.#grammar = id;
     }
     return id;

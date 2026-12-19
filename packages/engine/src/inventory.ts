@@ -26,11 +26,11 @@ const bad = (message: string): { ok: false; error: EngineError } => ({
 const isRef = (v: unknown): v is AuthoredRef =>
   isObj(v) && typeof v.id === "string" && typeof v.label === "string";
 
-const isFeature = (v: unknown): v is CanonicalFeature => {
+export const isCanonicalFeature = (v: unknown): v is CanonicalFeature => {
   if (!isObj(v) || !isRef(v.feature) || !isObj(v.value)) return false;
   const { symbolic, complex } = v.value;
   if (Array.isArray(symbolic)) return symbolic.every(isRef);
-  return Array.isArray(complex) && complex.every(isFeature);
+  return Array.isArray(complex) && complex.every(isCanonicalFeature);
 };
 
 function mapClass(raw: unknown): StemClassEntry | undefined {
@@ -42,7 +42,7 @@ function mapClass(raw: unknown): StemClassEntry | undefined {
     typeof raw.entryCount !== "number" ||
     !(raw.pos === undefined || raw.pos === null || isRef(raw.pos)) ||
     !Array.isArray(raw.features) ||
-    !raw.features.every(isFeature) ||
+    !raw.features.every(isCanonicalFeature) ||
     !Array.isArray(raw.mpr) ||
     !raw.mpr.every(isRef)
   )

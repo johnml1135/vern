@@ -776,3 +776,164 @@ export interface StemsOptions extends RequestOptions {
   /** Stems per word, 1 or more (a stem lists all its classes); absent asks for every choice found within the deadline. */
   limit?: number;
 }
+
+/** Slot placement zone in a PanGloss inflectional template (`#1309`). */
+export type SlotZone = "prefix" | "suffix" | "unspecified";
+
+/** Resolved POS echoed by `templates(pos)` when a filter POS was given. */
+export interface TemplatePos {
+  guid?: string;
+  abbreviation: string;
+  name?: string;
+}
+
+/** One affix entry inside a `TemplateSlot` (`templates` op, PanGloss v0.46.0 `#1309`). */
+export interface TemplateAffix {
+  ruleId: string;
+  entryGuid?: string;
+  senseGuid?: string;
+  msaGuid?: string;
+  forms: string[];
+  gloss?: string;
+  features: CanonicalFeature[];
+}
+
+/** One slot in a `TemplateEntry`. */
+export interface TemplateSlot {
+  guid?: string;
+  name: string;
+  optional: boolean;
+  zone: SlotZone;
+  affixes: TemplateAffix[];
+}
+
+/** One inflectional template returned by `templates`. */
+export interface TemplateEntry {
+  guid?: string;
+  name: string;
+  final: boolean;
+  slots: TemplateSlot[];
+}
+
+export interface TemplatesOptions extends RequestOptions {
+  maxWork?: number;
+  wordTimeoutMs?: number;
+  maxMemMib?: number;
+}
+
+export interface TemplatesOutcome {
+  pos?: TemplatePos;
+  templates: TemplateEntry[];
+}
+
+/** FieldWorks MSA class accepted by PanGloss `generate` (`v0.46.0`). */
+export type GenerateMsaClass =
+  | "MoStemMsa"
+  | "MoInflAffMsa"
+  | "MoDerivAffMsa"
+  | "MoUnclassifiedAffixMsa";
+
+export interface GenerateMorphemeRef {
+  entryGuid: string;
+  msaGuid: string;
+  msaClass: GenerateMsaClass;
+  formGuid?: string;
+}
+
+export interface GenerateRequest extends RequestOptions {
+  root: GenerateMorphemeRef & { msaClass: "MoStemMsa" };
+  morphemes: GenerateMorphemeRef[];
+  trace?: boolean;
+  maxSeeds?: number;
+  maxTraceSteps?: number;
+  maxWork?: number;
+  wordTimeoutMs?: number;
+  maxMemMib?: number;
+  attestedWords?: string[];
+  attestedWordsFile?: string;
+}
+
+export interface GenerateLimits {
+  generationCap: number;
+  maxSeeds: number;
+  maxTraceSteps: number;
+}
+
+export interface GenerateRuleRef {
+  kind: string | null;
+  id: string | null;
+  name: string | null;
+  guid: string | null;
+}
+
+export interface GenerateStep {
+  stratum: string;
+  rule: GenerateRuleRef;
+  input: string;
+  output: string;
+  subrule?: number | null;
+}
+
+export interface GenerateSpanRun {
+  segments: [number, number];
+  offsets: [number, number] | null;
+}
+
+export interface GenerateMorphemeSpan {
+  item: number;
+  spans: GenerateSpanRun[] | null;
+  reason: string | null;
+  rule: GenerateRuleRef | null;
+}
+
+export interface GenerateUnattributedSpan {
+  segments: [number, number];
+  offsets: [number, number] | null;
+  reason: string;
+  rule: GenerateRuleRef | null;
+}
+
+export interface GenerateMorphSpans {
+  derivations: number;
+  segmentCount: number;
+  morphemes: GenerateMorphemeSpan[];
+  unattributed: GenerateUnattributedSpan[];
+}
+
+export interface GenerateSurface {
+  surface: string;
+  derivations: number;
+  attested?: boolean | null;
+  steps?: GenerateStep[];
+  stepsUnresolved?: boolean;
+  alternatives?: GenerateStep[][];
+  normalized?: string | null;
+  morphSpans?: GenerateMorphSpans[];
+}
+
+export interface GenerateAllomorph {
+  role: "root" | "nonHead" | "rule";
+  entryGuid: string | null;
+  msaGuid: string | null;
+  allomorphId: number | null;
+  formGuid: string | null;
+  shape: string | null;
+  ruleName: string | null;
+}
+
+export interface GenerateSeed {
+  seedKey: string;
+  allomorphs: GenerateAllomorph[];
+  surfaces: GenerateSurface[];
+  traceTruncated: boolean;
+}
+
+export interface GenerateOutcome {
+  complete: boolean;
+  stopReason: string | null;
+  workUnits: number;
+  seedChoices: number;
+  traceSteps: number;
+  limits: GenerateLimits;
+  seeds: GenerateSeed[];
+}

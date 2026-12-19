@@ -1,6 +1,7 @@
 import { statSync } from "node:fs";
 import type { ConfigLimits } from "./config/types.ts";
 import { type PanGlossEngine, supportsOp } from "./engine.ts";
+import { mapGenerate } from "./generate.ts";
 import { fail } from "./internal/util.ts";
 import { mapInventory } from "./inventory.ts";
 import { mapKeyboardCostTable } from "./keyboard/map.ts";
@@ -15,6 +16,7 @@ import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheckReply, mapSuggest } from "./spell/map.ts";
 import { mapWordLists } from "./spell/word-lists-map.ts";
 import { mapStemPreview, mapStems } from "./stems.ts";
+import { mapTemplates } from "./templates.ts";
 import { mapFull, mapLight, mapReadings } from "./trace-details.ts";
 import type {
   AnalyzeOptions,
@@ -23,6 +25,8 @@ import type {
   CheckVerdict,
   EngineError,
   EngineState,
+  GenerateOutcome,
+  GenerateRequest,
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
@@ -41,6 +45,8 @@ import type {
   StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
+  TemplatesOptions,
+  TemplatesOutcome,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -743,6 +749,86 @@ export class ServeEngine implements PanGlossEngine {
         requestOptions(opts),
       );
       return mapLexiconSearch(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async templates(pos?: string, opts: TemplatesOptions = {}): Promise<Result<TemplatesOutcome>> {
+    if (pos === "") return fail("bad_request", "templates pos cannot be empty");
+    if (opts.signal?.aborted) return fail("cancelled", "templates cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "templates"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list templates in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "templates",
+        {
+          ...(pos !== undefined ? { pos } : {}),
+          ...(opts.maxWork !== undefined ? { maxWork: opts.maxWork } : {}),
+          ...(opts.wordTimeoutMs !== undefined ? { wordTimeoutMs: opts.wordTimeoutMs } : {}),
+          ...(opts.maxMemMib !== undefined ? { maxMemMib: opts.maxMemMib } : {}),
+        },
+        requestOptions(opts),
+      );
+      return mapTemplates(reply);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async generate(
+    req: GenerateRequest,
+    opts: RequestOptions = {},
+  ): Promise<Result<GenerateOutcome>> {
+    if (req.attestedWords !== undefined && req.attestedWordsFile !== undefined) {
+      return fail(
+        "bad_request",
+        "generate takes at most one of attestedWords and attestedWordsFile",
+      );
+    }
+    const effectiveOpts: RequestOptions = {
+      ...(req.signal ? { signal: req.signal } : {}),
+      ...(req.lane ? { lane: req.lane } : {}),
+      ...opts,
+    };
+    if (effectiveOpts.signal?.aborted) return fail("cancelled", "generate cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "generate"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list generate in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "generate",
+        {
+          request: {
+            schemaVersion: 1,
+            root: req.root,
+            morphemes: req.morphemes,
+          },
+          ...(req.trace !== undefined ? { trace: req.trace } : {}),
+          ...(req.maxSeeds !== undefined ? { maxSeeds: req.maxSeeds } : {}),
+          ...(req.maxTraceSteps !== undefined ? { maxTraceSteps: req.maxTraceSteps } : {}),
+          ...(req.maxWork !== undefined ? { maxWork: req.maxWork } : {}),
+          ...(req.wordTimeoutMs !== undefined ? { wordTimeoutMs: req.wordTimeoutMs } : {}),
+          ...(req.maxMemMib !== undefined ? { maxMemMib: req.maxMemMib } : {}),
+          ...(req.attestedWords !== undefined ? { attestedWords: req.attestedWords } : {}),
+          ...(req.attestedWordsFile !== undefined
+            ? { attestedWordsFile: req.attestedWordsFile }
+            : {}),
+        },
+        requestOptions(effectiveOpts),
+      );
+      return mapGenerate(reply);
     } catch (e) {
       return this.#failed(client, e);
     }

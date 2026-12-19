@@ -5,6 +5,8 @@ import type {
   CheckReply,
   CheckVerdict,
   EngineState,
+  GenerateOutcome,
+  GenerateRequest,
   InventoryOutcome,
   KeyboardCostTable,
   KeyboardCostTableRequest,
@@ -22,6 +24,8 @@ import type {
   StemsOutcome,
   SuggestOptions,
   SuggestOutcome,
+  TemplatesOptions,
+  TemplatesOutcome,
   WordAnalysis,
   WordListsReport,
   WordListsRequest,
@@ -123,6 +127,16 @@ export interface PanGlossEngine {
    * supplied stems by form, allomorph, citationForm, gloss or feature with facet counts and fuzzy suggestions.
    */
   lexiconSearch?(query: string, opts?: LexiconSearchOptions): Promise<Result<LexiconSearchOutcome>>;
+  /**
+   * PanGloss serve op `templates` (v0.46.0, #1309): inflectional templates and slot-grouped affixes,
+   * optionally filtered by FieldWorks POS GUID, abbreviation, or name.
+   */
+  templates?(pos?: string, opts?: TemplatesOptions): Promise<Result<TemplatesOutcome>>;
+  /**
+   * PanGloss serve op `generate` (v0.46.0): synthesizes surface words from authored root + morpheme
+   * identities, with optional derivation traces and `morphSpans`.
+   */
+  generate?(req: GenerateRequest, opts?: RequestOptions): Promise<Result<GenerateOutcome>>;
   /**
    * PanGloss serve op `wordLists` (v0.45.0, #1328): replaces one language's accepted and ignored words, sent as a
    * `pangloss-word-lists/v2` document. An empty document clears the language. The language must be one the project holds

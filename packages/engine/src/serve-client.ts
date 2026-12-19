@@ -138,6 +138,18 @@ const KNOWN_FIELDS: Record<string, readonly string[]> = {
   ],
   wordLists: ["document", "path"],
   keyboardCostTable: ["layout", "language", "kmx", "keyboardId", "keyboardVersion"],
+  templates: ["pos", "maxWork", "wordTimeoutMs", "maxMemMib"],
+  generate: [
+    "request",
+    "trace",
+    "maxSeeds",
+    "maxTraceSteps",
+    "maxWork",
+    "wordTimeoutMs",
+    "maxMemMib",
+    "attestedWords",
+    "attestedWordsFile",
+  ],
 };
 
 /** serve discards a request line longer than this (newline excluded) and answers `request_too_large` with a null id. */
@@ -145,7 +157,7 @@ export const MAX_REQUEST_LINE_BYTES = 1_048_576;
 
 /**
  * Fields of the objects nested in a request, by op and path (`[]` is an array item): no narrower than
- * PanGloss v0.39.25's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject).
+ * PanGloss v0.46.0's pangloss-service.schema.json (CheckItem, CheckRun, ScreenQuery, ScreenQueryObject, Generate).
  * Only these paths are walked, so a `suggest` costTable is never visited. Add a path when vern sends a new one.
  */
 const NESTED_FIELDS: Record<string, readonly string[]> = {
@@ -153,6 +165,9 @@ const NESTED_FIELDS: Record<string, readonly string[]> = {
   "check.checks[].runs[]": ["text", "language"],
   "screen.queries[]": ["name", "objects"],
   "screen.queries[].objects[]": ["kind", "id", "mayBeAbsent"],
+  "generate.request": ["schemaVersion", "root", "morphemes"],
+  "generate.request.root": ["entryGuid", "msaGuid", "msaClass", "formGuid"],
+  "generate.request.morphemes[]": ["entryGuid", "msaGuid", "msaClass", "formGuid"],
 };
 
 /** The nested fields serve refuses when empty (`bad_request`), by path. */
