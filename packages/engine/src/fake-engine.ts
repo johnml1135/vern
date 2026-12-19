@@ -603,8 +603,7 @@ export class FakeEngine implements PanGlossEngine {
       return { ok: true, value: t as TemplatesOutcome };
     }
     const map = t as Record<string, TemplatesOutcome>;
-    const key = pos ?? "";
-    const found = map[key] ?? map[""];
+    const found = pos !== undefined ? map[pos] : map[""];
     if (!found) return fail("bad_request", `unknown pos ${pos}`);
     return { ok: true, value: found };
   }

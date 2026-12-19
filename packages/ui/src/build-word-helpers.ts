@@ -48,7 +48,9 @@ function affixMatchesSlot(
 
 /**
  * Ranks and groups template slots for the `+` affix picker:
- * predicted next slots (continuing a matching template in slot order) appear first.
+ * predicted next slots (continuing a matching template in inner-to-outer order) appear first.
+ * Prefix slots are walked inner-to-outer (reverse of surface order) and suffix slots forward,
+ * with independent cursors matching `BuildWordController`'s inner-to-outer `affixes` list.
  */
 export function predictTemplateSlots(
   templates: TemplatesOutcome | undefined,
@@ -63,36 +65,72 @@ export function predictTemplateSlots(
   let order = 0;
 
   for (const tmpl of templates.templates) {
-    // Match current affix chips monotonically against this template's slots.
-    let cursor = 0;
+    // Partition into inner-to-outer prefix slots (reversed surface order) and suffix/unspecified slots.
+    const prefixSlots = tmpl.slots.filter((s) => s.zone === "prefix").reverse();
+    const suffixSlots = tmpl.slots.filter((s) => s.zone !== "prefix");
+
+    let prefixCursor = 0;
+    let suffixCursor = 0;
     let matchedAll = true;
+
     for (const chip of affixes) {
-      let foundAt = -1;
-      for (let i = cursor; i < tmpl.slots.length; i++) {
-        if (affixMatchesSlot(chip, tmpl.slots[i]?.affixes ?? [])) {
-          foundAt = i;
-          break;
+      const tryPrefix = () => {
+        for (let i = prefixCursor; i < prefixSlots.length; i++) {
+          if (affixMatchesSlot(chip, prefixSlots[i]?.affixes ?? [])) return i;
+        }
+        return -1;
+      };
+      const trySuffix = () => {
+        for (let i = suffixCursor; i < suffixSlots.length; i++) {
+          if (affixMatchesSlot(chip, suffixSlots[i]?.affixes ?? [])) return i;
+        }
+        return -1;
+      };
+
+      if (chip.kind === "prefix") {
+        const idx = tryPrefix();
+        if (idx >= 0) {
+          prefixCursor = idx + 1;
+          continue;
+        }
+      } else {
+        const sIdx = trySuffix();
+        if (sIdx >= 0) {
+          suffixCursor = sIdx + 1;
+          continue;
+        }
+        const pIdx = tryPrefix();
+        if (pIdx >= 0) {
+          prefixCursor = pIdx + 1;
+          continue;
         }
       }
-      if (foundAt < 0) {
-        matchedAll = false;
-        break;
-      }
-      cursor = foundAt + 1;
+      matchedAll = false;
+      break;
     }
 
+    const nextSet = new Set<(typeof tmpl.slots)[number]>();
     if (matchedAll) {
-      for (let i = cursor; i < tmpl.slots.length; i++) {
-        const s = tmpl.slots[i];
-        if (s && !s.optional) missingRequired.add(s.name);
+      for (let i = prefixCursor; i < prefixSlots.length; i++) {
+        const s = prefixSlots[i];
+        if (s) {
+          nextSet.add(s);
+          if (!s.optional) missingRequired.add(s.name);
+        }
+      }
+      for (let i = suffixCursor; i < suffixSlots.length; i++) {
+        const s = suffixSlots[i];
+        if (s) {
+          nextSet.add(s);
+          if (!s.optional) missingRequired.add(s.name);
+        }
       }
     }
 
-    for (let i = 0; i < tmpl.slots.length; i++) {
-      const slot = tmpl.slots[i];
+    for (const slot of tmpl.slots) {
       if (!slot || slot.affixes.length === 0) continue;
       const key = slot.guid ?? slot.name;
-      const isNext = matchedAll && i >= cursor;
+      const isNext = nextSet.has(slot);
       const existing = byKey.get(key);
       if (existing) {
         if (isNext) existing.predictedNext = true;

@@ -24,6 +24,7 @@ import type {
   MorphemeSearchParams,
   MorphemeSearchReply,
 } from "./protocol.ts";
+import { defaultVern } from "./ws-text.tsx";
 import "./primitives/theme.css";
 import "./BuildWordView.css";
 
@@ -75,6 +76,40 @@ function renderRuleSteps(steps: readonly GenerateStep[], labelPrefix: string) {
   );
 }
 
+function hasSurfaceTrace(s: GenerateSurface): boolean {
+  return Boolean(
+    (s.steps && s.steps.length > 0) ||
+      (s.alternatives && s.alternatives.length > 0) ||
+      s.stepsUnresolved,
+  );
+}
+
+function renderSurfaceTrace(s: GenerateSurface, keyPrefix: string) {
+  const altKeys = uniqueKeys(
+    (s.alternatives ?? []).map(
+      (alt) => `${keyPrefix}:${alt.map((st) => formatRuleName(st.rule)).join(">")}`,
+    ),
+  );
+  return (
+    <>
+      {s.steps && s.steps.length > 0 ? renderRuleSteps(s.steps, keyPrefix) : null}
+      {s.alternatives && s.alternatives.length > 0
+        ? s.alternatives.map((alt, aIdx) => (
+            <div key={altKeys[aIdx]}>
+              <div>Alternative {aIdx + 1}:</div>
+              {renderRuleSteps(alt, `${altKeys[aIdx]}`)}
+            </div>
+          ))
+        : null}
+      {s.stepsUnresolved ? (
+        <div className="vern-bw-trace-unresolved">
+          Derivation steps unresolved within trace budget.
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function BuildWordView({
   state,
   onSetRoot,
@@ -95,15 +130,20 @@ export function BuildWordView({
   const [failedAttempts, setFailedAttempts] = useState<Set<string>>(() => new Set());
   const chipSeq = useRef(0);
   const [settledResetKey, setSettledResetKey] = useState(state.resetKey);
+  const [settledRootKey, setSettledRootKey] = useState(state.root?.key);
 
   if (settledResetKey !== state.resetKey) {
     setSettledResetKey(state.resetKey);
+    setSettledRootKey(state.root?.key);
     setRootDraft("");
     setAffixDraft("");
     setPickerOpen(false);
     setAddedStemNote(undefined);
     setCopiedSurface(undefined);
     setFailedAttempts(new Set());
+  } else if (settledRootKey !== state.root?.key) {
+    setSettledRootKey(state.root?.key);
+    setAffixDraft("");
   }
 
   const nextKey = (entryGuid: string, msaGuid: string) =>
@@ -168,6 +208,7 @@ export function BuildWordView({
     () => predictTemplateSlots(state.templates, state.affixes),
     [state.templates, state.affixes],
   );
+  const vernWs = useMemo(() => defaultVern(state.ws ?? []), [state.ws]);
 
   if (state.availability === "no-project") {
     return (
@@ -213,6 +254,7 @@ export function BuildWordView({
       ...(row.features !== undefined ? { features: row.features } : {}),
     });
     setRootDraft("");
+    setAffixDraft("");
     setPickerOpen(true);
   };
 
@@ -445,6 +487,7 @@ export function BuildWordView({
               <section className="vern-bw-affix-picker" aria-label="Affix picker">
                 <div className="vern-bw-affix-search">
                   <MorphemePicker
+                    key={`${state.root.key}:${state.root.category ?? ""}`}
                     value={affixDraft}
                     onChange={setAffixDraft}
                     onSearch={onSearchMorphemes}
@@ -566,7 +609,11 @@ export function BuildWordView({
                   return (
                     <div key={entry.key} className="vern-bw-surface-card">
                       <div className="vern-bw-surface-row">
-                        <span className="vern-bw-surface-text" lang="ta">
+                        <span
+                          className="vern-bw-surface-text"
+                          lang={vernWs?.id || undefined}
+                          dir={vernWs?.rtl ? "rtl" : undefined}
+                        >
                           {entry.surface.surface}
                         </span>
                         {entry.surface.attested === true ? (
@@ -636,6 +683,14 @@ export function BuildWordView({
                           Allomorphs: {describeAllomorphs(entry.allomorphs)}
                         </div>
                       ) : null}
+                      {hasSurfaceTrace(entry.surface) ? (
+                        <details className="vern-bw-trace">
+                          <summary>Rule trace</summary>
+                          <div className="vern-bw-trace-body">
+                            {renderSurfaceTrace(entry.surface, entry.key)}
+                          </div>
+                        </details>
+                      ) : null}
                     </div>
                   );
                 })}
@@ -684,34 +739,11 @@ export function BuildWordView({
                             Seed <code>{seed.seedKey}</code>: {describeAllomorphs(seed.allomorphs)}
                             {seed.traceTruncated ? " (trace truncated)" : ""}
                           </div>
-                          {seed.surfaces.map((s, sIdx) => {
-                            const altKeys = uniqueKeys(
-                              (s.alternatives ?? []).map(
-                                (alt) =>
-                                  `${seed.seedKey}:${alt.map((st) => formatRuleName(st.rule)).join(">")}`,
-                              ),
-                            );
-                            return (
-                              <div key={surfKeys[sIdx]}>
-                                {s.steps && s.steps.length > 0
-                                  ? renderRuleSteps(s.steps, `${seed.seedKey}-${surfKeys[sIdx]}`)
-                                  : null}
-                                {s.alternatives && s.alternatives.length > 0
-                                  ? s.alternatives.map((alt, aIdx) => (
-                                      <div key={altKeys[aIdx]}>
-                                        <div>Alternative {aIdx + 1}:</div>
-                                        {renderRuleSteps(alt, `${altKeys[aIdx]}`)}
-                                      </div>
-                                    ))
-                                  : null}
-                                {s.stepsUnresolved ? (
-                                  <div className="vern-bw-trace-unresolved">
-                                    Derivation steps unresolved within trace budget.
-                                  </div>
-                                ) : null}
-                              </div>
-                            );
-                          })}
+                          {seed.surfaces.map((s, sIdx) => (
+                            <div key={surfKeys[sIdx]}>
+                              {renderSurfaceTrace(s, `${seed.seedKey}-${surfKeys[sIdx]}`)}
+                            </div>
+                          ))}
                         </div>
                       );
                     })}

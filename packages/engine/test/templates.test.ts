@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CachingEngine,
   createRouter,
@@ -196,6 +196,10 @@ describe("CachingEngine, PooledEngine, and FakeEngine templates", () => {
     const r1 = await cached.templates("v");
     expect(r1.ok && r1.value.templates[0]?.name).toBe("T-V");
 
+    // Verify FakeEngine returns bad_request for unknown non-empty pos instead of falling back to ""
+    const missing = await inner.templates("noun");
+    expect(!missing.ok && missing.error.code).toBe("bad_request");
+
     // Also test with cacheable grammar identity via ServeEngine + FakePangloss
     const serve = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     try {
@@ -211,7 +215,18 @@ describe("CachingEngine, PooledEngine, and FakeEngine templates", () => {
       const c = await ce.templates("v");
       expect(c.ok && c.value.templates).toHaveLength(1);
 
+      // Verify ce.clear() drops the memoized templates entry so the next call hits the inner engine again
+      const spy = vi.spyOn(serve, "templates").mockResolvedValue({
+        ok: true,
+        value: structuredClone(sample),
+      });
+      expect(await ce.templates("v")).toEqual(b);
+      expect(spy).toHaveBeenCalledTimes(0);
+
       ce.clear();
+      const d = await ce.templates("v");
+      expect(d).toEqual({ ok: true, value: sample });
+      expect(spy).toHaveBeenCalledTimes(1);
     } finally {
       await serve.dispose();
     }

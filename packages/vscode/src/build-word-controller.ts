@@ -192,63 +192,70 @@ export class BuildWordController {
     const ac = new AbortController();
     this.#inflight = ac;
 
-    const engRes = await this.#deps.engine();
-    if (seq !== this.#runSeq || ac.signal.aborted) return;
-    if (!engRes.ok) {
-      this.#generating = false;
-      this.#error = engRes.error.message;
-      this.#deps.changed();
-      return;
-    }
-    const engine = engRes.value;
-    if (typeof engine.generate !== "function" || !supportsOp(engine, "generate")) {
-      this.#generating = false;
-      this.#availability = "no-generate";
-      this.#deps.changed();
-      return;
-    }
-    this.#availability = "ready";
-
-    const projectKey = this.#deps.projectKey();
-    if (projectKey !== this.#templatesProjectKey) {
-      this.#cachedTemplates.clear();
-      this.#templatesProjectKey = projectKey;
-    }
-
-    // Load featureAbbreviations once per project copy
-    if (
-      projectKey &&
-      this.#cachedAbbrs?.projectKey !== projectKey &&
-      supportsOp(engine, "inventory")
-    ) {
-      const inv = await engine.inventory({ signal: ac.signal });
+    try {
+      const engRes = await this.#deps.engine();
       if (seq !== this.#runSeq || ac.signal.aborted) return;
-      if (inv.ok) {
-        this.#cachedAbbrs = {
-          projectKey,
-          featureAbbreviations: inv.value.featureAbbreviations,
-        };
+      if (!engRes.ok) {
+        this.#generating = false;
+        this.#error = engRes.error.message;
+        this.#deps.changed();
+        return;
       }
-    }
+      const engine = engRes.value;
+      if (typeof engine.generate !== "function" || !supportsOp(engine, "generate")) {
+        this.#generating = false;
+        this.#availability = "no-generate";
+        this.#deps.changed();
+        return;
+      }
+      this.#availability = "ready";
 
-    // Load templates for root.category (cached per projectKey + pos)
-    const pos = this.#root.category;
-    const cacheKey = pos ?? "";
-    const cachedTmpl = this.#cachedTemplates.get(cacheKey);
-    if (cachedTmpl) {
-      this.#templates = cachedTmpl;
-    } else if (typeof engine.templates === "function" && supportsOp(engine, "templates")) {
-      const tmpls = await engine.templates(pos, { signal: ac.signal });
+      const projectKey = this.#deps.projectKey();
+      if (projectKey !== this.#templatesProjectKey) {
+        this.#cachedTemplates.clear();
+        this.#templatesProjectKey = projectKey;
+      }
+
+      // Load featureAbbreviations once per project copy
+      if (
+        projectKey &&
+        this.#cachedAbbrs?.projectKey !== projectKey &&
+        supportsOp(engine, "inventory")
+      ) {
+        const inv = await engine.inventory({ signal: ac.signal });
+        if (seq !== this.#runSeq || ac.signal.aborted) return;
+        if (inv.ok) {
+          this.#cachedAbbrs = {
+            projectKey,
+            featureAbbreviations: inv.value.featureAbbreviations,
+          };
+        }
+      }
+
+      // Load templates for root.category (cached per projectKey + pos; coerce "" -> undefined)
+      const pos = this.#root.category || undefined;
+      const cacheKey = pos ?? "";
+      const cachedTmpl = this.#cachedTemplates.get(cacheKey);
+      if (cachedTmpl) {
+        this.#templates = cachedTmpl;
+      } else if (typeof engine.templates === "function" && supportsOp(engine, "templates")) {
+        const tmpls = await engine.templates(pos, { signal: ac.signal });
+        if (seq !== this.#runSeq || ac.signal.aborted) return;
+        if (tmpls.ok) {
+          this.#cachedTemplates.set(cacheKey, tmpls.value);
+          this.#templates = tmpls.value;
+        } else {
+          this.#templatesError = tmpls.error.message;
+        }
+      }
+
+      await this.#runGenerate(engine, index, seq, ac.signal);
+    } catch (err) {
       if (seq !== this.#runSeq || ac.signal.aborted) return;
-      if (tmpls.ok) {
-        this.#cachedTemplates.set(cacheKey, tmpls.value);
-        this.#templates = tmpls.value;
-      } else {
-        this.#templatesError = tmpls.error.message;
-      }
+      this.#generating = false;
+      this.#error = err instanceof Error ? err.message : String(err);
+      this.#deps.changed();
     }
-
-    await this.#runGenerate(engine, index, seq, ac.signal);
   }
 
   async setAffixes(affixes: BuildWordMorpheme[]): Promise<void> {
@@ -276,23 +283,30 @@ export class BuildWordController {
     const ac = new AbortController();
     this.#inflight = ac;
 
-    const engRes = await this.#deps.engine();
-    if (seq !== this.#runSeq || ac.signal.aborted) return;
-    if (!engRes.ok) {
-      this.#generating = false;
-      this.#error = engRes.error.message;
-      this.#deps.changed();
-      return;
-    }
-    const engine = engRes.value;
-    if (typeof engine.generate !== "function" || !supportsOp(engine, "generate")) {
-      this.#generating = false;
-      this.#availability = "no-generate";
-      this.#deps.changed();
-      return;
-    }
+    try {
+      const engRes = await this.#deps.engine();
+      if (seq !== this.#runSeq || ac.signal.aborted) return;
+      if (!engRes.ok) {
+        this.#generating = false;
+        this.#error = engRes.error.message;
+        this.#deps.changed();
+        return;
+      }
+      const engine = engRes.value;
+      if (typeof engine.generate !== "function" || !supportsOp(engine, "generate")) {
+        this.#generating = false;
+        this.#availability = "no-generate";
+        this.#deps.changed();
+        return;
+      }
 
-    await this.#runGenerate(engine, index, seq, ac.signal);
+      await this.#runGenerate(engine, index, seq, ac.signal);
+    } catch (err) {
+      if (seq !== this.#runSeq || ac.signal.aborted) return;
+      this.#generating = false;
+      this.#error = err instanceof Error ? err.message : String(err);
+      this.#deps.changed();
+    }
   }
 
   async #runGenerate(
@@ -313,35 +327,44 @@ export class BuildWordController {
     const itemToChip = [-1, ...reversed.map((_, idx) => this.#affixes.length - 1 - idx)];
     const attestedWords = this.#deps.warmAttestedWords();
 
-    const res = await engine.generate(
-      {
-        root: {
-          entryGuid: this.#root.entryGuid,
-          msaGuid: this.#root.msaGuid,
-          msaClass: "MoStemMsa",
+    try {
+      const res = await engine.generate(
+        {
+          root: {
+            entryGuid: this.#root.entryGuid,
+            msaGuid: this.#root.msaGuid,
+            msaClass: "MoStemMsa",
+          },
+          morphemes: reversed.map((a) => ({
+            entryGuid: a.entryGuid,
+            msaGuid: a.msaGuid,
+            msaClass: a.msaClass ?? resolveMsaClass(index, a.msaGuid, "MoInflAffMsa"),
+          })),
+          trace: true,
+          ...(attestedWords && attestedWords.length > 0 ? { attestedWords } : {}),
         },
-        morphemes: reversed.map((a) => ({
-          entryGuid: a.entryGuid,
-          msaGuid: a.msaGuid,
-          msaClass: a.msaClass ?? resolveMsaClass(index, a.msaGuid, "MoInflAffMsa"),
-        })),
-        trace: true,
-        ...(attestedWords && attestedWords.length > 0 ? { attestedWords } : {}),
-      },
-      { signal },
-    );
+        { signal },
+      );
 
-    if (seq !== this.#runSeq || signal.aborted) return;
-    this.#generating = false;
-    if (res.ok) {
-      this.#outcome = res.value;
-      this.#itemToChip = itemToChip;
-      this.#error = undefined;
-    } else {
+      if (seq !== this.#runSeq || signal.aborted) return;
+      this.#generating = false;
+      if (res.ok) {
+        this.#outcome = res.value;
+        this.#itemToChip = itemToChip;
+        this.#error = undefined;
+      } else {
+        this.#outcome = undefined;
+        this.#itemToChip = undefined;
+        this.#error = res.error.message;
+      }
+      this.#deps.changed();
+    } catch (err) {
+      if (seq !== this.#runSeq || signal.aborted) return;
+      this.#generating = false;
       this.#outcome = undefined;
       this.#itemToChip = undefined;
-      this.#error = res.error.message;
+      this.#error = err instanceof Error ? err.message : String(err);
+      this.#deps.changed();
     }
-    this.#deps.changed();
   }
 }

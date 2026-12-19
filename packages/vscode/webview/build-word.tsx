@@ -23,15 +23,16 @@ function App() {
   }, [refresh]);
   if (error) return <p role="alert">{error}</p>;
   if (!state) return <p>Loading...</p>;
+  const onFail = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   return (
     <BuildWordView
       state={state}
-      onSetRoot={(root) => void rpc.call("buildWord.setRoot", { root })}
-      onSetAffixes={(affixes) => void rpc.call("buildWord.setAffixes", { affixes })}
+      onSetRoot={(root) => void rpc.call("buildWord.setRoot", { root }).catch(onFail)}
+      onSetAffixes={(affixes) => void rpc.call("buildWord.setAffixes", { affixes }).catch(onFail)}
       onSearchMorphemes={(params) => rpc.call("search.morphemes", params)}
       onEntryGet={(id) => rpc.call("entry.get", { id })}
-      onCopy={(text) => void rpc.call("buildWord.copy", { text })}
-      onSearchWord={(query) => void rpc.call("buildWord.search", { query })}
+      onCopy={(text) => void rpc.call("buildWord.copy", { text }).catch(onFail)}
+      onSearchWord={(query) => void rpc.call("buildWord.search", { query }).catch(onFail)}
     />
   );
 }

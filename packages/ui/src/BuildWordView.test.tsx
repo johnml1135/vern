@@ -234,6 +234,100 @@ describe("build-word helpers", () => {
     expect(missingRequiredSlots).toEqual(["terminal-PNG"]);
   });
 
+  it("ranks predicted next slots independently for prefix-only and prefix+suffix templates (inner-to-outer)", () => {
+    const prefixTemplates: TemplatesOutcome = {
+      pos: { abbreviation: "v", name: "Verb" },
+      templates: [
+        {
+          name: "T-PRE-SUF",
+          final: true,
+          slots: [
+            {
+              name: "subject",
+              optional: false,
+              zone: "prefix",
+              affixes: [
+                {
+                  ruleId: "r-sm",
+                  entryGuid: "e-sm",
+                  msaGuid: "m-sm",
+                  forms: ["ni-"],
+                  gloss: "1SG",
+                  features: [],
+                },
+              ],
+            },
+            {
+              name: "tense",
+              optional: false,
+              zone: "prefix",
+              affixes: [
+                {
+                  ruleId: "r-tm",
+                  entryGuid: "e-tm",
+                  msaGuid: "m-tm",
+                  forms: ["na-"],
+                  gloss: "PRS",
+                  features: [],
+                },
+              ],
+            },
+            {
+              name: "final-vowel",
+              optional: false,
+              zone: "suffix",
+              affixes: [
+                {
+                  ruleId: "r-fv",
+                  entryGuid: "e-fv",
+                  msaGuid: "m-fv",
+                  forms: ["-a"],
+                  gloss: "FV",
+                  features: [],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const tmChip: BuildWordMorpheme = {
+      key: "p1",
+      entryGuid: "e-tm",
+      msaGuid: "m-tm",
+      form: "na-",
+      gloss: "PRS",
+      kind: "prefix",
+    };
+    const fvChip: BuildWordMorpheme = {
+      key: "s1",
+      entryGuid: "e-fv",
+      msaGuid: "m-fv",
+      form: "-a",
+      gloss: "FV",
+      kind: "suffix",
+    };
+
+    // Inner prefix (tense) selected -> outer prefix (subject) and suffix (final-vowel) remain predicted & missing
+    const afterPrefix = predictTemplateSlots(prefixTemplates, [tmChip]);
+    expect(afterPrefix.groups.find((g) => g.name === "subject")?.predictedNext).toBe(true);
+    expect(afterPrefix.groups.find((g) => g.name === "tense")?.predictedNext).toBe(false);
+    expect(afterPrefix.groups.find((g) => g.name === "final-vowel")?.predictedNext).toBe(true);
+    expect(afterPrefix.missingRequiredSlots).toEqual(["subject", "final-vowel"]);
+
+    // Adding suffix after inner prefix keeps outer prefix predicted (independent cursors)
+    const afterBoth = predictTemplateSlots(prefixTemplates, [tmChip, fvChip]);
+    expect(afterBoth.groups.find((g) => g.name === "subject")?.predictedNext).toBe(true);
+    expect(afterBoth.groups.find((g) => g.name === "final-vowel")?.predictedNext).toBe(false);
+    expect(afterBoth.missingRequiredSlots).toEqual(["subject"]);
+
+    // Adding suffix first still keeps both prefix slots predicted
+    const afterSuffixFirst = predictTemplateSlots(prefixTemplates, [fvChip]);
+    expect(afterSuffixFirst.groups.find((g) => g.name === "tense")?.predictedNext).toBe(true);
+    expect(afterSuffixFirst.groups.find((g) => g.name === "subject")?.predictedNext).toBe(true);
+    expect(afterSuffixFirst.missingRequiredSlots).toEqual(["tense", "subject"]);
+  });
+
   it("maps itemToChip offsets into colour-coded surface pieces", () => {
     const surf = generatedOutcome.seeds[0]?.surfaces[0];
     if (!surf) throw new Error("missing fixture surface");
@@ -583,5 +677,218 @@ describe("BuildWordView", () => {
       />,
     );
     expect(screen.queryByLabelText("Affix picker")).toBeNull();
+  });
+
+  it("supports HTML5 drag-and-drop chip reorder, empty-affix Search, trace steps/alternatives/unresolved, dynamic lang, and root switch category reset", async () => {
+    const onSetAffixes = vi.fn();
+    const onSearchWord = vi.fn();
+    const onSearchMorphemes = vi.fn(async () => okSearch([]));
+
+    const { container, rerender } = render(
+      <BuildWordView
+        state={{
+          availability: "ready",
+          ws: [{ id: "ta", kind: "vern", rtl: false, isDefault: true, ldml: "project" }],
+          root: rootChip,
+          affixes: [pstChip, m3Chip],
+          templates,
+          outcome: generatedOutcome,
+          itemToChip: [-1, 1, 0],
+        }}
+        onSetRoot={vi.fn()}
+        onSetAffixes={onSetAffixes}
+        onSearchMorphemes={onSearchMorphemes}
+        onCopy={vi.fn()}
+        onSearchWord={onSearchWord}
+        defaultPickerOpen
+      />,
+    );
+
+    // Dynamic lang attribute comes from state.ws default vernacular, not hardcoded
+    const surfEl = screen.getByText("சென்றான்");
+    expect(surfEl.getAttribute("lang")).toBe("ta");
+
+    // HTML5 drag-and-drop reorder: drag chip index 1 (m3Chip) onto chip index 0 (pstChip)
+    const items = screen.getAllByRole("listitem");
+    const dataTransfer = {
+      effectAllowed: "",
+      setData: vi.fn(),
+      getData: () => "1",
+    };
+    fireEvent.dragStart(items[2] as HTMLElement, { dataTransfer });
+    fireEvent.dragOver(items[1] as HTMLElement, { dataTransfer });
+    fireEvent.drop(items[1] as HTMLElement, { dataTransfer });
+    expect(onSetAffixes).toHaveBeenCalledWith([m3Chip, pstChip]);
+
+    // Type in affix search and then switch root from verb ('v') to noun ('n'): affix search clears and category updates
+    const affixInput = screen.getByLabelText("Search affixes") as HTMLInputElement;
+    fireEvent.change(affixInput, { target: { value: "pst" } });
+    expect(affixInput.value).toBe("pst");
+
+    const nounRoot: BuildWordMorpheme = {
+      key: "root-n1",
+      entryGuid: "e-man",
+      msaGuid: "m-man",
+      msaClass: "MoStemMsa",
+      form: "மனிதன்",
+      gloss: "man",
+      category: "n",
+      kind: "root",
+    };
+    rerender(
+      <BuildWordView
+        state={{
+          availability: "ready",
+          ws: [{ id: "sw", kind: "vern", rtl: false, isDefault: true, ldml: "project" }],
+          root: nounRoot,
+          affixes: [],
+          outcome: {
+            complete: true,
+            stopReason: null,
+            workUnits: 10,
+            seedChoices: 1,
+            traceSteps: 2,
+            limits: { generationCap: 50_000_000, maxSeeds: 10_000, maxTraceSteps: 50_000 },
+            seeds: [
+              {
+                seedKey: "r0/p0",
+                traceTruncated: false,
+                allomorphs: [],
+                surfaces: [{ surface: "மனிதன்", derivations: 1 }],
+              },
+            ],
+          },
+        }}
+        onSetRoot={vi.fn()}
+        onSetAffixes={onSetAffixes}
+        onSearchMorphemes={onSearchMorphemes}
+        onCopy={vi.fn()}
+        onSearchWord={onSearchWord}
+        defaultPickerOpen
+      />,
+    );
+
+    expect(container.querySelector(".vern-bw-surface-text")?.getAttribute("lang")).toBe("sw");
+    const newAffixInput = screen.getByLabelText("Search affixes") as HTMLInputElement;
+    expect(newAffixInput.value).toBe("");
+    fireEvent.change(newAffixInput, { target: { value: "pl" } });
+    expect(onSearchMorphemes).toHaveBeenLastCalledWith(
+      expect.objectContaining({ category: "n", query: "pl" }),
+    );
+
+    // Empty-affix Search for this word queries just the root
+    fireEvent.click(screen.getByRole("button", { name: "Search for this word" }));
+    expect(onSearchWord).toHaveBeenCalledWith("entry:e-man:m-man");
+
+    // Trace <details> renders steps, alternatives, and stepsUnresolved
+    rerender(
+      <BuildWordView
+        state={{
+          availability: "ready",
+          root: nounRoot,
+          affixes: [],
+          outcome: {
+            complete: true,
+            stopReason: null,
+            workUnits: 5,
+            seedChoices: 1,
+            traceSteps: 3,
+            limits: { generationCap: 50_000_000, maxSeeds: 10_000, maxTraceSteps: 50_000 },
+            seeds: [
+              {
+                seedKey: "r0/p0",
+                traceTruncated: true,
+                allomorphs: [],
+                surfaces: [],
+              },
+              {
+                seedKey: "r1/p0",
+                traceTruncated: false,
+                allomorphs: [],
+                surfaces: [
+                  {
+                    surface: "மனிதன்",
+                    derivations: 2,
+                    steps: [
+                      {
+                        stratum: "Morphology",
+                        rule: { kind: "morph", id: "r-a", name: "RuleA", guid: null },
+                        input: "a",
+                        output: "b",
+                      },
+                    ],
+                    alternatives: [
+                      [
+                        {
+                          stratum: "Surface",
+                          rule: { kind: "rewrite", id: "r-b", name: "RuleB", guid: null },
+                          input: "b",
+                          output: "c",
+                        },
+                      ],
+                    ],
+                    stepsUnresolved: true,
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+        onSetRoot={vi.fn()}
+        onSetAffixes={onSetAffixes}
+        onSearchMorphemes={onSearchMorphemes}
+        onCopy={vi.fn()}
+        onSearchWord={onSearchWord}
+      />,
+    );
+    expect(screen.getByText("Rule trace")).toBeTruthy();
+    expect(screen.getByText("RuleA")).toBeTruthy();
+    expect(screen.getByText("Alternative 1:")).toBeTruthy();
+    expect(screen.getByText("RuleB")).toBeTruthy();
+    expect(screen.getByText("Derivation steps unresolved within trace budget.")).toBeTruthy();
+    // Test 0-surface failure trace as well:
+    rerender(
+      <BuildWordView
+        state={{
+          availability: "ready",
+          root: nounRoot,
+          affixes: [],
+          outcome: {
+            complete: false,
+            stopReason: "work_limit",
+            workUnits: 5,
+            seedChoices: 1,
+            traceSteps: 3,
+            limits: { generationCap: 50_000_000, maxSeeds: 10_000, maxTraceSteps: 50_000 },
+            seeds: [
+              {
+                seedKey: "r0/p0",
+                traceTruncated: true,
+                allomorphs: [
+                  {
+                    role: "root",
+                    entryGuid: "e",
+                    msaGuid: "m",
+                    allomorphId: 1,
+                    formGuid: "f",
+                    shape: "x",
+                    ruleName: null,
+                  },
+                ],
+                surfaces: [],
+              },
+            ],
+          },
+        }}
+        onSetRoot={vi.fn()}
+        onSetAffixes={onSetAffixes}
+        onSearchMorphemes={onSearchMorphemes}
+        onCopy={vi.fn()}
+        onSearchWord={onSearchWord}
+      />,
+    );
+    expect(screen.getByRole("alert").textContent).toContain("work-step limit");
+    expect(screen.getByText(/trace truncated/)).toBeTruthy();
+    expect(screen.getByText(/Stop: work_limit/)).toBeTruthy();
   });
 });

@@ -54,17 +54,19 @@ export function register(context: vscode.ExtensionContext, deps: BuildWordDeps):
   const handlers: Handlers = {
     "buildWord.current": () => controller.state(),
     "buildWord.setRoot": ({ root }) => {
-      void controller.setRoot(root);
+      void controller.setRoot(root).catch(() => undefined);
       return null;
     },
     "buildWord.setAffixes": ({ affixes }) => {
       const index = deps.session.index;
-      void controller.setAffixes(
-        affixes.map((a) => ({
-          ...a,
-          msaClass: a.msaClass ?? resolveMsaClass(index, a.msaGuid, "MoInflAffMsa"),
-        })),
-      );
+      void controller
+        .setAffixes(
+          affixes.map((a) => ({
+            ...a,
+            msaClass: a.msaClass ?? resolveMsaClass(index, a.msaGuid, "MoInflAffMsa"),
+          })),
+        )
+        .catch(() => undefined);
       return null;
     },
     "buildWord.copy": async ({ text }) => {

@@ -148,4 +148,97 @@ describe("BuildWordController", () => {
     expect(ctrl.state().featureAbbreviations).toBeUndefined();
     expect(ctrl.state().resetKey).toBe(1);
   });
+
+  it("ignores stale concurrent setRoot/setAffixes results and recovers from unexpected rejections", async () => {
+    let resolveSlow!: (v: GenerateOutcome) => void;
+    let call = 0;
+    const engine = new FakeEngine({
+      analyses: {},
+      known: [],
+      templates: { "": templates, v: templates },
+      generate: () => outcome,
+    });
+    await engine.loadProject("/p");
+
+    // Override generate with a slow first response and a fast second response
+    const origGen = engine.generate.bind(engine);
+    engine.generate = (async (req, opts) => {
+      call++;
+      if (call === 1) {
+        const val = await new Promise<GenerateOutcome>((r) => {
+          resolveSlow = r;
+        });
+        return { ok: true, value: val };
+      }
+      return origGen(req, opts);
+    }) as typeof engine.generate;
+
+    const ctrl = new BuildWordController({
+      hasProject: () => true,
+      projectKey: () => "/cache/p",
+      ws: () => [],
+      engine: async () => ({ ok: true, value: engine }),
+      index: () => undefined,
+      warmAttestedWords: () => undefined,
+      showFullFeatureNames: () => false,
+      changed: () => {},
+    });
+
+    const p1 = ctrl.setRoot({
+      key: "r1",
+      entryGuid: "e-go",
+      msaGuid: "m-go",
+      form: "செல்",
+      category: "v",
+    });
+    // Wait a tick so call 1 reaches engine.generate
+    await new Promise((r) => setTimeout(r, 10));
+
+    // Superseded by setAffixes before call 1 finishes
+    const p2 = ctrl.setAffixes([
+      { key: "a1", entryGuid: "e-pst", msaGuid: "m-pst", form: "-ற", gloss: "PST" },
+    ]);
+    await p2;
+    expect(ctrl.state().affixes).toHaveLength(1);
+    expect(ctrl.state().generating).toBe(false);
+
+    // Resolving the stale call 1 must not clobber call 2's state
+    resolveSlow({ ...outcome, workUnits: 999 });
+    await p1;
+    expect(ctrl.state().outcome?.workUnits).toBe(100);
+    expect(ctrl.state().affixes).toHaveLength(1);
+
+    // Empty category string "" is coerced to undefined so templates does not fail with bad_request
+    await ctrl.setRoot({
+      key: "r2",
+      entryGuid: "e-go",
+      msaGuid: "m-go",
+      form: "செல்",
+      category: "",
+    });
+    expect(ctrl.state().templatesError).toBeUndefined();
+
+    // Unexpected rejection in engine() clears generating flag and surfaces error
+    const failing = new BuildWordController({
+      hasProject: () => true,
+      projectKey: () => "/cache/p",
+      ws: () => [],
+      engine: async () => {
+        throw new Error("boom");
+      },
+      index: () => undefined,
+      warmAttestedWords: () => undefined,
+      showFullFeatureNames: () => false,
+      changed: () => {},
+    });
+    await failing.setRoot({
+      key: "r3",
+      entryGuid: "e-go",
+      msaGuid: "m-go",
+      form: "செல்",
+      category: "v",
+    });
+    expect(failing.state().generating).toBe(false);
+    expect(failing.state().error).toBe("boom");
+  });
 });
