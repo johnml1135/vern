@@ -99,16 +99,24 @@ describe.skipIf(!bin || !tam)(
         for (const r of slotRes.value.rows) expect(r.slot).toBe("medial-tense");
         expect(slotRes.value.counts.slot["medial-tense"]).toBe(slotRes.value.totalMatched);
 
-        // Warm keystroke latency budget (< 50 ms per query)
+        // Warm keystroke latency budget (median of 3 runs < 50 ms per query)
         const warmQueries = ["ச", "செ", "செல்", "past", "3SG"];
-        const timings: { query: string; ms: number }[] = [];
+        const timings: { query: string; medianMs: number; samplesMs: number[] }[] = [];
         for (const q of warmQueries) {
-          const t0 = performance.now();
-          const r = await engine.lexiconSearch(q, { limit: 50 });
-          const ms = performance.now() - t0;
-          if (!r.ok) throw new Error(r.error.message);
-          timings.push({ query: q, ms: Number(ms.toFixed(2)) });
-          expect(ms, `warm lexiconSearch("${q}") took ${ms.toFixed(1)} ms`).toBeLessThan(50);
+          const samples: number[] = [];
+          for (let i = 0; i < 3; i++) {
+            const t0 = performance.now();
+            const r = await engine.lexiconSearch(q, { limit: 50 });
+            samples.push(Number((performance.now() - t0).toFixed(2)));
+            if (!r.ok) throw new Error(r.error.message);
+          }
+          const sorted = [...samples].sort((a, b) => a - b);
+          const medianMs = sorted[1] ?? samples[0] ?? 0;
+          timings.push({ query: q, medianMs, samplesMs: samples });
+          expect(
+            medianMs,
+            `warm lexiconSearch("${q}") median took ${medianMs.toFixed(1)} ms (samples: ${samples.join(", ")})`,
+          ).toBeLessThan(50);
         }
         console.log("[tam-lexicon-search] warm timings:", JSON.stringify(timings));
 

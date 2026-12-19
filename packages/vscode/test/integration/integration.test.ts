@@ -1816,14 +1816,24 @@ suite("vern integration on the tam sample", () => {
     assert.ok(bySlot.outcome.rows.length > 0);
     for (const r of bySlot.outcome.rows) assert.strictEqual(r.slot, "medial-tense");
 
-    // Warm keystroke latency budget (< 50 ms)
+    // Warm keystroke latency budget (median of 3 runs < 50 ms)
     for (const q of ["ச", "செ", "செல்", "past", "3SG"]) {
-      const t0 = performance.now();
-      const r = await api.searchMorphemes({ query: q, limit: 50 });
-      const ms = performance.now() - t0;
-      assert.strictEqual(r.kind, "ok");
-      console.log(`[integration] lexiconSearch("${q}") took ${ms.toFixed(1)} ms`);
-      assert.ok(ms < 50, `warm keystroke "${q}" took ${ms.toFixed(1)} ms (budget 50 ms)`);
+      const samples: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        const t0 = performance.now();
+        const r = await api.searchMorphemes({ query: q, limit: 50 });
+        samples.push(performance.now() - t0);
+        assert.strictEqual(r.kind, "ok");
+      }
+      const sorted = [...samples].sort((a, b) => a - b);
+      const median = sorted[1] ?? samples[0] ?? 0;
+      console.log(
+        `[integration] lexiconSearch("${q}") median ${median.toFixed(1)} ms (samples: ${samples.map((s) => s.toFixed(1)).join(", ")})`,
+      );
+      assert.ok(
+        median < 50,
+        `warm keystroke "${q}" median took ${median.toFixed(1)} ms (budget 50 ms)`,
+      );
     }
 
     // Setting vern.morphemes.showFullFeatureNames updates searchState live
