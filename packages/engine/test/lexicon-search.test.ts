@@ -127,7 +127,7 @@ describe("mapLexiconSearch", () => {
 });
 
 describe("ServeEngine.lexiconSearch (live transcript)", () => {
-  it("replays recorded v0.46.0 inventory.featureAbbreviations and lexiconSearch queries", async () => {
+  it("replays recorded v0.47.0 inventory.featureAbbreviations and lexiconSearch queries", async () => {
     const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     try {
       expect(await e.loadProject(fixture("lexicon-search"))).toEqual({

@@ -38,6 +38,8 @@ describe.skipIf(!bin)("live pangloss", () => {
       "detail",
       "detailStems",
       "detailLimit",
+      "language",
+      "grammarId",
     ]);
     expect(stems.choice.parse).toEqual(["morphemes", "rootIndex"]);
     expect(describe.interfaces.serveOps.lexicon.documentSchemaVersion).toBe(2);
