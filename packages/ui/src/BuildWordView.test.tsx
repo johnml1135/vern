@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { FeatureAbbreviations, GenerateOutcome, TemplatesOutcome } from "@vern/engine";
+import type {
+  FeatureAbbreviations,
+  GenerateOutcome,
+  LexiconSearchRow,
+  TemplatesOutcome,
+} from "@vern/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BuildWordView } from "./BuildWordView.tsx";
 import { buildSurfaceSpanBreakdown, predictTemplateSlots } from "./build-word-helpers.ts";
@@ -207,9 +212,7 @@ const generatedOutcome: GenerateOutcome = {
   ],
 };
 
-function okSearch(
-  rows: MorphemeSearchReply extends { kind: "ok" } ? MorphemeSearchReply["outcome"]["rows"] : never,
-): MorphemeSearchReply {
+function okSearch(rows: LexiconSearchRow[]): MorphemeSearchReply {
   return {
     kind: "ok",
     outcome: {

@@ -25,11 +25,17 @@ function world() {
   const released: string[] = [];
   let analysisKept = true;
   let outlinesKept = true;
+  let buildWordKept = true;
   const targets = () => ({
     engine: { release: async (p: string) => void released.push(p) },
     lexiconNotices: notices,
     spell: { clearCaches: () => spellCaches.clear() },
     search,
+    buildWord: {
+      reset: () => {
+        buildWordKept = false;
+      },
+    },
     analysis: {
       invalidate: () => {
         analysisKept = false;
@@ -50,6 +56,7 @@ function world() {
     spellCaches,
     search,
     released,
+    buildWordKept: () => buildWordKept,
     analysisKept: () => analysisKept,
     outlinesKept: () => outlinesKept,
     run: () => reloadGrammar(targets(), old),
@@ -62,6 +69,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
     ["lexicon notices of the old copy", (w) => w.notices.get(w.old)],
     ["spell engine memory (refused cost-table keys)", (w) => w.spellCaches.size],
     ["Search results", (w) => w.search.state.outcome],
+    ["Build a Word state", (w) => w.buildWordKept()],
     ["the analysis panel", (w) => w.analysisKept()],
     ["open document outlines", (w) => w.outlinesKept()],
   ];
@@ -74,15 +82,25 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
       (w) => w.spellCaches.size,
     ],
     ["Search results after an extra reloads", (w) => w.search.state.outcome],
+    ["Build a Word state after an extra reloads", (w) => w.buildWordKept()],
     ["the analysis panel after an extra reloads", (w) => w.analysisKept()],
     ["open document outlines after an extra reloads", (w) => w.outlinesKept()],
   ];
-  const extraEmpty: unknown[] = [["/cache/old/swh.fwdata"], undefined, 0, undefined, false, false];
+  const extraEmpty: unknown[] = [
+    ["/cache/old/swh.fwdata"],
+    undefined,
+    0,
+    undefined,
+    false,
+    false,
+    false,
+  ];
   const empty: Record<string, unknown> = {
     "the old serve (and its CachingEngine memo) is released": ["/cache/old/tam.fwdata"],
     "lexicon notices of the old copy": undefined,
     "spell engine memory (refused cost-table keys)": 0,
     "Search results": undefined,
+    "Build a Word state": false,
     "the analysis panel": false,
     "open document outlines": false,
   };

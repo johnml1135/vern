@@ -16,11 +16,11 @@ export function chipColorVar(chipIndex: number): string {
 }
 
 export function formatCanonicalFeature(f: CanonicalFeature): string {
-  if (f.value.symbolic) {
+  if ("symbolic" in f.value) {
     const vals = f.value.symbolic.map((s) => s.label).join(".");
     return vals ? `${f.feature.label}:${vals}` : f.feature.label;
   }
-  if (f.value.complex) {
+  if ("complex" in f.value) {
     return f.value.complex.map(formatCanonicalFeature).join(" ");
   }
   return f.feature.label;

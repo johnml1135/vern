@@ -17,6 +17,8 @@ import {
 import { openProject, ProjectIndex } from "@vern/fieldworks";
 import type {
   Api,
+  BuildWordMorpheme,
+  BuildWordState,
   EntryChoice,
   MorphemeSearchParams,
   MorphemeSearchReply,
@@ -37,6 +39,7 @@ import { ProjectLifecycle } from "./close-project.ts";
 import { EngineHint } from "./engine-hint.ts";
 import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
+import { type BuildWordFeature, register as registerBuildWord } from "./features/build-word.ts";
 import { register as registerCspell } from "./features/cspell.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
@@ -171,6 +174,10 @@ export interface VernApi {
     RootFinderController,
     "open" | "setFilter" | "run" | "cancel" | "state"
   >;
+  /** Build a Word state and test helpers (features/build-word.ts). */
+  buildWordState(): BuildWordState;
+  buildWordSetRoot(root: BuildWordMorpheme | undefined): Promise<void>;
+  buildWordSetAffixes(affixes: BuildWordMorpheme[]): Promise<void>;
 }
 
 export function activate(context: vscode.ExtensionContext): VernApi {
@@ -225,6 +232,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     changeItem.show();
   };
   let analysis: AnalysisFeature | undefined;
+  let buildWord: BuildWordFeature | undefined;
   let openDocs: OpenDocuments<vscode.TextDocument> | undefined;
 
   // A reload swaps the cached copy; the engine restarts on the new one at the next analysis.
@@ -247,6 +255,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         lexiconNotices,
         spell,
         search,
+        buildWord,
         analysis,
         openDocs,
         announce: () => projectChanged.fire(),
@@ -1161,6 +1170,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
   });
 
+  buildWord = registerBuildWord(context, {
+    session,
+    ensureEngine: () => engineFor(),
+    search,
+    words,
+    rpcCalls,
+  });
+
   // Last, so everything the start-up set touches (backupsFolder, the views) exists.
   syncScoped();
 
@@ -1195,6 +1212,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     languageStatusTooltip: () => languageLens.statusTooltip(),
     spellMarked: (uri) => spell.markedOf(uri),
     rootFinder: rootFinder.controller,
+    buildWordState: () => buildWord?.state() ?? { availability: "no-project", affixes: [] },
+    buildWordSetRoot: async (root) => {
+      await buildWord?.setRoot(root);
+    },
+    buildWordSetAffixes: async (affixes) => {
+      await buildWord?.setAffixes(affixes);
+    },
     getProject: project,
     getIndex: () => session.index,
     get reloadPending() {

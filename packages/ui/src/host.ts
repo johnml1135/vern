@@ -17,6 +17,8 @@ export {
 export { piecesOf } from "./multistr.ts";
 export type {
   Api,
+  BuildWordMorpheme,
+  BuildWordState,
   EntryChoice,
   HostPush,
   Method,

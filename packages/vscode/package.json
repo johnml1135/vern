@@ -129,6 +129,10 @@
         "title": "Vern: Search Morphemes in This Folder"
       },
       {
+        "command": "vern.buildWord",
+        "title": "Vern: Build a Word"
+      },
+      {
         "command": "vern.spell.ignoreWord",
         "title": "Vern: Ignore Word in Spell Check"
       },
@@ -580,6 +584,12 @@
           "name": "Root finder",
           "type": "webview",
           "contextualTitle": "Vern"
+        },
+        {
+          "id": "vern.buildWord",
+          "name": "Build a Word",
+          "type": "webview",
+          "contextualTitle": "Vern"
         }
       ]
     },
@@ -709,7 +719,7 @@
     }
   },
   "scripts": {
-    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts",
+    "build": "node build.mjs && vite build --config vite.webview.config.ts && vite build --config vite.search.config.ts && vite build --config vite.roots.config.ts && vite build --config vite.build-word.config.ts",
     "test": "npm run build && node build.mjs --tests && node ../../scripts/with-test-tmp.mjs vscode-test",
     "test:integration": "npm run build && node build.mjs --tests && node ../../scripts/with-test-tmp.mjs vscode-test --config .vscode-test.integration.mjs"
   },

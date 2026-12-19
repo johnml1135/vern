@@ -8,6 +8,7 @@ export interface ReloadTargets {
   lexiconNotices: { forget(project: string): void };
   spell: { clearCaches(): void };
   search: { reset(): void };
+  buildWord?: { reset(): void } | undefined;
   analysis: { invalidate(): void } | undefined;
   openDocs?: { invalidate(): void } | undefined;
   /** Tells every view the project changed (Words, Root finder, languages, spell recheck). */
@@ -19,6 +20,7 @@ export async function reloadGrammar(t: ReloadTargets, previousCachedPath: string
   t.lexiconNotices.forget(previousCachedPath);
   t.spell.clearCaches();
   t.search.reset();
+  t.buildWord?.reset();
   t.analysis?.invalidate();
   t.openDocs?.invalidate();
   t.announce();
