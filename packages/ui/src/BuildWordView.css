@@ -1,0 +1,304 @@
+.vern-bw {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px;
+}
+
+.vern-bw-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vern-bw-step-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85em;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--vern-muted);
+}
+
+.vern-bw-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.vern-bw-chip-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: grab;
+  text-align: left;
+}
+
+.vern-bw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border: 1px solid var(--vern-border);
+  border-left-width: 3px;
+  border-radius: 4px;
+  background: var(--vern-input-bg);
+  cursor: grab;
+}
+
+.vern-bw-chip-root {
+  cursor: default;
+}
+
+.vern-bw-chip[data-dragging="true"] {
+  opacity: 0.5;
+}
+
+.vern-bw-chip[data-drop-target="true"] {
+  outline: 1px solid var(--vern-focus);
+}
+
+.vern-bw-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.vern-bw-chip-form {
+  color: var(--vern-vernacular);
+  font-weight: 600;
+}
+
+.vern-bw-chip-gloss {
+  color: var(--vern-fg);
+}
+
+.vern-bw-chip-slot {
+  font-size: 0.85em;
+  color: var(--vern-muted);
+}
+
+.vern-bw-add-btn {
+  min-height: 24px;
+  padding: 2px 8px;
+}
+
+.vern-bw-affix-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--vern-border);
+  border-radius: 4px;
+  background: var(--vscode-sideBar-background, var(--vern-bg));
+}
+
+.vern-bw-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.vern-bw-slot-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vern-bw-slot-group[data-predicted="false"] {
+  opacity: 0.8;
+}
+
+.vern-bw-slot-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.85em;
+  border-bottom: 1px solid var(--vern-border);
+  padding-bottom: 2px;
+}
+
+.vern-bw-slot-name {
+  font-weight: 700;
+  color: var(--vern-fg);
+}
+
+.vern-bw-slot-meta {
+  color: var(--vern-muted);
+}
+
+.vern-bw-slot-affixes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.vern-bw-affix-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--vern-border);
+  border-radius: 3px;
+  background: var(--vern-bg);
+  color: var(--vern-fg);
+  cursor: pointer;
+  text-align: left;
+}
+
+.vern-bw-affix-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.vern-bw-affix-option:hover:not(:disabled) {
+  background: var(--vern-hover);
+  border-color: var(--vern-focus);
+}
+
+.vern-bw-affix-option[data-failed="true"] {
+  border-style: dashed;
+  border-color: var(--vern-warn);
+}
+
+.vern-bw-affix-forms {
+  color: var(--vern-vernacular);
+  font-weight: 600;
+}
+
+.vern-bw-affix-gloss {
+  color: var(--vern-fg);
+}
+
+.vern-bw-affix-failed {
+  font-size: 0.82em;
+  color: var(--vern-warn);
+}
+
+.vern-bw-surfaces {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vern-bw-surface-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--vern-border);
+  border-radius: 4px;
+}
+
+.vern-bw-surface-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vern-bw-surface-text {
+  font-size: 1.75em;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--vern-vernacular);
+}
+
+.vern-bw-spans {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 1.05em;
+}
+
+.vern-bw-span-piece {
+  padding: 0 3px 2px;
+  border-bottom: 2px solid transparent;
+  font-weight: 600;
+}
+
+.vern-bw-span-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.85em;
+  color: var(--vern-muted);
+}
+
+.vern-bw-allomorphs {
+  font-size: 0.85em;
+  color: var(--vern-muted);
+}
+
+.vern-bw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vern-bw-generating {
+  color: var(--vern-muted);
+}
+
+.vern-bw-failure {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vern-bw-trace summary {
+  cursor: pointer;
+  color: var(--vern-link);
+}
+
+.vern-bw-trace-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--vern-border);
+  border-radius: 3px;
+  font-size: 0.9em;
+}
+
+.vern-bw-trace-stats {
+  color: var(--vern-muted);
+}
+
+.vern-bw-trace-seed-head {
+  font-weight: 600;
+}
+
+.vern-bw-steps {
+  margin: 4px 0 0 18px;
+  padding: 0;
+}
+
+.vern-bw-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.vern-bw-step-stratum {
+  color: var(--vern-muted);
+}
+
+.vern-bw-step-rule {
+  font-weight: 600;
+}

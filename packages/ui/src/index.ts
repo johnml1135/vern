@@ -1,4 +1,13 @@
 export { AnalysisPanel, type AnalysisPanelProps } from "./AnalysisPanel.tsx";
+export { BuildWordView, type BuildWordViewProps } from "./BuildWordView.tsx";
+export {
+  buildSearchQuery,
+  buildSurfaceSpanBreakdown,
+  chipColorVar,
+  explainStopReason,
+  formatCanonicalFeature,
+  predictTemplateSlots,
+} from "./build-word-helpers.ts";
 export { EntryCard, type EntryCardProps, type EntryMatch, silfwLink } from "./EntryCard.tsx";
 export {
   type FeatureDisplay,
@@ -10,6 +19,8 @@ export {
 } from "./MorphemePicker.tsx";
 export type {
   Api,
+  BuildWordMorpheme,
+  BuildWordState,
   EntryChoice,
   HostPush,
   Method,

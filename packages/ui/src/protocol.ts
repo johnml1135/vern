@@ -1,8 +1,11 @@
 import type {
   FeatureAbbreviations,
+  GenerateMsaClass,
+  GenerateOutcome,
   LexiconMorphemeKind,
   LexiconSearchOutcome,
   Occurrence,
+  TemplatesOutcome,
   WordAnalysis,
   WorkspaceOutcome,
 } from "@vern/engine";
@@ -111,6 +114,16 @@ export interface Api {
   "roots.ignore": { params: { keys: string[] }; result: null };
   /** Reveal an occurrence in an editor. */
   "occurrence.open": { params: { occurrence: Occurrence }; result: null };
+  /** Current Build a Word state. */
+  "buildWord.current": { params: undefined; result: BuildWordState };
+  /** Set (or clear) the root morpheme and regenerate. */
+  "buildWord.setRoot": { params: { root: BuildWordMorpheme | undefined }; result: null };
+  /** Replace the ordered affix chips and regenerate. */
+  "buildWord.setAffixes": { params: { affixes: BuildWordMorpheme[] }; result: null };
+  /** Copy generated word text to the host clipboard. */
+  "buildWord.copy": { params: { text: string }; result: null };
+  /** Focus Morpheme Search and run the built morpheme query (or surface). */
+  "buildWord.search": { params: { query: string }; result: null };
 }
 
 /** Parameters for `search.morphemes` (`MorphemePicker` -> `engine.lexiconSearch`). */
@@ -260,6 +273,43 @@ export interface RootFinderState {
   /** Roots the last accept did not take (the rest were taken); absent when it took all. */
   failures?: RootAcceptFailure[];
   error?: string;
+}
+
+/** One selected morpheme chip in Build a Word (`#292`). */
+export interface BuildWordMorpheme {
+  /** Unique chip key for React rendering and drag/keyboard reordering. */
+  key: string;
+  entryGuid: string;
+  msaGuid: string;
+  msaClass?: GenerateMsaClass;
+  form: string;
+  gloss?: string;
+  category?: string;
+  slot?: string;
+  kind?: LexiconMorphemeKind;
+  features?: string[];
+}
+
+/** Build a Word state pushed from host to webview (`#292`). */
+export interface BuildWordState {
+  availability: "ready" | "no-project" | "no-generate";
+  project?: string;
+  ws?: WsInfo[];
+  root?: BuildWordMorpheme;
+  affixes: BuildWordMorpheme[];
+  templates?: TemplatesOutcome;
+  templatesError?: string;
+  outcome?: GenerateOutcome;
+  /**
+   * Maps `GenerateMorphemeSpan.item` (`0` = root, `1..N` = `generate` request morphemes)
+   * to chip position (`-1` = root chip, `0..affixes.length-1` = affix chip index).
+   */
+  itemToChip?: number[];
+  generating?: boolean;
+  error?: string;
+  featureAbbreviations?: FeatureAbbreviations;
+  showFullFeatureNames?: boolean;
+  resetKey?: number;
 }
 
 export type Method = keyof Api;

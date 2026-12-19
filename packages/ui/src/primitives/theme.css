@@ -45,6 +45,12 @@
     --vscode-editor-findMatchHighlightBackground,
     color-mix(in srgb, var(--vscode-focusBorder) 25%, transparent)
   );
+  --vern-chip-0: var(--vscode-charts-blue, #2563eb);
+  --vern-chip-1: var(--vscode-charts-purple, #7c3aed);
+  --vern-chip-2: var(--vscode-charts-orange, #d97706);
+  --vern-chip-3: var(--vscode-charts-red, #dc2626);
+  --vern-chip-4: var(--vscode-terminal-ansiCyan, #0891b2);
+  --vern-chip-5: var(--vscode-charts-yellow, #ca8a04);
 }
 
 /* Webview roots: the VS Code font at the editor's UI size. */
