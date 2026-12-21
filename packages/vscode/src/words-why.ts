@@ -1,6 +1,7 @@
 import type { ClassifyBucket, NonWordRuleKey, WordVerdict } from "@vern/engine";
 import { formulaSafe } from "@vern/engine";
 import { RULE_TEXT } from "./text-policy-view.ts";
+import { scriptFixOf } from "./words-fix.ts";
 
 /**
  * Why PanGloss put a word where it did, in plain words for the Words view (vern#525). PanGloss decides the bucket, the
@@ -190,6 +191,8 @@ export function rowFlags(project: string | undefined, group: string, verdict: Wo
   const flags = ["vern.word"];
   if (project && (group === "unknown" || group === "undecided")) flags.push("vern.unknownWord");
   if (policyKeyOf(verdict.ruleId)) flags.push("vern.policyRule");
+  // Only when PanGloss gave a fix: vern never works one out (vern#538).
+  if (scriptFixOf(verdict)) flags.push("vern.scriptFix");
   return flags.join(" ");
 }
 

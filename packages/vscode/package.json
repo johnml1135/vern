@@ -259,6 +259,11 @@
         "icon": "$(law)"
       },
       {
+        "command": "vern.words.fixScript",
+        "title": "Fix Look-alike Letters in All Files",
+        "icon": "$(replace-all)"
+      },
+      {
         "command": "vern.words.ignoreWord",
         "title": "Ignore Word",
         "icon": "$(circle-slash)"
@@ -674,6 +679,16 @@
           "command": "vern.words.editPolicyRule",
           "when": "view == vern.words && viewItem =~ /vern\\.policyRule/",
           "group": "1_decide@4"
+        },
+        {
+          "command": "vern.words.fixScript",
+          "when": "view == vern.words && viewItem =~ /vern\\.scriptFix/",
+          "group": "inline@1"
+        },
+        {
+          "command": "vern.words.fixScript",
+          "when": "view == vern.words && viewItem =~ /vern\\.scriptFix/",
+          "group": "1_decide@5"
         }
       ],
       "commandPalette": [
@@ -731,6 +746,10 @@
         },
         {
           "command": "vern.words.editPolicyRule",
+          "when": "false"
+        },
+        {
+          "command": "vern.words.fixScript",
           "when": "false"
         }
       ],

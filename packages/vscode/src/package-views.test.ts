@@ -68,6 +68,7 @@ describe("the Vern sidebar contribution (#135)", () => {
       "vern.words.ignoreWord",
       "vern.words.addRoot",
       "vern.words.editPolicyRule",
+      "vern.words.fixScript",
     ])
       expect(declared.has(id), id).toBe(true);
     const words = readFileSync(join(here, "features", "words.ts"), "utf8");

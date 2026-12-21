@@ -1,0 +1,142 @@
+import * as assert from "node:assert";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as vscode from "vscode";
+import { applyScriptFix } from "../../src/features/words-fix-apply.ts";
+import { planFix, scriptFixOf } from "../../src/words-fix.ts";
+
+// The fix action in a real window, on a recorded classify reply (the public tam sample has no wrong-script word, so the
+// integration suite cannot reach it): PanGloss's `evidence.fix` is turned into one WorkspaceEdit over the word's places.
+suite("vern wrong-script fix (vern#538)", () => {
+  const word = "t\u0430y"; // Cyrillic a
+  const verdict = {
+    class: "undecided" as const,
+    bucket: "wrong-script" as const,
+    evidence: {
+      fix: {
+        word: "tay",
+        changes: [{ at: 1, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+      },
+    },
+  };
+  const occurrencesIn = (path: string, text: string) => {
+    const out = [];
+    let from = 0;
+    for (;;) {
+      const i = text.indexOf(word, from);
+      if (i < 0) break;
+      const before = text.slice(0, i).split("\n");
+      out.push({
+        path,
+        line: before.length - 1,
+        column: (before.at(-1) ?? "").length,
+        start: i,
+        end: i + word.length,
+      });
+      from = i + word.length;
+    }
+    return out;
+  };
+
+  test("replaces exactly the word's occurrences, leaves the rest and a dirty file, and one undo reverts a file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-fix-"));
+    try {
+      const a = join(dir, "a.txt");
+      const b = join(dir, "b.txt");
+      const dirty = join(dir, "dirty.txt");
+      writeFileSync(a, `${word} kati ${word}\nthe stay ${word}\n`);
+      writeFileSync(b, `kato ${word}\n`);
+      writeFileSync(dirty, `${word}\n`);
+      const uris = new Map([a, b, dirty].map((p) => [p, vscode.Uri.file(p)]));
+      const texts = (p: string) => readFileSync(p, "utf8");
+      const sites = [a, b, dirty].flatMap((p) => occurrencesIn(p, texts(p)));
+      const found = {
+        occurrences: sites,
+        count: sites.length,
+        perFile: new Map([a, b, dirty].map((p) => [p, occurrencesIn(p, texts(p)).length])),
+      };
+      const replacement = scriptFixOf(verdict);
+      assert.strictEqual(replacement, "tay");
+      // The file with unsaved edits is made dirty in the window first: it must be left alone.
+      const dirtyDoc = await vscode.workspace.openTextDocument(uris.get(dirty) as vscode.Uri);
+      const ed = await vscode.window.showTextDocument(dirtyDoc);
+      await ed.edit((e) => e.insert(new vscode.Position(0, 0), "x"));
+      assert.ok(dirtyDoc.isDirty);
+      let shown: string[] = [];
+      const outcome = await applyScriptFix(
+        planFix(word, replacement as string, found),
+        (p) => uris.get(p),
+        async (items) => {
+          shown = items.map((i) => i.label);
+          return items;
+        },
+      );
+      assert.deepStrictEqual(
+        shown,
+        ["a.txt:1", "a.txt:1", "a.txt:2", "b.txt:1"],
+        "the preview lists the clean places",
+      );
+      assert.deepStrictEqual(outcome, { changed: 4, files: 2, skipped: 1, cancelled: false });
+      assert.strictEqual(texts(a), "tay kati tay\nthe stay tay\n");
+      assert.strictEqual(texts(b), "kato tay\n");
+      assert.strictEqual(
+        texts(dirty),
+        `${word}\n`,
+        "a file with unsaved edits is not touched on disk",
+      );
+      assert.ok(dirtyDoc.getText().includes(word), "nor in the window");
+      // One undo in a file reverts the whole edit there.
+      const docA = await vscode.workspace.openTextDocument(uris.get(a) as vscode.Uri);
+      await vscode.window.showTextDocument(docA);
+      await vscode.commands.executeCommand("undo");
+      assert.strictEqual(docA.getText(), `${word} kati ${word}\nthe stay ${word}\n`);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("nothing changes when the preview is closed or the text is no longer the word", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-fix-"));
+    try {
+      const a = join(dir, "a.txt");
+      writeFileSync(a, `${word}\n`);
+      const uri = vscode.Uri.file(a);
+      const found = {
+        occurrences: occurrencesIn(a, `${word}\n`),
+        count: 1,
+        perFile: new Map([[a, 1]]),
+      };
+      const closed = await applyScriptFix(
+        planFix(word, "tay", found),
+        () => uri,
+        async () => undefined,
+      );
+      assert.deepStrictEqual(closed, { changed: 0, files: 0, skipped: 0, cancelled: true });
+      writeFileSync(a, `kati ${word}\n`); // moved since the scan: the place no longer holds the word
+      const moved = await applyScriptFix(
+        planFix(word, "tay", found),
+        () => uri,
+        async (i) => i,
+      );
+      assert.deepStrictEqual(moved, { changed: 0, files: 0, skipped: 1, cancelled: false });
+      assert.strictEqual(readFileSync(a, "utf8"), `kati ${word}\n`);
+      const fw = await applyScriptFix(
+        planFix(word, "tay", {
+          ...found,
+          occurrences: [
+            { ...(found.occurrences[0] as (typeof found.occurrences)[number]), path: "x.fwdata" },
+          ],
+        }),
+        () => vscode.Uri.file(join(dir, "x.fwdata")),
+        async (i) => i,
+      );
+      assert.strictEqual(fw.changed, 0, "FieldWorks data is never written");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

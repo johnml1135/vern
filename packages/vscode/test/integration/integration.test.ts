@@ -25,6 +25,8 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { applyScriptFix } from "../../src/features/words-fix-apply.ts";
+import { planFix, scriptFixOf } from "../../src/words-fix.ts";
 import { bucketName, bucketText } from "../../src/words-why.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
@@ -1315,6 +1317,59 @@ suite("vern integration on the tam sample", () => {
       assert.strictEqual(bucket, "other-script", `bucket id of ${word}`);
       assert.strictEqual(tokens, String(row?.count), `tokens of ${word}`);
     }
+    // One action to fix a wrong-script word (vern#538), only from PanGloss's `evidence.fix`. The public tam sample may have no
+    // such word; then the assertion is that nothing is offered for any row and the command changes nothing. The recorded-reply
+    // test below covers the edit itself with a picture of the preview.
+    const fixable = allRows.find((r) => scriptFixOf(r.verdict) !== undefined);
+    const noFix = allRows.filter((r) => scriptFixOf(r.verdict) === undefined);
+    for (const r of noFix.slice(0, 50))
+      assert.ok(
+        !api.wordFlags(project, r.word)?.includes("vern.scriptFix"),
+        `${r.word}: no fix, no action`,
+      );
+    if (fixable) {
+      assert.ok(
+        api.wordFlags(project, fixable.word)?.includes("vern.scriptFix"),
+        "a row with a fix carries the action",
+      );
+      const places = api.wordPlaces(project, fixable.word);
+      assert.ok(places.length > 0, "the fixable word has places");
+      const before = new Map(
+        places.map(
+          (p) =>
+            [
+              resolve(m.workspace, p.path),
+              readFileSync(resolve(m.workspace, p.path), "utf8"),
+            ] as const,
+        ),
+      );
+      const applying = vscode.commands.executeCommand<{ changed: number } | undefined>(
+        "vern.words.fixScript",
+        { kind: "word", project, group: "undecided", row: fixable },
+      );
+      await new Promise((r) => setTimeout(r, 1500));
+      await takeScreenshot("words-fix-script-preview", { theme: "both", settleMs: 1500 });
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      const outcome = await applying;
+      assert.ok(outcome && outcome.changed > 0, "the fix changed places");
+      const replacement = scriptFixOf(fixable.verdict) as string;
+      for (const [p, text] of before)
+        assert.strictEqual(
+          readFileSync(p, "utf8"),
+          text.split(fixable.word).join(replacement),
+          `${basename(p)}: exactly the word's occurrences changed`,
+        );
+      await vscode.commands.executeCommand("vern.words.refresh");
+      await until(
+        () => api.wordsView().status === "done" && !rowsOf().some((r) => r.word === fixable.word),
+        "the fixed word to leave the Words view",
+        120_000,
+      );
+    } else {
+      console.log(
+        "vern#538: the tam sample has no word with evidence.fix; covered by the recorded-reply test",
+      );
+    }
     // Clear Words Filter clears the reason filter too (a reason alone has its clear button).
     await vscode.commands.executeCommand("vern.words.clearFilter");
     assert.strictEqual(api.wordsView().bucket, undefined, "clear removes the reason filter");
@@ -1840,6 +1895,67 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
     rmSync(root, { recursive: true, force: true });
   });
+  test("fixing a wrong-script word shows the places, then changes exactly them (#538, recorded classify reply)", async () => {
+    // PanGloss's reply for a word with a Cyrillic look-alike letter, recorded from the serve protocol's classify example. The
+    // tam sample has no such word, so the verdict is the recorded one and the files are planted.
+    const word = "t\u0430y";
+    const verdict = {
+      class: "undecided" as const,
+      bucket: "wrong-script" as const,
+      ruleId: "script.wrong-script",
+      evidence: {
+        fix: {
+          word: "tay",
+          changes: [{ at: 1, from: "\u0430", to: "a", fromScript: "Cyrl", toScript: "Latn" }],
+        },
+      },
+    };
+    const replacement = scriptFixOf(verdict);
+    assert.strictEqual(replacement, "tay");
+    const one = join(m.workspace, "wrong-script-fix-one.txt");
+    const two = join(m.workspace, "wrong-script-fix-two.txt");
+    const textOne = `${word} kati ${word}\nkato ${word}\n`;
+    writeFileSync(one, textOne);
+    writeFileSync(two, `kato ${word}\n`);
+    const sites = (path: string, text: string) =>
+      text.split("\n").flatMap((l, line) => {
+        const out = [];
+        let from = 0;
+        for (;;) {
+          const i = l.indexOf(word, from);
+          if (i < 0) break;
+          out.push({ path, line, column: i, start: i, end: i + word.length });
+          from = i + word.length;
+        }
+        return out;
+      });
+    const occurrences = [...sites(one, textOne), ...sites(two, `kato ${word}\n`)];
+    const plan = planFix(word, replacement as string, {
+      occurrences,
+      count: occurrences.length,
+      perFile: new Map([
+        [one, 3],
+        [two, 1],
+      ]),
+    });
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(one));
+    await vscode.window.showTextDocument(doc);
+    const applying = applyScriptFix(plan, (p) => vscode.Uri.file(p));
+    await new Promise((r) => setTimeout(r, 1500));
+    await takeScreenshot("words-fix-script-preview-recorded", { theme: "both", settleMs: 1500 });
+    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+    const outcome = await applying;
+    assert.deepStrictEqual(outcome, { changed: 4, files: 2, skipped: 0, cancelled: false });
+    assert.strictEqual(readFileSync(one, "utf8"), "tay kati tay\nkato tay\n");
+    assert.strictEqual(readFileSync(two, "utf8"), "kato tay\n");
+    await takeScreenshot("words-fix-script-done", { theme: "both", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const gone = new vscode.WorkspaceEdit();
+    gone.deleteFile(vscode.Uri.file(one));
+    gone.deleteFile(vscode.Uri.file(two));
+    await vscode.workspace.applyEdit(gone);
+  });
+
   test("letters outside the alphabet are named by PanGloss and outlined inside the word, with UTF-16 ranges (#198)", async () => {
     // A Tamil word with a Latin x after it, one with an astral letter (U+10780, a Latin letter of two UTF-16 units), and English
     // wholly in another script, which stays unflagged (the prescreen of #353 stays until PanGloss can say "another language").

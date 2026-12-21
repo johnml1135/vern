@@ -80,9 +80,20 @@ Point at a word in **Unknown** or **Not decided**:
 
 For a word a policy rule caught, **Edit Policy Rule** (the law-scales icon on the word or on its `Rule:` line) opens **Vern: Text Policy** with that rule's switch highlighted. Press Enter to flip it, or Escape to leave. Turning a rule off makes the words it caught go through the grammar again (the same recheck as after any Text Policy change, [Decide what counts as a word](text-policy.md)).
 
+### Fix a look-alike word in every file
+
+When PanGloss swapped look-alike letters and the swapped word is a word it accepts, the row also has **Fix Look-alike Letters in All Files** (the replace-all icon on the word, or right-click). Vern shows one line per place, ticked: the file, the line number and the line. Untick a place to keep it, press Enter to change the rest. Vern then replaces the word with the word PanGloss gave (the same one the row's `With those swapped the word is ...` line shows), in one edit, and saves the files it changed so the Words view reads them again. **Undo** in a file brings back the old letters there.
+
+- Only the places the view lists are offered. A word keeps at most 100 places; if it has more, the preview says how many are not listed. Run the action again after the view has read the files again.
+- A place is left alone, and counted in the message, when its file has unsaved edits, when the text there is no longer that word, or when the file is FieldWorks data (Vern never writes to a FieldWorks project).
+- A word PanGloss gave no fix for, such as a word with a foreign letter that looks like none of the grammar's letters, has no action. Vern does not guess a replacement.
+
+Pictures from the integration run: `words-fix-script-preview-recorded` (the preview of places) and `words-fix-script-done` (the files after the change), each in `.light` and `.dark`.
+
 **If it does not work**
 
 - No reason lines: Vern has not finished checking. Wait for the line under the title to stop saying "Checking words...".
+- **Fix Look-alike Letters in All Files** is missing: PanGloss gave no fix for the word (the row's reason lines say which letters it found, if any).
 - **Edit Policy Rule** is missing: the word was not decided by a text-policy rule (letters, script and near-miss reasons are not switches).
 - **Add Root**: no workspace folder is open to keep the root in. Vern says so.
 
@@ -94,7 +105,7 @@ At the keyboard: names and loan words in a book. A word marked `another script` 
 
 ### Writer
 
-At the keyboard: a few drafts. `damaged text` and `look-alike letters` tell her a pasted letter is wrong, with the letter named. She wants the fixed spelling as a click, not a line of text (gap 2).
+At the keyboard: a few drafts. `damaged text` and `look-alike letters` tell her a pasted letter is wrong, with the letter named. The row now has the fixed spelling as one action over all files, with a preview of the places she can untick (vern#538).
 
 ### Linguist
 
@@ -107,7 +118,7 @@ At the keyboard: counting and citing. She copies a word's reason and evidence, s
 ### Persona gaps
 
 1. The reason words (`letters that do not fit the grammar`, `not a word (a policy rule)`) are still short and technical for a Writer; plainer wording needs her review.
-2. A wrong-script word has no one-click "use the fixed spelling" in the Words view (the editor Quick Fix has it).
+2. ~~A wrong-script word has no one-click fix in the Words view~~ Done (vern#538). Still open: the preview lists places one per line, not grouped by file, and has no "change the first N" or "this file only"; a word with more than 100 places needs the action run twice; the files are saved at once (Undo works, but there is no "leave unsaved" choice).
 3. ~~Copy a word's reason~~ Done (vern#539): the copy action.
 4. ~~Counts per bucket and a filter~~ Done (vern#540).
 5. **Add Root** asks for the class once per word; adding many roots is slow, and there is no gloss field here.

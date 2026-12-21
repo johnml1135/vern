@@ -56,6 +56,7 @@ import {
   type WordsDeps as WordsControllerDeps,
   type WordsFilter,
 } from "../words-controller.ts";
+import { planFix, scriptFixOf } from "../words-fix.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
 import {
   bucketNote,
@@ -67,6 +68,7 @@ import {
 } from "../words-why.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
+import { applyScriptFix } from "./words-fix-apply.ts";
 
 export const WORDS_VIEW = "vern.words";
 
@@ -930,6 +932,24 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         stem: n.row.word,
         project: n.project,
       });
+    }),
+    // Changes a wrong-script word to the word PanGloss gave as its fix, in every file the scan found it in, after a preview
+    // of the places (vern#538). With no fix in the verdict there is nothing to do. Returns the outcome for tests.
+    vscode.commands.registerCommand("vern.words.fixScript", async (n?: Node) => {
+      if (n?.kind !== "word") return undefined;
+      const replacement = scriptFixOf(n.row.verdict);
+      const found = controller.wordform(n.project, n.row.word);
+      if (!replacement || replacement === n.row.word || !found) return undefined;
+      const outcome = await applyScriptFix(planFix(n.row.word, replacement, found), (p) =>
+        uris.get(p),
+      );
+      if (!outcome.cancelled)
+        void vscode.window.showInformationMessage(
+          outcome.changed === 0
+            ? "Vern: nothing was changed: the places are no longer that word, have unsaved edits, or are not text files."
+            : `Vern: changed ${plural(outcome.changed, "place")} in ${plural(outcome.files, "file")} to \u201c${replacement}\u201d and saved ${outcome.files === 1 ? "it" : "them"}. Undo in a file reverts it there.${outcome.skipped > 0 ? ` ${plural(outcome.skipped, "place")} left alone.` : ""}`,
+        );
+      return outcome;
     }),
     // Opens the Text Policy picker on the switch of the rule that made the word a non-word.
     vscode.commands.registerCommand("vern.words.editPolicyRule", (n?: Node) => {

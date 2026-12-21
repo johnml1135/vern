@@ -1,0 +1,87 @@
+import * as vscode from "vscode";
+import { plural } from "../format.ts";
+import { type FixPlan, isFieldWorksData, stillTheWord } from "../words-fix.ts";
+
+/** A place that was offered: where, and the line it is on, for the preview. */
+interface SiteItem extends vscode.QuickPickItem {
+  uri: vscode.Uri;
+  range: vscode.Range;
+  doc: vscode.TextDocument;
+}
+
+export interface FixOutcome {
+  /** Places changed, and the files they are in. */
+  changed: number;
+  files: number;
+  /** Places left alone: the text there is no longer the word, the file has unsaved edits, or it is FieldWorks data. */
+  skipped: number;
+  /** The person closed the preview, or unticked every place. */
+  cancelled: boolean;
+}
+
+const lineOf = (doc: vscode.TextDocument, line: number): string => doc.lineAt(line).text.trim();
+const clip = (s: string, n = 90): string => (s.length > n ? `${s.slice(0, n - 1)}\u2026` : s);
+
+/**
+ * Shows each place the fix would change (the line, ticked), then changes the ticked ones in one `WorkspaceEdit` so one undo
+ * in a file reverts it, and saves the files it changed so the Words view reads them again. A file with unsaved edits, or whose text
+ * at the place is no longer the word, is left alone and counted. `pick` is the preview (tests replace it).
+ */
+export async function applyScriptFix(
+  plan: FixPlan,
+  uriOf: (path: string) => vscode.Uri | undefined,
+  pick: (
+    items: SiteItem[],
+    options: vscode.QuickPickOptions & { canPickMany: true },
+  ) => Thenable<readonly SiteItem[] | undefined> = (items, options) =>
+    vscode.window.showQuickPick(items, options),
+): Promise<FixOutcome> {
+  const offered: SiteItem[] = [];
+  let skipped = 0;
+  for (const s of plan.sites) {
+    const uri = uriOf(s.path);
+    if (!uri || isFieldWorksData(uri.fsPath)) {
+      skipped++;
+      continue;
+    }
+    const doc = await vscode.workspace.openTextDocument(uri);
+    const range = new vscode.Range(s.line, s.column, s.line, s.column + (s.end - s.start));
+    if (doc.isDirty || s.line >= doc.lineCount || !stillTheWord(doc.getText(range), plan.word)) {
+      skipped++;
+      continue;
+    }
+    const base = uri.path.slice(uri.path.lastIndexOf("/") + 1);
+    offered.push({
+      label: `${base}:${s.line + 1}`,
+      description: clip(lineOf(doc, s.line)),
+      picked: true,
+      uri,
+      range,
+      doc,
+    });
+  }
+  if (offered.length === 0) return { changed: 0, files: 0, skipped, cancelled: false };
+  const files = new Set(offered.map((o) => o.uri.toString())).size;
+  const more =
+    plan.unlisted > 0
+      ? ` ${plural(plan.unlisted, "more place")} not listed: run it again after the view reads again.`
+      : "";
+  const chosen = await pick(offered, {
+    canPickMany: true,
+    title: `Vern: replace \u201c${plan.word}\u201d with \u201c${plan.replacement}\u201d`,
+    placeHolder: `${plural(offered.length, "place")} in ${plural(files, "file")}. Untick a place to keep it, Enter to change the rest.${more}`,
+    matchOnDescription: true,
+  });
+  if (!chosen || chosen.length === 0) return { changed: 0, files: 0, skipped, cancelled: true };
+  const edit = new vscode.WorkspaceEdit();
+  for (const c of chosen)
+    edit.replace(c.uri, c.range, plan.replacement, {
+      label: `Fix ${plan.word}`,
+      needsConfirmation: false,
+    });
+  const ok = await vscode.workspace.applyEdit(edit);
+  if (!ok) return { changed: 0, files: 0, skipped: skipped + chosen.length, cancelled: false };
+  const docs = new Set(chosen.map((c) => c.doc));
+  for (const d of docs) await d.save();
+  return { changed: chosen.length, files: docs.size, skipped, cancelled: false };
+}
