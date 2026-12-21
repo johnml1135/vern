@@ -37,7 +37,7 @@ Select a row and press Enter. Vern writes only that one key to the file and make
 - *"Open the folder that holds your project files"*: Vern keeps the file in the first folder of the workspace, so open one.
 - *"this PanGloss cannot show a text policy; update Vern"*: the PanGloss in use is older than v0.48.0.
 
-A language other than the project's default is not the one PanGloss holds in this session. Its rows show the file's own values (and PanGloss's built-in default where the file says nothing), and the top line says PanGloss reads the file when it checks that language's text. The file is still written the same way, only that key.
+A language other than the project's default is not the one PanGloss holds in this session. Its rows show only what the file itself sets (`on` or `off · set in this file`); a switch the file leaves out says `not set in this file`, and Vern does not work out a value for it: PanGloss decides that. Pressing Enter on such a row writes `true` for it, the same as for the default language. The top line says PanGloss applies the file once it has a session for that language. This works without PanGloss running, and a file that cannot be read shows a warning row with the reason instead of switches.
 
 ## 3. Edit the file by hand, or share it
 
@@ -55,7 +55,7 @@ The file is plain text and meant to be shared with the team (commit it with your
 
 ### Writer
 
-Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list cannot show what PanGloss holds (it shows the file), and nothing yet tells the Writer that a session for that language is needed before the switches take effect.
+Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown.
 
 ### Translator
 

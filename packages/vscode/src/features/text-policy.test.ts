@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeEngine, textPolicyPath, textPolicyRequests } from "@vern/engine";
@@ -10,6 +10,7 @@ type Item = {
   on?: boolean;
   open?: boolean;
   kind?: number;
+  description?: string;
   buttons?: unknown[];
 };
 
@@ -23,6 +24,7 @@ const h = vi.hoisted(() => ({
   statOk: true,
   languageAnswer: undefined as string | undefined,
   languageAsked: [] as unknown[],
+  engineAsked: 0,
 }));
 
 vi.mock("vscode", () => {
@@ -129,13 +131,19 @@ beforeEach(() => {
   h.statOk = true;
   h.languageAnswer = undefined;
   h.languageAsked = [];
+  h.engineAsked = 0;
 });
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
 async function setup(
-  over: { folder?: string | undefined; tag?: string | undefined; vernaculars?: string[] } = {},
+  over: {
+    folder?: string | undefined;
+    tag?: string | undefined;
+    vernaculars?: string[];
+    noEngine?: boolean;
+  } = {},
 ) {
   const engine = new FakeEngine({ known: [], analyses: {} });
   await engine.loadProject("/p");
@@ -147,7 +155,10 @@ async function setup(
     loadedEngines: () => [
       { project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" as string | undefined },
     ],
-    engine: async () => engine,
+    engine: async () => {
+      h.engineAsked++;
+      return over.noEngine ? undefined : engine;
+    },
     requestsFor: (tags: readonly string[], def: string | undefined) => {
       sent.push(`${tags.join(",")}|${def}`);
       return textPolicyRequests(root, tags, def, () => {});
@@ -257,8 +268,13 @@ describe("Text Policy feature", () => {
   });
 
   it("asks which language when there are two, and writes only that language's file", async () => {
-    await setup({ vernaculars: ["swh", "ngq"] });
+    const { engine } = await setup({ vernaculars: ["swh", "ngq"] });
     h.languageAnswer = "ngq";
+    const swhFile = textPolicyPath(root, "swh");
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    const swhText =
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[non_word_rules]\nemails = true\n';
+    writeFileSync(swhFile, swhText);
     const shown = h.command?.();
     await settle();
     expect(h.languageAsked).toHaveLength(1);
@@ -267,7 +283,9 @@ describe("Text Policy feature", () => {
     expect(asked.items[0]?.description).toContain("default");
     const pick = h.picks[0] as Pick;
     expect(pick.placeholder).toContain("Text policy for ngq");
-    expect(pick.placeholder).toContain("no workspace file yet");
+    expect(pick.placeholder).toContain("no file yet");
+    expect(pick.items.find((i) => i.key === "urls")?.description).toBe("not set in this file");
+    expect(h.engineAsked).toBe(0);
     const urls = pick.items.find((i) => i.key === "urls") as Item;
     pick.selectedItems = [urls];
     pick.accept();
@@ -275,12 +293,33 @@ describe("Text Policy feature", () => {
     await until(() => existsSync(path) && (pick.items.find((i) => i.key === "urls")?.on ?? false));
     expect(readFileSync(path, "utf8")).toContain('language = "ngq"');
     expect(readFileSync(path, "utf8")).toContain("urls = true");
-    expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
+    // The other language's file is byte-unchanged, and the engine's own policy was not touched by this write.
+    expect(readFileSync(swhFile, "utf8")).toBe(swhText);
+    const held = await engine.textPolicy({});
+    expect(held.ok && held.value.policy.nonWordRules.urls).toBe(false);
+    expect(held.ok && held.value.policy.nonWordRules.emails).toBe(true);
     const after = pick.items.find((i) => i.key === "urls") as Item;
     expect(after.buttons).toHaveLength(1);
     expect(pick.placeholder).toContain(".pangloss/text-policy.ngq.toml");
     // The open row is for the chosen language, and the engine's own (swh) policy was not changed by this switch.
     expect(pick.items.some((i) => i.label.includes("text-policy.ngq.toml"))).toBe(true);
+    pick.hide();
+    await shown;
+  });
+
+  it("works for a non-default language with no engine, and shows a file it cannot read as a warning", async () => {
+    await setup({ vernaculars: ["swh", "ngq"], noEngine: true });
+    h.languageAnswer = "ngq";
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(textPolicyPath(root, "ngq"), "this is = not [valid");
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    expect(h.engineAsked).toBe(0);
+    expect(pick.placeholder).toContain("cannot be read");
+    expect(pick.items.filter((i) => i.key)).toHaveLength(0);
+    expect(pick.items[0]?.label).toContain("warning");
+    expect(pick.items[0]?.label).toContain("text-policy.ngq.toml");
     pick.hide();
     await shown;
   });

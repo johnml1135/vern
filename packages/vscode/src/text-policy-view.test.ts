@@ -1,6 +1,12 @@
 import { FakeEngine, type TextPolicyOutcome } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { infoRows, ruleRows, summaryLine } from "./text-policy-view.ts";
+import {
+  fileRuleRows,
+  fileSummaryLine,
+  infoRows,
+  ruleRows,
+  summaryLine,
+} from "./text-policy-view.ts";
 
 async function outcome(document?: string): Promise<TextPolicyOutcome> {
   const e = new FakeEngine({ known: [], analyses: {} });
@@ -60,26 +66,20 @@ describe("text policy view", () => {
   });
 });
 
-import { fileRuleRows, fileSummaryLine } from "./text-policy-view.ts";
-
 describe("fileRuleRows (a language PanGloss does not hold in this session)", () => {
-  it("shows the file's switches as from the workspace file and the rest as PanGloss's default", () => {
-    const base = {
-      policy: { nonWordRules: { urls: false, emails: true } },
-      provenance: { nonWordRules: { urls: "default", emails: "pgpack" } },
-    } as never;
-    const rows = fileRuleRows({ urls: true }, base);
-    const urls = rows.find((r) => r.key === "urls");
-    expect(urls?.on).toBe(true);
-    expect(urls?.description).toBe("on · from this workspace's file");
-    const emails = rows.find((r) => r.key === "emails");
-    expect(emails?.on).toBe(false);
-    expect(emails?.description).toBe("off · from PanGloss's default");
+  it("shows what the file sets, and says 'not set in this file' for the rest without a value", () => {
+    const rows = fileRuleRows({ urls: true, emails: false });
     expect(rows).toHaveLength(11);
+    expect(rows.find((r) => r.key === "urls")?.description).toBe("on · set in this file");
+    expect(rows.find((r) => r.key === "emails")?.description).toBe("off · set in this file");
+    const unset = rows.filter((r) => r.unset);
+    expect(unset).toHaveLength(9);
+    expect(unset.every((r) => r.description === "not set in this file" && !r.on)).toBe(true);
   });
 
-  it("says whether the file exists", () => {
-    expect(fileSummaryLine("ngq", false)).toContain("no workspace file yet");
+  it("says whether the file exists, and that PanGloss applies it once it has a session", () => {
+    expect(fileSummaryLine("ngq", false)).toContain("no file yet");
     expect(fileSummaryLine("ngq", true)).toContain(".pangloss/text-policy.ngq.toml");
+    expect(fileSummaryLine("ngq", true)).toContain("once it has a session for ngq");
   });
 });

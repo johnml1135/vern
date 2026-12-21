@@ -40,6 +40,8 @@ export interface RuleRow {
   /** `on` or `off`, then where it comes from. */
   description: string;
   detail: string;
+  /** Set only for a language PanGloss does not hold: the file says nothing about this switch. */
+  unset?: boolean;
 }
 
 /** One row per switch, in the order PanGloss lists them. */
@@ -60,33 +62,31 @@ export function ruleRows(o: TextPolicyOutcome): RuleRow[] {
 
 /**
  * The switches of a language PanGloss does not hold in this session (a vernacular language other than the project's
- * default): there is no answer to ask, so each row is the file's value, or, where the file says nothing, the built-in
- * default the session shows (`base`, only where it is PanGloss's own default, else off).
+ * default): only what the file itself sets. A key the file leaves out is "not set in this file": no value is worked
+ * out here, because the value PanGloss will use (its default, a language pack's baseline) is PanGloss's to answer.
  */
-export function fileRuleRows(
-  file: Partial<Record<NonWordRuleKey, boolean>>,
-  base: TextPolicyOutcome,
-): RuleRow[] {
+export function fileRuleRows(file: Partial<Record<NonWordRuleKey, boolean>>): RuleRow[] {
   return NON_WORD_RULE_KEYS.map((key) => {
     const set = file[key];
-    const on =
-      set ??
-      (base.provenance.nonWordRules[key] === "default" ? base.policy.nonWordRules[key] : false);
-    const origin: PolicyOrigin = set === undefined ? "default" : "workspace";
     return {
       key,
       label: RULE_TEXT[key].label,
-      on,
-      origin,
-      description: `${on ? "on" : "off"} · from ${set === undefined ? "PanGloss's default" : "this workspace's file"}`,
-      detail: `Not flagged as misspelled when on, e.g. ${RULE_TEXT[key].example}`,
+      on: set ?? false,
+      origin: "workspace" as PolicyOrigin,
+      unset: set === undefined,
+      description:
+        set === undefined ? "not set in this file" : `${set ? "on" : "off"} · set in this file`,
+      detail:
+        set === undefined
+          ? `PanGloss decides this until the file sets it. Not flagged as misspelled when on, e.g. ${RULE_TEXT[key].example}`
+          : `Not flagged as misspelled when on, e.g. ${RULE_TEXT[key].example}`,
     };
   });
 }
 
-/** The line at the top of the picker for such a language: PanGloss reads the file when a session for it starts. */
+/** The line at the top of the picker for such a language. */
 export function fileSummaryLine(tag: string, hasFile: boolean): string {
-  return `Text policy for ${tag}: ${hasFile ? `.pangloss/text-policy.${tag}.toml` : "no workspace file yet"}; PanGloss reads it when it checks ${tag} text.`;
+  return `Text policy for ${tag}: ${hasFile ? `.pangloss/text-policy.${tag}.toml` : "no file yet"}; PanGloss applies the file once it has a session for ${tag}.`;
 }
 
 export interface InfoRow {
