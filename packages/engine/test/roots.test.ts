@@ -728,9 +728,14 @@ describe("toWire and the strict document", () => {
     expect(keys(w.signatures[0] as object)).toEqual(SIG_KEYS);
     expect(keys((w.signatures[0] as ClassSignature).pos as object)).toEqual(["id", "label"]);
     expect(keys(w.entries[0] as object)).toEqual(ENTRY_KEYS);
-    const text = JSON.stringify(w);
+    // Keys, not text: a generated id or hash may contain "ui" and still be right.
+    const names = new Set<string>();
+    JSON.parse(JSON.stringify(w), function (this: unknown, k: string, v: unknown) {
+      names.add(k);
+      return v;
+    });
     for (const stray of ["properNoun", "canonical_encoding", "entry_count", "selected", "ui"])
-      expect(text).not.toContain(stray);
+      expect(names.has(stray), stray).toBe(false);
   });
 
   test("is the file: the wire object equals the parsed serialized text", () => {
