@@ -62,6 +62,7 @@ import {
   bucketNote,
   copyReasonList,
   copyText,
+  fixChangesText,
   policyKeyOf,
   rowFlags,
   whyLines,
@@ -940,14 +941,15 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       const replacement = scriptFixOf(n.row.verdict);
       const found = controller.wordform(n.project, n.row.word);
       if (!replacement || replacement === n.row.word || !found) return undefined;
-      const outcome = await applyScriptFix(planFix(n.row.word, replacement, found), (p) =>
-        uris.get(p),
+      const outcome = await applyScriptFix(
+        planFix(n.row.word, replacement, found, fixChangesText(n.row.verdict)),
+        (p) => uris.get(p),
       );
       if (!outcome.cancelled)
         void vscode.window.showInformationMessage(
           outcome.changed === 0
             ? "Vern: nothing was changed: the places are no longer that word, have unsaved edits, or are not text files."
-            : `Vern: changed ${plural(outcome.changed, "place")} in ${plural(outcome.files, "file")} to \u201c${replacement}\u201d and saved ${outcome.files === 1 ? "it" : "them"}. Undo in a file reverts it there.${outcome.skipped > 0 ? ` ${plural(outcome.skipped, "place")} left alone.` : ""}`,
+            : `Vern: changed ${plural(outcome.changed, "place")} in ${plural(outcome.files, "file")} to \u201c${replacement}\u201d. ${outcome.files === 1 ? "The file is" : "The files are"} not saved: the Words view updates when you save, and Undo in a file reverts it there.${outcome.skipped > 0 ? ` ${plural(outcome.skipped, "place")} left alone.` : ""}`,
         );
       return outcome;
     }),

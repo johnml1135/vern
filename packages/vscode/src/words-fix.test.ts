@@ -1,7 +1,13 @@
 import type { WordVerdict } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { isFieldWorksData, planFix, scriptFixOf, stillTheWord } from "./words-fix.ts";
-import { rowFlags } from "./words-why.ts";
+import {
+  isFieldWorksData,
+  planFix,
+  scriptChangesOf,
+  scriptFixOf,
+  stillTheWord,
+} from "./words-fix.ts";
+import { fixChangesText, rowFlags } from "./words-why.ts";
 
 // The reply is the shape PanGloss v0.48.0 documents for `classify` (serve-protocol.md, op classify): a wrong-script
 // word whose evidence carries `fix`.
@@ -40,6 +46,19 @@ describe("scriptFixOf (vern#538)", () => {
       "vern.word vern.unknownWord vern.scriptFix",
     );
     expect(rowFlags("tam", "undecided", wrongScript(undefined))).toBe("vern.word vern.unknownWord");
+  });
+});
+
+describe("the swaps in words", () => {
+  it("names each swapped letter with its script and code point, as PanGloss gave them", () => {
+    expect(fixChangesText(RECORDED)).toBe("\u0430 (Cyrillic, U+0430) \u2192 a (Latin, U+0061)");
+    expect(scriptChangesOf(RECORDED)).toHaveLength(1);
+  });
+  it("says nothing for a fix without swaps, and skips a malformed one", () => {
+    expect(fixChangesText(wrongScript(undefined))).toBeUndefined();
+    expect(
+      scriptChangesOf(wrongScript({ fix: { word: "tay", changes: [{ from: "x" }, 3] } })),
+    ).toEqual([]);
   });
 });
 

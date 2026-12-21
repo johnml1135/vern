@@ -74,23 +74,28 @@ suite("vern wrong-script fix (vern#538)", () => {
       );
       assert.deepStrictEqual(
         shown,
-        ["a.txt:1", "a.txt:1", "a.txt:2", "b.txt:1"],
-        "the preview lists the clean places",
+        ["a.txt:1:1", "a.txt:1:10", "a.txt:2:10", "b.txt:1:6"],
+        "the preview lists the clean places by line and column",
       );
       assert.deepStrictEqual(outcome, { changed: 4, files: 2, skipped: 1, cancelled: false });
-      assert.strictEqual(texts(a), "tay kati tay\nthe stay tay\n");
-      assert.strictEqual(texts(b), "kato tay\n");
-      assert.strictEqual(
-        texts(dirty),
-        `${word}\n`,
-        "a file with unsaved edits is not touched on disk",
-      );
+      // Left unsaved, as VS Code's refactors are: disk is untouched, the changed files are dirty, one undo reverts each.
+      assert.strictEqual(texts(a), `${word} kati ${word}\nthe stay ${word}\n`);
+      assert.strictEqual(texts(b), `kato ${word}\n`);
+      assert.strictEqual(texts(dirty), `${word}\n`, "a file with unsaved edits is not touched");
       assert.ok(dirtyDoc.getText().includes(word), "nor in the window");
-      // One undo in a file reverts the whole edit there.
       const docA = await vscode.workspace.openTextDocument(uris.get(a) as vscode.Uri);
-      await vscode.window.showTextDocument(docA);
-      await vscode.commands.executeCommand("undo");
-      assert.strictEqual(docA.getText(), `${word} kati ${word}\nthe stay ${word}\n`);
+      const docB = await vscode.workspace.openTextDocument(uris.get(b) as vscode.Uri);
+      assert.ok(docA.isDirty && docB.isDirty, "the changed files are left unsaved");
+      assert.strictEqual(docA.getText(), "tay kati tay\nthe stay tay\n");
+      assert.strictEqual(docB.getText(), "kato tay\n");
+      for (const doc of [docA, docB]) {
+        await vscode.window.showTextDocument(doc);
+        await vscode.commands.executeCommand("undo");
+        assert.ok(
+          doc.getText().includes(word),
+          `${doc.uri.path}: undo brings the old letters back`,
+        );
+      }
     } finally {
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -125,6 +130,26 @@ suite("vern wrong-script fix (vern#538)", () => {
       );
       assert.deepStrictEqual(moved, { changed: 0, files: 0, skipped: 1, cancelled: false });
       assert.strictEqual(readFileSync(c, "utf8"), `kati ${word}\n`);
+      // Typing while the preview is open: the file is dirty by then, so the place is skipped, not overwritten.
+      const d = join(dir, "d.txt");
+      writeFileSync(d, `${word}\n`);
+      const dUri = vscode.Uri.file(d);
+      const typed = await applyScriptFix(
+        planFix(word, "tay", { ...found, occurrences: occurrencesIn(d, `${word}\n`) }),
+        () => dUri,
+        async (items) => {
+          const e = new vscode.WorkspaceEdit();
+          e.insert(dUri, new vscode.Position(0, 0), "x");
+          await vscode.workspace.applyEdit(e);
+          return items;
+        },
+      );
+      assert.deepStrictEqual(typed, { changed: 0, files: 0, skipped: 1, cancelled: false });
+      assert.strictEqual(
+        (await vscode.workspace.openTextDocument(dUri)).getText(),
+        `x${word}\n`,
+        "the person's own edit stays",
+      );
       const fw = await applyScriptFix(
         planFix(word, "tay", {
           ...found,

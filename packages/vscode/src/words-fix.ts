@@ -19,6 +19,33 @@ export function scriptFixOf(v: WordVerdict): string | undefined {
   return fixed;
 }
 
+/** One letter PanGloss swapped, as it gave it (code points are worked out from the letters only to word them). */
+export interface FixChange {
+  from: string;
+  to: string;
+  fromScript: string;
+  toScript: string;
+}
+
+/** The swaps in evidence.fix.changes that carry all four fields; malformed entries are left out. */
+export function scriptChangesOf(v: WordVerdict): FixChange[] {
+  const fix = v.evidence?.fix;
+  if (!isObj(fix) || !Array.isArray(fix.changes)) return [];
+  const out: FixChange[] = [];
+  for (const c of fix.changes) {
+    if (!isObj(c)) continue;
+    const { from, to, fromScript, toScript } = c;
+    if (
+      typeof from === "string" &&
+      typeof to === "string" &&
+      typeof fromScript === "string" &&
+      typeof toScript === "string"
+    )
+      out.push({ from, to, fromScript, toScript });
+  }
+  return out;
+}
+
 export interface FixPlan {
   /** The word as the scan found it, and what it becomes. */
   word: string;
@@ -28,10 +55,17 @@ export interface FixPlan {
   /** Tokens of the word the scan counted but did not keep a place for (a word has at most so many kept places). */
   unlisted: number;
   files: number;
+  /** The swaps in words (`describeChanges`), for the preview's title; PanGloss's data, nothing worked out here. */
+  changesText?: string;
 }
 
 /** The places to change for one word: every kept occurrence, by file and position. */
-export function planFix(word: string, replacement: string, found: WordformOccurrences): FixPlan {
+export function planFix(
+  word: string,
+  replacement: string,
+  found: WordformOccurrences,
+  changesText?: string,
+): FixPlan {
   const sites = [...found.occurrences].sort(
     (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0) || a.start - b.start,
   );
@@ -41,6 +75,7 @@ export function planFix(word: string, replacement: string, found: WordformOccurr
     sites,
     unlisted: Math.max(0, found.count - found.occurrences.length),
     files: new Set(sites.map((s) => s.path)).size,
+    ...(changesText ? { changesText } : {}),
   };
 }
 

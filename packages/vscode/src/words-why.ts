@@ -1,7 +1,7 @@
 import type { ClassifyBucket, NonWordRuleKey, WordVerdict } from "@vern/engine";
 import { formulaSafe } from "@vern/engine";
 import { RULE_TEXT } from "./text-policy-view.ts";
-import { scriptFixOf } from "./words-fix.ts";
+import { type FixChange, scriptChangesOf, scriptFixOf } from "./words-fix.ts";
 
 /**
  * Why PanGloss put a word where it did, in plain words for the Words view (vern#525). PanGloss decides the bucket, the
@@ -243,4 +243,20 @@ export function copyReasonList(
       ].join("\t"),
     )
     .join("\n");
+}
+
+/** `а (Cyrillic, U+0430) → a (Latin, U+0061)` for each swap PanGloss's fix names, joined with "; ". */
+export function describeChanges(changes: readonly FixChange[]): string {
+  return changes
+    .map(
+      (c) =>
+        `${c.from} (${scriptName(c.fromScript)}, ${codePoint(c.from)}) \u2192 ${c.to} (${scriptName(c.toScript)}, ${codePoint(c.to)})`,
+    )
+    .join("; ");
+}
+
+/** The swaps of a verdict's fix in words, or undefined when it names none. */
+export function fixChangesText(v: WordVerdict): string | undefined {
+  const changes = scriptChangesOf(v);
+  return changes.length > 0 ? describeChanges(changes) : undefined;
 }

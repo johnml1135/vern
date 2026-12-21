@@ -25,8 +25,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { applyScriptFix } from "../../src/features/words-fix-apply.ts";
-import { planFix, scriptFixOf } from "../../src/words-fix.ts";
+import { scriptFixOf } from "../../src/words-fix.ts";
 import { bucketName, bucketText } from "../../src/words-why.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
@@ -1348,17 +1347,22 @@ suite("vern integration on the tam sample", () => {
         { kind: "word", project, group: "undecided", row: fixable },
       );
       await new Promise((r) => setTimeout(r, 1500));
-      await takeScreenshot("words-fix-script-preview", { theme: "both", settleMs: 1500 });
+      await takeScreenshot("words-fix-script-preview-sample", { theme: "both", settleMs: 1500 });
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       const outcome = await applying;
       assert.ok(outcome && outcome.changed > 0, "the fix changed places");
       const replacement = scriptFixOf(fixable.verdict) as string;
-      for (const [p, text] of before)
+      // The edit is left unsaved: the open documents hold the new text, the disk the old.
+      for (const [p, text] of before) {
+        const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(p));
         assert.strictEqual(
-          readFileSync(p, "utf8"),
+          doc.getText(),
           text.split(fixable.word).join(replacement),
           `${basename(p)}: exactly the word's occurrences changed`,
         );
+        assert.strictEqual(readFileSync(p, "utf8"), text, `${basename(p)}: not saved by the fix`);
+      }
+      await vscode.commands.executeCommand("workbench.action.files.saveAll");
       await vscode.commands.executeCommand("vern.words.refresh");
       await until(
         () => api.wordsView().status === "done" && !rowsOf().some((r) => r.word === fixable.word),
@@ -1895,11 +1899,12 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
     rmSync(root, { recursive: true, force: true });
   });
-  test("fixing a wrong-script word shows the places, then changes exactly them (#538, recorded classify reply)", async () => {
+  test("the fix command on a wrong-script row shows the places, then changes exactly them, unsaved (#538, recorded classify reply)", async () => {
     // PanGloss's reply for a word with a Cyrillic look-alike letter, recorded from the serve protocol's classify example. The
-    // tam sample has no such word, so the verdict is the recorded one and the files are planted.
+    // tam sample has no such word, so the planted files are scanned for real (the places come from the scan) and the row's
+    // verdict is the recorded one: the flag, the command, the preview and the edit are all the shipped path.
     const word = "t\u0430y";
-    const verdict = {
+    const recorded = {
       class: "undecided" as const,
       bucket: "wrong-script" as const,
       ruleId: "script.wrong-script",
@@ -1910,45 +1915,64 @@ suite("vern integration on the tam sample", () => {
         },
       },
     };
-    const replacement = scriptFixOf(verdict);
-    assert.strictEqual(replacement, "tay");
+    assert.strictEqual(scriptFixOf(recorded), "tay");
     const one = join(m.workspace, "wrong-script-fix-one.txt");
     const two = join(m.workspace, "wrong-script-fix-two.txt");
     const textOne = `${word} kati ${word}\nkato ${word}\n`;
     writeFileSync(one, textOne);
     writeFileSync(two, `kato ${word}\n`);
-    const sites = (path: string, text: string) =>
-      text.split("\n").flatMap((l, line) => {
-        const out = [];
-        let from = 0;
-        for (;;) {
-          const i = l.indexOf(word, from);
-          if (i < 0) break;
-          out.push({ path, line, column: i, start: i, end: i + word.length });
-          from = i + word.length;
-        }
-        return out;
-      });
-    const occurrences = [...sites(one, textOne), ...sites(two, `kato ${word}\n`)];
-    const plan = planFix(word, replacement as string, {
-      occurrences,
-      count: occurrences.length,
-      perFile: new Map([
-        [one, 3],
-        [two, 1],
-      ]),
-    });
+    await vscode.commands.executeCommand("vern.words.focus");
+    await vscode.commands.executeCommand("vern.words.refresh");
+    const rowOf = () =>
+      api
+        .wordsView()
+        .languages.flatMap((l) =>
+          l.groups.flatMap((g) =>
+            g.words
+              .filter((r) => r.word === word)
+              .map((row) => ({ project: l.project, group: g.key, row })),
+          ),
+        )[0];
+    await until(
+      () => api.wordsView().status === "done" && rowOf() !== undefined,
+      "the planted word to be in the Words view",
+      300_000,
+    );
+    const at = rowOf();
+    assert.ok(at);
+    assert.strictEqual(at.row.count, 4, "the scan counts the four tokens");
+    const node = {
+      kind: "word",
+      project: at.project,
+      group: at.group,
+      row: { ...at.row, verdict: recorded },
+    };
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(one));
     await vscode.window.showTextDocument(doc);
-    const applying = applyScriptFix(plan, (p) => vscode.Uri.file(p));
+    const applying = vscode.commands.executeCommand<
+      { changed: number; files: number; skipped: number; cancelled: boolean } | undefined
+    >("vern.words.fixScript", node);
     await new Promise((r) => setTimeout(r, 1500));
-    await takeScreenshot("words-fix-script-preview-recorded", { theme: "both", settleMs: 1500 });
+    // The picture is of the preview only: the busy panel and side bar are closed first.
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
+    await takeScreenshot("words-fix-script-preview", { theme: "both", settleMs: 1500 });
     await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
     const outcome = await applying;
     assert.deepStrictEqual(outcome, { changed: 4, files: 2, skipped: 0, cancelled: false });
-    assert.strictEqual(readFileSync(one, "utf8"), "tay kati tay\nkato tay\n");
-    assert.strictEqual(readFileSync(two, "utf8"), "kato tay\n");
+    assert.strictEqual(readFileSync(one, "utf8"), textOne, "nothing is saved by the fix");
+    const docOne = await vscode.workspace.openTextDocument(vscode.Uri.file(one));
+    const docTwo = await vscode.workspace.openTextDocument(vscode.Uri.file(two));
+    assert.ok(docOne.isDirty && docTwo.isDirty, "both files are left unsaved");
+    assert.strictEqual(docOne.getText(), "tay kati tay\nkato tay\n");
+    assert.strictEqual(docTwo.getText(), "kato tay\n");
     await takeScreenshot("words-fix-script-done", { theme: "both", settleMs: 2000 });
+    // Saving is the person's: the Words view then reads the files again and the word moves.
+    await docOne.save();
+    await docTwo.save();
+    assert.strictEqual(readFileSync(two, "utf8"), "kato tay\n");
+    await vscode.commands.executeCommand("workbench.action.focusSideBar");
+    await until(() => rowOf() === undefined, "the fixed word to leave the Words view", 120_000);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     const gone = new vscode.WorkspaceEdit();
     gone.deleteFile(vscode.Uri.file(one));

@@ -23,9 +23,11 @@ const lineOf = (doc: vscode.TextDocument, line: number): string => doc.lineAt(li
 const clip = (s: string, n = 90): string => (s.length > n ? `${s.slice(0, n - 1)}\u2026` : s);
 
 /**
- * Shows each place the fix would change (the line, ticked), then changes the ticked ones in one `WorkspaceEdit` so one undo
- * in a file reverts it, and saves the files it changed so the Words view reads them again. A file with unsaved edits, or whose text
- * at the place is no longer the word, is left alone and counted. `pick` is the preview (tests replace it).
+ * Shows each place the fix would change (file, line and column, and the line, ticked), then changes the ticked ones in one
+ * `WorkspaceEdit`, as VS Code's own refactors do: the files are left unsaved, so Undo works in every one of them and the
+ * person saves when satisfied. A file with unsaved edits, or whose text at the place is no longer the word, is left alone and
+ * counted, both before the preview and again after it (the person may have typed while it was open). `pick` is the preview
+ * (tests replace it).
  */
 export async function applyScriptFix(
   plan: FixPlan,
@@ -52,7 +54,7 @@ export async function applyScriptFix(
     }
     const base = uri.path.slice(uri.path.lastIndexOf("/") + 1);
     offered.push({
-      label: `${base}:${s.line + 1}`,
+      label: `${base}:${s.line + 1}:${s.column + 1}`,
       description: clip(lineOf(doc, s.line)),
       picked: true,
       uri,
@@ -68,20 +70,32 @@ export async function applyScriptFix(
       : "";
   const chosen = await pick(offered, {
     canPickMany: true,
-    title: `Vern: replace \u201c${plan.word}\u201d with \u201c${plan.replacement}\u201d`,
+    title: `Replace \u201c${plan.word}\u201d with \u201c${plan.replacement}\u201d${plan.changesText ? `: ${plan.changesText}` : ""}`,
     placeHolder: `${plural(offered.length, "place")} in ${plural(files, "file")}. Untick a place to keep it, Enter to change the rest.${more}`,
     matchOnDescription: true,
   });
   if (!chosen || chosen.length === 0) return { changed: 0, files: 0, skipped, cancelled: true };
+  // Typing or a change on disk while the preview was open: only a place still clean and still the word is changed.
+  const live = chosen.filter(
+    (c) =>
+      !c.doc.isDirty &&
+      c.range.end.line < c.doc.lineCount &&
+      stillTheWord(c.doc.getText(c.range), plan.word),
+  );
+  skipped += chosen.length - live.length;
+  if (live.length === 0) return { changed: 0, files: 0, skipped, cancelled: false };
   const edit = new vscode.WorkspaceEdit();
-  for (const c of chosen)
+  for (const c of live)
     edit.replace(c.uri, c.range, plan.replacement, {
       label: `Fix ${plan.word}`,
       needsConfirmation: false,
     });
   const ok = await vscode.workspace.applyEdit(edit);
-  if (!ok) return { changed: 0, files: 0, skipped: skipped + chosen.length, cancelled: false };
-  const docs = new Set(chosen.map((c) => c.doc));
-  for (const d of docs) await d.save();
-  return { changed: chosen.length, files: docs.size, skipped, cancelled: false };
+  if (!ok) return { changed: 0, files: 0, skipped: skipped + live.length, cancelled: false };
+  return {
+    changed: live.length,
+    files: new Set(live.map((c) => c.doc)).size,
+    skipped,
+    cancelled: false,
+  };
 }

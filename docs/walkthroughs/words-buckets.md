@@ -82,13 +82,13 @@ For a word a policy rule caught, **Edit Policy Rule** (the law-scales icon on th
 
 ### Fix a look-alike word in every file
 
-When PanGloss swapped look-alike letters and the swapped word is a word it accepts, the row also has **Fix Look-alike Letters in All Files** (the replace-all icon on the word, or right-click). Vern shows one line per place, ticked: the file, the line number and the line. Untick a place to keep it, press Enter to change the rest. Vern then replaces the word with the word PanGloss gave (the same one the row's `With those swapped the word is ...` line shows), in one edit, and saves the files it changed so the Words view reads them again. **Undo** in a file brings back the old letters there.
+When PanGloss's answer for a word carries a fix (the letters it swapped and the word that results), the row also has **Fix Look-alike Letters in All Files** (the replace-all icon on the word, or right-click). Vern shows one line per place, ticked: the file with line and column, and the line. The title names the swap as PanGloss gave it, for example `Replace "tay" with "tay": а (Cyrillic, U+0430) → a (Latin, U+0061)`. Untick a place to keep it, press Enter to change the rest. Vern then replaces the word with the word in PanGloss's fix (the one the row's `With those swapped the word is ...` line shows), in one edit. Vern does not save: every changed file is left with unsaved changes, as after a rename in VS Code, and a message says how many places in how many files changed. **Undo** in a file reverts it there. Save the files and the Words view reads them again, and the word moves.
 
-- Only the places the view lists are offered. A word keeps at most 100 places; if it has more, the preview says how many are not listed. Run the action again after the view has read the files again.
-- A place is left alone, and counted in the message, when its file has unsaved edits, when the text there is no longer that word, or when the file is FieldWorks data (Vern never writes to a FieldWorks project).
-- A word PanGloss gave no fix for, such as a word with a foreign letter that looks like none of the grammar's letters, has no action. Vern does not guess a replacement.
+- Only the places the view lists are offered. A word keeps at most 100 places; if it has more, the preview says how many are not listed. Run the action again after saving.
+- A place is left alone, and counted in the message, when its file has unsaved edits (also when you typed while the preview was open), when the text there is no longer that word, or when the file is FieldWorks data (Vern never writes to a FieldWorks project).
+- A word PanGloss gave no fix for has no action. Vern does not guess a replacement.
 
-Pictures from the integration run: `words-fix-script-preview-recorded` (the preview of places) and `words-fix-script-done` (the files after the change), each in `.light` and `.dark`.
+Pictures from the integration run: `words-fix-script-preview` (the preview of places) and `words-fix-script-done` (the files after the change, unsaved), each in `.light` and `.dark`.
 
 **If it does not work**
 
@@ -118,7 +118,7 @@ At the keyboard: counting and citing. She copies a word's reason and evidence, s
 ### Persona gaps
 
 1. The reason words (`letters that do not fit the grammar`, `not a word (a policy rule)`) are still short and technical for a Writer; plainer wording needs her review.
-2. ~~A wrong-script word has no one-click fix in the Words view~~ Done (vern#538). Still open: the preview lists places one per line, not grouped by file, and has no "change the first N" or "this file only"; a word with more than 100 places needs the action run twice; the files are saved at once (Undo works, but there is no "leave unsaved" choice).
+2. ~~A wrong-script word has no one-click fix in the Words view~~ Done (vern#538). Still open: the preview lists places one per line, not grouped by file, and has no "change the first N" or "this file only"; a word with more than 100 places needs the action run twice; a person must save each file herself, so the Words view stays unchanged until she does.
 3. ~~Copy a word's reason~~ Done (vern#539): the copy action.
 4. ~~Counts per bucket and a filter~~ Done (vern#540).
 5. **Add Root** asks for the class once per word; adding many roots is slow, and there is no gloss field here.
