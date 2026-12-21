@@ -1,7 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile, rename, unlink } from "node:fs/promises";
-import { isAbsolute, join, resolve, sep } from "node:path";
+import { isIP } from "node:net";
+import { isAbsolute, join, resolve } from "node:path";
+import { Readable, Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { EngineError, Result } from "./types.ts";
 
 /**
@@ -9,7 +12,9 @@ import type { EngineError, Result } from "./types.ts";
  * downloads it. This is the one place that does, and it is default-deny: a workspace's text policy is untrusted
  * input and must never make Vern fetch from an arbitrary server.
  *
- * - The URL is HTTPS with no credentials, no `..`, no backslash; a redirect may only go to another HTTPS URL.
+ * - The URL is HTTPS with no credentials, no `..`, no backslash in its path, and not a literal private, loopback or
+ *   link-local address or `localhost`. A redirect may only go to the host already approved or to `*.githubusercontent.com`
+ *   (where GitHub release downloads land); any other redirect host is put to `trust` as its own question.
  * - `sha256` is required (64 hex digits) and the bytes must match it, whoever sent them: a mismatch deletes the download.
  * - The URL's origin is trusted without asking only when it is on `allow` (by default `https://github.com/sillsdev/`);
  *   any other HTTPS URL is fetched only if `trust` says yes for that URL and hash, once, for this call.
@@ -22,6 +27,9 @@ export const PACK_ALLOWLIST: readonly string[] = ["https://github.com/sillsdev/"
 export const MAX_PACK_BYTES = 512 * 1024 * 1024;
 
 const MAX_REDIRECTS = 5;
+
+/** A stalled server must not hang a caller: the whole download is abandoned after this (a caller's `signal` also applies). */
+export const DEFAULT_TIMEOUT_MS = 10 * 60 * 1000;
 
 export interface PackDownloadOptions {
   url: string;
@@ -37,6 +45,8 @@ export interface PackDownloadOptions {
   fetch?: typeof fetch;
   maxBytes?: number;
   signal?: AbortSignal;
+  /** Abandons the whole download after this long; default `DEFAULT_TIMEOUT_MS`. */
+  timeoutMs?: number;
 }
 
 export interface DownloadedPack {
@@ -62,10 +72,45 @@ const refuse = (
 const isFieldWorksProjects = (dir: string): boolean =>
   /[\\/]SIL[\\/]FieldWorks[\\/]Projects([\\/]|$)/i.test(dir);
 
+/** True for a literal loopback, private, link-local or unspecified address, or `localhost`: never fetched. */
+function isPrivateHost(hostname: string): boolean {
+  const h = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
+  if (h === "localhost" || h.endsWith(".localhost")) return true;
+  const kind = isIP(h);
+  if (kind === 4) {
+    const [a = 0, b = 0] = h.split(".").map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    );
+  }
+  if (kind === 6) {
+    // An IPv4-mapped address (::ffff:a.b.c.d, which URL prints as ::ffff:7f00:1) is judged by its IPv4 part.
+    const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+    if (mapped) {
+      const hi = Number.parseInt(mapped[1] as string, 16);
+      const lo = Number.parseInt(mapped[2] as string, 16);
+      return isPrivateHost(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+    }
+    return h === "::" || h === "::1" || /^f[cd]/.test(h) || /^fe[89ab]/.test(h);
+  }
+  return false;
+}
+
 /** The URL after the checks that need no network, or the refusal. */
 function checkUrl(raw: string): { ok: true; url: URL } | { ok: false; error: EngineError } {
-  // Looked for before parsing: `new URL` would resolve a `..` away and hide it.
-  if (/\\|(^|\/)\.\.?(\/|$|\?|#)|%2e|%5c|%00/i.test(raw.replace(/^https?:\/\//i, "")))
+  // Looked for before parsing: `new URL` would resolve a `..` away and hide it. Only the path is looked at: a signed
+  // CDN URL may carry `%2e` or `%5c` in its query.
+  const rest = raw.replace(/^https?:\/\/[^/?#]*/i, "");
+  const path = rest.split(/[?#]/, 1)[0] ?? "";
+  if (raw.includes("\\") || /(^|\/)\.\.?(\/|$)|%2e|%5c|%00/i.test(path))
     return refuse("path_traversal", "the URL has a dot segment, a backslash or an encoded one");
   let url: URL;
   try {
@@ -75,8 +120,14 @@ function checkUrl(raw: string): { ok: true; url: URL } | { ok: false; error: Eng
   }
   if (url.protocol !== "https:") return refuse("insecure_url", "only HTTPS URLs are fetched");
   if (url.username || url.password) return refuse("url", "the URL carries credentials");
+  if (isPrivateHost(url.hostname))
+    return refuse("private_address", "the URL points at this machine or a private network");
   return { ok: true, url };
 }
+
+/** Where a redirect may go without a new question: the host already approved, or GitHub's download hosts. */
+const redirectOk = (url: URL, approvedHost: string): boolean =>
+  url.host === approvedHost || url.hostname.toLowerCase().endsWith(".githubusercontent.com");
 
 function allowed(url: URL, allow: readonly string[]): boolean {
   return allow.some((prefix) => {
@@ -117,9 +168,8 @@ export async function downloadPack(opts: PackDownloadOptions): Promise<Result<Do
       "the cache folder must be an absolute path outside the FieldWorks projects",
     );
   const dir = resolve(opts.dir);
+  // The name is 64 hex digits and `.pgpack`, so it cannot leave `dir` whatever `dir` is.
   const dest = join(dir, `${sha}.pgpack`);
-  if (!dest.startsWith(dir + sep))
-    return refuse("path_traversal", "the destination left the cache folder");
 
   // Already here with the right bytes: no question to ask, nothing to fetch.
   if ((await hashOf(dest)) === sha)
@@ -134,74 +184,106 @@ export async function downloadPack(opts: PackDownloadOptions): Promise<Result<Do
       },
     };
 
+  const askTrust = async (url: URL): Promise<boolean> =>
+    opts.trust ? await opts.trust({ url: url.href, host: url.host, sha256: sha }) : false;
+  const untrusted = (url: URL) =>
+    refuse(
+      "untrusted",
+      `${url.host} is not a trusted source and was not approved`,
+      "untrusted_source",
+    );
+  const allow = opts.allow ?? PACK_ALLOWLIST;
   let trusted: "allowlist" | "user" = "allowlist";
-  if (!allowed(first.url, opts.allow ?? PACK_ALLOWLIST)) {
-    const yes = opts.trust
-      ? await opts.trust({ url: first.url.href, host: first.url.host, sha256: sha })
-      : false;
-    if (!yes)
-      return refuse(
-        "untrusted",
-        `${first.url.host} is not a trusted source and was not approved`,
-        "untrusted_source",
-      );
+  if (!allowed(first.url, allow)) {
+    if (!(await askTrust(first.url))) return untrusted(first.url);
     trusted = "user";
   }
 
   const get = opts.fetch ?? fetch;
   const maxBytes = opts.maxBytes ?? MAX_PACK_BYTES;
+  const signal = AbortSignal.any([
+    AbortSignal.timeout(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+    ...(opts.signal ? [opts.signal] : []),
+  ]);
   let tmp: string | undefined;
   try {
     await mkdir(dir, { recursive: true });
     let url = first.url;
+    let approvedHost = first.url.host;
     let res: Response | undefined;
     for (let hops = 0; ; hops++) {
-      res = await get(url.href, {
-        redirect: "manual",
-        ...(opts.signal ? { signal: opts.signal } : {}),
-      });
+      res = await get(url.href, { redirect: "manual", signal });
       if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-        if (hops >= MAX_REDIRECTS)
+        if (hops >= MAX_REDIRECTS) {
+          await res.body?.cancel();
           return refuse("redirects", "too many redirects", "pack_download_failed");
+        }
         const next = checkUrl(new URL(res.headers.get("location") as string, url).href);
-        if (!next.ok) return next;
+        if (!next.ok) {
+          await res.body?.cancel();
+          return next;
+        }
+        if (!redirectOk(next.url, approvedHost)) {
+          // Another host than the one approved: its own question, whatever the allowlist said for the first.
+          if (!allowed(next.url, allow) && !(await askTrust(next.url))) {
+            await res.body?.cancel();
+            return untrusted(next.url);
+          }
+          approvedHost = next.url.host;
+          trusted = trusted === "allowlist" && allowed(next.url, allow) ? "allowlist" : "user";
+        }
         await res.body?.cancel();
         url = next.url;
         continue;
       }
       break;
     }
-    if (res.status !== 200 || !res.body)
+    if (res.status !== 200 || !res.body) {
+      await res.body?.cancel();
       return refuse("http_status", `the server answered ${res.status}`, "pack_download_failed");
+    }
     const declared = Number(res.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared > maxBytes)
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await res.body.cancel();
       return refuse(
         "too_large",
         `the pack is larger than ${maxBytes} bytes`,
         "pack_download_failed",
       );
+    }
 
     tmp = join(dir, `.${sha}.${randomBytes(6).toString("hex")}.tmp`);
-    const out = createWriteStream(tmp, { flags: "wx" });
     const hash = createHash("sha256");
     let bytes = 0;
-    try {
-      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+    let tooLarge = false;
+    const count = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
         bytes += chunk.byteLength;
         if (bytes > maxBytes) {
-          out.destroy();
-          return refuse(
-            "too_large",
-            `the pack is larger than ${maxBytes} bytes`,
-            "pack_download_failed",
-          );
+          tooLarge = true;
+          cb(new Error("too large"));
+          return;
         }
         hash.update(chunk);
-        if (!out.write(chunk)) await new Promise<void>((ok) => out.once("drain", ok));
-      }
-      await new Promise<void>((ok, bad) => out.end((e?: Error | null) => (e ? bad(e) : ok())));
+        cb(null, chunk);
+      },
+    });
+    try {
+      // pipeline closes (and waits for) every stream on success or error, so the temp file is never open when it is unlinked
+      // and a write error (EACCES, ENOSPC) is an error value here, never an uncaught exception or a hang.
+      await pipeline(
+        Readable.fromWeb(res.body as never),
+        count,
+        createWriteStream(tmp, { flags: "wx" }),
+        { signal },
+      );
     } catch (e) {
-      out.destroy();
+      if (tooLarge)
+        return refuse(
+          "too_large",
+          `the pack is larger than ${maxBytes} bytes`,
+          "pack_download_failed",
+        );
       throw e;
     }
     const got = hash.digest("hex");

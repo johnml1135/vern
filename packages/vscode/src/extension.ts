@@ -549,14 +549,18 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return textPolicyRequests(folder, tags, defaultTag, (m) => output.appendLine(`Vern: ${m}`));
   }
 
+  /** One project's own default vernacular tag (the file that goes last), never the open project's. */
+  function defaultTagOf(cached: string): string | undefined {
+    return grammarOf(cached)
+      ?.index.ws()
+      .find((w) => w.kind === "vern" && w.isDefault)?.id;
+  }
+
   function textPolicyOf(cached: string): TextPolicyRequest[] {
     const tags = catalogOf(openGrammar(), extraProjects).find(
       (c) => c.project === cached,
     )?.vernacular;
-    const defaultTag = grammarOf(cached)
-      ?.index.ws()
-      .find((w) => w.kind === "vern" && w.isDefault)?.id;
-    return textPolicyFor(tags ?? [], defaultTag);
+    return textPolicyFor(tags ?? [], defaultTagOf(cached));
   }
 
   async function quietEngine(project?: string): Promise<PanGlossEngine | undefined> {
@@ -759,12 +763,20 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
     loadedEngines: () =>
       catalogOf(openGrammar(), extraProjects).flatMap((c) => {
-        const engine = engineSession.readyEngine(c.project);
-        return engine ? [{ project: c.project, engine, vernacular: c.vernacular }] : [];
+        const engine = engineSession.startedEngine(c.project);
+        return engine
+          ? [
+              {
+                project: c.project,
+                engine,
+                vernacular: c.vernacular,
+                defaultTag: defaultTagOf(c.project),
+              },
+            ]
+          : [];
       }),
     engine: () => ensureEngine(),
-    requestsFor: (tags) =>
-      textPolicyFor(tags, session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id),
+    requestsFor: (tags, defaultTag) => textPolicyFor(tags, defaultTag),
     log: (line) => output.appendLine(line),
   });
   const spell = registerSpell(context, {

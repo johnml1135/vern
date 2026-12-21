@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  languageOfPolicyFile,
   parseTextPolicyDelta,
   setNonWordRule,
   TextPolicyError,
@@ -29,13 +28,6 @@ describe("text-policy file names", () => {
     expect(textPolicyPath("/w", undefined)).toBe(
       join("/w", ".pangloss", "text-policy.default.toml"),
     );
-  });
-
-  it("reads the language back from the file name, and never `default`", () => {
-    expect(languageOfPolicyFile("/w/.pangloss/text-policy.swh.toml")).toBe("swh");
-    expect(languageOfPolicyFile("/w/.pangloss/text-policy.x~2f~y.toml")).toBe("x/y");
-    expect(languageOfPolicyFile("/w/.pangloss/text-policy.default.toml")).toBeUndefined();
-    expect(languageOfPolicyFile("/w/.pangloss/word-lists.swh.toml")).toBeUndefined();
   });
 });
 

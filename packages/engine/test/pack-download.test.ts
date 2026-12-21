@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -311,5 +312,138 @@ describe("downloadPack", () => {
     expect(r.ok).toBe(true);
     mkdirSync(dir, { recursive: true });
     expect(readdirSync(dir)).toEqual([`${sha}.pgpack`]);
+  });
+
+  it("asks the person again for a redirect to another host, and fetches nothing from it on a no", async () => {
+    const EVIL = "https://evil.example/x.pgpack";
+    const t = server({ [GOOD]: { redirect: EVIL }, [EVIL]: bytes });
+    const no = vi.fn(async () => false);
+    expect(
+      await downloadPack({ url: GOOD, sha256: sha, dir: cache(), fetch: t.fetcher, trust: no }),
+    ).toMatchObject({ ok: false, error: { code: "untrusted_source" } });
+    expect(no).toHaveBeenCalledWith({ url: EVIL, host: "evil.example", sha256: sha });
+    expect(t.asked).toEqual([GOOD]);
+
+    const yes = vi.fn(async () => true);
+    const t2 = server({ [GOOD]: { redirect: EVIL }, [EVIL]: bytes });
+    expect(
+      await downloadPack({ url: GOOD, sha256: sha, dir: cache(), fetch: t2.fetcher, trust: yes }),
+    ).toMatchObject({ ok: true, value: { trusted: "user" } });
+    expect(t2.asked).toEqual([GOOD, EVIL]);
+  });
+
+  it("lets a redirect stay on the approved host without a second question", async () => {
+    const T = "https://example.org/a.pgpack";
+    const t = server({ [OTHER]: { redirect: T }, [T]: bytes });
+    const yes = vi.fn(async () => true);
+    const r = await downloadPack({
+      url: OTHER,
+      sha256: sha,
+      dir: cache(),
+      fetch: t.fetcher,
+      trust: yes,
+    });
+    expect(r.ok).toBe(true);
+    expect(yes).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses literal private, loopback and link-local addresses and localhost, first hop or redirect", async () => {
+    const trust = vi.fn(async () => true);
+    for (const host of [
+      "127.0.0.1",
+      "10.0.0.5:8443",
+      "172.16.0.1",
+      "172.31.255.1",
+      "192.168.1.1",
+      "169.254.169.254",
+      "0.0.0.0",
+      "[::1]",
+      "[fc00::1]",
+      "[fd12::1]",
+      "[fe80::1]",
+      "[::ffff:127.0.0.1]",
+      "localhost:9",
+      "app.localhost",
+    ]) {
+      const url = `https://${host}/x.pgpack`;
+      const direct = server({ [url]: bytes });
+      expect(
+        await downloadPack({ url, sha256: sha, dir: cache(), fetch: direct.fetcher, trust }),
+        host,
+      ).toMatchObject({ ok: false, error: { reason: "private_address" } });
+      expect(direct.asked).toEqual([]);
+      const viaRedirect = server({ [GOOD]: { redirect: url }, [url]: bytes });
+      expect(
+        await downloadPack({
+          url: GOOD,
+          sha256: sha,
+          dir: cache(),
+          fetch: viaRedirect.fetcher,
+          trust,
+        }),
+        host,
+      ).toMatchObject({ ok: false, error: { reason: "private_address" } });
+      expect(viaRedirect.asked).toEqual([GOOD]);
+    }
+    expect(trust).not.toHaveBeenCalled();
+    // Public neighbours of the private ranges are fine.
+    const ok = server({ "https://172.32.0.1/x.pgpack": bytes });
+    expect(
+      await downloadPack({
+        url: "https://172.32.0.1/x.pgpack",
+        sha256: sha,
+        dir: cache(),
+        fetch: ok.fetcher,
+        trust,
+      }),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("accepts an encoded dot in a signed redirect's query string, and still refuses one in the path", async () => {
+    const SIGNED = `https://release-assets.githubusercontent.com/a/xx.pgpack?rscd=attachment%3B+filename%3Dxx%2Epgpack&sig=a%2Fb`;
+    const t = server({ [GOOD]: { redirect: SIGNED }, [SIGNED]: bytes });
+    expect(
+      await downloadPack({ url: GOOD, sha256: sha, dir: cache(), fetch: t.fetcher }),
+    ).toMatchObject({ ok: true });
+    const bad = "https://release-assets.githubusercontent.com/a%2e%2e/xx.pgpack";
+    const t2 = server({ [GOOD]: { redirect: bad } });
+    expect(
+      await downloadPack({ url: GOOD, sha256: sha, dir: cache(), fetch: t2.fetcher }),
+    ).toMatchObject({ ok: false, error: { reason: "path_traversal" } });
+  });
+
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "returns an error, neither throwing nor hanging, when the cache folder cannot be written",
+    async () => {
+      const dir = cache();
+      chmodSync(dir, 0o555);
+      try {
+        const r = await downloadPack({
+          url: GOOD,
+          sha256: sha,
+          dir,
+          fetch: server({ [GOOD]: bytes }).fetcher,
+          timeoutMs: 5000,
+        });
+        expect(r).toMatchObject({ ok: false, error: { code: "pack_download_failed" } });
+      } finally {
+        chmodSync(dir, 0o755);
+      }
+    },
+  );
+
+  it("abandons a server that stalls after the timeout", async () => {
+    const stall = (async (_u: unknown, init?: RequestInit) =>
+      new Promise((_ok, bad) => {
+        init?.signal?.addEventListener("abort", () => bad(new Error("aborted")));
+      })) as unknown as typeof fetch;
+    const r = await downloadPack({
+      url: GOOD,
+      sha256: sha,
+      dir: cache(),
+      fetch: stall,
+      timeoutMs: 50,
+    });
+    expect(r).toMatchObject({ ok: false, error: { code: "pack_download_failed" } });
   });
 });

@@ -357,6 +357,13 @@ export class EngineSession {
     return project && p?.stateOf(project).kind === "ready" ? p.engine(project) : undefined;
   }
 
+  /** Like `readyEngine`, but also a serve that is still starting (nothing is started): a call waits for its load. */
+  startedEngine(project: string | undefined): PanGlossEngine | undefined {
+    const p = this.pool();
+    const kind = project ? p?.stateOf(project).kind : undefined;
+    return project && (kind === "ready" || kind === "loading") ? p?.engine(project) : undefined;
+  }
+
   /** The engine of one project, loaded on its cached copy (L17), never on the source; or why there is none. */
   async engineOf(project: string | undefined): Promise<Result<PanGlossEngine>> {
     const r = await this.#engineAndSnapshot(project);

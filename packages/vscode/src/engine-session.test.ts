@@ -128,6 +128,33 @@ describe("EngineSession", () => {
     expect(none.engines[0]?.wordLists).toBeUndefined();
   });
 
+  it("hands each serve the text policy of its own project, read at every start, and none without a reader", async () => {
+    const asked: string[] = [];
+    const t = setup({
+      textPolicyOf: (p) => {
+        asked.push(p);
+        return [{ mode: "set", document: `policy of ${p}` }];
+      },
+    });
+    await t.session.engineOf("/p");
+    expect(t.engines[0]?.textPolicy?.()).toEqual([{ mode: "set", document: "policy of /p" }]);
+    expect(t.engines[0]?.textPolicy?.()).toEqual([{ mode: "set", document: "policy of /p" }]);
+    expect(asked).toEqual(["/p", "/p"]);
+    const none = setup();
+    await none.session.engineOf("/p");
+    expect(none.engines[0]?.textPolicy).toBeUndefined();
+  });
+
+  it("startedEngine gives an engine that is starting as well as one that is ready, and starts none", async () => {
+    const t = setup();
+    expect(t.session.startedEngine("/p")).toBeUndefined();
+    await t.session.engineOf("/p");
+    expect(t.session.startedEngine("/p")).toBeDefined();
+    expect(t.session.startedEngine("/other")).toBeUndefined();
+    expect(t.session.startedEngine(undefined)).toBeUndefined();
+    expect(t.engines).toHaveLength(1);
+  });
+
   it("passes stemClasses to a serve only when --describe says inventory answers it", async () => {
     const yes = setup({ hasStemClasses: async () => true });
     await yes.session.engineOf("/p");

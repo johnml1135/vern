@@ -9,7 +9,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import { samePath } from "../spell-ignore.ts";
-import { syncTextPolicy, writeNonWordRule } from "../text-policy-sync.ts";
+import { createPolicySync, type PolicyEngineRef, writeNonWordRule } from "../text-policy-sync.ts";
 import { infoRows, ORIGIN_TEXT, ruleRows, summaryLine } from "../text-policy-view.ts";
 
 export const TEXT_POLICY_COMMAND = "vern.textPolicy.edit";
@@ -19,16 +19,12 @@ export interface TextPolicyDeps {
   workspaceFolder(): string | undefined;
   /** The open project's default vernacular language: the file the picker edits. */
   defaultVernacular(): string | undefined;
-  /** The engines running now with their projects' vernacular tags. Never starts one. */
-  loadedEngines(): readonly {
-    project: string;
-    engine: PanGlossEngine;
-    vernacular: readonly string[];
-  }[];
+  /** The engines up or starting now, each with its own project's vernacular tags and default tag. Never starts one. */
+  loadedEngines(): readonly PolicyEngineRef[];
   /** The open project's engine, started if it is not up; a failure is shown by the host. */
   engine(): Promise<PanGlossEngine | undefined>;
   /** The `set` requests for the folder's files for these tags, read fresh from disk (the same read a serve gets at start). */
-  requestsFor(vernacular: readonly string[]): TextPolicyRequest[];
+  requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
 }
 
@@ -39,18 +35,11 @@ export interface TextPolicyDeps {
  * and the new `inputsStamp` rechecks what was checked. A serve that starts later reads the files itself.
  */
 export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps): void {
-  /** Every engine that is up and holds a language of the folder's files gets the files as they are on disk now. */
-  async function syncAll(): Promise<void> {
-    for (const { project, engine, vernacular } of deps.loadedEngines()) {
-      try {
-        await syncTextPolicy(engine, deps.requestsFor(vernacular), deps.log, project);
-      } catch (e) {
-        deps.log(
-          `Vern text policy: could not send the text policy for ${project}: ${(e as Error).message}`,
-        );
-      }
-    }
-  }
+  const syncAll = createPolicySync({
+    engines: () => deps.loadedEngines(),
+    requestsFor: (tags, defaultTag) => deps.requestsFor(tags, defaultTag),
+    log: (line) => deps.log(line),
+  });
 
   const changed = (uri: vscode.Uri): void => {
     const root = deps.workspaceFolder();

@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeEngine, TextPolicyError, textPolicyPath } from "@vern/engine";
-import { afterEach, describe, expect, it } from "vitest";
-import { syncTextPolicy, writeNonWordRule } from "./text-policy-sync.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createPolicySync, syncTextPolicy, writeNonWordRule } from "./text-policy-sync.ts";
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -67,7 +67,11 @@ describe("syncTextPolicy", () => {
     await syncTextPolicy(e, [], (l) => log.push(l));
     const cleared = await e.textPolicy({});
     expect(cleared.ok && cleared.value.hasWorkspaceOverride).toBe(false);
-    expect(log).toEqual([]);
+    // Said once when the policy changed, never for a repeat.
+    expect(log).toEqual([
+      "Vern text policy: the project now holds the workspace text policy.",
+      "Vern text policy: the project no longer has a workspace text policy.",
+    ]);
   });
 
   it("logs a file for another language and goes on with the next, so one language never blocks another", async () => {
@@ -82,11 +86,27 @@ describe("syncTextPolicy", () => {
       (l) => log.push(l),
       "p1",
     );
-    expect(log).toHaveLength(1);
-    expect(log[0]).toContain("(language)");
-    expect(log[0]).toContain("p1");
+    const refusals = log.filter((l) => l.includes("did not take"));
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toContain("(language)");
+    expect(refusals[0]).toContain("p1");
     const got = await e.textPolicy({});
     expect(got.ok && got.value.policy.nonWordRules).toMatchObject({ urls: true, emails: false });
+  });
+
+  it("clears a layer left by a file that was deleted when only a refused file for another language remains", async () => {
+    const e = await loaded(["xx"]);
+    const log: string[] = [];
+    const xx = { mode: "set", document: doc("urls = true\n", "xx") } as const;
+    const yy = { mode: "set", document: doc("emails = true\n", "yy") } as const;
+    await syncTextPolicy(e, [yy, xx], (l) => log.push(l));
+    const both = await e.textPolicy({});
+    expect(both.ok && both.value.policy.nonWordRules.urls).toBe(true);
+    // The xx file is deleted; yy (refused) remains.
+    await syncTextPolicy(e, [yy], (l) => log.push(l));
+    const after = await e.textPolicy({});
+    expect(after.ok && after.value.hasWorkspaceOverride).toBe(false);
+    expect(after.ok && after.value.policy.nonWordRules.urls).toBe(false);
   });
 
   it("says false for an engine without textPolicy and for a PanGloss that lacks the op", async () => {
@@ -95,5 +115,88 @@ describe("syncTextPolicy", () => {
     expect(await syncTextPolicy(noOp, [{ mode: "clear" }], () => {})).toBe(false);
     const bare = { ...(await loaded()), textPolicy: undefined } as unknown as FakeEngine;
     expect(await syncTextPolicy(bare, [], () => {})).toBe(false);
+  });
+});
+
+describe("createPolicySync", () => {
+  it("asks for each project's files with that project's own tags and default tag", async () => {
+    const a = await loaded();
+    const b = await loaded();
+    const asked: [readonly string[], string | undefined][] = [];
+    const sync = createPolicySync({
+      engines: () => [
+        { project: "a", engine: a, vernacular: ["swh"], defaultTag: "swh" },
+        { project: "b", engine: b, vernacular: ["tam", "ta"], defaultTag: "ta" },
+      ],
+      requestsFor: (tags, def) => {
+        asked.push([tags, def]);
+        return [];
+      },
+      log: () => {},
+    });
+    await sync();
+    expect(asked).toEqual([
+      [["swh"], "swh"],
+      [["tam", "ta"], "ta"],
+    ]);
+  });
+
+  it("serialises one project's syncs and runs once more for the calls that came meanwhile", async () => {
+    const e = await loaded();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((ok) => {
+      release = ok;
+    });
+    const original = e.textPolicy.bind(e);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let first = true;
+    e.textPolicy = (async (req) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      if (first) {
+        first = false;
+        await gate;
+      }
+      const r = await original(req);
+      inFlight--;
+      return r;
+    }) as typeof e.textPolicy;
+    const reads = vi.fn(() => [{ mode: "set", document: doc("urls = true\n") } as const]);
+    const sync = createPolicySync({
+      engines: () => [{ project: "a", engine: e, vernacular: ["swh"], defaultTag: "swh" }],
+      requestsFor: reads,
+      log: () => {},
+    });
+    const one = sync();
+    const two = sync();
+    const three = sync();
+    release();
+    await Promise.all([one, two, three]);
+    // The first run, plus one more run for the two that arrived while it ran (not three).
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(maxInFlight).toBe(1);
+  });
+
+  it("goes on with the next project when one engine throws", async () => {
+    const bad = await loaded();
+    bad.textPolicy = (async () => {
+      throw new Error("boom");
+    }) as typeof bad.textPolicy;
+    const good = await loaded();
+    const log: string[] = [];
+    const sync = createPolicySync({
+      engines: () => [
+        { project: "bad", engine: bad, vernacular: [], defaultTag: undefined },
+        { project: "good", engine: good, vernacular: [], defaultTag: undefined },
+      ],
+      requestsFor: () => [{ mode: "set", document: doc("urls = true\n") }],
+      log: (l) => log.push(l),
+    });
+    await sync();
+    expect(log.filter((l) => l.includes("could not send"))).toHaveLength(1);
+    expect(log.find((l) => l.includes("could not send"))).toContain("bad");
+    const got = await good.textPolicy({});
+    expect(got.ok && got.value.policy.nonWordRules.urls).toBe(true);
   });
 });

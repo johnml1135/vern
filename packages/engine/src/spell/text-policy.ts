@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { parse as parseToml } from "smol-toml";
 import { NON_WORD_RULE_KEYS, type NonWordRuleKey, type TextPolicyRequest } from "../types.ts";
 import { fileTag, PANGLOSS_DIR } from "./wordlists.ts";
@@ -10,16 +10,6 @@ export const TEXT_POLICY_FORMAT = "pangloss-text-policy/v1";
 /** `<workspace folder>/.pangloss/text-policy.<language>.toml` (`default` when no language is known). */
 export const textPolicyPath = (root: string, lang: string | undefined): string =>
   join(root, PANGLOSS_DIR, `text-policy.${fileTag(lang)}.toml`);
-
-/** The tag in a text-policy file's name (`text-policy.<tag>.toml`, `~hex~` decoded), or undefined for another file. */
-export function languageOfPolicyFile(path: string): string | undefined {
-  const m = /^text-policy\.(.+)\.toml$/.exec(basename(path));
-  if (!m?.[1]) return undefined;
-  const tag = m[1].replace(/~([0-9a-f]+)~/g, (_, h: string) =>
-    String.fromCodePoint(Number.parseInt(h, 16)),
-  );
-  return tag === "default" ? undefined : tag;
-}
 
 /** A document PanGloss would refuse, or one Vern will not rewrite, said in words for the person. */
 export class TextPolicyError extends Error {

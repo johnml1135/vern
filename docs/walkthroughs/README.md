@@ -12,6 +12,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [See which letter does not belong, and fix a look-alike](wrong-script-letters.md)
 - [When spelling suggestions stop with a warning](suggest-refused.md)
 - [Find roots, and see which classes each root can go in](root-finder-classes.md)
+- [Decide what counts as a word: Vern: Text Policy](text-policy.md)
 
 ## How to write one
 

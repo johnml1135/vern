@@ -1974,4 +1974,46 @@ suite("vern integration on the tam sample", () => {
     });
     await vscode.commands.executeCommand("workbench.view.extension.vern");
   });
+
+  test("Vern: Text Policy turns a switch on in .pangloss/text-policy.ta.toml, PanGloss takes it at once, and deleting the file takes it back (#523)", async () => {
+    const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
+    rmSync(policyFile, { force: true });
+    // The engine must be up: a serve that is up is sent the file at once; one that starts later reads it itself.
+    const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+    await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    const sent = () =>
+      api.outputTrace().filter((l) => l.includes("now holds the workspace text policy")).length;
+    const before = sent();
+
+    // The command resolves when the picker closes, so it is not awaited here.
+    const closed = vscode.commands.executeCommand("vern.textPolicy.edit");
+    await sleep(2500);
+    // The rows come in PanGloss's order (allCaps, camelCase, digitMixed, emails, ...): the fourth is "Email addresses".
+    for (let i = 0; i < 3; i++)
+      await vscode.commands.executeCommand("workbench.action.quickOpenSelectNext");
+    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+    await until(() => existsSync(policyFile), "the policy file to be written", 30_000);
+    const text = readFileSync(policyFile, "utf8");
+    assert.match(text, /^format = "pangloss-text-policy\/v1"\nlanguage = "ta"\n/);
+    assert.match(
+      text,
+      /\[non_word_rules\]\nemails = (true|false)\n$/,
+      "only the one key is written",
+    );
+    // The picker's write reached the running serve (PanGloss answered `changed`), and the picker shows where the value comes from.
+    await until(() => sent() > before, "the running serve to take the policy", 30_000);
+    await takeScreenshot("text-policy", { theme: "both", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await closed;
+
+    // Deleting the file outside the picker is seen by the watcher and takes the policy back.
+    rmSync(policyFile, { force: true });
+    await until(
+      () => api.outputTrace().some((l) => l.includes("no longer has a workspace text policy")),
+      "the watcher to clear the policy",
+      30_000,
+    );
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
 });
