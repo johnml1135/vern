@@ -1,0 +1,142 @@
+import type { WsInfo } from "@vern/fieldworks/types";
+import { describe, expect, it } from "vitest";
+import type { FwmdApi, WritingSystemProvider } from "./fwmd-api.ts";
+import { type FwmdHost, FwmdWritingSystems, writingSystemMap } from "./fwmd-writing-systems.ts";
+
+const ws = (id: string, more: Partial<WsInfo> = {}): WsInfo => ({
+  id,
+  kind: "vern",
+  rtl: false,
+  isDefault: false,
+  ldml: "project",
+  ...more,
+});
+
+function setup(extension: "good" | "absent" | "old" | "throws-on-activate" | "throws-on-register") {
+  const state = {
+    chosen: false,
+    markdown: false,
+    list: [ws("ta", { fontFamily: "Noto Sans Tamil" })],
+  };
+  const seen = { activated: 0, changes: 0, disposed: 0, log: [] as string[] };
+  let provider: WritingSystemProvider | undefined;
+  let installed = extension !== "absent";
+  const api: FwmdApi = {
+    apiVersion: 1,
+    registerWritingSystems: (p) => {
+      if (extension === "throws-on-register") throw new Error("boom");
+      provider = p;
+      p.onDidChange?.(() => seen.changes++);
+      return { dispose: () => void seen.disposed++ };
+    },
+  };
+  const host: FwmdHost = {
+    extension: () =>
+      installed
+        ? {
+            activate: async () => {
+              seen.activated++;
+              if (extension === "throws-on-activate") throw new Error("boom");
+              return extension === "old" ? {} : api;
+            },
+          }
+        : undefined,
+    markdownOpen: () => state.markdown,
+    projectChosen: () => state.chosen,
+    writingSystems: () => state.list,
+    log: (line) => seen.log.push(line),
+  };
+  return {
+    state,
+    seen,
+    link: new FwmdWritingSystems(host),
+    get: () => provider?.getWritingSystems(),
+    install: (on: boolean) => {
+      installed = on;
+    },
+  };
+}
+
+describe("writingSystemMap", () => {
+  it("sends only the font and direction the project declares", () => {
+    expect(
+      writingSystemMap([
+        ws("ur", { rtl: true, direction: "rtl", fontFamily: "Awami Nastaliq" }),
+        ws("ta", { direction: "ltr" }),
+        ws("seh", { exemplar: ["a"] }),
+        ws("xx", { ldml: "none" }),
+      ]),
+    ).toEqual({ ur: { font: "Awami Nastaliq", direction: "rtl" }, ta: { direction: "ltr" } });
+  });
+
+  it("sends no direction for a writing system whose LDML declares none", () => {
+    expect(writingSystemMap([ws("ta", { fontFamily: "F" })])).toEqual({ ta: { font: "F" } });
+  });
+});
+
+describe("FwmdWritingSystems", () => {
+  it("wakes FWMD only with both a chosen project and a Markdown document", async () => {
+    const t = setup("good");
+    await t.link.update();
+    t.state.chosen = true;
+    await t.link.update();
+    t.state.chosen = false;
+    t.state.markdown = true;
+    await t.link.update();
+    expect(t.seen.activated).toBe(0);
+    t.state.chosen = true;
+    await Promise.all([t.link.update(), t.link.update()]);
+    expect(t.seen.activated).toBe(1);
+    expect(t.get()).toEqual({ ta: { font: "Noto Sans Tamil" } });
+  });
+
+  it("says when the project changes, is reloaded or is closed, and not otherwise", async () => {
+    const t = setup("good");
+    Object.assign(t.state, { chosen: true, markdown: true });
+    await t.link.update();
+    await t.link.update();
+    expect(t.seen.changes).toBe(0);
+    t.state.list = [ws("ar", { direction: "rtl" })];
+    await t.link.update();
+    expect(t.get()).toEqual({ ar: { direction: "rtl" } });
+    t.state.chosen = false;
+    await t.link.update();
+    expect(t.get()).toBeUndefined();
+    expect(t.seen.changes).toBe(2);
+    expect(t.seen.activated).toBe(1);
+  });
+
+  it.each(["absent", "old", "throws-on-activate", "throws-on-register"] as const)(
+    "carries on and logs once when FWMD is %s",
+    async (kind) => {
+      const t = setup(kind);
+      Object.assign(t.state, { chosen: true, markdown: true });
+      await t.link.update();
+      await t.link.update();
+      expect(t.seen.log).toHaveLength(1);
+      expect(t.get()).toBeUndefined();
+    },
+  );
+
+  it("connects to FWMD installed later, and lets go of one that is removed", async () => {
+    const t = setup("good");
+    t.install(false);
+    Object.assign(t.state, { chosen: true, markdown: true });
+    await t.link.update();
+    t.install(true);
+    await t.link.update();
+    expect(t.get()).toBeDefined();
+    t.state.markdown = false;
+    t.install(false);
+    await t.link.update();
+    expect(t.seen.disposed).toBe(1);
+  });
+
+  it("releases its registration when disposed", async () => {
+    const t = setup("good");
+    Object.assign(t.state, { chosen: true, markdown: true });
+    await t.link.update();
+    t.link.dispose();
+    expect(t.seen.disposed).toBe(1);
+  });
+});

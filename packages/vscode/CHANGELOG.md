@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- With [FieldWorks Markdown](https://github.com/johnml1135/Fieldworks-Markdown) installed, its Rich Text Editor and the Markdown preview use the font and direction your chosen project declares for each writing system ([#548](https://github.com/johnml1135/vern/issues/548)). Vern works the same without it. Names and keyboards are not supplied. FieldWorks Markdown 0.2.0 has a bug: editing a paragraph in its Rich Text Editor silently deletes a language set on bold, italic, a link, a heading or the paragraph ([Fieldworks-Markdown#49](https://github.com/johnml1135/Fieldworks-Markdown/issues/49)).
+
 - The Words view shows why PanGloss put a word where it did ([#525](https://github.com/johnml1135/vern/issues/525)): a short reason after the word, and its reason lines (letters by script, look-alike swaps, the policy rule, near misses) above its files. New actions on a word: **This word is fine** (was **Add to Word List**), **Add Root** and **Edit Policy Rule** (opens Vern: Text Policy on that rule's switch). The editor's Quick Fix menus are unchanged. A bucket a newer PanGloss adds shows as Unknown with its name.
 
 - New command **Vern: Text Policy** ([#523](https://github.com/johnml1135/vern/issues/523)): shows the text policy PanGloss holds and where each value comes from, and turns the `[non_word_rules]` switches on or off in `.pangloss/text-policy.<language>.toml`.

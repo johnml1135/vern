@@ -3,6 +3,8 @@ import { SaxesParser } from "saxes";
 
 export interface LdmlInfo {
   rtl: boolean;
+  /** Set only when `characterOrder` says so, so that "left-to-right" differs from "not declared". */
+  direction?: "ltr" | "rtl";
   fontFamily?: string;
   exemplar?: string[];
   auxiliary?: string[];
@@ -45,7 +47,10 @@ export function parseLdml(xml: string): LdmlInfo {
   });
   parser.on("closetag", (tag) => {
     if (tag.name === "characterOrder" && stack.at(-2) === "orientation") {
-      info.rtl = text.trim() === "right-to-left";
+      const order = text.trim();
+      info.rtl = order === "right-to-left";
+      if (order === "right-to-left") info.direction = "rtl";
+      else if (order === "left-to-right") info.direction = "ltr";
     } else if (tag.name === "exemplarCharacters" && exemplarKind) {
       const chars = expandExemplar(text);
       if (exemplarKind === "main") info.exemplar ??= chars;

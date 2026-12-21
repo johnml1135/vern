@@ -460,6 +460,7 @@ export class ProjectIndex {
           id,
           kind,
           rtl: info?.rtl ?? false,
+          ...(info?.direction && { direction: info.direction }),
           ...(info?.fontFamily && { fontFamily: info.fontFamily }),
           isDefault: cur[0] === id,
           ...(info?.exemplar && { exemplar: info.exemplar }),

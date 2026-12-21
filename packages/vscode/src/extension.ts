@@ -44,6 +44,7 @@ import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type BuildWordFeature, register as registerBuildWord } from "./features/build-word.ts";
 import { register as registerCspell } from "./features/cspell.ts";
+import { register as registerFwmd } from "./features/fwmd.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
 import { register as registerRoots } from "./features/roots.ts";
@@ -867,6 +868,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // Restore the last project quietly; a failure shows once and the user can pick again.
   const lastPick = project();
   const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
+  registerFwmd(context, {
+    projectChosen: () => session.project !== undefined && session.index !== undefined,
+    writingSystems: () => session.index?.ws() ?? [],
+    onProjectChanged: projectChanged.event,
+    restored: restoring,
+    log: (line) => output.appendLine(line),
+  });
   // Spell and hover read the extras as synced, so sync them now and when the setting changes (#95).
   const resync = () =>
     void syncExtras().then(

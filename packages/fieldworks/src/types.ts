@@ -10,6 +10,8 @@ export interface WsInfo {
   kind: "vern" | "analysis";
   /** From the LDML `characterOrder`; false when there is no LDML. */
   rtl: boolean;
+  /** The direction the LDML declares; absent when it declares none. */
+  direction?: "ltr" | "rtl";
   /** First `sil:font` whose `types` contains `default`. */
   fontFamily?: string;
   /** First of the project's current (Cur*Wss) list for its kind. */

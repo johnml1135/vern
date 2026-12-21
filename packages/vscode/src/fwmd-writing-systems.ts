@@ -1,0 +1,102 @@
+import type { WsInfo } from "@vern/fieldworks/types";
+import type { FwmdApi, WritingSystemMap, WritingSystemProvider } from "./fwmd-api.ts";
+
+/**
+ * What the project's writing-system files declare, and nothing else: FWMD has its own defaults. Name and keyboard are
+ * never sent. FieldWorks' LDML holds no language name, and its `sil:kbd` elements list keyboards known for the
+ * language, not the one chosen for it (libpalaso keeps that choice outside the LDML).
+ */
+export function writingSystemMap(list: readonly WsInfo[]): WritingSystemMap {
+  const map: WritingSystemMap = {};
+  for (const w of list) {
+    if (map[w.id] || (!w.fontFamily && !w.direction)) continue;
+    map[w.id] = {
+      ...(w.fontFamily && { font: w.fontFamily }),
+      ...(w.direction && { direction: w.direction }),
+    };
+  }
+  return map;
+}
+
+export interface FwmdHost {
+  /** FWMD when it is installed and enabled. */
+  extension(): { activate(): PromiseLike<unknown> } | undefined;
+  markdownOpen(): boolean;
+  projectChosen(): boolean;
+  writingSystems(): readonly WsInfo[];
+  log(line: string): void;
+}
+
+const PREFIX = "FieldWorks Markdown does not get the project's writing systems:";
+
+/** Keeps FWMD supplied with the chosen project's writing systems; `update` whenever a `FwmdHost` answer changes. */
+export class FwmdWritingSystems {
+  private current: WritingSystemMap = {};
+  private registration: { dispose(): void } | undefined;
+  private connecting: Promise<void> | undefined;
+  private readonly listeners = new Set<() => void>();
+  private readonly said = new Set<string>();
+  private disposed = false;
+
+  private readonly provider: WritingSystemProvider = {
+    getWritingSystems: () => (Object.keys(this.current).length ? this.current : undefined),
+    onDidChange: (listener) => {
+      this.listeners.add(listener);
+      return { dispose: () => void this.listeners.delete(listener) };
+    },
+  };
+
+  private readonly host: FwmdHost;
+
+  constructor(host: FwmdHost) {
+    this.host = host;
+  }
+
+  update(): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    const chosen = this.host.projectChosen();
+    const next = chosen ? writingSystemMap(this.host.writingSystems()) : {};
+    if (this.registration && !this.host.extension()) {
+      this.registration.dispose();
+      this.registration = undefined;
+    }
+    if (JSON.stringify(next) !== JSON.stringify(this.current)) {
+      this.current = next;
+      for (const listener of this.listeners) listener();
+    }
+    // FWMD is not woken until there is something it would show: a chosen project and a Markdown document.
+    if (!this.connecting && !this.registration && chosen && this.host.markdownOpen()) {
+      this.connecting = this.connect().finally(() => {
+        this.connecting = undefined;
+      });
+    }
+    return this.connecting ?? Promise.resolve();
+  }
+
+  private async connect(): Promise<void> {
+    const extension = this.host.extension();
+    if (!extension) return this.say("it is not installed, or is disabled.");
+    try {
+      const api = (await extension.activate()) as Partial<FwmdApi> | undefined;
+      if (this.disposed) return;
+      if (api?.apiVersion !== 1 || typeof api.registerWritingSystems !== "function")
+        return this.say("this version of it does not offer FwmdApi 1.");
+      this.registration = api.registerWritingSystems(this.provider);
+    } catch (e) {
+      this.say(`it failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  private say(why: string): void {
+    if (this.said.has(why)) return;
+    this.said.add(why);
+    this.host.log(`${PREFIX} ${why}`);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.registration?.dispose();
+    this.registration = undefined;
+    this.listeners.clear();
+  }
+}

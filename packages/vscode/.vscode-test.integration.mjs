@@ -1,6 +1,7 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "@vscode/test-cli";
 
 // The integration suite (#218): a real-sized workspace the fixture script made, not test/workspace.
@@ -12,8 +13,16 @@ if (!workspace) {
   );
 }
 
-export default defineConfig({
-  files: "dist/test-integration/*.test.cjs",
+// FieldWorks Markdown, unpacked from its pinned vsix by scripts/fetch-fwmd.mjs. Only the FWMD suite runs beside it:
+// it takes over `.fw.md` files, which would change what the other suites open.
+const fwmd = process.env.VERN_INTEGRATION_FWMD;
+if (!fwmd) {
+  throw new Error(
+    "VERN_INTEGRATION_FWMD is not set: run `npm run test:integration` at the repo root.",
+  );
+}
+
+const suite = {
   version: "stable",
   workspaceFolder: workspace,
   // An empty user scope: the real ~/.pangloss must not change a result.
@@ -27,4 +36,14 @@ export default defineConfig({
     // A local run of one test: VERN_INTEGRATION_GREP="suggest refused". CI runs them all.
     ...(process.env.VERN_INTEGRATION_GREP ? { grep: process.env.VERN_INTEGRATION_GREP } : {}),
   },
-});
+};
+
+export default defineConfig([
+  { ...suite, label: "main", files: "dist/test-integration/!(fwmd-*).test.cjs" },
+  {
+    ...suite,
+    label: "fwmd",
+    files: "dist/test-integration/fwmd-*.test.cjs",
+    extensionDevelopmentPath: [fileURLToPath(new URL(".", import.meta.url)), fwmd],
+  },
+]);

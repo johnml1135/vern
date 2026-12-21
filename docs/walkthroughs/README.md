@@ -13,6 +13,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [When spelling suggestions stop with a warning](suggest-refused.md)
 - [Find roots, and see which classes each root can go in](root-finder-classes.md)
 - [Decide what counts as a word: Vern: Text Policy](text-policy.md)
+- [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md)
 
 ## How to write one
 

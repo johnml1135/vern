@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fetchFwmd } from "./fetch-fwmd.mjs";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
 import { pictureFontsEnv } from "./picture-fonts.mjs";
 import { startRunTmp } from "./test-tmp.mjs";
@@ -37,6 +38,7 @@ const m = await prepareFixture(resolve(out), defaultCache());
 console.log(
   `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );
+const fwmd = await fetchFwmd(join(resolve(out), "fwmd"));
 // Boxes in a picture are a font-set problem (#362): stop before the run when its text needs a glyph no font has.
 const fontEnv = pictureFontsEnv(Boolean(process.env.VERN_REQUIRE_SCREENSHOTS));
 const fonts = spawnSync("node", [join(root, "scripts/check-picture-fonts.mjs"), resolve(out)], {
@@ -55,6 +57,7 @@ const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
     ...fontEnv,
     PANGLOSS_BIN: bin,
     VERN_INTEGRATION_WORKSPACE: m.workspace,
+    VERN_INTEGRATION_FWMD: fwmd,
     VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),
     VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
   },
