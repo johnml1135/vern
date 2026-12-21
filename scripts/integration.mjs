@@ -5,7 +5,7 @@
 // The workspace is made fresh under $VERN_INTEGRATION_DIR (default: a temp dir); the sample zip is cached in
 // $VERN_SAMPLE_CACHE (default ~/.cache/vern-sample) and always sha256-checked against the pin.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fetchFwmd } from "./fetch-fwmd.mjs";
@@ -49,6 +49,9 @@ if (process.env.VERN_REQUIRE_SCREENSHOTS && fonts.status !== 0) {
   run.finish();
   process.exit(fonts.status ?? 1);
 }
+// The FWMD suite writes this file when its test passes, so a run that left it out cannot pass.
+const fwmdRan = join(resolve(out), "fwmd-suite-ran");
+rmSync(fwmdRan, { force: true });
 const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
   cwd: root,
   stdio: "inherit",
@@ -58,9 +61,16 @@ const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
     PANGLOSS_BIN: bin,
     VERN_INTEGRATION_WORKSPACE: m.workspace,
     VERN_INTEGRATION_FWMD: fwmd,
+    VERN_INTEGRATION_FWMD_RAN: fwmdRan,
     VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),
     VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
   },
 });
+// A local VERN_INTEGRATION_GREP run of one other test leaves the suite out on purpose.
+let status = r.status ?? 1;
+if (status === 0 && !process.env.VERN_INTEGRATION_GREP && !existsSync(fwmdRan)) {
+  console.error("the FieldWorks Markdown suite did not run (no fwmd-*.test.cjs result).");
+  status = 1;
+}
 run.finish();
-process.exit(r.status ?? 1);
+process.exit(status);

@@ -14,13 +14,9 @@ if (!workspace) {
 }
 
 // FieldWorks Markdown, unpacked from its pinned vsix by scripts/fetch-fwmd.mjs. Only the FWMD suite runs beside it:
-// it takes over `.fw.md` files, which would change what the other suites open.
+// it takes over `.fw.md` files, which would change what the other suites open. Unset (scripts/screenshots.mjs), there
+// is no FWMD window; scripts/integration.mjs always sets it and fails when that suite did not run.
 const fwmd = process.env.VERN_INTEGRATION_FWMD;
-if (!fwmd) {
-  throw new Error(
-    "VERN_INTEGRATION_FWMD is not set: run `npm run test:integration` at the repo root.",
-  );
-}
 
 const suite = {
   version: "stable",
@@ -40,10 +36,14 @@ const suite = {
 
 export default defineConfig([
   { ...suite, label: "main", files: "dist/test-integration/!(fwmd-*).test.cjs" },
-  {
-    ...suite,
-    label: "fwmd",
-    files: "dist/test-integration/fwmd-*.test.cjs",
-    extensionDevelopmentPath: [fileURLToPath(new URL(".", import.meta.url)), fwmd],
-  },
+  ...(fwmd
+    ? [
+        {
+          ...suite,
+          label: "fwmd",
+          files: "dist/test-integration/fwmd-*.test.cjs",
+          extensionDevelopmentPath: [fileURLToPath(new URL(".", import.meta.url)), fwmd],
+        },
+      ]
+    : []),
 ]);

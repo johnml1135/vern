@@ -13,14 +13,13 @@ import { setSetting } from "../suite/settings.ts";
 const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const bin = process.env.PANGLOSS_BIN;
 
-const TEXT = `---
-fwmd: 1
----
-
-# A note in two writing systems
-
-[அவன் சென்றான்]{lang=ta} means [he went]{lang=en}.
-`;
+/** The note a reader of the walkthrough types: its first fenced block, so the written steps are what is tested. */
+function walkthroughNote(vernPath: string): string {
+  const page = readFileSync(join(vernPath, "../../docs/walkthroughs/fwmd-writing-systems.md"));
+  const block = String(page).match(/```markdown\r?\n([\s\S]*?)```/)?.[1];
+  assert.ok(block, "the walkthrough has no markdown block");
+  return block;
+}
 
 suite("FieldWorks Markdown gets the project's writing systems", () => {
   let copy: string;
@@ -53,10 +52,10 @@ suite("FieldWorks Markdown gets the project's writing systems", () => {
     const dir = mkdtempSync(join(tmpdir(), "vern-fwmd-"));
     cpSync(dirname(project), join(dir, "tam"), { recursive: true });
     copy = join(dir, "tam", "tam.fwdata");
-    note = vscode.Uri.file(join(dir, "note.fw.md"));
-    writeFileSync(note.fsPath, TEXT);
+    note = vscode.Uri.file(join(dir, "note.md"));
     const vern = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(vern && vscode.extensions.getExtension("johnml1135.fwmd"), "both extensions loaded");
+    writeFileSync(note.fsPath, walkthroughNote(vern.extensionPath));
     await vern.activate();
     await setSetting("pangloss.path", bin);
     // The suite before this one shares the profile: start with no project.
@@ -81,21 +80,27 @@ suite("FieldWorks Markdown gets the project's writing systems", () => {
     await vscode.commands.executeCommand("markdown.showPreview", note);
     await takeScreenshot("fwmd-preview", { theme: "both", settleMs: 3000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await vscode.commands.executeCommand("vscode.openWith", note, "fwmd.liveEditor");
+    await vscode.commands.executeCommand("vscode.openWith", note, "fwmd.liveEditorMarkdown");
     await takeScreenshot("fwmd-rich-editor", { theme: "both", settleMs: 3000 });
 
     const ldml = join(dirname(copy), "WritingSystemStore", "ta.ldml");
     const before = readFileSync(ldml, "utf8");
-    const after = before.replace(
-      'name="Noto Sans Tamil" types="default"',
-      'name="ThiruValluvar Test" types="default"',
-    );
-    assert.notStrictEqual(after, before);
+    // Tamil is not written right to left: the copy declares it so, because FWMD infers "ltr" for Tamil by itself and
+    // only a direction vern sends can turn the span to "rtl".
+    const after = before
+      .replace(
+        'name="Noto Sans Tamil" types="default"',
+        'name="ThiruValluvar Test" types="default"',
+      )
+      .replace(">left-to-right</characterOrder>", ">right-to-left</characterOrder>");
+    assert.ok(after.includes("ThiruValluvar Test") && after.includes(">right-to-left<"));
     writeFileSync(ldml, after);
     await vscode.commands.executeCommand("vern.reloadProject");
-    await fontBecomes("ThiruValluvar Test");
+    assert.match(await fontBecomes("ThiruValluvar Test"), /<span[^>]*lang="ta"[^>]*dir="rtl"/);
 
     await vscode.commands.executeCommand("vern.closeProject");
     await fontBecomes("Noto Serif Tamil");
+    const ran = process.env.VERN_INTEGRATION_FWMD_RAN;
+    if (ran) writeFileSync(ran, "passed\n");
   });
 });
