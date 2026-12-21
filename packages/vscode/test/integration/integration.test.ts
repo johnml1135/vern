@@ -1949,13 +1949,14 @@ suite("vern integration on the tam sample", () => {
     };
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(one));
     await vscode.window.showTextDocument(doc);
+    // The picture is of the preview only: the busy panel and side bar are closed before it opens (closing one later
+    // would take the focus and dismiss the picker).
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    await vscode.commands.executeCommand("workbench.action.closeSidebar");
     const applying = vscode.commands.executeCommand<
       { changed: number; files: number; skipped: number; cancelled: boolean } | undefined
     >("vern.words.fixScript", node);
     await new Promise((r) => setTimeout(r, 1500));
-    // The picture is of the preview only: the busy panel and side bar are closed first.
-    await vscode.commands.executeCommand("workbench.action.closePanel");
-    await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await takeScreenshot("words-fix-script-preview", { theme: "both", settleMs: 1500 });
     await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
     const outcome = await applying;
@@ -1971,7 +1972,7 @@ suite("vern integration on the tam sample", () => {
     await docOne.save();
     await docTwo.save();
     assert.strictEqual(readFileSync(two, "utf8"), "kato tay\n");
-    await vscode.commands.executeCommand("workbench.action.focusSideBar");
+    await vscode.commands.executeCommand("vern.words.focus");
     await until(() => rowOf() === undefined, "the fixed word to leave the Words view", 120_000);
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     const gone = new vscode.WorkspaceEdit();
