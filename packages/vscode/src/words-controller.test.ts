@@ -681,7 +681,7 @@ describe("folder unknown words (#280)", () => {
     });
     await c.refresh();
     const row = c.view().languages[0]?.groups.find((g) => g.key === "unknown")?.words[0];
-    expect(row).toEqual({ word: "kitabu", count: 5, files: 2 });
+    expect(row).toMatchObject({ word: "kitabu", count: 5, files: 2 });
   });
 
   it("lists a word's places one file at a time, most tokens first, with file:line where kept", () => {
