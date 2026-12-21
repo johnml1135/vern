@@ -21,6 +21,7 @@ import {
   WordsController,
   type WordsDeps,
 } from "./words-controller.ts";
+import { guardClassify } from "./words-stamps.ts";
 
 const occ = (count: number) => ({ occurrences: [], count, perFile: new Map([["f.md", count]]) });
 const scan: WorkspaceWords = {
@@ -716,5 +717,105 @@ describe("the known share of the Words message line (#354)", () => {
     });
     await c.refresh();
     expect(shareLabel(c.view(), false)).toBe("Partial: 28% known, 5 of 9 words");
+  });
+});
+
+describe("guardClassify: classes do not outlive the PanGloss inputs (#524)", () => {
+  /** A controller whose classify answers under a stamp the test moves, restarted by the guard as the Words view does. */
+  function guarded() {
+    let stamp = "a";
+    const asked: string[][] = [];
+    let controller: WordsController;
+    const g = guardClassify(
+      async (project, words) => {
+        if (project !== undefined) asked.push(words);
+        return {
+          ok: true,
+          value: {
+            classes: new Map(words.map((w) => [w, "unknown" as const])),
+            inputsStamp: stamp,
+          },
+        };
+      },
+      () => {
+        controller.invalidate();
+        void controller.refresh();
+      },
+    );
+    controller = new WordsController({
+      async scan() {
+        return { ok: true, value: scan };
+      },
+      classify: g.classify,
+      labelOf: (p) => p ?? "No grammar",
+      changed: () => {},
+      log: () => {},
+    });
+    return { controller, asked, g, move: (s: string) => (stamp = s) };
+  }
+  const flush = () => new Promise((r) => setTimeout(r, 20));
+
+  it("reads again from nothing when the stamp moves between two runs", async () => {
+    const t = guarded();
+    await t.controller.refresh();
+    expect(t.asked.flat().sort()).toEqual(["kalamu", "kitabu", "livre", "nyumba"]);
+    // A word list or policy changed: the next run (a filter change classifies only pending words) sees a new stamp.
+    t.move("b");
+    t.asked.length = 0;
+    await t.controller.setFilter({ pattern: "^k" });
+    await flush();
+    await t.controller.refresh();
+    await flush();
+    // The first chunk under the new stamp found the held classes stale: "kitabu" and "kalamu" were read again.
+    expect(t.asked.flat().filter((w) => w === "kitabu").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("restarts when the stamp moves between two chunks of one run", async () => {
+    const many = Array.from({ length: CLASSIFY_CHUNK + 5 }, (_, i) => [`w${i}`, occ(1)] as const);
+    let chunks = 0;
+    let controller: WordsController;
+    const g = guardClassify(
+      async (_project, words) => {
+        chunks++;
+        return {
+          ok: true,
+          value: {
+            classes: new Map(words.map((w) => [w, "unknown" as const])),
+            inputsStamp: chunks === 1 ? "a" : "b",
+          },
+        };
+      },
+      () => {
+        controller.invalidate();
+        void controller.refresh();
+      },
+    );
+    controller = new WordsController({
+      async scan() {
+        return {
+          ok: true,
+          value: { ...scan, groups: [{ project: "swh", wordforms: new Map(many) }] },
+        };
+      },
+      classify: g.classify,
+      labelOf: (p) => p ?? "x",
+      changed: () => {},
+      log: () => {},
+    });
+    await controller.refresh();
+    await flush();
+    // Chunk 1 under "a", chunk 2 under "b": the run restarted, so more than the two chunks were asked.
+    expect(chunks).toBeGreaterThan(2);
+  });
+
+  it("adopts the next stamp without a restart after forget (one word added to a list)", async () => {
+    const t = guarded();
+    await t.controller.refresh();
+    t.g.forget();
+    t.move("b");
+    t.asked.length = 0;
+    await t.controller.setFilter({ pattern: "^k" });
+    await flush();
+    expect(t.asked.flat().sort()).toEqual([]);
   });
 });

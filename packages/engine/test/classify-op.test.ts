@@ -341,4 +341,35 @@ describe("SpellEngine classify", () => {
     });
     expect(await s.classify(["a"])).toMatchObject({ ok: false, error: { code: "cancelled" } });
   });
+
+  it("asks again once when the batches disagree on the stamp, then reports stale_inputs, never one answer from two", async () => {
+    const e = await loaded({ analyses: {}, known: [] });
+    let n = 0;
+    e.classify = async (words) => ({
+      ok: true,
+      value: {
+        results: words.map(() => ({ bucket: "unknown" as const })),
+        complete: true,
+        inputsStamp: stamp(String(n++ % 2)),
+      },
+    });
+    const s = new SpellEngine(e, { batchSize: 1 });
+    expect(await s.classify(["a", "b"])).toMatchObject({
+      ok: false,
+      error: { code: "stale_inputs" },
+    });
+    expect(n).toBe(4);
+    // A move that settles on the second ask is one consistent answer.
+    let calls = 0;
+    e.classify = async (words) => ({
+      ok: true,
+      value: {
+        results: words.map(() => ({ bucket: "unknown" as const })),
+        complete: true,
+        inputsStamp: stamp(calls++ === 1 ? "1" : "0"),
+      },
+    });
+    const ok = await s.classify(["a", "b"]);
+    expect(ok.ok && ok.value.inputsStamp).toBe(stamp("0"));
+  });
 });

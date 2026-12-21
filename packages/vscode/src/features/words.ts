@@ -54,6 +54,7 @@ import {
   type WordsDeps as WordsControllerDeps,
   type WordsFilter,
 } from "../words-controller.ts";
+import { guardClassify, type StampedClasses } from "../words-stamps.ts";
 import type { SearchFeature } from "./search.ts";
 
 export const WORDS_VIEW = "vern.words";
@@ -365,60 +366,67 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     return { ok: true, value: words };
   };
 
-  /** The `inputsStamp` each project's classes were read under, per run (a run's `signal` is its own). */
-  const stampsOf = new WeakMap<AbortSignal, Map<string, string>>();
+  async function classifyStamped(
+    project: string | undefined,
+    words: string[],
+    signal: AbortSignal,
+  ): Promise<Result<StampedClasses>> {
+    if (project === undefined) {
+      // No grammar covers these spans, so PanGloss cannot apply a word list to them: another language, unless the word
+      // is on the (default-language) word lists, read here.
+      const ignored = await ignoredFor([]);
+      return {
+        ok: true,
+        value: {
+          classes: new Map(
+            words.map((w) => [
+              w,
+              ignored.has(w.normalize("NFC")) ? ("ignored" as const) : ("other-language" as const),
+            ]),
+          ),
+        },
+      };
+    }
+    const spell = await deps.spell.spellEngine(project);
+    if (!spell)
+      return {
+        ok: false,
+        error: { code: "engine_unavailable", message: `no engine for ${deps.nameOf(project)}` },
+      };
+    const catalog = await deps.catalog();
+    const own = catalog.find((c) => c.project === project)?.vernacular ?? [];
+    // Installed dictionaries are the contact languages: PanGloss answers `other-language` for a word the grammar
+    // rejected and one of them accepts. Which other grammars a serve holds is a start-up matter (`--grammar`), so a
+    // sibling project's grammar is not asked here.
+    const contact =
+      spell.dictionariesAvailable && (await deps.dictionaryFlag())
+        ? deps
+            .dictionaryTags()
+            .filter((tag) => !own.some((t) => t.toLowerCase() === tag.toLowerCase()))
+        : [];
+    const r = await spell.classify(words, signal, contact, "background");
+    if (!r.ok) return r;
+    return {
+      ok: true,
+      value: {
+        classes: new Map([...r.value.results].map(([w, c]) => [w, classOfBucket(c.bucket)])),
+        inputsStamp: r.value.inputsStamp,
+      },
+    };
+  }
+
+  const guarded = guardClassify(
+    (project, words, signal) => classifyStamped(project, words, signal),
+    () => {
+      controller.invalidate();
+      void controller.refresh();
+    },
+  );
   const reading: Pick<WordsControllerDeps, "scan" | "generation" | "classify" | "labelOf" | "log"> =
     {
       scan: (signal, fresh) => shared.get(readWorkspace, signal, fresh),
       generation: () => shared.generation,
-      async classify(project, words, signal): Promise<Result<Map<string, WordClass>>> {
-        if (project === undefined) {
-          // No grammar covers these spans, so PanGloss cannot apply a word list to them: another language, unless the word
-          // is on the (default-language) word lists, read here.
-          const ignored = await ignoredFor([]);
-          return {
-            ok: true,
-            value: new Map(
-              words.map((w) => [w, ignored.has(w.normalize("NFC")) ? "ignored" : "other-language"]),
-            ),
-          };
-        }
-        const spell = await deps.spell.spellEngine(project);
-        if (!spell)
-          return {
-            ok: false,
-            error: { code: "engine_unavailable", message: `no engine for ${deps.nameOf(project)}` },
-          };
-        const catalog = await deps.catalog();
-        const own = catalog.find((c) => c.project === project)?.vernacular ?? [];
-        // Installed dictionaries are the contact languages: PanGloss answers `other-language` for a word the grammar
-        // rejected and one of them accepts. Which other grammars a serve holds is a start-up matter (`--grammar`), so a
-        // sibling project's grammar is not asked here.
-        const contact =
-          spell.dictionariesAvailable && (await deps.dictionaryFlag())
-            ? deps
-                .dictionaryTags()
-                .filter((tag) => !own.some((t) => t.toLowerCase() === tag.toLowerCase()))
-            : [];
-        const r = await spell.classify(words, signal, contact, "background");
-        if (!r.ok) return r;
-        // PanGloss's `inputsStamp` moves with its word lists, text policy and dictionaries: a class read under an
-        // older one is not kept, so the whole view is read again.
-        const seen = stampsOf.get(signal) ?? new Map<string, string>();
-        stampsOf.set(signal, seen);
-        const before = seen.get(project);
-        if (r.value.inputsStamp !== undefined) seen.set(project, r.value.inputsStamp);
-        if (before !== undefined && r.value.inputsStamp !== before) {
-          queueMicrotask(() => {
-            controller.invalidate();
-            void controller.refresh();
-          });
-        }
-        return {
-          ok: true,
-          value: new Map([...r.value.results].map(([w, c]) => [w, classOfBucket(c.bucket)])),
-        };
-      },
+      classify: guarded.classify,
       labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
       log: deps.log,
     };
@@ -748,6 +756,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       if (treeView.visible) ensureStarted();
     }),
     deps.spell.onIgnoreChanged((word) => {
+      // One word on a list moves the stamp but alters no other word's class: the next stamp is adopted.
+      guarded.forget();
       if (started) void controller.reclassify(word);
     }),
     vscode.commands.registerCommand("vern.words.refresh", () => {

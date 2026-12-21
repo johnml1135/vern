@@ -192,9 +192,23 @@ export class SpellEngine {
    * PanGloss `classify` for the distinct `words`, batched so a background reader stays short (#437): one class record per
    * word, with `languages` overriding the contact languages and the reply's `inputsStamp` when all batches agree on one. A
    * stop that ends a batch with a prefix (a deadline) resumes after it; one that returns nothing is the error `timed_out`.
-   * A cancelled run is the error `cancelled`; a server without `classify` is `unsupported_op`.
+   * Batches answered under different `inputsStamp`s are asked again once from the start, then the error `stale_inputs`
+   * (never one answer built from two). A cancelled run is the error `cancelled`; a server without `classify` is `unsupported_op`.
    */
   async classify(
+    words: Iterable<string>,
+    signal?: AbortSignal,
+    languages?: readonly string[],
+    lane: RequestLane = "interactive",
+  ): Promise<Result<StampedClassification>> {
+    const todo = [...new Set(words)];
+    // The inputs moved while the batches ran (a word list, a policy): ask again from the start once; then say so.
+    const first = await this.#classifyOnce(todo, signal, languages, lane);
+    if (first.ok || first.error.code !== "stale_inputs") return first;
+    return this.#classifyOnce(todo, signal, languages, lane);
+  }
+
+  async #classifyOnce(
     words: Iterable<string>,
     signal?: AbortSignal,
     languages?: readonly string[],
@@ -245,9 +259,18 @@ export class SpellEngine {
       });
       i += r.value.results.length;
     }
+    // Batches that disagree were not answered from the same inputs, so they are not one answer.
+    if (mixedStamp)
+      return {
+        ok: false,
+        error: {
+          code: "stale_inputs",
+          message: "classify batches were answered under different inputs",
+        },
+      };
     return {
       ok: true,
-      value: { results: out, ...(!mixedStamp && inputsStamp !== undefined ? { inputsStamp } : {}) },
+      value: { results: out, ...(inputsStamp !== undefined ? { inputsStamp } : {}) },
     };
   }
 

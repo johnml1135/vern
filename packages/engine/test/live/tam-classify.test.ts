@@ -6,7 +6,7 @@ import { ServeEngine, SpellEngine } from "../../src/index.ts";
 
 // Integration (vern#524): the pinned PanGloss's `classify` on the public tam sample grammar. It answers what the Words
 // view builds on: a whole English word is `other-script` (the same word `check` calls `other-script`), a word with no
-// letter is not accepted, a Tamil word the grammar does not hold is rejected without being another language, the
+// letter is `incomplete` (the Words view's undecided group), a Tamil word the grammar does not hold is rejected without being another language, the
 // summary adds up, and an aborted request is `cancelled`. VERN_TEST_TAM is a COPY of the sample's project .fwdata;
 // skipped when it or PANGLOSS_BIN is unset.
 const bin = process.env.PANGLOSS_BIN;
@@ -55,7 +55,7 @@ describe.skipIf(!bin || !tam)("classify on the tam sample grammar (#524)", () =>
       for (const w of ENGLISH) expect(bucketOf(w), w).toBe("other-script");
       for (const w of UNKNOWN)
         expect(["unknown", "likely-typo", "out-of-inventory"]).toContain(bucketOf(w));
-      for (const w of ["123", "!!!"]) expect(bucketOf(w), w).not.toBe("accepted");
+      for (const w of ["123", "!!!"]) expect(bucketOf(w), w).toBe("incomplete");
 
       // The same words under `check`: the script verdict is the same one.
       const checked = await engine.check(words);
