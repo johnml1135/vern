@@ -1,7 +1,15 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FakeEngine, textPolicyPath, textPolicyRequests } from "@vern/engine";
+import {
+  FakeEngine,
+  type RequestOptions,
+  type Result,
+  type TextPolicyOutcome,
+  type TextPolicyRequest,
+  textPolicyPath,
+  textPolicyRequests,
+} from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Item = {
@@ -12,6 +20,10 @@ type Item = {
   kind?: number;
   description?: string;
   buttons?: unknown[];
+  list?: string;
+  menu?: { action: string };
+  use?: boolean;
+  back?: boolean;
 };
 
 const h = vi.hoisted(() => ({
@@ -82,7 +94,13 @@ vi.mock("vscode", () => {
           items: [] as Item[],
           selectedItems: [] as Item[],
           busy: false,
+          value: "",
+          activeItems: [] as Item[],
           matchOnDescription: false,
+          change: undefined as (() => void) | undefined,
+          onDidChangeValue(fn: () => void) {
+            pick.change = fn;
+          },
           accept: undefined as (() => void) | undefined,
           button: undefined as ((e: { item: Item }) => void) | undefined,
           hide: undefined as (() => void) | undefined,
@@ -108,6 +126,8 @@ vi.mock("vscode", () => {
 import { register } from "./text-policy.ts";
 
 type Pick = {
+  value: string;
+  change(): void;
   title: string;
   placeholder: string;
   items: Item[];
@@ -137,15 +157,37 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
+/** A fake that refuses, as PanGloss does, a document with a joiners delta in it. */
+class RefusingEngine extends FakeEngine {
+  override async textPolicy(
+    request: TextPolicyRequest,
+    opts?: RequestOptions,
+  ): Promise<Result<TextPolicyOutcome>> {
+    const doc = (request as { document?: string }).document;
+    if (doc?.includes("[segmentation.joiners]"))
+      return {
+        ok: false,
+        error: {
+          code: "bad_request",
+          message: "segmentation.joiners: duplicate entry at 6:1",
+        },
+      };
+    return super.textPolicy(request, opts);
+  }
+}
+
 async function setup(
   over: {
+    refuse?: boolean;
     folder?: string | undefined;
     tag?: string | undefined;
     vernaculars?: string[];
     noEngine?: boolean;
   } = {},
 ) {
-  const engine = new FakeEngine({ known: [], analyses: {} });
+  const engine = over.refuse
+    ? new RefusingEngine({ known: [], analyses: {} })
+    : new FakeEngine({ known: [], analyses: {} });
   await engine.loadProject("/p");
   const sent: string[] = [];
   const deps = {
@@ -371,6 +413,200 @@ describe("Text Policy feature", () => {
     expect(h.warnings[0]).toContain("Fix .pangloss/text-policy.swh.toml");
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toBe("this is not toml = =");
     pick.hide();
+    await shown;
+  });
+
+  /** Opens the list's menu from the settings, as Enter on its row does. */
+  async function openList(pick: Pick, list: string): Promise<void> {
+    pick.selectedItems = [pick.items.find((i) => i.list === list) as Item];
+    pick.accept();
+    await settle();
+  }
+  async function choose(pick: Pick, match: (i: Item) => boolean): Promise<void> {
+    const item = pick.items.find(match);
+    expect(item, JSON.stringify(pick.items.map((i) => i.label))).toBeDefined();
+    pick.selectedItems = [item as Item];
+    pick.accept();
+    await settle();
+  }
+  /** Types an answer into the picker's own text box and presses Enter. */
+  async function answer(pick: Pick, text: string): Promise<void> {
+    pick.value = text;
+    pick.change();
+    await choose(pick, (i) => i.use === true);
+  }
+
+  it("shows the three lists as rows to edit, and no longer as read-only rows", async () => {
+    await setup();
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    const lists = pick.items.filter((i) => i.list);
+    expect(lists.map((i) => i.list)).toEqual(["joiners", "equivalences", "contactLanguages"]);
+    expect(lists[0]?.description).toBe("none · from PanGloss's default");
+    expect(lists[1]?.description).toBe("0 rules · from PanGloss's default");
+    expect(pick.items.some((i) => i.label === "Word-joining characters")).toBe(false);
+    pick.hide();
+    await shown;
+  });
+
+  it("adds a joiner as a sparse add delta and shows what PanGloss holds after it", async () => {
+    const { engine } = await setup();
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "joiners");
+    expect(pick.title).toBe("Vern: Text Policy · Word-joining characters");
+    await choose(pick, (i) => i.menu?.action === "add");
+    expect(pick.placeholder).toContain("stays inside a word");
+    await answer(pick, "'");
+    const path = textPolicyPath(root, "swh");
+    await until(() => existsSync(path));
+    expect(readFileSync(path, "utf8")).toBe(
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation.joiners]\nadd = ["\'"]\n',
+    );
+    await settle();
+    // The file was handed to the engine, and the menu shows the file's own addition as a row to take back.
+    expect(engine.textPolicyCalls.some((c) => (c as { mode?: string }).mode === "set")).toBe(true);
+    expect(pick.items.some((i) => i.menu?.action === "edit")).toBe(true);
+    pick.hide();
+    await shown;
+  });
+
+  it("takes back an added joiner and a whole delta, and removes the file when nothing is left", async () => {
+    await setup({ vernaculars: ["swh", "ngq"] });
+    h.languageAnswer = "ngq";
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "joiners");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await answer(pick, "'");
+    const path = textPolicyPath(root, "ngq");
+    await until(() => existsSync(path));
+    await settle();
+    await choose(pick, (i) => i.menu?.action === "drop");
+    await answer(pick, "-");
+    await until(() => readFileSync(path, "utf8").includes("remove"));
+    expect(readFileSync(path, "utf8")).toContain('add = ["\'"]\nremove = ["-"]');
+    await settle();
+    // The file's own addition is a row; picking it takes it back. The removal is a row; picking it puts it back.
+    await choose(pick, (i) => i.label === "$(close) '");
+    await until(() => !readFileSync(path, "utf8").includes("add ="));
+    expect(readFileSync(path, "utf8")).toContain('remove = ["-"]');
+    await choose(pick, (i) => i.label === "$(circle-slash) -");
+    await until(() => !existsSync(path));
+    expect(existsSync(path)).toBe(false);
+    pick.hide();
+    await shown;
+  });
+
+  it("adds an equivalent spelling with a note, one answer at a time", async () => {
+    await setup();
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "equivalences");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await answer(pick, "saltillo");
+    await answer(pick, "ʼ");
+    await answer(pick, "'");
+    // The note may be left empty: the row says so.
+    expect(pick.items.some((i) => i.use && i.label.includes("empty"))).toBe(true);
+    await answer(pick, "epenthetic glottal");
+    const path = textPolicyPath(root, "swh");
+    await until(() => existsSync(path));
+    expect(readFileSync(path, "utf8")).toBe(
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "\'", note = "epenthetic glottal" },\n]\n',
+    );
+    pick.hide();
+    await shown;
+  });
+
+  it("goes back from a prompt and from a list without writing", async () => {
+    await setup();
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "contactLanguages");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await choose(pick, (i) => i.back === true);
+    expect(pick.title).toContain("Other languages mixed in");
+    await choose(pick, (i) => i.menu?.action === "back");
+    expect(pick.title).toBe("Vern: Text Policy");
+    expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
+    pick.hide();
+    await shown;
+  });
+
+  it("shows PanGloss's refusal in its own words and leaves the file as it was", async () => {
+    await setup({ refuse: true });
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "joiners");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await answer(pick, "'");
+    await until(() => h.warnings.length > 0);
+    expect(h.warnings[0]).toContain("PanGloss did not take that change");
+    expect(h.warnings[0]).toContain("segmentation.joiners: duplicate entry at 6:1");
+    expect(h.warnings[0]).toContain("The file is unchanged");
+    await settle();
+    expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
+    pick.hide();
+    await shown;
+  });
+
+  it("restores a hand-written file when PanGloss refuses an edit to it", async () => {
+    await setup({ refuse: true });
+    const path = textPolicyPath(root, "swh");
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    const text =
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[non_word_rules]\nurls = true # mine\n';
+    writeFileSync(path, text);
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "joiners");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await answer(pick, "'");
+    await until(() => h.warnings.length > 0);
+    await settle();
+    expect(readFileSync(path, "utf8")).toBe(text);
+    pick.hide();
+    await shown;
+  });
+
+  it("does not edit a list written by hand, and says where to change it", async () => {
+    await setup();
+    const path = textPolicyPath(root, "swh");
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    const text =
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation]\njoiners = ["\'"]\n';
+    writeFileSync(path, text);
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    const row = pick.items.find((i) => i.list === "joiners") as Item;
+    expect(row.description).toContain("written by hand");
+    pick.selectedItems = [row];
+    pick.accept();
+    await settle();
+    expect(h.infos[0]).toContain("written by hand");
+    expect(pick.title).toBe("Vern: Text Policy");
+    expect(readFileSync(path, "utf8")).toBe(text);
+    pick.hide();
+    await shown;
+  });
+
+  it("the command's add argument writes the value as the prompt does", async () => {
+    await setup();
+    const shown = (h.command as (a?: unknown) => Promise<void>)?.({
+      add: { list: "joiners", value: "'" },
+    });
+    await settle();
+    expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain('add = ["\'"]');
+    (h.picks[0] as Pick).hide();
     await shown;
   });
 });

@@ -1,8 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
+  type ListDeltas,
+  type ListEdit,
   type NonWordRuleKey,
   type PanGlossEngine,
+  type PolicyListField,
+  parseListDeltas,
   parseTextPolicyDelta,
   TextPolicyError,
   type TextPolicyOutcome,
@@ -11,11 +15,26 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import { samePath } from "../spell-ignore.ts";
-import { createPolicySync, type PolicyEngineRef, writeNonWordRule } from "../text-policy-sync.ts";
 import {
+  createPolicySync,
+  type PolicyEngineRef,
+  restorePolicyFile,
+  writeNonWordRule,
+  writePolicyList,
+} from "../text-policy-sync.ts";
+import {
+  effectiveEquivalences,
+  fileListRows,
   fileRuleRows,
   fileSummaryLine,
   infoRows,
+  LIST_TEXT,
+  type ListId,
+  type ListMenuItem,
+  type ListRow,
+  listMenu,
+  listRowDescription,
+  listRows,
   ORIGIN_TEXT,
   type RuleRow,
   ruleRows,
@@ -76,9 +95,67 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     return r.value;
   }
 
-  type Item = vscode.QuickPickItem & { key?: NonWordRuleKey; on?: boolean; open?: boolean };
+  type Item = vscode.QuickPickItem & {
+    key?: NonWordRuleKey;
+    on?: boolean;
+    open?: boolean;
+    list?: ListId;
+    menu?: ListMenuItem;
+    /** The row of a prompt that takes what was typed (or nothing, when an empty answer is allowed). */
+    use?: true;
+    back?: true;
+  };
+
+  /** What the file says about the switches and the lists; `problem` when it cannot be read. */
+  interface FileState {
+    rules: Partial<Record<NonWordRuleKey, boolean>>;
+    deltas: ListDeltas;
+    problem?: string;
+    has: boolean;
+  }
+  async function readFileState(root: string, tag: string): Promise<FileState> {
+    let text: string | undefined;
+    try {
+      text = await readFile(textPolicyPath(root, tag), "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT")
+        return {
+          rules: {},
+          deltas: parseListDeltas(undefined),
+          problem: `${(e as Error).message}: fix .pangloss/text-policy.${tag}.toml`,
+          has: true,
+        };
+    }
+    try {
+      return {
+        rules: text === undefined ? {} : parseTextPolicyDelta(text).nonWordRules,
+        deltas: parseListDeltas(text),
+        has: text !== undefined,
+      };
+    } catch (e) {
+      return {
+        rules: {},
+        deltas: parseListDeltas(undefined),
+        problem: `${(e as Error).message}: fix .pangloss/text-policy.${tag}.toml`,
+        has: true,
+      };
+    }
+  }
+
+  const listItems = (rows: ListRow[]): Item[] => [
+    { label: "Lists (pick one to change it)", kind: vscode.QuickPickItemKind.Separator } as Item,
+    ...rows.map(
+      (r): Item => ({
+        label: `$(list-unordered) ${r.label}`,
+        description: listRowDescription(r),
+        list: r.id,
+      }),
+    ),
+  ];
+
   const itemsOf = (
     rows: RuleRow[],
+    lists: ListRow[],
     o: TextPolicyOutcome | undefined,
     tag: string,
     problem?: string,
@@ -102,6 +179,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             : [],
       }),
     ),
+    ...(problem ? [] : listItems(lists)),
     ...(o
       ? [
           { label: "In the file only", kind: vscode.QuickPickItemKind.Separator } as Item,
@@ -152,7 +230,11 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     return picked?.label;
   }
 
-  async function edit(arg?: { key?: NonWordRuleKey }): Promise<void> {
+  async function edit(arg?: {
+    key?: NonWordRuleKey;
+    /** Puts a value in a list as the picker's prompt does (for a keybinding or a test); the picker then shows the result. */
+    add?: { list: PolicyListField; value: string };
+  }): Promise<void> {
     const root = deps.workspaceFolder();
     if (!root) {
       void vscode.window.showWarningMessage(
@@ -182,43 +264,112 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     const pick = vscode.window.createQuickPick<Item>();
     pick.title = "Vern: Text Policy";
     pick.matchOnDescription = true;
-    const showFile = async (): Promise<void> => {
-      let rules: Partial<Record<NonWordRuleKey, boolean>> = {};
-      let problem: string | undefined;
-      let has = true;
-      try {
-        rules = parseTextPolicyDelta(
-          await readFile(textPolicyPath(root, tag), "utf8"),
-        ).nonWordRules;
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code === "ENOENT") has = false;
-        else problem = `${(e as Error).message}: fix .pangloss/text-policy.${tag}.toml`;
+
+    /** The picker is on the settings, on one list's menu, or asking for a value. */
+    type View =
+      | { kind: "main" }
+      | { kind: "list"; id: ListId }
+      | { kind: "ask"; id: ListId; text: string; optional: boolean; then(value: string): void };
+    let view: View = { kind: "main" };
+    let file = await readFileState(root, tag);
+
+    const render = async (): Promise<void> => {
+      file = await readFileState(root, tag);
+      if (view.kind === "main") {
+        pick.title = "Vern: Text Policy";
+        pick.placeholder = file.problem
+          ? `Text policy for ${tag}: .pangloss/text-policy.${tag}.toml cannot be read`
+          : outcome
+            ? summaryLine(outcome, tag)
+            : fileSummaryLine(tag, file.has);
+        const lists = outcome ? listRows(outcome, file.deltas) : fileListRows(file.deltas);
+        pick.items = outcome
+          ? itemsOf(ruleRows(outcome), lists, outcome, tag)
+          : itemsOf(
+              file.problem ? [] : fileRuleRows(file.rules),
+              lists,
+              undefined,
+              tag,
+              file.problem,
+            );
+        return;
       }
-      pick.placeholder = problem
-        ? `Text policy for ${tag}: .pangloss/text-policy.${tag}.toml cannot be read`
-        : fileSummaryLine(tag, has);
-      pick.items = itemsOf(problem ? [] : fileRuleRows(rules), undefined, tag, problem);
+      if (view.kind === "list") {
+        const id = view.id;
+        pick.title = `Vern: Text Policy · ${LIST_TEXT[id].label}`;
+        pick.placeholder = `${LIST_TEXT[id].label} for ${tag}: pick a value to take it out, or add one`;
+        const effective =
+          outcome === undefined
+            ? undefined
+            : id === "joiners"
+              ? (outcome.policy.segmentation.joiners ?? [])
+              : id === "contactLanguages"
+                ? (outcome.policy.contactLanguages.ordered ?? [])
+                : [];
+        pick.items = listMenu(
+          id,
+          file.deltas[id],
+          id === "equivalences" ? (outcome ? [] : undefined) : effective,
+          outcome ? effectiveEquivalences(outcome) : undefined,
+        ).map((m) => ({
+          label: m.label,
+          ...(m.description ? { description: m.description } : {}),
+          menu: m,
+        }));
+        return;
+      }
+      pick.title = `Vern: Text Policy · ${LIST_TEXT[view.id].label}`;
+      pick.placeholder = view.text;
+      pick.items = askItems(pick.value);
     };
-    const show = (o: TextPolicyOutcome) => {
-      pick.placeholder = summaryLine(o, tag);
-      pick.items = itemsOf(ruleRows(o), o, tag);
+
+    const askItems = (typed: string): Item[] => {
+      const back: Item = { label: "$(arrow-left) Back", back: true };
+      if (view.kind !== "ask") return [back];
+      if (typed !== "")
+        return [{ label: `$(check) Use ${typed}`, use: true, alwaysShow: true }, back];
+      return view.optional
+        ? [{ label: "$(check) Leave this empty", use: true, alwaysShow: true }, back]
+        : [back];
     };
-    if (outcome) show(outcome);
-    else await showFile();
+
+    /** Takes the next typed answer from the picker's own text box: a second input box would close the picker. */
+    const ask = (
+      id: ListId,
+      text: string,
+      optional: boolean,
+      then: (value: string) => void,
+    ): void => {
+      view = { kind: "ask", id, text, optional, then };
+      pick.value = "";
+      void render();
+    };
+
+    await render();
     // Opened from a Words row: the switch of the rule that decided the word is the highlighted row.
     const first = arg?.key ? pick.items.find((i) => i.key === arg.key) : undefined;
     if (first) pick.activeItems = [first];
 
-    /** Writes the key, hands the files to every engine that is up, and shows what PanGloss now holds. */
-    const apply = async (key: NonWordRuleKey, value: boolean | undefined): Promise<void> => {
+    /** Runs a write, hands the files to every engine that is up, and shows what PanGloss now holds. */
+    const apply = async (
+      write: () => Promise<{ before: string | undefined } | undefined>,
+    ): Promise<void> => {
       pick.busy = true;
       try {
-        await writeNonWordRule(root, tag, key, value);
-        await syncAll();
-        if (engine) {
-          outcome = (await get(engine)) ?? outcome;
-          if (outcome) show(outcome);
-        } else await showFile();
+        const done = await write();
+        const refused = await syncAll();
+        // PanGloss refused what was just written: put the file back, so it is never left in a state PanGloss cannot
+        // read, and say what PanGloss said. (Only the language PanGloss holds is checked: there is no session to ask
+        // for another language.)
+        if (done && held && refused.length > 0) {
+          await restorePolicyFile(root, tag, done.before);
+          await syncAll();
+          void vscode.window.showWarningMessage(
+            `Vern: PanGloss did not take that change: ${refused.join(" ")} The file is unchanged.`,
+          );
+        }
+        if (engine) outcome = (await get(engine)) ?? outcome;
+        await render();
       } catch (e) {
         deps.log(`Vern text policy: ${(e as Error).message}`);
         const fix = `Fix .pangloss/text-policy.${tag}.toml, then try again.`;
@@ -231,15 +382,115 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
         pick.busy = false;
       }
     };
+    const applyRule = (key: NonWordRuleKey, value: boolean | undefined): Promise<void> =>
+      apply(async () => {
+        await writeNonWordRule(root, tag, key, value);
+        return undefined;
+      });
+    const applyList = (edit: ListEdit): Promise<void> =>
+      apply(async () => {
+        const { before } = await writePolicyList(root, tag, edit);
+        return { before };
+      });
+
+    /** The prompt for a value to put in (or take out of) a string list. */
+    const askValue = (id: Exclude<ListId, "equivalences">, op: "add" | "remove"): void =>
+      ask(
+        id,
+        op === "add"
+          ? LIST_TEXT[id].prompt
+          : `Type the ${LIST_TEXT[id].one} of the list from before to remove, then press Enter.`,
+        false,
+        (value) => {
+          view = { kind: "list", id };
+          void applyList({ list: id, op, value });
+        },
+      );
+
+    /** The four answers of a rule, one after the other; the note may be empty. */
+    const askRule = (): void =>
+      ask(
+        "equivalences",
+        "A short name for the rule, such as saltillo, then press Enter.",
+        false,
+        (id) =>
+          ask("equivalences", "The spelling to replace, then press Enter.", false, (from) =>
+            ask("equivalences", "What to read it as instead, then press Enter.", false, (to) =>
+              ask(
+                "equivalences",
+                "A note for the next person (optional), then press Enter.",
+                true,
+                (note) => {
+                  view = { kind: "list", id: "equivalences" };
+                  void applyList({
+                    list: "equivalences",
+                    op: "add",
+                    rule: { id, from, to, ...(note !== "" ? { note } : {}) },
+                  });
+                },
+              ),
+            ),
+          ),
+      );
+
+    if (arg?.add) await applyList({ list: arg.add.list, op: "add", value: arg.add.value });
 
     await new Promise<void>((done) => {
+      pick.onDidChangeValue(() => {
+        if (view.kind === "ask") pick.items = askItems(pick.value);
+      });
       pick.onDidAccept(() => {
         const item = pick.selectedItems[0];
-        if (item?.key) void apply(item.key, !item.on);
-        else if (item?.open) void openFile(root, tag);
+        if (!item) return;
+        if (view.kind === "ask") {
+          if (item.use) view.then(pick.value);
+          else if (item.back) {
+            view = { kind: "list", id: view.id };
+            pick.value = "";
+            void render();
+          }
+          return;
+        }
+        if (view.kind === "list") {
+          const m = item.menu;
+          const id = view.id;
+          if (!m || m.action === "info") return;
+          if (m.action === "back") {
+            view = { kind: "main" };
+            void render();
+          } else if (m.action === "add") {
+            if (id === "equivalences") askRule();
+            else askValue(id, "add");
+          } else if (m.action === "drop") {
+            if (id === "equivalences")
+              ask(
+                id,
+                "Type the name of the rule from before to remove, then press Enter.",
+                false,
+                (name) => {
+                  view = { kind: "list", id };
+                  void applyList({ list: "equivalences", op: "remove", id: name });
+                },
+              );
+            else askValue(id, "remove");
+          } else if (m.edit) void applyList(m.edit);
+          return;
+        }
+        if (item.key) void applyRule(item.key, !item.on);
+        else if (item.list) {
+          const rows = file.deltas[item.list];
+          if (rows.byHand) {
+            void vscode.window.showInformationMessage(
+              `Vern: ${LIST_TEXT[item.list].label} is written by hand in .pangloss/text-policy.${tag}.toml; change it there.`,
+            );
+            return;
+          }
+          view = { kind: "list", id: item.list };
+          void render();
+        } else if (item.open) void openFile(root, tag);
       });
       pick.onDidTriggerItemButton((e) => {
-        if (e.item.key) void apply(e.item.key, undefined);
+        if (e.item.key) void applyRule(e.item.key, undefined);
       });
       pick.onDidHide(() => {
         pick.dispose();

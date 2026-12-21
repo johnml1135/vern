@@ -1,9 +1,14 @@
-import { FakeEngine, type TextPolicyOutcome } from "@vern/engine";
+import { FakeEngine, parseListDeltas, type TextPolicyOutcome } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import {
+  equivalenceText,
+  fileListRows,
   fileRuleRows,
   fileSummaryLine,
   infoRows,
+  listMenu,
+  listRowDescription,
+  listRows,
   ruleRows,
   summaryLine,
 } from "./text-policy-view.ts";
@@ -81,5 +86,68 @@ describe("fileRuleRows (a language PanGloss does not hold in this session)", () 
     expect(fileSummaryLine("ngq", false)).toContain("no file yet");
     expect(fileSummaryLine("ngq", true)).toContain(".pangloss/text-policy.ngq.toml");
     expect(fileSummaryLine("ngq", true)).toContain("once it has a session for ngq");
+  });
+});
+
+describe("list rows", () => {
+  it("shows the effective lists with where each comes from, and leaves them out of the read-only rows", async () => {
+    const o = await outcome();
+    expect(infoRows(o).map((r) => r.label)).toEqual([
+      "Language",
+      "Unicode form",
+      "Capital letters",
+    ]);
+    const rows = listRows(o, parseListDeltas(undefined));
+    expect(rows.map((r) => [r.label, r.value])).toEqual([
+      ["Word-joining characters", "none"],
+      ["Equivalent spellings", "0 rules"],
+      ["Other languages mixed in", "none"],
+    ]);
+    expect(listRowDescription(rows[0] as never)).toBe("none · from PanGloss's default");
+  });
+
+  it("says what a language PanGloss does not hold gets from its file, and marks a list written by hand", () => {
+    const rows = fileListRows(
+      parseListDeltas(
+        'format = "pangloss-text-policy/v1"\n[segmentation.joiners]\nadd = ["\'"]\nremove = ["-"]\n\n[contact_languages]\nordered = ["en"]\n',
+      ),
+    );
+    expect(rows[0]?.value).toBe("adds ' · removes -");
+    expect(rows[1]?.value).toBe("not set in this file");
+    expect(rows[2]?.byHand).toBe(true);
+    expect(listRowDescription(rows[2] as never)).toContain("written by hand");
+  });
+});
+
+describe("listMenu", () => {
+  const none = { add: [], remove: [] };
+
+  it("offers add, each value of the list to take out, and a reset only when the file changes the list", () => {
+    const menu = listMenu("joiners", { add: ["'"], remove: ["-"] }, ["'", "."]);
+    expect(menu.map((m) => [m.label, m.action])).toEqual([
+      ["$(arrow-left) Back to the text policy", "back"],
+      ["$(add) Add a word-joining character…", "add"],
+      ["$(close) '", "edit"],
+      ["$(close) .", "edit"],
+      ["$(circle-slash) -", "edit"],
+      ["$(discard) Use the list from before", "edit"],
+    ]);
+    expect(menu[2]?.description).toContain("added in this file");
+    expect(menu[3]?.description).toContain("from before");
+    expect(menu[2]?.edit).toEqual({ list: "joiners", op: "remove", value: "'" });
+    expect(menu[4]?.edit).toEqual({ list: "joiners", op: "add", value: "-" });
+    expect(listMenu("joiners", none, []).some((m) => m.label.includes("Use the list"))).toBe(false);
+  });
+
+  it("without PanGloss's list (another language) lists the file's own changes and a way to type a removal", () => {
+    const menu = listMenu("contactLanguages", { add: ["en"], remove: [] }, undefined);
+    expect(menu.map((m) => m.action)).toEqual(["back", "add", "edit", "drop", "edit"]);
+  });
+
+  it("names a rule as id, spelling, replacement and note, and removes it by id", () => {
+    const rule = { id: "saltillo", from: "ʼ", to: "'", note: "glottal" };
+    expect(equivalenceText(rule)).toBe("saltillo: ʼ → ' (glottal)");
+    const menu = listMenu("equivalences", none, [], [rule]);
+    expect(menu[2]?.edit).toEqual({ list: "equivalences", op: "remove", id: "saltillo" });
   });
 });

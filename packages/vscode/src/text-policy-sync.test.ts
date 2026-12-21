@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FakeEngine, TextPolicyError, textPolicyPath } from "@vern/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPolicySync, syncTextPolicy, writeNonWordRule } from "./text-policy-sync.ts";
+import {
+  createPolicySync,
+  restorePolicyFile,
+  syncTextPolicy,
+  writeNonWordRule,
+  writePolicyList,
+} from "./text-policy-sync.ts";
 
 const dirs: string[] = [];
 const tmp = (): string => {
@@ -198,5 +204,69 @@ describe("createPolicySync", () => {
     expect(log.find((l) => l.includes("could not send"))).toContain("bad");
     const got = await good.textPolicy({});
     expect(got.ok && got.value.policy.nonWordRules.urls).toBe(true);
+  });
+});
+
+describe("writePolicyList", () => {
+  it("writes a sparse delta atomically, keeps what was there, and hands back the old text to restore", async () => {
+    const root = tmp();
+    const path = textPolicyPath(root, "swh");
+    const first = await writePolicyList(root, "swh", { list: "joiners", op: "add", value: "'" });
+    expect(first).toEqual({ result: "written", before: undefined });
+    expect(readFileSync(path, "utf8")).toBe(
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation.joiners]\nadd = ["\'"]\n',
+    );
+    const second = await writePolicyList(root, "swh", {
+      list: "contactLanguages",
+      op: "remove",
+      value: "fr",
+    });
+    expect(second.before).toContain("[segmentation.joiners]");
+    expect(readFileSync(path, "utf8")).toContain('[contact_languages.ordered]\nremove = ["fr"]');
+    await restorePolicyFile(root, "swh", second.before);
+    expect(readFileSync(path, "utf8")).toBe(second.before);
+    await restorePolicyFile(root, "swh", undefined);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("refuses a file it cannot rewrite and writes nothing", async () => {
+    const root = tmp();
+    mkdirSync(join(root, ".pangloss"));
+    const path = textPolicyPath(root, "swh");
+    writeFileSync(path, "this is not toml = =");
+    await expect(
+      writePolicyList(root, "swh", { list: "joiners", op: "add", value: "'" }),
+    ).rejects.toBeInstanceOf(TextPolicyError);
+    expect(readFileSync(path, "utf8")).toBe("this is not toml = =");
+  });
+});
+
+describe("a refusal from PanGloss", () => {
+  it("is logged, and handed back by the sync and by syncTextPolicy so the picker can show it", async () => {
+    const engine = await loaded(["ta"]);
+    const log: string[] = [];
+    const refused: string[] = [];
+    await syncTextPolicy(
+      engine,
+      [{ mode: "set", document: doc("urls = true\n", "xx") }],
+      (l) => log.push(l),
+      "p",
+      refused,
+    );
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain("not this session's language");
+    expect(log[0]).toContain(refused[0] as string);
+    const run = createPolicySync({
+      engines: () => [{ project: "p", engine, vernacular: ["ta"], defaultTag: "ta" }],
+      requestsFor: () => [{ mode: "set", document: doc("urls = true\n", "xx") }],
+      log: () => {},
+    });
+    expect((await run())[0]).toContain("not this session's language");
+    const ok = createPolicySync({
+      engines: () => [{ project: "p", engine, vernacular: ["ta"], defaultTag: "ta" }],
+      requestsFor: () => [{ mode: "set", document: doc("urls = true\n", "ta") }],
+      log: () => {},
+    });
+    expect(await ok()).toEqual([]);
   });
 });

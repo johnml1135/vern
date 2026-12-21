@@ -15,6 +15,7 @@ export {
   type SuggestLookup,
 } from "./spell-engine.ts";
 export * from "./text-policy.ts";
+export * from "./text-policy-lists.ts";
 export { mapTextPolicy } from "./text-policy-map.ts";
 export { mapWordLists } from "./word-lists-map.ts";
 export * from "./wordlists.ts";

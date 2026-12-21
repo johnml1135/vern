@@ -1,6 +1,8 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
+  editPolicyList,
+  type ListEdit,
   type NonWordRuleKey,
   type PanGlossEngine,
   setNonWordRule,
@@ -13,13 +15,15 @@ import {
  * files' `set`s (default language last), or a `clear` when no file is left or none was taken. PanGloss answers `changed: false` for what it
  * already holds, so a call after Vern's own write, or a repeated file event, costs nothing. A refusal (a file for another
  * language than the session's, a document PanGloss will not read) is logged and skipped, and the next file is sent.
- * Returns false when the engine has no `textPolicy` (an older PanGloss).
+ * Returns false when the engine has no `textPolicy` (an older PanGloss). Each refusal's message is also added to
+ * `refused`, so a caller that just wrote a file can show PanGloss's own words.
  */
 export async function syncTextPolicy(
   engine: PanGlossEngine,
   requests: readonly TextPolicyRequest[],
   log: (line: string) => void,
   project = "the project",
+  refused: string[] = [],
 ): Promise<boolean> {
   if (!engine.textPolicy) return false;
   let accepted = false;
@@ -31,6 +35,7 @@ export async function syncTextPolicy(
       continue;
     }
     if (r.error.code === "unsupported_op") return false;
+    refused.push(r.error.message);
     log(
       `Vern text policy: PanGloss did not take the text policy for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
     );
@@ -63,26 +68,30 @@ export function createPolicySync(deps: {
   engines(): readonly PolicyEngineRef[];
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
-}): () => Promise<void> {
-  const running = new Map<string, { again: boolean; done: Promise<void> }>();
+}): () => Promise<string[]> {
+  const running = new Map<string, { again: boolean; done: Promise<string[]> }>();
 
-  function start(ref: PolicyEngineRef): Promise<void> {
+  function start(ref: PolicyEngineRef): Promise<string[]> {
     const held = running.get(ref.project);
     if (held) {
       held.again = true;
       return held.done;
     }
-    const slot = { again: false, done: Promise.resolve() };
+    const slot = { again: false, done: Promise.resolve([] as string[]) };
     slot.done = (async () => {
+      // What PanGloss refused in the last pass: an older read's refusal is not the file's now.
+      let refused: string[] = [];
       try {
         do {
           slot.again = false;
+          refused = [];
           try {
             await syncTextPolicy(
               ref.engine,
               deps.requestsFor(ref.vernacular, ref.defaultTag),
               deps.log,
               ref.project,
+              refused,
             );
           } catch (e) {
             deps.log(
@@ -90,6 +99,7 @@ export function createPolicySync(deps: {
             );
           }
         } while (slot.again);
+        return refused;
       } finally {
         running.delete(ref.project);
       }
@@ -98,9 +108,44 @@ export function createPolicySync(deps: {
     return slot.done;
   }
 
-  return async () => {
-    await Promise.all(deps.engines().map(start));
-  };
+  /** Resolves with the messages PanGloss refused with, over every engine (empty when it took everything). */
+  return async () => (await Promise.all(deps.engines().map(start))).flat();
+}
+
+/** Writes `after` to the file (undefined: removes it), through a temp file and a rename so a crash never leaves a truncated policy. */
+async function put(path: string, after: string | undefined): Promise<void> {
+  if (after === undefined) {
+    await rm(path, { force: true });
+    return;
+  }
+  await mkdir(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+  try {
+    await writeFile(tmp, after, "utf8");
+    await rename(tmp, path);
+  } catch (e) {
+    await rm(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** Rewrites `<root>/.pangloss/text-policy.<tag>.toml` with what `change` makes of it. `before` is what to restore to undo it. */
+async function rewrite(
+  root: string,
+  tag: string,
+  change: (before: string | undefined) => string | undefined,
+): Promise<{ result: "written" | "removed" | "unchanged"; before: string | undefined }> {
+  const path = textPolicyPath(root, tag);
+  let before: string | undefined;
+  try {
+    before = await readFile(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  const after = change(before);
+  if (after === before) return { result: "unchanged", before };
+  await put(path, after);
+  return { result: after === undefined ? "removed" : "written", before };
 }
 
 /**
@@ -114,28 +159,27 @@ export async function writeNonWordRule(
   key: NonWordRuleKey,
   value: boolean | undefined,
 ): Promise<"written" | "removed" | "unchanged"> {
-  const path = textPolicyPath(root, tag);
-  let before: string | undefined;
-  try {
-    before = await readFile(path, "utf8");
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-  }
-  const after = setNonWordRule(before, tag, key, value);
-  if (after === before) return "unchanged";
-  if (after === undefined) {
-    await rm(path, { force: true });
-    return "removed";
-  }
-  await mkdir(dirname(path), { recursive: true });
-  // Temp file then rename: a crash never leaves a hand-edited policy truncated.
-  const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
-  try {
-    await writeFile(tmp, after, "utf8");
-    await rename(tmp, path);
-  } catch (e) {
-    await rm(tmp, { force: true });
-    throw e;
-  }
-  return "written";
+  return (await rewrite(root, tag, (before) => setNonWordRule(before, tag, key, value))).result;
+}
+
+/**
+ * Edits one list setting (joiners, other languages mixed in, equivalent spellings) of the same file as a sparse
+ * `{ add, remove }` delta (see `editPolicyList`). `before` is the file's text as it was (undefined: there was none), for
+ * `restorePolicyFile` when PanGloss refuses the result. Throws `TextPolicyError` for a file it cannot rewrite safely.
+ */
+export async function writePolicyList(
+  root: string,
+  tag: string,
+  edit: ListEdit,
+): Promise<{ result: "written" | "removed" | "unchanged"; before: string | undefined }> {
+  return rewrite(root, tag, (before) => editPolicyList(before, tag, edit));
+}
+
+/** Puts the file back as it was before a write (`before` undefined: no file). */
+export async function restorePolicyFile(
+  root: string,
+  tag: string,
+  before: string | undefined,
+): Promise<void> {
+  await put(textPolicyPath(root, tag), before);
 }
