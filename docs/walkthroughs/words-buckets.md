@@ -25,7 +25,36 @@ The groups are the same as before (**Unknown**, **Accepted**, **Other language**
 
 The editor's Quick Fix menu stays as it was: it offers the word, the form and what it means, and gives no reasons.
 
-## 2. Decide
+## 2. Copy the reason and evidence
+
+Point at a word (or at one of its reason lines) and press the copy icon, or right-click and choose **Copy Reason and Evidence**. The clipboard gets plain text you can paste into an issue, a report or a message to a consultant:
+
+```
+Word: ahead
+Found: 3 times in 2 files
+Reason: another script
+Bucket: other-script
+Letters a, h, e, d are in the Latin script
+```
+
+`Bucket:` and `Rule id:` (when there is one) are PanGloss's own ids, so a grammar fix can quote them. The other lines are the ones the tree shows.
+
+## 3. Count by reason and show one
+
+Point at a group (**Unknown**, **Other language**...) to see its words per reason in the tooltip, for example `another script 12, letters the grammar lacks 3`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word count; choose one and the view shows only those words, and the line under the title names the reason. Choose **Every reason** to see all again. It works together with the text filter.
+
+![The reason picker, one line per reason with its word count](img/words-bucket-picker.light.png)
+
+![Only the words of one reason shown](img/words-bucket-filter.light.png)
+
+![The same in the dark theme](img/words-bucket-filter.dark.png)
+
+**If it does not work**
+
+- The picker lists only reasons that have words after the text filter and the language choice.
+- A reason is shown in the words of the row (`another script`), the same words as after the word's name in the tree.
+
+## 4. Decide
 
 Point at a word in **Unknown** or **Not decided**:
 
@@ -53,16 +82,19 @@ At the keyboard: a few drafts. `damaged text` and `look-alike letters` tell her 
 
 ### Linguist
 
-At the keyboard: checking what the grammar and policy do. The bucket and the letters are what she needs. The raw rule id is not shown for script and near-miss reasons (it adds nothing to the bucket); she may want it for filing an issue (gap 3).
+At the keyboard: checking what the grammar and policy do. The bucket and the letters are what she needs. The raw rule id is not shown for script and near-miss reasons (it adds nothing to the bucket); Copy now puts the raw rule id and bucket id on the clipboard for filing an issue.
 
 ### Academic
 
-At the keyboard: counting. The reasons are shown per word. There is no count per bucket in the view or the report yet (gap 4).
+At the keyboard: counting and citing. She copies a word's reason and evidence, and sees the words per reason. The counts are words, not tokens, in the picker and tooltip (gap 6); the word report has no per-reason column yet (gap 7).
 
 ### Persona gaps
 
 1. The reason words (`letters that do not fit the grammar`, `not a word (a policy rule)`) are still short and technical for a Writer; plainer wording needs her review.
 2. A wrong-script word has no one-click "use the fixed spelling" in the Words view (the editor Quick Fix has it).
-3. No way to copy a word's reason lines (for an issue or a consultant).
-4. No count of words per bucket (PanGloss's `summary` has it) and no filter by bucket.
+3. ~~Copy a word's reason~~ Done (vern#539): the copy action.
+4. ~~Counts per bucket and a filter~~ Done (vern#540).
 5. **Add Root** asks for the class once per word; adding many roots is slow, and there is no gloss field here.
+6. The counts under a group are in its tooltip and the picker, not a visible row, and are words (tokens are not given per reason). A visible count row wants a design decision.
+7. The word report and its TSV have no reason column or per-reason count.
+8. Copy is one word at a time; there is no "copy every word of this reason" for a list.

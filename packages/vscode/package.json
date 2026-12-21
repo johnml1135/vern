@@ -216,6 +216,16 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "vern.words.bucket",
+        "title": "Vern: Filter Words by Reason",
+        "icon": "$(list-filter)"
+      },
+      {
+        "command": "vern.words.copy",
+        "title": "Copy Reason and Evidence",
+        "icon": "$(copy)"
+      },
+      {
         "command": "vern.words.language",
         "title": "Vern: Choose Words Language",
         "icon": "$(globe)"
@@ -616,6 +626,16 @@
     "menus": {
       "view/item/context": [
         {
+          "command": "vern.words.copy",
+          "when": "view == vern.words && viewItem =~ /vern\\.word|vern\\.why/",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "vern.words.copy",
+          "when": "view == vern.words && viewItem =~ /vern\\.word/",
+          "group": "inline@4"
+        },
+        {
           "command": "vern.words.addWord",
           "when": "view == vern.words && viewItem =~ /vern\\.unknownWord/",
           "group": "inline@1"
@@ -697,6 +717,10 @@
           "when": "false"
         },
         {
+          "command": "vern.words.copy",
+          "when": "false"
+        },
+        {
           "command": "vern.words.addRoot",
           "when": "false"
         },
@@ -721,7 +745,7 @@
         {
           "command": "vern.wordReport",
           "when": "view == vern.words",
-          "group": "navigation@5"
+          "group": "navigation@6"
         },
         {
           "command": "vern.words.filter",
@@ -734,14 +758,19 @@
           "group": "navigation@2"
         },
         {
-          "command": "vern.words.language",
+          "command": "vern.words.bucket",
           "when": "view == vern.words",
           "group": "navigation@3"
         },
         {
-          "command": "vern.words.refresh",
+          "command": "vern.words.language",
           "when": "view == vern.words",
           "group": "navigation@4"
+        },
+        {
+          "command": "vern.words.refresh",
+          "when": "view == vern.words",
+          "group": "navigation@5"
         }
       ]
     },

@@ -14,6 +14,7 @@ import {
   type WorkspaceWords,
 } from "@vern/engine";
 import { knownPercent, plural } from "./format.ts";
+import { bucketText } from "./words-why.ts";
 
 /** The groups the Words view shows, in order; `undecided` only appears when a word is in it. */
 export const WORD_GROUPS = [
@@ -89,12 +90,51 @@ export function placesOf(found: WordformOccurrences): PlaceRow[] {
     });
 }
 
+/** Words of one PanGloss bucket, named as the row names it (`bucketText`). */
+export interface BucketCount {
+  label: string;
+  words: number;
+  tokens: number;
+}
+
 export interface GroupView {
   key: WordGroupKey;
-  /** Words shown (after the filter). */
+  /** Words shown (after the text filter and the bucket filter). */
   words: WordRow[];
   /** Tokens in the shown words. */
   tokens: number;
+  /** Words per bucket after the text filter, whatever the bucket filter (so the picker can show what a choice would show). */
+  buckets: BucketCount[];
+}
+
+/** Adds a word to a bucket tally. */
+function tally(into: Map<string, BucketCount>, label: string, tokens: number): void {
+  const b = into.get(label) ?? { label, words: 0, tokens: 0 };
+  b.words += 1;
+  b.tokens += tokens;
+  into.set(label, b);
+}
+
+/** The bucket counts as the tree shows them: "letters the grammar lacks 3, another script 5", biggest first. */
+export function bucketSummary(buckets: readonly BucketCount[]): string {
+  return [...buckets]
+    .sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1))
+    .map((b) => `${b.label} ${b.words}`)
+    .join(", ");
+}
+
+/** The buckets of every group of the shown languages, summed, for the bucket picker. */
+export function bucketTotals(languages: readonly LanguageView[]): BucketCount[] {
+  const into = new Map<string, BucketCount>();
+  for (const l of languages)
+    for (const g of l.groups)
+      for (const b of g.buckets) {
+        const t = into.get(b.label) ?? { label: b.label, words: 0, tokens: 0 };
+        t.words += b.words;
+        t.tokens += b.tokens;
+        into.set(b.label, t);
+      }
+  return [...into.values()].sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1));
 }
 
 export interface LanguageView {
@@ -260,6 +300,8 @@ export interface WordsView {
   /** The failing call's code (`unsupported_op` when PanGloss lacks `check`), with `error`. */
   errorCode?: string;
   filter: WordPattern;
+  /** The bucket the view is narrowed to, as the rows name it; absent when every bucket shows. */
+  bucket?: string;
   languages: LanguageView[];
   /** Distinct wordforms the cap left out. */
   truncated: number;
@@ -515,6 +557,8 @@ export class WordsController {
   /** Per group (project or `""` for no project), the class of every word classified so far. */
   readonly #classes = new Map<string, Map<string, WordVerdict>>();
   #filter: WordPattern = { pattern: "" };
+  /** Show only words whose bucket reads this (`bucketText`); undefined shows every bucket. */
+  #bucket: string | undefined;
   #status: WordsStatus = "idle";
   #error: string | undefined;
   #errorCode: string | undefined;
@@ -528,6 +572,16 @@ export class WordsController {
 
   get filter(): WordPattern {
     return this.#filter;
+  }
+
+  get bucket(): string | undefined {
+    return this.#bucket;
+  }
+
+  /** Shows only the words of one bucket, or all with undefined. Reads and classifies nothing: it narrows what is known. */
+  setBucket(label: string | undefined): void {
+    this.#bucket = label;
+    this.#deps.changed();
   }
 
   /** What the last scan found beyond the words: skipped files and read errors, for the word report. */
@@ -690,7 +744,11 @@ export class WordsController {
     for (const g of this.#scan?.groups ?? []) {
       const known = this.#classes.get(g.project ?? "");
       const by = new Map<WordGroupKey, GroupView>();
-      for (const key of WORD_GROUPS) by.set(key, { key, words: [], tokens: 0 });
+      const tallies = new Map<WordGroupKey, Map<string, BucketCount>>();
+      for (const key of WORD_GROUPS) {
+        by.set(key, { key, words: [], tokens: 0, buckets: [] });
+        tallies.set(key, new Map());
+      }
       for (const [word, occ] of g.wordforms) {
         const verdict = known?.get(word);
         const c = verdict?.class;
@@ -698,11 +756,16 @@ export class WordsController {
         else if (c === "unknown") share.unknown += occ.count;
         if (!verdict || !c || (test.ok && !test.value(word))) continue;
         const group = by.get(c) as GroupView;
+        const label = bucketText(verdict);
+        tally(tallies.get(c) as Map<string, BucketCount>, label, occ.count);
+        if (this.#bucket !== undefined && label !== this.#bucket) continue;
         group.words.push({ word, count: occ.count, files: occ.perFile.size, verdict });
         group.tokens += occ.count;
       }
-      for (const grp of by.values())
+      for (const grp of by.values()) {
+        grp.buckets = [...(tallies.get(grp.key) as Map<string, BucketCount>).values()];
         grp.words.sort((a, b) => b.count - a.count || (a.word < b.word ? -1 : 1));
+      }
       languages.push({
         project: g.project,
         label: this.#deps.labelOf(g.project),
@@ -716,6 +779,7 @@ export class WordsController {
       ...(error ? { error } : {}),
       ...(this.#error && this.#errorCode ? { errorCode: this.#errorCode } : {}),
       filter: this.#filter,
+      ...(this.#bucket !== undefined ? { bucket: this.#bucket } : {}),
       languages,
       truncated: this.#scan?.truncated ?? 0,
       ...(this.#scan ? { share } : {}),

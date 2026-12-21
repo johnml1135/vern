@@ -1219,6 +1219,84 @@ suite("vern integration on the tam sample", () => {
     for (const id of stepAside) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.words.reveal", { project, word: english[0] });
     await takeScreenshot("words-buckets", { theme: "both", settleMs: 2500 });
+
+    // Copy puts the word, PanGloss's bucket and rule ids and the evidence on the clipboard (#539).
+    const englishNode = {
+      kind: "word",
+      project,
+      group: "other-language",
+      row: englishRow,
+    };
+    await vscode.env.clipboard.writeText("");
+    await vscode.commands.executeCommand("vern.words.copy", englishNode);
+    const copied = (await vscode.env.clipboard.readText()).split("\n");
+    assert.strictEqual(copied[0], `Word: ${firstEnglish}`);
+    assert.match(
+      copied[1] ?? "",
+      new RegExp(`^Found: ${englishRow?.count} times? in ${englishRow?.files} files?$`),
+    );
+    assert.ok(copied.includes("Reason: another script"), `reason copied: ${copied.join(" | ")}`);
+    assert.ok(copied.includes("Bucket: other-script"), "PanGloss's bucket id is copied");
+    for (const line of englishWhy.slice(1))
+      assert.ok(copied.includes(line), `evidence line copied: ${line}`);
+    // A reason line of the tree copies the same text.
+    await vscode.env.clipboard.writeText("");
+    await vscode.commands.executeCommand("vern.words.copy", {
+      kind: "why",
+      project,
+      word: firstEnglish,
+      line: englishWhy[0],
+    });
+    assert.strictEqual(
+      (await vscode.env.clipboard.readText()).split("\n")[0],
+      `Word: ${firstEnglish}`,
+    );
+
+    // Counts per bucket sit under each group and match the rows (#540); the filter shows one bucket only.
+    const rowsOf = () => api.wordsView().languages.flatMap((l) => l.groups.flatMap((g) => g.words));
+    const allRows = rowsOf();
+    const scriptWords = allRows.filter((r) => r.verdict.bucket === "other-script");
+    assert.ok(scriptWords.length > 0 && scriptWords.length < allRows.length, "several buckets");
+    const group = api
+      .wordsView()
+      .languages.find((l) => l.project === project)
+      ?.groups.find((g) => g.key === "other-language");
+    assert.strictEqual(
+      group?.buckets.find((b) => b.label === "another script")?.words,
+      group?.words.filter((r) => r.verdict.bucket === "other-script").length,
+      "the group's count for a bucket is its rows in that bucket",
+    );
+    const countedTotal = api
+      .wordsView()
+      .languages.flatMap((l) => l.groups.flatMap((g) => g.buckets))
+      .reduce((a, b) => a + b.words, 0);
+    assert.strictEqual(countedTotal, allRows.length, "every row is counted in one bucket");
+    // The picker lists each bucket with its count.
+    const picking = vscode.commands.executeCommand("vern.words.bucket");
+    await new Promise((r) => setTimeout(r, 1500));
+    await takeScreenshot("words-bucket-picker", { theme: "both", settleMs: 1500 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await picking;
+    await vscode.commands.executeCommand("vern.words.bucket", { bucket: "another script" });
+    await until(
+      () => api.wordsView().bucket === "another script",
+      "the bucket filter to apply",
+      10_000,
+    );
+    const filtered = rowsOf();
+    assert.strictEqual(filtered.length, scriptWords.length, "only the chosen bucket's words show");
+    assert.ok(
+      filtered.every((r) => r.verdict.bucket === "other-script"),
+      "every shown word is in that bucket",
+    );
+    assert.ok(
+      api.wordsMessage()?.includes("another script"),
+      `the message line names the bucket: ${api.wordsMessage()}`,
+    );
+    await vscode.commands.executeCommand("vern.words.reveal", { project, word: firstEnglish });
+    await takeScreenshot("words-bucket-filter", { theme: "both", settleMs: 2500 });
+    await vscode.commands.executeCommand("vern.words.bucket", { bucket: null });
+    await until(() => rowsOf().length === allRows.length, "every bucket to show again", 10_000);
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: stepAside,
       destinationId: "workbench.view.extension.vern",

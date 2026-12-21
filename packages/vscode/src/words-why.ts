@@ -191,3 +191,25 @@ export function rowFlags(project: string | undefined, group: string, verdict: Wo
   if (policyKeyOf(verdict.ruleId)) flags.push("vern.policyRule");
   return flags.join(" ");
 }
+
+/**
+ * A word's reason and evidence as plain text for the clipboard (vern#539): the word, its counts, PanGloss's bucket id,
+ * the rule id as PanGloss gave it (not only the policy name the tree shows), then the same lines the tree shows. Nothing
+ * here is worked out again: every line is PanGloss's answer worded.
+ */
+export function copyText(
+  word: string,
+  row: { count: number; files: number },
+  v: WordVerdict,
+): string {
+  const lines = whyLines(v);
+  const out = [
+    `Word: ${word}`,
+    `Found: ${row.count} ${row.count === 1 ? "time" : "times"} in ${row.files} ${row.files === 1 ? "file" : "files"}`,
+    lines[0] as string,
+    `Bucket: ${v.futureBucket ?? v.bucket}`,
+  ];
+  if (v.ruleId) out.push(`Rule id: ${v.ruleId}`);
+  out.push(...lines.slice(1));
+  return out.join("\n");
+}

@@ -31,6 +31,8 @@ import {
 } from "../word-report.ts";
 import {
   ALL_LANGUAGES,
+  bucketSummary,
+  bucketTotals,
   coverageMessage,
   filterLabel,
   filterPattern,
@@ -54,7 +56,7 @@ import {
   type WordsFilter,
 } from "../words-controller.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
-import { bucketNote, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
+import { bucketNote, copyText, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
 
@@ -520,7 +522,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         const item = new vscode.TreeItem(n.line, vscode.TreeItemCollapsibleState.None);
         item.id = `why:${n.project ?? ""}:${n.word}:${n.line}`;
         item.iconPath = new vscode.ThemeIcon(n.ruleId ? "law" : "info");
-        if (n.ruleId) item.contextValue = "vern.policyRule";
+        item.contextValue = n.ruleId ? "vern.why vern.policyRule" : "vern.why";
         return item;
       }
       if (n.kind === "place") {
@@ -563,6 +565,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         item.id = `group:${n.project ?? ""}:${n.group.key}`;
         item.iconPath = new vscode.ThemeIcon(GROUP_ICON[n.group.key]);
         item.description = groupDescription(n.group);
+        // The words per bucket, as PanGloss put them (vern#540); the Filter by Reason button shows only one.
+        if (n.group.buckets.length > 0) item.tooltip = bucketSummary(n.group.buckets);
         return item;
       }
       const item = new vscode.TreeItem(n.row.word, vscode.TreeItemCollapsibleState.Collapsed);
@@ -589,7 +593,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     const v = controller.view();
     const shown = visibleLanguages(v.languages, language);
     const name = language !== ALL_LANGUAGES && shown.length === 1 ? shown[0]?.label : undefined;
-    const lead = messageLead(shareLabel(v, !spellOn()), name, filterLabel(filter));
+    const lead = messageLead(
+      shareLabel(v, !spellOn()),
+      name,
+      [filterLabel(filter), v.bucket].filter(Boolean).join(", ") || undefined,
+    );
     const say = (rest: string) => (lead ? `${lead}. ${rest}` : rest);
     treeView.message = v.error
       ? `Error: ${v.error}`
@@ -800,6 +808,49 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       filter = { ...filter, text: "" };
       started = true;
       return apply();
+    }),
+    vscode.commands.registerCommand(
+      "vern.words.bucket",
+      async (arg?: { bucket?: string | null }) => {
+        const shown = visibleLanguages(controller.view().languages, language);
+        let pick: string | null | undefined = arg?.bucket;
+        if (pick === undefined) {
+          const now = controller.bucket;
+          const all = {
+            label: `${now === undefined ? "$(check) " : ""}Every reason`,
+            bucket: null,
+          };
+          const choice = await vscode.window.showQuickPick(
+            [
+              all,
+              ...bucketTotals(shown).map((b) => ({
+                label: `${now === b.label ? "$(check) " : ""}${b.label}`,
+                description: plural(b.words, "word"),
+                bucket: b.label as string | null,
+              })),
+            ],
+            { title: "Vern: Filter Words by Reason", placeHolder: "Show the words of one reason" },
+          );
+          if (!choice) return;
+          pick = choice.bucket;
+        }
+        started = true;
+        controller.setBucket(pick ?? undefined);
+      },
+    ),
+    vscode.commands.registerCommand("vern.words.copy", async (n?: Node) => {
+      const row = n?.kind === "word" ? n.row : undefined;
+      const found =
+        row ??
+        (n?.kind === "why"
+          ? controller
+              .view()
+              .languages.find((l) => l.project === n.project)
+              ?.groups.flatMap((g) => g.words)
+              .find((w) => w.word === n.word)
+          : undefined);
+      if (!found) return;
+      await vscode.env.clipboard.writeText(copyText(found.word, found, found.verdict));
     }),
     vscode.commands.registerCommand("vern.words.language", async (arg?: { key?: string }) => {
       const choices = languageChoices(controller.view().languages, language);
