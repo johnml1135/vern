@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { LexiconSearchRow, WorkspaceOutcome } from "@vern/engine";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EntryChoice, MorphemeSearchReply, SearchState } from "./protocol.ts";
@@ -432,9 +432,11 @@ describe("SearchView empty answer (#297)", () => {
     );
     const hint = await screen.findByRole("note", { name: "What to type" });
     expect(hint.textContent).toContain("word parts, not the words in your text");
-    expect(hint.textContent).toContain("a meaning, the way the grammar writes it, such as go");
     expect(hint.textContent).toContain("short name for it, such as root.class:v");
-    expect(hint.textContent).toContain("ga");
+    await waitFor(() => {
+      expect(hint.textContent).toContain("a meaning, the way the grammar writes it, such as go");
+      expect(hint.textContent).toContain("ga");
+    });
     expect(onEntries).toHaveBeenCalledWith({ sample: true });
   });
 
