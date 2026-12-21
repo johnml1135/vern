@@ -5,6 +5,7 @@ import { FakeEngine, TextPolicyError, textPolicyPath } from "@vern/engine";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPolicySync,
+  type Refusal,
   restorePolicyFile,
   syncTextPolicy,
   writeNonWordRule,
@@ -212,7 +213,7 @@ describe("writePolicyList", () => {
     const root = tmp();
     const path = textPolicyPath(root, "swh");
     const first = await writePolicyList(root, "swh", { list: "joiners", op: "add", value: "'" });
-    expect(first).toEqual({ result: "written", before: undefined });
+    expect(first).toMatchObject({ result: "written", before: undefined });
     expect(readFileSync(path, "utf8")).toBe(
       'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation.joiners]\nadd = ["\'"]\n',
     );
@@ -223,9 +224,21 @@ describe("writePolicyList", () => {
     });
     expect(second.before).toContain("[segmentation.joiners]");
     expect(readFileSync(path, "utf8")).toContain('[contact_languages.ordered]\nremove = ["fr"]');
-    await restorePolicyFile(root, "swh", second.before);
+    expect(await restorePolicyFile(root, "swh", second.before, second.after)).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(second.before);
-    await restorePolicyFile(root, "swh", undefined);
+    expect(await restorePolicyFile(root, "swh", undefined, second.before)).toBe(true);
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("restores only while the file still holds what Vern wrote", async () => {
+    const root = tmp();
+    const path = textPolicyPath(root, "swh");
+    const w = await writePolicyList(root, "swh", { list: "joiners", op: "add", value: "'" });
+    writeFileSync(path, `${w.after}# edited by hand\n`);
+    expect(await restorePolicyFile(root, "swh", w.before, w.after)).toBe(false);
+    expect(readFileSync(path, "utf8")).toBe(`${w.after}# edited by hand\n`);
+    rmSync(path);
+    expect(await restorePolicyFile(root, "swh", w.before, w.after)).toBe(false);
     expect(existsSync(path)).toBe(false);
   });
 
@@ -245,7 +258,7 @@ describe("a refusal from PanGloss", () => {
   it("is logged, and handed back by the sync and by syncTextPolicy so the picker can show it", async () => {
     const engine = await loaded(["ta"]);
     const log: string[] = [];
-    const refused: string[] = [];
+    const refused: Refusal[] = [];
     await syncTextPolicy(
       engine,
       [{ mode: "set", document: doc("urls = true\n", "xx") }],
@@ -254,14 +267,15 @@ describe("a refusal from PanGloss", () => {
       refused,
     );
     expect(refused).toHaveLength(1);
-    expect(refused[0]).toContain("not this session's language");
-    expect(log[0]).toContain(refused[0] as string);
+    expect(refused[0]?.message).toContain("not this session's language");
+    expect(refused[0]?.document).toBe(doc("urls = true\n", "xx"));
+    expect(log[0]).toContain(refused[0]?.message as string);
     const run = createPolicySync({
       engines: () => [{ project: "p", engine, vernacular: ["ta"], defaultTag: "ta" }],
       requestsFor: () => [{ mode: "set", document: doc("urls = true\n", "xx") }],
       log: () => {},
     });
-    expect((await run())[0]).toContain("not this session's language");
+    expect((await run())[0]?.message).toContain("not this session's language");
     const ok = createPolicySync({
       engines: () => [{ project: "p", engine, vernacular: ["ta"], defaultTag: "ta" }],
       requestsFor: () => [{ mode: "set", document: doc("urls = true\n", "ta") }],

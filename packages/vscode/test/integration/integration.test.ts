@@ -2143,7 +2143,7 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("Vern: Text Policy adds a word-joining character as a sparse delta, the running PanGloss takes it, and the lists show as rows (#533)", async () => {
+  test("Vern: Text Policy adds a word-joining character and an equivalent spelling as sparse deltas, the running PanGloss takes it, and the lists show as rows (#533)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     rmSync(policyFile, { force: true });
     const doc = await vscode.workspace.openTextDocument(file(m.story.file));
@@ -2155,13 +2155,16 @@ suite("vern integration on the tam sample", () => {
 
     // The same write the picker's prompt makes; the command resolves when the picker closes, so it is not awaited here.
     const closed = vscode.commands.executeCommand("vern.textPolicy.edit", {
-      add: { list: "joiners", value: "'" },
+      add: [
+        { list: "joiners", value: "'" },
+        { rule: { id: "saltillo", from: "ʼ", to: "'", note: "epenthetic glottal" } },
+      ],
     });
     await until(() => existsSync(policyFile), "the policy file to be written", 30_000);
     assert.strictEqual(
       readFileSync(policyFile, "utf8"),
-      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation.joiners]\nadd = ["\'"]\n',
-      "a sparse add delta, not a full list",
+      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation.joiners]\nadd = ["\'"]\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "\'", note = "epenthetic glottal" },\n]\n',
+      "sparse add deltas, not full lists",
     );
     // PanGloss took the file (it answered `changed`); packages/engine/test/live/tam-text-policy.test.ts asserts that a real
     // PanGloss then reports the joiner with source workspace.

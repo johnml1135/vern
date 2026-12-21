@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
+  type Equivalence,
   type ListDeltas,
   type ListEdit,
   type NonWordRuleKey,
@@ -40,6 +41,9 @@ import {
   ruleRows,
   summaryLine,
 } from "../text-policy-view.ts";
+
+/** A value put in a list by the command's argument, as the picker's prompt does. */
+type ListAdd = { list: PolicyListField; value: string } | { rule: Equivalence };
 
 export const TEXT_POLICY_COMMAND = "vern.textPolicy.edit";
 
@@ -233,7 +237,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
   async function edit(arg?: {
     key?: NonWordRuleKey;
     /** Puts a value in a list as the picker's prompt does (for a keybinding or a test); the picker then shows the result. */
-    add?: { list: PolicyListField; value: string };
+    add?: ListAdd | ListAdd[];
   }): Promise<void> {
     const root = deps.workspaceFolder();
     if (!root) {
@@ -350,37 +354,53 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     const first = arg?.key ? pick.items.find((i) => i.key === arg.key) : undefined;
     if (first) pick.activeItems = [first];
 
+    /** One write at a time: a second accept waits for the first, so neither reads the file the other is changing. */
+    let queue: Promise<void> = Promise.resolve();
     /** Runs a write, hands the files to every engine that is up, and shows what PanGloss now holds. */
-    const apply = async (
-      write: () => Promise<{ before: string | undefined } | undefined>,
+    const apply = (
+      write: () => Promise<{ before: string | undefined; after: string | undefined } | undefined>,
     ): Promise<void> => {
-      pick.busy = true;
-      try {
-        const done = await write();
-        const refused = await syncAll();
-        // PanGloss refused what was just written: put the file back, so it is never left in a state PanGloss cannot
-        // read, and say what PanGloss said. (Only the language PanGloss holds is checked: there is no session to ask
-        // for another language.)
-        if (done && held && refused.length > 0) {
-          await restorePolicyFile(root, tag, done.before);
-          await syncAll();
+      const run = async (): Promise<void> => {
+        pick.busy = true;
+        try {
+          const done = await write();
+          const refused = await syncAll();
+          // PanGloss refused the document Vern just wrote: put the file back, so it is never left in a state PanGloss
+          // cannot read, unless it changed meanwhile. A refusal of any other file is shown, not acted on. (Only the
+          // language PanGloss holds is checked: there is no session to ask for another language.)
+          const mine = done && held ? refused.filter((r) => r.document === done.after) : [];
+          const others = refused.filter((r) => !mine.includes(r));
+          if (done && mine.length > 0) {
+            const put = await restorePolicyFile(root, tag, done.before, done.after);
+            if (put) await syncAll();
+            void vscode.window.showWarningMessage(
+              `Vern: PanGloss did not take that change: ${mine.map((r) => r.message).join(" ")} ${
+                put
+                  ? "The file is unchanged."
+                  : `.pangloss/text-policy.${tag}.toml changed meanwhile, so Vern left it as it is.`
+              }`,
+            );
+          }
+          if (others.length > 0)
+            void vscode.window.showWarningMessage(
+              `Vern: PanGloss did not take another text policy file: ${others.map((r) => r.message).join(" ")}`,
+            );
+          if (engine) outcome = (await get(engine)) ?? outcome;
+          await render();
+        } catch (e) {
+          deps.log(`Vern text policy: ${(e as Error).message}`);
+          const fix = `Fix .pangloss/text-policy.${tag}.toml, then try again.`;
           void vscode.window.showWarningMessage(
-            `Vern: PanGloss did not take that change: ${refused.join(" ")} The file is unchanged.`,
+            e instanceof TextPolicyError
+              ? `Vern: ${e.message}. ${fix}`
+              : `Vern: could not write the text policy: ${(e as Error).message}`,
           );
+        } finally {
+          pick.busy = false;
         }
-        if (engine) outcome = (await get(engine)) ?? outcome;
-        await render();
-      } catch (e) {
-        deps.log(`Vern text policy: ${(e as Error).message}`);
-        const fix = `Fix .pangloss/text-policy.${tag}.toml, then try again.`;
-        void vscode.window.showWarningMessage(
-          e instanceof TextPolicyError
-            ? `Vern: ${e.message}. ${fix}`
-            : `Vern: could not write the text policy: ${(e as Error).message}`,
-        );
-      } finally {
-        pick.busy = false;
-      }
+      };
+      queue = queue.then(run);
+      return queue;
     };
     const applyRule = (key: NonWordRuleKey, value: boolean | undefined): Promise<void> =>
       apply(async () => {
@@ -389,8 +409,8 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       });
     const applyList = (edit: ListEdit): Promise<void> =>
       apply(async () => {
-        const { before } = await writePolicyList(root, tag, edit);
-        return { before };
+        const { before, after } = await writePolicyList(root, tag, edit);
+        return { before, after };
       });
 
     /** The prompt for a value to put in (or take out of) a string list. */
@@ -433,7 +453,21 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
           ),
       );
 
-    if (arg?.add) await applyList({ list: arg.add.list, op: "add", value: arg.add.value });
+    if (arg?.add) {
+      const adds = Array.isArray(arg.add) ? arg.add : [arg.add];
+      for (const a of adds)
+        await applyList(
+          "rule" in a
+            ? { list: "equivalences", op: "add", rule: a.rule }
+            : { list: a.list, op: "add", value: a.value },
+        );
+      // Show the list just added to, with the rows next to it: the pictures show the feature, not the top of the list.
+      const last = adds[adds.length - 1];
+      const at = pick.items.find(
+        (i) => i.list === (last && "rule" in last ? "equivalences" : last?.list),
+      );
+      if (at) pick.activeItems = [at];
+    }
 
     await new Promise<void>((done) => {
       pick.onDidChangeValue(() => {

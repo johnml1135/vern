@@ -10,20 +10,26 @@ import {
   textPolicyPath,
 } from "@vern/engine";
 
+/** One refusal by PanGloss: its message, and the document that was sent (to tell which file it was). */
+export interface Refusal {
+  message: string;
+  document?: string | undefined;
+}
+
 /**
  * Brings one engine's text policy to what the workspace's files say, the same state a serve has when it starts: the
  * files' `set`s (default language last), or a `clear` when no file is left or none was taken. PanGloss answers `changed: false` for what it
  * already holds, so a call after Vern's own write, or a repeated file event, costs nothing. A refusal (a file for another
  * language than the session's, a document PanGloss will not read) is logged and skipped, and the next file is sent.
- * Returns false when the engine has no `textPolicy` (an older PanGloss). Each refusal's message is also added to
- * `refused`, so a caller that just wrote a file can show PanGloss's own words.
+ * Returns false when the engine has no `textPolicy` (an older PanGloss). Each refusal (its message and the
+ * document sent) is also added to `refused`, so a caller that just wrote a file can show PanGloss's own words.
  */
 export async function syncTextPolicy(
   engine: PanGlossEngine,
   requests: readonly TextPolicyRequest[],
   log: (line: string) => void,
   project = "the project",
-  refused: string[] = [],
+  refused: Refusal[] = [],
 ): Promise<boolean> {
   if (!engine.textPolicy) return false;
   let accepted = false;
@@ -35,7 +41,10 @@ export async function syncTextPolicy(
       continue;
     }
     if (r.error.code === "unsupported_op") return false;
-    refused.push(r.error.message);
+    refused.push({
+      message: r.error.message,
+      document: (request as { document?: string }).document,
+    });
     log(
       `Vern text policy: PanGloss did not take the text policy for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
     );
@@ -68,19 +77,19 @@ export function createPolicySync(deps: {
   engines(): readonly PolicyEngineRef[];
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
-}): () => Promise<string[]> {
-  const running = new Map<string, { again: boolean; done: Promise<string[]> }>();
+}): () => Promise<Refusal[]> {
+  const running = new Map<string, { again: boolean; done: Promise<Refusal[]> }>();
 
-  function start(ref: PolicyEngineRef): Promise<string[]> {
+  function start(ref: PolicyEngineRef): Promise<Refusal[]> {
     const held = running.get(ref.project);
     if (held) {
       held.again = true;
       return held.done;
     }
-    const slot = { again: false, done: Promise.resolve([] as string[]) };
+    const slot = { again: false, done: Promise.resolve([] as Refusal[]) };
     slot.done = (async () => {
       // What PanGloss refused in the last pass: an older read's refusal is not the file's now.
-      let refused: string[] = [];
+      let refused: Refusal[] = [];
       try {
         do {
           slot.again = false;
@@ -108,7 +117,7 @@ export function createPolicySync(deps: {
     return slot.done;
   }
 
-  /** Resolves with the messages PanGloss refused with, over every engine (empty when it took everything). */
+  /** Resolves with what PanGloss refused, over every engine (empty when it took everything). */
   return async () => (await Promise.all(deps.engines().map(start))).flat();
 }
 
@@ -134,7 +143,11 @@ async function rewrite(
   root: string,
   tag: string,
   change: (before: string | undefined) => string | undefined,
-): Promise<{ result: "written" | "removed" | "unchanged"; before: string | undefined }> {
+): Promise<{
+  result: "written" | "removed" | "unchanged";
+  before: string | undefined;
+  after: string | undefined;
+}> {
   const path = textPolicyPath(root, tag);
   let before: string | undefined;
   try {
@@ -143,9 +156,9 @@ async function rewrite(
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
   const after = change(before);
-  if (after === before) return { result: "unchanged", before };
+  if (after === before) return { result: "unchanged", before, after };
   await put(path, after);
-  return { result: after === undefined ? "removed" : "written", before };
+  return { result: after === undefined ? "removed" : "written", before, after };
 }
 
 /**
@@ -165,21 +178,39 @@ export async function writeNonWordRule(
 /**
  * Edits one list setting (joiners, other languages mixed in, equivalent spellings) of the same file as a sparse
  * `{ add, remove }` delta (see `editPolicyList`). `before` is the file's text as it was (undefined: there was none), for
- * `restorePolicyFile` when PanGloss refuses the result. Throws `TextPolicyError` for a file it cannot rewrite safely.
+ * `restorePolicyFile` when PanGloss refuses the result; `after` is what Vern wrote. Throws `TextPolicyError` for a file it cannot rewrite safely.
  */
 export async function writePolicyList(
   root: string,
   tag: string,
   edit: ListEdit,
-): Promise<{ result: "written" | "removed" | "unchanged"; before: string | undefined }> {
+): Promise<{
+  result: "written" | "removed" | "unchanged";
+  before: string | undefined;
+  after: string | undefined;
+}> {
   return rewrite(root, tag, (before) => editPolicyList(before, tag, edit));
 }
 
-/** Puts the file back as it was before a write (`before` undefined: no file). */
+/**
+ * Puts the file back as it was before a write (`before` undefined: no file), but only while it still holds exactly what
+ * Vern wrote (`wrote`): a hand edit, a pull or another save in the meantime is never overwritten. Answers whether it
+ * restored.
+ */
 export async function restorePolicyFile(
   root: string,
   tag: string,
   before: string | undefined,
-): Promise<void> {
-  await put(textPolicyPath(root, tag), before);
+  wrote: string | undefined,
+): Promise<boolean> {
+  const path = textPolicyPath(root, tag);
+  let now: string | undefined;
+  try {
+    now = await readFile(path, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  }
+  if (now !== wrote) return false;
+  await put(path, before);
+  return true;
 }

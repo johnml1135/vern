@@ -66,8 +66,8 @@ function readStrings(doc: Table, field: PolicyListField): ListDelta {
   if (!isTable(v) || Object.keys(v).some((k) => k !== "add" && k !== "remove"))
     return { add: [], remove: [], byHand: true };
   const { add = [], remove = [] } = v;
-  if (!isStrings(add) || !isStrings(remove))
-    throw new TextPolicyError(`${NAME(field)} must hold lists of text`);
+  // Anything but lists of text is left to PanGloss to refuse; Vern only cannot edit it.
+  if (!isStrings(add) || !isStrings(remove)) return { add: [], remove: [], byHand: true };
   return { add, remove };
 }
 
@@ -77,19 +77,26 @@ function readEquivalences(doc: Table): EquivalenceDelta {
   if (!isTable(v) || Object.keys(v).some((k) => k !== "add" && k !== "remove"))
     return { add: [], remove: [], byHand: true };
   const { add = [], remove = [] } = v;
-  if (!Array.isArray(add) || !isStrings(remove))
-    throw new TextPolicyError(`${NAME("equivalences")} must hold lists`);
-  const rules = add.map((r): Equivalence => {
+  const rules: Equivalence[] = [];
+  if (!Array.isArray(add) || !isStrings(remove)) return { add: [], remove: [], byHand: true };
+  for (const r of add) {
+    // A rule Vern cannot read back (PanGloss's to refuse) is left alone, not edited.
     if (
       !isTable(r) ||
       typeof r.id !== "string" ||
       typeof r.from !== "string" ||
-      typeof r.to !== "string" ||
-      (r.note !== undefined && typeof r.note !== "string")
+      typeof r.to !== "string"
     )
-      throw new TextPolicyError(`${NAME("equivalences")} rules need an id, from and to as text`);
-    return { id: r.id, from: r.from, to: r.to, ...(r.note !== undefined ? { note: r.note } : {}) };
-  });
+      return { add: [], remove: [], byHand: true };
+    if (r.note !== undefined && typeof r.note !== "string")
+      return { add: [], remove: [], byHand: true };
+    rules.push({
+      id: r.id,
+      from: r.from,
+      to: r.to,
+      ...(r.note !== undefined ? { note: r.note } : {}),
+    });
+  }
   return { add: rules, remove };
 }
 
@@ -166,11 +173,8 @@ function nextDelta(current: ListDeltas, edit: ListEdit): ListDelta | Equivalence
     const d = current.equivalences;
     if (edit.op === "reset") return { add: [], remove: [] };
     if (edit.op === "add") {
-      const rule = edit.rule;
-      return {
-        add: [...d.add.filter((r) => r.id !== rule.id), rule],
-        remove: d.remove,
-      };
+      // Appended as asked: a duplicate id is PanGloss's to refuse.
+      return { add: [...d.add, edit.rule], remove: d.remove };
     }
     const id = edit.id;
     return d.add.some((r) => r.id === id)
@@ -191,7 +195,8 @@ function nextDelta(current: ListDeltas, edit: ListEdit): ListDelta | Equivalence
 /**
  * One list setting of a text-policy file edited as a sparse delta, as new file text: `[segmentation.joiners]`,
  * `[contact_languages.ordered]` or `[normalization.equivalences]` with `add` and `remove`. Only that table changes:
- * comments, order and every other key stay as they were. `text` is the file as it is, or undefined when there is none;
+ * comments (those inside the table too, which stay under its header, unless the table goes), order and every other key
+ * stay as they were. `text` is the file as it is, or undefined when there is none;
  * the answer is undefined when no file is needed any more. A file Vern cannot rewrite safely (invalid, another
  * format, this list written as a full list or `replace`) is a `TextPolicyError`; nothing else is checked here.
  */
@@ -234,7 +239,14 @@ export function editPolicyList(
       // Keep the blank line that separated the table from the next one.
       let keep = end;
       while (keep > start + 1 && (all[keep - 1] ?? "").trim() === "") keep--;
-      all.splice(start, keep - start, ...lines);
+      // Comment lines inside the table stay, under its header; they go with the table when its delta is gone.
+      const notes = all.slice(start + 1, keep).filter((l) => /^\s*#/.test(l));
+      const [, ...body] = lines;
+      all.splice(
+        start,
+        keep - start,
+        ...(lines.length > 0 ? [all[start] ?? "", ...notes, ...body] : []),
+      );
       if (
         lines.length === 0 &&
         start > 0 &&

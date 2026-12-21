@@ -136,22 +136,15 @@ describe.skipIf(!bin || !tam)("textPolicy language check on the tam sample gramm
       ]);
       expect(got.value.provenance.normalization.equivalences).toBe("workspace");
 
-      // A refusal comes back in PanGloss's words: an equivalence with no `from`.
-      const bad = await engine.textPolicy({
-        mode: "set",
-        document: `${text}\n[normalization.equivalences.x]\n`,
+      // A second rule with the same id is written as asked and refused by PanGloss, in its own words.
+      const twice = editPolicyList(text, "ta", {
+        list: "equivalences",
+        op: "add",
+        rule: { id: "saltillo", from: "x", to: "y" },
       });
-      expect(bad.ok).toBe(false);
-      const refused = await engine.textPolicy({
-        mode: "set",
-        document: editPolicyList(undefined, "ta", {
-          list: "equivalences",
-          op: "add",
-          rule: { id: "x", from: "", to: "y" },
-        }) as string,
-      });
+      const refused = await engine.textPolicy({ mode: "set", document: twice as string });
       expect(refused).toMatchObject({ ok: false, error: { code: "bad_request" } });
-      if (!refused.ok) console.log("PanGloss refusal:", refused.error.message);
+      expect(!refused.ok && refused.error.message).toMatch(/saltillo|duplicate/i);
     } finally {
       await engine.dispose?.();
     }

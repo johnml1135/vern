@@ -46,7 +46,7 @@ Press Enter on **Word-joining characters**, **Equivalent spellings** or **Other 
 
 - **Add** (the first row after *Back*): type the value in the box at the top and press Enter. For an equivalent spelling Vern asks four short questions, one after the other: a name for the rule, the spelling to replace, what to read it as, and a note for the next person (the note may be left empty).
 - Every value the list holds now is a row. Press Enter on one to take it out.
-- A value this file removed from the list from before shows as a row too; press Enter on it to put it back.
+- A value this file removed from the list from before shows as a row too; press Enter on it to put it back. (For equivalent spellings that row is for reading only; put a rule back by editing the file.)
 - **Use the list from before** drops this file's changes to the list.
 
 Vern writes only what you changed, as an `add` and `remove` pair, so the language pack's own list still shows through. For example, adding `'` as a joiner writes:
@@ -69,11 +69,14 @@ Taking out a value the file did not add (it comes from the language pack or PanG
 
 **If PanGloss refuses it**
 
-PanGloss checks the lists (how many values are allowed, what an equivalence must contain). When it refuses a change, Vern shows PanGloss's own message, for example *"Vern: PanGloss did not take that change: ... The file is unchanged."* and puts the file back as it was, so no refused text stays in the file. Vern does not check the values itself.
+Vern writes the value as you typed it and does not check it: what is allowed (how many values, what an equivalence must contain, whether an id is already taken) is PanGloss's to say. When PanGloss refuses the change, Vern shows PanGloss's own message, for example *"Vern: PanGloss did not take that change: ... The file is unchanged."*, and puts the file back as it was. It does that only for the file it just wrote, and only if the file still holds exactly what Vern wrote: if you or a `git pull` changed it meanwhile, Vern leaves it and says so. A refusal of another file (for example another language's) is shown too, and changes nothing. Adding a rule with an id that already exists is therefore refused by PanGloss, not replaced.
+
+Vern does only the bookkeeping of its own delta: taking out a value this file added drops it from `add`, and adding a value this file removed drops it from `remove`. Two changes made quickly are written one after the other.
 
 **Things to know**
 
-- A list the file writes another way (a full list such as `joiners = ["'"]`, or `replace`) is shown with *written by hand in the file*; Vern does not edit it, because turning it into a delta would change what you wrote. Change it in the file.
+- Comments you wrote inside a list's table stay under its header; they go only when the whole table goes (when you pick *Use the list from before*, or the last value is taken out).
+- A list the file writes another way (a full list such as `joiners = ["'"]`, `replace`, or entries that are not text) is shown with *written by hand in the file*; Vern does not edit it, because turning it into a delta would change what you wrote. Change it in the file.
 - For a language other than the project's default, the list shows only what the file adds and removes. To remove a value of the list from before you type it; PanGloss does not check it until it has a session for that language.
 - The order of **Other languages mixed in** is the order they are tried in. New values go on the end; to change the order, edit the file.
 

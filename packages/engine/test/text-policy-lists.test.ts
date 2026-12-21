@@ -87,7 +87,7 @@ describe("editPolicyList: equivalent spellings", () => {
     expect(parseListDeltas(out).equivalences).toEqual({ add: [rule], remove: [] });
   });
 
-  it("adds a rule without a note, replaces one of the same id, and removes by id", () => {
+  it("adds a rule without a note, appends a second of the same id for PanGloss to refuse, and removes by id", () => {
     const a = editPolicyList(undefined, "ta", {
       list: "equivalences",
       op: "add",
@@ -100,7 +100,10 @@ describe("editPolicyList: equivalent spellings", () => {
       op: "add",
       rule: { id: "x", from: "a", to: "c" },
     });
-    expect(parseListDeltas(b).equivalences.add).toEqual([{ id: "x", from: "a", to: "c" }]);
+    expect(parseListDeltas(b).equivalences.add).toEqual([
+      { id: "x", from: "a", to: "b" },
+      { id: "x", from: "a", to: "c" },
+    ]);
     // An id this file did not add is the earlier layer's: it goes in remove.
     const c = editPolicyList(b, "ta", { list: "equivalences", op: "remove", id: "old" });
     expect(c).toContain('remove = ["old"]');
@@ -113,6 +116,23 @@ describe("editPolicyList: equivalent spellings", () => {
     const text = `${head}[[normalization.equivalences]]\nid = "a"\nfrom = "x"\nto = "y"\n`;
     expect(parseListDeltas(text).equivalences.byHand).toBe(true);
     expect(() => editPolicyList(text, "ta", { list: "equivalences", op: "add", rule })).toThrow(
+      /does not edit/,
+    );
+  });
+});
+
+describe("comments and odd values", () => {
+  it("keeps comments inside the table under its header, and a header's own comment", () => {
+    const text = `${head}[segmentation.joiners] # mine\n# why\nadd = ["'"]\n`;
+    expect(editPolicyList(text, "ta", { list: "joiners", op: "add", value: "-" })).toBe(
+      `${head}[segmentation.joiners] # mine\n# why\nadd = ["'", "-"]\n`,
+    );
+  });
+
+  it("does not judge values: a non-text entry makes the list one Vern does not edit, for PanGloss to refuse", () => {
+    const text = `${head}[segmentation.joiners]\nadd = [1]\n`;
+    expect(parseListDeltas(text).joiners.byHand).toBe(true);
+    expect(() => editPolicyList(text, "ta", { list: "joiners", op: "add", value: "-" })).toThrow(
       /does not edit/,
     );
   });

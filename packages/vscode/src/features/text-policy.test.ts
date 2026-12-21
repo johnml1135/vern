@@ -157,21 +157,31 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-/** A fake that refuses, as PanGloss does, a document with a joiners delta in it. */
+/** A fake that refuses, as PanGloss does, a document with a joiners delta in it or one that contains `bad`. */
 class RefusingEngine extends FakeEngine {
+  bad: string[] = [];
+  /** Called with the document just before it is refused (a hand edit made meanwhile, in a test). */
+  hook: ((document: string) => void) | undefined;
   override async textPolicy(
     request: TextPolicyRequest,
     opts?: RequestOptions,
   ): Promise<Result<TextPolicyOutcome>> {
     const doc = (request as { document?: string }).document;
-    if (doc?.includes("[segmentation.joiners]"))
+    if (
+      doc !== undefined &&
+      (doc.includes("[segmentation.joiners]") || this.bad.some((b) => doc.includes(b)))
+    ) {
+      this.hook?.(doc);
       return {
         ok: false,
         error: {
           code: "bad_request",
-          message: "segmentation.joiners: duplicate entry at 6:1",
+          message: doc.includes("[segmentation.joiners]")
+            ? "segmentation.joiners: duplicate entry at 6:1"
+            : "the other file is broken at 1:1",
         },
       };
+    }
     return super.textPolicy(request, opts);
   }
 }
@@ -179,15 +189,18 @@ class RefusingEngine extends FakeEngine {
 async function setup(
   over: {
     refuse?: boolean;
+    refuseOther?: string;
     folder?: string | undefined;
     tag?: string | undefined;
     vernaculars?: string[];
     noEngine?: boolean;
   } = {},
 ) {
-  const engine = over.refuse
-    ? new RefusingEngine({ known: [], analyses: {} })
-    : new FakeEngine({ known: [], analyses: {} });
+  const engine =
+    over.refuse || over.refuseOther
+      ? new RefusingEngine({ known: [], analyses: {} })
+      : new FakeEngine({ known: [], analyses: {} });
+  if (engine instanceof RefusingEngine && over.refuseOther) engine.bad = [over.refuseOther];
   await engine.loadProject("/p");
   const sent: string[] = [];
   const deps = {
@@ -195,7 +208,12 @@ async function setup(
     defaultVernacular: () => ("tag" in over ? over.tag : "swh"),
     vernaculars: () => over.vernaculars ?? ["swh"],
     loadedEngines: () => [
-      { project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" as string | undefined },
+      {
+        project: "/p",
+        engine,
+        vernacular: over.vernaculars ?? ["swh"],
+        defaultTag: "swh" as string | undefined,
+      },
     ],
     engine: async () => {
       h.engineAsked++;
@@ -607,6 +625,89 @@ describe("Text Policy feature", () => {
     await settle();
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain('add = ["\'"]');
     (h.picks[0] as Pick).hide();
+    await shown;
+  });
+
+  it("leaves a valid edit alone when only another language's file is refused, and says so", async () => {
+    h.languageAnswer = "swh";
+    await setup({ vernaculars: ["swh", "bad"], refuseOther: 'language = "bad"' });
+    mkdirSync(join(root, ".pangloss"), { recursive: true });
+    writeFileSync(
+      textPolicyPath(root, "bad"),
+      'format = "pangloss-text-policy/v1"\nlanguage = "bad"\n',
+    );
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "contactLanguages");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await answer(pick, "en");
+    await until(() => h.warnings.length > 0);
+    await settle();
+    expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain('add = ["en"]');
+    expect(h.warnings.join("\n")).toContain("another text policy file");
+    expect(h.warnings.join("\n")).toContain("the other file is broken");
+    expect(h.warnings.join("\n")).not.toContain("did not take that change");
+    pick.hide();
+    await shown;
+  });
+
+  it("does not overwrite a file that changed while PanGloss was asked", async () => {
+    const { engine } = await setup({ refuse: true });
+    (engine as RefusingEngine).hook = (document) =>
+      writeFileSync(textPolicyPath(root, "swh"), `${document}# edited by hand\n`);
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    await openList(pick, "joiners");
+    await choose(pick, (i) => i.menu?.action === "add");
+    await answer(pick, "'");
+    await until(() => h.warnings.length > 0);
+    await settle();
+    expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain("# edited by hand");
+    expect(h.warnings[0]).toContain("duplicate entry at 6:1");
+    expect(h.warnings[0]).toContain("changed meanwhile");
+    expect(h.warnings[0]).not.toContain("The file is unchanged");
+    pick.hide();
+    await shown;
+  });
+
+  it("writes two quick accepts one after the other, so neither change is lost", async () => {
+    await setup();
+    const shown = h.command?.();
+    await settle();
+    const pick = h.picks[0] as Pick;
+    const urls = pick.items.find((i) => i.key === "urls") as Item;
+    const emails = pick.items.find((i) => i.key === "emails") as Item;
+    pick.selectedItems = [urls];
+    pick.accept();
+    pick.selectedItems = [emails];
+    pick.accept();
+    const path = textPolicyPath(root, "swh");
+    await until(() => existsSync(path) && readFileSync(path, "utf8").includes("urls = true"));
+    await settle();
+    await settle();
+    const text = readFileSync(path, "utf8");
+    expect(text).toContain("urls = true");
+    expect(text).toContain("emails = true");
+    pick.hide();
+    await shown;
+  });
+
+  it("adds a rule with a note through the command argument, and lets PanGloss refuse a duplicate id", async () => {
+    await setup();
+    const rule = { id: "saltillo", from: "ʼ", to: "'", note: "glottal" };
+    const shown = (h.command as (a?: unknown) => Promise<void>)?.({
+      add: [{ list: "joiners", value: "'" }, { rule }],
+    });
+    await settle();
+    expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toBe(
+      'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation.joiners]\nadd = ["\'"]\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "\'", note = "glottal" },\n]\n',
+    );
+    // The row of the list added to last is the highlighted one, so a picture shows the lists.
+    const pick = h.picks[0] as Pick & { activeItems: Item[] };
+    expect(pick.activeItems[0]?.list).toBe("equivalences");
+    pick.hide();
     await shown;
   });
 });
