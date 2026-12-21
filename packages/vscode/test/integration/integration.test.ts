@@ -2069,6 +2069,11 @@ suite("vern integration on the tam sample", () => {
     );
     writeFileSync(note, `${word} ${word}\n`);
     try {
+      // An earlier test stepped the Words view aside to give Search the room: put it back, then show it.
+      await vscode.commands.executeCommand("vscode.moveViews", {
+        viewIds: ["vern.words"],
+        destinationId: "workbench.view.extension.vern",
+      });
       await vscode.commands.executeCommand("vern.words.focus");
       const rowOf = () => {
         for (const l of api.wordsView().languages)

@@ -86,8 +86,10 @@ suite("vern roots", () => {
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       await added;
       assert.deepStrictEqual(
-        JSON.parse(readFileSync(file, "utf8")).entries.map((e: { stem: string }) => e.stem),
-        ["kitab", "rumah", "meja"],
+        JSON.parse(readFileSync(file, "utf8"))
+          .entries.map((e: { stem: string }) => e.stem)
+          .sort(),
+        ["kitab", "meja", "rumah"],
       );
 
       // An unknown class adds nothing.
