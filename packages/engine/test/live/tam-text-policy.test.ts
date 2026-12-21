@@ -2,7 +2,7 @@ import { copyFileSync, cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ServeEngine } from "../../src/index.ts";
+import { editPolicyList, ServeEngine } from "../../src/index.ts";
 
 // Integration (vern#523): a real PanGloss refuses a text-policy file whose `language` is not the session's, with
 // `bad_request` and `reason: "language"`, and takes one that matches. Vern's `syncTextPolicy` and the serve's start-up read
@@ -99,6 +99,59 @@ describe.skipIf(!bin || !tam)("textPolicy language check on the tam sample gramm
         hashtags: true,
         emails: false,
       });
+    } finally {
+      await engine.dispose?.();
+    }
+  }, 180_000);
+
+  it("takes a sparse joiner, equivalence and mixed-in-language delta written by Vern, with source workspace (#533)", async () => {
+    const source = tam as string;
+    const copy = join(dir, "tam3.fwdata");
+    copyFileSync(source, copy);
+    const engine = new ServeEngine({
+      command: bin as string,
+      readyTimeoutMs: 120_000,
+      guess: false,
+    });
+    try {
+      const loaded = await engine.loadProject(copy);
+      if (!loaded.ok) throw new Error(loaded.error.message);
+      let text = editPolicyList(undefined, "ta", { list: "joiners", op: "add", value: "'" });
+      text = editPolicyList(text, "ta", {
+        list: "equivalences",
+        op: "add",
+        rule: { id: "saltillo", from: "ʼ", to: "'", note: "epenthetic glottal" },
+      });
+      text = editPolicyList(text, "ta", { list: "contactLanguages", op: "add", value: "en" });
+      const set = await engine.textPolicy({ mode: "set", document: text as string });
+      expect(set).toMatchObject({ ok: true, value: { changed: true, hasWorkspaceOverride: true } });
+      const got = await engine.textPolicy({});
+      if (!got.ok) throw new Error(got.error.message);
+      expect(got.value.policy.segmentation.joiners).toContain("'");
+      expect(got.value.provenance.segmentation.joiners).toBe("workspace");
+      expect(got.value.policy.contactLanguages.ordered).toContain("en");
+      expect(got.value.provenance.contactLanguages.ordered).toBe("workspace");
+      expect(got.value.policy.normalization.equivalences).toEqual([
+        { id: "saltillo", from: "ʼ", to: "'", note: "epenthetic glottal" },
+      ]);
+      expect(got.value.provenance.normalization.equivalences).toBe("workspace");
+
+      // A refusal comes back in PanGloss's words: an equivalence with no `from`.
+      const bad = await engine.textPolicy({
+        mode: "set",
+        document: `${text}\n[normalization.equivalences.x]\n`,
+      });
+      expect(bad.ok).toBe(false);
+      const refused = await engine.textPolicy({
+        mode: "set",
+        document: editPolicyList(undefined, "ta", {
+          list: "equivalences",
+          op: "add",
+          rule: { id: "x", from: "", to: "y" },
+        }) as string,
+      });
+      expect(refused).toMatchObject({ ok: false, error: { code: "bad_request" } });
+      if (!refused.ok) console.log("PanGloss refusal:", refused.error.message);
     } finally {
       await engine.dispose?.();
     }

@@ -2143,6 +2143,41 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
+  test("Vern: Text Policy adds a word-joining character as a sparse delta, the running PanGloss takes it, and the lists show as rows (#533)", async () => {
+    const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
+    rmSync(policyFile, { force: true });
+    const doc = await vscode.workspace.openTextDocument(file(m.story.file));
+    await vscode.window.showTextDocument(doc);
+    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on", 120_000);
+    const sent = () =>
+      api.outputTrace().filter((l) => l.includes("now holds the workspace text policy")).length;
+    const before = sent();
+
+    // The same write the picker's prompt makes; the command resolves when the picker closes, so it is not awaited here.
+    const closed = vscode.commands.executeCommand("vern.textPolicy.edit", {
+      add: { list: "joiners", value: "'" },
+    });
+    await until(() => existsSync(policyFile), "the policy file to be written", 30_000);
+    assert.strictEqual(
+      readFileSync(policyFile, "utf8"),
+      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[segmentation.joiners]\nadd = ["\'"]\n',
+      "a sparse add delta, not a full list",
+    );
+    // PanGloss took the file (it answered `changed`); packages/engine/test/live/tam-text-policy.test.ts asserts that a real
+    // PanGloss then reports the joiner with source workspace.
+    await until(() => sent() > before, "the running serve to take the policy", 30_000);
+    await sleep(1500);
+    await takeScreenshot("text-policy-lists", { theme: "both", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await closed;
+    const cleared = () =>
+      api.outputTrace().filter((l) => l.includes("no longer has a workspace text policy")).length;
+    const clearedBefore = cleared();
+    rmSync(policyFile, { force: true });
+    await until(() => cleared() > clearedBefore, "the watcher to clear the policy", 30_000);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
   test("Edit Policy Rule on a real policy row of the Words view opens the Text Policy picker on that rule's switch (#525)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
     const note = join(m.workspace, "policy-525.md");

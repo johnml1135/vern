@@ -1,6 +1,6 @@
 # Decide what counts as a word: Vern: Text Policy
 
-For the Writer, Translator, Linguist or Academic whose text has web addresses, email addresses, #hashtags, @mentions or ALL-CAPS names in it, and who does not want Vern to mark them as misspelled. By the end you can see which of these PanGloss leaves alone, turn each on or off, and see where each setting comes from. The pictures use the public Tamil sample grammar and its pinned PanGloss.
+For the Writer, Translator, Linguist or Academic whose text has web addresses, email addresses, #hashtags, @mentions or ALL-CAPS names in it, and who does not want Vern to mark them as misspelled. By the end you can see which of these PanGloss leaves alone, turn each on or off, edit the lists of word-joining characters, equivalent spellings and mixed-in languages, and see where each setting comes from. The pictures use the public Tamil sample grammar and its pinned PanGloss.
 
 ## Before you start
 
@@ -20,7 +20,8 @@ If the project has more than one vernacular language, a short list comes first: 
 
 - The top line says which file is in force, for example `Text policy for ta: .pangloss/text-policy.ta.toml is in force`, or `no workspace file (PanGloss's defaults)`.
 - One row per switch (Web addresses, Email addresses, #hashtags, @mentions, ALL-CAPS words and more). Each says `on` or `off` and `from PanGloss's default`, `from the language pack` or `from this workspace's file`.
-- Below the switches, rows you can read but not change here (language, Unicode form, capital letters, word-joining characters). Change them in the file.
+- Below the switches, a **Lists** group: Word-joining characters, Equivalent spellings and Other languages mixed in. Each says what the list holds and where it comes from, and opens when you press Enter on it (step 3).
+- Then rows you can read but not change here (language, Unicode form, capital letters). Change them in the file.
 
 ## 2. Turn a switch on or off
 
@@ -39,7 +40,44 @@ Select a row and press Enter. Vern writes only that one key to the file and make
 
 A language other than the project's default is not the one PanGloss holds in this session. Its rows show only what the file itself sets (`on` or `off · set in this file`); a switch the file leaves out says `not set in this file`, and Vern does not work out a value for it: PanGloss decides that. Pressing Enter on such a row writes `true` for it, the same as for the default language. The top line says PanGloss applies the file once it has a session for that language. This works without PanGloss running, and a file that cannot be read shows a warning row with the reason instead of switches.
 
-## 3. Edit the file by hand, or share it
+## 3. Edit a list
+
+Press Enter on **Word-joining characters**, **Equivalent spellings** or **Other languages mixed in**. The list opens in the same window:
+
+- **Add** (the first row after *Back*): type the value in the box at the top and press Enter. For an equivalent spelling Vern asks four short questions, one after the other: a name for the rule, the spelling to replace, what to read it as, and a note for the next person (the note may be left empty).
+- Every value the list holds now is a row. Press Enter on one to take it out.
+- A value this file removed from the list from before shows as a row too; press Enter on it to put it back.
+- **Use the list from before** drops this file's changes to the list.
+
+Vern writes only what you changed, as an `add` and `remove` pair, so the language pack's own list still shows through. For example, adding `'` as a joiner writes:
+
+```toml
+[segmentation.joiners]
+add = ["'"]
+```
+
+and an equivalent spelling with a note:
+
+```toml
+[normalization.equivalences]
+add = [
+  { id = "saltillo", from = "ʼ", to = "'", note = "epenthetic glottal" },
+]
+```
+
+Taking out a value the file did not add (it comes from the language pack or PanGloss's default) writes `remove = ["..."]` instead. The window then shows what PanGloss holds after the change, with the list now saying `from this workspace's file`.
+
+**If PanGloss refuses it**
+
+PanGloss checks the lists (how many values are allowed, what an equivalence must contain). When it refuses a change, Vern shows PanGloss's own message, for example *"Vern: PanGloss did not take that change: ... The file is unchanged."* and puts the file back as it was, so no refused text stays in the file. Vern does not check the values itself.
+
+**Things to know**
+
+- A list the file writes another way (a full list such as `joiners = ["'"]`, or `replace`) is shown with *written by hand in the file*; Vern does not edit it, because turning it into a delta would change what you wrote. Change it in the file.
+- For a language other than the project's default, the list shows only what the file adds and removes. To remove a value of the list from before you type it; PanGloss does not check it until it has a session for that language.
+- The order of **Other languages mixed in** is the order they are tried in. New values go on the end; to change the order, edit the file.
+
+## 4. Edit the file by hand, or share it
 
 The file is plain text and meant to be shared with the team (commit it with your project). A change on disk (your editor, a `git pull`, deleting the file) is sent to PanGloss at once, with no reload. Use the last row, **Open .pangloss/text-policy.ta.toml**, to open it.
 
@@ -49,7 +87,7 @@ The file is plain text and meant to be shared with the team (commit it with your
 
 ## How the picture is made
 
-`packages/vscode/test/integration/integration.test.ts` (test "Vern: Text Policy turns a switch on ...") runs the real pinned PanGloss on the public Tamil sample, opens the list, turns on **Email addresses**, asserts the file holds only that key and that the running PanGloss took it, takes the pictures, then deletes the file and asserts PanGloss gave the policy back. `packages/engine/test/live/tam-text-policy.test.ts` checks against a real PanGloss that a file for another language is refused and one for `ta` is taken.
+`packages/vscode/test/integration/integration.test.ts` (test "Vern: Text Policy turns a switch on ...") runs the real pinned PanGloss on the public Tamil sample, opens the list, turns on **Email addresses**, asserts the file holds only that key and that the running PanGloss took it, takes the pictures, then deletes the file and asserts PanGloss gave the policy back. `packages/engine/test/live/tam-text-policy.test.ts` checks against a real PanGloss that a file for another language is refused and one for `ta` is taken, and that a joiner, an equivalence with a note and a mixed-in language written the way the list writes them are reported with source `workspace`. A second integration test ("... adds a word-joining character as a sparse delta ...", picture `text-policy-lists`) adds a joiner in the running editor and asserts the file holds only the `add` delta.
 
 ## Who this is for
 
@@ -63,7 +101,7 @@ A USFM book with references, footnote codes and names in capitals. Turns **ALL-C
 
 ### Linguist
 
-Reads the "from" column to know why a form was or was not marked, and edits the file for the settings the list only shows (joiners, equivalent spellings, other languages mixed in). Works. Gap: those rows are read-only in the list.
+Reads the "from" column to know why a form was or was not marked. Adds `'` as a word-joining character, an equivalent spelling for the saltillo with a note, and English as a language mixed in, all from the list, and sees PanGloss's answer after each. Works. Gaps: the order of mixed-in languages cannot be changed in the list (only appended to); a list written by hand as a full list is shown but not edited; an equivalence cannot be changed in place (take it out and add it again); the characters PanGloss strips from the edge of a word (`strippable_edge_chars`) are not in the list, because the picker never showed them.
 
 ### Academic
 
