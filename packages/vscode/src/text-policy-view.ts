@@ -58,6 +58,35 @@ export function ruleRows(o: TextPolicyOutcome): RuleRow[] {
   });
 }
 
+/**
+ * The switches of a language PanGloss does not hold in this session (a vernacular language other than the project's
+ * default): there is no answer to ask, so each row is the file's value, or, where the file says nothing, the built-in
+ * default the session shows (`base`, only where it is PanGloss's own default, else off).
+ */
+export function fileRuleRows(
+  file: Partial<Record<NonWordRuleKey, boolean>>,
+  base: TextPolicyOutcome,
+): RuleRow[] {
+  return NON_WORD_RULE_KEYS.map((key) => {
+    const set = file[key];
+    const on = set ?? (base.provenance.nonWordRules[key] === "default" ? base.policy.nonWordRules[key] : false);
+    const origin: PolicyOrigin = set === undefined ? "default" : "workspace";
+    return {
+      key,
+      label: RULE_TEXT[key].label,
+      on,
+      origin,
+      description: `${on ? "on" : "off"} · from ${set === undefined ? "PanGloss's default" : "this workspace's file"}`,
+      detail: `Not flagged as misspelled when on, e.g. ${RULE_TEXT[key].example}`,
+    };
+  });
+}
+
+/** The line at the top of the picker for such a language: PanGloss reads the file when a session for it starts. */
+export function fileSummaryLine(tag: string, hasFile: boolean): string {
+  return `Text policy for ${tag}: ${hasFile ? `.pangloss/text-policy.${tag}.toml` : "no workspace file yet"}; PanGloss reads it when it checks ${tag} text.`;
+}
+
 export interface InfoRow {
   label: string;
   value: string;

@@ -14,6 +14,8 @@ Open the Command Palette (`Ctrl+Shift+P`) and run **Vern: Text Policy (what coun
 ![The Text Policy list: one row per switch, each saying on or off and where the value comes from; the one just changed says this workspace's file](img/text-policy.light.png)
 ![The same in the dark theme](img/text-policy.dark.png)
 
+If the project has more than one vernacular language, a short list comes first: pick the language whose policy you want to edit (the project's default language is marked). With one language there is no such step. The picker then edits `.pangloss/text-policy.<that language>.toml`.
+
 **What you should see**
 
 - The top line says which file is in force, for example `Text policy for ta: .pangloss/text-policy.ta.toml is in force`, or `no workspace file (PanGloss's defaults)`.
@@ -35,6 +37,8 @@ Select a row and press Enter. Vern writes only that one key to the file and make
 - *"Open the folder that holds your project files"*: Vern keeps the file in the first folder of the workspace, so open one.
 - *"this PanGloss cannot show a text policy; update Vern"*: the PanGloss in use is older than v0.48.0.
 
+A language other than the project's default is not the one PanGloss holds in this session. Its rows show the file's own values (and PanGloss's built-in default where the file says nothing), and the top line says PanGloss reads the file when it checks that language's text. The file is still written the same way, only that key.
+
 ## 3. Edit the file by hand, or share it
 
 The file is plain text and meant to be shared with the team (commit it with your project). A change on disk (your editor, a `git pull`, deleting the file) is sent to PanGloss at once, with no reload. Use the last row, **Open .pangloss/text-policy.ta.toml**, to open it.
@@ -51,7 +55,7 @@ The file is plain text and meant to be shared with the team (commit it with your
 
 ### Writer
 
-Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Works. Gap: the picker edits the file of the project's default language only, so a Writer with two vernacular languages edits the other by hand.
+Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list cannot show what PanGloss holds (it shows the file), and nothing yet tells the Writer that a session for that language is needed before the switches take effect.
 
 ### Translator
 

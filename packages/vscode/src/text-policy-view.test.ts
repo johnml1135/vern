@@ -59,3 +59,27 @@ describe("text policy view", () => {
     expect(summaryLine(set, "swh")).toContain(".pangloss/text-policy.swh.toml is in force");
   });
 });
+
+import { fileRuleRows, fileSummaryLine } from "./text-policy-view.ts";
+
+describe("fileRuleRows (a language PanGloss does not hold in this session)", () => {
+  it("shows the file's switches as from the workspace file and the rest as PanGloss's default", () => {
+    const base = {
+      policy: { nonWordRules: { urls: false, emails: true } },
+      provenance: { nonWordRules: { urls: "default", emails: "pgpack" } },
+    } as never;
+    const rows = fileRuleRows({ urls: true }, base);
+    const urls = rows.find((r) => r.key === "urls");
+    expect(urls?.on).toBe(true);
+    expect(urls?.description).toBe("on · from this workspace's file");
+    const emails = rows.find((r) => r.key === "emails");
+    expect(emails?.on).toBe(false);
+    expect(emails?.description).toBe("off · from PanGloss's default");
+    expect(rows).toHaveLength(11);
+  });
+
+  it("says whether the file exists", () => {
+    expect(fileSummaryLine("ngq", false)).toContain("no workspace file yet");
+    expect(fileSummaryLine("ngq", true)).toContain(".pangloss/text-policy.ngq.toml");
+  });
+});

@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   infos: [] as string[],
   shown: [] as string[],
   statOk: true,
+  languageAnswer: undefined as string | undefined,
+  languageAsked: [] as unknown[],
 }));
 
 vi.mock("vscode", () => {
@@ -64,6 +66,10 @@ vi.mock("vscode", () => {
       },
     },
     window: {
+      showQuickPick: async (items: { label: string }[], o: unknown) => {
+        h.languageAsked.push({ items, o });
+        return items.find((i) => i.label === h.languageAnswer);
+      },
       showWarningMessage: (m: string) => void h.warnings.push(m),
       showInformationMessage: (m: string) => void h.infos.push(m),
       showTextDocument: async (u: { fsPath: string }) => void h.shown.push(u.fsPath),
@@ -121,18 +127,23 @@ beforeEach(() => {
   h.infos = [];
   h.shown = [];
   h.statOk = true;
+  h.languageAnswer = undefined;
+  h.languageAsked = [];
 });
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-async function setup(over: { folder?: string | undefined; tag?: string | undefined } = {}) {
+async function setup(
+  over: { folder?: string | undefined; tag?: string | undefined; vernaculars?: string[] } = {},
+) {
   const engine = new FakeEngine({ known: [], analyses: {} });
   await engine.loadProject("/p");
   const sent: string[] = [];
   const deps = {
     workspaceFolder: () => ("folder" in over ? over.folder : root),
     defaultVernacular: () => ("tag" in over ? over.tag : "swh"),
+    vernaculars: () => over.vernaculars ?? ["swh"],
     loadedEngines: () => [
       { project: "/p", engine, vernacular: ["swh"], defaultTag: "swh" as string | undefined },
     ],
@@ -232,6 +243,58 @@ describe("Text Policy feature", () => {
     expect(existsSync(path)).toBe(false);
     expect((pick.items.find((i) => i.key === "urls") as Item).buttons).toHaveLength(0);
     pick.hide();
+    await shown;
+  });
+
+  it("asks no language question when the project has one vernacular language", async () => {
+    await setup({ vernaculars: ["swh"] });
+    const shown = h.command?.();
+    await settle();
+    expect(h.languageAsked).toHaveLength(0);
+    expect((h.picks[0] as Pick).placeholder).toContain("Text policy for swh");
+    (h.picks[0] as Pick).hide();
+    await shown;
+  });
+
+  it("asks which language when there are two, and writes only that language's file", async () => {
+    await setup({ vernaculars: ["swh", "ngq"] });
+    h.languageAnswer = "ngq";
+    const shown = h.command?.();
+    await settle();
+    expect(h.languageAsked).toHaveLength(1);
+    const asked = h.languageAsked[0] as { items: { label: string; description: string }[] };
+    expect(asked.items.map((i) => i.label)).toEqual(["swh", "ngq"]);
+    expect(asked.items[0]?.description).toContain("default");
+    const pick = h.picks[0] as Pick;
+    expect(pick.placeholder).toContain("Text policy for ngq");
+    expect(pick.placeholder).toContain("no workspace file yet");
+    const urls = pick.items.find((i) => i.key === "urls") as Item;
+    pick.selectedItems = [urls];
+    pick.accept();
+    const path = textPolicyPath(root, "ngq");
+    await until(() => existsSync(path) && (pick.items.find((i) => i.key === "urls")?.on ?? false));
+    expect(readFileSync(path, "utf8")).toContain('language = "ngq"');
+    expect(readFileSync(path, "utf8")).toContain("urls = true");
+    expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
+    const after = pick.items.find((i) => i.key === "urls") as Item;
+    expect(after.buttons).toHaveLength(1);
+    expect(pick.placeholder).toContain(".pangloss/text-policy.ngq.toml");
+    // The open row is for the chosen language, and the engine's own (swh) policy was not changed by this switch.
+    expect(pick.items.some((i) => i.label.includes("text-policy.ngq.toml"))).toBe(true);
+    pick.hide();
+    await shown;
+  });
+
+  it("does nothing when the language question is dismissed, and the default language keeps the engine's answer", async () => {
+    await setup({ vernaculars: ["swh", "ngq"] });
+    h.languageAnswer = undefined;
+    await h.command?.();
+    expect(h.picks).toHaveLength(0);
+    h.languageAnswer = "swh";
+    const shown = h.command?.();
+    await settle();
+    expect((h.picks[0] as Pick).placeholder).toContain("no workspace file (PanGloss's defaults)");
+    (h.picks[0] as Pick).hide();
     await shown;
   });
 

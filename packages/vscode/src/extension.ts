@@ -766,6 +766,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   registerTextPolicy(context, {
     workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
     defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
+    vernaculars: () =>
+      session.index
+        ?.ws()
+        .filter((w) => w.kind === "vern")
+        .map((w) => w.id) ?? [],
     loadedEngines: () =>
       catalogOf(openGrammar(), extraProjects).flatMap((c) => {
         const engine = engineSession.startedEngine(c.project);

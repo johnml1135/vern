@@ -1,7 +1,9 @@
+import { existsSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import {
   type NonWordRuleKey,
   type PanGlossEngine,
+  parseTextPolicyDelta,
   TextPolicyError,
   type TextPolicyOutcome,
   type TextPolicyRequest,
@@ -10,7 +12,15 @@ import {
 import * as vscode from "vscode";
 import { samePath } from "../spell-ignore.ts";
 import { createPolicySync, type PolicyEngineRef, writeNonWordRule } from "../text-policy-sync.ts";
-import { infoRows, ORIGIN_TEXT, ruleRows, summaryLine } from "../text-policy-view.ts";
+import {
+  fileRuleRows,
+  fileSummaryLine,
+  infoRows,
+  ORIGIN_TEXT,
+  ruleRows,
+  type RuleRow,
+  summaryLine,
+} from "../text-policy-view.ts";
 
 export const TEXT_POLICY_COMMAND = "vern.textPolicy.edit";
 
@@ -19,6 +29,8 @@ export interface TextPolicyDeps {
   workspaceFolder(): string | undefined;
   /** The open project's default vernacular language: the file the picker edits. */
   defaultVernacular(): string | undefined;
+  /** The open project's vernacular language tags (the default one included): the picker asks which when there are two or more. */
+  vernaculars?(): readonly string[];
   /** The engines up or starting now, each with its own project's vernacular tags and default tag. Never starts one. */
   loadedEngines(): readonly PolicyEngineRef[];
   /** The open project's engine, started if it is not up; a failure is shown by the host. */
@@ -65,8 +77,8 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
   }
 
   type Item = vscode.QuickPickItem & { key?: NonWordRuleKey; on?: boolean; open?: boolean };
-  const itemsOf = (o: TextPolicyOutcome, tag: string): Item[] => [
-    ...ruleRows(o).map(
+  const itemsOf = (rows: RuleRow[], o: TextPolicyOutcome | undefined, tag: string): Item[] => [
+    ...rows.map(
       (r): Item => ({
         label: `$(${r.on ? "check" : "circle-large-outline"}) ${r.label}`,
         description: r.description,
@@ -84,14 +96,18 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
             : [],
       }),
     ),
-    { label: "In the file only", kind: vscode.QuickPickItemKind.Separator },
-    ...infoRows(o).map(
-      (i): Item => ({
-        label: i.label,
-        description: `${i.value} · from ${ORIGIN_TEXT[i.origin]}`,
-        open: true,
-      }),
-    ),
+    ...(o
+      ? [
+          { label: "In the file only", kind: vscode.QuickPickItemKind.Separator } as Item,
+          ...infoRows(o).map(
+            (i): Item => ({
+              label: i.label,
+              description: `${i.value} · from ${ORIGIN_TEXT[i.origin]}`,
+              open: true,
+            }),
+          ),
+        ]
+      : []),
     { label: "", kind: vscode.QuickPickItemKind.Separator },
     { label: `$(go-to-file) Open .pangloss/text-policy.${tag}.toml`, open: true },
   ];
@@ -110,7 +126,24 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     await vscode.window.showTextDocument(uri);
   }
 
-  async function edit(arg?: { key?: NonWordRuleKey }): Promise<void> {
+  /** Which language's file: the default one without a question when the project has one vernacular language. */
+  async function chooseTag(defaultTag: string): Promise<string | undefined> {
+    const all = [...new Set([defaultTag, ...(deps.vernaculars?.() ?? [])])].filter(
+      (t) => t !== "" && t !== "default",
+    );
+    if (all.length < 2) return defaultTag;
+    const picked = await vscode.window.showQuickPick(
+      all.map((t) => ({
+        label: t,
+        description: t === defaultTag ? "the project's default language" : "",
+        detail: `.pangloss/text-policy.${t}.toml`,
+      })),
+      { title: "Vern: Text Policy", placeholder: "Which language's text policy?" },
+    );
+    return picked?.label;
+  }
+
+  async function edit(arg?: { key?: NonWordRuleKey; language?: string }): Promise<void> {
     const root = deps.workspaceFolder();
     if (!root) {
       void vscode.window.showWarningMessage(
@@ -118,11 +151,15 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       );
       return;
     }
-    const tag = deps.defaultVernacular();
-    if (!tag) {
+    const defaultTag = deps.defaultVernacular();
+    if (!defaultTag) {
       void vscode.window.showWarningMessage("Vern: choose a FieldWorks project first.");
       return;
     }
+    const tag = arg?.language ?? (await chooseTag(defaultTag));
+    if (!tag) return;
+    // PanGloss holds the default language's policy in this session; another language's file is shown from the file.
+    const held = tag === defaultTag;
     const engine = await deps.engine();
     if (!engine) return;
     let outcome = await get(engine);
@@ -131,9 +168,21 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     const pick = vscode.window.createQuickPick<Item>();
     pick.title = "Vern: Text Policy";
     pick.matchOnDescription = true;
+    const fileRules = () => {
+      try {
+        return parseTextPolicyDelta(readFileSync(textPolicyPath(root, tag), "utf8")).nonWordRules;
+      } catch {
+        return {};
+      }
+    };
     const show = (o: TextPolicyOutcome) => {
-      pick.placeholder = summaryLine(o, tag);
-      pick.items = itemsOf(o, tag);
+      if (held) {
+        pick.placeholder = summaryLine(o, tag);
+        pick.items = itemsOf(ruleRows(o), o, tag);
+      } else {
+        pick.placeholder = fileSummaryLine(tag, existsSync(textPolicyPath(root, tag)));
+        pick.items = itemsOf(fileRuleRows(fileRules(), o), undefined, tag);
+      }
     };
     show(outcome);
     // Opened from a Words row: the switch of the rule that decided the word is the highlighted row.
