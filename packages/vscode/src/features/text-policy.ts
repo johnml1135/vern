@@ -17,8 +17,8 @@ import {
   fileSummaryLine,
   infoRows,
   ORIGIN_TEXT,
-  ruleRows,
   type RuleRow,
+  ruleRows,
   summaryLine,
 } from "../text-policy-view.ts";
 

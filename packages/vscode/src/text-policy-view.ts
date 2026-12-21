@@ -69,7 +69,9 @@ export function fileRuleRows(
 ): RuleRow[] {
   return NON_WORD_RULE_KEYS.map((key) => {
     const set = file[key];
-    const on = set ?? (base.provenance.nonWordRules[key] === "default" ? base.policy.nonWordRules[key] : false);
+    const on =
+      set ??
+      (base.provenance.nonWordRules[key] === "default" ? base.policy.nonWordRules[key] : false);
     const origin: PolicyOrigin = set === undefined ? "default" : "workspace";
     return {
       key,
