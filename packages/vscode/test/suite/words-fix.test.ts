@@ -115,14 +115,16 @@ suite("vern wrong-script fix (vern#538)", () => {
         async () => undefined,
       );
       assert.deepStrictEqual(closed, { changed: 0, files: 0, skipped: 0, cancelled: true });
-      writeFileSync(a, `kati ${word}\n`); // moved since the scan: the place no longer holds the word
+      // Moved since the scan: a file never opened before, whose text at the scanned place is no longer the word.
+      const c = join(dir, "c.txt");
+      writeFileSync(c, `kati ${word}\n`);
       const moved = await applyScriptFix(
         planFix(word, "tay", found),
-        () => uri,
+        () => vscode.Uri.file(c),
         async (i) => i,
       );
       assert.deepStrictEqual(moved, { changed: 0, files: 0, skipped: 1, cancelled: false });
-      assert.strictEqual(readFileSync(a, "utf8"), `kati ${word}\n`);
+      assert.strictEqual(readFileSync(c, "utf8"), `kati ${word}\n`);
       const fw = await applyScriptFix(
         planFix(word, "tay", {
           ...found,
