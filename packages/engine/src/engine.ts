@@ -4,6 +4,8 @@ import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  ClassifyOptions,
+  ClassifyOutcome,
   EngineState,
   GenerateOutcome,
   GenerateRequest,
@@ -80,6 +82,16 @@ export interface PanGlossEngine {
   check(words: string[], opts?: CheckOptions): Promise<Result<CheckVerdict[]>>;
   /** Same `check` request, returning the reply's `inputsStamp` alongside the verdicts (PanGloss #1397). */
   checkStamped?(words: string[], opts?: CheckOptions): Promise<Result<CheckReply>>;
+  /**
+   * PanGloss serve op `classify` (v0.48.0, #1462): each word into one of twelve buckets (accepted, ignored, non-word,
+   * encoding-defect, other-script, wrong-script, mixed-script, out-of-inventory, other-language, likely-typo, incomplete,
+   * unknown) by the session's grammar, word lists, text policy and contact languages. `opts.languages` overrides the
+   * contact languages for this request. Results are in input order; a deadline or cancel returns the processed prefix with
+   * `complete: false`. An aborted `opts.signal` returns the error code `cancelled`. A server whose `ready` does not list
+   * `classify` answers `unsupported_op`; callers gate on `supportsOp(engine, "classify")`. Optional so a minimal test
+   * double need not carry it.
+   */
+  classify?(words: string[], opts?: ClassifyOptions): Promise<Result<ClassifyOutcome>>;
   /**
    * Corrections for one word (PanGloss `suggest`). A server whose `ready` does not list `suggest` answers the
    * error code `unsupported_op`; callers gate on `supportsOp(engine, "suggest")` first.
@@ -188,6 +200,7 @@ export type BackgroundOps =
   | "segment"
   | "check"
   | "checkStamped"
+  | "classify"
   | "stems";
 
 /**
@@ -207,6 +220,13 @@ export function inBackground<K extends BackgroundOps>(
     check: (words, opts) => e.check(words, { ...opts, lane }),
     checkStamped: (words, opts) => callCheckStamped(e, words, { ...opts, lane }),
     stems: (words, opts) => e.stems(words, { ...opts, lane }),
+    classify: (words, opts) =>
+      e.classify
+        ? e.classify(words, { ...opts, lane })
+        : Promise.resolve({
+            ok: false as const,
+            error: { code: "unsupported_op", message: "this engine has no classify" },
+          }),
   };
   // Only the requests `engine` has: a caller's Pick of one method gets that method.
   return Object.fromEntries(Object.entries(all).filter(([k]) => k in engine)) as Pick<

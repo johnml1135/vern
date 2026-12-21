@@ -7,6 +7,8 @@ import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  ClassifyOptions,
+  ClassifyOutcome,
   EngineState,
   GenerateOutcome,
   GenerateRequest,
@@ -227,6 +229,17 @@ export class CachingEngine implements PanGlossEngine {
 
   checkStamped(words: string[], opts?: CheckOptions): Promise<Result<CheckReply>> {
     return callCheckStamped(this.#inner, words, opts);
+  }
+
+  /**
+   * Not remembered: PanGloss keeps no cross-request memo either, and an answer depends on the word lists, the text policy
+   * and the contact languages as well as the grammar, so the caller reads the reply's `inputsStamp`.
+   */
+  classify(words: string[], opts?: ClassifyOptions): Promise<Result<ClassifyOutcome>> {
+    const inner = this.#inner;
+    return inner.classify
+      ? inner.classify(words, opts)
+      : Promise.resolve(fail("unsupported_op", "this engine has no classify"));
   }
 
   suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>> {

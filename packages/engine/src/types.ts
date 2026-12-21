@@ -527,6 +527,88 @@ export interface CheckReply {
   readonly inputsStamp?: string | undefined;
 }
 
+/**
+ * The twelve buckets of PanGloss `classify`, in its pipeline-precedence order (serve-protocol.md, Op `classify`). A
+ * token is in exactly one. Which of them mean "not a mistake" is PanGloss's to say, not vern's.
+ */
+export const CLASSIFY_BUCKETS = [
+  "accepted",
+  "ignored",
+  "non-word",
+  "encoding-defect",
+  "other-script",
+  "wrong-script",
+  "mixed-script",
+  "out-of-inventory",
+  "other-language",
+  "likely-typo",
+  "incomplete",
+  "unknown",
+] as const;
+export type ClassifyBucket = (typeof CLASSIFY_BUCKETS)[number];
+
+/** One token's classification, in input order. `evidence` is PanGloss's own object for the bucket, passed on unread. */
+export interface ClassifyResult {
+  bucket: ClassifyBucket;
+  /** Which stage decided: `grammar`, `dictionary`, `fieldworks`, `wordlist`, `policy` or `similarity`. */
+  source?: string;
+  /** The rule that decided, such as `policy.urls`, `script.wrong-script` or `similarity.near-miss`. */
+  ruleId?: string;
+  /** The language that decided, when PanGloss names one. */
+  language?: string;
+  evidence?: Record<string, unknown>;
+  /** Set only when normalisation rewrote the token or applied an equivalence. */
+  normalized?: { text: string; appliedEquivalences?: string[] };
+}
+
+export interface ClassifySummaryBucket {
+  bucket: ClassifyBucket;
+  ruleId?: string;
+  types: number;
+  tokens: number;
+}
+
+/** PanGloss's totals over the processed prefix, sorted by (bucket in precedence order, ruleId). */
+export interface ClassifySummary {
+  totalTokens: number;
+  totalTypes: number;
+  processedTokens: number;
+  processedTypes: number;
+  buckets: ClassifySummaryBucket[];
+}
+
+export interface ClassifyOptions extends RequestOptions {
+  /** Ordered languages overriding the project's `[contact_languages].ordered`; per-span languages go here. */
+  languages?: string[];
+  casePolicy?: CasePolicy;
+  includeSummary?: boolean;
+  /** Bounded near-miss search on rejected words; absent means off. */
+  similarity?: {
+    enabled: boolean;
+    maxSimilarityWords?: number;
+    maxCandidates?: number;
+    maxResults?: number;
+  };
+  /** Whole-request deadline in PanGloss (1 to 600000 ms). */
+  timeoutMs?: number;
+}
+
+/**
+ * The answer of one `classify`: results in input order. A deadline or cancel stop returns the processed prefix
+ * (`complete: false`, `stopReason` `cancelled` or `timed_out`), so `results.length` is where to resume. `inputsStamp`
+ * is the hash of the PanGloss inputs that produced it.
+ */
+export interface ClassifyOutcome {
+  results: ClassifyResult[];
+  complete: boolean;
+  stopReason?: string;
+  inputsStamp?: string | undefined;
+  summary?: ClassifySummary;
+}
+
+/** Most words one `classify` takes (PanGloss: 1 to 65,536). */
+export const CLASSIFY_MAX_WORDS = 65_536;
+
 /** `kind` and `edits` as PanGloss `suggest` reports them (serve-protocol.md, Op `suggest`, v0.39.25). */
 export interface Suggestion {
   word: string;

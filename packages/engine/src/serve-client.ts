@@ -110,6 +110,7 @@ export type ServePartial = Omit<ServeResult, "type"> & { type: "partial" };
 const KNOWN_FIELDS: Record<string, readonly string[]> = {
   parse: ["word", "traceDetails", "ruleTrace", "ruleCosts", "analyses", "morphSpans"],
   check: ["checks", "languages", "casePolicy"],
+  classify: ["words", "languages", "casePolicy", "includeSummary", "similarity", "timeoutMs"],
   suggest: [
     "word",
     "languages",

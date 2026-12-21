@@ -16,7 +16,12 @@ import type {
   AnalyzeOptions,
   CheckOptions,
   CheckReply,
+  CheckStatus,
   CheckVerdict,
+  ClassifyBucket,
+  ClassifyOptions,
+  ClassifyOutcome,
+  ClassifyResult,
   CostTable,
   EngineState,
   FeatureAbbreviations,
@@ -144,6 +149,13 @@ export interface FakeEngineData {
   noWordLists?: boolean;
   /** Leave `textPolicy` out of the capabilities, as a PanGloss older than v0.48.0. */
   noTextPolicy?: boolean;
+  /** Leave `classify` out of the capabilities, as a PanGloss older than v0.48.0. */
+  noClassify?: boolean;
+  /**
+   * What `classify` answers for a word instead of the bucket its `check` verdict maps to (a policy, other-language or
+   * likely-typo answer the fake cannot work out). Keyed by the word as sent.
+   */
+  classified?: Record<string, ClassifyResult>;
   /**
    * The languages the fake's project holds, as `wordLists` accepts them (compared ASCII case-insensitively). Absent: any
    * language. A language not listed is `bad_request` with `reason: "language"`, as in PanGloss.
@@ -209,6 +221,7 @@ export class FakeEngine implements PanGlossEngine {
         ...(this.#data.generate !== undefined ? ["generate"] : []),
         ...(this.#data.noWordLists ? [] : ["wordLists"]),
         ...(this.#data.noTextPolicy ? [] : ["textPolicy"]),
+        ...(this.#data.noClassify ? [] : ["classify"]),
         ...(this.#data.stems
           ? [
               "stems",
@@ -313,6 +326,48 @@ export class FakeEngine implements PanGlossEngine {
           if (fix) return { status: "wrong-script", fix };
           return { status: this.#known(w) ? "accepted" : "misspelled" };
         }),
+        inputsStamp: this.#inputsStamp(),
+      },
+    };
+  }
+
+  /** Every `classify` request: the words and the options sent (languages above all). */
+  readonly classifyCalls: { words: string[]; languages: string[] | undefined }[] = [];
+
+  async classify(words: string[], opts: ClassifyOptions = {}): Promise<Result<ClassifyOutcome>> {
+    this.classifyCalls.push({ words: [...words], languages: opts.languages });
+    if (!this.#loaded) return fail("not_loaded", "no project loaded");
+    if (this.#data.noClassify) return fail("unsupported_op", "this fake has no classify");
+    if (opts.signal?.aborted) return fail("cancelled", "request cancelled");
+    if (words.some((w) => w === "")) return fail("bad_request", "classify takes non-empty words");
+    const r = await this.checkStamped(words, opts);
+    if (!r.ok) return r;
+    // The fake's own reading of a `check` status; a test that needs more says it in `classified`.
+    const bucketOf: Record<CheckStatus, ClassifyBucket> = {
+      accepted: "accepted",
+      ignored: "ignored",
+      misspelled: "unknown",
+      incomplete: "incomplete",
+      "unknown-language": "unknown",
+      mixed: "mixed-script",
+      "wrong-script": "wrong-script",
+      "other-script": "other-script",
+      skipped: "unknown",
+    };
+    return {
+      ok: true,
+      value: {
+        results: words.map((w, i): ClassifyResult => {
+          const v = r.value.verdicts[i] as CheckVerdict;
+          return (
+            this.#data.classified?.[w] ?? {
+              bucket: bucketOf[v.status],
+              ...(v.source ? { source: v.source } : {}),
+              ...(v.language ? { language: v.language } : {}),
+            }
+          );
+        }),
+        complete: true,
         inputsStamp: this.#inputsStamp(),
       },
     };

@@ -8,6 +8,8 @@ import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  ClassifyOptions,
+  ClassifyOutcome,
   EngineState,
   GenerateOutcome,
   GenerateRequest,
@@ -378,6 +380,14 @@ class PooledEngine implements PanGlossEngine {
 
   checkStamped(words: string[], opts?: CheckOptions): Promise<Result<CheckReply>> {
     return this.#pool.use(this.#project, (e) => callCheckStamped(e, words, opts));
+  }
+
+  classify(words: string[], opts?: ClassifyOptions): Promise<Result<ClassifyOutcome>> {
+    return this.#pool.use(this.#project, (e) =>
+      e.classify
+        ? e.classify(words, opts)
+        : Promise.resolve(fail("unsupported_op", "this engine has no classify")),
+    );
   }
 
   suggest(word: string, opts?: SuggestOptions): Promise<Result<SuggestOutcome>> {

@@ -1,0 +1,7 @@
+{"op":"classify","words":["da","Da","dad","zzz","dаd","привет","123","https://example.org/x"],"includeSummary":true}
+{"op":"textPolicy","mode":"set","document":"format = \"pangloss-text-policy/v1\"\n\n[non_word_rules]\nurls = true\nno_letter = true\n"}
+{"op":"classify","words":["da","123","https://example.org/x","zzz"],"includeSummary":true}
+{"op":"classify","words":["da","zzz"],"languages":["xx"],"casePolicy":"exact","similarity":{"enabled":true,"maxResults":3}}
+{"op":"classify","words":[""]}
+{"op":"classify","words":["da","da","zzz"]}
+{"op":"textPolicy","mode":"clear"}

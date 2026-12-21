@@ -1,4 +1,4 @@
-export { type Acceptor, type ClassifyDeps, classifyOwnWords } from "./classify.ts";
+export { classOfBucket } from "./classify.ts";
 export { type Extracted, extractFiles, type ReadError } from "./extract.ts";
 export {
   buildWordCountsTsv,

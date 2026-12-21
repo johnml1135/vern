@@ -5,6 +5,7 @@ import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  ClassifyResult,
   CostTable,
   EngineError,
   EngineState,
@@ -95,6 +96,13 @@ export interface SpellEngineOptions {
   ) => CostTable | undefined | Promise<CostTable | undefined>;
 }
 
+/** One `classify` answer: each distinct word's result and the consistent `inputsStamp` across batches. */
+export interface StampedClassification {
+  readonly results: Map<string, ClassifyResult>;
+  /** As `StampedVerdicts.inputsStamp`. */
+  readonly inputsStamp?: string | undefined;
+}
+
 /** One `verdictsStamped` answer: the verdicts keyed by word and the consistent `inputsStamp` across batches. */
 export interface StampedVerdicts {
   readonly verdicts: Map<string, CheckVerdict>;
@@ -178,6 +186,69 @@ export class SpellEngine {
     return this.#collectVerdicts(words, signal, languages, lane, (chunk, opts) =>
       callCheckStamped(this.#engine, chunk, opts),
     );
+  }
+
+  /**
+   * PanGloss `classify` for the distinct `words`, batched so a background reader stays short (#437): one class record per
+   * word, with `languages` overriding the contact languages and the reply's `inputsStamp` when all batches agree on one. A
+   * stop that ends a batch with a prefix (a deadline) resumes after it; one that returns nothing is the error `timed_out`.
+   * A cancelled run is the error `cancelled`; a server without `classify` is `unsupported_op`.
+   */
+  async classify(
+    words: Iterable<string>,
+    signal?: AbortSignal,
+    languages?: readonly string[],
+    lane: RequestLane = "interactive",
+  ): Promise<Result<StampedClassification>> {
+    const engine = this.#engine;
+    if (typeof engine.classify !== "function")
+      return {
+        ok: false,
+        error: { code: "unsupported_op", message: "this engine has no classify" },
+      };
+    const out = new Map<string, ClassifyResult>();
+    const todo = [...new Set(words)];
+    const batch = lane === "background" ? Math.min(this.#batch, BACKGROUND_BATCH) : this.#batch;
+    let inputsStamp: string | undefined;
+    let seenStamp = false;
+    let mixedStamp = false;
+    for (let i = 0; i < todo.length; ) {
+      if (signal?.aborted)
+        return { ok: false, error: { code: "cancelled", message: "classify cancelled" } };
+      const chunk = todo.slice(i, i + batch);
+      const r = await engine.classify(chunk, {
+        casePolicy: this.#casePolicy,
+        lane,
+        ...(languages?.length ? { languages: [...languages] } : {}),
+        ...(signal ? { signal } : {}),
+      });
+      if (!r.ok) return r;
+      if (r.value.stopReason === "cancelled")
+        return { ok: false, error: { code: "cancelled", message: "classify cancelled" } };
+      if (r.value.results.length === 0 && chunk.length > 0)
+        return {
+          ok: false,
+          error: {
+            code: "timed_out",
+            message: `classify stopped (${r.value.stopReason ?? "unknown"})`,
+          },
+        };
+      if (!seenStamp) {
+        inputsStamp = r.value.inputsStamp;
+        seenStamp = true;
+      } else if (inputsStamp !== r.value.inputsStamp) {
+        mixedStamp = true;
+      }
+      r.value.results.forEach((c, j) => {
+        const w = chunk[j];
+        if (w !== undefined) out.set(w, c);
+      });
+      i += r.value.results.length;
+    }
+    return {
+      ok: true,
+      value: { results: out, ...(!mixedStamp && inputsStamp !== undefined ? { inputsStamp } : {}) },
+    };
   }
 
   async #collectVerdicts(

@@ -1,63 +1,34 @@
-import type { CheckVerdict, Result } from "../types.ts";
-import { classifyWord, hasLetter, type WordClass } from "./word-filter.ts";
-
-/** Another language that may claim a word this language's grammar rejected: its grammar or a dictionary. */
-export interface Acceptor {
-  /** Names it in output. */
-  label: string;
-  /** The words it accepts; an error stops the run. */
-  accepts(words: readonly string[], signal?: AbortSignal): Promise<Result<ReadonlySet<string>>>;
-}
-
-export interface ClassifyDeps {
-  /** `check` under this language's grammar (distinct words, batched by the spell engine). */
-  verdicts(words: string[], signal?: AbortSignal): Promise<Result<Map<string, CheckVerdict>>>;
-  acceptors: readonly Acceptor[];
-}
+import type { ClassifyBucket } from "../types.ts";
+import type { WordClass } from "./word-filter.ts";
 
 /**
- * Classifies the words of one language whose spans route to its own grammar. Words that no grammar covers
- * (`routing` other than `own`) are not asked; `classifyGroup` is for the own ones. Only rejected words go
- * to the other languages, so the cost of "is it another language" is the rejected set, not the workspace.
- * A person's word lists are PanGloss's to apply (`wordLists`): a listed word answers `ignored` or `accepted` itself.
+ * Which Words view group a PanGloss `classify` bucket is shown in. PanGloss decides the bucket; this only groups twelve
+ * of them into the five the view has.
+ *
+ * - `accepted`, `ignored`: as PanGloss says.
+ * - `other-script`, `other-language`: another language, not a misspelling of this one.
+ * - `unknown`, `likely-typo`, `out-of-inventory`: the grammar rejected it and nothing excuses it.
+ * - `non-word`, `encoding-defect`, `wrong-script`, `mixed-script`, `incomplete`: PanGloss did not settle it as a
+ *   word of this language, so it is neither accused as unknown nor cleared.
  */
-export async function classifyOwnWords(
-  words: readonly string[],
-  deps: ClassifyDeps,
-  signal?: AbortSignal,
-): Promise<Result<Map<string, WordClass>>> {
-  const out = new Map<string, WordClass>();
-  // A word wholly in another script is PanGloss's to say (`check` answers `other-script`, which reads as "other
-  // language"; a whole-word look-alike answers `wrong-script`), so it is asked like any other (#448, PanGloss#1348).
-  // A word with no letter (digits, punctuation) is never `other-script`, so it is not asked; it stays undecided.
-  const asked = words.filter((w) => hasLetter(w));
-  const v = await deps.verdicts(asked, signal);
-  if (!v.ok) return v;
-  const rejected = asked.filter((w) => {
-    const s = v.value.get(w)?.status;
-    return s === "misspelled";
-  });
-  const claimed = new Set<string>();
-  for (const a of deps.acceptors) {
-    const open = rejected.filter((w) => !claimed.has(w));
-    if (open.length === 0) break;
-    if (signal?.aborted)
-      return { ok: false, error: { code: "cancelled", message: "word check cancelled" } };
-    const r = await a.accepts(open, signal);
-    if (!r.ok) return r;
-    for (const w of r.value) claimed.add(w);
+export function classOfBucket(bucket: ClassifyBucket): WordClass {
+  switch (bucket) {
+    case "accepted":
+      return "accepted";
+    case "ignored":
+      return "ignored";
+    case "other-script":
+    case "other-language":
+      return "other-language";
+    case "unknown":
+    case "likely-typo":
+    case "out-of-inventory":
+      return "unknown";
+    case "non-word":
+    case "encoding-defect":
+    case "wrong-script":
+    case "mixed-script":
+    case "incomplete":
+      return "undecided";
   }
-  for (const w of words) {
-    out.set(
-      w,
-      classifyWord({
-        word: w,
-        count: 0,
-        routing: "own",
-        status: v.value.get(w)?.status ?? "skipped",
-        acceptedElsewhere: claimed.has(w),
-      }),
-    );
-  }
-  return { ok: true, value: out };
 }

@@ -12,6 +12,7 @@ import type { ClassSignature, LexiconDocument } from "./roots/types.ts";
 import { joinScreens, mapScreen, QUERY_NAME, screenBatches } from "./screen.ts";
 import { mapSegment } from "./segment.ts";
 import { readyInfo, ServeClient, ServeError, type ServeResult } from "./serve-client.ts";
+import { mapClassify } from "./spell/classify-map.ts";
 import { type DictionaryPack, dictionaryArgs } from "./spell/dictionaries.ts";
 import { mapCheckReply, mapSuggest } from "./spell/map.ts";
 import { mapTextPolicy } from "./spell/text-policy-map.ts";
@@ -24,6 +25,8 @@ import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  ClassifyOptions,
+  ClassifyOutcome,
   EngineError,
   EngineState,
   GenerateOutcome,
@@ -55,7 +58,7 @@ import type {
   WordListsRequest,
   WordReadings,
 } from "./types.ts";
-import { STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
+import { CLASSIFY_MAX_WORDS, STEMS_BATCH_CAPABILITY, STEMS_MAX_WORDS } from "./types.ts";
 
 /** What the client takes of a call's options: its signal and its lane. */
 function requestOptions(opts: RequestOptions): { signal?: AbortSignal; lane?: RequestLane } {
@@ -590,6 +593,39 @@ export class ServeEngine implements PanGlossEngine {
         requestOptions(opts),
       );
       return mapCheckReply(reply, words.length);
+    } catch (e) {
+      return this.#failed(client, e);
+    }
+  }
+
+  async classify(words: string[], opts: ClassifyOptions = {}): Promise<Result<ClassifyOutcome>> {
+    if (words.length === 0) return { ok: true, value: { results: [], complete: true } };
+    if (words.length > CLASSIFY_MAX_WORDS)
+      return fail("bad_request", `classify takes at most ${CLASSIFY_MAX_WORDS} words a request`);
+    if (words.some((w) => w === "")) return fail("bad_request", "classify takes non-empty words");
+    if (opts.signal?.aborted) return fail("cancelled", "classify cancelled");
+    const ready = await this.#ready();
+    if (!ready.ok) return ready;
+    if (!supportsOp(this, "classify"))
+      return fail(
+        "unsupported_op",
+        "this PanGloss does not list classify in its ready capabilities",
+      );
+    const client = ready.value;
+    try {
+      const reply = await client.request(
+        "classify",
+        {
+          words,
+          ...(opts.languages ? { languages: opts.languages } : {}),
+          ...(opts.casePolicy ? { casePolicy: opts.casePolicy } : {}),
+          ...(opts.includeSummary ? { includeSummary: true } : {}),
+          ...(opts.similarity ? { similarity: opts.similarity } : {}),
+          ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
+        },
+        requestOptions(opts),
+      );
+      return mapClassify(reply, words.length);
     } catch (e) {
       return this.#failed(client, e);
     }

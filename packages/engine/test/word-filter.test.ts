@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   type CheckVerdict,
-  classifyOwnWords,
   classifyWord,
   compileWordPattern,
   filterUnknownWords,
@@ -171,121 +170,6 @@ describe("scripts", () => {
     expect(outsideScript("kitаbu", ["Latn"])).toBe(false); // Cyrillic а among Latin: a look-alike, not another language
     expect(outsideScript("123", ["Latn"])).toBe(false);
     expect(outsideScript("привет", [])).toBe(false);
-  });
-});
-
-describe("classifyOwnWords", () => {
-  const verdict = (status: CheckVerdict["status"]): CheckVerdict => ({ status });
-  const verdicts = (table: Record<string, CheckVerdict["status"]>) => async (words: string[]) => ({
-    ok: true as const,
-    value: new Map(words.map((w) => [w, verdict(table[w] ?? "misspelled")])),
-  });
-
-  it("asks other languages only about rejected words: an `ignored` verdict from PanGloss's word lists is class ignored and is not offered to them", async () => {
-    const asked: string[][] = [];
-    const sent: string[] = [];
-    const r = await classifyOwnWords(["nyumba", "kitabu", "livre", "kalamu", "привет", "jina"], {
-      verdicts: async (words) => {
-        sent.push(...words);
-        return verdicts({
-          nyumba: "accepted",
-          привет: "other-script",
-          kalamu: "ignored",
-          jina: "accepted",
-        })(words);
-      },
-      acceptors: [
-        {
-          label: "French",
-          async accepts(words) {
-            asked.push([...words]);
-            return { ok: true, value: new Set(words.filter((w) => w === "livre")) };
-          },
-        },
-      ],
-    });
-    if (!r.ok) throw new Error("unexpected");
-    expect(Object.fromEntries(r.value)).toEqual({
-      nyumba: "accepted",
-      kitabu: "unknown",
-      livre: "other-language",
-      kalamu: "ignored",
-      привет: "other-language",
-      jina: "accepted",
-    });
-    // The grammar is asked about every word with a letter, the ignored one included: PanGloss answers it.
-    expect(sent).toContain("kalamu");
-    expect(asked).toEqual([["kitabu", "livre"]]);
-  });
-
-  it("asks the grammar about a word wholly in another script, and reads its `other-script` as other language (#448)", async () => {
-    const sent: string[] = [];
-    const r = await classifyOwnWords(["kitabu", "привет"], {
-      verdicts: async (words) => {
-        sent.push(...words);
-        return {
-          ok: true as const,
-          value: new Map(
-            words.map((w) => [
-              w,
-              { status: w === "привет" ? ("other-script" as const) : ("misspelled" as const) },
-            ]),
-          ),
-        };
-      },
-      acceptors: [],
-    });
-    if (!r.ok) throw new Error("unexpected");
-    expect(sent).toEqual(["kitabu", "привет"]);
-    expect(r.value.get("привет")).toBe("other-language");
-    expect(r.value.get("kitabu")).toBe("unknown");
-  });
-
-  it("sends a whole-word look-alike to the grammar and leaves its wrong-script undecided, not other language (vern#198)", async () => {
-    const sent: string[] = [];
-    const r = await classifyOwnWords(["реро"], {
-      verdicts: async (words) => {
-        sent.push(...words);
-        return {
-          ok: true as const,
-          value: new Map(words.map((w) => [w, { status: "wrong-script" as const }])),
-        };
-      },
-      acceptors: [],
-    });
-    if (!r.ok) throw new Error("unexpected");
-    expect(sent).toEqual(["реро"]);
-    expect(r.value.get("реро")).toBe("undecided");
-  });
-
-  it("does not ask about a word with no letter (it is never other-script)", async () => {
-    const sent: string[] = [];
-    const r = await classifyOwnWords(["kitabu", "123", "___"], {
-      verdicts: async (words) => {
-        sent.push(...words);
-        return {
-          ok: true as const,
-          value: new Map(words.map((w) => [w, { status: "misspelled" as const }])),
-        };
-      },
-      acceptors: [],
-    });
-    if (!r.ok) throw new Error("unexpected");
-    expect(sent).toEqual(["kitabu"]);
-    expect(r.value.get("123")).toBe("undecided");
-  });
-
-  it("passes an acceptor's error on", async () => {
-    const r = await classifyOwnWords(["a"], {
-      verdicts: verdicts({}),
-      acceptors: [
-        {
-          label: "x",
-          accepts: async () => ({ ok: false, error: { code: "boom", message: "boom" } }),
-        },
-      ],
-    });
-    expect(r).toMatchObject({ ok: false, error: { code: "boom" } });
   });
 });
 
