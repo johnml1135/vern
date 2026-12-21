@@ -115,7 +115,8 @@ export function saveNotice(
 
 /**
  * Writes the items as Added stems, hands PanGloss the new lexicon (`lexicon`), then stores the grammar's fingerprint
- * from its answer in the roots file (`recordFingerprint`). A write that fails is the error; a lexicon that did not apply is in `applied`, the roots being saved.
+ * from its answer in the roots file (`recordFingerprint`). A write that fails is the error; a lexicon that did not apply (no
+ * engine included) is in `applied`, the roots being saved.
  */
 export async function saveStems(
   deps: Pick<StemStoreDeps, "engineFor"> & { store(project: string): Result<AcceptTarget> },
@@ -127,8 +128,8 @@ export async function saveStems(
   const engine = await deps.engineFor(project);
   const written = acceptRoots(target.value, items);
   if (!written.ok) return written;
-  if (!engine.ok) return engine;
-  const applied = await engine.value.lexicon(written.value.document);
+  // With no engine the roots are saved all the same: that is an answer about the lexicon, not a failed save.
+  const applied = engine.ok ? await engine.value.lexicon(written.value.document) : engine;
   if (!applied.ok) return { ok: true, value: { written: written.value, applied } };
   // The roots file carries the grammar's own fingerprint from now on (PanGloss #1129), so a reload is exact. A
   // PanGloss that sends none leaves the file as it is.
