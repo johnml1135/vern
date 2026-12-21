@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
+  classPickerFromIndex,
   extractFiles,
   ServeEngine,
   type SourceFile,
@@ -2452,6 +2453,138 @@ suite("vern integration on the tam sample", () => {
     } finally {
       rmSync(policyFile, { force: true });
       rmSync(note, { force: true });
+    }
+  });
+
+  test("Add Root on several words of the Unknown group: one class, a list to untick, and they leave Unknown (vern#541)", async function () {
+    this.timeout(900_000);
+    // Tamil strings the sample grammar does not know, and that it takes as noun stems. Said many times, they are the
+    // first rows of Unknown and next to each other.
+    const words = ["ரொட்டா", "கடிகாரன்ப", "மிளகூ", "பலகூடு"];
+    const dir = join(m.workspace, "bulk-541");
+    const rootsFile = join(m.workspace, ".pangloss", "roots.ta.json");
+    const before = existsSync(rootsFile) ? readFileSync(rootsFile) : undefined;
+    rmSync(rootsFile, { force: true });
+    const stepAside = ["vern.rootFinder", "vern.buildWord"];
+    const stems = (): string[] =>
+      existsSync(rootsFile)
+        ? (JSON.parse(readFileSync(rootsFile, "utf8")).entries as { stem: string }[])
+            .map((e) => e.stem)
+            .sort()
+        : [];
+    const unknown = () =>
+      api
+        .wordsView()
+        .languages.flatMap((l) =>
+          l.groups
+            .filter((g) => g.key === "unknown")
+            .flatMap((g) =>
+              g.words.map((row) => ({ kind: "word", project: l.project, group: g.key, row })),
+            ),
+        );
+    const nodeOf = (word: string) => unknown().find((n) => n.row.word === word);
+    try {
+      mkdirSync(dir, { recursive: true });
+      // Not opened in an editor: an open file would start a spell check of it.
+      writeFileSync(
+        join(dir, "new-words.txt"),
+        words.map((w, i) => `${w} `.repeat(400 - i)).join("\n"),
+      );
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand("workbench.action.closePanel");
+      for (const id of stepAside) await vscode.commands.executeCommand(`${id}.removeView`);
+      await vscode.commands.executeCommand("vern.words.refresh");
+      await until(
+        () => api.wordsScans().settled && words.every((w) => nodeOf(w) !== undefined),
+        "the new words to be listed under Unknown",
+        300_000,
+      );
+      const project = nodeOf(words[0] as string)?.project;
+      assert.ok(project);
+      // The class picker lists the project's classes in this order; "Noun" is chosen with the arrow keys.
+      const index = api.getIndex();
+      assert.ok(index);
+      const noun = classPickerFromIndex(index, "en").findIndex((c) => c.label === "Noun");
+      assert.ok(noun >= 0, "the sample has a Noun class");
+      const chooseNoun = async () => {
+        for (let i = 0; i < noun; i++)
+          await vscode.commands.executeCommand("workbench.action.quickOpenSelectNext");
+        await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      };
+
+      await vscode.commands.executeCommand("vern.words.reveal", { project, word: words[0] });
+      for (let i = 1; i < words.length; i++) {
+        // The revealed word is expanded, so its reason and file lines are collapsed away before stepping down.
+        if (i === 1) await vscode.commands.executeCommand("list.collapse");
+        await vscode.commands.executeCommand("list.expandSelectionDown");
+      }
+      await until(
+        () => api.wordsSelection().length === words.length,
+        `the four words to be selected, not ${api.wordsSelection().join()}`,
+        10_000,
+      );
+      assert.deepStrictEqual([...api.wordsSelection()].sort(), [...words].sort());
+      await takeScreenshot("words-add-roots-select", { theme: "both", settleMs: 2500 });
+
+      // What a right-click on a selected row passes: the row, and every selected row.
+      const rows = words.map((w) => nodeOf(w));
+      const adding = vscode.commands.executeCommand<{ added: string[]; refused: unknown[] }>(
+        "vern.words.addRoot",
+        rows[0],
+        rows,
+      );
+      await sleep(2000);
+      await takeScreenshot("words-add-roots-class", { theme: "both", settleMs: 1500 });
+      await chooseNoun();
+      await sleep(1500);
+      assert.deepStrictEqual(stems(), [], "nothing is written before the list is confirmed");
+      await takeScreenshot("words-add-roots-confirm", { theme: "both", settleMs: 1500 });
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      const outcome = await adding;
+      assert.deepStrictEqual(outcome?.refused, []);
+      assert.deepStrictEqual([...(outcome?.added ?? [])].sort(), [...words].sort());
+      assert.deepStrictEqual(stems(), [...words].sort());
+      await until(
+        () => api.wordsView().status === "done" && words.every((w) => nodeOf(w) === undefined),
+        "the added words to leave Unknown",
+        120_000,
+      );
+      // The toast has timed out by now; the notification list still holds the summary.
+      await vscode.commands.executeCommand("notifications.showList");
+      await takeScreenshot("words-add-roots-done", {
+        theme: "both",
+        settleMs: 2500,
+        keepNotifications: true,
+      });
+
+      // Escape at the list adds nothing.
+      await vscode.commands.executeCommand("notifications.clearAll");
+      await vscode.commands.executeCommand("notifications.hideList");
+      const [a, b] = unknown();
+      assert.ok(a && b, "other unknown words remain");
+      const dropped = vscode.commands.executeCommand("vern.words.addRoot", a, [a, b]);
+      await sleep(2000);
+      await chooseNoun();
+      await sleep(1500);
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      assert.strictEqual(await dropped, undefined);
+      assert.deepStrictEqual(stems(), [...words].sort());
+
+      // One selected word takes Add Root's own path, with a row as the Words view made it (its project is the cached copy).
+      const single = vscode.commands.executeCommand("vern.words.addRoot", a, [a]);
+      await sleep(2000);
+      await chooseNoun();
+      await single;
+      assert.deepStrictEqual(stems(), [...words, a.row.word].sort());
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      rmSync(dir, { recursive: true, force: true });
+      if (before) writeFileSync(rootsFile, before);
+      else rmSync(rootsFile, { force: true });
+      await vscode.commands.executeCommand("vscode.moveViews", {
+        viewIds: stepAside,
+        destinationId: "workbench.view.extension.vern",
+      });
     }
   });
 });

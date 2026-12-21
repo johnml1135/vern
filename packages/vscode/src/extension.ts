@@ -28,6 +28,7 @@ import type {
   SelectionState,
 } from "@vern/ui/host";
 import * as vscode from "vscode";
+import type { StemStoreDeps } from "./added-stems.ts";
 import {
   anyInside,
   listUnpackedBackups,
@@ -153,6 +154,8 @@ export interface VernApi {
   wordsView(): WordsView;
   /** The Words view's message line (the share, the language and the filter, then what the scan covered; #378). */
   wordsMessage(): string | undefined;
+  /** The words of the Words view's selected rows. For tests. */
+  wordsSelection(): string[];
   /** Reads of the workspace the Words view began (whole and patched), and whether it is stale while hidden. For tests (#470). */
   wordsScans(): {
     full: number;
@@ -789,6 +792,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     requestsFor: (tags, defaultTag) => textPolicyFor(tags, defaultTag),
     log: (line) => output.appendLine(line),
   });
+  const stemStore: StemStoreDeps = {
+    workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+    nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
+    indexOf: (p) => grammarOf(p)?.index,
+    sourceOf: (p) =>
+      session.project?.cachedPath === p
+        ? session.project.sourcePath
+        : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
+    engineFor: (p) => engineFor(p),
+  };
   const spell = registerSpell(context, {
     shown,
     keyboard: spellKeyboard,
@@ -810,16 +823,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         return engine ? [{ project: c.project, engine, vernacular: c.vernacular }] : [];
       }),
     panglossBinary: () => resolveBinary(() => panGloss.resolution()),
-    addedStems: {
-      workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
-      nameOf: (p) => grammarOf(p)?.name ?? basename(p, ".fwdata"),
-      indexOf: (p) => grammarOf(p)?.index,
-      sourceOf: (p) =>
-        session.project?.cachedPath === p
-          ? session.project.sourcePath
-          : extraProjects.find((x) => x.handle.cachedPath === p)?.source,
-      engineFor: (p) => engineFor(p),
-    },
+    addedStems: stemStore,
     onEngineChange: spellChanged.event,
     log: (line) => output.appendLine(line),
   });
@@ -1195,7 +1199,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       )?.[0]?.fsPath,
   };
 
+  const roots = registerRoots(context, {
+    index: () => session.index,
+    projectPath: project,
+    cachedPath,
+    stems: stemStore,
+    lexiconTaken: (p) => lexiconNotices.set(p, undefined),
+  });
+
   const words = registerWords(context, {
+    addRoots: roots.addMany,
     chosen: isChosen,
     search,
     languages,
@@ -1213,8 +1226,6 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
 
   registerWordReport(context, { words, search, log: (line) => output.appendLine(line) });
-
-  registerRoots(context, { index: () => session.index, projectPath: project, cachedPath });
 
   const rootFinder = registerRootFinder(context, {
     words,
@@ -1264,6 +1275,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     },
     wordsView: () => words.controller.view(),
     wordsMessage: () => words.message() as string | undefined,
+    wordsSelection: () => words.selected(),
     wordsScans: () => words.scanCounts(),
     wordFlags: (project, word) => {
       const lang = words.controller.view().languages.find((l) => l.project === project);

@@ -78,6 +78,17 @@ function whyInactive(diagnostic: string): string {
   return diagnostic;
 }
 
+const whyAll = (diagnostics: readonly string[]) =>
+  [...new Set(diagnostics.map(whyInactive))].join(", ");
+
+/** Why PanGloss cannot use one entry of the lexicon it was sent, or undefined when it can. */
+export function inactiveReason(report: LexiconReport, id: string): string | undefined {
+  if (!report.inactiveEntries.includes(id)) return undefined;
+  const found = report.inactive.find((i) => i.id === id);
+  // The detailed list stops at 100 entries.
+  return found ? whyAll(found.diagnostics) : "PanGloss gave no reason for this one";
+}
+
 /**
  * What to tell the person when PanGloss holds stems it cannot use: which, why, and what to do. Undefined when every
  * stem is usable. A superseded stem is now in the official lexicon, not a failure, and is not listed.
@@ -85,9 +96,7 @@ function whyInactive(diagnostic: string): string {
 export function inactiveNotice(report: LexiconReport): string | undefined {
   const total = report.inactiveEntries.length;
   if (total === 0) return undefined;
-  const list = report.inactive.map(
-    (i) => `${i.stem} (${[...new Set(i.diagnostics.map(whyInactive))].join(", ")})`,
-  );
+  const list = report.inactive.map((i) => `${i.stem} (${whyAll(i.diagnostics)})`);
   const more = total - report.inactive.length;
   if (more > 0) list.push(`and ${more} more`);
   return `PanGloss cannot use ${total} of your added stems: ${list.join(", ")}. They add no root until the grammar has the class or you fix or remove them (Edit added words).`;

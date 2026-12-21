@@ -46,7 +46,7 @@ export {
   type ReconciliationReport,
   reconcile,
 } from "./reconcile.ts";
-export { inactiveNotice, mapLexicon, refusalNotice } from "./report.ts";
+export { inactiveNotice, inactiveReason, mapLexicon, refusalNotice } from "./report.ts";
 export {
   fieldWorksLocationProblem,
   readRoots,

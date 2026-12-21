@@ -67,6 +67,7 @@ import {
   rowFlags,
   whyLines,
 } from "../words-why.ts";
+import type { RootsFeature } from "./roots.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
 import { applyScriptFix } from "./words-fix-apply.ts";
@@ -89,6 +90,9 @@ export interface WordsDeps {
     spellEngine(project: string): Promise<SpellEngine | undefined>;
     ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
     onIgnoreChanged: vscode.Event<string>;
+    /** Forget old verdicts and check the open files again, after the grammar took new roots. */
+    clearCaches(): void;
+    refreshAll(): Promise<void>;
   };
   /** Languages with an installed Hunspell pack, and whether the loaded PanGloss takes them. */
   dictionaryTags(): string[];
@@ -96,6 +100,8 @@ export interface WordsDeps {
   /** PanGloss's restarts: `epoch` moves at each one, `settled` resolves when none is under way. */
   engine: { epoch(): number; settled(): Promise<void> };
   onProjectChanged: vscode.Event<void>;
+  /** Add Root for several rows at once (vern#541). */
+  addRoots: RootsFeature["addMany"];
   /** Whether a project is chosen; with none the view reads nothing and shows its first-use text (#494). */
   chosen(): boolean;
   log(line: string): void;
@@ -105,6 +111,8 @@ export interface WordsFeature {
   controller: WordsController;
   /** The view's message line, which carries the known share, the language and the filter (#354, #378). For tests. */
   message(): string | undefined;
+  /** The words of the selected word rows of the tree. For tests. */
+  selected(): string[];
   /**
    * Another controller over the same reading (workspace scan, verdicts, other languages, ignore lists) with its
    * own filter, for views that count words their own way (the Root finder). `changed` is called as it moves.
@@ -594,6 +602,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const treeView = vscode.window.createTreeView<Node>(WORDS_VIEW, {
     treeDataProvider: tree,
     showCollapseAll: true,
+    canSelectMany: true,
   });
 
   const spellOn = () =>
@@ -927,12 +936,32 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     vscode.commands.registerCommand("vern.words.ignoreWord", (n?: Node) =>
       decide(n, "vern.spell.ignoreWord"),
     ),
-    vscode.commands.registerCommand("vern.words.addRoot", (n?: Node) => {
-      if (n?.kind !== "word" || !n.project) return undefined;
-      return vscode.commands.executeCommand("vern.addRoot", {
-        stem: n.row.word,
-        project: n.project,
-      });
+    // VS Code passes the clicked row and, when it is part of a selection, every selected row.
+    vscode.commands.registerCommand("vern.words.addRoot", async (n?: Node, selection?: Node[]) => {
+      const nodes = selection?.length ? selection : n ? [n] : [];
+      const unknown = nodes.flatMap((r) =>
+        r.kind === "word" &&
+        r.project &&
+        rowFlags(r.project, r.group, r.row.verdict).includes("vern.unknownWord")
+          ? [{ word: r.row.word, project: r.project }]
+          : [],
+      );
+      const first = unknown[0];
+      if (!first) return undefined;
+      if (unknown.length === 1)
+        return vscode.commands.executeCommand("vern.addRoot", {
+          stem: first.word,
+          project: first.project,
+        });
+      const outcome = await deps.addRoots(unknown, nodes.length - unknown.length);
+      // A new root can make other forms parse too, so every class is read again, once for the whole batch.
+      if (outcome) {
+        deps.spell.clearCaches();
+        void deps.spell.refreshAll();
+        guarded.forget();
+        await controller.load();
+      }
+      return outcome;
     }),
     // Changes a wrong-script word to the word PanGloss gave as its fix, in every file the scan found it in, after a preview
     // of the places (vern#538). With no fix in the verdict there is nothing to do. Returns the outcome for tests.
@@ -970,6 +999,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   return {
     controller,
     message: () => treeView.message,
+    selected: () => treeView.selection.flatMap((n) => (n.kind === "word" ? [n.row.word] : [])),
     scanStale: (stamp) => stamp.generation !== shared.generation,
     async provenance() {
       const cfg = vscode.workspace.getConfiguration("vern");
