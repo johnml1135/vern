@@ -1,7 +1,7 @@
 import type { WordVerdict, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import { bucketChoices, bucketSummary, bucketTotals, WordsController } from "./words-controller.ts";
-import { copyText } from "./words-why.ts";
+import { copyReasonList, copyText } from "./words-why.ts";
 
 const occ = (count: number, files = 1) => ({
   occurrences: [],
@@ -54,8 +54,8 @@ describe("bucket counts and filter (vern#540)", () => {
     const c = await loaded();
     const groups = c.view().languages[0]?.groups ?? [];
     const other = groups.find((g) => g.key === "other-language");
-    expect(other?.buckets).toEqual([{ label: "another script", words: 2 }]);
-    expect(bucketSummary(other?.buckets ?? [])).toBe("Another script: 2 words");
+    expect(other?.buckets).toEqual([{ label: "another script", words: 2, tokens: 6 }]);
+    expect(bucketSummary(other?.buckets ?? [])).toBe("Another script: 2 words, 6 tokens");
     const totals = bucketTotals(c.view().languages);
     expect(totals.map((b) => [b.label, b.words])).toEqual([
       ["another script", 2],
@@ -89,7 +89,7 @@ describe("reason picker items", () => {
       "Letters the grammar lacks",
     ]);
     expect(items[1]?.bucket).toBe("another script");
-    expect(items[1]?.description).toBe("2 words (counts so far: still checking)");
+    expect(items[1]?.description).toBe("2 words, 6 tokens (counts so far: still checking)");
     expect(bucketChoices(totals, undefined, false)[0]?.label).toBe("$(check) Every reason");
   });
 });
@@ -113,5 +113,16 @@ describe("copy a word's reason (vern#539)", () => {
       "Rule id: policy.urls",
       "Rule: Web addresses",
     ]);
+  });
+});
+
+describe("copy the words of one reason (vern#545)", () => {
+  it("puts one tab-separated line per shown word: word, reason, bucket id, rule id, tokens", async () => {
+    const c = await loaded();
+    c.setBucket("another script");
+    const rows = (c.view().languages[0]?.groups ?? []).flatMap((g) => g.words);
+    expect(copyReasonList(rows)).toBe(
+      "abc\tAnother script\tother-script\t\t4\nxyz\tAnother script\tother-script\t\t2",
+    );
   });
 });

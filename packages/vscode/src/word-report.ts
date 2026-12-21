@@ -14,6 +14,7 @@ import {
   type WorkspaceWords,
 } from "@vern/engine";
 import type { SharedScan, WordsController, WordsDeps, WordsView } from "./words-controller.ts";
+import { bucketName, bucketText } from "./words-why.ts";
 
 /** What `provenanceOf` reads of one loaded project: its engine's ready state and the lists that change its verdicts. */
 export interface ProvenanceProject {
@@ -211,6 +212,12 @@ export function reportInputOf(controller: WordsController, scope: string): Repor
           count: w.count,
           places: (found?.occurrences ?? []).slice(0, REPORT_PLACES),
           files: found?.perFile ?? new Map<string, number>(),
+          // PanGloss's own verdict, worded as the Words view words it (vern#544).
+          reason: {
+            label: bucketName(bucketText(w.verdict)),
+            bucket: w.verdict.futureBucket ?? w.verdict.bucket,
+            ...(w.verdict.ruleId ? { ruleId: w.verdict.ruleId } : {}),
+          },
         };
       }),
     ),

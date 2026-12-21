@@ -277,12 +277,63 @@ describe("word report provenance, coverage and counts (#220, #223)", () => {
       .trimEnd()
       .split("\n")
       .map((l) => l.split("\t"));
-    expect(rows[0]).toEqual(["language", "word", "status", "tokens", "files"]);
+    expect(rows[0]).toEqual([
+      "language",
+      "word",
+      "status",
+      "reason",
+      "bucket",
+      "rule id",
+      "tokens",
+      "files",
+    ]);
     expect(rows.filter((r) => r[2] === "unknown")).toHaveLength(5000);
     expect(new Set(rows.filter((r) => r[2] === "unknown").map((r) => r[1])).size).toBe(5000);
     // Most frequent first: tokens are 1..3 per word.
-    expect(rows[1]?.[3]).toBe("3");
-    expect(rows.at(-1)?.[3]).toBe("1");
+    expect(rows[1]?.[6]).toBe("3");
+    expect(rows.at(-1)?.[6]).toBe("1");
+  });
+
+  it("gives the reason, bucket and rule id of each word, and words and tokens per reason (vern#544)", () => {
+    const why = (label: string, bucket: string, ruleId?: string): ReportWord["reason"] => ({
+      label,
+      bucket,
+      ...(ruleId ? { ruleId } : {}),
+    });
+    const a = {
+      ...w("abc", "other-language", [["f", 0]], 4),
+      reason: why("Another script", "other-script"),
+    };
+    const b = {
+      ...w("xyz", "other-language", [["f", 1]], 2),
+      reason: why("Another script", "other-script"),
+    };
+    const c = {
+      ...w("u@v.w", "ignored", [["f", 2]], 1),
+      reason: why("Not a word (a policy rule)", "non-word", "policy.emails"),
+    };
+    const none = w("plain", "accepted", [["f", 3]], 5);
+    const inp = { languages: [lang("L", [a, b, c, none])] };
+    const rows = buildWordCountsTsv(inp)
+      .trimEnd()
+      .split("\n")
+      .map((l) => l.split("\t"));
+    expect(rows.find((r) => r[1] === "u@v.w")?.slice(2)).toEqual([
+      "ignored",
+      "Not a word (a policy rule)",
+      "non-word",
+      "policy.emails",
+      "1",
+      "1",
+    ]);
+    expect(rows.find((r) => r[1] === "plain")?.slice(3, 6)).toEqual(["", "", ""]);
+    const md = buildWordReport({ scope: "workspace", ...inp });
+    expect(md).toContain("## Reasons");
+    expect(md).toContain("| Another script | 2 | 6 |");
+    expect(md).toContain("| Not a word (a policy rule) | 1 | 1 |");
+    expect(buildWordReport({ scope: "workspace", languages: [lang("L", [none])] })).not.toContain(
+      "## Reasons",
+    );
   });
 
   it("keeps a tab or newline in a word from breaking a row", () => {

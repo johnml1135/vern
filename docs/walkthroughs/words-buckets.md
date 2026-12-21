@@ -41,7 +41,7 @@ Letters a, h, e, d are in the Latin script
 
 ## 3. Count by reason and show one
 
-Point at a group (**Unknown**, **Other language**...) to see its words per reason in the tooltip, for example `Another script: 12 words; Letters the grammar lacks: 3 words`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word count; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
+Point at a group (**Unknown**, **Other language**...) to see its words and tokens per reason in the tooltip, for example `Another script: 12 words, 40 tokens; Letters the grammar lacks: 3 words, 5 tokens`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word and token counts; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
 
 ![The reason picker in the light theme: one line per reason with its word count](img/words-bucket-picker.light.png)
 
@@ -55,6 +55,20 @@ Point at a group (**Unknown**, **Other language**...) to see its words per reaso
 
 - The picker lists only reasons that have words after the text filter and the language choice.
 - A reason is shown in the words of the row (`another script`), the same words as after the word's name in the tree, with a capital.
+
+### Copy the words of one reason
+
+While a reason filter is on, a second button appears in the title bar (**Vern: Copy Words of This Reason**, the clipboard icon). It copies every word the view shows, one line per word, tab-separated so a spreadsheet takes the columns: the word, the reason, PanGloss's bucket id, the rule id (empty when there is none) and the tokens.
+
+```
+ahead	Another script	other-script		3
+```
+
+The list is exactly the shown words: the text filter and the language choice apply, and the order is the tree's (most tokens first). Without a reason filter the command says to choose a reason first.
+
+## Share or sort by reason: the word report
+
+**Vern: Word Report** now has a `## Reasons` table (reason, words, tokens; PanGloss's reasons, biggest first) and a Reason column in its top-words table. **Save Word Report Counts as TSV** has the columns `language, word, status, reason, bucket, rule id, tokens, files`, so a linguist can sort or filter a whole project by reason in a spreadsheet. The report reads PanGloss's verdicts as the Words view holds them; it does not bucket anything itself.
 
 ## 4. Decide
 
@@ -88,7 +102,7 @@ At the keyboard: checking what the grammar and policy do. The bucket and the let
 
 ### Academic
 
-At the keyboard: counting and citing. She copies a word's reason and evidence, and sees the words per reason. The counts are words, not tokens, in the picker and tooltip (gap 6); the word report has no per-reason column yet (gap 7).
+At the keyboard: counting and citing. She copies a word's reason and evidence, sees words and tokens per reason in the picker and tooltip, and gets a Reason column and per-reason totals in the word report and its TSV (vern#544). She copies a whole reason's list from the title bar (vern#545).
 
 ### Persona gaps
 
@@ -97,6 +111,9 @@ At the keyboard: counting and citing. She copies a word's reason and evidence, a
 3. ~~Copy a word's reason~~ Done (vern#539): the copy action.
 4. ~~Counts per bucket and a filter~~ Done (vern#540).
 5. **Add Root** asks for the class once per word; adding many roots is slow, and there is no gloss field here.
-6. The counts under a group are in its tooltip and the picker, not a visible row, and are words (tokens are not given per reason). A visible count row wants a design decision.
-7. The word report and its TSV have no reason column or per-reason count.
-8. Copy is one word at a time; there is no "copy every word of this reason" for a list.
+6. The counts under a group are in its tooltip and the picker, not a visible row. A visible count row wants a design decision. (Tokens per reason: done, vern#544.)
+7. ~~The word report and its TSV have no reason column or per-reason count~~ Done (vern#544).
+8. ~~Copy is one word at a time~~ Done (vern#545): Copy Words of This Reason.
+9. The copied list has no header row and no word list of the files; a consultant who wants places must use the word report. The list is tab-separated only; there is no "copy as Markdown" or file save.
+10. The word report's Markdown lists reasons over all languages together; a per-language reason table is not there (the TSV has the language column).
+11. The copy button appears only with a reason filter on; a linguist who has not found the filter will not find it. Gap 6's count row would also help here.

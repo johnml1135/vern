@@ -57,7 +57,14 @@ import {
   type WordsFilter,
 } from "../words-controller.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
-import { bucketNote, copyText, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
+import {
+  bucketNote,
+  copyReasonList,
+  copyText,
+  policyKeyOf,
+  rowFlags,
+  whyLines,
+} from "../words-why.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
 
@@ -618,6 +625,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       "vern.words.filtered",
       filter.text !== "" || v.bucket !== undefined,
     );
+    void vscode.commands.executeCommand(
+      "setContext",
+      "vern.words.reasonFiltered",
+      v.bucket !== undefined,
+    );
   }
 
   const apply = () => controller.setFilter(filterPattern(filter));
@@ -848,6 +860,27 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       if (!found) return;
       await vscode.env.clipboard.writeText(copyText(found.word, found, found.verdict));
     }),
+    // Copy the shown words of the reason filter, one per line (vern#545). Returns the text for tests.
+    vscode.commands.registerCommand(
+      "vern.words.copyReason",
+      async (): Promise<string | undefined> => {
+        if (controller.bucket === undefined) {
+          void vscode.window.showInformationMessage(
+            "Vern: choose a reason first (Filter Words by Reason), then copy its words.",
+          );
+          return undefined;
+        }
+        const rows = visibleLanguages(controller.view().languages, language).flatMap((l) =>
+          l.groups.flatMap((g) => g.words),
+        );
+        const text = copyReasonList(rows);
+        await vscode.env.clipboard.writeText(text);
+        void vscode.window.showInformationMessage(
+          `Vern: copied ${plural(rows.length, "word")} of one reason.`,
+        );
+        return text;
+      },
+    ),
     vscode.commands.registerCommand("vern.words.language", async (arg?: { key?: string }) => {
       const choices = languageChoices(controller.view().languages, language);
       const key =

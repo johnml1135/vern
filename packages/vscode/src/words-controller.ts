@@ -94,6 +94,8 @@ export function placesOf(found: WordformOccurrences): PlaceRow[] {
 export interface BucketCount {
   label: string;
   words: number;
+  /** Tokens in those words (vern#544). */
+  tokens: number;
 }
 
 export interface GroupView {
@@ -107,17 +109,22 @@ export interface GroupView {
 }
 
 /** Adds a word to a bucket tally. */
-function tally(into: Map<string, BucketCount>, label: string): void {
-  const b = into.get(label) ?? { label, words: 0 };
+function tally(into: Map<string, BucketCount>, label: string, tokens: number): void {
+  const b = into.get(label) ?? { label, words: 0, tokens: 0 };
   b.words += 1;
+  b.tokens += tokens;
   into.set(label, b);
 }
+
+/** "12 words, 40 tokens": the words and the tokens of a reason. */
+const countText = (b: BucketCount): string =>
+  `${plural(b.words, "word")}, ${plural(b.tokens, "token")}`;
 
 /** The bucket counts as the group tooltip shows them: "Another script: 5 words; Letters the grammar lacks: 3 words", biggest first. */
 export function bucketSummary(buckets: readonly BucketCount[]): string {
   return [...buckets]
     .sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1))
-    .map((b) => `${bucketName(b.label)}: ${plural(b.words, "word")}`)
+    .map((b) => `${bucketName(b.label)}: ${countText(b)}`)
     .join("; ");
 }
 
@@ -132,7 +139,7 @@ export function bucketChoices(
     { label: `${mark(current === undefined)}Every reason`, bucket: null },
     ...totals.map((b) => ({
       label: `${mark(current === b.label)}${bucketName(b.label)}`,
-      description: `${plural(b.words, "word")}${stillChecking ? " (counts so far: still checking)" : ""}`,
+      description: `${countText(b)}${stillChecking ? " (counts so far: still checking)" : ""}`,
       bucket: b.label,
     })),
   ];
@@ -144,8 +151,9 @@ export function bucketTotals(languages: readonly LanguageView[]): BucketCount[] 
   for (const l of languages)
     for (const g of l.groups)
       for (const b of g.buckets) {
-        const t = into.get(b.label) ?? { label: b.label, words: 0 };
+        const t = into.get(b.label) ?? { label: b.label, words: 0, tokens: 0 };
         t.words += b.words;
+        t.tokens += b.tokens;
         into.set(b.label, t);
       }
   return [...into.values()].sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1));
@@ -771,7 +779,7 @@ export class WordsController {
         if (!verdict || !c || (test.ok && !test.value(word))) continue;
         const group = by.get(c) as GroupView;
         const label = bucketText(verdict);
-        tally(tallies.get(c) as Map<string, BucketCount>, label);
+        tally(tallies.get(c) as Map<string, BucketCount>, label, occ.count);
         if (this.#bucket !== undefined && label !== this.#bucket) continue;
         group.words.push({ word, count: occ.count, files: occ.perFile.size, verdict });
         group.tokens += occ.count;

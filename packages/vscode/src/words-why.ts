@@ -218,3 +218,25 @@ export function copyText(
 export function bucketName(label: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
+
+/**
+ * Every shown word of one reason for the clipboard (vern#545): one line per word, tab-separated so a spreadsheet takes it
+ * in columns: the word, PanGloss's reason as the view words it, its bucket id, its rule id (empty when none) and the
+ * tokens. Nothing is worked out here: each cell is PanGloss's verdict or the scan's count.
+ */
+export function copyReasonList(
+  rows: readonly { word: string; count: number; verdict: WordVerdict }[],
+): string {
+  const cell = (s: string) => s.replace(/[\t\r\n]+/g, " ");
+  return rows
+    .map((r) =>
+      [
+        cell(r.word),
+        bucketName(bucketText(r.verdict)),
+        r.verdict.futureBucket ?? r.verdict.bucket,
+        r.verdict.ruleId ?? "",
+        String(r.count),
+      ].join("\t"),
+    )
+    .join("\n");
+}

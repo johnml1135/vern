@@ -25,7 +25,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
-import { bucketText } from "../../src/words-why.ts";
+import { bucketName, bucketText } from "../../src/words-why.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
@@ -1299,10 +1299,85 @@ suite("vern integration on the tam sample", () => {
       api.wordsView().languages.every((l) => l.groups.every((g) => g.words.length > 0)),
       "groups the reason filter leaves empty are not listed",
     );
+    // Copy Words of This Reason puts exactly the shown words on the clipboard, one per line (#545).
+    await vscode.env.clipboard.writeText("");
+    await vscode.commands.executeCommand("vern.words.copyReason");
+    const copiedList = (await vscode.env.clipboard.readText()).split("\n");
+    assert.deepStrictEqual(
+      copiedList.map((l) => l.split("\t")[0]),
+      filtered.map((r) => r.word),
+      "the clipboard holds the shown words, in the order shown",
+    );
+    for (const [i, line] of copiedList.entries()) {
+      const [word, reason, bucket, , tokens] = line.split("\t");
+      const row = filtered[i];
+      assert.strictEqual(reason, "Another script", `reason of ${word}`);
+      assert.strictEqual(bucket, "other-script", `bucket id of ${word}`);
+      assert.strictEqual(tokens, String(row?.count), `tokens of ${word}`);
+    }
     // Clear Words Filter clears the reason filter too (a reason alone has its clear button).
     await vscode.commands.executeCommand("vern.words.clearFilter");
     assert.strictEqual(api.wordsView().bucket, undefined, "clear removes the reason filter");
     await until(() => rowsOf().length === allRows.length, "every bucket to show again", 10_000);
+
+    // The word report carries the reason of each word and per-reason totals that match the view (#544).
+    const viewTotals = new Map<string, { words: number; tokens: number }>();
+    for (const r of allRows) {
+      const label = bucketName(bucketText(r.verdict));
+      const t = viewTotals.get(label) ?? { words: 0, tokens: 0 };
+      t.words += 1;
+      t.tokens += r.count;
+      viewTotals.set(label, t);
+    }
+    const reportMd = await vscode.commands.executeCommand<string>("vern.wordReport", {
+      scope: { kind: "workspace" },
+      morpheme: "",
+    });
+    const reasonSection = reportMd?.split("## Reasons")[1]?.split("\n## ")[0] ?? "";
+    const reported = new Map<string, { words: number; tokens: number }>();
+    for (const line of reasonSection.split("\n")) {
+      const cells = line.split("|").map((c) => c.trim());
+      if (cells.length >= 4 && /^\d+$/.test(cells[2] ?? ""))
+        reported.set(cells[1] ?? "", { words: Number(cells[2]), tokens: Number(cells[3]) });
+    }
+    assert.deepStrictEqual(
+      reported,
+      viewTotals,
+      "the report's words and tokens per reason match the view",
+    );
+    assert.ok(reported.size > 1, "several reasons in the report");
+    const tsvPath = join(tmpdir(), `vern-counts-${process.pid}.tsv`);
+    await vscode.commands.executeCommand("vern.wordReport.saveCounts", {
+      target: vscode.Uri.file(tsvPath),
+    });
+    const tsvRows = readFileSync(tsvPath, "utf8")
+      .replace(/^\uFEFF/, "")
+      .trimEnd()
+      .split("\n")
+      .map((l) => l.split("\t"));
+    rmSync(tsvPath, { force: true });
+    assert.deepStrictEqual(tsvRows[0], [
+      "language",
+      "word",
+      "status",
+      "reason",
+      "bucket",
+      "rule id",
+      "tokens",
+      "files",
+    ]);
+    const bucketOfWord = new Map(allRows.map((r) => [r.word, r.verdict.bucket]));
+    const tsvWords = tsvRows.slice(1).filter((r) => bucketOfWord.has(r[1] ?? ""));
+    assert.strictEqual(
+      tsvWords.length,
+      allRows.length,
+      "the TSV has a row for every word of the view",
+    );
+    for (const r of tsvWords) {
+      assert.strictEqual(r[4], bucketOfWord.get(r[1] ?? ""), `bucket id of ${r[1]}`);
+      assert.ok((r[3] ?? "") !== "", `reason of ${r[1]}`);
+    }
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: stepAside,
       destinationId: "workbench.view.extension.vern",

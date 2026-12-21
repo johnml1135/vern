@@ -226,6 +226,11 @@
         "icon": "$(copy)"
       },
       {
+        "command": "vern.words.copyReason",
+        "title": "Vern: Copy Words of This Reason",
+        "icon": "$(clippy)"
+      },
+      {
         "command": "vern.words.language",
         "title": "Vern: Choose Words Language",
         "icon": "$(globe)"
@@ -761,6 +766,11 @@
           "command": "vern.words.bucket",
           "when": "view == vern.words",
           "group": "navigation@3"
+        },
+        {
+          "command": "vern.words.copyReason",
+          "when": "view == vern.words && vern.words.reasonFiltered",
+          "group": "navigation@3.5"
         },
         {
           "command": "vern.words.language",

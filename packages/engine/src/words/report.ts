@@ -14,6 +14,8 @@ export interface ReportWord {
   places: readonly { path: string; line: number }[];
   /** Tokens per file, exact. */
   files: ReadonlyMap<string, number>;
+  /** PanGloss's reason for the class (vern#544): its bucket as the Words view words it, its id and rule id. Absent when unknown. */
+  reason?: { label: string; bucket: string; ruleId?: string };
 }
 
 export interface ReportLanguage {
@@ -235,6 +237,30 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     "",
   );
 
+  // Words and tokens per PanGloss reason, from the verdicts the host holds (vern#544); none are worked out here.
+  const reasons = new Map<string, { words: number; tokens: number }>();
+  for (const w of all) {
+    if (!w.reason) continue;
+    const r = reasons.get(w.reason.label) ?? { words: 0, tokens: 0 };
+    r.words += 1;
+    r.tokens += w.count;
+    reasons.set(w.reason.label, r);
+  }
+  if (reasons.size > 0) {
+    out.push("## Reasons", "");
+    out.push(
+      "PanGloss's reason for each word's place. The counts are words and tokens.",
+      "",
+      ...table(
+        ["Reason", "Words", "Tokens"],
+        [...reasons]
+          .sort((a, b) => b[1].words - a[1].words || (a[0] < b[0] ? -1 : 1))
+          .map(([label, r]) => [label, r.words, r.tokens]),
+      ),
+      "",
+    );
+  }
+
   // Per file, from each word's exact per-file counts.
   const files = new Map<string, Map<WordClass, number>>();
   for (const w of all)
@@ -285,13 +311,14 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     out.push(`### ${l.label}`, "");
     out.push(
       ...table(
-        ["Word", "Tokens", "Status"],
+        ["Word", "Tokens", "Status", ...(reasons.size > 0 ? ["Reason"] : [])],
         top.map((w) => [
           code(w.word),
           w.count,
           CLASSES.find((c) => c.key === w.cls)?.label ?? w.cls,
+          ...(reasons.size > 0 ? [w.reason?.label ?? ""] : []),
         ]),
-        [0, 2],
+        [0, 2, 3],
       ),
       "",
     );
@@ -338,13 +365,24 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
 const tsvCell = (v: string | number) => formulaSafe(String(v)).replace(/[\t\r\n]+/g, " ");
 
 /**
- * Every word of every language with its status, tokens and files, one row each (#223): the full counts the
+ * Every word of every language with its status, PanGloss's reason, tokens and files, one row each (#223): the full counts the
  * Markdown cuts to a few lines. Language by language, most frequent first.
  */
 export function buildWordCountsTsv(input: Pick<ReportInput, "languages">): string {
-  const rows: (string | number)[][] = [["language", "word", "status", "tokens", "files"]];
+  const rows: (string | number)[][] = [
+    ["language", "word", "status", "reason", "bucket", "rule id", "tokens", "files"],
+  ];
   for (const l of input.languages)
     for (const w of [...l.words].sort(byCountThenWord))
-      rows.push([l.label, w.word, w.cls, w.count, w.files.size]);
+      rows.push([
+        l.label,
+        w.word,
+        w.cls,
+        w.reason?.label ?? "",
+        w.reason?.bucket ?? "",
+        w.reason?.ruleId ?? "",
+        w.count,
+        w.files.size,
+      ]);
   return `${rows.map((r) => r.map(tsvCell).join("\t")).join("\n")}\n`;
 }

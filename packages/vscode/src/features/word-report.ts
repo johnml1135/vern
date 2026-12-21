@@ -80,25 +80,27 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
   let lastCounts: string | undefined;
 
   /** Asks where to save the counts and writes them; undefined when dismissed. */
-  async function saveCounts(counts: string): Promise<vscode.Uri | undefined> {
+  async function saveCounts(counts: string, given?: vscode.Uri): Promise<vscode.Uri | undefined> {
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri;
-    const target = await vscode.window.showSaveDialog({
-      title: "Vern: save the word report's full counts as TSV",
-      filters: { TSV: ["tsv"] },
-      ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, "vern-word-counts.tsv") } : {}),
-    });
+    const target =
+      given ??
+      (await vscode.window.showSaveDialog({
+        title: "Vern: save the word report's full counts as TSV",
+        filters: { TSV: ["tsv"] },
+        ...(folder ? { defaultUri: vscode.Uri.joinPath(folder, "vern-word-counts.tsv") } : {}),
+      }));
     if (!target) return undefined;
     await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(withBom(counts)));
     return target;
   }
 
   context.subscriptions.push(
-    vscode.commands.registerCommand(SAVE_COUNTS_COMMAND, async () => {
+    vscode.commands.registerCommand(SAVE_COUNTS_COMMAND, async (arg?: { target?: vscode.Uri }) => {
       if (lastCounts === undefined) {
         void vscode.window.showInformationMessage("Vern: make a word report first.");
         return undefined;
       }
-      return saveCounts(lastCounts);
+      return saveCounts(lastCounts, arg?.target);
     }),
     vscode.commands.registerCommand(
       WORD_REPORT_COMMAND,

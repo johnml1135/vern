@@ -60,6 +60,7 @@ describe("the Vern sidebar contribution (#135)", () => {
       "vern.words.filter",
       "vern.words.clearFilter",
       "vern.words.language",
+      "vern.words.copyReason",
       "vern.words.refresh",
       "vern.words.open",
       "vern.words.reveal",
