@@ -25,6 +25,7 @@ import {
 } from "@vern/engine";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
+import { bucketText } from "../../src/words-why.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
@@ -1059,16 +1060,29 @@ suite("vern integration on the tam sample", () => {
     const englishRow = otherLanguage?.words.find((r) => r.word === firstEnglish);
     assert.strictEqual(englishRow?.verdict.bucket, "other-script", "PanGloss's bucket is kept");
     const englishWhy = api.wordWhy(project, firstEnglish);
-    assert.strictEqual(englishWhy[0], "PanGloss says: another script");
+    assert.strictEqual(englishWhy[0], "Reason: another script");
     assert.ok(
-      englishWhy.some((l) => /^letter 1 \u201c.\u201d is in the \w+ script$/.test(l)),
-      `the evidence names the first foreign letter: ${englishWhy.join(" | ")}`,
+      englishWhy.some((l) => /^Letters? .+ (is|are) in the Latin script$/.test(l)),
+      `the evidence names the foreign letters once, by script: ${englishWhy.join(" | ")}`,
     );
-    const unknownWhy = api.wordWhy(project, m.unknown[0]?.word as string);
+    assert.strictEqual(
+      englishWhy.filter((l) => /script$/.test(l) && !l.startsWith("Reason")).length,
+      1,
+      "one line per script, not per letter",
+    );
+    const plantedRow = found.g.words.find((w) => w.word === m.unknown[0]?.word);
+    assert.ok(plantedRow, "the planted unknown word has a row");
+    const unknownWhy = api.wordWhy(project, plantedRow.word);
+    assert.strictEqual(
+      unknownWhy[0],
+      `Reason: ${bucketText(plantedRow.verdict)}`,
+      "the first line says PanGloss's bucket in words",
+    );
     assert.ok(
-      unknownWhy[0]?.startsWith("PanGloss says: "),
-      `an unknown word says its bucket: ${unknownWhy.join(" | ")}`,
+      ["unknown", "likely-typo", "out-of-inventory"].includes(plantedRow.verdict.bucket),
+      `an unknown-group row is one of the rejected buckets: ${plantedRow.verdict.bucket}`,
     );
+    assert.ok(!unknownWhy[0]?.includes("PanGloss says"), "no jargon in the first line");
 
     // Every word the view lists, in every group of the language, has exactly the tokens and files a direct read counts.
     assert.ok(found.g.words.length >= m.unknown.length);
@@ -1199,10 +1213,18 @@ suite("vern integration on the tam sample", () => {
     });
     await takeScreenshot("folder-unknown-words", { theme: "both", settleMs: 2500 });
     // A word in another bucket opened shows why PanGloss put it there (#525), above its files.
+    // The Words tree gets the side bar to itself: the other views are collapsed and the bottom panel is closed.
+    await vscode.commands.executeCommand("workbench.action.closePanel");
+    const stepAside = ["vern.rootFinder", "vern.buildWord"];
+    for (const id of stepAside) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.words.reveal", { project, word: english[0] });
     await takeScreenshot("words-buckets", { theme: "both", settleMs: 2500 });
+    await vscode.commands.executeCommand("vscode.moveViews", {
+      viewIds: stepAside,
+      destinationId: "workbench.view.extension.vern",
+    });
 
-    // Quick fixes from the group: Ignore word and Add to Word List take a word out of Unknown.
+    // Quick fixes from the group: Ignore word and This word is fine take a word out of Unknown.
     const nodeOf = (word: string) => ({
       kind: "word",
       project,
@@ -2037,28 +2059,59 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
-  test("Edit policy rule on a Words row opens the Text Policy picker on that rule's switch (#525)", async () => {
+  test("Edit Policy Rule on a real policy row of the Words view opens the Text Policy picker on that rule's switch (#525)", async () => {
     const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
-    rmSync(policyFile, { force: true });
-    // The node a `policy.emails` non-word row gives: the command reads the rule from it, as the tree's inline action does.
-    const closed = vscode.commands.executeCommand("vern.words.editPolicyRule", {
-      kind: "why",
-      project: undefined,
-      word: "x",
-      line: "Rule: Email addresses",
-      ruleId: "policy.emails",
-    });
-    await sleep(2500);
-    // No arrow keys: the picker opened with "Email addresses" highlighted, so accepting turns that switch on.
-    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
-    await until(() => existsSync(policyFile), "the policy file to be written", 30_000);
-    assert.match(
-      readFileSync(policyFile, "utf8"),
-      /\[non_word_rules\]\nemails = (true|false)\n$/,
-      "the rule the row named is the key written",
+    const note = join(m.workspace, "policy-525.md");
+    const word = "QZXVNASA";
+    writeFileSync(
+      policyFile,
+      'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[non_word_rules]\nall_caps = true\n',
     );
-    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
-    await closed;
-    rmSync(policyFile, { force: true });
+    writeFileSync(note, `${word} ${word}\n`);
+    try {
+      await vscode.commands.executeCommand("vern.words.focus");
+      const rowOf = () => {
+        for (const l of api.wordsView().languages)
+          for (const g of l.groups) {
+            const row = g.words.find((w) => w.word === word);
+            if (row) return { project: l.project, group: g.key, row };
+          }
+        return undefined;
+      };
+      // PanGloss's classify answers `non-word` for it under the `policy.all-caps` rule once the file is in force.
+      await until(
+        () => api.wordsScans().settled && rowOf()?.row.verdict.ruleId === "policy.all-caps",
+        "the Words view to classify the all-caps word by its policy rule",
+        300_000,
+      );
+      const found = rowOf();
+      assert.ok(found);
+      assert.strictEqual(found.row.verdict.bucket, "non-word");
+      assert.match(api.wordFlags(found.project, word) ?? "", /vern\.policyRule/);
+      assert.ok(
+        api.wordWhy(found.project, word).includes("Rule: ALL-CAPS words"),
+        "the row names the rule as the Text Policy picker does",
+      );
+      const closed = vscode.commands.executeCommand("vern.words.editPolicyRule", {
+        kind: "word",
+        project: found.project,
+        group: found.group,
+        row: found.row,
+      });
+      await sleep(2500);
+      // No arrow keys: the picker opened with "ALL-CAPS words" highlighted, and Enter flips it from on to off.
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await until(
+        () => /all_caps = false\n/.test(readFileSync(policyFile, "utf8")),
+        "the all_caps switch to be written off",
+        30_000,
+      );
+      assert.match(readFileSync(policyFile, "utf8"), /\[non_word_rules\]\nall_caps = false\n$/);
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      await closed;
+    } finally {
+      rmSync(policyFile, { force: true });
+      rmSync(note, { force: true });
+    }
   });
 });

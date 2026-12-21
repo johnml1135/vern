@@ -115,12 +115,22 @@ describe("mapClassify", () => {
       appliedEquivalences: ["x"],
     });
     for (const bad of [
-      reply({ results: [{ bucket: "nonsense" }] }),
+      reply({ results: [{ bucket: 5 }] }),
       reply({ results: [{ bucket: "accepted" }, { bucket: "accepted" }] }),
       reply({ results: undefined }),
       reply({ complete: false, results: [{ bucket: "accepted" }, { bucket: "accepted" }] }),
     ])
       expect(mapClassify(bad, 1)).toMatchObject({ ok: false, error: { code: "bad_reply" } });
+  });
+
+  it("shows a bucket a newer PanGloss added as unknown with its name, not as an error", () => {
+    const r = mapClassify(reply({ results: [{ bucket: "brand-new" }, { bucket: "accepted" }] }), 2);
+    expect(r).toMatchObject({
+      ok: true,
+      value: {
+        results: [{ bucket: "unknown", futureBucket: "brand-new" }, { bucket: "accepted" }],
+      },
+    });
   });
 
   it("groups all twelve buckets into the Words view's five", () => {

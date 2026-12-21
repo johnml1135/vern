@@ -16,8 +16,8 @@ The groups are the same as before (**Unknown**, **Accepted**, **Other language**
 
 **What you should see**
 
-- The first line: `PanGloss says: <the reason>`.
-- Then the facts PanGloss gave, in words: `letter 1 "a" is in the Latn script`; `Letters the grammar does not have: "x" (letter 3)`; `letter 2 is a ligature character from an old encoding: U+FB01`; `letter 2 "а" (Cyrl) looks like "a" (Latn)` with `With those swapped the word is "tay"`; `Close to: kati (1 edit)`.
+- The first line: `Reason: <the reason>`.
+- Then the facts PanGloss gave, in words: `Letters h, t, p are in the Latin script` (one line per script); `Letters the grammar does not have: "x" (letter 3)`; `letter 2 is a ligature character from an old encoding: U+FB01`; `Look-alike letters: "а" (letter 2, Cyrillic) for "a" (Latin)` with `With those swapped the word is "tay"`; `Close to: kati (1 edit)`.
 - Letters are counted from 1.
 - For a word a text-policy rule caught, a line `Rule: Web addresses` with the rule's name as **Vern: Text Policy** shows it.
 
@@ -31,13 +31,13 @@ Point at a word in **Unknown** or **Not decided**:
 
 - **This word is fine** adds it to the accepted words (the same choice as in the editor).
 - **Ignore Word** puts it on the ignored words.
-- **Add Root** asks for a part of speech and saves the word as a root in `.pangloss/`, the same as **Vern: Add Root**.
+- **Add Root** asks only for the part of speech, then saves the word as a root in `.pangloss/`, the same as **Vern: Add Root**. It works on words of the project you picked; for another project's word Vern tells you to pick that project first.
 
-For a word a policy rule caught, **Edit Policy Rule** (the book icon on the word or on its `Rule:` line) opens **Vern: Text Policy** with that rule's switch highlighted. Press Enter to flip it, or Escape to leave. Turning a rule off makes the words it caught go through the grammar again; the list rechecks by itself.
+For a word a policy rule caught, **Edit Policy Rule** (the law-scales icon on the word or on its `Rule:` line) opens **Vern: Text Policy** with that rule's switch highlighted. Press Enter to flip it, or Escape to leave. Turning a rule off makes the words it caught go through the grammar again (the same recheck as after any Text Policy change, [Decide what counts as a word](text-policy.md)).
 
 **If it does not work**
 
-- No reason lines: the word was classified by an older PanGloss, or Vern has not finished checking. Wait for the line under the title to stop saying "Checking words...".
+- No reason lines: Vern has not finished checking. Wait for the line under the title to stop saying "Checking words...".
 - **Edit Policy Rule** is missing: the word was not decided by a text-policy rule (letters, script and near-miss reasons are not switches).
 - **Add Root**: no workspace folder is open to keep the root in. Vern says so.
 
@@ -45,7 +45,7 @@ For a word a policy rule caught, **Edit Policy Rule** (the book icon on the word
 
 ### Translator
 
-At the keyboard: names and loan words in a book. A word marked `another script` or `not a word (a policy rule)` is not accused of being a typo, and she sees which rule did it. She can turn a rule off in the same place. The wording `PanGloss says` names a tool she has not heard of (gap 1).
+At the keyboard: names and loan words in a book. A word marked `another script` or `not a word (a policy rule)` is not accused of being a typo, and she sees which rule did it. She can turn a rule off in the same place. The first line now says `Reason:` and no tool name.
 
 ### Writer
 
@@ -61,8 +61,8 @@ At the keyboard: counting. The reasons are shown per word. There is no count per
 
 ### Persona gaps
 
-1. "PanGloss says:" is jargon for a Writer or Translator; the first line could name the reason alone.
+1. The reason words (`letters that do not fit the grammar`, `not a word (a policy rule)`) are still short and technical for a Writer; plainer wording needs her review.
 2. A wrong-script word has no one-click "use the fixed spelling" in the Words view (the editor Quick Fix has it).
 3. No way to copy a word's reason lines (for an issue or a consultant).
 4. No count of words per bucket (PanGloss's `summary` has it) and no filter by bucket.
-5. **Add Root** asks for a gloss and class in a picker per word; adding many roots is slow.
+5. **Add Root** asks for the class once per word; adding many roots is slow, and there is no gloss field here.

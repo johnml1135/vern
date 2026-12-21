@@ -66,7 +66,7 @@ function mapSummary(raw: unknown): ClassifySummary | undefined {
 
 /**
  * The results of a `classify` reply. A stop (`stopReason` `cancelled` or `timed_out`) answers the processed prefix with
- * `complete: false`; any other reply must hold exactly one result per asked word, each in a known bucket.
+ * `complete: false`; any other reply must hold exactly one result per asked word, each with a bucket (a name this Vern does not know is kept as `futureBucket` under `unknown`).
  */
 export function mapClassify(reply: ServeResult, asked: number): Result<ClassifyOutcome> {
   const { results } = reply;
@@ -76,10 +76,12 @@ export function mapClassify(reply: ServeResult, asked: number): Result<ClassifyO
     return bad(`expected ${complete ? "" : "at most "}${asked} results, got ${results.length}`);
   const out: ClassifyResult[] = [];
   for (const raw of results) {
-    if (!isObj(raw) || !isBucket(raw.bucket)) return bad("a result lacks a known bucket");
+    if (!isObj(raw) || typeof raw.bucket !== "string") return bad("a result lacks a bucket");
     const normalized = mapNormalized(raw.normalized);
     out.push({
-      bucket: raw.bucket,
+      // A bucket a newer PanGloss added is shown as Unknown with its name, not an error for the whole batch.
+      bucket: isBucket(raw.bucket) ? raw.bucket : "unknown",
+      ...(isBucket(raw.bucket) ? {} : { futureBucket: raw.bucket }),
       ...(typeof raw.source === "string" ? { source: raw.source } : {}),
       ...(typeof raw.ruleId === "string" ? { ruleId: raw.ruleId } : {}),
       ...(typeof raw.language === "string" ? { language: raw.language } : {}),

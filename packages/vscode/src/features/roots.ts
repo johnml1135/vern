@@ -14,6 +14,7 @@ import {
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import * as vscode from "vscode";
+import { samePath } from "../spell-ignore.ts";
 
 export interface RootsDeps {
   index(): ProjectIndex | undefined;
@@ -25,6 +26,8 @@ export interface AddRootArgs {
   stem?: string;
   gloss?: string;
   classId?: string;
+  /** The project the stem belongs to (a Words row of another project): roots are kept for the chosen project only. */
+  project?: string;
 }
 
 export function register(context: vscode.ExtensionContext, deps: RootsDeps): void {
@@ -76,6 +79,12 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
       const ws = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
       if (!ix || !project) {
         void vscode.window.showWarningMessage("Vern: open a project first (Pick Project).");
+        return undefined;
+      }
+      if (arg?.project !== undefined && samePath(arg.project) !== samePath(project)) {
+        void vscode.window.showWarningMessage(
+          `Vern: Add Root keeps roots for the chosen project (${basename(project, ".fwdata")}). Choose ${basename(arg.project, ".fwdata")} first (Pick Project), then add the root.`,
+        );
         return undefined;
       }
       if (!ws) {

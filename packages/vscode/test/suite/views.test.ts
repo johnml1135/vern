@@ -37,6 +37,8 @@ suite("vern sidebar views (#135)", () => {
       "vern.words.reveal",
       "vern.words.addWord",
       "vern.words.ignoreWord",
+      "vern.words.addRoot",
+      "vern.words.editPolicyRule",
       "vern.wordReport",
       "vern.vernacular.configure",
       "vern.buildWord",

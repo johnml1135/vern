@@ -550,6 +550,8 @@ export type ClassifyBucket = (typeof CLASSIFY_BUCKETS)[number];
 /** One token's classification, in input order. `evidence` is PanGloss's own object for the bucket, passed on unread. */
 export interface ClassifyResult {
   bucket: ClassifyBucket;
+  /** The bucket's name when PanGloss answered one this Vern does not know; `bucket` is then `unknown`. */
+  futureBucket?: string;
   /** Which stage decided: `grammar`, `dictionary`, `fieldworks`, `wordlist`, `policy` or `similarity`. */
   source?: string;
   /** The rule that decided, such as `policy.urls`, `script.wrong-script` or `similarity.near-miss`. */

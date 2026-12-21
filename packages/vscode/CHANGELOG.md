@@ -4,6 +4,8 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+- The Words view shows why PanGloss put a word where it did ([#525](https://github.com/johnml1135/vern/issues/525)): a short reason after the word, and its reason lines (letters by script, look-alike swaps, the policy rule, near misses) above its files. New actions on a word: **This word is fine** (was **Add to Word List**), **Add Root** and **Edit Policy Rule** (opens Vern: Text Policy on that rule's switch). The editor's Quick Fix menus are unchanged. A bucket a newer PanGloss adds shows as Unknown with its name.
+
 - New command **Vern: Text Policy** ([#523](https://github.com/johnml1135/vern/issues/523)): shows the text policy PanGloss holds and where each value comes from, and turns the `[non_word_rules]` switches on or off in `.pangloss/text-policy.<language>.toml`.
 
 - Vern now ships PanGloss v0.48.0 (adds the `textPolicy` and `classify` serve ops, `check` `text`/`spans`/`hyphens`/`detectLanguages` [PanGloss#916](https://github.com/sillsdev/PanGloss/issues/916), `unsegmentableAt` [PanGloss#1457](https://github.com/sillsdev/PanGloss/issues/1457), and `pangloss pack` with `.pgpack` container v2 loading in `serve` [PanGloss#138](https://github.com/sillsdev/PanGloss/issues/138)); Vern does not use the new ops yet.

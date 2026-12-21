@@ -66,9 +66,9 @@ Click a line: the file opens with the word selected.
 
 ## 3. Decide what to do with a word
 
-Point at a word in the list. Two buttons appear:
+Point at a word in the list. Buttons appear (a word opens into its reason and its files too; see [See why a word is where it is](words-buckets.md)):
 
-- **Add to Word List** for a word that is correct (a name, a new word). It goes into the accepted words of `.pangloss/word-lists.<language>.toml` in your folder.
+- **This word is fine** for a word that is correct (a name, a new word). It goes into the accepted words of `.pangloss/word-lists.<language>.toml` in your folder.
 - **Ignore Word** for a word you do not want listed (a code, a foreign name). It goes into the ignored words of `.pangloss/word-lists.<language>.toml`.
 
 Both are the same choices as in the spell check's quick fix menu, and the word leaves the Unknown group at once. A typo is fixed in the file instead: click its line, correct the word, save. The list updates for the files you saved.
@@ -87,7 +87,7 @@ At the keyboard: finishing a book before the consultant check, 27 to 66 files, 3
 
 ### Writer
 
-At the keyboard: a folder of drafts, 500 to 5,000 words each. The steps work, in plain words ("Unknown", "files", "Add to Word List"); she does not need to know what a "grammar" is. A word she decides is fine stops being listed in the editor too.
+At the keyboard: a folder of drafts, 500 to 5,000 words each. The steps work, in plain words ("Unknown", "files", "This word is fine"); she does not need to know what a "grammar" is. A word she decides is fine stops being listed in the editor too.
 
 ### Academic
 

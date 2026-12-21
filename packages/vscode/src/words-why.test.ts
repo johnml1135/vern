@@ -1,6 +1,14 @@
 import type { WordVerdict } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { bucketNote, policyKeyOf, ruleName, whyLines } from "./words-why.ts";
+import {
+  bucketNote,
+  bucketText,
+  policyKeyOf,
+  rowFlags,
+  ruleName,
+  scriptName,
+  whyLines,
+} from "./words-why.ts";
 
 const v = (bucket: WordVerdict["bucket"], over: Partial<WordVerdict> = {}): WordVerdict => ({
   class: "undecided",
@@ -17,7 +25,7 @@ describe("whyLines (#525)", () => {
       }),
     );
     expect(lines).toEqual([
-      "PanGloss says: not a word (a policy rule)",
+      "Reason: not a word (a policy rule)",
       "Rule: Web addresses",
       "Matched \u201chttps://x.org\u201d at letter 1",
     ]);
@@ -59,7 +67,9 @@ describe("whyLines (#525)", () => {
         },
       }),
     );
-    expect(fix).toContain("letter 2 \u201c\u0430\u201d (Cyrl) looks like \u201ca\u201d (Latn)");
+    expect(fix).toContain(
+      "Look-alike letters: \u201c\u0430\u201d (letter 2, Cyrillic) for \u201ca\u201d (Latin)",
+    );
     expect(fix).toContain("With those swapped the word is \u201ctay\u201d");
   });
 
@@ -71,6 +81,56 @@ describe("whyLines (#525)", () => {
     expect(() =>
       whyLines(v("non-word", { evidence: { matched: 5, fix: "x", limits: 3 } })),
     ).not.toThrow();
+  });
+});
+
+describe("incomplete, scripts and future buckets (#525)", () => {
+  it("says an invalid_shape word cannot be made from the grammar's letters, not that it stopped early", () => {
+    const w = v("incomplete", {
+      evidence: { limits: ["invalid_shape"], unsegmentableAt: { charIndex: 1, offset: 1 } },
+    });
+    expect(bucketText(w)).toBe("letters that do not fit the grammar");
+    expect(bucketNote(w)).toBe("letters that do not fit the grammar");
+    const lines = whyLines(w);
+    expect(lines).toContain("The grammar's letters cannot make up this word");
+    expect(lines).toContain("Could not be cut into parts from letter 2");
+    expect(lines.some((l) => l.startsWith("Stopped early"))).toBe(false);
+  });
+
+  it("still says a work or time limit stopped the check, and keeps that bucket text", () => {
+    const w = v("incomplete", { evidence: { limits: ["timed_out"] } });
+    expect(bucketText(w)).toBe("not fully checked");
+    expect(whyLines(w)).toContain("Stopped early: the time limit was reached");
+  });
+
+  it("groups foreign letters into one line per script, named in English", () => {
+    const lines = whyLines(
+      v("other-script", {
+        evidence: {
+          foreignLetters: [
+            { at: 0, letter: "h", script: "Latn" },
+            { at: 1, letter: "t", script: "Latn" },
+            { at: 2, letter: "p", script: "Latn" },
+            { at: 3, letter: "t", script: "Latn" },
+          ],
+        },
+      }),
+    );
+    expect(lines).toEqual(["Reason: another script", "Letters h, t, p are in the Latin script"]);
+    expect(scriptName("Latn")).toBe("Latin");
+    expect(
+      whyLines(
+        v("other-script", {
+          evidence: { foreignLetters: [{ at: 0, letter: "a", script: "Latn" }] },
+        }),
+      ),
+    ).toContain("Letter a is in the Latin script");
+  });
+
+  it("shows a bucket this Vern does not know as unknown, with its name", () => {
+    const w: WordVerdict = { class: "unknown", bucket: "unknown", futureBucket: "brand-new" };
+    expect(whyLines(w)[0]).toBe('Reason: unknown (PanGloss\'s "brand-new")');
+    expect(bucketNote(w)).toContain("brand-new");
   });
 });
 
@@ -87,5 +147,19 @@ describe("policy rule ids", () => {
     expect(bucketNote(v("unknown"))).toBeUndefined();
     expect(bucketNote(v("accepted"))).toBeUndefined();
     expect(bucketNote(v("encoding-defect"))).toBe("damaged text");
+  });
+});
+
+describe("rowFlags (#525)", () => {
+  it("gives the decisions to unknown and undecided words of a project, and Edit Policy Rule to a policy row", () => {
+    expect(rowFlags("swh", "unknown", v("unknown"))).toBe("vern.word vern.unknownWord");
+    expect(rowFlags(undefined, "unknown", v("unknown"))).toBe("vern.word");
+    expect(rowFlags("swh", "accepted", v("accepted"))).toBe("vern.word");
+    expect(rowFlags("swh", "undecided", v("non-word", { ruleId: "policy.urls" }))).toBe(
+      "vern.word vern.unknownWord vern.policyRule",
+    );
+    expect(rowFlags("swh", "undecided", v("wrong-script", { ruleId: "script.wrong-script" }))).toBe(
+      "vern.word vern.unknownWord",
+    );
   });
 });

@@ -54,7 +54,7 @@ import {
   type WordsFilter,
 } from "../words-controller.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
-import { bucketNote, policyKeyOf, whyLines } from "../words-why.ts";
+import { bucketNote, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
 
@@ -571,13 +571,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       const counts = `${n.row.count} in ${plural(n.row.files, "file")}`;
       item.description = note ? `${note} \u00b7 ${counts}` : counts;
       item.tooltip = `${n.row.word}: ${plural(n.row.count, "occurrence")} in ${plural(n.row.files, "file")}`;
-      // The decisions (this word is fine, ignore, add a root) are offered on a word the grammar does not know or did not
-      // settle; "Edit policy rule" on one a policy rule decided. Flags, not one value: a menu tests each with a regex.
-      const flags = ["vern.word"];
-      if (n.project && (n.group === "unknown" || n.group === "undecided"))
-        flags.push("vern.unknownWord");
-      if (policyKeyOf(n.row.verdict.ruleId)) flags.push("vern.policyRule");
-      item.contextValue = flags.join(" ");
+      item.contextValue = rowFlags(n.project, n.group, n.row.verdict);
       return item;
     },
   };
@@ -846,7 +840,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     ),
     vscode.commands.registerCommand("vern.words.addRoot", (n?: Node) => {
       if (n?.kind !== "word" || !n.project) return undefined;
-      return vscode.commands.executeCommand("vern.addRoot", { stem: n.row.word });
+      return vscode.commands.executeCommand("vern.addRoot", {
+        stem: n.row.word,
+        project: n.project,
+      });
     }),
     // Opens the Text Policy picker on the switch of the rule that made the word a non-word.
     vscode.commands.registerCommand("vern.words.editPolicyRule", (n?: Node) => {

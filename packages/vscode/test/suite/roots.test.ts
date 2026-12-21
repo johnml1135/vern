@@ -58,12 +58,44 @@ suite("vern roots", () => {
         [2, 0, 0],
       );
 
+      // A Words row of another project adds nothing to the chosen project's roots (#525); a row of the chosen one does,
+      // through the Words view's own command.
+      assert.strictEqual(
+        await vscode.commands.executeCommand("vern.addRoot", {
+          stem: "elsewhere",
+          classId: NOUN,
+          project: join(dir, "Other", "Other.fwdata"),
+        }),
+        undefined,
+      );
+      assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).entries.length, 2);
+      const row = {
+        word: "meja",
+        count: 1,
+        files: 1,
+        verdict: { class: "unknown", bucket: "unknown" },
+      };
+      const added = vscode.commands.executeCommand("vern.words.addRoot", {
+        kind: "word",
+        project: fwdata,
+        group: "unknown",
+        row,
+      });
+      // The class picker opens (no class is passed): take the first part of speech.
+      await new Promise((r) => setTimeout(r, 1500));
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await added;
+      assert.deepStrictEqual(
+        JSON.parse(readFileSync(file, "utf8")).entries.map((e: { stem: string }) => e.stem),
+        ["kitab", "rumah", "meja"],
+      );
+
       // An unknown class adds nothing.
       assert.strictEqual(
         await vscode.commands.executeCommand("vern.addRoot", { stem: "x", classId: "nope" }),
         undefined,
       );
-      assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).entries.length, 2);
+      assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).entries.length, 3);
 
       writeFileSync(file, "not json");
       assert.strictEqual(

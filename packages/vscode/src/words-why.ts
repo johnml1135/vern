@@ -64,6 +64,7 @@ const DEFECT_TEXT: Record<string, string> = {
   "control-char": "a hidden control character",
 };
 
+/** Limits that mean a bound cut the check short; `invalid_shape` is not one (the grammar's letters cannot make the word). */
 const LIMIT_TEXT: Record<string, string> = {
   capped: "a work limit was reached",
   capture_capped: "a memory limit was reached",
@@ -76,15 +77,42 @@ export function ruleName(ruleId: string): string {
   return key ? RULE_TEXT[key].label : ruleId;
 }
 
+const limitsOf = (v: WordVerdict): string[] => {
+  const l = v.evidence?.limits;
+  return Array.isArray(l) ? l.map(String) : [];
+};
+
+/**
+ * The bucket in words. An `incomplete` word PanGloss rejected only because its letters cannot make up the word
+ * (`invalid_shape`) was fully checked; one a work, memory or time limit cut off was not.
+ */
+export function bucketText(v: WordVerdict): string {
+  if (v.futureBucket) return `unknown (PanGloss's "${v.futureBucket}")`;
+  const limits = limitsOf(v);
+  if (v.bucket === "incomplete" && limits.length > 0 && limits.every((l) => l === "invalid_shape"))
+    return "letters that do not fit the grammar";
+  return BUCKET_TEXT[v.bucket] ?? v.bucket;
+}
+
 /** What to say after the word in the tree: the bucket, unless it is the plain answer of its group. */
 export function bucketNote(v: WordVerdict): string | undefined {
-  return v.bucket === "accepted" || v.bucket === "unknown" ? undefined : BUCKET_TEXT[v.bucket];
+  if (v.futureBucket) return bucketText(v);
+  return v.bucket === "accepted" || v.bucket === "unknown" ? undefined : bucketText(v);
+}
+
+/** A script's English name from its ISO 15924 code ("Latin" for `Latn`); the code itself when the runtime has no name. */
+export function scriptName(code: string): string {
+  try {
+    return new Intl.DisplayNames("en", { type: "script" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
 }
 
 /** One line per fact PanGloss gave, in plain words. The bucket's own line comes first. */
 export function whyLines(v: WordVerdict): string[] {
   const e = v.evidence ?? {};
-  const out: string[] = [`PanGloss says: ${BUCKET_TEXT[v.bucket]}`];
+  const out: string[] = [`Reason: ${bucketText(v)}`];
   // Only a policy rule is one the person can change; `script.*` and `similarity.*` ids say nothing the bucket does not.
   if (v.ruleId?.startsWith("policy.")) out.push(`Rule: ${ruleName(v.ruleId)}`);
   if (v.language && v.bucket === "other-language") out.push(`Accepted as ${v.language}`);
@@ -98,15 +126,25 @@ export function whyLines(v: WordVerdict): string[] {
       `${letterNo(num(d.at))} is ${DEFECT_TEXT[str(d.kind) ?? ""] ?? "a defective character"}: ${codePoint(str(d.char) ?? "")}`,
     );
   const fix = isObj(e.fix) ? e.fix : undefined;
-  for (const c of arr(fix?.changes))
-    out.push(
-      `${letterNo(num(c.at))} ${quote(str(c.from) ?? "")} (${str(c.fromScript) ?? "?"}) looks like ${quote(str(c.to) ?? "")} (${str(c.toScript) ?? "?"})`,
-    );
+  const swaps = arr(fix?.changes).map(
+    (c) =>
+      `${quote(str(c.from) ?? "")} (${letterNo(num(c.at))}, ${scriptName(str(c.fromScript) ?? "?")}) for ${quote(str(c.to) ?? "")} (${scriptName(str(c.toScript) ?? "?")})`,
+  );
+  if (swaps.length > 0) out.push(`Look-alike letters: ${swaps.join("; ")}`);
   if (fix && str(fix.word))
     out.push(`With those swapped the word is ${quote(str(fix.word) ?? "")}`);
-  for (const f of arr(e.foreignLetters))
+  // One line per script, not per letter: a whole English word is one line.
+  const byScript = new Map<string, string[]>();
+  for (const f of arr(e.foreignLetters)) {
+    const code = str(f.script) ?? "another";
+    const list = byScript.get(code) ?? [];
+    const letter = str(f.letter) ?? "";
+    if (!list.includes(letter)) list.push(letter);
+    byScript.set(code, list);
+  }
+  for (const [code, list] of byScript)
     out.push(
-      `${letterNo(num(f.at))} ${quote(str(f.letter) ?? "")} is in the ${str(f.script) ?? "another"} script`,
+      `${list.length === 1 ? "Letter" : "Letters"} ${list.join(", ")} ${list.length === 1 ? "is" : "are"} in the ${scriptName(code)} script`,
     );
   const letters = arr(e.outOfInventoryLetters);
   if (letters.length > 0)
@@ -117,10 +155,11 @@ export function whyLines(v: WordVerdict): string[] {
     );
   if (isObj(e.unsegmentableAt))
     out.push(`Could not be cut into parts from ${letterNo(num(e.unsegmentableAt.charIndex))}`);
-  if (Array.isArray(e.limits) && e.limits.length > 0)
-    out.push(
-      `Stopped early: ${e.limits.map((l) => LIMIT_TEXT[String(l)] ?? String(l)).join("; ")}`,
-    );
+  const limits = limitsOf(v);
+  if (limits.includes("invalid_shape")) out.push("The grammar's letters cannot make up this word");
+  const stopped = limits.filter((l) => l !== "invalid_shape");
+  if (stopped.length > 0)
+    out.push(`Stopped early: ${stopped.map((l) => LIMIT_TEXT[l] ?? l).join("; ")}`);
   const near = arr(e.nearMisses);
   if (near.length > 0)
     out.push(
@@ -139,4 +178,16 @@ export function whyLines(v: WordVerdict): string[] {
     );
   if (v.normalized) out.push(`Read as ${quote(v.normalized.text)} after normalizing`);
   return out;
+}
+
+/**
+ * The tree item's `contextValue` of a word row: flags a menu tests with a regex. The decisions (this word is fine, ignore,
+ * add a root) are for a word the grammar does not know or did not settle, in a project; Edit Policy Rule is for a word a
+ * policy rule decided.
+ */
+export function rowFlags(project: string | undefined, group: string, verdict: WordVerdict): string {
+  const flags = ["vern.word"];
+  if (project && (group === "unknown" || group === "undecided")) flags.push("vern.unknownWord");
+  if (policyKeyOf(verdict.ruleId)) flags.push("vern.policyRule");
+  return flags.join(" ");
 }

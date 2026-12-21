@@ -83,7 +83,7 @@ import { ProjectScoped, projectChosen } from "./startup.ts";
 import { grammarChangeStatus, type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
 import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
-import { whyLines } from "./words-why.ts";
+import { rowFlags, whyLines } from "./words-why.ts";
 
 const PROJECT_KEY = "vern.project";
 const CLOSE_LABEL = "Close the FieldWorks project";
@@ -164,6 +164,8 @@ export interface VernApi {
   wordPlaces(project: string | undefined, word: string): PlaceRow[];
   /** The lines the Words tree shows first under a word: why PanGloss put it where it is (#525). */
   wordWhy(project: string | undefined, word: string): string[];
+  /** The tree item's `contextValue` for a word of the Words view (which menu entries it gets), or undefined (#525). */
+  wordFlags(project: string | undefined, word: string): string | undefined;
   /** The spell findings of the last run for a document (features/spellcheck.ts). */
   spellFindings(uri: vscode.Uri): readonly SpellFinding[];
   /** Recheck every open vernacular document now. */
@@ -1258,6 +1260,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     wordsView: () => words.controller.view(),
     wordsMessage: () => words.message() as string | undefined,
     wordsScans: () => words.scanCounts(),
+    wordFlags: (project, word) => {
+      const lang = words.controller.view().languages.find((l) => l.project === project);
+      for (const g of lang?.groups ?? []) {
+        const row = g.words.find((w) => w.word === word);
+        if (row) return rowFlags(project, g.key, row.verdict);
+      }
+      return undefined;
+    },
     wordWhy: (project, word) => {
       const verdict = words.controller.verdictOf(project, word);
       return verdict ? whyLines(verdict) : [];

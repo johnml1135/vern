@@ -40,6 +40,7 @@ export function classOfBucket(bucket: ClassifyBucket): WordClass {
 export interface WordVerdict {
   class: WordClass;
   bucket: ClassifyBucket;
+  futureBucket?: string;
   ruleId?: string;
   language?: string;
   evidence?: Record<string, unknown>;
@@ -50,6 +51,7 @@ export function verdictOf(r: ClassifyResult): WordVerdict {
   return {
     class: classOfBucket(r.bucket),
     bucket: r.bucket,
+    ...(r.futureBucket ? { futureBucket: r.futureBucket } : {}),
     ...(r.ruleId ? { ruleId: r.ruleId } : {}),
     ...(r.language ? { language: r.language } : {}),
     ...(r.evidence ? { evidence: r.evidence } : {}),
