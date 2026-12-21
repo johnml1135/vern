@@ -213,3 +213,8 @@ export function copyText(
   out.push(...lines.slice(1));
   return out.join("\n");
 }
+
+/** A bucket's words with a capital, as the group headings are written ("Another script"). */
+export function bucketName(label: string): string {
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}

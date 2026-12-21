@@ -41,18 +41,20 @@ Letters a, h, e, d are in the Latin script
 
 ## 3. Count by reason and show one
 
-Point at a group (**Unknown**, **Other language**...) to see its words per reason in the tooltip, for example `another script 12, letters the grammar lacks 3`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word count; choose one and the view shows only those words, and the line under the title names the reason. Choose **Every reason** to see all again. It works together with the text filter.
+Point at a group (**Unknown**, **Other language**...) to see its words per reason in the tooltip, for example `Another script: 12 words; Letters the grammar lacks: 3 words`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word count; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
 
-![The reason picker, one line per reason with its word count](img/words-bucket-picker.light.png)
+![The reason picker in the light theme: one line per reason with its word count](img/words-bucket-picker.light.png)
 
-![Only the words of one reason shown](img/words-bucket-filter.light.png)
+![The reason picker in the dark theme](img/words-bucket-picker.dark.png)
 
-![The same in the dark theme](img/words-bucket-filter.dark.png)
+![The Words view narrowed to one reason, light theme: only that reason's words and the line under the title naming it](img/words-bucket-filter.light.png)
+
+![The Words view narrowed to one reason, dark theme](img/words-bucket-filter.dark.png)
 
 **If it does not work**
 
 - The picker lists only reasons that have words after the text filter and the language choice.
-- A reason is shown in the words of the row (`another script`), the same words as after the word's name in the tree.
+- A reason is shown in the words of the row (`another script`), the same words as after the word's name in the tree, with a capital.
 
 ## 4. Decide
 

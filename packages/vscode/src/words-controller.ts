@@ -14,7 +14,7 @@ import {
   type WorkspaceWords,
 } from "@vern/engine";
 import { knownPercent, plural } from "./format.ts";
-import { bucketText } from "./words-why.ts";
+import { bucketName, bucketText } from "./words-why.ts";
 
 /** The groups the Words view shows, in order; `undecided` only appears when a word is in it. */
 export const WORD_GROUPS = [
@@ -94,7 +94,6 @@ export function placesOf(found: WordformOccurrences): PlaceRow[] {
 export interface BucketCount {
   label: string;
   words: number;
-  tokens: number;
 }
 
 export interface GroupView {
@@ -108,19 +107,18 @@ export interface GroupView {
 }
 
 /** Adds a word to a bucket tally. */
-function tally(into: Map<string, BucketCount>, label: string, tokens: number): void {
-  const b = into.get(label) ?? { label, words: 0, tokens: 0 };
+function tally(into: Map<string, BucketCount>, label: string): void {
+  const b = into.get(label) ?? { label, words: 0 };
   b.words += 1;
-  b.tokens += tokens;
   into.set(label, b);
 }
 
-/** The bucket counts as the tree shows them: "letters the grammar lacks 3, another script 5", biggest first. */
+/** The bucket counts as the group tooltip shows them: "Another script: 5 words; Letters the grammar lacks: 3 words", biggest first. */
 export function bucketSummary(buckets: readonly BucketCount[]): string {
   return [...buckets]
     .sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1))
-    .map((b) => `${b.label} ${b.words}`)
-    .join(", ");
+    .map((b) => `${bucketName(b.label)}: ${plural(b.words, "word")}`)
+    .join("; ");
 }
 
 /** The buckets of every group of the shown languages, summed, for the bucket picker. */
@@ -129,9 +127,8 @@ export function bucketTotals(languages: readonly LanguageView[]): BucketCount[] 
   for (const l of languages)
     for (const g of l.groups)
       for (const b of g.buckets) {
-        const t = into.get(b.label) ?? { label: b.label, words: 0, tokens: 0 };
+        const t = into.get(b.label) ?? { label: b.label, words: 0 };
         t.words += b.words;
-        t.tokens += b.tokens;
         into.set(b.label, t);
       }
   return [...into.values()].sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1));
@@ -757,7 +754,7 @@ export class WordsController {
         if (!verdict || !c || (test.ok && !test.value(word))) continue;
         const group = by.get(c) as GroupView;
         const label = bucketText(verdict);
-        tally(tallies.get(c) as Map<string, BucketCount>, label, occ.count);
+        tally(tallies.get(c) as Map<string, BucketCount>, label);
         if (this.#bucket !== undefined && label !== this.#bucket) continue;
         group.words.push({ word, count: occ.count, files: occ.perFile.size, verdict });
         group.tokens += occ.count;
@@ -769,7 +766,12 @@ export class WordsController {
       languages.push({
         project: g.project,
         label: this.#deps.labelOf(g.project),
-        groups: [...by.values()].filter((x) => x.key !== "undecided" || x.words.length > 0),
+        // A reason filter hides groups it leaves empty; the message line names the filter.
+        groups: [...by.values()].filter((x) =>
+          this.#bucket !== undefined
+            ? x.words.length > 0
+            : x.key !== "undecided" || x.words.length > 0,
+        ),
       });
     }
     const unreadable = new Set((this.#scan?.readErrors ?? []).map((e) => e.path)).size;

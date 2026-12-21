@@ -1295,7 +1295,13 @@ suite("vern integration on the tam sample", () => {
     );
     await vscode.commands.executeCommand("vern.words.reveal", { project, word: firstEnglish });
     await takeScreenshot("words-bucket-filter", { theme: "both", settleMs: 2500 });
-    await vscode.commands.executeCommand("vern.words.bucket", { bucket: null });
+    assert.ok(
+      api.wordsView().languages.every((l) => l.groups.every((g) => g.words.length > 0)),
+      "groups the reason filter leaves empty are not listed",
+    );
+    // Clear Words Filter clears the reason filter too (a reason alone has its clear button).
+    await vscode.commands.executeCommand("vern.words.clearFilter");
+    assert.strictEqual(api.wordsView().bucket, undefined, "clear removes the reason filter");
     await until(() => rowsOf().length === allRows.length, "every bucket to show again", 10_000);
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: stepAside,

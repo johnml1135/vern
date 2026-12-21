@@ -54,8 +54,8 @@ describe("bucket counts and filter (vern#540)", () => {
     const c = await loaded();
     const groups = c.view().languages[0]?.groups ?? [];
     const other = groups.find((g) => g.key === "other-language");
-    expect(other?.buckets).toEqual([{ label: "another script", words: 2, tokens: 6 }]);
-    expect(bucketSummary(other?.buckets ?? [])).toBe("another script 2");
+    expect(other?.buckets).toEqual([{ label: "another script", words: 2 }]);
+    expect(bucketSummary(other?.buckets ?? [])).toBe("Another script: 2 words");
     const totals = bucketTotals(c.view().languages);
     expect(totals.map((b) => [b.label, b.words])).toEqual([
       ["another script", 2],
@@ -69,8 +69,10 @@ describe("bucket counts and filter (vern#540)", () => {
     c.setBucket("letters the grammar lacks");
     const groups = c.view().languages[0]?.groups ?? [];
     expect(groups.flatMap((g) => g.words.map((w) => w.word))).toEqual(["abd"]);
-    expect(groups.find((g) => g.key === "other-language")?.buckets[0]?.words).toBe(2);
+    expect(groups.find((g) => g.key === "unknown")?.buckets[0]?.words).toBe(1);
     expect(c.view().bucket).toBe("letters the grammar lacks");
+    // Groups the filter leaves empty are not listed.
+    expect(groups.map((g) => g.key)).toEqual(["unknown"]);
     c.setBucket(undefined);
     expect(c.view().languages[0]?.groups.flatMap((g) => g.words)).toHaveLength(4);
   });

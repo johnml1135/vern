@@ -56,7 +56,7 @@ import {
   type WordsFilter,
 } from "../words-controller.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
-import { bucketNote, copyText, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
+import { bucketName, bucketNote, copyText, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
 
@@ -612,7 +612,11 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
               : v.coverage
                 ? say(coverageMessage(v.coverage, v.truncated, v.unreadable))
                 : undefined;
-    void vscode.commands.executeCommand("setContext", "vern.words.filtered", filter.text !== "");
+    void vscode.commands.executeCommand(
+      "setContext",
+      "vern.words.filtered",
+      filter.text !== "" || v.bucket !== undefined,
+    );
   }
 
   const apply = () => controller.setFilter(filterPattern(filter));
@@ -806,6 +810,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     }),
     vscode.commands.registerCommand("vern.words.clearFilter", () => {
       filter = { ...filter, text: "" };
+      controller.setBucket(undefined);
       started = true;
       return apply();
     }),
@@ -816,6 +821,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         let pick: string | null | undefined = arg?.bucket;
         if (pick === undefined) {
           const now = controller.bucket;
+          const still = ["scanning", "checking"].includes(controller.view().status);
           const all = {
             label: `${now === undefined ? "$(check) " : ""}Every reason`,
             bucket: null,
