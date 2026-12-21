@@ -29,6 +29,7 @@ import {
   type ScanStamp,
   scopedScan,
 } from "../word-report.ts";
+import { unknownRows } from "../words-add-roots.ts";
 import {
   ALL_LANGUAGES,
   bucketChoices,
@@ -90,9 +91,6 @@ export interface WordsDeps {
     spellEngine(project: string): Promise<SpellEngine | undefined>;
     ignoredWords(root: string, lang: string | undefined): Promise<ReadonlySet<string>>;
     onIgnoreChanged: vscode.Event<string>;
-    /** Forget old verdicts and check the open files again, after the grammar took new roots. */
-    clearCaches(): void;
-    refreshAll(): Promise<void>;
   };
   /** Languages with an installed Hunspell pack, and whether the loaded PanGloss takes them. */
   dictionaryTags(): string[];
@@ -111,6 +109,8 @@ export interface WordsFeature {
   controller: WordsController;
   /** The view's message line, which carries the known share, the language and the filter (#354, #378). For tests. */
   message(): string | undefined;
+  /** Reads every word's class again after the grammar took new roots: a new root can make other forms parse too. */
+  recheck(): Promise<void>;
   /** The words of the selected word rows of the tree. For tests. */
   selected(): string[];
   /**
@@ -939,29 +939,15 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     // VS Code passes the clicked row and, when it is part of a selection, every selected row.
     vscode.commands.registerCommand("vern.words.addRoot", async (n?: Node, selection?: Node[]) => {
       const nodes = selection?.length ? selection : n ? [n] : [];
-      const unknown = nodes.flatMap((r) =>
-        r.kind === "word" &&
-        r.project &&
-        rowFlags(r.project, r.group, r.row.verdict).includes("vern.unknownWord")
-          ? [{ word: r.row.word, project: r.project }]
-          : [],
-      );
-      const first = unknown[0];
+      const { rows, leftOut } = unknownRows(nodes);
+      const first = rows[0];
       if (!first) return undefined;
-      if (unknown.length === 1)
-        return vscode.commands.executeCommand("vern.addRoot", {
-          stem: first.word,
-          project: first.project,
-        });
-      const outcome = await deps.addRoots(unknown, nodes.length - unknown.length);
-      // A new root can make other forms parse too, so every class is read again, once for the whole batch.
-      if (outcome) {
-        deps.spell.clearCaches();
-        void deps.spell.refreshAll();
-        guarded.forget();
-        await controller.load();
-      }
-      return outcome;
+      if (rows.length > 1) return deps.addRoots(rows, leftOut);
+      return vscode.commands.executeCommand("vern.addRoot", {
+        stem: first.word,
+        project: first.project,
+        ...(leftOut > 0 ? { leftOut } : {}),
+      });
     }),
     // Changes a wrong-script word to the word PanGloss gave as its fix, in every file the scan found it in, after a preview
     // of the places (vern#538). With no fix in the verdict there is nothing to do. Returns the outcome for tests.
@@ -999,6 +985,12 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   return {
     controller,
     message: () => treeView.message,
+    async recheck() {
+      // A view nobody opened has nothing to read again.
+      if (!started) return;
+      guarded.forget();
+      await controller.load();
+    },
     selected: () => treeView.selection.flatMap((n) => (n.kind === "word" ? [n.row.word] : [])),
     scanStale: (stamp) => stamp.generation !== shared.generation,
     async provenance() {

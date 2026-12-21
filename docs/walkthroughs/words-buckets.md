@@ -76,11 +76,11 @@ Point at a word in **Unknown** or **Not decided**:
 
 - **This word is fine** adds it to the accepted words (the same choice as in the editor).
 - **Ignore Word** puts it on the ignored words.
-- **Add Root** asks only for the part of speech, then saves the word as a root in `.pangloss/`, the same as **Vern: Add Root**. It works on words of the project you picked; for another project's word Vern tells you to pick that project first.
+- **Add Root** asks only for the part of speech, then saves the word as a root in `.pangloss/` and asks PanGloss to take it, the same as **Vern: Add Root**. The message says what PanGloss answered. Adding a stem you already added for that class changes nothing. It works on words of the project you picked; for another project's word Vern tells you to pick that project first.
 
 ### Add many words as roots at once
 
-After a new text comes in there may be dozens of roots of the same class. In **Unknown**, click the first word, then Shift-click the last (or Ctrl-click words one by one), right-click any of them and choose **Add Root**.
+After a new text comes in there may be dozens of roots of the same class. In **Unknown** (or **Not decided**), click the first word, then Shift-click the last (or Ctrl-click words one by one), right-click any of them and choose **Add Root**.
 
 ![Four words selected in the Unknown group](img/words-add-roots-select.light.png)
 
@@ -100,7 +100,7 @@ Then Vern lists the words, all ticked, and its title says how many it will add a
 
 **What you should see**
 
-- One message when it is done: how many words were added and to which class. A word PanGloss cannot use is named with PanGloss's reason.
+- One message when it is done: how many words were added and to which class. A word PanGloss cannot use is named with PanGloss's reason. When the message is long, the whole of it is in **Output > Vern Roots**.
 - The added words leave **Unknown** once the view has checked the words again. It checks once, after the last word.
 
 ![The message after adding, and the words gone from Unknown](img/words-add-roots-done.light.png)
@@ -109,10 +109,11 @@ Then Vern lists the words, all ticked, and its title says how many it will add a
 
 **If it does not work**
 
-- "Saved, but PanGloss cannot use ...": the word is in the roots file and adds nothing to the grammar. Change or remove it in `.pangloss/roots.<language>.json`.
+- "Saved, but PanGloss cannot use ...": the word is in the roots file and adds nothing to the grammar. The reason says why. If it is about the word, change or remove it in `.pangloss/roots.<language>.json`.
+- "Saved, but PanGloss could not be asked ...": PanGloss stopped or took too long. Keep the root: PanGloss reads the roots file at its next start.
 - "Not added: ...": the roots file could not be written, for the reason given.
 - "nothing was added": PanGloss could not be started. Nothing was written.
-- Selected rows that are not unknown words are left out, and the list's title says how many. So are words of a project other than the one you picked.
+- Selected rows that are not in **Unknown** or **Not decided** are left out, and the list's title says how many (with only one such word selected, the class list says it). So are words of a project other than the one you picked.
 - Only **Add Root** works on all the selected rows. **This word is fine**, **Ignore Word**, **Copy**, the wrong-script fix and **Edit Policy Rule** act on the one row you clicked.
 
 For a word a policy rule caught, **Edit Policy Rule** (the law-scales icon on the word or on its `Rule:` line) opens **Vern: Text Policy** with that rule's switch highlighted. Press Enter to flip it, or Escape to leave. Turning a rule off makes the words it caught go through the grammar again (the same recheck as after any Text Policy change, [Decide what counts as a word](text-policy.md)).
@@ -172,5 +173,6 @@ At the keyboard: counting and citing. She copies a word's reason and evidence, s
 10. The word report's Markdown lists reasons over all languages together; a per-language reason table is not there (the TSV has the language column).
 11. The copy button appears only with a reason filter on; a linguist who has not found the filter will not find it. Gap 6's count row would also help here.
 12. **This word is fine** and **Ignore Word** act on one row even when several are selected.
-13. Adding one word with **Add Root** saves it without asking PanGloss, so it stays in **Unknown** until PanGloss reads the roots again; adding several does not have this.
-14. There is no way in the Words view to take a batch back; the roots file is edited by hand.
+13. Adding many words cannot be cancelled once the list is confirmed.
+14. If another project is picked while words are being added, the remaining words are not added and the reason given is wrong.
+15. There is no way in the Words view to take a batch back; the roots file is edited by hand.

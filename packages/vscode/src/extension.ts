@@ -1205,6 +1205,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     cachedPath,
     stems: stemStore,
     lexiconTaken: (p) => lexiconNotices.set(p, undefined),
+    accepted: async () => {
+      spell.clearCaches();
+      void spell.refreshAll();
+      await words.recheck();
+    },
   });
 
   const words = registerWords(context, {

@@ -47,6 +47,14 @@ suite("vern roots", () => {
       await vscode.commands.executeCommand("vern.addRoot", { stem: "rumah", classId: NOUN });
       assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).entries.length, 2);
 
+      // The same stem and class again is not written twice.
+      const again = await vscode.commands.executeCommand<{ stem: string }>("vern.addRoot", {
+        stem: "kitab",
+        classId: NOUN,
+      });
+      assert.strictEqual(again?.stem, "kitab");
+      assert.strictEqual(JSON.parse(readFileSync(file, "utf8")).entries.length, 2);
+
       // The report: both roots use a part of speech the project has; nothing claims they are usable.
       const report = await vscode.commands.executeCommand<{
         inProject: number;

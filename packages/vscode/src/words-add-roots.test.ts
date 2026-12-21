@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { type ClassSignature, FakeEngine, posSignature, readRoots } from "@vern/engine";
 import { afterEach, describe, expect, it } from "vitest";
 import { saveStems } from "./added-stems.ts";
-import { addEach, addManySummary } from "./words-add-roots.ts";
+import {
+  addEach,
+  addManySummary,
+  addOneMessage,
+  leftOutNotes,
+  unknownRows,
+  wordsOfProject,
+} from "./words-add-roots.ts";
 
 const NOUN: ClassSignature = posSignature({ id: "n", label: "Noun" }, 3);
 
@@ -72,8 +79,8 @@ describe("Add Root for several words", () => {
     });
     expect(o.added).toEqual(["ba", "cha"]);
     expect(o.refused).toEqual([
-      { word: "bad", reason: "the stem does not fit the class's shape", saved: true },
-      { word: "gone", reason: "disk full", saved: false },
+      { word: "bad", reason: "the stem does not fit the class's shape", kind: "unusable" },
+      { word: "gone", reason: "disk full", kind: "not-added" },
     ]);
   });
 
@@ -98,5 +105,89 @@ describe("Add Root for several words", () => {
     expect(
       addManySummary({ added: ["a"], alreadyThere: ["b"], refused: [], notes: [] }, 2, "Noun"),
     ).toBe("Vern: added 1 of 2 words as roots, class Noun. Already there: b.");
+  });
+
+  const failing = async (dir: string, lang: string) => {
+    const fake = new FakeEngine({ analyses: {}, known: [], stems: {} });
+    await fake.loadProject("/p");
+    let calls = 0;
+    return (item: { stem: string; gloss: string; class: ClassSignature }) =>
+      saveStems(
+        {
+          // The serve dies at the second word and does not come back.
+          engineFor: async () =>
+            ++calls > 1
+              ? { ok: false, error: { code: "exited", message: "pangloss stopped." } }
+              : { ok: true, value: fake },
+          store: () => ({
+            ok: true,
+            value: { workspaceDir: dir, lang, grammarName: "g", glossLanguage: "en" },
+          }),
+        },
+        "/p",
+        [item],
+      );
+  };
+
+  it("says a root was saved when the engine is lost, and the summary agrees with the roots file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-many-"));
+    dirs.push(dir);
+    const o = await addEach(["ba", "cha"], NOUN, await failing(dir, "sw"));
+    const read = readRoots(dir, "sw");
+    expect(read.ok && read.value?.entries.map((e) => e.stem).sort()).toEqual(["ba", "cha"]);
+    expect(o.refused).toEqual([{ word: "cha", reason: "pangloss stopped.", kind: "unasked" }]);
+    expect(addManySummary(o, 2, "Noun")).toBe(
+      "Vern: added 1 of 2 words as roots, class Noun. Saved, but PanGloss could not be asked (it reads the roots at its next start): cha: pangloss stopped.",
+    );
+    expect(addOneMessage(o, "cha", "Noun", "r.json")).toBe(
+      'Vern: saved "cha" to r.json, but PanGloss could not be asked (pangloss stopped); it reads the roots at its next start.',
+    );
+  });
+
+  it("finishes the list when a save throws", async () => {
+    const { save } = await setup();
+    const o = await addEach(["ba", "boom", "cha"], NOUN, (item) => {
+      if (item.stem === "boom") throw new Error("no such thing");
+      return save(item);
+    });
+    expect(o.added).toEqual(["ba", "cha"]);
+    expect(o.refused).toEqual([{ word: "boom", reason: "no such thing", kind: "failed" }]);
+  });
+
+  it("names the output channel early when the summary is too long for a notification", () => {
+    const words = Array.from({ length: 60 }, (_, i) => `word${i}`);
+    const long = addManySummary(
+      { added: [], alreadyThere: words, refused: [], notes: [] },
+      60,
+      "Noun",
+    );
+    expect(long).toMatch(
+      /^Vern: added 0 of 60 words as roots, class Noun\. The whole list is in the "Vern Roots" output\./,
+    );
+  });
+
+  it("takes the unknown and undecided rows of a selection and counts what it leaves out", () => {
+    const node = (word: string, group: string, project = "/p") => ({
+      kind: "word",
+      project,
+      group,
+      row: { word, verdict: { class: "unknown", bucket: "unknown" } },
+    });
+    const picked = unknownRows([
+      node("a", "unknown"),
+      node("b", "undecided"),
+      node("c", "accepted"),
+      node("a", "unknown", "/q"),
+      { kind: "group", project: "/p" },
+    ]);
+    expect(picked.rows.map((r) => r.word)).toEqual(["a", "b", "a"]);
+    expect(picked.leftOut).toBe(2);
+    const here = wordsOfProject(picked.rows, (p) => p === "/p");
+    expect(here).toEqual({ words: ["a", "b"], elsewhere: 1 });
+    expect(leftOutNotes(here.elsewhere, picked.leftOut)).toEqual([
+      "1 word of another project left out",
+      "2 selected rows not an unknown word, left out",
+    ]);
+    expect(leftOutNotes(0, 0)).toEqual([]);
   });
 });

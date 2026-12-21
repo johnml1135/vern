@@ -2576,6 +2576,17 @@ suite("vern integration on the tam sample", () => {
       await chooseNoun();
       await single;
       assert.deepStrictEqual(stems(), [...words, a.row.word].sort());
+      // PanGloss was asked, so the word leaves Unknown; saying the same stem again writes nothing more.
+      await until(
+        () => api.wordsView().status === "done" && nodeOf(a.row.word) === undefined,
+        "the single word to leave Unknown",
+        120_000,
+      );
+      const twice = vscode.commands.executeCommand("vern.words.addRoot", a, [a]);
+      await sleep(2000);
+      await chooseNoun();
+      await twice;
+      assert.deepStrictEqual(stems(), [...words, a.row.word].sort());
     } finally {
       await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
       rmSync(dir, { recursive: true, force: true });

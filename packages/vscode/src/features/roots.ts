@@ -2,22 +2,29 @@
 // written to `<workspace>/.pangloss/roots.<lang>.json`. Never touches FieldWorks or the grammar.
 import { basename } from "node:path";
 import {
-  addRoot,
+  type Accepted,
   type ClassChoice,
+  type ClassSignature,
   checkAgainstProject,
   classPickerFromIndex,
-  emptyDocument,
   readRoots,
-  rootsRevision,
   UNCHECKED_NOTE,
-  writeRoots,
 } from "@vern/engine";
 import type { ProjectIndex } from "@vern/fieldworks";
 import * as vscode from "vscode";
 import { type StemStoreDeps, saveStems, storeTarget } from "../added-stems.ts";
 import { plural } from "../format.ts";
 import { samePath } from "../spell-ignore.ts";
-import { type AddManyOutcome, addEach, addManySummary } from "../words-add-roots.ts";
+import {
+  type AddManyOutcome,
+  addEach,
+  addManySummary,
+  addOneMessage,
+  entryOf,
+  leftOutNotes,
+  type UnknownRow,
+  wordsOfProject,
+} from "../words-add-roots.ts";
 
 export interface RootsDeps {
   index(): ProjectIndex | undefined;
@@ -28,6 +35,8 @@ export interface RootsDeps {
   stems: StemStoreDeps;
   /** PanGloss took the chosen project's lexicon: an earlier refusal no longer holds. */
   lexiconTaken(cachedPath: string): void;
+  /** Roots were saved: what was remembered about words is stale, and the views read it again. */
+  accepted(): Promise<void>;
 }
 
 export interface RootsFeature {
@@ -35,10 +44,7 @@ export interface RootsFeature {
    * Add Root for several Words rows at once (vern#541): one class for all, a list to untick, one save per stem.
    * Undefined when nothing was written.
    */
-  addMany(
-    rows: readonly { word: string; project: string }[],
-    leftOut: number,
-  ): Promise<AddManyOutcome | undefined>;
+  addMany(rows: readonly UnknownRow[], leftOut: number): Promise<AddManyOutcome | undefined>;
 }
 
 /** Arguments that skip the prompts (tests); `classId` is a part-of-speech id from the picker. */
@@ -48,6 +54,8 @@ export interface AddRootArgs {
   classId?: string;
   /** The project the stem belongs to (a Words row of another project): roots are kept for the chosen project only. */
   project?: string;
+  /** Other rows were selected in the Words view with this one: how many are not unknown words. */
+  leftOut?: number;
 }
 
 export function register(context: vscode.ExtensionContext, deps: RootsDeps): RootsFeature {
@@ -92,26 +100,66 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
     return { ix, project, ws, vern, analysis, choices: classPickerFromIndex(ix, analysis) };
   };
 
+  /**
+   * Saves each word as a root (`saveStems`: the roots file, then PanGloss's `lexicon`), then has the views read the
+   * words again, once. Also answers the entry and file of the last save, for Add Root on one word.
+   */
+  async function save(
+    cached: string,
+    words: readonly string[],
+    cls: ClassSignature,
+    gloss: string,
+    onWord?: (done: number) => void,
+  ) {
+    let taken = false;
+    let last: Accepted | undefined;
+    const outcome = await addEach(
+      words,
+      cls,
+      async (item) => {
+        const saved = await saveStems(
+          { engineFor: deps.stems.engineFor, store: (p) => storeTarget(deps.stems, p) },
+          cached,
+          [{ ...item, gloss }],
+        );
+        if (saved.ok) {
+          last = saved.value.written;
+          taken ||= saved.value.applied.ok;
+        }
+        return saved;
+      },
+      onWord,
+    );
+    if (taken) deps.lexiconTaken(cached);
+    return { outcome, last };
+  }
+
+  const show = (outcome: AddManyOutcome, message: string) => {
+    report.appendLine(message);
+    void (
+      outcome.refused.length > 0
+        ? vscode.window.showWarningMessage
+        : vscode.window.showInformationMessage
+    )(message);
+  };
+
   async function addMany(
-    rows: readonly { word: string; project: string }[],
+    rows: readonly UnknownRow[],
     leftOut: number,
   ): Promise<AddManyOutcome | undefined> {
     const chosen = deps.projectPath();
-    const here = rows.filter((r) => chosen !== undefined && isChosen(r.project, chosen));
+    const { words, elsewhere } = wordsOfProject(
+      rows,
+      (p) => chosen !== undefined && isChosen(p, chosen),
+    );
     // With no row of the chosen project, the first row's project is named in the warning.
-    const at = ready(here.length === 0 ? rows[0]?.project : undefined);
+    const at = ready(words.length === 0 ? rows[0]?.project : undefined);
     if (!at) return undefined;
     const cached = deps.cachedPath();
     if (!cached) return undefined;
-    const words = [...new Set(here.map((r) => r.word))];
     const choice = await pickClass(at.choices);
     if (!choice) return undefined;
-    const elsewhere = rows.length - here.length;
-    const notes = [
-      elsewhere > 0 ? `${plural(elsewhere, "word")} of another project left out` : "",
-      leftOut > 0 ? `${plural(leftOut, "selected row")} not an unknown word, left out` : "",
-    ].filter((n) => n !== "");
-    const ticked = await confirmWords(words, choice.label, notes);
+    const ticked = await confirmWords(words, choice.label, leftOutNotes(elsewhere, leftOut));
     if (!ticked || ticked.length === 0) return undefined;
     // Asked before anything is written: with no engine no stem could be checked.
     const engine = await deps.stems.engineFor(cached);
@@ -119,33 +167,15 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
       void vscode.window.showErrorMessage(`Vern: nothing was added: ${engine.error.message}`);
       return undefined;
     }
-    let taken = false;
-    const outcome = await vscode.window.withProgress(
+    const { outcome } = await vscode.window.withProgress(
       { location: vscode.ProgressLocation.Notification, title: "Vern: adding roots" },
       (progress) =>
-        addEach(
-          ticked,
-          choice.signature,
-          async (item) => {
-            const saved = await saveStems(
-              { engineFor: deps.stems.engineFor, store: (p) => storeTarget(deps.stems, p) },
-              cached,
-              [item],
-            );
-            if (saved.ok && saved.value.applied.ok) taken = true;
-            return saved;
-          },
-          (done) => progress.report({ message: `${done + 1} of ${ticked.length}` }),
+        save(cached, ticked, choice.signature, "", (done) =>
+          progress.report({ message: `${done + 1} of ${ticked.length}` }),
         ),
     );
-    if (taken) deps.lexiconTaken(cached);
-    const summary = addManySummary(outcome, ticked.length, choice.label);
-    report.appendLine(summary);
-    void (
-      outcome.refused.length > 0
-        ? vscode.window.showWarningMessage
-        : vscode.window.showInformationMessage
-    )(summary);
+    show(outcome, addManySummary(outcome, ticked.length, choice.label));
+    await deps.accepted();
     return outcome;
   }
 
@@ -193,49 +223,24 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): Roo
     vscode.commands.registerCommand("vern.addRoot", async (arg?: AddRootArgs) => {
       const at = ready(arg?.project);
       if (!at) return undefined;
-      const { project, ws, vern, analysis, choices } = at;
+      const { choices } = at;
+      const cached = deps.cachedPath();
+      if (!cached) return undefined;
       const stem = arg?.stem ?? (await vscode.window.showInputBox({ prompt: "Root (stem)" }));
-      if (!stem) return undefined;
+      if (!stem?.trim()) return undefined;
       const gloss =
         // With arguments (tests) the gloss is optional and never prompted for.
         (arg ? arg.gloss : await vscode.window.showInputBox({ prompt: "Gloss (optional)" })) ?? "";
       const choice = arg?.classId
         ? choices.find((c) => c.signature.pos?.id === arg.classId)
-        : await pickClass(choices);
+        : await pickClass(choices, leftOutNotes(0, arg?.leftOut ?? 0).join("; "));
       if (!choice) return undefined;
 
-      const revision = rootsRevision(ws, vern);
-      if (!revision.ok) {
-        void vscode.window.showErrorMessage(`Vern: ${revision.error.message}`);
-        return undefined;
-      }
-      const read = readRoots(ws, vern);
-      if (!read.ok) {
-        void vscode.window.showErrorMessage(`Vern: ${read.error.message}`);
-        return undefined;
-      }
-      // PanGloss names a FieldWorks grammar by the .fwdata base name (checked on v0.39.28: another name is
-      // lexicon_grammar_mismatch). This command never asks PanGloss, so a new file keeps the empty fingerprint; the
-      // Root finder and the spell menu record the grammar's own (`lexicon` answer) when they save.
-      const base =
-        read.value ?? emptyDocument(basename(project).replace(/\.fwdata$/i, ""), "", analysis);
-      const added = addRoot(base, { stem, gloss, signatures: [choice.signature] });
-      if (!added.ok) {
-        void vscode.window.showErrorMessage(`Vern: ${added.error.message}`);
-        return undefined;
-      }
-      const written = writeRoots(ws, vern, added.value.document, {
-        expectedRevision: revision.value,
-        projectPath: project,
-      });
-      if (!written.ok) {
-        void vscode.window.showErrorMessage(`Vern: ${written.error.message}`);
-        return undefined;
-      }
-      void vscode.window.showInformationMessage(
-        `Vern: saved "${stem}" to ${written.value}. Its class is ${UNCHECKED_NOTE}; it may be inactive until the grammar has that class.`,
-      );
-      return added.value.entry;
+      const { outcome, last } = await save(cached, [stem], choice.signature, gloss);
+      show(outcome, addOneMessage(outcome, stem, choice.label, last?.path ?? ""));
+      if (!last) return undefined;
+      await deps.accepted();
+      return last.added[0] ?? entryOf(last.document, stem, choice.signature);
     }),
   );
   return { addMany };
@@ -274,14 +279,14 @@ function confirmWords(
   });
 }
 
-async function pickClass(choices: ClassChoice[]): Promise<ClassChoice | undefined> {
+async function pickClass(choices: ClassChoice[], title?: string): Promise<ClassChoice | undefined> {
   const pick = await vscode.window.showQuickPick(
     choices.map((c) => ({
       label: c.label,
       description: `${c.entryCount} entries, ${UNCHECKED_NOTE}`,
       choice: c,
     })),
-    { placeHolder: `Class of the root (${UNCHECKED_NOTE})` },
+    { placeHolder: `Class of the root (${UNCHECKED_NOTE})`, ...(title ? { title } : {}) },
   );
   return pick?.choice;
 }
