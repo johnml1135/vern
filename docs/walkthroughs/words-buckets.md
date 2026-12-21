@@ -88,7 +88,13 @@ When PanGloss's answer for a word carries a fix (the letters it swapped and the 
 - A place is left alone, and counted in the message, when its file has unsaved edits (also when you typed while the preview was open), when the text there is no longer that word, or when the file is FieldWorks data (Vern never writes to a FieldWorks project).
 - A word PanGloss gave no fix for has no action. Vern does not guess a replacement.
 
-Pictures from the integration run: `words-fix-script-preview` (the preview of places) and `words-fix-script-done` (the files after the change, unsaved), each in `.light` and `.dark`.
+![The preview: the title names the swapped letter and both scripts, and each ticked line gives the file, line and column](img/words-fix-script-preview.light.png)
+
+![The same in the dark theme](img/words-fix-script-preview.dark.png)
+
+![After Enter: both files are changed and left unsaved, shown by the dot on each tab](img/words-fix-script-done.light.png)
+
+![The same in the dark theme](img/words-fix-script-done.dark.png)
 
 **If it does not work**
 
