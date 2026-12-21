@@ -148,6 +148,8 @@ export function addOneMessage(
     head = `Vern: saved "${stem}" to ${path}, but PanGloss cannot use it: ${sentence(refused.reason)}`;
   else if (refused?.kind === "unasked")
     head = `Vern: saved "${stem}" to ${path}, but PanGloss could not be asked (${refused.reason.replace(/[.\s]+$/, "")}); it reads the roots at its next start.`;
+  else if (refused?.kind === "failed")
+    head = `Vern: adding "${stem}" failed, and it may or may not be in the roots file: ${sentence(refused.reason)}`;
   else if (refused) head = `Vern: "${stem}" was not added: ${sentence(refused.reason)}`;
   else if (o.alreadyThere.length > 0)
     head = `Vern: "${stem}" was already added as ${classLabel}; nothing changed.`;

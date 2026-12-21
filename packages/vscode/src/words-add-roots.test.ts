@@ -152,6 +152,9 @@ describe("Add Root for several words", () => {
     });
     expect(o.added).toEqual(["ba", "cha"]);
     expect(o.refused).toEqual([{ word: "boom", reason: "no such thing", kind: "failed" }]);
+    expect(addOneMessage(o, "boom", "Noun", "")).toBe(
+      'Vern: adding "boom" failed, and it may or may not be in the roots file: no such thing.',
+    );
   });
 
   it("names the output channel early when the summary is too long for a notification", () => {
