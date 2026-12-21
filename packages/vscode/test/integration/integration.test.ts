@@ -1042,8 +1042,8 @@ suite("vern integration on the tam sample", () => {
     const project = found.l.project;
     assert.ok(project, "the unknown words belong to the tam project");
 
-    // The prescreen sends no foreign-script word to PanGloss (#282), yet they all still show, counted, in the Other
-    // language group: the fixture's English words are in it, each with the tokens and files of a direct read.
+    // PanGloss `classify` answers `other-script` for a word wholly in a script the grammar's inventory lacks (#524), so the
+    // fixture's English words show, counted, in the Other language group: the fixture's English words are in it, each with the tokens and files of a direct read.
     const otherLanguage = found.l.groups.find((g) => g.key === "other-language");
     const english = [...direct.keys()].filter((w) => /^[A-Za-z]+$/.test(w));
     assert.ok(english.length > 0, "the corpus has English words");

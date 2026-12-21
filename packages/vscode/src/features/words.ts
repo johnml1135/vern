@@ -1,8 +1,6 @@
 import {
-  type Acceptor,
   type CatalogProject,
-  type CheckVerdict,
-  classifyOwnWords,
+  classOfBucket,
   compileWordPattern,
   DEFAULT_MAX_WORDFORMS,
   DEFAULT_SEARCH_LIMITS,
@@ -367,6 +365,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     return { ok: true, value: words };
   };
 
+  /** The `inputsStamp` each project's classes were read under, per run (a run's `signal` is its own). */
+  const stampsOf = new WeakMap<AbortSignal, Map<string, string>>();
   const reading: Pick<WordsControllerDeps, "scan" | "generation" | "classify" | "labelOf" | "log"> =
     {
       scan: (signal, fresh) => shared.get(readWorkspace, signal, fresh),
@@ -390,15 +390,34 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
             error: { code: "engine_unavailable", message: `no engine for ${deps.nameOf(project)}` },
           };
         const catalog = await deps.catalog();
-        const tags = catalog.find((c) => c.project === project)?.vernacular ?? [];
-        return classifyOwnWords(
-          words,
-          {
-            verdicts: (w, s) => spell.verdicts(w, s, undefined, "background"),
-            acceptors: await acceptorsFor(project, spell, catalog, tags),
-          },
-          signal,
-        );
+        const own = catalog.find((c) => c.project === project)?.vernacular ?? [];
+        // Installed dictionaries are the contact languages: PanGloss answers `other-language` for a word the grammar
+        // rejected and one of them accepts. Which other grammars a serve holds is a start-up matter (`--grammar`), so a
+        // sibling project's grammar is not asked here.
+        const contact =
+          spell.dictionariesAvailable && (await deps.dictionaryFlag())
+            ? deps
+                .dictionaryTags()
+                .filter((tag) => !own.some((t) => t.toLowerCase() === tag.toLowerCase()))
+            : [];
+        const r = await spell.classify(words, signal, contact, "background");
+        if (!r.ok) return r;
+        // PanGloss's `inputsStamp` moves with its word lists, text policy and dictionaries: a class read under an
+        // older one is not kept, so the whole view is read again.
+        const seen = stampsOf.get(signal) ?? new Map<string, string>();
+        stampsOf.set(signal, seen);
+        const before = seen.get(project);
+        if (r.value.inputsStamp !== undefined) seen.set(project, r.value.inputsStamp);
+        if (before !== undefined && r.value.inputsStamp !== before) {
+          queueMicrotask(() => {
+            controller.invalidate();
+            void controller.refresh();
+          });
+        }
+        return {
+          ok: true,
+          value: new Map([...r.value.results].map(([w, c]) => [w, classOfBucket(c.bucket)])),
+        };
       },
       labelOf: (project) => (project ? deps.nameOf(project) : "No grammar for the span's language"),
       log: deps.log,
@@ -417,49 +436,6 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     for (const folder of vscode.workspace.workspaceFolders ?? [])
       for (const lang of [undefined, ...tags])
         for (const w of await deps.spell.ignoredWords(folder.uri.fsPath, lang)) out.add(w);
-    return out;
-  }
-
-  /** Other loaded languages and installed dictionaries: asked only about words this grammar rejected. */
-  async function acceptorsFor(
-    project: string,
-    spell: SpellEngine,
-    catalog: readonly CatalogProject[],
-    ownTags: readonly string[],
-  ): Promise<Acceptor[]> {
-    const out: Acceptor[] = [];
-    const accepted = (m: Map<string, CheckVerdict>, source?: "dictionary") =>
-      new Set(
-        [...m]
-          .filter(([, v]) => v.status === "accepted" && (!source || v.source === source))
-          .map(([w]) => w),
-      );
-    for (const other of catalog) {
-      // Loaded languages only: a view must not start a serve per language to answer "is it French".
-      if (other.project === project || !deps.loadedEngine(other.project)) continue;
-      const engine = await deps.spell.spellEngine(other.project);
-      if (!engine) continue;
-      out.push({
-        label: deps.nameOf(other.project),
-        async accepts(words, signal) {
-          const r = await engine.verdicts(words, signal, undefined, "background");
-          return r.ok ? { ok: true, value: accepted(r.value) } : r;
-        },
-      });
-    }
-    if (await deps.dictionaryFlag()) {
-      for (const tag of deps.dictionaryTags()) {
-        if (ownTags.some((t) => t.toLowerCase() === tag.toLowerCase())) continue;
-        out.push({
-          label: `${tag} dictionary`,
-          async accepts(words, signal) {
-            if (!spell.dictionariesAvailable) return { ok: true, value: new Set() };
-            const r = await spell.verdicts(words, signal, [tag], "background");
-            return r.ok ? { ok: true, value: accepted(r.value, "dictionary") } : r;
-          },
-        });
-      }
-    }
     return out;
   }
 
