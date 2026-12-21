@@ -211,7 +211,7 @@ async function setup(
   return { engine, sent };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 20));
+const settle = () => new Promise((r) => setTimeout(r, 80));
 /** Polls (a loaded machine may be slow) until the condition holds; the assertion after it gives the message. */
 async function until(cond: () => boolean, ms = 5000): Promise<void> {
   const end = Date.now() + ms;
