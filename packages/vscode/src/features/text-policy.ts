@@ -132,13 +132,15 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       (t) => t !== "" && t !== "default",
     );
     if (all.length < 2) return defaultTag;
-    const picked = await vscode.window.showQuickPick(
-      all.map((t) => ({
-        label: t,
-        description: t === defaultTag ? "the project's default language" : "",
-        detail: `.pangloss/text-policy.${t}.toml`,
-      })),
-      { title: "Vern: Text Policy", placeholder: "Which language's text policy?" },
+    const picked = await vscode.window.showQuickPick<vscode.QuickPickItem>(
+      all.map(
+        (t): vscode.QuickPickItem => ({
+          label: t,
+          description: t === defaultTag ? "the project's default language" : "",
+          detail: `.pangloss/text-policy.${t}.toml`,
+        }),
+      ),
+      { title: "Vern: Text Policy", placeHolder: "Which language's text policy?" },
     );
     return picked?.label;
   }
