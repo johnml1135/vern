@@ -230,8 +230,18 @@
       },
       {
         "command": "vern.words.addWord",
-        "title": "Add to Word List",
+        "title": "This word is fine",
         "icon": "$(add)"
+      },
+      {
+        "command": "vern.words.addRoot",
+        "title": "Add Root",
+        "icon": "$(symbol-method)"
+      },
+      {
+        "command": "vern.words.editPolicyRule",
+        "title": "Edit Policy Rule",
+        "icon": "$(law)"
       },
       {
         "command": "vern.words.ignoreWord",
@@ -607,23 +617,38 @@
       "view/item/context": [
         {
           "command": "vern.words.addWord",
-          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "when": "view == vern.words && viewItem =~ /vern\\.unknownWord/",
           "group": "inline@1"
         },
         {
           "command": "vern.words.ignoreWord",
-          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "when": "view == vern.words && viewItem =~ /vern\\.unknownWord/",
           "group": "inline@2"
         },
         {
           "command": "vern.words.addWord",
-          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "when": "view == vern.words && viewItem =~ /vern\\.unknownWord/",
           "group": "1_decide@1"
         },
         {
           "command": "vern.words.ignoreWord",
-          "when": "view == vern.words && viewItem == vern.unknownWord",
+          "when": "view == vern.words && viewItem =~ /vern\\.unknownWord/",
           "group": "1_decide@2"
+        },
+        {
+          "command": "vern.words.addRoot",
+          "when": "view == vern.words && viewItem =~ /vern\\.unknownWord/",
+          "group": "1_decide@3"
+        },
+        {
+          "command": "vern.words.editPolicyRule",
+          "when": "view == vern.words && viewItem =~ /vern\\.policyRule/",
+          "group": "inline@3"
+        },
+        {
+          "command": "vern.words.editPolicyRule",
+          "when": "view == vern.words && viewItem =~ /vern\\.policyRule/",
+          "group": "1_decide@4"
         }
       ],
       "commandPalette": [
@@ -669,6 +694,14 @@
         },
         {
           "command": "vern.words.ignoreWord",
+          "when": "false"
+        },
+        {
+          "command": "vern.words.addRoot",
+          "when": "false"
+        },
+        {
+          "command": "vern.words.editPolicyRule",
           "when": "false"
         }
       ],

@@ -10,6 +10,7 @@ import {
   type WordClass,
   type WordformOccurrences,
   type WordPattern,
+  type WordVerdict,
   type WorkspaceWords,
 } from "@vern/engine";
 import { knownPercent, plural } from "./format.ts";
@@ -44,7 +45,7 @@ export interface WordsDeps {
     project: string | undefined,
     words: string[],
     signal: AbortSignal,
-  ): Promise<Result<Map<string, WordClass>>>;
+  ): Promise<Result<Map<string, WordVerdict>>>;
   /** A language group's label: the project's name. */
   labelOf(project: string | undefined): string;
   /** The view must redraw. */
@@ -60,6 +61,8 @@ export interface WordRow {
   count: number;
   /** Files the word is in (exact, from the scan's per-file counts). */
   files: number;
+  /** PanGloss's bucket, rule and evidence for the word: why it is in its group. */
+  verdict: WordVerdict;
 }
 
 /** One file a word is in: its tokens there and, when the scan kept one, the first place (line, 0-based). */
@@ -510,7 +513,7 @@ export class WordsController {
   #scan: WorkspaceWords | undefined;
   #scanGeneration = 0;
   /** Per group (project or `""` for no project), the class of every word classified so far. */
-  readonly #classes = new Map<string, Map<string, WordClass>>();
+  readonly #classes = new Map<string, Map<string, WordVerdict>>();
   #filter: WordPattern = { pattern: "" };
   #status: WordsStatus = "idle";
   #error: string | undefined;
@@ -549,6 +552,11 @@ export class WordsController {
     return this.#group(project)?.get(word);
   }
 
+  /** PanGloss's verdict for a word classified so far, or undefined. */
+  verdictOf(project: string | undefined, word: string): WordVerdict | undefined {
+    return this.#classes.get(project ?? "")?.get(word);
+  }
+
   /** Every word of a project classified so far (the words the filter kept), with its tokens. */
   classified(project: string | undefined): { word: string; count: number; class: WordClass }[] {
     const g = this.#group(project);
@@ -556,7 +564,7 @@ export class WordsController {
     const out: { word: string; count: number; class: WordClass }[] = [];
     for (const [word, occ] of g ?? []) {
       const c = known?.get(word);
-      if (c) out.push({ word, count: occ.count, class: c });
+      if (c) out.push({ word, count: occ.count, class: c.class });
     }
     return out;
   }
@@ -642,7 +650,7 @@ export class WordsController {
       this.#toCheck = groups.reduce((n, g) => n + pending(g).length, 0);
       for (const g of groups) {
         const key = g.project ?? "";
-        const known = this.#classes.get(key) ?? new Map<string, WordClass>();
+        const known = this.#classes.get(key) ?? new Map<string, WordVerdict>();
         this.#classes.set(key, known);
         const todo = pending(g);
         if (todo.length === 0) continue;
@@ -684,12 +692,13 @@ export class WordsController {
       const by = new Map<WordGroupKey, GroupView>();
       for (const key of WORD_GROUPS) by.set(key, { key, words: [], tokens: 0 });
       for (const [word, occ] of g.wordforms) {
-        const c = known?.get(word);
+        const verdict = known?.get(word);
+        const c = verdict?.class;
         if (c === "accepted") share.known += occ.count;
         else if (c === "unknown") share.unknown += occ.count;
-        if (!c || (test.ok && !test.value(word))) continue;
+        if (!verdict || !c || (test.ok && !test.value(word))) continue;
         const group = by.get(c) as GroupView;
-        group.words.push({ word, count: occ.count, files: occ.perFile.size });
+        group.words.push({ word, count: occ.count, files: occ.perFile.size, verdict });
         group.tokens += occ.count;
       }
       for (const grp of by.values())

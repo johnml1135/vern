@@ -1,8 +1,8 @@
-import type { Result, WordClass } from "@vern/engine";
+import type { Result, WordVerdict } from "@vern/engine";
 
 /** One chunk of classes with the `inputsStamp` PanGloss read them under (absent on an older binary). */
 export interface StampedClasses {
-  classes: Map<string, WordClass>;
+  classes: Map<string, WordVerdict>;
   inputsStamp?: string | undefined;
 }
 
@@ -26,7 +26,7 @@ export function guardClassify(
     project: string | undefined,
     words: string[],
     signal: AbortSignal,
-  ): Promise<Result<Map<string, WordClass>>>;
+  ): Promise<Result<Map<string, WordVerdict>>>;
   forget(): void;
 } {
   const seen = new Map<string, string>();

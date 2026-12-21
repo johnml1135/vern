@@ -1,4 +1,4 @@
-import type { Result, WordClass, WorkspaceWords } from "@vern/engine";
+import type { Result, WordClass, WordVerdict, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it, vi } from "vitest";
 import { knownPercent } from "./format.ts";
 import { languageStatus } from "./status.ts";
@@ -45,6 +45,12 @@ const scan: WorkspaceWords = {
   filesOmitted: 0,
 };
 
+/** A verdict for a group, as the Words view holds it. */
+const vd = (c: WordClass): WordVerdict => ({
+  class: c,
+  bucket: c === "undecided" ? "non-word" : c,
+});
+
 function setup(over: Partial<WordsDeps> = {}) {
   const asked: string[][] = [];
   let scans = 0;
@@ -55,7 +61,7 @@ function setup(over: Partial<WordsDeps> = {}) {
     },
     async classify(project, words) {
       if (project === undefined)
-        return { ok: true, value: new Map(words.map((w) => [w, "other-language" as const])) };
+        return { ok: true, value: new Map(words.map((w) => [w, vd("other-language")])) };
       asked.push(words);
       const table: Record<string, WordClass> = {
         kitabu: "unknown",
@@ -63,7 +69,7 @@ function setup(over: Partial<WordsDeps> = {}) {
         kalamu: "ignored",
         livre: "other-language",
       };
-      return { ok: true, value: new Map(words.map((w) => [w, table[w] ?? "unknown"])) };
+      return { ok: true, value: new Map(words.map((w) => [w, vd(table[w] ?? "unknown")])) };
     },
     labelOf: (p) => p ?? "No grammar",
     changed: () => {},
@@ -143,15 +149,41 @@ describe("WordsController", () => {
     expect(v.error).toMatch(/\S/);
   });
 
+  it("keeps PanGloss's bucket, rule and evidence on the row (#525)", async () => {
+    const evidence = { matched: { matched: "kitabu", charIndex: 0, offset: 0 } };
+    const { c } = setup({
+      async classify(_p, w) {
+        return {
+          ok: true,
+          value: new Map(
+            w.map((x) => [
+              x,
+              x === "kitabu"
+                ? { class: "undecided", bucket: "non-word", ruleId: "policy.urls", evidence }
+                : vd("accepted"),
+            ]),
+          ),
+        };
+      },
+    });
+    await c.refresh();
+    const row = c
+      .view()
+      .languages.find((l) => l.project === "swh")
+      ?.groups.find((g) => g.key === "undecided")?.words[0];
+    expect(row?.word).toBe("kitabu");
+    expect(row?.verdict).toMatchObject({ bucket: "non-word", ruleId: "policy.urls", evidence });
+  });
+
   it("cancels the run in flight when the filter changes", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));
     const signals: AbortSignal[] = [];
     const { c } = setup({
-      async classify(_p, w, signal): Promise<Result<Map<string, WordClass>>> {
+      async classify(_p, w, signal): Promise<Result<Map<string, WordVerdict>>> {
         signals.push(signal);
         await gate;
-        return { ok: true, value: new Map(w.map((x) => [x, "unknown" as const])) };
+        return { ok: true, value: new Map(w.map((x) => [x, vd("unknown")])) };
       },
     });
     const first = c.setFilter({ pattern: "^k" });
@@ -190,7 +222,7 @@ describe("WordsController", () => {
         if (sizes.length === 2)
           shownAfterFirst =
             c.view().languages[0]?.groups.find((g) => g.key === "unknown")?.words.length ?? 0;
-        return { ok: true, value: new Map(w.map((x) => [x, "unknown" as const])) };
+        return { ok: true, value: new Map(w.map((x) => [x, vd("unknown")])) };
       },
     });
     c = made;
@@ -205,7 +237,7 @@ describe("WordsController", () => {
         calls.push(w.length);
         run2.c.dispose();
         expect(signal.aborted).toBe(true);
-        return { ok: true, value: new Map(w.map((x) => [x, "unknown" as const])) };
+        return { ok: true, value: new Map(w.map((x) => [x, vd("unknown")])) };
       },
     });
     await run2.c.refresh();
@@ -732,7 +764,7 @@ describe("guardClassify: classes do not outlive the PanGloss inputs (#524)", () 
         return {
           ok: true,
           value: {
-            classes: new Map(words.map((w) => [w, "unknown" as const])),
+            classes: new Map(words.map((w) => [w, vd("unknown")])),
             inputsStamp: stamp,
           },
         };
@@ -780,7 +812,7 @@ describe("guardClassify: classes do not outlive the PanGloss inputs (#524)", () 
         return {
           ok: true,
           value: {
-            classes: new Map(words.map((w) => [w, "unknown" as const])),
+            classes: new Map(words.map((w) => [w, vd("unknown")])),
             inputsStamp: chunks === 1 ? "a" : "b",
           },
         };

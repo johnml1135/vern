@@ -110,7 +110,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     await vscode.window.showTextDocument(uri);
   }
 
-  async function edit(): Promise<void> {
+  async function edit(arg?: { key?: NonWordRuleKey }): Promise<void> {
     const root = deps.workspaceFolder();
     if (!root) {
       void vscode.window.showWarningMessage(
@@ -136,6 +136,9 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       pick.items = itemsOf(o, tag);
     };
     show(outcome);
+    // Opened from a Words row: the switch of the rule that decided the word is the highlighted row.
+    const first = arg?.key ? pick.items.find((i) => i.key === arg.key) : undefined;
+    if (first) pick.activeItems = [first];
 
     /** Writes the key, hands the files to every engine that is up, and shows what PanGloss now holds. */
     const apply = async (key: NonWordRuleKey, value: boolean | undefined): Promise<void> => {

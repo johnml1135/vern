@@ -1,4 +1,10 @@
-import type { Result, WordClass, WorkspaceOutcome, WorkspaceWords } from "@vern/engine";
+import type {
+  Result,
+  WordClass,
+  WordVerdict,
+  WorkspaceOutcome,
+  WorkspaceWords,
+} from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import {
   generateWordReport,
@@ -38,6 +44,12 @@ const scan: WorkspaceWords = {
   filesOmitted: 0,
 };
 
+/** A verdict for a group, as the Words view holds it. */
+const vd = (c: WordClass): WordVerdict => ({
+  class: c,
+  bucket: c === "undecided" ? "non-word" : c,
+});
+
 function controllerFor(over: Partial<WordsDeps> = {}) {
   return (changed: () => void) =>
     new WordsController({
@@ -46,7 +58,7 @@ function controllerFor(over: Partial<WordsDeps> = {}) {
       },
       async classify(_p, words) {
         const t: Record<string, WordClass> = { kitabu: "accepted", kitbau: "unknown" };
-        return { ok: true, value: new Map(words.map((w) => [w, t[w] ?? "unknown"])) };
+        return { ok: true, value: new Map(words.map((w) => [w, vd(t[w] ?? "unknown")])) };
       },
       labelOf: () => "Swahili",
       changed,
@@ -120,7 +132,7 @@ describe("generateWordReport", () => {
       scope: "workspace",
       signal: ctl.signal,
       controllerFor: controllerFor({
-        async classify(_p, _words, signal): Promise<Result<Map<string, WordClass>>> {
+        async classify(_p, _words, signal): Promise<Result<Map<string, WordVerdict>>> {
           ctl.abort();
           await new Promise((res) => setTimeout(res, 0));
           return signal.aborted

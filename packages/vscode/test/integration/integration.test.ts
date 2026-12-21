@@ -1053,6 +1053,23 @@ suite("vern integration on the tam sample", () => {
       assert.ok(row.count > 0 && row.files > 0, `${w} has its counts`);
     }
 
+    // Each row carries PanGloss's own bucket, and the tree says why in plain words (#525): an English word is in another
+    // script than the grammar's letters, and the line names the letter.
+    const firstEnglish = english[0] as string;
+    const englishRow = otherLanguage?.words.find((r) => r.word === firstEnglish);
+    assert.strictEqual(englishRow?.verdict.bucket, "other-script", "PanGloss's bucket is kept");
+    const englishWhy = api.wordWhy(project, firstEnglish);
+    assert.strictEqual(englishWhy[0], "PanGloss says: another script");
+    assert.ok(
+      englishWhy.some((l) => /^letter 1 \u201c.\u201d is in the \w+ script$/.test(l)),
+      `the evidence names the first foreign letter: ${englishWhy.join(" | ")}`,
+    );
+    const unknownWhy = api.wordWhy(project, m.unknown[0]?.word as string);
+    assert.ok(
+      unknownWhy[0]?.startsWith("PanGloss says: "),
+      `an unknown word says its bucket: ${unknownWhy.join(" | ")}`,
+    );
+
     // Every word the view lists, in every group of the language, has exactly the tokens and files a direct read counts.
     assert.ok(found.g.words.length >= m.unknown.length);
     const differ: string[] = [];
@@ -1181,6 +1198,9 @@ suite("vern integration on the tam sample", () => {
       word: m.unknown[0]?.word,
     });
     await takeScreenshot("folder-unknown-words", { theme: "both", settleMs: 2500 });
+    // A word in another bucket opened shows why PanGloss put it there (#525), above its files.
+    await vscode.commands.executeCommand("vern.words.reveal", { project, word: english[0] });
+    await takeScreenshot("words-buckets", { theme: "both", settleMs: 2500 });
 
     // Quick fixes from the group: Ignore word and Add to Word List take a word out of Unknown.
     const nodeOf = (word: string) => ({
@@ -2015,5 +2035,30 @@ suite("vern integration on the tam sample", () => {
       30_000,
     );
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  });
+
+  test("Edit policy rule on a Words row opens the Text Policy picker on that rule's switch (#525)", async () => {
+    const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
+    rmSync(policyFile, { force: true });
+    // The node a `policy.emails` non-word row gives: the command reads the rule from it, as the tree's inline action does.
+    const closed = vscode.commands.executeCommand("vern.words.editPolicyRule", {
+      kind: "why",
+      project: undefined,
+      word: "x",
+      line: "Rule: Email addresses",
+      ruleId: "policy.emails",
+    });
+    await sleep(2500);
+    // No arrow keys: the picker opened with "Email addresses" highlighted, so accepting turns that switch on.
+    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+    await until(() => existsSync(policyFile), "the policy file to be written", 30_000);
+    assert.match(
+      readFileSync(policyFile, "utf8"),
+      /\[non_word_rules\]\nemails = (true|false)\n$/,
+      "the rule the row named is the key written",
+    );
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await closed;
+    rmSync(policyFile, { force: true });
   });
 });

@@ -1,4 +1,4 @@
-import type { ClassifyBucket } from "../types.ts";
+import type { ClassifyBucket, ClassifyResult } from "../types.ts";
 import type { WordClass } from "./word-filter.ts";
 
 /**
@@ -31,4 +31,28 @@ export function classOfBucket(bucket: ClassifyBucket): WordClass {
     case "incomplete":
       return "undecided";
   }
+}
+
+/**
+ * What the Words view keeps of one `classify` result: the group a word is shown in, and PanGloss's own bucket, rule,
+ * language and evidence, passed on unread so the view can say why. Vern never re-derives any of them.
+ */
+export interface WordVerdict {
+  class: WordClass;
+  bucket: ClassifyBucket;
+  ruleId?: string;
+  language?: string;
+  evidence?: Record<string, unknown>;
+  normalized?: { text: string; appliedEquivalences?: string[] };
+}
+
+export function verdictOf(r: ClassifyResult): WordVerdict {
+  return {
+    class: classOfBucket(r.bucket),
+    bucket: r.bucket,
+    ...(r.ruleId ? { ruleId: r.ruleId } : {}),
+    ...(r.language ? { language: r.language } : {}),
+    ...(r.evidence ? { evidence: r.evidence } : {}),
+    ...(r.normalized ? { normalized: r.normalized } : {}),
+  };
 }

@@ -1,6 +1,5 @@
 import {
   type CatalogProject,
-  classOfBucket,
   compileWordPattern,
   DEFAULT_MAX_WORDFORMS,
   DEFAULT_SEARCH_LIMITS,
@@ -14,7 +13,7 @@ import {
   type SourceFile,
   type SpellEngine,
   scanIsLimited,
-  type WordClass,
+  verdictOf,
   type WorkspaceWords,
   workspaceWordforms,
 } from "@vern/engine";
@@ -55,7 +54,9 @@ import {
   type WordsFilter,
 } from "../words-controller.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
+import { bucketNote, policyKeyOf, whyLines } from "../words-why.ts";
 import type { SearchFeature } from "./search.ts";
+import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
 
 export const WORDS_VIEW = "vern.words";
 
@@ -135,7 +136,8 @@ type Node =
   | { kind: "language"; view: LanguageView }
   | { kind: "group"; project: string | undefined; group: GroupView }
   | { kind: "word"; project: string | undefined; group: WordGroupKey; row: WordRow }
-  | { kind: "place"; project: string | undefined; word: string; place: PlaceRow };
+  | { kind: "place"; project: string | undefined; word: string; place: PlaceRow }
+  | { kind: "why"; project: string | undefined; word: string; line: string; ruleId?: string };
 
 const GROUP_LABEL: Record<WordGroupKey, string> = {
   unknown: "Unknown",
@@ -381,7 +383,9 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
           classes: new Map(
             words.map((w) => [
               w,
-              ignored.has(w.normalize("NFC")) ? ("ignored" as const) : ("other-language" as const),
+              ignored.has(w.normalize("NFC"))
+                ? ({ class: "ignored", bucket: "ignored" } as const)
+                : ({ class: "other-language", bucket: "other-language" } as const),
             ]),
           ),
         },
@@ -409,7 +413,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     return {
       ok: true,
       value: {
-        classes: new Map([...r.value.results].map(([w, c]) => [w, classOfBucket(c.bucket)])),
+        classes: new Map([...r.value.results].map(([w, c]) => [w, verdictOf(c)])),
         inputsStamp: r.value.inputsStamp,
       },
     };
@@ -490,15 +494,35 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         );
       if (n.kind === "word") {
         const found = controller.wordform(n.project, n.row.word);
-        return found
+        const why = whyLines(n.row.verdict).map(
+          (line, i): Node => ({
+            kind: "why",
+            project: n.project,
+            word: n.row.word,
+            line,
+            // The rule's line carries the "Edit policy rule" action.
+            ...(i === 1 && policyKeyOf(n.row.verdict.ruleId)
+              ? { ruleId: n.row.verdict.ruleId }
+              : {}),
+          }),
+        );
+        const places = found
           ? placesOf(found).map(
               (place): Node => ({ kind: "place", project: n.project, word: n.row.word, place }),
             )
           : [];
+        return [...why, ...places];
       }
       return [];
     },
     getTreeItem(n) {
+      if (n.kind === "why") {
+        const item = new vscode.TreeItem(n.line, vscode.TreeItemCollapsibleState.None);
+        item.id = `why:${n.project ?? ""}:${n.word}:${n.line}`;
+        item.iconPath = new vscode.ThemeIcon(n.ruleId ? "law" : "info");
+        if (n.ruleId) item.contextValue = "vern.policyRule";
+        return item;
+      }
       if (n.kind === "place") {
         const p = n.place;
         const base = p.path.slice(p.path.lastIndexOf("/") + 1);
@@ -543,10 +567,17 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       }
       const item = new vscode.TreeItem(n.row.word, vscode.TreeItemCollapsibleState.Collapsed);
       item.id = `word:${n.project ?? ""}:${n.group}:${n.row.word}`;
-      item.description = `${n.row.count} in ${plural(n.row.files, "file")}`;
+      const note = bucketNote(n.row.verdict);
+      const counts = `${n.row.count} in ${plural(n.row.files, "file")}`;
+      item.description = note ? `${note} \u00b7 ${counts}` : counts;
       item.tooltip = `${n.row.word}: ${plural(n.row.count, "occurrence")} in ${plural(n.row.files, "file")}`;
-      // The quick fixes (add to the word list, ignore) are offered on a word the grammar does not know.
-      item.contextValue = n.group === "unknown" && n.project ? "vern.unknownWord" : "vern.word";
+      // The decisions (this word is fine, ignore, add a root) are offered on a word the grammar does not know or did not
+      // settle; "Edit policy rule" on one a policy rule decided. Flags, not one value: a menu tests each with a regex.
+      const flags = ["vern.word"];
+      if (n.project && (n.group === "unknown" || n.group === "undecided"))
+        flags.push("vern.unknownWord");
+      if (policyKeyOf(n.row.verdict.ruleId)) flags.push("vern.policyRule");
+      item.contextValue = flags.join(" ");
       return item;
     },
   };
@@ -813,6 +844,17 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     vscode.commands.registerCommand("vern.words.ignoreWord", (n?: Node) =>
       decide(n, "vern.spell.ignoreWord"),
     ),
+    vscode.commands.registerCommand("vern.words.addRoot", (n?: Node) => {
+      if (n?.kind !== "word" || !n.project) return undefined;
+      return vscode.commands.executeCommand("vern.addRoot", { stem: n.row.word });
+    }),
+    // Opens the Text Policy picker on the switch of the rule that made the word a non-word.
+    vscode.commands.registerCommand("vern.words.editPolicyRule", (n?: Node) => {
+      const ruleId =
+        n?.kind === "word" ? n.row.verdict.ruleId : n?.kind === "why" ? n.ruleId : undefined;
+      const key = policyKeyOf(ruleId);
+      return key ? vscode.commands.executeCommand(TEXT_POLICY_COMMAND, { key }) : undefined;
+    }),
   );
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
