@@ -31,6 +31,7 @@ import {
 } from "../word-report.ts";
 import {
   ALL_LANGUAGES,
+  bucketChoices,
   bucketSummary,
   bucketTotals,
   coverageMessage,
@@ -56,7 +57,7 @@ import {
   type WordsFilter,
 } from "../words-controller.ts";
 import { guardClassify, type StampedClasses } from "../words-stamps.ts";
-import { bucketName, bucketNote, copyText, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
+import { bucketNote, copyText, policyKeyOf, rowFlags, whyLines } from "../words-why.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
 
@@ -822,19 +823,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         if (pick === undefined) {
           const now = controller.bucket;
           const still = ["scanning", "checking"].includes(controller.view().status);
-          const all = {
-            label: `${now === undefined ? "$(check) " : ""}Every reason`,
-            bucket: null,
-          };
           const choice = await vscode.window.showQuickPick(
-            [
-              all,
-              ...bucketTotals(shown).map((b) => ({
-                label: `${now === b.label ? "$(check) " : ""}${b.label}`,
-                description: plural(b.words, "word"),
-                bucket: b.label as string | null,
-              })),
-            ],
+            bucketChoices(bucketTotals(shown), now, still),
             { title: "Vern: Filter Words by Reason", placeHolder: "Show the words of one reason" },
           );
           if (!choice) return;

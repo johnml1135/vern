@@ -121,6 +121,23 @@ export function bucketSummary(buckets: readonly BucketCount[]): string {
     .join("; ");
 }
 
+/** The reason picker's items: "Every reason", then each bucket as the headings are written, with its word count. The pick is the stored lowercase label. */
+export function bucketChoices(
+  totals: readonly BucketCount[],
+  current: string | undefined,
+  stillChecking: boolean,
+): { label: string; description?: string; bucket: string | null }[] {
+  const mark = (on: boolean) => (on ? "$(check) " : "");
+  return [
+    { label: `${mark(current === undefined)}Every reason`, bucket: null },
+    ...totals.map((b) => ({
+      label: `${mark(current === b.label)}${bucketName(b.label)}`,
+      description: `${plural(b.words, "word")}${stillChecking ? " (counts so far: still checking)" : ""}`,
+      bucket: b.label,
+    })),
+  ];
+}
+
 /** The buckets of every group of the shown languages, summed, for the bucket picker. */
 export function bucketTotals(languages: readonly LanguageView[]): BucketCount[] {
   const into = new Map<string, BucketCount>();

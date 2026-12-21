@@ -1,6 +1,6 @@
 import type { WordVerdict, WorkspaceWords } from "@vern/engine";
 import { describe, expect, it } from "vitest";
-import { bucketSummary, bucketTotals, WordsController } from "./words-controller.ts";
+import { bucketChoices, bucketSummary, bucketTotals, WordsController } from "./words-controller.ts";
 import { copyText } from "./words-why.ts";
 
 const occ = (count: number, files = 1) => ({
@@ -75,6 +75,22 @@ describe("bucket counts and filter (vern#540)", () => {
     expect(groups.map((g) => g.key)).toEqual(["unknown"]);
     c.setBucket(undefined);
     expect(c.view().languages[0]?.groups.flatMap((g) => g.words)).toHaveLength(4);
+  });
+});
+
+describe("reason picker items", () => {
+  it("capitalises the names, keeps the lowercase key and says when counts are so far", async () => {
+    const totals = bucketTotals((await loaded()).view().languages);
+    const items = bucketChoices(totals, "another script", true);
+    expect(items.map((i) => i.label)).toEqual([
+      "Every reason",
+      "$(check) Another script",
+      "Accepted",
+      "Letters the grammar lacks",
+    ]);
+    expect(items[1]?.bucket).toBe("another script");
+    expect(items[1]?.description).toBe("2 words (counts so far: still checking)");
+    expect(bucketChoices(totals, undefined, false)[0]?.label).toBe("$(check) Every reason");
   });
 });
 
