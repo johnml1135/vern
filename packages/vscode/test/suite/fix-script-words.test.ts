@@ -8,8 +8,8 @@ import { planFix, scriptFixOf } from "../../src/words-fix.ts";
 
 // The fix action in a real window, on a recorded classify reply (the public tam sample has no wrong-script word, so the
 // integration suite cannot reach it): PanGloss's `evidence.fix` is turned into one WorkspaceEdit over the word's places.
-// The file name sorts before pool.test.ts: this host runs the files in reverse name order, so this suite runs after the pool
-// suite and what it opens (documents the spell check may ask an engine about) cannot be in flight while the pool counts engines.
+// The planted files are `.log`, a language Vern's document selector does not take: a `.txt` here started a spell-check engine
+// that the suites counting engine processes (pool, extension) then saw (CI runs 50884120898, 50889987276, 50893306814).
 suite("vern wrong-script fix (vern#538)", () => {
   /** Closes the editors and waits until the window has let go of the documents under `dir` (a spell check may still hold them). */
   const release = async (dir: string): Promise<void> => {
@@ -55,9 +55,9 @@ suite("vern wrong-script fix (vern#538)", () => {
   test("replaces exactly the word's occurrences, leaves the rest and a dirty file, and one undo reverts a file", async () => {
     const dir = mkdtempSync(join(tmpdir(), "vern-fix-"));
     try {
-      const a = join(dir, "a.txt");
-      const b = join(dir, "b.txt");
-      const dirty = join(dir, "dirty.txt");
+      const a = join(dir, "a.log");
+      const b = join(dir, "b.log");
+      const dirty = join(dir, "dirty.log");
       writeFileSync(a, `${word} kati ${word}\nthe stay ${word}\n`);
       writeFileSync(b, `kato ${word}\n`);
       writeFileSync(dirty, `${word}\n`);
@@ -87,7 +87,7 @@ suite("vern wrong-script fix (vern#538)", () => {
       );
       assert.deepStrictEqual(
         shown,
-        ["a.txt:1:1", "a.txt:1:10", "a.txt:2:10", "b.txt:1:6"],
+        ["a.log:1:1", "a.log:1:10", "a.log:2:10", "b.log:1:6"],
         "the preview lists the clean places by line and column",
       );
       assert.deepStrictEqual(outcome, { changed: 4, files: 2, skipped: 1, cancelled: false });
@@ -119,7 +119,7 @@ suite("vern wrong-script fix (vern#538)", () => {
   test("nothing changes when the preview is closed or the text is no longer the word", async () => {
     const dir = mkdtempSync(join(tmpdir(), "vern-fix-"));
     try {
-      const a = join(dir, "a.txt");
+      const a = join(dir, "a.log");
       writeFileSync(a, `${word}\n`);
       const uri = vscode.Uri.file(a);
       const found = {
@@ -134,7 +134,7 @@ suite("vern wrong-script fix (vern#538)", () => {
       );
       assert.deepStrictEqual(closed, { changed: 0, files: 0, skipped: 0, cancelled: true });
       // Moved since the scan: a file never opened before, whose text at the scanned place is no longer the word.
-      const c = join(dir, "c.txt");
+      const c = join(dir, "c.log");
       writeFileSync(c, `kati ${word}\n`);
       const moved = await applyScriptFix(
         planFix(word, "tay", found),
@@ -144,7 +144,7 @@ suite("vern wrong-script fix (vern#538)", () => {
       assert.deepStrictEqual(moved, { changed: 0, files: 0, skipped: 1, cancelled: false });
       assert.strictEqual(readFileSync(c, "utf8"), `kati ${word}\n`);
       // Typing while the preview is open: the file is dirty by then, so the place is skipped, not overwritten.
-      const d = join(dir, "d.txt");
+      const d = join(dir, "d.log");
       writeFileSync(d, `${word}\n`);
       const dUri = vscode.Uri.file(d);
       const typed = await applyScriptFix(
