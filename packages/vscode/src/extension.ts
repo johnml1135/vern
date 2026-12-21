@@ -1214,7 +1214,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   registerWordReport(context, { words, search, log: (line) => output.appendLine(line) });
 
-  registerRoots(context, { index: () => session.index, projectPath: project });
+  registerRoots(context, { index: () => session.index, projectPath: project, cachedPath });
 
   const rootFinder = registerRootFinder(context, {
     words,

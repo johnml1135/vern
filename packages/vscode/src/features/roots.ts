@@ -19,6 +19,8 @@ import { samePath } from "../spell-ignore.ts";
 export interface RootsDeps {
   index(): ProjectIndex | undefined;
   projectPath(): string | undefined;
+  /** The cached copy of the chosen project, which is how the Words view names a row's project. */
+  cachedPath(): string | undefined;
 }
 
 /** Arguments that skip the prompts (tests); `classId` is a part-of-speech id from the picker. */
@@ -81,7 +83,13 @@ export function register(context: vscode.ExtensionContext, deps: RootsDeps): voi
         void vscode.window.showWarningMessage("Vern: open a project first (Pick Project).");
         return undefined;
       }
-      if (arg?.project !== undefined && samePath(arg.project) !== samePath(project)) {
+      const cached = deps.cachedPath();
+      if (
+        arg?.project !== undefined &&
+        ![project, cached].some(
+          (p) => p !== undefined && samePath(p) === samePath(arg.project ?? ""),
+        )
+      ) {
         void vscode.window.showWarningMessage(
           `Vern: Add Root keeps roots for the chosen project (${basename(project, ".fwdata")}). Choose ${basename(arg.project, ".fwdata")} first (Pick Project), then add the root.`,
         );
