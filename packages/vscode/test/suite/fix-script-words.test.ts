@@ -8,7 +8,20 @@ import { planFix, scriptFixOf } from "../../src/words-fix.ts";
 
 // The fix action in a real window, on a recorded classify reply (the public tam sample has no wrong-script word, so the
 // integration suite cannot reach it): PanGloss's `evidence.fix` is turned into one WorkspaceEdit over the word's places.
+// The file name sorts before pool.test.ts: this host runs the files in reverse name order, so this suite runs after the pool
+// suite and what it opens (documents the spell check may ask an engine about) cannot be in flight while the pool counts engines.
 suite("vern wrong-script fix (vern#538)", () => {
+  /** Closes the editors and waits until the window has let go of the documents under `dir` (a spell check may still hold them). */
+  const release = async (dir: string): Promise<void> => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const deadline = Date.now() + 5000;
+    while (
+      vscode.workspace.textDocuments.some((d) => d.uri.fsPath.startsWith(dir)) &&
+      Date.now() < deadline
+    )
+      await new Promise((r) => setTimeout(r, 50));
+  };
+
   const word = "t\u0430y"; // Cyrillic a
   const verdict = {
     class: "undecided" as const,
@@ -98,7 +111,7 @@ suite("vern wrong-script fix (vern#538)", () => {
       }
     } finally {
       await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await release(dir);
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -162,7 +175,7 @@ suite("vern wrong-script fix (vern#538)", () => {
       );
       assert.strictEqual(fw.changed, 0, "FieldWorks data is never written");
     } finally {
-      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await release(dir);
       rmSync(dir, { recursive: true, force: true });
     }
   });
