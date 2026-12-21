@@ -12,7 +12,7 @@ PanGloss decides where each word goes. Vern shows its answer in plain words and 
 
 The groups are the same as before (**Unknown**, **Accepted**, **Other language**, **Ignored**, and **Not decided** when a word is in it). Some words carry a short reason after their name, for example `another script`, `letters the grammar lacks` or `damaged text`. Open a word: the first lines say why, and the files follow.
 
-![A word of another script opened in the Words view: the first lines say it is in another script and name the letter](img/words-buckets.light.png)
+![A word of another script opened in the Words view: the first lines give the reason (another script) and which script its letters are in](img/words-buckets.light.png)
 
 **What you should see**
 
