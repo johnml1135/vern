@@ -1360,11 +1360,11 @@ suite("vern integration on the tam sample", () => {
       "language",
       "word",
       "status",
+      "tokens",
+      "files",
       "reason",
       "bucket",
       "rule id",
-      "tokens",
-      "files",
     ]);
     const bucketOfWord = new Map(allRows.map((r) => [r.word, r.verdict.bucket]));
     const tsvWords = tsvRows.slice(1).filter((r) => bucketOfWord.has(r[1] ?? ""));
@@ -1374,8 +1374,8 @@ suite("vern integration on the tam sample", () => {
       "the TSV has a row for every word of the view",
     );
     for (const r of tsvWords) {
-      assert.strictEqual(r[4], bucketOfWord.get(r[1] ?? ""), `bucket id of ${r[1]}`);
-      assert.ok((r[3] ?? "") !== "", `reason of ${r[1]}`);
+      assert.strictEqual(r[6], bucketOfWord.get(r[1] ?? ""), `bucket id of ${r[1]}`);
+      assert.ok((r[5] ?? "") !== "", `reason of ${r[1]}`);
     }
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await vscode.commands.executeCommand("vscode.moveViews", {

@@ -873,6 +873,12 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         const rows = visibleLanguages(controller.view().languages, language).flatMap((l) =>
           l.groups.flatMap((g) => g.words),
         );
+        if (rows.length === 0) {
+          void vscode.window.showInformationMessage(
+            "Vern: no words of this reason are shown; nothing was copied.",
+          );
+          return undefined;
+        }
         const text = copyReasonList(rows);
         await vscode.env.clipboard.writeText(text);
         void vscode.window.showInformationMessage(

@@ -81,6 +81,8 @@ export interface ReportInput {
   /** The run was cancelled or failed part-way: the report says it covers only what was done. */
   incomplete?: string;
   morpheme?: ReportMorpheme;
+  /** Words PanGloss has not answered for yet (checks cut short), counted with the words that carry no reason. */
+  unchecked?: number;
 }
 
 export interface ReportOptions {
@@ -246,6 +248,7 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
     r.tokens += w.count;
     reasons.set(w.reason.label, r);
   }
+  const noReason = all.filter((w) => !w.reason).length + (input.unchecked ?? 0);
   if (reasons.size > 0) {
     out.push("## Reasons", "");
     out.push(
@@ -259,6 +262,11 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
       ),
       "",
     );
+    if (noReason > 0)
+      out.push(
+        `${plural(noReason, "word")} ha${noReason === 1 ? "s" : "ve"} no reason yet (not checked, or PanGloss gave no verdict).`,
+        "",
+      );
   }
 
   // Per file, from each word's exact per-file counts.
@@ -365,12 +373,12 @@ export function buildWordReport(input: ReportInput, opts: ReportOptions = {}): s
 const tsvCell = (v: string | number) => formulaSafe(String(v)).replace(/[\t\r\n]+/g, " ");
 
 /**
- * Every word of every language with its status, PanGloss's reason, tokens and files, one row each (#223): the full counts the
+ * Every word of every language with its status, tokens and files, then PanGloss's reason, bucket and rule id (appended in vern#544 so older readers of the first five columns keep working), one row each (#223): the full counts the
  * Markdown cuts to a few lines. Language by language, most frequent first.
  */
 export function buildWordCountsTsv(input: Pick<ReportInput, "languages">): string {
   const rows: (string | number)[][] = [
-    ["language", "word", "status", "reason", "bucket", "rule id", "tokens", "files"],
+    ["language", "word", "status", "tokens", "files", "reason", "bucket", "rule id"],
   ];
   for (const l of input.languages)
     for (const w of [...l.words].sort(byCountThenWord))
@@ -378,11 +386,11 @@ export function buildWordCountsTsv(input: Pick<ReportInput, "languages">): strin
         l.label,
         w.word,
         w.cls,
+        w.count,
+        w.files.size,
         w.reason?.label ?? "",
         w.reason?.bucket ?? "",
         w.reason?.ruleId ?? "",
-        w.count,
-        w.files.size,
       ]);
   return `${rows.map((r) => r.map(tsvCell).join("\t")).join("\n")}\n`;
 }

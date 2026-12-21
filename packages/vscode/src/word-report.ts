@@ -231,6 +231,8 @@ export function reportInputOf(controller: WordsController, scope: string): Repor
     ...(view.coverage && scope !== "workspace" && view.truncated > 0
       ? { coverageWordsAtMost: true }
       : {}),
+    // Words the checks have not reached (a cancel or a still-running check): they have no reason yet.
+    unchecked: Math.max(0, view.toCheck - view.checked),
     truncated: view.truncated,
     skippedFiles: scanned?.skipped ?? [],
     readErrors: scanned?.readErrors ?? [],
@@ -300,4 +302,12 @@ export async function generateWordReport(
     ok: true,
     value: { markdown: buildWordReport(input), countsTsv: buildWordCountsTsv(input) },
   };
+}
+
+/**
+ * The save target a caller gave, honoured only in the extension's Test mode (vern#544): a command argument must not let
+ * another extension write a file without the person's dialog.
+ */
+export function honouredTarget<T>(testMode: boolean, given: T | undefined): T | undefined {
+  return testMode ? given : undefined;
 }

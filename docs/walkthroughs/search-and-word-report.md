@@ -65,7 +65,7 @@ Run **Vern: Word Report** (the button in the Words title bar, or right-click a f
 
 - The headline says what it covered. For a folder or file scope the words total says "of up to N" when the workspace's wordform limit (`vern.words.maxWordforms`, 20,000) cut words that may belong to other folders.
 - **Provenance** names the grammar (id and config hash), PanGloss's version, the limits in force and the ignored, accepted and Added stem counts, so the report can be reproduced.
-- The Markdown lists the first 200 unknown words. A notification offers **Save counts as TSV**: every word with its status, tokens and files (`Vern: Save Word Report Counts as TSV` does it later). The file starts with a byte-order mark so Excel reads the Tamil correctly.
+- The Markdown lists the first 200 unknown words. A notification offers **Save counts as TSV**: every word with its status, tokens and files, and, in three columns added at the end, PanGloss's reason, bucket id and rule id (`Vern: Save Word Report Counts as TSV` does it later). The file starts with a byte-order mark so Excel reads the Tamil correctly.
 
 ## When something goes wrong
 

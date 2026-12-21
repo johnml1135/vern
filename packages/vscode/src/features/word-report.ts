@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import {
   generateWordReport,
+  honouredTarget,
   type MorphemeSection,
   morphemeProgressText,
   morphemeSectionOf,
@@ -100,7 +101,10 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
         void vscode.window.showInformationMessage("Vern: make a word report first.");
         return undefined;
       }
-      return saveCounts(lastCounts, arg?.target);
+      return saveCounts(
+        lastCounts,
+        honouredTarget(context.extensionMode === vscode.ExtensionMode.Test, arg?.target),
+      );
     }),
     vscode.commands.registerCommand(
       WORD_REPORT_COMMAND,

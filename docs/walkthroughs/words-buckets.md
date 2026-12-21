@@ -43,11 +43,11 @@ Letters a, h, e, d are in the Latin script
 
 Point at a group (**Unknown**, **Other language**...) to see its words and tokens per reason in the tooltip, for example `Another script: 12 words, 40 tokens; Letters the grammar lacks: 3 words, 5 tokens`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word and token counts; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
 
-![The reason picker in the light theme: one line per reason with its word count](img/words-bucket-picker.light.png)
+![The reason picker in the light theme: one line per reason with its word and token counts](img/words-bucket-picker.light.png)
 
-![The reason picker in the dark theme](img/words-bucket-picker.dark.png)
+![The reason picker in the dark theme: one line per reason with its word and token counts](img/words-bucket-picker.dark.png)
 
-![The Words view narrowed to one reason, light theme: only that reason's words and the line under the title naming it](img/words-bucket-filter.light.png)
+![The Words view narrowed to one reason, light theme: only that reason's words, the line under the title naming it, and the Copy Words of This Reason button in the title bar](img/words-bucket-filter.light.png)
 
 ![The Words view narrowed to one reason, dark theme](img/words-bucket-filter.dark.png)
 
@@ -64,11 +64,11 @@ While a reason filter is on, a second button appears in the title bar (**Vern: C
 ahead	Another script	other-script		3
 ```
 
-The list is exactly the shown words: the text filter and the language choice apply, and the order is the tree's (most tokens first). Without a reason filter the command says to choose a reason first.
+A word that starts with `=`, `+`, `-` or `@` gets a leading apostrophe, as in the TSV, so a spreadsheet does not run it as a formula. The list is exactly the shown words: the text filter and the language choice apply, and the order is the tree's (most tokens first). Without a reason filter the command says to choose a reason first.
 
 ## Share or sort by reason: the word report
 
-**Vern: Word Report** now has a `## Reasons` table (reason, words, tokens; PanGloss's reasons, biggest first) and a Reason column in its top-words table. **Save Word Report Counts as TSV** has the columns `language, word, status, reason, bucket, rule id, tokens, files`, so a linguist can sort or filter a whole project by reason in a spreadsheet. The report reads PanGloss's verdicts as the Words view holds them; it does not bucket anything itself.
+**Vern: Word Report** now has a `## Reasons` table (reason, words, tokens; PanGloss's reasons, biggest first) and a Reason column in its top-words table. A line under the Reasons table says how many words have no reason yet (not checked, or no verdict). **Save Word Report Counts as TSV** has the columns `language, word, status, tokens, files, reason, bucket, rule id` (the last three are new, added at the end so a sheet that reads the first five columns keeps working), so a linguist can sort or filter a whole project by reason in a spreadsheet. The report reads PanGloss's verdicts as the Words view holds them; it does not bucket anything itself.
 
 ## 4. Decide
 

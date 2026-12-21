@@ -1,4 +1,5 @@
 import type { ClassifyBucket, NonWordRuleKey, WordVerdict } from "@vern/engine";
+import { formulaSafe } from "@vern/engine";
 import { RULE_TEXT } from "./text-policy-view.ts";
 
 /**
@@ -227,7 +228,7 @@ export function bucketName(label: string): string {
 export function copyReasonList(
   rows: readonly { word: string; count: number; verdict: WordVerdict }[],
 ): string {
-  const cell = (s: string) => s.replace(/[\t\r\n]+/g, " ");
+  const cell = (s: string) => formulaSafe(s).replace(/[\t\r\n]+/g, " ");
   return rows
     .map((r) =>
       [

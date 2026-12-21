@@ -8,6 +8,7 @@ import type {
 import { describe, expect, it } from "vitest";
 import {
   generateWordReport,
+  honouredTarget,
   inScope,
   morphemeProgressText,
   morphemeSectionOf,
@@ -66,6 +67,14 @@ function controllerFor(over: Partial<WordsDeps> = {}) {
       ...over,
     });
 }
+
+describe("honouredTarget (vern#544)", () => {
+  it("honours a save target only in the extension's Test mode", () => {
+    expect(honouredTarget(true, "/tmp/x.tsv")).toBe("/tmp/x.tsv");
+    expect(honouredTarget(false, "/tmp/x.tsv")).toBeUndefined();
+    expect(honouredTarget(true, undefined)).toBeUndefined();
+  });
+});
 
 describe("inScope", () => {
   const folder: ReportScope = { kind: "folder", fsPath: "/ws/texts" };

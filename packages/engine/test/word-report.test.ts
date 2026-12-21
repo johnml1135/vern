@@ -281,17 +281,17 @@ describe("word report provenance, coverage and counts (#220, #223)", () => {
       "language",
       "word",
       "status",
+      "tokens",
+      "files",
       "reason",
       "bucket",
       "rule id",
-      "tokens",
-      "files",
     ]);
     expect(rows.filter((r) => r[2] === "unknown")).toHaveLength(5000);
     expect(new Set(rows.filter((r) => r[2] === "unknown").map((r) => r[1])).size).toBe(5000);
     // Most frequent first: tokens are 1..3 per word.
-    expect(rows[1]?.[6]).toBe("3");
-    expect(rows.at(-1)?.[6]).toBe("1");
+    expect(rows[1]?.[3]).toBe("3");
+    expect(rows.at(-1)?.[3]).toBe("1");
   });
 
   it("gives the reason, bucket and rule id of each word, and words and tokens per reason (vern#544)", () => {
@@ -320,17 +320,21 @@ describe("word report provenance, coverage and counts (#220, #223)", () => {
       .map((l) => l.split("\t"));
     expect(rows.find((r) => r[1] === "u@v.w")?.slice(2)).toEqual([
       "ignored",
+      "1",
+      "1",
       "Not a word (a policy rule)",
       "non-word",
       "policy.emails",
-      "1",
-      "1",
     ]);
-    expect(rows.find((r) => r[1] === "plain")?.slice(3, 6)).toEqual(["", "", ""]);
+    expect(rows.find((r) => r[1] === "plain")?.slice(5, 8)).toEqual(["", "", ""]);
     const md = buildWordReport({ scope: "workspace", ...inp });
     expect(md).toContain("## Reasons");
     expect(md).toContain("| Another script | 2 | 6 |");
     expect(md).toContain("| Not a word (a policy rule) | 1 | 1 |");
+    expect(md).toContain("1 word has no reason yet");
+    expect(buildWordReport({ scope: "workspace", ...inp, unchecked: 4 })).toContain(
+      "5 words have no reason yet",
+    );
     expect(buildWordReport({ scope: "workspace", languages: [lang("L", [none])] })).not.toContain(
       "## Reasons",
     );
