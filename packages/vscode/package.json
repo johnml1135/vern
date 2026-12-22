@@ -97,6 +97,10 @@
         "title": "Vern: Remove Unpacked Backups..."
       },
       {
+        "command": "vern.openRefusedFile",
+        "title": "Vern: Open Refused File"
+      },
+      {
         "command": "vern.addRoot",
         "title": "Vern: Add a Root"
       },
@@ -692,6 +696,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "vern.openRefusedFile",
+          "when": "vern.hasRefusedFile"
+        },
         {
           "command": "vern.closeProject",
           "when": "vern.projectChosen"

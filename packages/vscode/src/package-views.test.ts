@@ -104,3 +104,16 @@ describe("the Vern sidebar contribution (#135)", () => {
     expect(readFileSync(join(here, "..", icon), "utf8")).toContain("<svg");
   });
 });
+
+describe("Vern: Open Refused File (#602)", () => {
+  it("is in the Command Palette only while a file is refused", () => {
+    expect(c.commands).toContainEqual({
+      command: "vern.openRefusedFile",
+      title: "Vern: Open Refused File",
+    });
+    expect(c.menus.commandPalette).toContainEqual({
+      command: "vern.openRefusedFile",
+      when: "vern.hasRefusedFile",
+    });
+  });
+});

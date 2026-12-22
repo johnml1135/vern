@@ -82,13 +82,14 @@ import type { RootFinderController } from "./root-finder-controller.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
+import { languageOfListFile } from "./spell-ignore.ts";
 import { noticeOldWordLists } from "./spell-notices.ts";
 import { ProjectScoped, projectChosen } from "./startup.ts";
 import {
+  chooseRefused,
   grammarChangeStatus,
   type LoadedState,
   OPEN_REFUSED_COMMAND,
-  refusedFile,
   statusView,
 } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
@@ -342,13 +343,31 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   context.subscriptions.push(
     vscode.commands.registerCommand(OPEN_REFUSED_COMMAND, async (path: unknown) => {
-      const file = refusedFile(path, rootsRefusals(), openRefusals());
+      const file = await chooseRefused(path, rootsRefusals(), openRefusals(), async (files) => {
+        const picked = await vscode.window.showQuickPick(
+          files.map((f) => ({
+            label: basename(f.file),
+            description: f.detail,
+            file: f.file,
+          })),
+          { placeHolder: "Open which refused file?", matchOnDescription: true },
+        );
+        return picked?.file;
+      });
       if (file) await vscode.window.showTextDocument(vscode.Uri.file(file));
     }),
   );
   const render = () => {
+    const roots = rootsRefusals();
+    const lists = openRefusals();
+    // The Command Palette offers "Open Refused File" only while there is one.
+    void vscode.commands.executeCommand(
+      "setContext",
+      "vern.hasRefusedFile",
+      lists.length > 0 || roots.some((r) => r.file !== undefined),
+    );
     if (!statusItem) return;
-    const v = statusView(loadedStates(), project(), rootsRefusals(), openRefusals());
+    const v = statusView(loadedStates(), project(), roots, lists);
     statusItem.text = v.text;
     statusItem.tooltip = v.markdown === undefined ? v.tooltip : refusalTooltip(v.markdown);
     statusItem.show();
@@ -357,12 +376,24 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push({ dispose: () => lexiconNotices.dispose() });
 
   let spellDictionaries: ReturnType<typeof registerSpellDictionaries> | undefined;
-  const listRefusals = new WordListRefusals((message, path) => {
-    const open = "Open File";
-    void vscode.window.showWarningMessage(message, open).then(async (picked) => {
-      if (picked === open) await vscode.window.showTextDocument(vscode.Uri.file(path));
-    });
-  });
+  const listRefusals = new WordListRefusals(
+    (message, path) => {
+      const open = "Open File";
+      void vscode.window.showWarningMessage(message, open).then(async (picked) => {
+        if (picked === open) await vscode.window.showTextDocument(vscode.Uri.file(path));
+      });
+    },
+    {
+      open: () => catalogOf(openGrammar(), extraProjects).map((c) => c.project),
+      grammar: (path, project) => {
+        const tag = languageOfListFile(path)?.toLowerCase();
+        const holders = catalogOf(openGrammar(), extraProjects).filter((c) =>
+          c.vernacular.some((v) => v.toLowerCase() === tag),
+        );
+        return holders.length > 1 ? grammarOf(project)?.name : undefined;
+      },
+    },
+  );
   listRefusals.onChange(render);
   /** The file each list document sent to a starting serve was read from, to name it in a refusal. */
   const listsSent = new Map<string, string>();
@@ -470,6 +501,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   // Each extra project is noted, named on the status bar and reloaded like the open one (#336).
   const extraWatchers = new Map<string, vscode.Disposable>();
   function trackExtras(): void {
+    // Which grammars are open decides the refusals shown, and whether they are named.
+    render();
     extraChanges.sync(
       extraProjects.map((p) => ({
         source: p.source,

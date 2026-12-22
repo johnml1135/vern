@@ -62,4 +62,30 @@ describe("WordListRefusals", () => {
     expect(refusals.list(["/b"])).toEqual([]);
     expect(refusals.list(["/a", "/b"])).toEqual([{ path, reason: "no" }]);
   });
+
+  it("warns once when a switch brings a grammar that refuses what a hidden one refused (#602)", () => {
+    const shown: string[] = [];
+    let open = ["/a"];
+    const refusals = new WordListRefusals((m) => shown.push(m), { open: () => open });
+    refusals.refused(path, "/a", "one", "no");
+    open = ["/b"];
+    refusals.refused(path, "/b", "one", "no");
+    refusals.refused(path, "/b", "two", "no");
+    expect(shown).toHaveLength(2);
+  });
+
+  it("names the grammar in the warning and the list only when told to (#602)", () => {
+    const shown: string[] = [];
+    let two = false;
+    const refusals = new WordListRefusals((m) => shown.push(m), {
+      grammar: (_path, project) => (two ? project.slice(1) : undefined),
+    });
+    refusals.refused(path, "/tam", "one", "no");
+    expect(shown[0]).toContain("did not take .pangloss/word-lists.ta.toml, so");
+    expect(refusals.list()).toEqual([{ path, reason: "no" }]);
+    two = true;
+    refusals.refused(path, "/tam", "two", "no", true);
+    expect(shown[1]).toContain("did not take .pangloss/word-lists.ta.toml for tam, so");
+    expect(refusals.list()).toEqual([{ path, reason: "no", grammar: "tam" }]);
+  });
 });

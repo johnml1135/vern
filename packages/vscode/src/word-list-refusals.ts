@@ -12,6 +12,15 @@ export const isListRefusal = (code: string): boolean =>
 export interface RefusedList {
   path: string;
   reason: string;
+  /** The grammar that gave `reason`, when the person needs telling which. */
+  grammar?: string | undefined;
+}
+
+export interface RefusalContext {
+  /** The projects open now; one switched away from does not count as having told. */
+  open?(): readonly string[];
+  /** The grammar's name, when more than one open grammar holds the file's language. */
+  grammar?(path: string, project: string): string | undefined;
 }
 
 export class WordListRefusals {
@@ -20,21 +29,28 @@ export class WordListRefusals {
   readonly #listeners = new Set<() => void>();
   readonly #show: (message: string, path: string) => void;
 
-  constructor(show: (message: string, path: string) => void) {
+  readonly #context: RefusalContext;
+
+  constructor(show: (message: string, path: string) => void, context: RefusalContext = {}) {
     this.#show = show;
+    this.#context = context;
   }
 
   /** `again`: the person just acted on the file, so they are told even when it was already refused. */
   refused(path: string, project: string, document: string, reason: string, again = false): void {
-    const told = this.#refused.has(samePath(path));
+    const open = this.#context.open?.();
+    const told = [...(this.#refused.get(samePath(path))?.keys() ?? [])].some(
+      (p) => p === project || !open || open.includes(p),
+    );
     this.#edit(path, (by) => {
       // Last, so that the newest reason is the one listed.
       by.delete(project);
       by.set(project, { path, document, reason });
     });
     if (told && !again) return;
+    const grammar = this.#context.grammar?.(path, project);
     this.#show(
-      `Vern: PanGloss did not take .pangloss/${basename(path)}, so words in it may be marked until it is corrected: ${reason}`,
+      `Vern: PanGloss did not take .pangloss/${basename(path)}${grammar ? ` for ${grammar}` : ""}, so words in it may be marked until it is corrected: ${reason}`,
       path,
     );
   }
@@ -83,8 +99,11 @@ export class WordListRefusals {
    */
   list(open?: readonly string[]): RefusedList[] {
     return [...this.#refused.values()].flatMap((by) => {
-      const last = [...by].filter(([p]) => !open || open.includes(p)).at(-1)?.[1];
-      return last ? [{ path: last.path, reason: last.reason }] : [];
+      const last = [...by].filter(([p]) => !open || open.includes(p)).at(-1);
+      if (!last) return [];
+      const [project, { path, reason }] = last;
+      const grammar = this.#context.grammar?.(path, project);
+      return [{ path, reason, ...(grammar ? { grammar } : {}) }];
     });
   }
 

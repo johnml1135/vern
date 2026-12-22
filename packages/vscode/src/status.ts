@@ -20,6 +20,35 @@ export interface RootsRefusal {
   file?: string | undefined;
 }
 
+/** A file refused now, with what to call it by in a list. */
+export interface RefusedFile {
+  file: string;
+  detail: string;
+}
+
+/**
+ * What "Open Refused File" opens: the link's `path` when it is a refused file, otherwise the only refused file, or the
+ * one `pick` answers with when there are several.
+ */
+export async function chooseRefused(
+  path: unknown,
+  notices: readonly RootsRefusal[],
+  refusedLists: readonly { path: string; reason: string; grammar?: string | undefined }[],
+  pick: (files: readonly RefusedFile[]) => PromiseLike<string | undefined>,
+): Promise<string | undefined> {
+  if (path !== undefined) return refusedFile(path, notices, refusedLists);
+  const files = [
+    ...notices.flatMap((n) =>
+      n.file ? [{ file: n.file, detail: `${baseName(n.project)}: ${n.message}` }] : [],
+    ),
+    ...refusedLists.map((l) => ({
+      file: l.path,
+      detail: l.grammar ? `${l.grammar}: ${l.reason}` : l.reason,
+    })),
+  ];
+  return files.length > 1 ? pick(files) : files[0]?.file;
+}
+
 /** `path` when it is one of the files refused now: a link's argument is not to be trusted with any other. */
 export function refusedFile(
   path: unknown,
@@ -81,7 +110,7 @@ export function statusView(
   loaded: readonly LoadedState[],
   project: string | undefined,
   notices: readonly RootsRefusal[] = [],
-  refusedLists: readonly { path: string; reason: string }[] = [],
+  refusedLists: readonly { path: string; reason: string; grammar?: string | undefined }[] = [],
 ): StatusView {
   const base = statusBase(loaded, project);
   if (notices.length === 0 && refusedLists.length === 0) return base;
@@ -91,7 +120,7 @@ export function statusView(
       file: n.file,
     })),
     ...refusedLists.map((l) => ({
-      line: `PanGloss did not take .pangloss/${fileName(l.path)}: ${l.reason}`,
+      line: `PanGloss did not take .pangloss/${fileName(l.path)}${l.grammar ? ` for ${l.grammar}` : ""}: ${l.reason}`,
       file: l.path,
     })),
   ];

@@ -152,6 +152,15 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
     const [linked] = JSON.parse(decodeURIComponent(link[1])) as [string];
     await vscode.commands.executeCommand("vern.openRefusedFile", linked);
     assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, path);
+    // And from the keyboard: the Command Palette offers it while a file is refused, and one file needs no pick (#602).
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("workbench.action.quickOpen", ">Vern: Open Refused");
+    await takeScreenshot("keep-your-words-palette", { settleMs: 1000 });
+    await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+    await until(
+      () => vscode.window.activeTextEditor?.document.uri.fsPath === path,
+      "the refused file, opened from the Command Palette",
+    );
     seed("word-lists.ta.toml", list("ta", ""));
     await until(() => !api.statusText().includes("$(warning)"), "the fixed list clears the mark");
   });

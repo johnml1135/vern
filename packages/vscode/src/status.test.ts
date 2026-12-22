@@ -1,7 +1,13 @@
 import { languageBreakdown } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import type { GrammarChange } from "./grammar-change.ts";
-import { grammarChangeStatus, languageStatus, refusedFile, statusView } from "./status.ts";
+import {
+  chooseRefused,
+  grammarChangeStatus,
+  languageStatus,
+  refusedFile,
+  statusView,
+} from "./status.ts";
 
 describe("statusView lexicon notices", () => {
   it("marks the status bar and names the refusal in the tooltip", () => {
@@ -57,6 +63,28 @@ describe("the refused files in the status tooltip (#597)", () => {
     const v = statusView([], undefined, [{ project: roots.project, message: "no" }]);
     expect(links(v.markdown)).toEqual([]);
     expect(statusView([], undefined).markdown).toBeUndefined();
+  });
+
+  it("names the grammar of a refused list in the tooltip when it has one (#602)", () => {
+    const v = statusView([], undefined, [], [{ ...list, grammar: "tam" }]);
+    expect(v.tooltip).toContain(".pangloss/word-lists.ta.toml for tam: ");
+  });
+
+  it("opens the one refused file without asking, and asks which when there are several (#602)", async () => {
+    const asked: string[][] = [];
+    const pick = async (files: readonly { file: string }[]) => {
+      asked.push(files.map((f) => f.file));
+      return files[1]?.file;
+    };
+    expect(await chooseRefused(undefined, [], [list], pick)).toBe(list.path);
+    expect(await chooseRefused(undefined, [], [], pick)).toBeUndefined();
+    expect(asked).toEqual([]);
+    expect(await chooseRefused(undefined, [roots], [list], pick)).toBe(list.path);
+    expect(asked).toEqual([[roots.file, list.path]]);
+    // A link's argument is still only taken when it is one of the refused files.
+    expect(await chooseRefused(roots.file, [roots], [list], pick)).toBe(roots.file);
+    expect(await chooseRefused("/etc/passwd", [roots], [list], pick)).toBeUndefined();
+    expect(asked).toHaveLength(1);
   });
 
   it("opens only a file refused now", () => {
