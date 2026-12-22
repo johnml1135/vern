@@ -8,10 +8,18 @@ In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** 
 
 A number that spell check marks is now said to have a "character" the language does not use, not a "letter". The Words view and word report headings say "characters" too.
 
+After a choice in **Vern: Text Policy**, the picker no longer stays busy while another grammar is still loading; that grammar gets the choice when it is up ([#601](https://github.com/johnml1135/vern/issues/601)).
+
+In FieldWorks Markdown's Rich Text Editor, when no open project has a line's language, you can choose the message itself to pick a project that has it ([#604](https://github.com/johnml1135/vern/issues/604)).
+
+FieldWorks Markdown now gets the fonts and writing directions of every project listed in `vern.grammarProjects`, not only the chosen one. When two declare the same language, the chosen project's is used ([#567](https://github.com/johnml1135/vern/issues/567)).
+
 When PanGloss does not take a word list:
 
 - Vern warns once while the file stays refused, so delayed autosave no longer raises a warning at each pause. The status bar shows a warning mark, and its tooltip has PanGloss's latest reason and an **Open File** link for each refused file, the roots file too. A save you make yourself, such as Ctrl+S on an unsaved file, warns again.
 - While PanGloss still uses the list it took before, the Words view keeps those words too.
+- **Vern: Open Refused File** in the Command Palette opens the file from the keyboard. It is offered only while a file is refused, and asks which when there are several ([#602](https://github.com/johnml1135/vern/issues/602)).
+- With two grammars open for one language, the warning and the tooltip name the one that refused the file.
 - With two grammars for one language, one taking the list no longer removes the mark of the other. A file fixed while its grammar is loading or stopped is picked up, and the mark and the Words view follow it.
 - **Import FieldWorks Added Words** no longer says the words were imported when PanGloss did not take the list. With no grammar loaded, it says they were written and not yet in use.
 
