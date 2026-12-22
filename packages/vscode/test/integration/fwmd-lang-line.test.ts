@@ -2,6 +2,7 @@ import * as assert from "node:assert";
 import { rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import * as vscode from "vscode";
+import { quietWindow } from "../suite/settings.ts";
 import { RichWindow } from "./cdp.ts";
 
 // Typing in FieldWorks Markdown's Rich editor beside a `{lang=fr}` line must not damage the file (FWMD#85): vern's
@@ -30,6 +31,8 @@ async function until<T>(
 }
 
 suite("a {lang=fr} line", () => {
+  suiteSetup(quietWindow);
+
   test("typing above and below a {lang=fr} block changes only the typed letter (FWMD#85)", async () => {
     assert.ok(manifestPath && cdpPort, "run `npm run test:integration` at the repo root");
     const extension = vscode.extensions.getExtension("johnml1135.fwmd");

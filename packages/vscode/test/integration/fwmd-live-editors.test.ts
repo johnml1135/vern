@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
-import { setSetting } from "../suite/settings.ts";
+import { quietWindow, setSetting } from "../suite/settings.ts";
 import { RichWindow } from "./cdp.ts";
 
 // #569: vern follows the caret and the visible text in FieldWorks Markdown's Rich Text Editor, with the real pair on
@@ -96,6 +96,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     lastLine = lines.length - 2;
     writeFileSync(uri.fsPath, lines.join("\n"));
     api = await vern.activate();
+    await quietWindow();
     await setSetting("pangloss.path", bin);
     await vscode.commands.executeCommand("vern.closeProject");
     await vscode.commands.executeCommand("vern.pickProject", { path: manifest.project });

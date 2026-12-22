@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as vscode from "vscode";
 import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
-import { setSetting } from "../suite/settings.ts";
+import { quietWindow, setSetting } from "../suite/settings.ts";
 
 // #548 with the real pair: vern and the pinned FieldWorks Markdown commit (fwmd.pin.json), on a copy of the public tam
 // sample. The preview is VS Code's own, rendered with FWMD's plugin. The sample declares Noto Sans Tamil and Charis,
@@ -57,6 +57,7 @@ suite("FieldWorks Markdown gets the project's writing systems", () => {
     assert.ok(vern && vscode.extensions.getExtension("johnml1135.fwmd"), "both extensions loaded");
     writeFileSync(note.fsPath, walkthroughNote(vern.extensionPath));
     await vern.activate();
+    await quietWindow();
     await setSetting("pangloss.path", bin);
     // The suite before this one shares the profile: start with no project.
     await vscode.commands.executeCommand("vern.closeProject");

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PARTS } from "./integration-parts.mjs";
 
 const load = async () => {
   vi.resetModules();
@@ -17,6 +18,14 @@ describe("the integration suite's VS Code config", () => {
     expect(await load()).toEqual(["main", "fwmd"]);
     vi.stubEnv("VERN_INTEGRATION_CDP_PORT", "9222");
     expect(await load()).toEqual(["main", "upgrade", "fwmd"]);
+    vi.unstubAllEnvs();
+  });
+
+  it("runs every one of its windows in exactly one of CI's parts", async () => {
+    vi.stubEnv("VERN_INTEGRATION_WORKSPACE", "/tmp/workspace");
+    vi.stubEnv("VERN_INTEGRATION_FWMD", "/tmp/fwmd");
+    vi.stubEnv("VERN_INTEGRATION_CDP_PORT", "9222");
+    expect(Object.values(PARTS).flat().sort()).toEqual((await load()).sort());
     vi.unstubAllEnvs();
   });
 });

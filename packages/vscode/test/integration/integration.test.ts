@@ -32,7 +32,7 @@ import { bucketName, bucketText } from "../../src/words-why.ts";
 import { ensureTamSample } from "../fixtures/tam-sample.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { tracedHit } from "../suite/search-traced.ts";
-import { setSetting } from "../suite/settings.ts";
+import { quietWindow, setSetting } from "../suite/settings.ts";
 
 // The integration suite (#218, "definition of done" item 1): the real pinned PanGloss and the public tam sample
 // grammar on a generated real-sized workspace (thousands of files, tens of thousands of words, a 56,000-line word
@@ -139,15 +139,7 @@ suite("vern integration on the tam sample", () => {
     const ext = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(ext, "extension is installed in the test host");
     api = await ext.activate();
-    const cfg = vscode.workspace.getConfiguration();
-    const g = vscode.ConfigurationTarget.Global;
-    await cfg.update("workbench.startupEditor", "none", g);
-    await cfg.update("workbench.tips.enabled", false, g);
-    await cfg.update("editor.minimap.enabled", false, g);
-    await cfg.update("editor.fontSize", 17, g);
-    await cfg.update("workbench.secondarySideBar.defaultVisibility", "hidden", g);
-    await cfg.update("workbench.layoutControl.enabled", false, g);
-    await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+    await quietWindow();
     await setSetting("pangloss.path", bin);
     await timed("open", "pick the tam sample project", async () => {
       await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
@@ -180,7 +172,7 @@ suite("vern integration on the tam sample", () => {
     const at = new vscode.Position(m.story.misspellingLine, m.story.misspellingColumn + 1);
     editor.selection = new vscode.Selection(at, at);
     await vscode.commands.executeCommand("workbench.actions.view.problems");
-    await takeScreenshot("spell-tamil-problems", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("spell-tamil-problems", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closePanel");
     await vscode.commands.executeCommand("editor.action.showHover");
     const hover = hoverText(
@@ -192,7 +184,7 @@ suite("vern integration on the tam sample", () => {
     );
     assert.match(hover, /not recognized/, "the hover says it in a Writer's words");
     assert.doesNotMatch(hover, /unparsed|stopped \(cap\)/, "no linguist code in the hover text");
-    await takeScreenshot("spell-tamil-hover", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("spell-tamil-hover", { theme: "both", settleMs: 2000 });
     // The Quick Fix list of an unknown word: plain entries first, the linguist ones below, marked (#279).
     const wordRange = doc.getWordRangeAtPosition(at) ?? new vscode.Range(at, at);
     const actions = await vscode.commands.executeCommand<vscode.CodeAction[]>(
@@ -219,7 +211,7 @@ suite("vern integration on the tam sample", () => {
       if (/\b(stem|gloss|msa|analysis|class)\b/i.test(t))
         assert.ok(t.includes("(for linguists)"), `a linguist word without its mark: ${t}`);
     await vscode.commands.executeCommand("editor.action.quickFix");
-    await takeScreenshot("spell-tamil-quickfix", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("spell-tamil-quickfix", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
@@ -254,7 +246,7 @@ suite("vern integration on the tam sample", () => {
       `the add-word lines differ before their roots: ${JSON.stringify(classNames)}`,
     );
     await vscode.commands.executeCommand("editor.action.quickFix");
-    await takeScreenshot("add-word-menu-roots", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("add-word-menu-roots", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await vscode.commands.executeCommand("hideCodeActionWidget");
     // The Other... form's first step is the class picker: names, then roots, never an id.
@@ -264,7 +256,6 @@ suite("vern integration on the tam sample", () => {
       "vern.spell.addStemOther",
       ...(other.command.arguments ?? []),
     );
-    await sleep(3000);
     await takeScreenshot("class-picker-roots", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
@@ -322,7 +313,7 @@ suite("vern integration on the tam sample", () => {
       [],
       "no warning before the hover picture",
     );
-    await takeScreenshot("hover-tamil-word", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("hover-tamil-word", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   });
 
@@ -386,7 +377,7 @@ suite("vern integration on the tam sample", () => {
     const others = ["vern.words", "vern.rootFinder"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.searchView.focus");
-    await takeScreenshot("search-root-sel", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("search-root-sel", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: ["vern.rootFinder"],
@@ -542,8 +533,7 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
     await vscode.commands.executeCommand("vern.rootFinder.focus");
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
-    await sleep(2500);
-    await takeScreenshot("root-finder-classes", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("root-finder-classes", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: ["vern.rootFinder"],
@@ -579,8 +569,8 @@ suite("vern integration on the tam sample", () => {
         `${kind}: the mark sits on the word in the file`,
       );
       if (kind === "Markdown")
-        await takeScreenshot("spell-markdown", { theme: "both", settleMs: 3000 });
-      else await takeScreenshot("spell-usfm", { theme: "both", settleMs: 3000 });
+        await takeScreenshot("spell-markdown", { theme: "both", settleMs: 2000 });
+      else await takeScreenshot("spell-usfm", { theme: "both", settleMs: 2000 });
       await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     }
   });
@@ -929,7 +919,6 @@ suite("vern integration on the tam sample", () => {
     // The picker shows the real rows; a toast has nothing to do with it.
     await vscode.commands.executeCommand("notifications.clearAll");
     const picking = vscode.commands.executeCommand("vern.pickProject");
-    await sleep(1500);
     await takeScreenshot("pick-project-sample", { theme: "light", settleMs: 1500 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await picking;
@@ -972,7 +961,6 @@ suite("vern integration on the tam sample", () => {
       60_000,
     );
     await vscode.commands.executeCommand("workbench.action.toggleMaximizedPanel");
-    await sleep(2500);
     await takeScreenshot("search-nothing-matches", { theme: "light", settleMs: 2500 });
   });
 
@@ -1276,7 +1264,6 @@ suite("vern integration on the tam sample", () => {
     assert.strictEqual(countedTotal, allRows.length, "every row is counted in one bucket");
     // The picker lists each bucket with its count.
     const picking = vscode.commands.executeCommand("vern.words.bucket");
-    await new Promise((r) => setTimeout(r, 1500));
     await takeScreenshot("words-bucket-picker", { theme: "both", settleMs: 1500 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await picking;
@@ -1348,7 +1335,6 @@ suite("vern integration on the tam sample", () => {
         "vern.words.fixScript",
         { kind: "word", project, group: "undecided", row: fixable },
       );
-      await new Promise((r) => setTimeout(r, 1500));
       await takeScreenshot("words-fix-script-preview-sample", { theme: "both", settleMs: 1500 });
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       const outcome = await applying;
@@ -1987,7 +1973,6 @@ suite("vern integration on the tam sample", () => {
     const applying = vscode.commands.executeCommand<
       { changed: number; files: number; skipped: number; cancelled: boolean } | undefined
     >("vern.words.fixScript", node);
-    await new Promise((r) => setTimeout(r, 1500));
     await takeScreenshot("words-fix-script-preview", { theme: "both", settleMs: 1500 });
     await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
     const outcome = await applying;
@@ -2059,7 +2044,7 @@ suite("vern integration on the tam sample", () => {
       `the Problems text names the letter: ${messages.join(" | ")}`,
     );
     await vscode.commands.executeCommand("workbench.actions.view.problems");
-    await takeScreenshot("wrong-script-letters", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("wrong-script-letters", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     // Deleted through VS Code on purpose: the Words view hears only of deletes made through VS Code, not of a file removed by git or a terminal (a separate, older defect, filed by the lead); it counts the folder's files and must not keep this one.
     const gone = new vscode.WorkspaceEdit();
@@ -2095,13 +2080,13 @@ suite("vern integration on the tam sample", () => {
       `the first answer holds a correction: ${first.map((a) => a.title).join(" | ")}`,
     );
     await vscode.commands.executeCommand("editor.action.quickFix");
-    await takeScreenshot("staged-suggest-looking", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("staged-suggest-looking", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("hideCodeActionWidget");
     const entry = looking[0];
     assert.ok(entry?.command, "the entry has a command");
     // Choosing it waits for PanGloss's final answer and opens the menu again, now without the entry.
     await vscode.commands.executeCommand(entry.command.command, ...(entry.command.arguments ?? []));
-    await takeScreenshot("staged-suggest-full", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("staged-suggest-full", { theme: "both", settleMs: 2000 });
     const after = await actionsOf();
     assert.strictEqual(
       after.filter((a) => a.title.startsWith("Still looking...")).length,
@@ -2231,7 +2216,7 @@ suite("vern integration on the tam sample", () => {
       "MorphemePicker to query search.morphemes for screenshot",
       30_000,
     );
-    await takeScreenshot("find-a-morpheme", { theme: "both", settleMs: 3000 });
+    await takeScreenshot("find-a-morpheme", { theme: "both", settleMs: 2000 });
     api.openMorphemePicker(undefined);
     await vscode.commands.executeCommand("vscode.moveViews", {
       viewIds: others,
@@ -2416,7 +2401,6 @@ suite("vern integration on the tam sample", () => {
     // PanGloss took the file (it answered `changed`); packages/engine/test/live/tam-text-policy.test.ts asserts that a real
     // PanGloss then reports the joiner with source workspace.
     await until(() => sent() > before, "the running serve to take the policy", 30_000);
-    await sleep(1500);
     await takeScreenshot("text-policy-lists", { theme: "both", settleMs: 2000 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await closed;
@@ -2529,7 +2513,7 @@ suite("vern integration on the tam sample", () => {
         120_000,
       );
       await vscode.commands.executeCommand("workbench.actions.view.problems");
-      await takeScreenshot("text-policy-numbers", { theme: "both", settleMs: 3000 });
+      await takeScreenshot("text-policy-numbers", { theme: "both", settleMs: 2000 });
       await vscode.commands.executeCommand("workbench.action.closePanel");
 
       rmSync(policyFile, { force: true });
@@ -2618,7 +2602,6 @@ suite("vern integration on the tam sample", () => {
         rows[0],
         rows,
       );
-      await sleep(2000);
       await takeScreenshot("words-add-roots-class", { theme: "both", settleMs: 1500 });
       await chooseNoun();
       await sleep(1500);
@@ -2747,7 +2730,7 @@ suite("vern integration on the tam sample", () => {
       });
       await vscode.commands.executeCommand("workbench.action.closePanel");
       await vscode.commands.executeCommand("vern.searchView.focus");
-      await takeScreenshot("search-added-stems", { theme: "both", settleMs: 3000 });
+      await takeScreenshot("search-added-stems", { theme: "both", settleMs: 2000 });
     } finally {
       if (before) writeFileSync(rootsFile, before);
       else rmSync(rootsFile, { force: true });

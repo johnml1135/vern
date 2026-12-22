@@ -29,3 +29,19 @@ export async function setSetting(key: string, value: unknown): Promise<void> {
     sub.dispose();
   }
 }
+
+/**
+ * The window the integration pictures are taken in: no welcome page, tips, minimap or secondary side bar. Each window of
+ * the suite asks, since CI runs them on separate runners and none can count on an earlier one's settings.
+ */
+export async function quietWindow(): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration();
+  const g = vscode.ConfigurationTarget.Global;
+  await cfg.update("workbench.startupEditor", "none", g);
+  await cfg.update("workbench.tips.enabled", false, g);
+  await cfg.update("editor.minimap.enabled", false, g);
+  await cfg.update("editor.fontSize", 17, g);
+  await cfg.update("workbench.secondarySideBar.defaultVisibility", "hidden", g);
+  await cfg.update("workbench.layoutControl.enabled", false, g);
+  await vscode.commands.executeCommand("workbench.action.closeAuxiliaryBar");
+}

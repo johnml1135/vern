@@ -24,6 +24,9 @@ export interface ScreenshotOptions {
   keepNotifications?: boolean;
 }
 
+/** What a drawn window needs, past the 800 ms after the theme is set, to show the other theme everywhere. */
+const REPAINT_MS = 500;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -53,9 +56,9 @@ export async function takeScreenshot(
   mkdirSync(dir, { recursive: true });
   const cfg = vscode.workspace.getConfiguration();
   const settle = options.settleMs ?? 1500;
-  const shoot = async (file: string) => {
+  const shoot = async (file: string, wait: number) => {
     // Settle first, then clear: a toast that appeared while the view drew ("preparing PanGloss") must not be in the picture.
-    await sleep(settle);
+    await sleep(wait);
     if (!options.keepNotifications) {
       await vscode.commands.executeCommand("notifications.clearAll");
       await vscode.commands.executeCommand("notifications.hideToasts");
@@ -66,7 +69,7 @@ export async function takeScreenshot(
     return file;
   };
   const theme = options.theme;
-  if (theme === undefined) return [await shoot(join(dir, `${name}.png`))];
+  if (theme === undefined) return [await shoot(join(dir, `${name}.png`), settle)];
   const before = cfg.get<string>("workbench.colorTheme");
   const themes: Theme[] = theme === "both" ? ["light", "dark"] : [theme];
   const written: string[] = [];
@@ -75,7 +78,11 @@ export async function takeScreenshot(
       await cfg.update("workbench.colorTheme", THEME_NAME[t], vscode.ConfigurationTarget.Global);
       // The theme change repaints the window; give it a moment before the settle wait inside `shoot`.
       await sleep(800);
-      written.push(await shoot(join(dir, theme === "both" ? `${name}.${t}.png` : `${name}.png`)));
+      // The first theme waited for the view to draw: the second only for its repaint (#581).
+      const wait = written.length ? Math.min(settle, REPAINT_MS) : settle;
+      written.push(
+        await shoot(join(dir, theme === "both" ? `${name}.${t}.png` : `${name}.png`), wait),
+      );
     }
   } finally {
     await cfg.update("workbench.colorTheme", before, vscode.ConfigurationTarget.Global);

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fetchFwmd } from "./fetch-fwmd.mjs";
 import { defaultCache, prepareFixture } from "./integration-fixture.mjs";
+import { PARTS } from "./integration-parts.mjs";
 import { pictureFontsEnv } from "./picture-fonts.mjs";
 import { startRunTmp } from "./test-tmp.mjs";
 
@@ -18,6 +19,14 @@ if (!process.env.DISPLAY) {
   console.error("DISPLAY is not set: run this under xvfb-run (never on a real desktop).");
   process.exit(2);
 }
+const part = process.env.VERN_INTEGRATION_PART;
+if (part && !Object.hasOwn(PARTS, part)) {
+  console.error(`VERN_INTEGRATION_PART is ${part}: it is one of ${Object.keys(PARTS).join(", ")}.`);
+  process.exit(2);
+}
+const labels = part ? PARTS[part] : [];
+// The `main` part has no FieldWorks Markdown window, so it neither builds it nor asks for its markers.
+const withFwmd = part !== "main";
 const root = resolve(import.meta.dirname, "..");
 const key = `${process.platform}-${process.arch}`;
 const bin =
@@ -39,7 +48,7 @@ const m = await prepareFixture(resolve(out), defaultCache());
 console.log(
   `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );
-const fwmd = await fetchFwmd();
+const fwmd = withFwmd ? await fetchFwmd() : "";
 // The FWMD window's debugging port: its suite types and right-clicks in the Rich editor's webview (#569).
 // A free port, so two local runs do not drive each other's window.
 process.env.VERN_INTEGRATION_CDP_PORT ||= String(
@@ -65,26 +74,31 @@ const fwmdRan = join(resolve(out), "fwmd-suite-ran");
 const fwmdLiveRan = join(resolve(out), "fwmd-live-suite-ran");
 const fwmdLangRan = join(resolve(out), "fwmd-lang-suite-ran");
 for (const f of [fwmdRan, fwmdLiveRan, fwmdLangRan]) rmSync(f, { force: true });
-const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
-  cwd: root,
-  stdio: "inherit",
-  env: {
-    ...process.env,
-    ...fontEnv,
-    PANGLOSS_BIN: bin,
-    VERN_INTEGRATION_WORKSPACE: m.workspace,
-    VERN_INTEGRATION_FWMD: fwmd,
-    VERN_INTEGRATION_FWMD_RAN: fwmdRan,
-    VERN_INTEGRATION_FWMD_LIVE_RAN: fwmdLiveRan,
-    VERN_INTEGRATION_FWMD_LANG_RAN: fwmdLangRan,
-    VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),
-    VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
+const r = spawnSync(
+  "npm",
+  ["run", "test:integration", "-w", "vern", "--", ...labels.flatMap((l) => ["--label", l])],
+  {
+    cwd: root,
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      ...fontEnv,
+      PANGLOSS_BIN: bin,
+      VERN_INTEGRATION_WORKSPACE: m.workspace,
+      VERN_INTEGRATION_FWMD: fwmd,
+      VERN_INTEGRATION_FWMD_RAN: fwmdRan,
+      VERN_INTEGRATION_FWMD_LIVE_RAN: fwmdLiveRan,
+      VERN_INTEGRATION_FWMD_LANG_RAN: fwmdLangRan,
+      VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),
+      VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
+    },
   },
-});
+);
 // A local VERN_INTEGRATION_GREP run of one other test leaves the suite out on purpose.
 let status = r.status ?? 1;
 if (
   status === 0 &&
+  withFwmd &&
   !process.env.VERN_INTEGRATION_GREP &&
   ![fwmdRan, fwmdLiveRan, fwmdLangRan].every((f) => existsSync(f))
 ) {

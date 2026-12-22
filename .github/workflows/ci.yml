@@ -131,15 +131,21 @@ jobs:
         run: |
           [ -f startup.txt ] && { echo '### Start-up'; echo '```'; cat startup.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
 
-  integration:
+  integration-part:
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.mode != 'check' && needs.plan.outputs.mode != 'none' }}
     # The definition of done's integration test (#218): the pinned PanGloss and the public tam sample on a generated
     # real-sized workspace (3,000 files, ~47,000 words, a 56,000-line word list), asserting outcomes and time
-    # budgets (packages/vscode/test/integration). It must be green before a merge (the reviewer's rule; the ruleset has no required checks) and runs in about 2-3 minutes. It also takes the
-    # walkthrough pictures; they are the `screens` artifact of every run.
+    # budgets (packages/vscode/test/integration). It takes about 13 minutes on one runner, so it runs as two parts, by
+    # test file (PARTS in scripts/integration.mjs): `main` is the suite on the generated workspace, `windows` the
+    # upgrade and FieldWorks Markdown windows. The `integration` job below is the result. It must be green before a
+    # merge (the reviewer's rule; the ruleset has no required checks). The parts also take the walkthrough pictures.
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [main, windows]
     steps:
       - uses: actions/checkout@v7
         # FieldWorks Markdown's install scripts run later in this job (scripts/fetch-fwmd.mjs): leave no token for them.
@@ -156,10 +162,12 @@ jobs:
           path: ~/.cache/vern-sample
           key: vern-sample-${{ hashFiles('vern-sample.pin.json') }}
       - name: the pinned FieldWorks Markdown commit
+        if: matrix.part == 'windows'
         id: fwmd
         run: echo "commit=$(node -p 'require("./fwmd.pin.json").commit')" >> "$GITHUB_OUTPUT"
       # Built by scripts/fetch-fwmd.mjs from that commit; an unchanged pin is not built again.
       - uses: actions/cache@v6
+        if: matrix.part == 'windows'
         with:
           path: ~/.cache/vern-fwmd
           key: vern-fwmd-${{ steps.fwmd.outputs.commit }}-${{ runner.os }}-node${{ steps.node.outputs.node-version }}
@@ -171,6 +179,7 @@ jobs:
       - name: integration suite
         env:
           VERN_REQUIRE_SCREENSHOTS: "1"
+          VERN_INTEGRATION_PART: ${{ matrix.part }}
         run: xvfb-run -a -s "-screen 0 1440x900x24" npm run test:integration
       - name: timings
         if: always()
@@ -179,9 +188,29 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screens
+          name: screens-${{ matrix.part }}
           path: test-results/screens
           if-no-files-found: warn
+
+  integration:
+    needs: [plan, integration-part]
+    if: ${{ !cancelled() && needs.integration-part.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # One `screens` artifact per run, as before the split.
+      - uses: actions/upload-artifact/merge@v7
+        continue-on-error: true
+        with:
+          name: screens
+          pattern: screens-*
+          delete-merged: true
+      - name: both parts passed
+        env:
+          RESULT: ${{ needs.integration-part.result }}
+        run: |
+          echo "integration parts: $RESULT"
+          [ "$RESULT" = success ]
 
   e2e:
     needs: plan
