@@ -210,3 +210,47 @@ export class RichWindow {
     this.frame.close();
   }
 }
+
+/** The workbench page alone: what has no VS Code command, such as reading a notification and pressing its button. */
+export class Workbench {
+  private readonly page: Session;
+
+  private constructor(page: Session) {
+    this.page = page;
+  }
+
+  static async connect(port: number): Promise<Workbench> {
+    const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Target[];
+    const target = targets.find((t) => t.type === "page" && t.url.includes("workbench"));
+    assert.ok(target, `no workbench page in ${JSON.stringify(targets.map((t) => t.url))}`);
+    return new Workbench(await Session.open(target.webSocketDebuggerUrl));
+  }
+
+  /** The text of the elements matching `selector`. */
+  async texts(selector: string): Promise<string[]> {
+    return this.page.evaluate<string[]>(
+      `[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => e.textContent.trim())`,
+    );
+  }
+
+  /** Clicks the element matching `selector` whose text is `label`. */
+  async click(selector: string, label: string): Promise<void> {
+    const at = await this.page.evaluate<Point | null>(
+      `(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim() === ${JSON.stringify(label)});
+        if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+    );
+    assert.ok(at, `no ${label} in ${JSON.stringify(await this.texts(selector))}`);
+    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+    for (const type of ["mousePressed", "mouseReleased"])
+      await this.page.send("Input.dispatchMouseEvent", {
+        type,
+        ...at,
+        button: "left",
+        clickCount: 1,
+      });
+  }
+
+  close(): void {
+    this.page.close();
+  }
+}
