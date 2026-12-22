@@ -76,7 +76,7 @@ export class RichWindow {
     this.id = id;
   }
 
-  static async connect(port: number): Promise<RichWindow> {
+  static async connect(port: number, holding = ".ProseMirror"): Promise<RichWindow> {
     const targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Target[];
     const pageTarget = targets.find((t) => t.type === "page" && t.url.includes("workbench"));
     assert.ok(pageTarget, `no workbench page in ${JSON.stringify(targets.map((t) => t.url))}`);
@@ -84,7 +84,7 @@ export class RichWindow {
     for (const t of targets.filter((x) => x.url.startsWith("vscode-webview:"))) {
       const frame = await Session.open(t.webSocketDebuggerUrl);
       const rich = await frame.evaluate<boolean>(
-        "!!document.getElementById('active-frame')?.contentDocument?.querySelector('.ProseMirror')",
+        `!!document.getElementById('active-frame')?.contentDocument?.querySelector(${JSON.stringify(holding)})`,
       );
       const id = new URL(t.url).searchParams.get("id");
       if (rich && id) return new RichWindow(page, frame, id);
@@ -136,6 +136,15 @@ export class RichWindow {
         return null; })()`,
     );
     assert.ok(at, `${word} is not drawn in the Rich editor`);
+    return at;
+  }
+
+  /** The middle of the first element of the editor matching `selector`. */
+  async element(selector: string): Promise<Point> {
+    const at = await this.middle(
+      `[...d.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.getClientRects().length > 0)?.getBoundingClientRect()`,
+    );
+    assert.ok(at, `no ${selector} is drawn in the Rich editor`);
     return at;
   }
 

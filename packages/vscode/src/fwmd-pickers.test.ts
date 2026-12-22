@@ -141,6 +141,20 @@ describe("FieldWorks Markdown pickers", () => {
     });
   });
 
+  it("searches without the line's morpheme separators and keeps them on the pick", async () => {
+    const engine = await fake({ lexiconSearch: () => outcome([row("um")]) });
+    const { qp, result } = setup(ok(engine), {}, { morpheme: "=um-" });
+    await settle();
+    expect(engine.lexiconSearchCalls[0]?.query).toBe("um");
+    qp.accept(qp.items[0]);
+    await expect(result).resolves.toEqual({
+      text: "=um-",
+      gloss: "=um-gloss-",
+      pos: "=v-",
+      guid: "sense-um",
+    });
+  });
+
   it("starts from the word when the request has no morpheme", async () => {
     const engine = await fake({ lexiconSearch: () => outcome([]) });
     const { qp } = setup(ok(engine), {}, { morpheme: undefined, word: "went" });

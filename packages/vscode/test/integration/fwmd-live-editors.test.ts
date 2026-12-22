@@ -352,6 +352,63 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     }
   });
 
+  test("a gloss picked from the dictionary lands with its sense's GUID", async () => {
+    const note = vscode.Uri.file(join(dirname(uri.fsPath), "rich-gloss.fw.md"));
+    const lines = ["---", "fwmd: 1", "---", "", "```{.gloss}"];
+    lines.push("\\tx-ta  சென்றான்", "\\mb-ta  செல்-ற்-ஆன்", "\\ge-en  x-PST-3SM", "```", "");
+    writeFileSync(note.fsPath, lines.join("\n"));
+    await vscode.commands.executeCommand("vscode.openWith", note, "fwmd.liveEditor");
+    const glossed = await vscode.workspace.openTextDocument(note);
+    const window = await until(
+      () => RichWindow.connect(cdpPort, ".fwmd-flex-ge").catch(() => undefined),
+      "the gloss in the Rich editor",
+    );
+    try {
+      // The pick button is drawn for the cell that has the caret.
+      await window.click(await window.element(".fwmd-flex-ge [data-fwmd-cell]"));
+      await until(() => window.shown(".fwmd-flex-picker-btn"), "the pick button");
+      await window.click(await window.element(".fwmd-flex-ge .fwmd-flex-picker-btn"));
+      const rows = () => window.labels("window", ".quick-input-widget .monaco-list-row");
+      await until(async () => (await rows()).some((r) => r.startsWith("சென்go")), "the root's row", 30_000).catch(
+        async (e) => {
+          console.log(`[integration] the picker's rows were ${JSON.stringify(await rows())}`);
+          await takeScreenshot("fwmd-pickers-failure");
+          throw e;
+        },
+      );
+      await takeScreenshot("fwmd-pickers-gloss", { theme: "both", settleMs: 1000 });
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      const tier = (marker: string) =>
+        glossed
+          .getText()
+          .split("\n")
+          .find((l) => l.startsWith(`\\${marker}`))
+          ?.split(/\s+/)
+          .slice(1);
+      const sense = await until(() => tier("sn")?.[0], "the \\sn tier");
+      // The GUID names a sense of the project, and the gloss written is that sense's.
+      const manifest = JSON.parse(readFileSync(manifestPath as string, "utf8")) as {
+        project: string;
+      };
+      const xml = readFileSync(manifest.project, "utf8");
+      const rt = xml.split(`<rt class="LexSense" guid="${sense}"`)[1]?.split("</rt>")[0];
+      assert.ok(rt, `${sense} is no sense of the project`);
+      const gloss = rt.match(/<Gloss>\s*<AUni ws="en">([^<]*)</)?.[1];
+      assert.ok(gloss, `the sense ${sense} has no English gloss`);
+      // The morphemes keep the separators that join them into one word.
+      assert.strictEqual(tier("ge")?.join(""), `${gloss}-PST-3SM`);
+      assert.strictEqual(tier("mb")?.join(""), "சென்-ற்-ஆன்");
+      assert.deepStrictEqual(tier("sn"), [sense, "*", "*"]);
+      assert.deepStrictEqual(await window.warnings(), []);
+      await takeScreenshot("fwmd-pickers-picked", { theme: "both", settleMs: 1000 });
+    } finally {
+      window.close();
+      await vscode.commands.executeCommand("workbench.action.files.revert");
+      await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+      rmSync(note.fsPath, { force: true });
+    }
+  });
+
   test("each of Vern's quick fixes runs from the Rich editor's menu", async () => {
     const window = await RichWindow.connect(cdpPort);
     const items = ".fwmd-quickfix-item";

@@ -74,12 +74,24 @@ const rowItem = (row: LexiconSearchRow): PickerItem => ({
   row,
 });
 
-const resultOf = (row: LexiconSearchRow): PickerResult => ({
-  text: row.form,
-  ...(row.gloss !== undefined && { gloss: row.gloss }),
-  ...(row.category !== undefined && { pos: row.category }),
-  ...(row.senseGuid !== undefined && { guid: row.senseGuid }),
-});
+/**
+ * The interlinear line's morpheme separators (`-`, `=`; FWMD spec R-L2-4) on either side of a morpheme. They are the
+ * line's markup, not part of the form, so they are not searched for and the picked text keeps them.
+ */
+function separated(morpheme: string): { before: string; form: string; after: string } {
+  const [, before = "", form = "", after = ""] = /^([-=]*)(.*?)([-=]*)$/s.exec(morpheme) ?? [];
+  return { before, form, after };
+}
+
+function resultOf(row: LexiconSearchRow, before: string, after: string): PickerResult {
+  const keep = (v: string) => `${before}${v}${after}`;
+  return {
+    text: keep(row.form),
+    ...(row.gloss !== undefined && { gloss: keep(row.gloss) }),
+    ...(row.category !== undefined && { pos: keep(row.category) }),
+    ...(row.senseGuid !== undefined && { guid: row.senseGuid }),
+  };
+}
 
 /** Shows the picker at once and resolves with the pick, or null when it is closed without one. */
 export function pickFromLexicon(
@@ -90,7 +102,8 @@ export function pickFromLexicon(
   const what = request.kind === "gloss" ? "gloss" : "morpheme";
   qp.title = `Pick a ${what}`;
   qp.placeholder = "Type a form or a gloss";
-  qp.value = request.morpheme || request.word || request.query || "";
+  const { before, form, after } = separated(request.morpheme ?? "");
+  qp.value = form || request.word || request.query || "";
   // Proposed API that VS Code honours: without it the typed text reorders PanGloss's rows.
   (qp as { sortByLabel?: boolean }).sortByLabel = false;
 
@@ -171,7 +184,7 @@ export function pickFromLexicon(
         void search?.(item.didYouMean).catch(failed);
       }
       if (!item?.row) return;
-      picked = resultOf(item.row);
+      picked = resultOf(item.row, before, after);
       qp.hide();
     });
     qp.onDidHide(() => {
