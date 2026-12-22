@@ -432,8 +432,9 @@ describe("SearchView empty answer (#297)", () => {
     );
     const hint = await screen.findByRole("note", { name: "What to type" });
     expect(hint.textContent).toContain("word parts, not the words in your text");
-    expect(hint.textContent).toContain("short name for it, such as root.class:v");
+    // The grammar's examples come with the sample answer, which can be drawn after the note.
     await waitFor(() => {
+      expect(hint.textContent).toContain("short name for it, such as root.class:v");
       expect(hint.textContent).toContain("a meaning, the way the grammar writes it, such as go");
       expect(hint.textContent).toContain("ga");
     });

@@ -282,7 +282,7 @@ export interface StepStats {
   steps: number;
   /** The most text one step read from the source. */
   maxStepChars: number;
-  /** The longest one step took, in milliseconds. */
+  /** The most CPU time one step took on this thread, in milliseconds (coarse: a few milliseconds at best). */
   maxStepMs: number;
   totalMs: number;
 }
@@ -292,9 +292,11 @@ export function measure<T>(steps: Generator<void, T>, spy: Spy): { result: T; st
   const stats: StepStats = { steps: 0, maxStepChars: 0, maxStepMs: 0, totalMs: 0 };
   for (;;) {
     spy.chars = 0;
-    const t0 = performance.now();
+    // CPU time, not wall time: a busy machine cannot add to it.
+    const t0 = process.threadCpuUsage();
     const r = steps.next();
-    const ms = performance.now() - t0;
+    const used = process.threadCpuUsage(t0);
+    const ms = (used.user + used.system) / 1000;
     stats.steps++;
     stats.totalMs += ms;
     stats.maxStepMs = Math.max(stats.maxStepMs, ms);

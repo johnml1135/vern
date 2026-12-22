@@ -66,9 +66,11 @@ describe("windowIndexes", () => {
 
   it("is quick on a 44,734-finding file", () => {
     const f = many(44_734);
-    const t0 = performance.now();
+    // CPU time of this thread: a busy machine cannot add to it.
+    const t0 = process.threadCpuUsage();
     for (let i = 0; i < 100; i++) windowIndexes(f, [[200_000 + i, 200_400 + i]]);
-    expect(performance.now() - t0).toBeLessThan(500);
+    const used = process.threadCpuUsage(t0);
+    expect((used.user + used.system) / 1000).toBeLessThan(500);
   });
 });
 

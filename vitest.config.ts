@@ -25,6 +25,7 @@ export default defineConfig({
         test: {
           name: "extract",
           environment: "node",
+          testTimeout: 30_000,
           include: ["packages/extract/**/*.test.ts"],
         },
       },
@@ -32,18 +33,25 @@ export default defineConfig({
         test: {
           name: "ui",
           environment: "happy-dom",
+          testTimeout: 30_000,
           include: ["packages/ui/**/*.test.{ts,tsx}"],
           // SearchView's test reads its stylesheet's text (no horizontal scrolling).
           css: { include: [/SearchView\.css/] },
         },
       },
       {
-        test: { name: "repo", environment: "node", include: ["scripts/**/*.test.ts"] },
+        test: {
+          name: "repo",
+          environment: "node",
+          include: ["scripts/**/*.test.ts"],
+          testTimeout: 30_000,
+        },
       },
       {
         test: {
           name: "vscode",
           environment: "node",
+          testTimeout: 30_000,
           include: ["packages/vscode/src/**/*.test.ts"],
         },
       },

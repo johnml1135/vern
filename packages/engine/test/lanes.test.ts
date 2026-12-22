@@ -62,35 +62,43 @@ async function engine(log = wire().log) {
 }
 
 /** Six scan chains of four batches each: 24 batches (3.6 s of serve time), always several queued. */
-function scan(e: ServeEngine, lane: "background" | "interactive", signal?: AbortSignal) {
+function scan(
+  e: ServeEngine,
+  lane: "background" | "interactive",
+  signal?: AbortSignal,
+  answered: () => void = () => {},
+) {
   return Promise.all(
     Array.from({ length: 6 }, async () => {
-      for (let i = 0; i < 4; i++) await e.check(["a"], { lane, ...(signal ? { signal } : {}) });
+      for (let i = 0; i < 4; i++) {
+        await e.check(["a"], { lane, ...(signal ? { signal } : {}) });
+        answered();
+      }
     }),
   );
 }
 
+/** How many scan batches are answered between asking for a suggestion and its answer: order, not time. */
+async function batchesAhead(lane: "background" | "interactive") {
+  const e = await engine();
+  let batches = 0;
+  const running = scan(e, lane, undefined, () => batches++);
+  await new Promise((r) => setTimeout(r, 2 * BATCH_MS + 20));
+  const before = batches;
+  const r = await e.suggest("x");
+  const ahead = batches - before;
+  expect(r.ok).toBe(true);
+  await running;
+  return ahead;
+}
+
 describe("request lanes", () => {
   it("answers an interactive request after at most one background batch", async () => {
-    const e = await engine();
-    const running = scan(e, "background");
-    await new Promise((r) => setTimeout(r, 2 * BATCH_MS + 20));
-    const t0 = Date.now();
-    const r = await e.suggest("x");
-    const waited = Date.now() - t0;
-    expect(r.ok).toBe(true);
-    expect(waited).toBeLessThan(BATCH_MS * 2);
-    await running;
+    expect(await batchesAhead("background")).toBeLessThanOrEqual(1);
   });
 
   it("without lanes the same request waits behind the whole queue", async () => {
-    const e = await engine();
-    const running = scan(e, "interactive");
-    await new Promise((r) => setTimeout(r, 2 * BATCH_MS + 20));
-    const t0 = Date.now();
-    await e.suggest("x");
-    expect(Date.now() - t0).toBeGreaterThan(BATCH_MS * 4);
-    await running;
+    expect(await batchesAhead("interactive")).toBeGreaterThanOrEqual(4);
   });
 
   it("keeps first-in first-out order inside a lane", async () => {

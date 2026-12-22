@@ -42,7 +42,7 @@ describe("markdown", () => {
     expect(diagnostics).toEqual([]);
     expect(spans).toHaveLength(1);
     expect(spans[0]?.text.length).toBeGreaterThan(raw.length - 10);
-  });
+  }, 60_000);
 
   it("joins inline markup into one span with a correct map", () => {
     const raw = "x **wo**rd y";

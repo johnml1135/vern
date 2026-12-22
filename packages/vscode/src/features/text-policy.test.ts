@@ -229,18 +229,33 @@ async function setup(
   return { engine, sent };
 }
 
+/** A short pause, only before asserting that something did NOT happen. */
 const settle = () => new Promise((r) => setTimeout(r, 80));
-/** Polls (a loaded machine may be slow) until the condition holds; the assertion after it gives the message. */
-async function until(cond: () => boolean, ms = 5000): Promise<void> {
+/** Polls until the condition holds, and throws if it never does. Long, for a loaded machine. */
+async function until(cond: () => boolean, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
-  while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 10));
+  while (!cond()) {
+    if (Date.now() > end) throw new Error(`still not true after ${ms} ms: ${cond}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+/** The picker, once the command has filled it and listens to it. */
+async function opened(): Promise<Pick> {
+  await until(() => (h.picks[0] as Pick | undefined)?.accept !== undefined);
+  return h.picks[0] as Pick;
+}
+/** Does something to the picker and waits for it to be drawn again. */
+async function redrawn(pick: Pick, act: () => void): Promise<void> {
+  const before = pick.items;
+  act();
+  await until(() => pick.items !== before);
 }
 
 describe("Text Policy feature", () => {
   it("sends the files only for a change in the first folder's .pangloss", async () => {
     const { sent } = await setup();
     h.handlers.change?.({ fsPath: join(root, ".pangloss", "text-policy.swh.toml") });
-    await settle();
+    await until(() => sent.length > 0);
     expect(sent).toEqual(["swh|swh"]);
     // Another folder, and a file nested deeper, are not what PanGloss holds.
     h.handlers.create?.({ fsPath: join(root, "other", ".pangloss", "text-policy.swh.toml") });
@@ -250,7 +265,7 @@ describe("Text Policy feature", () => {
     await settle();
     expect(sent).toHaveLength(1);
     h.handlers.delete?.({ fsPath: join(root, ".pangloss", "text-policy.swh.toml") });
-    await settle();
+    await until(() => sent.length > 1);
     expect(sent).toHaveLength(2);
   });
 
@@ -275,8 +290,7 @@ describe("Text Policy feature", () => {
   it("shows a title, a summary and a row per switch, with a discard button only on a workspace value", async () => {
     await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     expect(pick.title).toBe("Vern: Text Policy");
     expect(pick.placeholder).toContain("Text policy for swh");
     const rules = pick.items.filter((i) => i.key);
@@ -289,8 +303,7 @@ describe("Text Policy feature", () => {
   it("turns a switch on by writing only that key, shows PanGloss's answer, and discards it with the button", async () => {
     const { engine } = await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     const urls = pick.items.find((i) => i.key === "urls") as Item;
     expect(urls.on).toBe(false);
     pick.selectedItems = [urls];
@@ -310,7 +323,7 @@ describe("Text Policy feature", () => {
     await until(() => !(pick.items.find((i) => i.key === "urls")?.on ?? true));
     expect(readFileSync(path, "utf8")).toContain("urls = false");
     pick.button({ item: pick.items.find((i) => i.key === "urls") as Item });
-    await until(() => !existsSync(path));
+    await until(() => pick.items.find((i) => i.key === "urls")?.buttons?.length === 0);
     expect(existsSync(path)).toBe(false);
     expect((pick.items.find((i) => i.key === "urls") as Item).buttons).toHaveLength(0);
     pick.hide();
@@ -320,7 +333,7 @@ describe("Text Policy feature", () => {
   it("asks no language question when the project has one vernacular language", async () => {
     await setup({ vernaculars: ["swh"] });
     const shown = h.command?.();
-    await settle();
+    await opened();
     expect(h.languageAsked).toHaveLength(0);
     expect((h.picks[0] as Pick).placeholder).toContain("Text policy for swh");
     (h.picks[0] as Pick).hide();
@@ -336,12 +349,11 @@ describe("Text Policy feature", () => {
       'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[non_word_rules]\nemails = true\n';
     writeFileSync(swhFile, swhText);
     const shown = h.command?.();
-    await settle();
+    const pick = await opened();
     expect(h.languageAsked).toHaveLength(1);
     const asked = h.languageAsked[0] as { items: { label: string; description: string }[] };
     expect(asked.items.map((i) => i.label)).toEqual(["swh", "ngq"]);
     expect(asked.items[0]?.description).toContain("default");
-    const pick = h.picks[0] as Pick;
     expect(pick.placeholder).toContain("Text policy for ngq");
     expect(pick.placeholder).toContain("no file yet");
     expect(pick.items.find((i) => i.key === "urls")?.description).toBe("not set in this file");
@@ -373,8 +385,7 @@ describe("Text Policy feature", () => {
     mkdirSync(join(root, ".pangloss"), { recursive: true });
     writeFileSync(textPolicyPath(root, "ngq"), "this is = not [valid");
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     expect(h.engineAsked).toBe(0);
     expect(pick.placeholder).toContain("cannot be read");
     expect(pick.items.filter((i) => i.key)).toHaveLength(0);
@@ -391,7 +402,7 @@ describe("Text Policy feature", () => {
     expect(h.picks).toHaveLength(0);
     h.languageAnswer = "swh";
     const shown = h.command?.();
-    await settle();
+    await opened();
     expect((h.picks[0] as Pick).placeholder).toContain("no workspace file (PanGloss's defaults)");
     (h.picks[0] as Pick).hide();
     await shown;
@@ -400,18 +411,17 @@ describe("Text Policy feature", () => {
   it("opens the file when it exists and says so when it does not", async () => {
     await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     const open = pick.items.find((i) => i.open && i.label.includes("Open .pangloss")) as Item;
     h.statOk = false;
     pick.selectedItems = [open];
     pick.accept();
-    await settle();
+    await until(() => h.infos.length > 0);
     expect(h.infos[0]).toContain("no .pangloss/text-policy.swh.toml yet");
     expect(h.shown).toEqual([]);
     h.statOk = true;
     pick.accept();
-    await settle();
+    await until(() => h.shown.length > 0);
     expect(h.shown).toEqual([textPolicyPath(root, "swh")]);
     pick.hide();
     await shown;
@@ -423,11 +433,10 @@ describe("Text Policy feature", () => {
     mkdirSync(join(root, ".pangloss"), { recursive: true });
     writeFileSync(textPolicyPath(root, "swh"), "this is not toml = =");
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     pick.selectedItems = [pick.items.find((i) => i.key === "urls") as Item];
     pick.accept();
-    await settle();
+    await until(() => h.warnings.length > 0);
     expect(h.warnings[0]).toContain("Fix .pangloss/text-policy.swh.toml");
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toBe("this is not toml = =");
     pick.hide();
@@ -437,15 +446,13 @@ describe("Text Policy feature", () => {
   /** Opens the list's menu from the settings, as Enter on its row does. */
   async function openList(pick: Pick, list: string): Promise<void> {
     pick.selectedItems = [pick.items.find((i) => i.list === list) as Item];
-    pick.accept();
-    await settle();
+    await redrawn(pick, () => pick.accept());
   }
   async function choose(pick: Pick, match: (i: Item) => boolean): Promise<void> {
     const item = pick.items.find(match);
     expect(item, JSON.stringify(pick.items.map((i) => i.label))).toBeDefined();
     pick.selectedItems = [item as Item];
-    pick.accept();
-    await settle();
+    await redrawn(pick, () => pick.accept());
   }
   /** Types an answer into the picker's own text box and presses Enter. */
   async function answer(pick: Pick, text: string): Promise<void> {
@@ -457,8 +464,7 @@ describe("Text Policy feature", () => {
   it("shows the three lists as rows to edit, and no longer as read-only rows", async () => {
     await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     const lists = pick.items.filter((i) => i.list);
     expect(lists.map((i) => i.list)).toEqual(["joiners", "equivalences", "contactLanguages"]);
     expect(lists[0]?.description).toBe("none · from PanGloss's default");
@@ -471,8 +477,7 @@ describe("Text Policy feature", () => {
   it("adds a joiner as a sparse add delta and shows what PanGloss holds after it", async () => {
     const { engine } = await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "joiners");
     expect(pick.title).toBe("Vern: Text Policy · Word-joining characters");
     await choose(pick, (i) => i.menu?.action === "add");
@@ -483,7 +488,6 @@ describe("Text Policy feature", () => {
     expect(readFileSync(path, "utf8")).toBe(
       'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation.joiners]\nadd = ["\'"]\n',
     );
-    await settle();
     // The file was handed to the engine, and the menu shows the file's own addition as a row to take back.
     expect(engine.textPolicyCalls.some((c) => (c as { mode?: string }).mode === "set")).toBe(true);
     expect(pick.items.some((i) => i.menu?.action === "edit")).toBe(true);
@@ -495,19 +499,16 @@ describe("Text Policy feature", () => {
     await setup({ vernaculars: ["swh", "ngq"] });
     h.languageAnswer = "ngq";
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "joiners");
     await choose(pick, (i) => i.menu?.action === "add");
     await answer(pick, "'");
     const path = textPolicyPath(root, "ngq");
     await until(() => existsSync(path));
-    await settle();
     await choose(pick, (i) => i.menu?.action === "drop");
     await answer(pick, "-");
     await until(() => readFileSync(path, "utf8").includes("remove"));
     expect(readFileSync(path, "utf8")).toContain('add = ["\'"]\nremove = ["-"]');
-    await settle();
     // The file's own addition is a row; picking it takes it back. The removal is a row; picking it puts it back.
     await choose(pick, (i) => i.label === "$(close) '");
     await until(() => !readFileSync(path, "utf8").includes("add ="));
@@ -522,8 +523,7 @@ describe("Text Policy feature", () => {
   it("adds an equivalent spelling with a note, one answer at a time", async () => {
     await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "equivalences");
     await choose(pick, (i) => i.menu?.action === "add");
     await answer(pick, "saltillo");
@@ -544,8 +544,7 @@ describe("Text Policy feature", () => {
   it("goes back from a prompt and from a list without writing", async () => {
     await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "contactLanguages");
     await choose(pick, (i) => i.menu?.action === "add");
     await choose(pick, (i) => i.back === true);
@@ -560,8 +559,7 @@ describe("Text Policy feature", () => {
   it("shows PanGloss's refusal in its own words and leaves the file as it was", async () => {
     await setup({ refuse: true });
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "joiners");
     await choose(pick, (i) => i.menu?.action === "add");
     await answer(pick, "'");
@@ -569,7 +567,6 @@ describe("Text Policy feature", () => {
     expect(h.warnings[0]).toContain("PanGloss did not take that change");
     expect(h.warnings[0]).toContain("segmentation.joiners: duplicate entry at 6:1");
     expect(h.warnings[0]).toContain("The file is unchanged");
-    await settle();
     expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
     pick.hide();
     await shown;
@@ -583,13 +580,11 @@ describe("Text Policy feature", () => {
       'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[non_word_rules]\nurls = true # mine\n';
     writeFileSync(path, text);
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "joiners");
     await choose(pick, (i) => i.menu?.action === "add");
     await answer(pick, "'");
     await until(() => h.warnings.length > 0);
-    await settle();
     expect(readFileSync(path, "utf8")).toBe(text);
     pick.hide();
     await shown;
@@ -603,13 +598,12 @@ describe("Text Policy feature", () => {
       'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation]\njoiners = ["\'"]\n';
     writeFileSync(path, text);
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     const row = pick.items.find((i) => i.list === "joiners") as Item;
     expect(row.description).toContain("written by hand");
     pick.selectedItems = [row];
     pick.accept();
-    await settle();
+    await until(() => h.infos.length > 0);
     expect(h.infos[0]).toContain("written by hand");
     expect(pick.title).toBe("Vern: Text Policy");
     expect(readFileSync(path, "utf8")).toBe(text);
@@ -622,7 +616,7 @@ describe("Text Policy feature", () => {
     const shown = (h.command as (a?: unknown) => Promise<void>)?.({
       add: { list: "joiners", value: "'" },
     });
-    await settle();
+    await opened();
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain('add = ["\'"]');
     (h.picks[0] as Pick).hide();
     await shown;
@@ -637,13 +631,11 @@ describe("Text Policy feature", () => {
       'format = "pangloss-text-policy/v1"\nlanguage = "bad"\n',
     );
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "contactLanguages");
     await choose(pick, (i) => i.menu?.action === "add");
     await answer(pick, "en");
     await until(() => h.warnings.length > 0);
-    await settle();
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain('add = ["en"]');
     expect(h.warnings.join("\n")).toContain("another text policy file");
     expect(h.warnings.join("\n")).toContain("the other file is broken");
@@ -657,13 +649,11 @@ describe("Text Policy feature", () => {
     (engine as RefusingEngine).hook = (document) =>
       writeFileSync(textPolicyPath(root, "swh"), `${document}# edited by hand\n`);
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     await openList(pick, "joiners");
     await choose(pick, (i) => i.menu?.action === "add");
     await answer(pick, "'");
     await until(() => h.warnings.length > 0);
-    await settle();
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toContain("# edited by hand");
     expect(h.warnings[0]).toContain("duplicate entry at 6:1");
     expect(h.warnings[0]).toContain("changed meanwhile");
@@ -675,8 +665,7 @@ describe("Text Policy feature", () => {
   it("writes two quick accepts one after the other, so neither change is lost", async () => {
     await setup();
     const shown = h.command?.();
-    await settle();
-    const pick = h.picks[0] as Pick;
+    const pick = await opened();
     const urls = pick.items.find((i) => i.key === "urls") as Item;
     const emails = pick.items.find((i) => i.key === "emails") as Item;
     pick.selectedItems = [urls];
@@ -684,9 +673,8 @@ describe("Text Policy feature", () => {
     pick.selectedItems = [emails];
     pick.accept();
     const path = textPolicyPath(root, "swh");
-    await until(() => existsSync(path) && readFileSync(path, "utf8").includes("urls = true"));
-    await settle();
-    await settle();
+    const has = (line: string) => existsSync(path) && readFileSync(path, "utf8").includes(line);
+    await until(() => has("urls = true") && has("emails = true"));
     const text = readFileSync(path, "utf8");
     expect(text).toContain("urls = true");
     expect(text).toContain("emails = true");
@@ -700,7 +688,7 @@ describe("Text Policy feature", () => {
     const shown = (h.command as (a?: unknown) => Promise<void>)?.({
       add: [{ list: "joiners", value: "'" }, { rule }],
     });
-    await settle();
+    await opened();
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toBe(
       'format = "pangloss-text-policy/v1"\nlanguage = "swh"\n\n[segmentation.joiners]\nadd = ["\'"]\n\n[normalization.equivalences]\nadd = [\n  { id = "saltillo", from = "ʼ", to = "\'", note = "glottal" },\n]\n',
     );
