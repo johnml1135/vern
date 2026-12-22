@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // shown cost nothing. The vscode module is a small fake; the workspace holds no files, so every read, whole or patched, is counted.
 const h = vi.hoisted(() => {
   const watchers: {
+    glob: unknown;
     handlers: {
       change?: (u: unknown) => void;
       create?: (u: unknown) => void;
@@ -44,8 +45,9 @@ vi.mock("vscode", () => {
       Object.assign(this, { args: a });
     }
   }
-  const watcherOf = () => {
+  const watcherOf = (glob: unknown) => {
     const w = {
+      glob,
       handlers: {} as (typeof h.watchers)[number]["handlers"],
       disposed: false,
     };
@@ -340,6 +342,24 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     expect(t.reads()).toBe(3);
   });
 
+  it("reads again when a roots file changes, though the scan never reads it (vern#565)", async () => {
+    const t = setup({ files: ["/ws/a.md"] });
+    t.show(true);
+    await settle(10);
+    expect(t.reads()).toBe(1);
+    const roots = h.watchers.find((x) => x.glob === "**/.pangloss/roots.*.json");
+    for (const event of ["create", "change", "delete"] as const) {
+      const before = t.reads();
+      roots?.handlers[event]?.(uri("/ws/.pangloss/roots.ta.json"));
+      await settle();
+      expect(t.reads()).toBe(before + 1);
+    }
+    // The scan's own watcher does nothing with it.
+    t.w.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    await settle(5000);
+    expect(t.reads()).toBe(4);
+  });
+
   it("ignores a deleted file or folder not in the last scan when idle", async () => {
     const t = setup({ files: ["/ws/a.md"] });
     t.show(true);
@@ -535,10 +555,9 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     const t = setup({ watch: false });
     expect(h.watchers.length).toBe(0); // no project: no watcher
     const watching = t.feature.watchFiles(); // a project is chosen
-    expect(h.watchers.length).toBe(1);
-    expect(h.watchers[0]?.disposed).toBe(false);
+    expect(h.watchers.map((w) => w.disposed)).toEqual([false, false]); // files, and roots
     watching.dispose(); // the project is lost
-    expect(h.watchers[0]?.disposed).toBe(true);
+    expect(h.watchers.map((w) => w.disposed)).toEqual([true, true]);
   });
 
   it("reads everything again at the first read after a start, since files changed while nothing watched", async () => {

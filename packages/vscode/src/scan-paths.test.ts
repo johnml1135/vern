@@ -16,4 +16,10 @@ describe("isScannedPath", () => {
     expect(isScannedPath("texts", true)).toBe(true);
     expect(isScannedPath("pkg/node_modules", true)).toBe(false);
   });
+
+  it("never reads vern's own files (vern#565)", () => {
+    expect(isScannedPath(".pangloss/roots.ta.json")).toBe(false);
+    expect(isScannedPath("sub\\.pangloss\\notes.txt")).toBe(false);
+    expect(isScannedPath(".pangloss", true)).toBe(false);
+  });
 });

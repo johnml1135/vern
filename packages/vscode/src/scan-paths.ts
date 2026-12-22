@@ -1,7 +1,17 @@
-import { isSearchable } from "@vern/engine";
+import { isSearchable, PANGLOSS_DIR } from "@vern/engine";
 
-/** Folders a search never reads: dependencies, VCS data and build output. */
-export const EXCLUDED_DIRS = ["node_modules", ".git", "dist", "out", ".vscode-test"];
+/** Folders a search never reads: dependencies, VCS data, build output and Vern's own files. */
+export const EXCLUDED_DIRS = [
+  "node_modules",
+  ".git",
+  "dist",
+  "out",
+  ".vscode-test",
+  PANGLOSS_DIR,
+];
+
+/** A file Vern or PanGloss keeps (roots, word lists, config): not the user's text, so never read or checked (vern#565). */
+export const isVernData = (path: string): boolean => path.split(/[\\/]/).includes(PANGLOSS_DIR);
 
 /** The same exclusion for a path (an open document the glob did not filter). */
 export const isExcluded = (path: string): boolean =>

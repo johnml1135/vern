@@ -462,3 +462,13 @@ describe("hover block reading via OpenDocuments (Step 2)", () => {
     expect(touchesLine(doc.getTextCalls, betaLine)).toBe(true);
   });
 });
+
+describe("the documents Vern reads as vernacular (vern#565)", () => {
+  it("leaves out Vern's own files under .pangloss, whatever the selector says", async () => {
+    const { feature } = await setupHover();
+    const is = (path: string) =>
+      feature.isVernDocument(new MockTextDocument(path, "word", "plaintext") as never);
+    expect(is("/ws/texts/a.txt")).toBe(true);
+    expect(is("/ws/.pangloss/notes.txt")).toBe(false);
+  });
+});

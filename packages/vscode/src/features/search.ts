@@ -38,7 +38,7 @@ import { EXTRACT_SOURCE, extractProblems } from "../extract-problems.ts";
 import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
 import type { ProjectSession } from "../project-session.ts";
-import { EXCLUDED_DIRS, isExcluded, isScannedPath } from "../scan-paths.ts";
+import { EXCLUDED_DIRS, isExcluded, isScannedPath, isVernData } from "../scan-paths.ts";
 import { entryChoices, SearchController } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { TraceQueue } from "../trace-queue.ts";
@@ -212,6 +212,8 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
 
     async function* candidate(uri: vscode.Uri): AsyncGenerator<FileCandidate> {
       if (only && !only.has(uri.fsPath)) return;
+      // The walk skips the folder, but not when the folder searched is inside it.
+      if (isVernData(vscode.workspace.asRelativePath(uri, false))) return;
       const path = vscode.workspace.asRelativePath(uri, true);
       const doc = openDocs.get(uri.toString());
       let size: number;

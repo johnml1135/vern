@@ -741,11 +741,22 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     controller.invalidate();
     started = false;
     if (treeView.visible) ensureStarted();
+    // The scan never reads a roots file (vern#565), but new roots change which words parse: read again.
+    const roots = vscode.workspace.createFileSystemWatcher("**/.pangloss/roots.*.json");
+    const rootsChanged = () => {
+      if (!started) return;
+      guarded.forget();
+      invalidator.everything();
+    };
     const watcher = vscode.workspace.createFileSystemWatcher("**/*");
     const changedOnDisk = (uri: vscode.Uri) => {
       if (started && deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
     };
     const subs = [
+      roots,
+      roots.onDidChange(rootsChanged),
+      roots.onDidCreate(rootsChanged),
+      roots.onDidDelete(rootsChanged),
       watcher,
       watcher.onDidChange(changedOnDisk),
       watcher.onDidCreate((uri) => {

@@ -1494,6 +1494,35 @@ suite("vern integration on the tam sample", () => {
       "the undecided word stays",
     );
   });
+  test("a file under .pangloss leaves the Words view's words, counts and files as they were (vern#565)", async function () {
+    this.timeout(600_000);
+    // A language no project has, so no engine reads it: only the scan could.
+    const file = join(m.workspace, ".pangloss", "roots.zz.json");
+    const read = async () => {
+      await vscode.commands.executeCommand("vern.words.refresh");
+      await until(
+        () => api.wordsScans().settled && api.wordsView().status === "done",
+        "the Words view",
+        300_000,
+      );
+      const v = api.wordsView();
+      return {
+        files: v.coverage?.files,
+        words: v.languages
+          .flatMap((l) => l.groups.flatMap((g) => g.words.map((w) => `${w.word} ${w.count}`)))
+          .sort(),
+      };
+    };
+    const before = await read();
+    try {
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, JSON.stringify({ entries: [{ stem: "ரொட்டா", gloss: "vernown" }] }));
+      assert.deepStrictEqual(await read(), before);
+    } finally {
+      rmSync(file, { force: true });
+    }
+  });
+
   test("the Words view follows files added, changed, renamed and deleted outside VS Code, with one rescan for a burst (#470)", async function () {
     // A folder that is made, moved or deleted is one read of everything, and a loaded runner takes a while over each.
     this.timeout(1_800_000);

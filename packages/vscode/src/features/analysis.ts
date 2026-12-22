@@ -27,6 +27,7 @@ import { LatestOnly } from "../latest-only.ts";
 import { type OpenDocuments, scopeSignal } from "../open-documents.ts";
 import { documentBlockFormat, headTextFor, textSourceOf } from "../open-documents-adapter.ts";
 import type { ProjectSession } from "../project-session.ts";
+import { isVernData } from "../scan-paths.ts";
 import { withProjects } from "../selection-projects.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
 
@@ -109,7 +110,8 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
       vscode.workspace.getConfiguration("vern").get<vscode.DocumentFilter[]>(SELECTOR_KEY) ?? []
     );
   }
-  const isVernDoc = (doc: vscode.TextDocument) => vscode.languages.match(selector(), doc) > 0;
+  const isVernDoc = (doc: vscode.TextDocument) =>
+    !isVernData(doc.uri.fsPath) && vscode.languages.match(selector(), doc) > 0;
 
   // The words of a document are search's words (extractors, language resolution, `segment`).
   const code = loadCodeExtractors(context.extensionPath);
