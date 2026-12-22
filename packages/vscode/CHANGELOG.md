@@ -4,13 +4,15 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
+**Vern: Add Another FieldWorks Project** adds a second project beside the chosen one, from the list that **Vern: Pick FieldWorks Project** shows, and Vern checks each language with its own project's grammar. **Vern: Remove a FieldWorks Project** takes one out again. You no longer need to edit `vern.grammarProjects`. In FieldWorks Markdown's pickers and on the spell status, "no grammar for this language" now offers Add, which keeps the project you had ([#607](https://github.com/johnml1135/vern/issues/607)).
+
 In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** now offer the entries of your project's dictionary, found by form or gloss as you type. **Pick gloss** fills in the gloss and word class and leaves your morpheme as you wrote it; **Pick morpheme** writes the form too. The sense picked is recorded in the file ([#549](https://github.com/johnml1135/vern/issues/549)).
 
 A number that spell check marks is now said to have a "character" the language does not use, not a "letter". The Words view and word report headings say "characters" too.
 
 After a choice in **Vern: Text Policy**, the picker no longer stays busy while another grammar is still loading; that grammar gets the choice when it is up. If it then does not take a change, Vern puts the file back to before that change, undoing any made since ([#601](https://github.com/johnml1135/vern/issues/601)).
 
-In FieldWorks Markdown's Rich Text Editor, when no open project has a line's language, you can choose the message itself to pick a different project ([#604](https://github.com/johnml1135/vern/issues/604)).
+In FieldWorks Markdown's Rich Text Editor, when no open project has a line's language, you can choose the message itself to add a project that has it ([#604](https://github.com/johnml1135/vern/issues/604)).
 
 When a project is chosen, FieldWorks Markdown now also gets the fonts and writing directions of the other projects listed in `vern.grammarProjects`. When two declare the same language, the chosen project's is used ([#567](https://github.com/johnml1135/vern/issues/567)).
 
