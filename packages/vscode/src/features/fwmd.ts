@@ -17,7 +17,7 @@ export function register(
     projectChosen(): boolean;
     writingSystems(): readonly WsInfo[];
     editors: Editors;
-    pickers: Omit<PickerHost, "createQuickPick" | "projectChosen">;
+    pickers: Omit<PickerHost, "createQuickPick" | "projectChosen" | "pickProject">;
     onProjectChanged: vscode.Event<void>;
     /** The last project being opened again at start-up, which fires no project change. */
     restored: PromiseLike<unknown>;
@@ -33,6 +33,7 @@ export function register(
     ...deps.pickers,
     projectChosen: deps.projectChosen,
     createQuickPick: () => vscode.window.createQuickPick<PickerItem>(),
+    pickProject: () => void vscode.commands.executeCommand("vern.pickProject"),
   };
   const link = new FwmdWritingSystems({
     extension: () => vscode.extensions.getExtension(FWMD_EXTENSION),

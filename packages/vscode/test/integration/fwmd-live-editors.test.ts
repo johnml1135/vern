@@ -416,6 +416,28 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       assert.strictEqual(tier("mb")?.join(""), "சென்-ற்-ஆன்");
       assert.strictEqual(tier("ge")?.join(""), `${gloss}-PST-3SM`);
       assert.deepStrictEqual(tier("sn"), [sense, "*", "*"]);
+      // #604: a line in a language no open project has. The row that says so opens Pick FieldWorks Project.
+      const edit = new vscode.WorkspaceEdit();
+      const at = glossed.getText().indexOf("\\mb-ta");
+      edit.replace(
+        note,
+        new vscode.Range(glossed.positionAt(at), glossed.positionAt(at + "\\mb-ta".length)),
+        "\\mb-sw",
+      );
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      await sleep(2000);
+      await openPicker(".fwmd-flex-mb");
+      await until(
+        async () => (await rows()).some((r) => r.startsWith("No open project has the language")),
+        "the row that offers a project",
+      );
+      await takeScreenshot("fwmd-pickers-no-language", { theme: "both", settleMs: 1000 });
+      await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
+      await until(
+        async () => (await rows()).some((r) => r.includes("tam")),
+        "the list of projects",
+      );
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     } finally {
       window.close();
       await vscode.commands.executeCommand("workbench.action.files.revert");

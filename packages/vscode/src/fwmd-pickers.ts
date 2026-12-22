@@ -22,11 +22,15 @@ export interface PickerItem extends vscode.QuickPickItem {
   row?: LexiconSearchRow;
   /** Picking this line searches for the term. */
   didYouMean?: string;
+  /** Picking this line runs Pick FieldWorks Project. */
+  pickProject?: true;
 }
 
 export interface PickerHost {
   createQuickPick(): vscode.QuickPick<PickerItem>;
   projectChosen(): boolean;
+  /** Vern's "Pick FieldWorks Project". */
+  pickProject(): void;
   /** The open projects, the chosen one first. */
   grammars(): Promise<readonly PickerGrammar[]>;
   engine(project: string): Promise<Result<PanGlossEngine>>;
@@ -142,10 +146,17 @@ export function pickFromLexicon(
     if (closed) return;
     if (grammars.length === 0) return say(NO_PROJECT);
     const grammar = grammarFor(request, grammars);
-    if (!grammar)
-      return say(
-        `No open project has the language "${request.lang}". Choose a project that has it, or add one to the vern.grammarProjects setting.`,
-      );
+    if (!grammar) {
+      qp.items = [
+        {
+          ...message(`No open project has the language "${request.lang}"`),
+          detail: "Press Enter to pick a FieldWorks project that has it",
+          pickProject: true,
+        },
+      ];
+      qp.busy = false;
+      return;
+    }
     qp.title = `Pick a ${what} from ${grammar.name}`;
     qp.items = [message(`Loading the grammar of ${grammar.name}...`)];
     const got = await host.engine(grammar.project);
@@ -201,6 +212,11 @@ export function pickFromLexicon(
       // The rows shown are for older text until the running search answers.
       if (qp.busy) return;
       const item = qp.selectedItems[0] ?? qp.activeItems[0];
+      if (item?.pickProject) {
+        qp.hide();
+        host.pickProject();
+        return;
+      }
       if (item?.didYouMean !== undefined) {
         qp.value = item.didYouMean;
         void search?.(item.didYouMean).catch(failed);

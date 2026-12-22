@@ -110,6 +110,7 @@ function setup(
     grammars: async () => [tam],
     engine: async () => engine,
     costTable: async () => undefined,
+    pickProject: () => {},
     ...more,
   };
   const result = pickFromLexicon(
@@ -280,6 +281,19 @@ describe("FieldWorks Markdown pickers", () => {
     failed.qp.accept(failed.qp.items[0]);
     failed.qp.hide();
     await expect(failed.result).resolves.toBeNull();
+  });
+
+  it("offers to pick a project when none has the line's language (#604)", async () => {
+    const pickProject = vi.fn();
+    const engine = await fake({});
+    const { qp, result } = setup(ok(engine), { pickProject }, { lang: "fr" });
+    await settle();
+    expect(qp.items[0]?.label).toBe('No open project has the language "fr"');
+    expect(qp.items[0]?.detail).toContain("pick a FieldWorks project");
+    expect(JSON.stringify(qp.items)).not.toContain("vern.");
+    qp.accept(qp.items[0]);
+    expect(pickProject).toHaveBeenCalledTimes(1);
+    await expect(result).resolves.toBeNull();
   });
 
   it("ignores Enter until the rows for the newer text are there", async () => {
