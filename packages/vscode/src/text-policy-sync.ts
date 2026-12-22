@@ -9,6 +9,7 @@ import {
   type TextPolicyRequest,
   textPolicyPath,
 } from "@vern/engine";
+import { awaitReady } from "./wait-ready.ts";
 
 /** One refusal by PanGloss: its message, and the document that was sent (to tell which file it was). */
 export interface Refusal {
@@ -69,15 +70,16 @@ export interface PolicyEngineRef {
 }
 
 /**
- * Sends the files to every engine that is up or still starting (a serve that is starting reads the files at `#load`, so
- * an edit made meanwhile would otherwise be lost; `textPolicy` waits for the load). Each project has one sync at a time:
+ * Sends the files to every engine that is up or still starting. A serve that is starting reads the files during its
+ * load, but it may already have read them when the edit is made, so it is sent them again (`textPolicy` waits for the
+ * load, and PanGloss answers `changed: false` when it already holds them). Each project has one sync at a time:
  * a call that arrives while one runs makes it run once more after it, so an older read is never sent after a newer one.
  */
 export function createPolicySync(deps: {
   engines(): readonly PolicyEngineRef[];
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
-}): () => Promise<Refusal[]> {
+}): (late?: (refused: Refusal[]) => unknown) => Promise<Refusal[]> {
   const running = new Map<string, { again: boolean; done: Promise<Refusal[]> }>();
 
   function start(ref: PolicyEngineRef): Promise<Refusal[]> {
@@ -117,8 +119,11 @@ export function createPolicySync(deps: {
     return slot.done;
   }
 
-  /** Resolves with what PanGloss refused, over every engine (empty when it took everything). */
-  return async () => (await Promise.all(deps.engines().map(start))).flat();
+  /**
+   * Resolves with what PanGloss refused, over every ready engine (empty when it took everything). An engine still
+   * loading is not waited for: what it refuses is handed to `late` once it has answered.
+   */
+  return async (late = () => {}) => (await awaitReady(deps.engines(), start, late)).flat();
 }
 
 /** Writes `after` to the file (undefined: removes it), through a temp file and a rename so a crash never leaves a truncated policy. */

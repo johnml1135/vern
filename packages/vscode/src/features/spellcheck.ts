@@ -81,6 +81,7 @@ import {
   wordIsFineTitle,
 } from "../spell-wording.ts";
 import { TypingHoldback } from "../typing-holdback.ts";
+import { awaitReady } from "../wait-ready.ts";
 import { isListRefusal, type WordListRefusals } from "../word-list-refusals.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { EditorView } from "./editors.ts";
@@ -1098,19 +1099,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         return "unasked";
       }
     };
-    const loading = up.filter((e) => e.engine.state.kind === "loading");
-    if (loading.length > 0) {
-      const counted = ignoredWords(root, tag);
-      for (const e of loading)
-        void send(e).then(async (answer) => {
-          if (answer === "unasked" || !current()) return;
-          const before = await counted;
-          const after = await ignoredWords(root, tag);
-          for (const word of new Set([...moved, ...differing(before, after)]))
-            ignoreChanged.fire(word);
-        });
-    }
-    const answers = await Promise.all(up.filter((e) => !loading.includes(e)).map(send));
+    // Read before anything is sent: what counted as ignored while a grammar was still loading.
+    const counted = up.some((e) => e.engine.state.kind === "loading")
+      ? ignoredWords(root, tag)
+      : undefined;
+    const answers = await awaitReady(up, send, async (answer) => {
+      if (answer === "unasked" || !current() || !counted) return;
+      const before = await counted;
+      const after = await ignoredWords(root, tag);
+      for (const word of new Set([...moved, ...differing(before, after)])) ignoreChanged.fire(word);
+    });
     if (answers.includes("refused")) return "refused";
     return answers.length === 0 || answers.includes("unasked") ? "unasked" : "taken";
   }

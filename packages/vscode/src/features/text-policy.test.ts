@@ -194,6 +194,8 @@ async function setup(
     tag?: string | undefined;
     vernaculars?: string[];
     noEngine?: boolean;
+    /** A second grammar that is still loading: what it is sent, and the answers the test gives when it likes. */
+    loading?: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[];
   } = {},
 ) {
   const engine =
@@ -203,6 +205,14 @@ async function setup(
   if (engine instanceof RefusingEngine && over.refuseOther) engine.bad = [over.refuseOther];
   await engine.loadProject("/p");
   const sent: string[] = [];
+  const asked = over.loading;
+  const slow = asked && {
+    state: { kind: "loading" },
+    textPolicy: (request: { document?: string }) =>
+      new Promise<Result<TextPolicyOutcome>>((answer) => {
+        asked.push({ ...(request.document && { document: request.document }), answer });
+      }),
+  };
   const deps = {
     workspaceFolder: () => ("folder" in over ? over.folder : root),
     defaultVernacular: () => ("tag" in over ? over.tag : "swh"),
@@ -214,6 +224,16 @@ async function setup(
         vernacular: over.vernaculars ?? ["swh"],
         defaultTag: "swh" as string | undefined,
       },
+      ...(slow
+        ? [
+            {
+              project: "/slow",
+              engine: slow as never,
+              vernacular: over.vernaculars ?? ["swh"],
+              defaultTag: "swh" as string | undefined,
+            },
+          ]
+        : []),
     ],
     engine: async () => {
       h.engineAsked++;
@@ -328,6 +348,74 @@ describe("Text Policy feature", () => {
     expect((pick.items.find((i) => i.key === "urls") as Item).buttons).toHaveLength(0);
     pick.hide();
     await shown;
+  });
+
+  const busy = (pick: Pick) => (pick as unknown as { busy: boolean }).busy;
+  const toggle = async (pick: Pick, on: boolean) => {
+    pick.selectedItems = [pick.items.find((i) => i.key === "urls") as Item];
+    pick.accept();
+    await until(() => !busy(pick) && pick.items.find((i) => i.key === "urls")?.on === on, 2_000);
+  };
+  const taken: Result<TextPolicyOutcome> = {
+    ok: true,
+    value: { changed: false } as TextPolicyOutcome,
+  };
+  const refusal: Result<TextPolicyOutcome> = {
+    ok: false,
+    error: { code: "bad_request", message: "no such switch" },
+  };
+
+  it("does not wait for a grammar that is still loading after a choice (#601)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    const { engine } = await setup({ loading });
+    const shown = h.command?.();
+    const pick = await opened();
+    await toggle(pick, true);
+    expect(engine.textPolicyCalls.some((c) => c.mode === "set")).toBe(true);
+    // The loading one was sent the policy all the same.
+    expect(loading[0]?.document).toContain("urls = true");
+    pick.hide();
+    await shown;
+  });
+
+  const addJoiner = async (value: string) => {
+    const run = h.command as unknown as (arg: object) => Promise<void>;
+    void run({ add: { list: "joiners", value } });
+    await until(() => h.picks.length > 0 && (h.picks.at(-1) as Pick).accept !== undefined, 2_000);
+    await until(() => !busy(h.picks.at(-1) as Pick), 2_000);
+  };
+
+  it("puts the file back when a grammar refuses it once it has loaded (#601)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ loading });
+    const path = textPolicyPath(root, "swh");
+    await addJoiner("'");
+    await until(() => loading.length === 1 && existsSync(path), 2_000);
+    loading[0]?.answer(refusal);
+    // As syncTextPolicy does when no file was taken: a clear, which the serve answers.
+    await until(() => loading.length > 1, 2_000);
+    loading[1]?.answer(taken);
+    await until(() => h.warnings.length > 0 && !existsSync(path), 2_000);
+    expect(h.warnings[0]).toContain("did not take that change: no such switch");
+  });
+
+  it("changes nothing when a grammar refuses an older choice late (#601)", async () => {
+    const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+    await setup({ loading });
+    const path = textPolicyPath(root, "swh");
+    await addJoiner("'");
+    await until(() => loading.length === 1, 2_000);
+    await addJoiner("=");
+    await until(() => readFileSync(path, "utf8").includes('"="'), 2_000);
+    loading[0]?.answer(refusal);
+    // The older pass ends with a clear, then the newer text goes out; the loading grammar takes both.
+    await until(() => loading.length > 1, 2_000);
+    loading[1]?.answer(taken);
+    await until(() => loading.length > 2, 2_000);
+    loading[2]?.answer(taken);
+    await settle();
+    expect(h.warnings).toEqual([]);
+    expect(readFileSync(path, "utf8")).toContain('"="');
   });
 
   it("asks no language question when the project has one vernacular language", async () => {

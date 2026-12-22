@@ -19,6 +19,7 @@ import { samePath } from "../spell-ignore.ts";
 import {
   createPolicySync,
   type PolicyEngineRef,
+  type Refusal,
   restorePolicyFile,
   writeNonWordRule,
   writePolicyList,
@@ -75,6 +76,9 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     requestsFor: (tags, defaultTag) => deps.requestsFor(tags, defaultTag),
     log: (line) => deps.log(line),
   });
+
+  /** Counts the choices made in the picker, so a grammar that loads late cannot act on an older one. */
+  let choice = 0;
 
   const changed = (uri: vscode.Uri): void => {
     const root = deps.workspaceFolder();
@@ -356,6 +360,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
 
     /** One write at a time: a second accept waits for the first, so neither reads the file the other is changing. */
     let queue: Promise<void> = Promise.resolve();
+    let closed = false;
     /** Runs a write, hands the files to every engine that is up, and shows what PanGloss now holds. */
     const apply = (
       write: () => Promise<{ before: string | undefined; after: string | undefined } | undefined>,
@@ -364,27 +369,51 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
         pick.busy = true;
         try {
           const done = await write();
-          const refused = await syncAll();
-          // PanGloss refused the document Vern just wrote: put the file back, so it is never left in a state PanGloss
-          // cannot read, unless it changed meanwhile. A refusal of any other file is shown, not acted on. (Only the
-          // language PanGloss holds is checked: there is no session to ask for another language.)
-          const mine = done && held ? refused.filter((r) => r.document === done.after) : [];
-          const others = refused.filter((r) => !mine.includes(r));
-          if (done && mine.length > 0) {
-            const put = await restorePolicyFile(root, tag, done.before, done.after);
-            if (put) await syncAll();
-            void vscode.window.showWarningMessage(
-              `Vern: PanGloss did not take that change: ${mine.map((r) => r.message).join(" ")} ${
-                put
-                  ? "The file is unchanged."
-                  : `.pangloss/text-policy.${tag}.toml changed meanwhile, so Vern left it as it is.`
-              }`,
-            );
-          }
-          if (others.length > 0)
-            void vscode.window.showWarningMessage(
-              `Vern: PanGloss did not take another text policy file: ${others.map((r) => r.message).join(" ")}`,
-            );
+          const mine = ++choice;
+          /**
+           * PanGloss refused the document Vern just wrote: put the file back, so it is never left in a state PanGloss
+           * cannot read, unless it changed meanwhile. A refusal of any other file is shown, not acted on. (Only the
+           * language PanGloss holds is checked: there is no session to ask for another language.) `late` is a grammar
+           * that was still loading: an answer about an older choice, or an older file, changes nothing.
+           */
+          const report = async (refused: Refusal[], late: boolean): Promise<void> => {
+            if (late && mine !== choice) return;
+            const own = done && held ? refused.filter((r) => r.document === done.after) : [];
+            const others = refused.filter((r) => !own.includes(r));
+            if (done && own.length > 0) {
+              const put = await restorePolicyFile(root, tag, done.before, done.after);
+              if (late && !put) return;
+              // The file is back to an older policy, so another answer about this choice is out of date.
+              choice++;
+              if (put) await syncAll();
+              void vscode.window.showWarningMessage(
+                `Vern: PanGloss did not take that change: ${own.map((r) => r.message).join(" ")} ${
+                  put
+                    ? "The file is unchanged."
+                    : `.pangloss/text-policy.${tag}.toml changed meanwhile, so Vern left it as it is.`
+                }`,
+              );
+              if (late) {
+                if (engine) outcome = (await get(engine)) ?? outcome;
+                if (!closed) await render();
+              }
+            }
+            if (others.length > 0)
+              void vscode.window.showWarningMessage(
+                `Vern: PanGloss did not take another text policy file: ${others.map((r) => r.message).join(" ")}`,
+              );
+          };
+          await report(
+            await syncAll((refused) => {
+              // Behind the writes already queued, this one included: one reads or changes the file at a time.
+              queue = queue.then(() =>
+                report(refused, true).catch((e: unknown) =>
+                  deps.log(`Vern text policy: ${(e as Error).message}`),
+                ),
+              );
+            }),
+            false,
+          );
           if (engine) outcome = (await get(engine)) ?? outcome;
           await render();
         } catch (e) {
@@ -527,6 +556,7 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
         if (e.item.key) void applyRule(e.item.key, undefined);
       });
       pick.onDidHide(() => {
+        closed = true;
         pick.dispose();
         done();
       });
