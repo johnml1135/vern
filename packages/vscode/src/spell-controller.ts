@@ -502,8 +502,9 @@ export class SpellController<D extends SpellDoc> {
       }
     }
     // An unfinished block (an `incomplete` word) is drawn but never memoized, so the marks on screen name the
-    // documents to recheck too.
-    for (const [docKey, snapshot] of this.#snapshots) {
+    // documents to recheck too. Only a new stamp does: with none (the engine is loading, gone or failed), the
+    // recheck would load it, and each failed load would ask for the next one.
+    for (const [docKey, snapshot] of nextStamp === undefined ? [] : this.#snapshots) {
       const doc = this.#docs.get(docKey);
       const stale = snapshot.blocks.some(
         (b) => b?.stamps[project] !== undefined && b.stamps[project] !== nextStamp,

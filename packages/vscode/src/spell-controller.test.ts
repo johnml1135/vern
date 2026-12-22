@@ -2,12 +2,13 @@ import type {
   CheckOptions,
   CheckReply,
   CheckVerdict,
+  EngineState,
   PanGlossEngine,
   Result,
   RoutedWord,
   SuggestOutcome,
 } from "@vern/engine";
-import { SpellEngine, type SpellSource } from "@vern/engine";
+import { EnginePool, SpellEngine, type SpellSource } from "@vern/engine";
 import { type Block, type BlockOutline, type Oversize, stringSource } from "@vern/extract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SEVERITY, type SpellFinding } from "./spell-checker.ts";
@@ -478,6 +479,141 @@ describe("SpellController lifecycle", () => {
     await vi.advanceTimersByTimeAsync(10);
     expect(t.c.findings(doc.key)).toEqual([]);
   });
+
+  it("a policy changed while the engine was away clears the mark once it is ready with a new stamp", async () => {
+    let stamp: string | undefined = "1".repeat(64);
+    let status: CheckVerdict["status"] = "incomplete";
+    const t = setup({
+      words: [word("123", 0)],
+      stamp: () => stamp,
+      verdict: () =>
+        status === "incomplete" ? { status, limits: ["invalid_shape"] } : { status: "ignored" },
+    });
+    t.c.schedule(doc, 0);
+    await vi.advanceTimersByTimeAsync(10);
+
+    stamp = undefined;
+    t.engine.fireStateChange();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.calls.check).toBe(1);
+    expect(t.c.findings(doc.key).map((f) => f.word)).toEqual(["123"]);
+
+    status = "ignored";
+    stamp = "2".repeat(64);
+    t.engine.fireStateChange();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.c.findings(doc.key)).toEqual([]);
+  });
+
+  // An `incomplete` block is drawn and not memoized; a `misspelled` one is memoized. Neither may restart a serve
+  // for as long as the document is open.
+  it.each(["incomplete", "misspelled"] as const)(
+    "a serve that stops starting after a %s mark is not restarted by its own failures",
+    async (status) => {
+      let broken = false;
+      let starts = 0;
+      const stamp = "1".repeat(64);
+      const create = (): PanGlossEngine => {
+        const listeners = new Set<(s: EngineState) => void>();
+        let state: EngineState = { kind: "idle" };
+        const set = (s: EngineState) => {
+          state = s;
+          for (const l of listeners) l(s);
+        };
+        return {
+          get state() {
+            return state;
+          },
+          onStateChange: (l: (s: EngineState) => void) => {
+            listeners.add(l);
+            return () => listeners.delete(l);
+          },
+          loadProject: async () => {
+            starts++;
+            set({ kind: "loading", project: "/p" });
+            await new Promise((r) => setTimeout(r, 20));
+            if (broken) {
+              const error = { code: "crash", message: "boom" };
+              set({ kind: "error", project: "/p", error } as EngineState);
+              return { ok: false, error };
+            }
+            set({
+              kind: "ready",
+              project: "/p",
+              loadMs: 1,
+              inputsStamp: stamp,
+              capabilities: ["check"],
+            } as EngineState);
+            return { ok: true, value: undefined };
+          },
+          checkStamped: async (words: string[]) => ({
+            ok: true,
+            value: {
+              verdicts: words.map(() => ({ status, limits: ["invalid_shape"] })),
+              inputsStamp: stamp,
+            },
+          }),
+          dispose: async () => set({ kind: "idle" }),
+        } as unknown as PanGlossEngine;
+      };
+      const pool = new EnginePool({ create, maxLoaded: 2, idleMs: 100_000 });
+      const engine = pool.engine("/p");
+      let spell: SpellEngine | undefined;
+      const c = new SpellController<Doc>({
+        settings: () => ({ enabled: true, debounceMs: 5, severity: DEFAULT_SEVERITY }),
+        eligible: () => true,
+        spellOf: async () => {
+          if (!(await engine.loadProject("/p")).ok) return undefined;
+          spell ??= new SpellEngine(engine, { maxSuggestions: 3 });
+          return spell;
+        },
+        prepare: async () => ({
+          source: stringSource("123"),
+          outline: makeOutline([{ key: "k", start: 0, end: 3, words: [] }], 3),
+          headText: "",
+          routingKey: "",
+          caretBlocks: [],
+          visibleBlocks: [],
+          hasEditors: false,
+          isActive: false,
+          readBlockWords: async () => ({
+            ok: true,
+            value: {
+              words: [word("123", 0)],
+              unrouted: {
+                unrouted: 0,
+                unroutedLanguages: [],
+                noLanguageWords: 0,
+                dictionaryTags: [],
+              },
+            },
+          }),
+        }),
+        publish: () => {},
+        clear: () => {},
+        log: () => {},
+      });
+      c.schedule(doc, 0);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(c.findings(doc.key)).toHaveLength(1);
+
+      broken = true;
+      let before = starts;
+      await pool.release("/p");
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(starts - before).toBeLessThanOrEqual(2);
+
+      // Each later run (an edit) asks for the serve again and no more than that.
+      for (let i = 0; i < 3; i++) {
+        before = starts;
+        c.schedule(doc, 0);
+        await vi.advanceTimersByTimeAsync(1500);
+        expect(starts - before).toBeLessThanOrEqual(2);
+      }
+      c.dispose();
+      await pool.dispose();
+    },
+  );
 
   it("nothing redraws a list by itself: redraw only draws the held findings again, with no check", async () => {
     const t = setup();
