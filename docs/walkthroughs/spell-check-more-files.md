@@ -87,7 +87,7 @@ Since Vern reads Markdown with FieldWorks Markdown's reader, a paragraph, list, 
 
 ### Writer
 
-Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Before, her `.md` file was not checked at all and the status bar said Spell: off for "markdown" documents; now it is checked like her text files, and her headings, links and code are left alone. Works.
+Mwajuma-style: a draft in Markdown, 500 to 5,000 words. Her `.md` file is checked like her text files, and her headings, links and code are left alone; footnotes are checked where she wrote them. Works. A draft of more than 64 KB with no blank line anywhere is not checked until she says "check anyway" ([#616](https://github.com/johnml1135/vern/issues/616)).
 
 ### Translator
 
@@ -95,8 +95,8 @@ A book as USFM, 27 to 66 files: each file is checked as she opens it; the Words 
 
 ### Linguist
 
-Markdown notes: checked in the language the file declares, or the project's default for unmarked text. XML, JSON and code are not checked unless she adds them to the setting. Works.
+Markdown notes: checked in the language the file declares, or the project's default for unmarked text; in `.fw.md` a nested span, a footnote and a language block in a quote each get their own language. XML, JSON and code are not checked unless she adds them to the setting. Works. A word list written as one table or list over 64 KB is not checked without "check anyway" ([#616](https://github.com/johnml1135/vern/issues/616)).
 
 ### Academic
 
-A long paper in Markdown (50,000 words): the editor stays free while Vern reads it. A paper with no blank lines at all is read in one piece (0.9 s for 2.5 MB). No gap filed.
+A long paper in Markdown (50,000 words): the editor stays free while Vern reads it. A paper with no blank lines at all is over the limit for one part, and says so ([#616](https://github.com/johnml1135/vern/issues/616)).

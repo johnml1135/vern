@@ -67,9 +67,9 @@ Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach 
 
 - **Pick morpheme** writes the form the list shows, which can differ from the form she wrote.
 - An entry with no citation form shows no headword, only the form the list gives it.
-- The gloss cannot be asked for in the line's analysis language.
+- The gloss is not asked for in the line's analysis language ([#617](https://github.com/johnml1135/vern/issues/617)).
 - With two open projects that share an analysis language, **Pick gloss** reads the chosen project, even on a line of the other language. The title says which.
-- The sense already recorded is not highlighted: FieldWorks Markdown does not say which it is.
+- The sense already recorded is not highlighted ([#617](https://github.com/johnml1135/vern/issues/617)).
 - After two minutes FieldWorks Markdown drops the pick without saying so.
 - There is no picker for a link to a dictionary entry.
 - From the message about a language she can pick another project, which replaces the chosen one; keeping both still takes the `vern.grammarProjects` setting ([#607](https://github.com/johnml1135/vern/issues/607)).
