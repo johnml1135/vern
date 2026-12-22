@@ -445,6 +445,7 @@ describe("hover block reading via OpenDocuments (Step 2)", () => {
       {
         engine: { release: async () => {} },
         lexiconNotices: { forget: () => {} },
+        listRefusals: { forget: () => {} },
         spell: { clearCaches: () => {} },
         search: { reset: () => {} },
         analysis: feature,

@@ -400,11 +400,20 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     return spell;
   }
 
-  /** The documents the running serves hold for a language of the lists folder. */
-  function acceptedLists(root: string, tag: string | undefined): string[] {
+  /**
+   * The words each running serve holds on the lists of a language of the lists folder. A serve that refused the
+   * file as it is and holds no earlier text holds none; one that has not said yet is left out.
+   */
+  async function heldWords(root: string, tag: string | undefined): Promise<Set<string>[]> {
     const home = listsRoot();
     if (!tag || !home || samePath(root) !== samePath(home)) return [];
-    return (deps.loadedEngines?.() ?? []).flatMap((e) => e.engine.acceptedWordList?.(tag) ?? []);
+    const path = wordListsFilePath(root, tag);
+    const text = deps.listRefusals ? await store.readRaw(root, tag) : undefined;
+    return (deps.loadedEngines?.() ?? []).flatMap((e) => {
+      const held = e.engine.acceptedWordList?.(tag);
+      if (held !== undefined) return [listedWords(parseWordListsToml(held))];
+      return deps.listRefusals?.holds(path, text, e.project) ? [new Set<string>()] : [];
+    });
   }
 
   async function ignoredWords(root: string, lang: string | undefined) {
@@ -412,9 +421,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       // What a running PanGloss took stays in force while it refuses a later text of the file, so that is what is
       // read. A serve started since has no such list, and a refused file's words are then not in force.
       const tag = listTag(lang);
-      const taken = acceptedLists(root, tag);
-      if (taken.length > 0)
-        return new Set(taken.flatMap((d) => [...listedWords(parseWordListsToml(d))]));
+      const [first, ...rest] = await heldWords(root, tag);
+      // Two grammars can hold different texts: a word counts only when both still list it.
+      if (first) return new Set([...first].filter((w) => rest.every((held) => held.has(w))));
       if (deps.listRefusals?.holds(wordListsFilePath(root, tag), await store.readRaw(root, tag)))
         return new Set<string>();
       return await store.listed(root, tag);
@@ -1023,9 +1032,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     (await store.readRaw(root, tag)) ?? emptyWordListsToml(tag);
 
   /**
-   * Sends a language's lists to every engine that is up and holds the language (`wordLists`). A new `inputsStamp` then
+   * Sends a language's lists to every engine that is up or starting and holds the language (`wordLists`). A new `inputsStamp` then
    * drops that project's memo and checks again with PanGloss's verdict cache warm, visible blocks first and the old marks
    * on screen until the new answers arrive. Never starts an engine: one that starts later is handed the files then.
+   * One still loading may have read an older text, so it is sent this one once loaded.
    * A refusal (a language the project does not hold, a document PanGloss will not read) is logged and skipped.
    */
   async function pushLists(
@@ -1039,7 +1049,6 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     const up = (deps.loadedEngines?.() ?? []).filter((e) =>
       e.vernacular.some((v) => v.toLowerCase() === wanted),
     );
-    if (up.length === 0) return "unasked";
     let document: string;
     try {
       document = await listsDocument(root, tag);
@@ -1048,24 +1057,30 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       return "unasked";
     }
     const path = wordListsFilePath(root, tag);
-    let refusal: string | undefined;
+    deps.listRefusals?.settle(
+      path,
+      document,
+      up.map((e) => e.project),
+    );
+    if (up.length === 0) return "unasked";
+    let refused = false;
     let failed = false;
     for (const { project, engine } of up) {
       const r = await engine.wordLists?.({ document });
-      if (r && !r.ok && isListRefusal(r.error.code)) refusal = r.error.message;
-      if (!r?.ok) failed = true;
+      if (r?.ok) deps.listRefusals?.taken(path, project);
+      else failed = true;
+      if (r && !r.ok && isListRefusal(r.error.code)) {
+        // `asked` once: two grammars refusing one save is one warning.
+        deps.listRefusals?.refused(path, project, document, r.error.message, asked && !refused);
+        refused = true;
+      }
       if (r && !r.ok)
         deps.log(
           `Vern spell: PanGloss did not take the ${tag} word lists for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
         );
     }
-    if (refusal !== undefined) {
-      deps.listRefusals?.refused(path, document, refusal, asked);
-      return "refused";
-    }
-    if (failed) return "unasked";
-    deps.listRefusals?.taken(path);
-    return "taken";
+    if (refused) return "refused";
+    return failed ? "unasked" : "taken";
   }
 
   /** Puts words on one list of a language in the lists folder, then hands the file to PanGloss. False when it could not be written. */
@@ -1334,8 +1349,10 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       (text) => text === undefined,
       () => false,
     );
-    if (gone) deps.listRefusals?.taken(uri.fsPath);
+    if (gone) deps.listRefusals?.gone(uri.fsPath);
     const read = () => store.load(root, tag).catch(() => undefined);
+    // What counted as listed, too: from a broken file to a fixed one there are no two readings to compare.
+    const counted = await ignoredWords(root, tag);
     const before = await read();
     store.invalidate(uri.fsPath);
     const after = await read();
@@ -1344,7 +1361,13 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     } catch (e) {
       deps.log(`Vern spell: could not send a changed word list: ${(e as Error).message}`);
     }
-    for (const word of changedWords(before, after)) ignoreChanged.fire(word);
+    const counts = await ignoredWords(root, tag);
+    const moved = [...counted, ...counts].filter((w) => counted.has(w) !== counts.has(w));
+    for (const word of new Set([
+      ...changedWords(before, after),
+      ...moved.map((w) => w.normalize("NFC")),
+    ]))
+      ignoreChanged.fire(word);
   };
 
   const forgetUri = (uri: vscode.Uri) => {

@@ -6,6 +6,7 @@ export interface ReloadTargets {
   /** Stops the serve of the old copy; its caching engine memo goes with it. */
   engine: { release(project: string): Promise<void> };
   lexiconNotices: { forget(project: string): void };
+  listRefusals: { forget(project: string): void };
   spell: { clearCaches(): void };
   search: { reset(): void };
   buildWord?: { reset(): void } | undefined;
@@ -18,6 +19,7 @@ export interface ReloadTargets {
 export async function reloadGrammar(t: ReloadTargets, previousCachedPath: string): Promise<void> {
   await t.engine.release(previousCachedPath);
   t.lexiconNotices.forget(previousCachedPath);
+  t.listRefusals.forget(previousCachedPath);
   t.spell.clearCaches();
   t.search.reset();
   t.buildWord?.reset();

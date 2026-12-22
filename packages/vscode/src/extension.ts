@@ -269,6 +269,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       {
         engine: engineSession,
         lexiconNotices,
+        listRefusals,
         spell,
         search,
         buildWord,
@@ -367,14 +368,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
     // The workspace's word lists for the project's languages: a respawned serve is handed them again.
     wordListsOf,
-    onWordListsRefused: (request, error) => {
+    onWordListsRefused: (project, request, error) => {
       if (!("document" in request) || !isListRefusal(error.code)) return;
       const path = listsSent.get(request.document);
-      if (path) listRefusals.refused(path, request.document, error.message);
+      if (path) listRefusals.refused(path, project, request.document, error.message);
     },
-    onWordListsTaken: (request) => {
+    onWordListsTaken: (project, request) => {
       const path = "document" in request ? listsSent.get(request.document) : undefined;
-      if (path) listRefusals.taken(path);
+      if (path) listRefusals.taken(path, project);
     },
     // The workspace's text policy for the project's languages, read fresh at every start too.
     textPolicyOf,
@@ -804,19 +805,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         .filter((w) => w.kind === "vern")
         .map((w) => w.id) ?? [],
     loadedEngines: () =>
-      catalogOf(openGrammar(), extraProjects).flatMap((c) => {
-        const engine = engineSession.startedEngine(c.project);
-        return engine
-          ? [
-              {
-                project: c.project,
-                engine,
-                vernacular: c.vernacular,
-                defaultTag: defaultTagOf(c.project),
-              },
-            ]
-          : [];
-      }),
+      engineSession
+        .startedEngines(catalogOf(openGrammar(), extraProjects))
+        .map((e) => ({ ...e, defaultTag: defaultTagOf(e.project) })),
     engine: () => ensureEngine(),
     requestsFor: (tags, defaultTag) => textPolicyFor(tags, defaultTag),
     log: (line) => output.appendLine(line),
@@ -847,11 +838,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     hasProject: () => session.project !== undefined && session.index !== undefined,
     defaultVernacular: () => session.index?.ws().find((w) => w.kind === "vern" && w.isDefault)?.id,
     vernacularLanguages: () => catalogOf(openGrammar(), extraProjects).flatMap((c) => c.vernacular),
-    loadedEngines: () =>
-      catalogOf(openGrammar(), extraProjects).flatMap((c) => {
-        const engine = engineSession.readyEngine(c.project);
-        return engine ? [{ project: c.project, engine, vernacular: c.vernacular }] : [];
-      }),
+    loadedEngines: () => engineSession.startedEngines(catalogOf(openGrammar(), extraProjects)),
     panglossBinary: () => resolveBinary(() => panGloss.resolution()),
     addedStems: stemStore,
     onEngineChange: spellChanged.event,

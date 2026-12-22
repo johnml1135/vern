@@ -213,6 +213,8 @@ vi.mock("vscode", () => {
 // In-memory WordListStore mock so list tests avoid real disk I/O under fake timers. `readRaw` is a recognizable text
 // (`accepted:a,b|ignored:c`), or undefined when nothing is held (a deleted file).
 const memLists = vi.hoisted(() => ({
+  /** The file does not parse. */
+  broken: false,
   lists: new Map<string, { accepted: Set<string>; ignored: Set<string> }>(),
   /** The `(root, lang, kind, words)` of each write, in order. */
   writes: [] as { root: string; lang: string | undefined; kind: string; words: string[] }[],
@@ -274,6 +276,7 @@ vi.mock("../spell-ignore.ts", () => ({
     /** What `load` last gave, until the file is invalidated: a reading of the lists as held in memory. */
     cache = new Map<string, { language: string; accepted: string[]; ignored: string[] }>();
     async load(_root: string, lang?: string) {
+      if (memLists.broken) throw new Error("half a line");
       const hit = this.cache.get(lang ?? "");
       if (hit) return hit;
       const l = memLists.lists.get(lang ?? "");
@@ -431,6 +434,8 @@ async function setup(
     noLoadedEngines?: boolean;
     /** The document the running engine last took. */
     accepted?: () => string | undefined;
+    /** More running engines of the same language, each holding the document given here. */
+    others?: (string | undefined)[];
   } = {},
 ) {
   const engineChanged: (() => void)[] = [];
@@ -571,7 +576,14 @@ async function setup(
     loadedEngines: () =>
       opts.noLoadedEngines
         ? []
-        : [{ project: "/p", engine, vernacular: [opts.defaultLang ?? "en"] }],
+        : [
+            { project: "/p", engine, vernacular: [opts.defaultLang ?? "en"] },
+            ...(opts.others ?? []).map((held, i) => ({
+              project: `/p${i}`,
+              engine: { ...engine, acceptedWordList: () => held } as PanGlossEngine,
+              vernacular: [opts.defaultLang ?? "en"],
+            })),
+          ],
     ...(stems
       ? {
           addedStems: {
@@ -594,6 +606,7 @@ describe("features/spellcheck lifecycle", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     for (const k of Object.keys(h.listeners)) delete h.listeners[k];
+    memLists.broken = false;
     h.state.docs = [];
     h.state.diagnostics.clear();
     h.state.config = { enabled: true, debounceMs: 500 };
@@ -1085,6 +1098,64 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       expect(await t.feature.ignoredWords("/other", "en")).toEqual(new Set(["typed"]));
       accepted = undefined;
       expect(await t.feature.ignoredWords("/ws", "en")).toEqual(new Set(["typed"]));
+    });
+
+    const listDoc = (...ignored: string[]) =>
+      `format = "pangloss-word-lists/v2"\nlanguage = "en"\naccepted = []\nignored = [${ignored.map((w) => `"${w}"`).join(", ")}]\n`;
+    const listPath = "/ws/.pangloss/word-lists.en.toml";
+    const changeList = async (words: string[]) => {
+      memLists.lists.set("en", { accepted: new Set(), ignored: new Set(words) });
+      fire("watchChange", listFile(listPath));
+      await vi.advanceTimersByTimeAsync(10);
+    };
+
+    it("clears the mark when the file is fixed while no engine is up (#598)", async () => {
+      const refusals = new WordListRefusals(() => {});
+      const opts: Parameters<typeof setup>[2] = {
+        wordListsError: { code: "bad_request", message: "half an entry" },
+        listRefusals: refusals,
+      };
+      await setup(undefined, undefined, opts);
+      h.state.root = "/ws";
+      await changeList(["a"]);
+      expect(refusals.list()).toHaveLength(1);
+      opts.noLoadedEngines = true;
+      // The same text again is still the text that was refused.
+      await changeList(["a"]);
+      expect(refusals.list()).toHaveLength(1);
+      await changeList(["a", "b"]);
+      expect(refusals.list()).toEqual([]);
+    });
+
+    it("ignores a word only when every running engine's list has it (#598)", async () => {
+      const t = await setup(undefined, undefined, {
+        accepted: () => listDoc("both", "one"),
+        others: [listDoc("both")],
+      });
+      h.state.root = "/ws";
+      expect(await t.feature.ignoredWords("/ws", "en")).toEqual(new Set(["both"]));
+    });
+
+    it("tells the Words view of a word a fixed list drops after a broken one (#598)", async () => {
+      let held = listDoc("gone");
+      const opts: Parameters<typeof setup>[2] = {
+        accepted: () => held,
+        onWordLists: (r) => {
+          held = r.document.includes("gone") ? listDoc("gone") : listDoc();
+        },
+      };
+      const t = await setup(undefined, undefined, opts);
+      h.state.root = "/ws";
+      const told: string[] = [];
+      t.feature.onIgnoreChanged((w) => told.push(w));
+      opts.wordListsError = { code: "bad_request", message: "half an entry" };
+      memLists.broken = true;
+      await changeList(["gone"]);
+      delete opts.wordListsError;
+      memLists.broken = false;
+      told.length = 0;
+      await changeList([]);
+      expect(told).toContain("gone");
     });
 
     it("warns once while autosave sends new refused texts, and again after a save by the person", async () => {

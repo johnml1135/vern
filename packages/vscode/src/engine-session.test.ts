@@ -8,7 +8,7 @@ import {
   type PanGlossEngine,
   type ServeEngineOptions,
 } from "@vern/engine";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EngineSession, type EngineSessionDeps } from "./engine-session.ts";
 import { nodeFs } from "./language-host.ts";
 
@@ -154,6 +154,27 @@ describe("EngineSession", () => {
     expect(t.session.startedEngine("/other")).toBeUndefined();
     expect(t.session.startedEngine(undefined)).toBeUndefined();
     expect(t.engines).toHaveLength(1);
+  });
+
+  it("lists a serve that is still loading among a catalog's engines, so it is sent a changed list (#598)", async () => {
+    const t = setup({
+      createEngine: () => {
+        const e = new FakeEngine({ analyses: {}, known: [] });
+        Object.defineProperty(e, "state", { get: () => ({ kind: "loading", project: "/p" }) });
+        e.loadProject = () => new Promise(() => {});
+        return e;
+      },
+    });
+    const catalog = [
+      { project: "/p", vernacular: ["ta"] },
+      { project: "/other", vernacular: ["sw"] },
+    ];
+    expect(t.session.startedEngines(catalog)).toEqual([]);
+    void t.session.engineOf("/p");
+    await vi.waitFor(() => expect(t.session.startedEngine("/p")).toBeDefined());
+    expect(t.session.startedEngines(catalog).map((e) => [e.project, e.vernacular])).toEqual([
+      ["/p", ["ta"]],
+    ]);
   });
 
   it("passes stemClasses to a serve only when --describe says inventory answers it", async () => {

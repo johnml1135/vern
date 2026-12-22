@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { reloadGrammar } from "./grammar-reload.ts";
 import { LexiconNotices } from "./lexicon-notices.ts";
 import { SearchController } from "./search-controller.ts";
+import { WordListRefusals } from "./word-list-refusals.ts";
 
 // Every memo the PR body lists (#327), filled, then a reload, then empty. A new cache goes in this table.
 const outcome = {
@@ -16,6 +17,8 @@ function world() {
   const notices = new LexiconNotices();
   notices.set(old, "fingerprint mismatch");
   notices.set(extra, "fingerprint mismatch");
+  const listRefusals = new WordListRefusals(() => {});
+  listRefusals.refused("/w/.pangloss/word-lists.ta.toml", old, "text", "no");
   const spellCaches = new Map<string, { verdicts: number }>([[old, { verdicts: 3 }]]);
   const search = new SearchController(
     async (): Promise<Result<WorkspaceOutcome>> => ({ ok: true, value: outcome }),
@@ -29,6 +32,7 @@ function world() {
   const targets = () => ({
     engine: { release: async (p: string) => void released.push(p) },
     lexiconNotices: notices,
+    listRefusals,
     spell: { clearCaches: () => spellCaches.clear() },
     search,
     buildWord: {
@@ -56,6 +60,7 @@ function world() {
     spellCaches,
     search,
     released,
+    listRefusals,
     buildWordKept: () => buildWordKept,
     analysisKept: () => analysisKept,
     outlinesKept: () => outlinesKept,
@@ -67,6 +72,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
   const rows: [string, (w: ReturnType<typeof world>) => unknown][] = [
     ["the old serve (and its CachingEngine memo) is released", (w) => w.released],
     ["lexicon notices of the old copy", (w) => w.notices.get(w.old)],
+    ["word-list refusals of the old copy's serve", (w) => w.listRefusals.list()],
     ["spell engine memory (refused cost-table keys)", (w) => w.spellCaches.size],
     ["Search results", (w) => w.search.state.outcome],
     ["Build a Word state", (w) => w.buildWordKept()],
@@ -98,6 +104,7 @@ describe("a reload leaves no answer of the old grammar (#327)", () => {
   const empty: Record<string, unknown> = {
     "the old serve (and its CachingEngine memo) is released": ["/cache/old/tam.fwdata"],
     "lexicon notices of the old copy": undefined,
+    "word-list refusals of the old copy's serve": [],
     "spell engine memory (refused cost-table keys)": 0,
     "Search results": undefined,
     "Build a Word state": false,

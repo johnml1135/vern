@@ -90,9 +90,9 @@ export interface EngineSessionDeps {
    */
   wordListsOf?(project: string): readonly WordListsRequest[];
   /** A project's serve did not take one of those lists (see `ServeEngineOptions.onWordListsRefused`). */
-  onWordListsRefused?(request: WordListsRequest, error: EngineError): void;
+  onWordListsRefused?(project: string, request: WordListsRequest, error: EngineError): void;
   /** A project's serve took one of those lists at its start. */
-  onWordListsTaken?(request: WordListsRequest): void;
+  onWordListsTaken?(project: string, request: WordListsRequest): void;
   /**
    * The text policy (`.pangloss/text-policy.<language>.toml` of the workspace) a project's serve is handed at every
    * start, as `set` requests, when PanGloss lists `textPolicy`. Read fresh each time: nothing sent before is replayed. A
@@ -203,13 +203,14 @@ export class EngineSession {
           ...(d.wordListsOf ? { wordLists: () => d.wordListsOf?.(project) ?? [] } : {}),
           ...(d.onWordListsTaken
             ? {
-                onWordListsTaken: (request: WordListsRequest) => d.onWordListsTaken?.(request),
+                onWordListsTaken: (request: WordListsRequest) =>
+                  d.onWordListsTaken?.(project, request),
               }
             : {}),
           ...(d.onWordListsRefused
             ? {
                 onWordListsRefused: (request: WordListsRequest, error: EngineError) =>
-                  d.onWordListsRefused?.(request, error),
+                  d.onWordListsRefused?.(project, request, error),
               }
             : {}),
           ...(d.textPolicyOf ? { textPolicy: () => d.textPolicyOf?.(project) ?? [] } : {}),
@@ -379,6 +380,16 @@ export class EngineSession {
     const p = this.pool();
     const kind = project ? p?.stateOf(project).kind : undefined;
     return project && (kind === "ready" || kind === "loading") ? p?.engine(project) : undefined;
+  }
+
+  /** The catalog's projects that have a `startedEngine`, to send a changed file to. */
+  startedEngines<T extends { project: string }>(
+    catalog: readonly T[],
+  ): (T & { engine: PanGlossEngine })[] {
+    return catalog.flatMap((c) => {
+      const engine = this.startedEngine(c.project);
+      return engine ? [{ ...c, engine }] : [];
+    });
   }
 
   /** The engine of one project, loaded on its cached copy (L17), never on the source; or why there is none. */
