@@ -11,7 +11,7 @@ What a writer or a linguist can now do:
 - Spell check Markdown and USFM files as well as plain text, as soon as VS Code starts, with no Vern view opened first.
 - See why a word is not accepted: the Words view gives PanGloss's reason, and each unknown word can be marked fine, ignored or added as a root there.
 - Build a word from a root and affixes (the new **Build a Word** view) and see which rule blocks a form.
-- Find a morpheme by form, gloss, feature or slot, even with a typo, and search your files for one sense of it.
+- Find a morpheme by form, gloss, feature or slot, even with a typo, and search your files for one sense of it. Search does not yet find words built on stems you added in Vern ([#592](https://github.com/johnml1135/vern/issues/592)).
 - Say what counts as a word, such as whether numbers, web addresses or #hashtags are checked (**Vern: Text Policy**).
 - Open a FieldWorks backup (`.fwbackup`) or browse for a project, and close the project when you are done.
 - Be told when the grammar has changed in FieldWorks, and reload it with one click.
@@ -72,6 +72,7 @@ What a writer or a linguist can now do:
 - **Find a Morpheme** has Match Case and Whole Word, filters by kind, category and slot, suggests a close spelling, and picks one sense.
 - Search is faster on a common suffix, keeps the most frequent words when it reaches its limit, shows morph lines while it runs, says what to type when it finds nothing, and no longer splits a Tamil vowel sign from its letter in a highlight. A cancelled export can still save what it has.
 - **Build a Word**: pick a root, add affixes in the order of the grammar's templates, and copy or search for the result.
+- Search, its exported file and the Word Report's morpheme section do not include words built on stems you added in Vern, and say so when you have any. Search no longer offers those stems to search for. The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582); [#592](https://github.com/johnml1135/vern/issues/592)).
 
 ### Projects
 

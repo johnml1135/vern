@@ -31,7 +31,8 @@ Click into the Search box and type part of what you remember—a vernacular form
 Press **Enter** on a highlighted row (or click it) to add that sense as a chip, then press **Search** (or **Enter** in the box). Vern searches your workspace and groups results by file.
 
 - Picking an affix narrows the search to that affix sense's MSA.
-- Picking a root narrows the search to that specific sense (Added stems search without sense restriction).
+- Picking a root narrows the search to that specific sense.
+- Search's list does not offer stems you added in Vern, and Search does not find words built on them yet ([#592](https://github.com/johnml1135/vern/issues/592)).
 
 ## In the dark theme
 

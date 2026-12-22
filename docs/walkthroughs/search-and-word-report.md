@@ -1,6 +1,6 @@
 # Search for a morpheme and make a Word Report
 
-Who this is for: someone with a FieldWorks grammar and a folder of texts who wants every word that uses a suffix, a root or a gloss, a count they can cite, and a report they can send on. The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 281 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; `packages/engine/test/live/tam-search.test.ts` runs the same searches in CI).
+Who this is for: someone with a FieldWorks grammar and a folder of texts who wants the words that use a suffix, a root or a gloss, a count they can cite, and a report they can send on. One limit for now: words built on stems you added in Vern are not found ([#592](https://github.com/johnml1135/vern/issues/592); see [Added stems](#added-stems)). The pictures come from the public tam sample grammar (`vern-sample.pin.json`) and a generated corpus of 27,048 words in 281 files (`packages/vscode/test/suite/search-walkthrough.test.ts` makes them under a virtual display; `packages/engine/test/live/tam-search.test.ts` runs the same searches in CI).
 
 ## 1. Search for a suffix
 
@@ -67,10 +67,23 @@ Run **Vern: Word Report** (the button in the Words title bar, or right-click a f
 - **Provenance** names the grammar (id and config hash), PanGloss's version, the limits in force and the ignored, accepted and Added stem counts, so the report can be reproduced.
 - The Markdown lists the first 200 unknown words. A notification offers **Save counts as TSV**: every word with its status, tokens and files, and, in three columns added at the end, PanGloss's reason, bucket id and rule id (`Vern: Save Word Report Counts as TSV` does it later). The file starts with a byte-order mark so Excel reads the Tamil correctly.
 
+## Added stems
+
+If a project you search has stems you added in Vern (**Add Root**, the Root finder, or a spelling fix), Search does not find the words built on them yet. They are counted under **No**. The page says so with the result:
+
+![Search results with the line "Words built on stems you added in Vern are not found by Search yet." under the counts (light theme)](img/search-added-stems.light.png)
+![The same, dark theme](img/search-added-stems.dark.png)
+
+- The same sentence is on the first line of **Copy as TSV** and **Save as CSV**, and in the Word Report's morpheme section.
+- Search's list does not offer those stems. If you type one, the page says nothing matches and shows the same sentence.
+- Spell check does accept words built on them. Without Added stems there is no such line.
+
+The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582)); Vern does not work around it ([#592](https://github.com/johnml1135/vern/issues/592)).
+
 ## When something goes wrong
 
 - **No project open:** Search says "pick a FieldWorks project first".
-- **The grammar refuses the query** (a stale entry): the page says "The grammar did not accept this query" and names the ids to check. Nothing is parsed.
+- **The grammar refuses the query** (a stale entry, or a query saved with a stem you added in Vern): the page says "The grammar did not accept this query" and names the ids to check. Nothing is parsed.
 - **A parse fails or does not finish:** the word stays Maybe with "the parse failed (deadline)" or "the parse did not finish"; it is never counted as No.
 - **Cancel before the parsing starts:** the search is cancelled and no results are kept.
 
@@ -81,3 +94,5 @@ Run **Vern: Word Report** (the button in the Words title bar, or right-click a f
 **Academic (Dr Rao, 50,000 to 500,000 distinct words).** This is the person the change is for: every count comes with its denominator ("27,048 of 27,048 words in 281 of 281 files"), words and tokens are separate numbers, and the export carries a first line saying what it covered and a reason per row. The report's Provenance gives the grammar id, config hash and engine version. Gaps: the streamed search keeps the first 500,000 distinct words in file order, not the most frequent, when it hits `vern.search.maxWordforms` (the headline says Partial, but she cannot choose the order); a search is not reproducible across PanGloss versions beyond the version recorded in the report.
 
 **Translator (a Paratext project, 5,000 to 15,000 distinct words).** The Word Report is the page she sends to a consultant: coverage first, provenance, a per-file table, and the counts of every word as a TSV that opens in Excel. Gaps: she has to read "Partial" and "of up to" correctly, which needs a plain-words explanation in the report; the morpheme section of the report parses every word it could not rule out with only the "Checking words" notification, which can sit for minutes.
+
+**Added stems ([#592](https://github.com/johnml1135/vern/issues/592)).** Ana adds a name as a stem and then searches for a suffix: the line under the counts tells her the words built on that name are missing, so she does not cite the count as complete. The Academic's exported file carries the same sentence on its first line. The Translator, who adds stems for names, reads it in the Word Report's morpheme section. Gaps: the line cannot say which words or how many are missing ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582)); it also shows when the files hold no word built on an added stem.
