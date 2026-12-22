@@ -138,7 +138,7 @@
       },
       {
         "command": "vern.spell.addWord",
-        "title": "Vern: Add Word to the Spell-Check Word List"
+        "title": "Vern: This Word Is Fine"
       },
       {
         "command": "vern.spell.stillLooking",
