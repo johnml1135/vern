@@ -1,9 +1,18 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { changedFiles, decide, HEAVY_TESTS, plan } from "./check-quick.mjs";
+import { changedFiles, decide, HEAVY_TESTS, plan, READERS } from "./check-quick.mjs";
 
 describe("check:quick's decision (#580)", () => {
   it("runs the heavy tests when the text readers changed", () => {
@@ -67,11 +76,15 @@ describe("check:quick's decision (#580)", () => {
         "packages/extract/test/new.test.ts",
       ]);
       // A deleted file is not given to biome.
-      const { commands, note } = plan(git, (f) => existsSync(join(root, f)));
+      const { commands, note } = plan(
+        git,
+        (f) => existsSync(join(root, f)),
+        () => "",
+      );
       const lint = commands.find((c) => c[1] === "biome");
       expect(lint).not.toContain("gone.ts");
       expect(lint).toContain("packages/extract/test/new.test.ts");
-      expect(commands.at(-1)).not.toContain("--exclude");
+      for (const t of HEAVY_TESTS) expect(commands.at(-1)).not.toContain(t);
       expect(note).toMatch(/^check:quick: left out [^\n]*$/);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -80,7 +93,11 @@ describe("check:quick's decision (#580)", () => {
 
   it("leaves the six heavy files out of the test run, and says so", () => {
     const git = (...args: string[]) => (args[0] === "merge-base" ? "abc\n" : "");
-    const { commands, note } = plan(git, () => true);
+    const { commands, note } = plan(
+      git,
+      () => true,
+      () => "",
+    );
     expect(commands.at(-1)?.filter((a) => a === "--exclude")).toHaveLength(HEAVY_TESTS.length);
     expect(note).toContain("heavy");
   });
@@ -88,14 +105,87 @@ describe("check:quick's decision (#580)", () => {
   it("says it left nothing out when the lock file changed", () => {
     const git = (...args: string[]) =>
       args[0] === "merge-base" ? "abc\n" : args[0] === "diff" ? "package-lock.json\0" : "";
-    expect(plan(git, () => true).note).toContain("left out no tests");
+    expect(
+      plan(
+        git,
+        () => true,
+        () => "",
+      ).note,
+    ).toContain("left out no tests");
+  });
+
+  /** A plan for these changed files, when vitest itself would pick `picked`. */
+  const planFor = (files: string[], picked = "") => {
+    const git = (...args: string[]) =>
+      args[0] === "merge-base" ? "abc\n" : args[0] === "diff" ? files.join("\0") : "";
+    return plan(
+      git,
+      () => true,
+      () => picked,
+    );
+  };
+
+  it("brings in the tests that read or bundle what changed, which imports do not show", () => {
+    for (const [file, test] of [
+      ["packages/vscode/package.json", "packages/vscode/src/package-views.test.ts"],
+      ["packages/vscode/src/extension.ts", "packages/vscode/src/webview-bundles.test.ts"],
+      ["packages/vscode/src/features/search.ts", "packages/vscode/src/package-views.test.ts"],
+      ["packages/engine/test/fixtures/basic.transcript.jsonl", "packages/engine/test/pool.test.ts"],
+      ["docs/testing.md", "scripts/us-spelling.test.ts"],
+    ] as const) {
+      const { commands } = planFor([file]);
+      expect(commands.at(-2), file).toContain(test);
+      // Not a second time under --changed.
+      expect(commands.at(-1), file).toContain(test);
+    }
+  });
+
+  it("says when a change that is not prose reaches no test", () => {
+    expect(planFor([".github/workflows/ci.yml"]).note).toContain("left out every test");
+    expect(planFor([".github/workflows/ci.yml"], "a.test.ts\n").note).not.toContain("every test");
+  });
+
+  it("has every test that looks for repository files in its table", () => {
+    const listed = [...READERS.flatMap((r) => r.tests), ...HEAVY_TESTS];
+    for (const t of listed) expect(existsSync(t), t).toBe(true);
+    // How a test finds the repository. Spelled so that this file does not match by its own pattern.
+    const reads = /import\.meta|__dirn[a]me|esbu[i]ld/;
+    const unlisted = ["apps", "packages", "scripts"]
+      .flatMap((top) =>
+        readdirSync(top, { recursive: true, encoding: "utf8" }).map((f) => `${top}/${f}`),
+      )
+      .filter(
+        (f) => /\.test\.tsx?$/.test(f) && !/node_modules|\/(live|integration|suite)\//.test(f),
+      )
+      .filter((f) => reads.test(readFileSync(f, "utf8")) && !listed.includes(f));
+    expect(unlisted, "add these to READERS in scripts/check-quick.mjs").toEqual([]);
+  });
+
+  it("does something, and does not exit 0, when started through a symlinked path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-quick-link-"));
+    try {
+      symlinkSync(process.cwd(), join(dir, "vern"), "junction");
+      // No PATH: git cannot be found, so it turns to the full check, which cannot start either.
+      const r = spawnSync(process.execPath, [join(dir, "vern/scripts/check-quick.mjs")], {
+        encoding: "utf8",
+        env: { PATH: "" },
+      });
+      expect(r.stdout).toContain("check:quick: left out nothing");
+      expect(r.status).not.toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("runs the full check when origin/main cannot be found", () => {
     const git = () => {
       throw new Error("fatal: Not a valid object name origin/main");
     };
-    const { commands, note } = plan(git, () => true);
+    const { commands, note } = plan(
+      git,
+      () => true,
+      () => "",
+    );
     expect(commands).toEqual([["npm", "run", "check"]]);
     expect(note).toContain("left out nothing");
   });

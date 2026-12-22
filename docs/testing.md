@@ -16,9 +16,11 @@ Use the lowest level that can catch the bug. A fix starts as a failing test. Tra
 
 ## Before a push
 
-`npm run check:quick` (`scripts/check-quick.mjs`) runs the generated-file checks, biome on the changed files, `tsc -b`, and `vitest --changed` from the merge base with `origin/main`, uncommitted and untracked files included. It leaves out the six heavy text-reading tests unless `packages/extract`, the engine's `words/extract.ts`, `search/files.ts` or `internal/util.ts`, one of those tests, `package-lock.json` or a `vitest.config.*` changed. If it cannot tell what changed it runs `npm run check`.
+`npm run check:quick` (`scripts/check-quick.mjs`) runs the generated-file checks, biome on the changed files, `tsc -b`, and `vitest --changed` from the merge base with `origin/main`, uncommitted and untracked files included. It leaves out the six heavy text-reading tests unless `packages/extract`, the engine's `words/extract.ts`, `search/files.ts` or `internal/util.ts`, one of those tests, `scripts/vitest-global-setup.mjs`, `package-lock.json` or a `vitest.config.*` changed. If it cannot tell what changed it runs `npm run check`.
 
-It can miss tests that read a file without importing it (docs, fixtures, transcripts, `package.json`) and a heavy test reached some other way. CI runs everything. AGENTS.md has the rules for what to run when.
+`--changed` follows imports only, so `READERS` in the script lists the tests that read, bundle or spawn files, with the paths that bring each in (manifest and sources for the package and bundle tests, transcripts and the fake server for the engine ones). A test there looks for new test files that find repository files and are not listed.
+
+It can miss a test that reads a file through a helper and is not in `READERS`, one whose paths there are too narrow, and a heavy test reached some other way. CI runs everything. AGENTS.md has the rules for what to run when.
 
 A test of vern's own stalls measures `process.threadCpuUsage()`, not the wall clock, so a busy machine cannot fail it (it is coarse: a few milliseconds at best). A test about order compares order.
 
