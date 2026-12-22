@@ -1,12 +1,13 @@
 import { isSearchable, PANGLOSS_DIR } from "@vern/engine";
 
-/** Folders a search never reads: dependencies, VCS data, build output and Vern's own files. */
+/** Folders a search never reads: dependencies, VCS data, build output, the editor's settings and Vern's own files. */
 export const EXCLUDED_DIRS = [
   "node_modules",
   ".git",
   "dist",
   "out",
   ".vscode-test",
+  ".vscode",
   PANGLOSS_DIR,
 ];
 

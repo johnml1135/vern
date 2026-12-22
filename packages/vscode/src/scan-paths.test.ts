@@ -17,9 +17,10 @@ describe("isScannedPath", () => {
     expect(isScannedPath("pkg/node_modules", true)).toBe(false);
   });
 
-  it("never reads vern's own files (vern#565)", () => {
+  it("never reads vern's own files or the editor's settings (vern#565)", () => {
     expect(isScannedPath(".pangloss/roots.ta.json")).toBe(false);
     expect(isScannedPath("sub\\.pangloss\\notes.txt")).toBe(false);
     expect(isScannedPath(".pangloss", true)).toBe(false);
+    expect(isScannedPath(".vscode/settings.json")).toBe(false);
   });
 });

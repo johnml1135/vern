@@ -202,6 +202,7 @@ describe("vern's own files are not the user's text (vern#565)", () => {
     const before = await scan(search);
     addRootsFile();
     write(".pangloss/notes.txt", "extra words\n");
+    write(".vscode/settings.json", '{ "cSpell.ignoreRegExpList": ["extra"] }\n');
     const after = await scan(search);
     expect(after.files).toEqual(before.files);
     expect(counts(after.words)).toEqual(counts(before.words));
