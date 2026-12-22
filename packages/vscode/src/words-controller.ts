@@ -494,16 +494,17 @@ export class SharedScan {
 export class ScanInvalidator {
   readonly #opts: {
     known(): Iterable<string>;
-    invalidate(paths: ReadonlySet<string>, all: boolean): void;
+    invalidate(paths: ReadonlySet<string>, all: boolean, verdicts: boolean): void;
     delayMs: number;
   };
   readonly #paths = new Set<string>();
   #all = false;
+  #verdicts = false;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(opts: {
     known(): Iterable<string>;
-    invalidate(paths: ReadonlySet<string>, all: boolean): void;
+    invalidate(paths: ReadonlySet<string>, all: boolean, verdicts: boolean): void;
     delayMs?: number;
   }) {
     this.#opts = { delayMs: 1000, ...opts };
@@ -536,6 +537,12 @@ export class ScanInvalidator {
     this.#arm();
   }
 
+  /** What PanGloss answers changed (new roots): the words are classified again; alone, no file is read. */
+  verdicts(): void {
+    this.#verdicts = true;
+    this.#arm();
+  }
+
   #arm(): void {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
@@ -544,7 +551,9 @@ export class ScanInvalidator {
       const all = this.#all;
       this.#paths.clear();
       this.#all = false;
-      this.#opts.invalidate(paths, all);
+      const verdicts = this.#verdicts;
+      this.#verdicts = false;
+      this.#opts.invalidate(paths, all, verdicts);
     }, this.#opts.delayMs);
   }
 
@@ -558,6 +567,7 @@ export class ScanInvalidator {
     this.#timer = undefined;
     this.#paths.clear();
     this.#all = false;
+    this.#verdicts = false;
   }
 }
 

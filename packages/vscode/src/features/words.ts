@@ -4,6 +4,7 @@ import {
   DEFAULT_MAX_WORDFORMS,
   DEFAULT_SEARCH_LIMITS,
   type Occurrence,
+  PANGLOSS_DIR,
   type PanGlossEngine,
   patchExceedsLimits,
   patchWorkspaceWords,
@@ -679,17 +680,23 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   const invalidated = new vscode.EventEmitter<void>();
   const invalidator = new ScanInvalidator({
     known: () => [...uris.values()].map((u) => u.fsPath),
-    invalidate(fsPaths, all) {
-      // A hidden view reads nothing: the scan is dropped (the Root finder and the report read again at their next use)
-      // and the view reads again when it is shown.
+    invalidate(fsPaths, all, verdicts) {
+      const filesChanged = all || fsPaths.size > 0;
+      // A hidden view reads nothing: the scan is dropped if files changed (the Root finder and the report read again at
+      // their next use) and the view catches up when it is shown.
       if (started && !treeView.visible) {
-        shared.reset();
+        if (filesChanged) shared.reset();
         // What the view shows is out of date and nobody sees it: it says so (not read yet) until it is shown again.
         controller.invalidate();
         staleHidden = true;
-        invalidated.fire();
+        if (filesChanged) invalidated.fire();
         return;
       }
+      if (!filesChanged) {
+        if (started) void reclassifyAll();
+        return;
+      }
+      if (verdicts) guarded.forget();
       const patched =
         !all &&
         fsPaths.size <= MAX_PATCHED_FILES &&
@@ -698,14 +705,36 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       invalidated.fire();
       // The reset above already dropped the scan: a refresh that asked for a fresh read would drop the one the Root
       // finder just began for the same event, and a burst would be read twice. `load` joins whichever read is current.
-      if (started) void (patched ? apply() : controller.load());
+      // `load` also forgets the verdicts, which a patch with new roots must not keep.
+      if (started) void (patched && !verdicts ? apply() : controller.load());
     },
   });
+  /** Classifies every word again over the scan in hand (or in flight): no file is read for it. */
+  function reclassifyAll(): Promise<void> {
+    guarded.forget();
+    return controller.load();
+  }
+
+  /**
+   * The scan never reads Vern's own files (vern#565), but new roots change which words parse. A save by Vern itself has
+   * already rechecked; telling its watcher event from an edit outside is not reliable, so it classifies once more.
+   */
+  function rootsChanged(): void {
+    if (!started) return;
+    // Forgotten now, not only after the quiet second: a stamp that moves meanwhile must not start a full read.
+    guarded.forget();
+    invalidator.verdicts();
+  }
+
+  /** VS Code may report a deleted or moved folder alone, with no event for the roots files in it. */
+  const isVernFolder = (uri: vscode.Uri) => uri.fsPath.split(/[\\/]/).at(-1) === PANGLOSS_DIR;
+
   /**
    * A file or folder appeared (or moved here): a file the scan would read is added; a folder, even an empty one, means
    * read everything after the quiet second, for it may hold folders and files that raised no events of their own.
    */
   async function appeared(uri: vscode.Uri): Promise<void> {
+    if (isVernFolder(uri)) return rootsChanged();
     if (deps.search.isScanned(uri)) return invalidator.created(uri.fsPath);
     try {
       if (
@@ -725,6 +754,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
    */
   function deleted(uri: vscode.Uri): void {
     if (!started) return;
+    if (isVernFolder(uri)) rootsChanged();
     if (shared.inFlight) pendingDeletes.add(uri.fsPath);
     else invalidator.touch([uri.fsPath]);
   }
@@ -741,13 +771,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     controller.invalidate();
     started = false;
     if (treeView.visible) ensureStarted();
-    // The scan never reads a roots file (vern#565), but new roots change which words parse: read again.
     const roots = vscode.workspace.createFileSystemWatcher("**/.pangloss/roots.*.json");
-    const rootsChanged = () => {
-      if (!started) return;
-      guarded.forget();
-      invalidator.everything();
-    };
     const watcher = vscode.workspace.createFileSystemWatcher("**/*");
     const changedOnDisk = (uri: vscode.Uri) => {
       if (started && deps.search.isScanned(uri)) invalidator.created(uri.fsPath);
@@ -819,7 +843,8 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
       if (staleHidden) {
         staleHidden = false;
         started = true;
-        void controller.refresh();
+        // Not `refresh`: a scan is dropped when its files change, so what is still in hand needs no second read.
+        void controller.load();
       } else ensureStarted();
     }),
     deps.onProjectChanged(() => {
@@ -999,8 +1024,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     async recheck() {
       // A view nobody opened has nothing to read again.
       if (!started) return;
-      guarded.forget();
-      await controller.load();
+      await reclassifyAll();
     },
     selected: () => treeView.selection.flatMap((n) => (n.kind === "word" ? [n.row.word] : [])),
     scanStale: (stamp) => stamp.generation !== shared.generation,

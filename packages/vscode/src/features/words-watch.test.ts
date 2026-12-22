@@ -124,6 +124,11 @@ const wf = vi.hoisted(() => ({
   /** Runs inside each read: a test moves the engine epoch here to simulate a restart under the read. */
   during: undefined as undefined | (() => void),
   unreadable: [] as string[],
+  /** Words the next read finds, all of project "p". */
+  words: [] as string[],
+  /** The bucket PanGloss answers for every word, and how often it was asked. */
+  bucket: "accepted",
+  classifies: 0,
   /** Whether the signal of the latest read was already aborted when the reader got it. */
   aborted: false,
 }));
@@ -136,7 +141,16 @@ vi.mock("@vern/engine", async (orig) => ({
     return {
       ok: true,
       value: {
-        groups: [],
+        groups: wf.words.length
+          ? [
+              {
+                project: "p",
+                wordforms: new Map(
+                  wf.words.map((w) => [w, { count: 1, perFile: new Map([["a.md", 1]]) }]),
+                ),
+              },
+            ]
+          : [],
         skipped: [],
         readErrors: wf.unreadable.map((path) => ({ path, message: "word segmentation failed" })),
         truncated: 0,
@@ -188,7 +202,16 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
       loadedEngine: () => undefined,
       nameOf: (p: string) => p,
       spell: {
-        spellEngine: async () => undefined,
+        spellEngine: async () => ({
+          dictionariesAvailable: false,
+          classify: async (words: string[]) => {
+            wf.classifies++;
+            return {
+              ok: true,
+              value: { results: new Map(words.map((w) => [w, { bucket: wf.bucket }])) },
+            };
+          },
+        }),
         ignoredWords: async () => new Set(),
         onIgnoreChanged: () => ({ dispose() {} }),
       },
@@ -238,6 +261,9 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     wf.calls = 0;
     wf.during = undefined;
     wf.unreadable = [];
+    wf.words = [];
+    wf.bucket = "accepted";
+    wf.classifies = 0;
   });
   afterEach(() => vi.useRealTimers());
 
@@ -342,22 +368,85 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     expect(t.reads()).toBe(3);
   });
 
-  it("reads again when a roots file changes, though the scan never reads it (vern#565)", async () => {
+  const rootsOf = () => h.watchers.find((x) => x.glob === "**/.pangloss/roots.*.json");
+  const bucketOf = (t: ReturnType<typeof setup>) =>
+    t.feature.controller.verdictOf("p", "kata")?.bucket;
+  async function shown() {
+    wf.words = ["kata"];
     const t = setup({ files: ["/ws/a.md"] });
     t.show(true);
     await settle(10);
-    expect(t.reads()).toBe(1);
-    const roots = h.watchers.find((x) => x.glob === "**/.pangloss/roots.*.json");
+    expect(bucketOf(t)).toBe("accepted");
+    expect([t.reads(), wf.classifies]).toEqual([1, 1]);
+    wf.bucket = "not-accepted";
+    return t;
+  }
+
+  it("classifies again, reading no file, when a roots file changes (vern#565)", async () => {
+    const t = await shown();
+    let classifies = 1;
     for (const event of ["create", "change", "delete"] as const) {
-      const before = t.reads();
-      roots?.handlers[event]?.(uri("/ws/.pangloss/roots.ta.json"));
+      wf.bucket = event;
+      // A burst is one update.
+      for (let i = 0; i < 5; i++) rootsOf()?.handlers[event]?.(uri("/ws/.pangloss/roots.ta.json"));
       await settle();
-      expect(t.reads()).toBe(before + 1);
+      expect(bucketOf(t)).toBe(event);
+      expect([t.reads(), wf.classifies]).toEqual([1, ++classifies]);
     }
     // The scan's own watcher does nothing with it.
     t.w.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
     await settle(5000);
-    expect(t.reads()).toBe(4);
+    expect([t.reads(), wf.classifies]).toEqual([1, classifies]);
+  });
+
+  it.each(["delete", "create"] as const)(
+    "classifies again, reading no file, on a %s of the whole .pangloss folder",
+    async (event) => {
+      const t = await shown();
+      h.state.dirs.add("/ws/.pangloss");
+      t.w.handlers[event]?.(uri("/ws/.pangloss"));
+      await settle();
+      expect(bucketOf(t)).toBe("not-accepted");
+      expect([t.reads(), wf.classifies]).toEqual([1, 2]);
+    },
+  );
+
+  it("classifies again only when shown, reading no file, after roots change while hidden", async () => {
+    const t = await shown();
+    t.show(false);
+    rootsOf()?.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    await settle(5000);
+    expect([t.reads(), wf.classifies]).toEqual([1, 1]);
+    expect(t.feature.controller.view().status).toBe("idle");
+    t.show(true);
+    await settle(10);
+    expect(bucketOf(t)).toBe("not-accepted");
+    expect([t.reads(), wf.classifies]).toEqual([1, 2]);
+  });
+
+  it("keeps a read in flight when roots change, and classifies it once", async () => {
+    wf.words = ["kata"];
+    const t = setup({ files: ["/ws/a.md"] });
+    const release = t.hold();
+    t.show(true);
+    await settle(10);
+    wf.aborted = false;
+    rootsOf()?.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    await settle();
+    release();
+    await settle(10);
+    expect(wf.aborted).toBe(false);
+    expect(bucketOf(t)).toBe("accepted");
+    expect([t.reads(), wf.classifies]).toEqual([1, 1]);
+  });
+
+  it("reads the changed file and classifies every word again when a file and roots change together", async () => {
+    const t = await shown();
+    t.w.handlers.change?.(uri("/ws/a.md"));
+    rootsOf()?.handlers.change?.(uri("/ws/.pangloss/roots.ta.json"));
+    await settle();
+    expect(bucketOf(t)).toBe("not-accepted");
+    expect(t.counts()).toMatchObject({ full: 1, patched: 1 });
   });
 
   it("ignores a deleted file or folder not in the last scan when idle", async () => {
