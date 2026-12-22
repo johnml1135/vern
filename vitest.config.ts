@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     // One temporary folder per run, removed at its end (#484).
     globalSetup: ["./scripts/vitest-global-setup.mjs"],
+    // Under --changed (check:quick) these rerun every test. Not every package.json, as the default does (#580).
+    forceRerunTriggers: ["**/package-lock.json", "**/vitest.config.*"],
     projects: [
       {
         test: {
