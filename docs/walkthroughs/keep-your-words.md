@@ -83,6 +83,6 @@ Ana keeps the folder in version control. The new file is plain text, one word pe
 ### Gaps
 
 - A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line ([#587](https://github.com/johnml1135/vern/issues/587)); PanGloss does not yet give the line and column ([PanGloss#1586](https://github.com/sillsdev/PanGloss/issues/1586)).
-- When both grammars of a language refuse a file, the hover names the one whose reason it shows, the latest. Two projects whose files have the same name are not told apart.
+- When both grammars of a language refuse a file, the hover names the one whose reason it shows, the latest. Two projects whose files have the same name are not told apart ([#606](https://github.com/johnml1135/vern/issues/606)).
 - A file opens at its first line, from the palette as from the link.
 - There is no way to add many words at once without editing the file by hand ([#588](https://github.com/johnml1135/vern/issues/588)).

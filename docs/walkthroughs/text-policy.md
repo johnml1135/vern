@@ -31,7 +31,7 @@ Select a row and press Enter. Vern writes only that one key to the file and make
 
 - The row now says `from this workspace's file`, and it has a small button to go back: it removes that key again (and the file, when nothing else is left in it).
 - The words PanGloss marked are checked again with the new setting; you do not reload anything.
-- The list is ready for your next choice at once, also while another project's grammar is still loading. That grammar gets the choice when it is up. If it then does not take a change to a list, Vern says so and puts the file back, unless you have changed the setting again since.
+- The list is ready for your next choice at once, also while another project's grammar is still loading. That grammar gets the choice when it is up. If it then does not take a change, Vern says so and puts the file back to how it was before that change. Changes you made after it are undone too, and the message says how many. A file someone else changed meanwhile is left as it is.
 
 **If it does not work**
 

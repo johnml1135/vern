@@ -23,7 +23,7 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 **If it does not work**
 
-- **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or press **Enter** on that line to pick a FieldWorks project that has the language, then click **▾** again.
+- **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or press **Enter** on that line to pick a different FieldWorks project that has the language, then click **▾** again. The project you pick replaces the chosen one; to keep both, list the other in `vern.grammarProjects` instead.
 
 ![The message that no open project has the language, offering to pick a project](img/fwmd-pickers-no-language.light.png)
 
@@ -75,8 +75,8 @@ Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach 
 - The sense already recorded is not highlighted: FieldWorks Markdown does not say which it is.
 - After two minutes FieldWorks Markdown drops the pick without saying so.
 - There is no picker for a link to a dictionary entry.
-- From the message about a language she can pick another project, which replaces the chosen one; keeping both still takes the `vern.grammarProjects` setting.
+- From the message about a language she can pick another project, which replaces the chosen one; keeping both still takes the `vern.grammarProjects` setting ([#607](https://github.com/johnml1135/vern/issues/607)).
 
 ### Writer
 
-Mwajuma does not write glosses, so these lists are rarely in her way, and nothing changes in her text unless she picks. Gaps for her: before a project is chosen the **▾** button does nothing and says nothing, and picking a project from the message about a language makes it the chosen project, which a Writer may not expect.
+Mwajuma does not write glosses, so these lists are rarely in her way, and nothing changes in her text unless she picks. Gaps for her: before a project is chosen the **▾** button does nothing and says nothing, and picking a project from the message about a language makes it the chosen project, which a Writer may not expect ([#607](https://github.com/johnml1135/vern/issues/607)).
