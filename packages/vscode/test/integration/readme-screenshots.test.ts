@@ -98,7 +98,7 @@ suite("README screenshots", () => {
     await shoot("words", "light");
 
     // Search again with the other Vern views out of the way, so its results have the sidebar's whole height.
-    const others = ["vern.words", "vern.rootFinder"];
+    const others = ["vern.words", "vern.rootFinder", "vern.buildWord"];
     for (const id of others) await vscode.commands.executeCommand(`${id}.removeView`);
     await vscode.commands.executeCommand("vern.searchView.focus");
     await shoot("search", "light");
