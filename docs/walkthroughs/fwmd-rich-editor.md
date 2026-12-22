@@ -25,7 +25,6 @@ Open the file. A word the grammar cannot read has a squiggle, and the status bar
 
 - **Spell: off: no language set**: no text in the file declares a language.
 - No squiggles at all: check the FieldWorks Markdown version, or open the file as plain text.
-- You pick a place in **Words** or Search and the page does not move: the editor had not been used yet. Click in it once and pick the place again. This is a fault in FieldWorks Markdown ([Fieldworks-Markdown#76](https://github.com/johnml1135/Fieldworks-Markdown/issues/76)).
 
 ## 2. See the analysis of a word
 

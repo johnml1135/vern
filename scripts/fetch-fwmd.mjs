@@ -89,7 +89,8 @@ export async function fetchFwmd() {
       if (headOf(tmp) !== pin.commit) throw new Error(`fetched ${headOf(tmp)}, not ${pin.commit}`);
       // No install scripts: FWMD builds without them, and they would run third-party code in the CI job.
       await retry(() => run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], tmp));
-      run("npm", ["run", "build"], tmp);
+      // The bundle alone: FWMD's full build also type-checks it, which its own CI has done.
+      run("npm", ["run", "build:extension"], tmp);
       // Only the built bundle is loaded; the dependencies would be most of the cache.
       rmSync(join(tmp, "node_modules"), { recursive: true, force: true });
       for (const p of readdirSync(join(tmp, "packages")))

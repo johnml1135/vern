@@ -31,7 +31,7 @@ Run **Vern: Pick FieldWorks Project**.
 
 Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to FieldWorks Markdown's Rich Text Editor, but do not edit your files there yet.
 
-> **Warning:** do not edit in FieldWorks Markdown 0.2.0's Rich Text Editor: it can lose content. It can delete a language set on bold, italic, a link or a heading ([Fieldworks-Markdown#49](https://github.com/johnml1135/Fieldworks-Markdown/issues/49)), undo can rewrite the file and delete text ([#54](https://github.com/johnml1135/Fieldworks-Markdown/issues/54)), and editing can delete link definitions, table cells and task boxes ([#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)). This holds until a release with all three fixed is out.
+> **Warning:** do not edit in FieldWorks Markdown 0.2.0's Rich Text Editor: it can lose content. It can delete a language set on bold, italic, a link or a heading ([Fieldworks-Markdown#49](https://github.com/johnml1135/Fieldworks-Markdown/issues/49)), undo can rewrite the file and delete text ([#54](https://github.com/johnml1135/Fieldworks-Markdown/issues/54)), and editing can delete link definitions, table cells and task boxes ([#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)). #49 is fixed on FieldWorks Markdown's main branch, not yet in a version you can install. This holds until a release with all three fixed is out.
 >
 > Files named `*.fw.md` open in that editor by default. To leave it, run **FieldWorks Markdown: Open as Plain Text**. To have them always open as text, add `"workbench.editorAssociations": { "*.fw.md": "default" }` to your settings.
 
