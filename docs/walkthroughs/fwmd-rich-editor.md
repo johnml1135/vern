@@ -2,11 +2,11 @@
 
 For someone who reads a `*.fw.md` file in FieldWorks Markdown's Rich Text Editor. At the end, Vern marks the words there, shows the analysis of the word at the cursor, and offers its fixes. The pictures use the public Tamil sample grammar and made-up words.
 
-> **Warning:** do not edit your files in the Rich Text Editor yet: it can lose content. See the three problems listed in [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md#3-look-at-the-page). Undo after another program changes the file can also leave different text ([Fieldworks-Markdown#66](https://github.com/johnml1135/Fieldworks-Markdown/pull/66)). Use a throwaway file.
+> **Before you edit:** use FieldWorks Markdown 0.3.0 or later. The Rich Text Editor of 0.2.0 can lose content. In 0.3.0 a few edits in lists and tables still save something other than what you see ([Fieldworks-Markdown#67](https://github.com/johnml1135/Fieldworks-Markdown/issues/67)), so check the file after you change those. More is in [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md#3-look-at-the-page).
 
 ## Before you start
 
-- You need a FieldWorks Markdown version **newer than 0.2.0**. None is released yet. With 0.2.0, Vern works as before and follows only the plain-text editor.
+- You need FieldWorks Markdown **0.3.0 or later**. With 0.2.0, Vern works as before and follows only the plain-text editor.
 - Choose your project with **Vern: Pick FieldWorks Project**.
 - Say which language your words are in. In a `*.fw.md` file, text with no language is not checked. For example `[அவன் செல்வா]{lang=ta}`.
 
@@ -44,7 +44,7 @@ Right-click a word and choose **Vern: Show Analysis**. The panel then follows yo
 
 ## 3. Fix a word
 
-A fix edits the file, so try this **only on a throwaway copy; fix real files in the plain-text editor**.
+A fix edits the file, so try this on a copy first.
 
 Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspelling** to reach the next one.
 
@@ -70,7 +70,7 @@ The coloured language underlines and the box round a look-alike letter are drawn
 ## Who this is for
 
 ### Writer
-You need the newer FieldWorks Markdown, which you must install yourself ([#573](https://github.com/johnml1135/vern/issues/573)). Mark your language or nothing is checked. Do not type your only copy here.
+You need FieldWorks Markdown 0.3.0 or later, which you must install yourself ([#573](https://github.com/johnml1135/vern/issues/573)). Mark your language or nothing is checked. Do not type your only copy here.
 
 ### Linguist
 The analysis follows the cursor as in a text file. Language underlines are missing ([#578](https://github.com/johnml1135/vern/issues/578)).

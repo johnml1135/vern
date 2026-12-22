@@ -88,8 +88,8 @@ What a writer or a linguist can now do:
 ### FieldWorks Markdown
 
 - With FieldWorks Markdown installed, the Markdown preview of a document with `fwmd: 1` front matter uses your project's font and direction for each writing system.
-- **Do not edit in FieldWorks Markdown 0.2.0's Rich Text Editor.** It can lose content ([#49](https://github.com/johnml1135/Fieldworks-Markdown/issues/49), [#54](https://github.com/johnml1135/Fieldworks-Markdown/issues/54), [#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)). It opens `*.fw.md` files by default: use **FieldWorks Markdown: Open as Plain Text**, or set `"workbench.editorAssociations": { "*.fw.md": "default" }`.
-- Vern's spell check and Quick Fix inside that editor work only with a FieldWorks Markdown newer than 0.2.0, which is not released yet. With 0.2.0 you will not see them.
+- **Use FieldWorks Markdown 0.3.0 or later.** The Rich Text Editor of 0.2.0, which opens `*.fw.md` files by default, can lose content ([#49](https://github.com/johnml1135/Fieldworks-Markdown/issues/49), [#54](https://github.com/johnml1135/Fieldworks-Markdown/issues/54), [#55](https://github.com/johnml1135/Fieldworks-Markdown/issues/55)). In 0.3.0 a few edits in lists and tables still save something other than what you see ([#67](https://github.com/johnml1135/Fieldworks-Markdown/issues/67)).
+- With 0.3.0 or later, Vern's spell check, Quick Fix and analysis work inside that editor. With 0.2.0 you will not see them.
 
 ## 0.4.0 (Preview)
 
