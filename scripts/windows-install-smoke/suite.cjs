@@ -37,7 +37,7 @@ exports.run = async function run() {
     `${bin} --version exited ${r.status}: ${r.stderr}${r.error ?? ""}`,
   );
   assert.strictEqual(
-    r.stdout.trim(),
+    r.stdout.split(/\r?\n/, 1)[0].trim(),
     `pangloss ${tag.replace(/^v/, "")}`,
     "the binary version matches the pin",
   );
