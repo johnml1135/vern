@@ -399,23 +399,80 @@ describe("Text Policy feature", () => {
     expect(h.warnings[0]).toContain("did not take that change: no such switch");
   });
 
-  it("changes nothing when a grammar refuses an older choice late (#601)", async () => {
+  /** Answers, from now on, everything the loading grammar was or will be sent: it refuses the apostrophe joiner. */
+  const finishLoading = async (
+    loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[],
+  ) => {
+    let next = 0;
+    for (let quiet = 0; quiet < 5; quiet++) {
+      for (; next < loading.length; next++, quiet = 0) {
+        const bad = loading[next]?.document?.includes(`"'"`);
+        loading[next]?.answer(bad ? refusal : taken);
+      }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  };
+
+  const laterChoices: [string, () => Promise<void>, number][] = [
+    ["a list edit", () => addJoiner("="), 2],
+    [
+      "a rule switch",
+      async () => {
+        (h.picks.at(-1) as Pick).hide();
+        const opened = h.picks.length;
+        const shown = h.command?.();
+        await until(() => (h.picks.at(opened) as Pick | undefined)?.accept !== undefined, 2_000);
+        const pick = h.picks.at(-1) as Pick;
+        await until(() => pick.items.some((i) => i.key === "urls"), 2_000);
+        await toggle(pick, true);
+        pick.hide();
+        await shown;
+      },
+      2,
+    ],
+    [
+      "a change in another language",
+      async () => {
+        h.languageAnswer = "ngq";
+        await addJoiner("=");
+      },
+      1,
+    ],
+  ];
+  it.each(laterChoices)(
+    "undoes a change refused late after %s was made (#601)",
+    async (_name, later, undone) => {
+      const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
+      await setup({ loading, vernaculars: ["swh", "ngq"] });
+      h.languageAnswer = "swh";
+      const path = textPolicyPath(root, "swh");
+      await addJoiner("'");
+      await until(() => loading.length === 1, 2_000);
+      await later();
+      await finishLoading(loading);
+      await until(() => !existsSync(path), 2_000);
+      expect(h.warnings).toHaveLength(1);
+      expect(h.warnings[0]).toContain("no such switch");
+      expect(h.warnings[0]).toContain(
+        undone === 1 ? "did not take that change" : `undid your last ${undone} changes`,
+      );
+      expect(existsSync(textPolicyPath(root, "ngq"))).toBe(h.languageAnswer === "ngq");
+    },
+  );
+
+  it("does not start a grammar for a refusal that comes after the picker closed (#601)", async () => {
     const loading: { document?: string; answer(r: Result<TextPolicyOutcome>): void }[] = [];
-    await setup({ loading });
-    const path = textPolicyPath(root, "swh");
+    const { engine } = await setup({ loading });
     await addJoiner("'");
-    await until(() => loading.length === 1, 2_000);
-    await addJoiner("=");
-    await until(() => readFileSync(path, "utf8").includes('"="'), 2_000);
+    (h.picks.at(-1) as Pick).hide();
+    const gets = () => engine.textPolicyCalls.filter((c) => Object.keys(c).length === 0).length;
+    const before = gets();
     loading[0]?.answer(refusal);
-    // The older pass ends with a clear, then the newer text goes out; the loading grammar takes both.
     await until(() => loading.length > 1, 2_000);
     loading[1]?.answer(taken);
-    await until(() => loading.length > 2, 2_000);
-    loading[2]?.answer(taken);
+    await until(() => h.warnings.length > 0, 2_000);
     await settle();
-    expect(h.warnings).toEqual([]);
-    expect(readFileSync(path, "utf8")).toContain('"="');
+    expect(gets()).toBe(before);
   });
 
   it("asks no language question when the project has one vernacular language", async () => {

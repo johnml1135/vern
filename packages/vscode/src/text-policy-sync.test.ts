@@ -34,12 +34,12 @@ async function loaded(held?: string[]): Promise<FakeEngine> {
 describe("writeNonWordRule", () => {
   it("makes the file with only the format, the language and the key, then removes it when the key goes", async () => {
     const root = tmp();
-    expect(await writeNonWordRule(root, "swh", "urls", true)).toBe("written");
+    expect((await writeNonWordRule(root, "swh", "urls", true)).result).toBe("written");
     expect(readFileSync(textPolicyPath(root, "swh"), "utf8")).toBe(doc("urls = true\n"));
-    expect(await writeNonWordRule(root, "swh", "urls", true)).toBe("unchanged");
-    expect(await writeNonWordRule(root, "swh", "urls", undefined)).toBe("removed");
+    expect((await writeNonWordRule(root, "swh", "urls", true)).result).toBe("unchanged");
+    expect((await writeNonWordRule(root, "swh", "urls", undefined)).result).toBe("removed");
     expect(existsSync(textPolicyPath(root, "swh"))).toBe(false);
-    expect(await writeNonWordRule(root, "swh", "urls", undefined)).toBe("unchanged");
+    expect((await writeNonWordRule(root, "swh", "urls", undefined)).result).toBe("unchanged");
   });
 
   it("keeps comments and other keys of a hand-written file, and refuses one it cannot rewrite", async () => {

@@ -77,8 +77,51 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     log: (line) => deps.log(line),
   });
 
-  /** Counts the choices made in the picker, so a grammar that loads late cannot act on an older one. */
-  let choice = 0;
+  /**
+   * The files with a change that some grammar has not answered yet, by path: the text from before the oldest such
+   * change, the text Vern wrote last, and how many changes lie between. A grammar still loading may refuse a change
+   * after later ones were made on top of it, so a refusal goes back to `before`, not to the change before the last.
+   */
+  const unanswered = new Map<
+    string,
+    {
+      tag: string;
+      root: string;
+      before: string | undefined;
+      wrote: string | undefined;
+      changes: number;
+    }
+  >();
+  /** Documents already dealt with: the same refusal reaches every choice that waited for that grammar. */
+  const undone = new Set<string>();
+  /** One write at a time: a second one waits, so neither reads the file the other is changing. */
+  let queue: Promise<void> = Promise.resolve();
+
+  async function settle(refused: readonly Refusal[]): Promise<void> {
+    for (const [path, file] of unanswered) {
+      const own = refused.filter((r) => r.document !== undefined && r.document === file.wrote);
+      if (own.length === 0) continue;
+      unanswered.delete(path);
+      undone.add(file.wrote as string);
+      const put = await restorePolicyFile(file.root, file.tag, file.before, file.wrote);
+      if (put) await syncAll();
+      const name = `.pangloss/text-policy.${file.tag}.toml`;
+      const [what, how] =
+        file.changes === 1
+          ? ["that change", `The file is unchanged (${name}).`]
+          : ["the text policy", `Vern undid your last ${file.changes} changes to ${name}.`];
+      void vscode.window.showWarningMessage(
+        `Vern: PanGloss did not take ${what}: ${own.map((r) => r.message).join(" ")} ${
+          put ? how : `${name} changed meanwhile, so Vern left it as it is.`
+        }`,
+      );
+    }
+    const others = refused.filter((r) => r.document === undefined || !undone.has(r.document));
+    if (others.length > 0)
+      void vscode.window.showWarningMessage(
+        `Vern: PanGloss did not take another text policy file: ${others.map((r) => r.message).join(" ")}`,
+      );
+  }
 
   const changed = (uri: vscode.Uri): void => {
     const root = deps.workspaceFolder();
@@ -358,64 +401,54 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
     const first = arg?.key ? pick.items.find((i) => i.key === arg.key) : undefined;
     if (first) pick.activeItems = [first];
 
-    /** One write at a time: a second accept waits for the first, so neither reads the file the other is changing. */
-    let queue: Promise<void> = Promise.resolve();
     let closed = false;
     /** Runs a write, hands the files to every engine that is up, and shows what PanGloss now holds. */
     const apply = (
-      write: () => Promise<{ before: string | undefined; after: string | undefined } | undefined>,
+      write: () => Promise<{ before: string | undefined; after: string | undefined }>,
     ): Promise<void> => {
+      const show = async (): Promise<void> => {
+        // Not once the picker is closed: asking could start an idle serve again for nothing.
+        if (closed) return;
+        if (engine) outcome = (await get(engine)) ?? outcome;
+        await render();
+      };
       const run = async (): Promise<void> => {
         pick.busy = true;
         try {
-          const done = await write();
-          const mine = ++choice;
-          /**
-           * PanGloss refused the document Vern just wrote: put the file back, so it is never left in a state PanGloss
-           * cannot read, unless it changed meanwhile. A refusal of any other file is shown, not acted on. (Only the
-           * language PanGloss holds is checked: there is no session to ask for another language.) `late` is a grammar
-           * that was still loading: an answer about an older choice, or an older file, changes nothing.
-           */
-          const report = async (refused: Refusal[], late: boolean): Promise<void> => {
-            if (late && mine !== choice) return;
-            const own = done && held ? refused.filter((r) => r.document === done.after) : [];
-            const others = refused.filter((r) => !own.includes(r));
-            if (done && own.length > 0) {
-              const put = await restorePolicyFile(root, tag, done.before, done.after);
-              if (late && !put) return;
-              // The file is back to an older policy, so another answer about this choice is out of date.
-              choice++;
-              if (put) await syncAll();
-              void vscode.window.showWarningMessage(
-                `Vern: PanGloss did not take that change: ${own.map((r) => r.message).join(" ")} ${
-                  put
-                    ? "The file is unchanged."
-                    : `.pangloss/text-policy.${tag}.toml changed meanwhile, so Vern left it as it is.`
-                }`,
-              );
-              if (late) {
-                if (engine) outcome = (await get(engine)) ?? outcome;
-                if (!closed) await render();
-              }
-            }
-            if (others.length > 0)
-              void vscode.window.showWarningMessage(
-                `Vern: PanGloss did not take another text policy file: ${others.map((r) => r.message).join(" ")}`,
-              );
+          const { before, after } = await write();
+          const path = textPolicyPath(root, tag);
+          if (before !== after) {
+            const held = unanswered.get(path);
+            // A text Vern did not write lies between (a hand edit, a pull): that is not Vern's to undo.
+            const earlier = held?.wrote === before ? held : undefined;
+            unanswered.set(path, {
+              tag,
+              root,
+              before: earlier ? earlier.before : before,
+              wrote: after,
+              changes: (earlier?.changes ?? 0) + 1,
+            });
+            if (after !== undefined) undone.delete(after);
+          }
+          const answered = () => {
+            if (unanswered.get(path)?.wrote === after) unanswered.delete(path);
           };
-          await report(
-            await syncAll((refused) => {
-              // Behind the writes already queued, this one included: one reads or changes the file at a time.
-              queue = queue.then(() =>
-                report(refused, true).catch((e: unknown) =>
-                  deps.log(`Vern text policy: ${(e as Error).message}`),
-                ),
-              );
-            }),
-            false,
-          );
-          if (engine) outcome = (await get(engine)) ?? outcome;
-          await render();
+          const loading = deps.loadedEngines().some((e) => e.engine.state.kind === "loading");
+          const refused = await syncAll((late, last) => {
+            // Behind the writes already queued, this one included.
+            queue = queue.then(async () => {
+              try {
+                await settle(late);
+                if (last) answered();
+                await show();
+              } catch (e) {
+                deps.log(`Vern text policy: ${(e as Error).message}`);
+              }
+            });
+          });
+          await settle(refused);
+          if (!loading) answered();
+          await show();
         } catch (e) {
           deps.log(`Vern text policy: ${(e as Error).message}`);
           const fix = `Fix .pangloss/text-policy.${tag}.toml, then try again.`;
@@ -432,15 +465,9 @@ export function register(context: vscode.ExtensionContext, deps: TextPolicyDeps)
       return queue;
     };
     const applyRule = (key: NonWordRuleKey, value: boolean | undefined): Promise<void> =>
-      apply(async () => {
-        await writeNonWordRule(root, tag, key, value);
-        return undefined;
-      });
+      apply(() => writeNonWordRule(root, tag, key, value));
     const applyList = (edit: ListEdit): Promise<void> =>
-      apply(async () => {
-        const { before, after } = await writePolicyList(root, tag, edit);
-        return { before, after };
-      });
+      apply(() => writePolicyList(root, tag, edit));
 
     /** The prompt for a value to put in (or take out of) a string list. */
     const askValue = (id: Exclude<ListId, "equivalences">, op: "add" | "remove"): void =>

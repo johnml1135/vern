@@ -79,7 +79,7 @@ export function createPolicySync(deps: {
   engines(): readonly PolicyEngineRef[];
   requestsFor(vernacular: readonly string[], defaultTag: string | undefined): TextPolicyRequest[];
   log(line: string): void;
-}): (late?: (refused: Refusal[]) => unknown) => Promise<Refusal[]> {
+}): (late?: (refused: Refusal[], last: boolean) => unknown) => Promise<Refusal[]> {
   const running = new Map<string, { again: boolean; done: Promise<Refusal[]> }>();
 
   function start(ref: PolicyEngineRef): Promise<Refusal[]> {
@@ -121,9 +121,15 @@ export function createPolicySync(deps: {
 
   /**
    * Resolves with what PanGloss refused, over every ready engine (empty when it took everything). An engine still
-   * loading is not waited for: what it refuses is handed to `late` once it has answered.
+   * loading is not waited for: what it refuses is handed to `late` once it has answered, with `last` true for the
+   * last one to answer.
    */
-  return async (late = () => {}) => (await awaitReady(deps.engines(), start, late)).flat();
+  return async (late = () => {}) => {
+    const engines = deps.engines();
+    let waiting = engines.filter((e) => e.engine.state.kind === "loading").length;
+    const answers = await awaitReady(engines, start, (refused) => late(refused, --waiting === 0));
+    return answers.flat();
+  };
 }
 
 /** Writes `after` to the file (undefined: removes it), through a temp file and a rename so a crash never leaves a truncated policy. */
@@ -176,8 +182,8 @@ export async function writeNonWordRule(
   tag: string,
   key: NonWordRuleKey,
   value: boolean | undefined,
-): Promise<"written" | "removed" | "unchanged"> {
-  return (await rewrite(root, tag, (before) => setNonWordRule(before, tag, key, value))).result;
+): ReturnType<typeof rewrite> {
+  return rewrite(root, tag, (before) => setNonWordRule(before, tag, key, value));
 }
 
 /**
