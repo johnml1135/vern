@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import {
@@ -81,7 +81,7 @@ import type { RootFinderController } from "./root-finder-controller.ts";
 import { installedSampleProjects, SAMPLE_ROOTS_KEY } from "./sample-grammar.ts";
 import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
-import { noticeLegacyLists } from "./spell-notices.ts";
+import { noticeOldWordLists } from "./spell-notices.ts";
 import { ProjectScoped, projectChosen } from "./startup.ts";
 import { grammarChangeStatus, type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
@@ -933,11 +933,23 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     void vscode.commands.executeCommand("setContext", "vern.projectChosen", isChosen());
     if (scoped.running && !wasRunning) {
       sweepBackups();
-      void noticeLegacyLists({
+      void noticeOldWordLists({
         roots: (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath),
         memento: context.workspaceState,
-        exists: existsSync,
-        show: (m) => void vscode.window.showInformationMessage(m),
+        list: (dir) => (existsSync(dir) ? readdirSync(dir) : []),
+        show: (m) =>
+          void vscode.window.showWarningMessage(m, "Show the Steps").then(async (pick) => {
+            if (!pick) return;
+            // vsce packages CHANGELOG.md as changelog.md; a development host has the original name.
+            const packed = vscode.Uri.joinPath(context.extensionUri, "changelog.md");
+            const notes = existsSync(packed.fsPath)
+              ? packed
+              : vscode.Uri.joinPath(context.extensionUri, "CHANGELOG.md");
+            await vscode.commands.executeCommand(
+              "markdown.showPreview",
+              notes.with({ fragment: "breaking-changes" }),
+            );
+          }),
       });
     }
   };

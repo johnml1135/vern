@@ -18,7 +18,7 @@ What a writer or a linguist can now do:
 
 ### Breaking changes
 
-- **Accepted and ignored words.** 0.4.0 kept them in `.pangloss/words.<language>.txt` and `.pangloss/ignore.<language>.txt`. 0.5.0 does not read or convert these files, and shows no message about them, so those words are marked again. The files are not deleted. To keep your words, copy them into `.pangloss/word-lists.<language>.toml` in the first folder of your workspace:
+- **Accepted and ignored words.** 0.4.0 kept them in `.pangloss/words.<language>.txt` and `.pangloss/ignore.<language>.txt`. 0.5.0 does not read or convert these files, so those words are marked again; Vern says so once for each folder that has them, with a button that opens these steps. The files are not deleted. To keep your words, copy them into `.pangloss/word-lists.<language>.toml` in the first folder of your workspace:
 
   ```toml
   format = "pangloss-word-lists/v2"
@@ -54,6 +54,7 @@ What a writer or a linguist can now do:
 - A quick fix or hover no longer waits behind a scan of the whole workspace.
 - The status bar says how many of the checked words the grammar knew, and no longer reads "100%" for a draft that is mostly unknown.
 - Words joined with a typographic hyphen are one word, as with an ordinary hyphen.
+- In a USFM file with no line breaks, or after a milestone that is not finished, text is skipped without a message ([#491](https://github.com/johnml1135/vern/issues/491)).
 - **Vern: Text Policy** writes `.pangloss/text-policy.<language>.toml`. Numbers are not checked unless you turn that on there.
 
 ### Words view, Search and Build a Word

@@ -1,39 +1,57 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Memento, noticeGuessOnce, noticeLegacyLists } from "./spell-notices.ts";
+import { type Memento, noticeGuessOnce, noticeOldWordLists } from "./spell-notices.ts";
 
-const memento = (): Memento => {
-  const m = new Map<string, unknown>();
+const memento = (seed: Record<string, unknown> = {}): Memento => {
+  const m = new Map<string, unknown>(Object.entries(seed));
   return { get: <T>(k: string) => m.get(k) as T | undefined, update: (k, v) => void m.set(k, v) };
 };
 
-describe("old .vern/spell lists", () => {
-  it("tells once per workspace folder that they are not read, naming the new files", async () => {
+/** `files` by folder: what `<folder>/.pangloss` holds. */
+const notice = (m: Memento, files: Record<string, string[]>, shown: string[]) =>
+  noticeOldWordLists({
+    roots: ["/a", "/b"],
+    memento: m,
+    list: (dir) => files[dir] ?? [],
+    show: (s) => shown.push(s),
+  });
+
+describe("0.4.0 word lists", () => {
+  it("tells once per workspace folder that their words are not used, naming the files and the new one", async () => {
     const m = memento();
     const shown: string[] = [];
-    const run = () =>
-      noticeLegacyLists({
-        roots: ["/a", "/b"],
-        memento: m,
-        exists: (p) => p === join("/a", ".vern", "spell"),
-        show: (s) => shown.push(s),
-      });
-    expect(await run()).toEqual(["/a"]);
-    expect(await run()).toEqual([]);
+    const files = {
+      [join("/a", ".pangloss")]: ["words.ta.txt", "ignore.default.txt", "roots.ta.json"],
+    };
+    expect(await notice(m, files, shown)).toEqual(["/a"]);
+    expect(await notice(m, files, shown)).toEqual([]);
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain("no longer read");
+    expect(shown[0]).toContain(join("/a", ".pangloss", "words.ta.txt"));
+    expect(shown[0]).toContain(join("/a", ".pangloss", "ignore.default.txt"));
+    expect(shown[0]).not.toContain("roots");
+    expect(shown[0]).toContain("no longer used");
     expect(shown[0]).toContain(".pangloss/word-lists.<language>.toml");
   });
 
-  it("says nothing for a folder without the old lists", async () => {
+  it("says nothing for a folder with only other files", async () => {
     const shown: string[] = [];
-    await noticeLegacyLists({
-      roots: ["/a"],
-      memento: memento(),
-      exists: () => false,
-      show: (s) => shown.push(s),
-    });
+    const files = {
+      [join("/a", ".pangloss")]: [
+        "word-lists.ta.toml",
+        "roots.ta.json",
+        "words.txt",
+        "notes.ta.txt",
+      ],
+    };
+    expect(await notice(memento(), files, shown)).toEqual([]);
     expect(shown).toEqual([]);
+  });
+
+  it("tells a folder that was told about the older .vern lists", async () => {
+    const shown: string[] = [];
+    const m = memento({ "vern.spell.legacyListsNoticed": ["/a"] });
+    const files = { [join("/a", ".pangloss")]: ["ignore.ta.txt"] };
+    expect(await notice(m, files, shown)).toEqual(["/a"]);
   });
 });
 

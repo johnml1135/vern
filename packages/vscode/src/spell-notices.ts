@@ -6,34 +6,37 @@ export interface Memento {
   update(key: string, value: unknown): PromiseLike<void> | void;
 }
 
-/** The old place of the ignore lists, which is no longer read. */
-export const LEGACY_SPELL_DIR = join(".vern", "spell");
+/** A 0.4.0 word list in `.pangloss/`: `words.<language>.txt` or `ignore.<language>.txt`. */
+const OLD_LIST = /^(?:words|ignore)\..+\.txt$/;
 
-const LEGACY_KEY = "vern.spell.legacyListsNoticed";
+const TXT_KEY = "vern.spell.txtListsNoticed";
 const GUESS_KEY = "vern.spell.guessBannerShown";
 
 /**
- * Word lists used to live in `<folder>/.vern/spell/<language>.txt`. They are not read any more and not converted:
- * a folder that still has them gets one information message, once per workspace folder, naming the new files.
- * Returns the folders told about now.
+ * 0.4.0 kept word lists in `<folder>/.pangloss/{words,ignore}.<language>.txt`. They are not read and not converted:
+ * a folder that has them gets one message, once per workspace folder. Returns the folders told about now.
  */
-export async function noticeLegacyLists(opts: {
+export async function noticeOldWordLists(opts: {
   roots: readonly string[];
   memento: Memento;
-  exists(path: string): boolean;
+  /** The file names in a directory; none when it is missing. */
+  list(dir: string): readonly string[];
   show(message: string): void;
 }): Promise<string[]> {
-  const told = new Set(opts.memento.get<string[]>(LEGACY_KEY) ?? []);
+  const told = new Set(opts.memento.get<string[]>(TXT_KEY) ?? []);
   const now: string[] = [];
   for (const root of opts.roots) {
-    if (told.has(root) || !opts.exists(join(root, LEGACY_SPELL_DIR))) continue;
+    if (told.has(root)) continue;
+    const dir = join(root, ".pangloss");
+    const old = opts.list(dir).filter((n) => OLD_LIST.test(n));
+    if (old.length === 0) continue;
     now.push(root);
     told.add(root);
     opts.show(
-      `Vern: ${join(root, LEGACY_SPELL_DIR)} is no longer read. Word lists now live in .pangloss/word-lists.<language>.toml (This word is fine, Ignore word); copy the words over by hand.`,
+      `Vern: the words in ${old.map((n) => join(dir, n)).join(", ")} are no longer used. Accepted and ignored words are now kept in .pangloss/word-lists.<language>.toml.`,
     );
   }
-  if (now.length > 0) await opts.memento.update(LEGACY_KEY, [...told]);
+  if (now.length > 0) await opts.memento.update(TXT_KEY, [...told]);
   return now;
 }
 
