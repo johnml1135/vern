@@ -1953,10 +1953,10 @@ suite("vern integration on the tam sample", () => {
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(note));
     await vscode.window.showTextDocument(doc);
     await until(noGrammar, "no grammar for the second language", 60_000);
-    await takeScreenshot("add-project-no-grammar", { theme: "both", settleMs: 1000 });
+    await takeScreenshot("add-project-no-grammar", { theme: "both", settleMs: 500 });
 
     const adding = vscode.commands.executeCommand("vern.addProject");
-    await takeScreenshot("add-project-list", { theme: "both", settleMs: 1500 });
+    await takeScreenshot("add-project-list", { theme: "both", settleMs: 800 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await adding;
     assert.strictEqual(listed(), undefined, "a closed list writes nothing");
@@ -1973,7 +1973,7 @@ suite("vern integration on the tam sample", () => {
       [m.wordList.misspelling],
     );
     assert.strictEqual(api.extraProjects().length, 1);
-    await takeScreenshot("add-project-checked", { theme: "both", settleMs: 1000 });
+    await takeScreenshot("add-project-checked", { theme: "both", settleMs: 500 });
     await vscode.commands.executeCommand("vern.addProject", { path: second });
     assert.deepStrictEqual(listed(), [second], "never written twice");
 
@@ -1984,7 +1984,7 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("notifications.clearAll");
 
     const removing = vscode.commands.executeCommand("vern.removeProject");
-    await takeScreenshot("remove-project-list", { theme: "both", settleMs: 1000 });
+    await takeScreenshot("remove-project-list", { theme: "both", settleMs: 500 });
     await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
     await removing;
     await vscode.commands.executeCommand("vern.removeProject", { path: second });
