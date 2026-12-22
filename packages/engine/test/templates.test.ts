@@ -130,7 +130,7 @@ describe("mapTemplates", () => {
 });
 
 describe("ServeEngine.templates (live transcript)", () => {
-  it("replays recorded v0.48.0 templates requests and pos_unknown error", async () => {
+  it("replays recorded v0.49.0 templates requests and pos_unknown error", async () => {
     const e = new ServeEngine({ command: process.execPath, prefixArgs: [fake] });
     try {
       expect(await e.loadProject(fixture("templates"))).toEqual({ ok: true, value: undefined });

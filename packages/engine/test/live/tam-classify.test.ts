@@ -55,7 +55,8 @@ describe.skipIf(!bin || !tam)("classify on the tam sample grammar (#524)", () =>
       for (const w of ENGLISH) expect(bucketOf(w), w).toBe("other-script");
       for (const w of UNKNOWN)
         expect(["unknown", "likely-typo", "out-of-inventory"]).toContain(bucketOf(w));
-      for (const w of ["123", "!!!"]) expect(bucketOf(w), w).toBe("incomplete");
+      // No letter: a non-word by the shipped default text policy (PanGloss#1528).
+      for (const w of ["123", "!!!"]) expect(bucketOf(w), w).toBe("non-word");
 
       // The same words under `check`: the script verdict is the same one.
       const checked = await engine.check(words);

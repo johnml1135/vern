@@ -21,7 +21,7 @@ import type { ServeResult } from "../src/serve-client.ts";
 // biome-ignore lint/suspicious/noExplicitAny: tests poke a raw JSON document at any depth
 type Raw = any;
 
-// lexicon.transcript.jsonl was recorded on the real v0.48.0 binary (scripts/record-transcript.mjs, requests in
+// lexicon.transcript.jsonl was recorded on the real v0.49.0 binary (scripts/record-transcript.mjs, requests in
 // fixtures/requests/lexicon.requests.jsonl) on a copy of the MIT conformance witness; the live test replays it.
 const fake = fileURLToPath(new URL("../src/fake-pangloss.ts", import.meta.url));
 const fixturePath = fileURLToPath(new URL("./fixtures/lexicon.transcript.jsonl", import.meta.url));
@@ -96,7 +96,7 @@ describe("the recorded fixture documents are schemaVersion 2", () => {
 describe("ServeEngine lexicon: the typed answer", () => {
   it("returns the report with inactive stems, counts and the migration flags", async () => {
     const e = await loaded();
-    const stamp = "5595fef56279688d61f4259adf823fde2f06756d87623f838f209b0ff12ae6dc";
+    const stamp = "4f5190044c70792b4f4fd465caf86d9a931f7e5fe3cff80a2024ea166fca5d5e";
     const ok = await e.lexicon(docs.Active);
     expect(ok).toEqual({
       ok: true,
