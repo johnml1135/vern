@@ -299,15 +299,22 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
   test("each of Vern's quick fixes runs from the Rich editor's menu", async () => {
     const window = await RichWindow.connect(cdpPort);
     const items = ".fwmd-quickfix-item";
+    // The menu shows what has been answered when it opens, so it is opened again until Vern's entries are there.
     const open = async () => {
       await window.key("Escape", 27);
       // A click puts the caret in the first marked paragraph and gives the Rich editor the focus.
       await window.click(await window.word(UNKNOWN));
-      await window.key(".", 190, 2);
-      return (await until(async () => {
-        const labels = await window.labels("editor", items);
-        return labels.length > 0 ? labels : undefined;
-      }, "the quick fix menu")) as string[];
+      let seen: string[] = [];
+      return until(async () => {
+        await window.key("Escape", 27);
+        await window.key(".", 190, 2);
+        await sleep(1500);
+        seen = await window.labels("editor", items);
+        return seen.some((l) => l.startsWith("This word is fine")) ? seen : undefined;
+      }, "Vern's quick fixes in the menu").catch((e) => {
+        console.log(`[integration] the Rich editor's quick fixes were ${JSON.stringify(seen)}`);
+        throw e;
+      });
     };
     const run = async (label: string) => window.click(await window.find("editor", items, label));
     try {
