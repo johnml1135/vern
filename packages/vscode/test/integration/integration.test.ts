@@ -2706,7 +2706,9 @@ suite("vern integration on the tam sample", () => {
       const plain = await search(`entry:${m.entries.root}`);
       assert.strictEqual(plain?.status, "done", JSON.stringify(plain?.error));
       assert.strictEqual(plain.outcome?.addedStems, undefined, "no Added stem, no line");
-      assert.strictEqual((await search(gloss))?.addedStems, undefined);
+      await search(gloss);
+      // What the page is told: a failed search has no outcome to carry it.
+      assert.strictEqual(api.searchState().addedStems, undefined);
 
       const index = api.getIndex();
       assert.ok(index);
@@ -2724,8 +2726,9 @@ suite("vern integration on the tam sample", () => {
       // PanGloss does list it, so the picker's answer is Vern's doing; Build a Word takes this list.
       assert.ok((await offered(api.searchMorphemes)).forms.includes(stem));
 
-      const typed = await search(gloss);
-      assert.strictEqual(typed?.error?.code, "no_match", JSON.stringify(typed?.error));
+      await search(gloss);
+      const typed = api.searchState();
+      assert.strictEqual(typed.error?.code, "no_match", JSON.stringify(typed.error));
       assert.strictEqual(typed.addedStems, true, "the line is under 'Nothing matches'");
 
       const state = await search(`entry:${m.entries.root}`);
