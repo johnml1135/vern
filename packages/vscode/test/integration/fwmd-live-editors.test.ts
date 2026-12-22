@@ -58,7 +58,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
   let lastLine: number;
 
   const findings = () =>
-    vscode.languages.getDiagnostics(uri).filter((d) => d.source === "PanGloss");
+    vscode.languages.getDiagnostics(uri).filter((d) => d.source === "Vern spell");
   const source = () => vscode.languages.getDiagnostics(uri);
   const textOf = (d: vscode.Diagnostic) => doc.getText(d.range);
   const flagged = (word: string) => source().some((d) => textOf(d) === word);
@@ -88,10 +88,12 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       workspace: string;
     };
     uri = vscode.Uri.file(join(manifest.workspace, "rich-note.fw.md"));
+    // FWMD's unmarked text is in no language, so every line of the note declares one.
+    const ta = (text: string) => `[${text}]{lang=ta}`;
     const paragraph = Array.from({ length: PER_PARAGRAPH }, () => UNKNOWN).join(" ");
-    const lines = ["---", "fwmd: 1", "---", "", "# குறிப்பு", "", "அவன் சென்றான் அவள்", ""];
-    lines.push(`அவன் ${MISSPELLING}`, "");
-    for (let i = 0; i < PARAGRAPHS; i++) lines.push(`${paragraph}.`, "");
+    const lines = ["---", "fwmd: 1", "---", "", "# குறிப்பு", "", ta("அவன் சென்றான் அவள்"), ""];
+    lines.push(ta(`அவன் ${MISSPELLING}`), "");
+    for (let i = 0; i < PARAGRAPHS; i++) lines.push(ta(`${paragraph}.`), "");
     lastLine = lines.length - 2;
     writeFileSync(uri.fsPath, lines.join("\n"));
     api = await vern.activate();
@@ -115,7 +117,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
 
   test("checking marks what is on screen, the status items name the file, and the analysis follows the caret", async () => {
     await until(() => findings().length > 0, "findings", 120_000);
-    await until(() => api.spellStatusText() === "$(check) Spell: on", "Spell: on");
+    await until(() => /Spell: [\d,]+ words/.test(api.spellStatusText()), "the spell item");
     await until(() => /known/.test(api.languageStatusText()), "the language item");
     // More findings than VS Code is given (#283): the ones near what is on screen are.
     assert.ok(!findings().some((d) => d.range.start.line === lastLine), "the last line at once");
@@ -135,7 +137,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
   });
 
   test("next finding selects in the Rich editor", async () => {
-    await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவள்"));
+    await fwmd.revealRange(uri, caretAfter(MISS_LINE, MISSPELLING));
     await vscode.commands.executeCommand("vern.spell.nextMisspelling");
     await until(() => {
       const s = fwmd.getActiveLiveEditor()?.selection;
@@ -170,8 +172,11 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவள்"));
     const window = await RichWindow.connect(cdpPort);
     try {
+      // The click focuses the page; the caret then goes inside the language span, after a middle word.
       await window.click(await window.word("அவள்"));
-      await window.key("End", 35);
+      await sleep(500);
+      await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "சென்றான்"));
+      await sleep(500);
       await window.type(` ${TYPED}`);
       await until(() => doc.getText().includes(TYPED), "the typed word in the document", 10_000);
       // Longer than the debounce and the check: the word would be marked by now.
@@ -219,11 +224,19 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     const window = await RichWindow.connect(cdpPort);
     try {
       const before = bytes();
-      await window.key(".", 190, 2);
-      const labels = (await until(async () => {
-        const found = await window.labels("editor", ".fwmd-quickfix-item");
-        return found.some((l) => l.includes("செல்வான்")) ? found : undefined;
-      }, "a suggestion in the quick fix menu")) as string[];
+      // The menu shows what Vern has when it opens: suggestions that are still coming need it opened again.
+      await window.click(await window.word(MISSPELLING));
+      let seen: string[] = [];
+      const labels = await until(async () => {
+        await window.key("Escape", 27);
+        await window.key(".", 190, 2);
+        await sleep(1500);
+        seen = await window.labels("editor", ".fwmd-quickfix-item");
+        return seen.some((l) => l.includes("செல்வான்")) ? seen : undefined;
+      }, "a suggestion in the quick fix menu").catch((e) => {
+        console.log(`[integration] the Rich editor's quick fixes were ${JSON.stringify(seen)}`);
+        throw e;
+      });
       const suggestion = labels.find((l) => l.includes("செல்வான்") && !/add|fine|details/i.test(l));
       assert.ok(suggestion, `no replacement in ${JSON.stringify(labels)}`);
       await takeScreenshot("fwmd-rich-suggestion", { settleMs: 500 });

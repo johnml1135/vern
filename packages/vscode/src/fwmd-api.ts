@@ -1,6 +1,6 @@
 // The part of FieldWorks Markdown's (johnml1135.fwmd) FwmdApi v1 that vern uses, copied because its types are not on
-// npm. Source: johnml1135/Fieldworks-Markdown, packages/vscode/src/api.ts and ws-registry.ts, at v0.2.0; the live
-// editors are main 631268a, not released yet, so test for the members (`Editors.attach`).
+// npm. Source: johnml1135/Fieldworks-Markdown, packages/vscode/src/api.ts and ws-registry.ts, at the commit pinned in
+// fwmd.pin.json. FWMD 0.2.0 has no live editors and users may have it, so test for the members (`Editors.attach`).
 import type * as vscode from "vscode";
 
 export interface WritingSystemOverride {
