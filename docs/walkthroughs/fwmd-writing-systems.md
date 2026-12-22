@@ -27,6 +27,8 @@ The tag after `lang=` must be your project's writing-system id exactly: `ta` doe
 
 Run **Vern: Pick FieldWorks Project**.
 
+To write in the languages of more than one project, list the other `.fwdata` files in the setting `vern.grammarProjects`. Their fonts and directions are added to the chosen project's; when two projects declare the same language, the chosen project's is used. Adding or removing a project there takes effect at once.
+
 ## 3. Look at the page
 
 Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to FieldWorks Markdown's Rich Text Editor.
@@ -39,7 +41,7 @@ Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to F
 
 **What you should see**
 
-- Your words in the font and direction your project declares. With the sample, Tamil is in Noto Sans Tamil. English asks for Charis, which the computer in the picture does not have, so "he went" shows in its fallback font.
+- Your words in the font and direction your project declares, or another open project for a language only it has. With the sample, Tamil is in Noto Sans Tamil. English asks for Charis, which the computer in the picture does not have, so "he went" shows in its fallback font.
 - When you change the project's writing systems in FieldWorks, Vern's status bar says the project changed. Click it, and the page follows.
 - After **Vern: Close FieldWorks Project** the page goes back to FieldWorks Markdown's own choices.
 
@@ -58,10 +60,10 @@ Run **Markdown: Open Preview**. Vern supplies the same fonts and directions to F
 ## Who this is for
 
 ### Writer
-You do nothing beyond choosing the project. If the font is missing, nothing tells you.
+You do nothing beyond choosing the project; a linguist may have listed others for you. If the font is missing, nothing tells you.
 
 ### Linguist
-Right-to-left direction comes from the project. Keyboards are not switched for you.
+Right-to-left direction comes from the project, and each open project adds its own languages. Keyboards are not switched for you. Gap: nothing shows which project a language's font came from, and when two of the other projects declare one language, the first in the list is used.
 
 ### Translator
 This covers Markdown files only, not your USFM books.
