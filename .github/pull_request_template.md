@@ -29,4 +29,4 @@ A PR that changes what a user sees or does ships all four (AGENTS.md, "Definitio
 
 ## Checks run
 
-<!-- npm run check; the vscode and integration suites (CI job names and run); anything not run, and why. -->
+<!-- npm run check:quick; CI (job names and run), which runs the full check, vscode and integration suites; anything not run, and why. -->

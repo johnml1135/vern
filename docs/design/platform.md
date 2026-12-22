@@ -206,7 +206,8 @@ on their local FieldWorks projects. v0 engine = the PanGloss CLI (`pangloss serv
 ## Commands (run from repo root; Node 24, npm workspaces)
 - `npm ci`                    install (WSL only; never install this checkout from Windows)
 - `npm run build`             `tsc -b` plus esbuild and Vite bundles
-- `npm run check`             biome ci + tsc -b + unit tests (the gate before every push)
+- `npm run check`             biome ci + tsc -b + unit tests (CI runs it)
+- `npm run check:quick`       only what the changes reach (the gate before a push)
 - `npm test`                  vitest run, all packages (engine transcript replay + ui component tests)
 - `npm run test:live`         needs `PANGLOSS_BIN`; real-binary tests; run `node tools/fetch-pangloss.mjs` first
 - `npm run test:ext`          VS Code integration tests; on Linux wrap in `xvfb-run -a`
@@ -233,5 +234,5 @@ A pin bump also updates `notices` in `pangloss.pin.json` (sha256 of PanGloss's `
 - Errors from the engine are values (`Result`), shown in the Vern output channel and the UI; never swallowed.
 
 ## Before saying done
-Run `npm run check`; for engine or provider changes also `npm run test:ext`. Report what you ran and what you saw.
+Run `npm run check:quick` and have CI green. Report what you ran and what you saw.
 ```

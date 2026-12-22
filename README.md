@@ -109,7 +109,7 @@ Prerequisites: Node 24 (`.nvmrc`), npm 11, VS Code with the WSL extension.
 1. Keep the code in WSL (for example `/home/<you>/work/vern`), open it from Windows VS Code through the WSL extension, and run `npm ci` there. Never install the same checkout from Windows.
 2. `npm run build`, then press F5 ("Run Extension") to start an Extension Development Host. Commands: `Vern: Pick FieldWorks Project`, `Vern: Show Analysis`.
 3. For fast UI iteration, run `npm run dev -w @vern/web` (browser harness on http://localhost:5173).
-4. `npm run check` is the gate: Biome, `tsc -b` and unit tests. Also `npm run test:vscode` (use `xvfb-run -a` on headless Linux) and `npm run test:e2e` (after `npx playwright install chromium`).
+4. Before a push run `npm run check:quick`. CI runs `npm run check` (Biome, `tsc -b` and all unit tests), the build and the other suites; run `npm run test:vscode` (use `xvfb-run -a` on headless Linux) or `npm run test:e2e` (after `npx playwright install chromium`) for the file you are working on.
 5. Before a demo, install a release `.vsix` in plain Windows VS Code. Releases are built by `.github/workflows/release.yml` on a `v*` tag; run it by hand (Actions > release > Run workflow) for a dry run that uploads the vsix files as artifacts and creates no release. To package locally: `npm run build`, `node scripts/fetch-pangloss.mjs linux-x64`, then `npx vsce package --no-dependencies --target linux-x64` in `packages/vscode`.
 
 FieldWorks projects live at `C:\ProgramData\SIL\FieldWorks\Projects\<name>\<name>.fwdata`. From WSL that is `/mnt/c/ProgramData/SIL/FieldWorks/Projects`. The `vern.projectsFolder` setting overrides the location.
