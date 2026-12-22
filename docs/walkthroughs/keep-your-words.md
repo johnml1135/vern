@@ -57,8 +57,8 @@ Save the file.
 
 ![A warning with PanGloss's reason for not taking the word list, and the button Open File](img/keep-your-words-refused.png)
 
-- The warning comes once while the file stays refused, also when autosave saves it at each pause while you type. The status bar keeps a warning mark until PanGloss takes the file; point at it to read PanGloss's latest reason. A save you make yourself warns again.
-- A grammar that was already loaded keeps using the list it took before, so those words stay unmarked and the Words view keeps them. A grammar loaded after that has no earlier list.
+- The warning comes once while the file stays refused, also when autosave saves it at each pause while you type. The status bar keeps a warning mark until PanGloss takes the file; point at it to read PanGloss's latest reason. It warns again when you save the file yourself while it has unsaved changes.
+- A grammar that was already loaded keeps using the list it took before, so those words stay unmarked and the Words view keeps them. A grammar loaded after that has no earlier list. Vern stops a grammar that is not used for a while (10 minutes by default, the setting `vern.engine.idleMinutes`), and its next start has no earlier list either.
 
 ![A list with an entry half typed, and the warning mark beside Vern in the status bar](img/keep-your-words-status.png)
 
@@ -74,5 +74,7 @@ Ana keeps the folder in version control. The new file is plain text, one word pe
 
 ### Gaps
 
-- A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line ([#587](https://github.com/johnml1135/vern/issues/587)).
+- A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line ([#587](https://github.com/johnml1135/vern/issues/587)); PanGloss does not yet give the line and column ([PanGloss#1586](https://github.com/sillsdev/PanGloss/issues/1586)).
+- Clicking the warning mark in the status bar picks a project; it does not open the refused file ([#597](https://github.com/johnml1135/vern/issues/597)).
+- In rare cases the warning mark or the Words view lags behind the file ([#598](https://github.com/johnml1135/vern/issues/598)).
 - There is no way to add many words at once without editing the file by hand ([#588](https://github.com/johnml1135/vern/issues/588)).

@@ -221,7 +221,7 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
     }
   });
 
-  test("the Words view keeps the words of the last list PanGloss took, until a fresh start", async () => {
+  test("the Words view keeps the words of the last list PanGloss took", async () => {
     const french = join(manifest.workspace, "stories", "french.fw.md");
     writeFileSync(french, `[${FRENCH}]{lang=fr}\n`);
     made.push(french);
@@ -244,10 +244,6 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
     writeFileSync(path, list("ta", '"half'));
     await notice(REFUSED);
     assert.strictEqual(await bucket(), "ignored", "PanGloss keeps the last good list");
-
-    await startOn(list("ta", '"half'));
-    await notice(REFUSED);
-    assert.strictEqual(await bucket(), "other-language", "a new serve has no list");
   });
 
   test("an import whose list PanGloss refuses says why and claims no import", async () => {

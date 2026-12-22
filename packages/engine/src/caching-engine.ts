@@ -146,14 +146,14 @@ export class CachingEngine implements PanGlossEngine {
       : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable"));
   }
 
-  /**
-   * Word lists are read after PanGloss's verdict cache and are no part of a parse or a screen: nothing remembered here is
-   * dropped for them.
-   */
   acceptedWordList(language: string): string | undefined {
     return this.#inner.acceptedWordList?.(language);
   }
 
+  /**
+   * Word lists are read after PanGloss's verdict cache and are no part of a parse or a screen: nothing remembered here is
+   * dropped for them.
+   */
   wordLists(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>> {
     return this.#inner.wordLists
       ? this.#inner.wordLists(request, opts)

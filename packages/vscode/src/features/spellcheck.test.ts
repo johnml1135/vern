@@ -224,11 +224,19 @@ const memLists = vi.hoisted(() => ({
 // What `pangloss import-fieldworks-words` merged into the lists, without a binary.
 const imports = vi.hoisted(() => ({
   done: [] as { lang: string; file: string; added: number; addedWords: string[] }[],
+  /** What the import says it kept ignored and left out, for every file. */
+  keptIgnored: 0,
+  skipped: [] as { entry: string; line: number }[],
 }));
 
 vi.mock("../spell-import.ts", () => ({
   importFieldWorksWords: async () => ({
-    done: imports.done.map((d) => ({ ...d, total: d.added, keptIgnored: 0, skipped: [] })),
+    done: imports.done.map((d) => ({
+      ...d,
+      total: d.added,
+      keptIgnored: imports.keptIgnored,
+      skipped: imports.skipped,
+    })),
     failed: [],
   }),
 }));
@@ -1111,11 +1119,18 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
     });
 
     describe("importing FieldWorks' added words", () => {
-      const run = async (opts: Parameters<typeof setup>[2]) => {
+      const run = async (
+        opts: Parameters<typeof setup>[2],
+        found: { added?: number; keptIgnored?: number; skipped?: typeof imports.skipped } = {},
+      ) => {
         const t = await setup(undefined, undefined, opts);
         h.state.root = "/ws";
         h.state.config.fieldWorksWordLists = "/dics";
-        imports.done = [{ lang: "en", file: "en.dic", added: 2, addedWords: ["a", "b"] }];
+        const added = found.added ?? 2;
+        const addedWords = ["a", "b"].slice(0, added);
+        imports.done = [{ lang: "en", file: "en.dic", added, addedWords }];
+        imports.keptIgnored = found.keptIgnored ?? 0;
+        imports.skipped = found.skipped ?? [];
         h.state.messages.length = 0;
         const told: string[] = [];
         t.feature.onIgnoreChanged((w) => told.push(w));
@@ -1146,6 +1161,24 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
         expect(h.state.messages.join(" ")).toContain("wrote 2 new words from en.dic");
         expect(h.state.messages.join(" ")).toContain("has not taken them into use yet");
         expect(h.state.messages.join(" ")).not.toContain("imported");
+      });
+
+      it("still tells what was left out and ignored when every list is refused", async () => {
+        await run(
+          {
+            wordListsError: { code: "bad_request", message: "no source holds en" },
+            listRefusals: new WordListRefusals(() => {}),
+          },
+          { keptIgnored: 1, skipped: [{ entry: "c d", line: 3 }] },
+        );
+        expect(h.state.messages).toEqual([
+          'Vern: 1 already on your ignored list stays ignored. PanGloss left out 1 entry that holds white space (first: "c d", line 3).',
+        ]);
+      });
+
+      it("says nothing new was found when there is nothing to write and no engine is up", async () => {
+        await run({ noLoadedEngines: true }, { added: 0 });
+        expect(h.state.messages).toEqual(["Vern: found no new words in en.dic."]);
       });
     });
 

@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import {
   type CatalogProject,
   type ClassChoice,
@@ -1155,9 +1155,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         (push === "taken" ? taken : unread).push(d);
         for (const word of d.addedWords) ignoreChanged.fire(word);
       }
+      const addedIn = (list: readonly ImportedWords[]) => list.reduce((sum, d) => sum + d.added, 0);
+      const filesOf = (list: readonly ImportedWords[]) => list.map((d) => d.file).join(", ");
       const countOf = (list: readonly ImportedWords[]) => {
-        const n = list.reduce((sum, d) => sum + d.added, 0);
-        return `${n} new word${n === 1 ? "" : "s"} from ${list.map((d) => d.file).join(", ")} into .pangloss/word-lists.<language>.toml.`;
+        const n = addedIn(list);
+        return `${n} new word${n === 1 ? "" : "s"} from ${filesOf(list)} into .pangloss/word-lists.<language>.toml.`;
       };
       const kept = done.reduce((n, d) => n + d.keptIgnored, 0);
       const skipped = done.flatMap((d) => d.skipped);
@@ -1176,13 +1178,16 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       else {
         const said = [
           ...(taken.length > 0 ? [`imported ${countOf(taken)}`] : []),
-          ...(unread.length > 0
-            ? [`wrote ${countOf(unread)} PanGloss has not taken them into use yet.`]
-            : []),
+          ...(unread.length === 0
+            ? []
+            : addedIn(unread) === 0
+              ? [`found no new words in ${filesOf(unread)}.`]
+              : [`wrote ${countOf(unread)} PanGloss has not taken them into use yet.`]),
         ];
-        if (said.length > 0)
+        // The notes are told also when every list was refused: what they name is not in the files.
+        if (said.length > 0 || notes.length > 0)
           void vscode.window.showInformationMessage(
-            [`Vern: ${said.join(" Vern also ")}`, ...notes].join(" "),
+            ["Vern:", ...(said.length > 0 ? [said.join(" Vern also ")] : []), ...notes].join(" "),
           );
       }
       for (const f of failed)
@@ -1367,7 +1372,14 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       watcher.onDidCreate((u) => void listChanged(u)),
       watcher.onDidDelete((u) => void listChanged(u)),
       vscode.workspace.onWillSaveTextDocument((e) => {
-        const key = samePath(e.document.uri.fsPath);
+        const path = e.document.uri.fsPath;
+        // Only the files the watcher above reports, which is what takes them out again.
+        if (
+          basename(dirname(path)) !== ".pangloss" ||
+          !/^word-lists\..+\.toml$/.test(basename(path))
+        )
+          return;
+        const key = samePath(path);
         if (e.reason === vscode.TextDocumentSaveReason.Manual) savedByPerson.add(key);
         else savedByPerson.delete(key);
       }),
