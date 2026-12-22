@@ -8,6 +8,7 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 - The Grammar Guide has left vern ([ADR 0004](docs/adr/0004-three-extensions.md)). Add no Guide code. Vern does nothing until a project is chosen.
 - No migrations, no legacy shims, no compat aliases. Delete the old thing.
 - PanGloss is pinned in `pangloss.pin.json` (tag, per-platform sha256, and the sha256 of its `LICENSE` and `THIRD_PARTY_NOTICES.md`). Change the pin only in its own commit, re-record the transcripts in that commit, and say why. Never download an unpinned binary.
+- FieldWorks Markdown is pinned in `fwmd.pin.json` to a full commit, for tests only: see [docs/testing.md](docs/testing.md).
 - The sample grammar is pinned in `vern-sample.pin.json`. Vern ships and keeps no grammar material.
 
 ## Data and privacy

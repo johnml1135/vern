@@ -13,7 +13,7 @@ if (!workspace) {
   );
 }
 
-// FieldWorks Markdown, unpacked from its pinned vsix by scripts/fetch-fwmd.mjs. Only the FWMD suite runs beside it:
+// FieldWorks Markdown, built from its pinned commit by scripts/fetch-fwmd.mjs. Only the FWMD suite runs beside it:
 // it takes over `.fw.md` files, which would change what the other suites open. Unset (scripts/screenshots.mjs), there
 // is no FWMD window; scripts/integration.mjs always sets it and fails when that suite did not run.
 const fwmd = process.env.VERN_INTEGRATION_FWMD;

@@ -111,6 +111,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
+        id: node
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -119,6 +120,14 @@ jobs:
         with:
           path: ~/.cache/vern-sample
           key: vern-sample-${{ hashFiles('vern-sample.pin.json') }}
+      - name: the pinned FieldWorks Markdown commit
+        id: fwmd
+        run: echo "commit=$(node -p 'require("./fwmd.pin.json").commit')" >> "$GITHUB_OUTPUT"
+      # Built by scripts/fetch-fwmd.mjs from that commit; an unchanged pin is not built again.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/vern-fwmd
+          key: vern-fwmd-${{ steps.fwmd.outputs.commit }}-${{ runner.os }}-node${{ steps.node.outputs.node-version }}
       - run: node scripts/fetch-pangloss.mjs linux-x64
       - name: ImageMagick and a complete Tamil font set from fonts-noto-core (Noto Sans Tamil and Supplement), not boxes
         run: sudo apt-get update && sudo apt-get install -y imagemagick fonts-noto-core

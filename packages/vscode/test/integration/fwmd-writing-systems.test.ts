@@ -7,7 +7,7 @@ import type { VernApi } from "../../src/extension.ts";
 import { takeScreenshot } from "../suite/screenshot.ts";
 import { setSetting } from "../suite/settings.ts";
 
-// #548 with the real pair: vern and the pinned FieldWorks Markdown (fwmd.pin.json), on a copy of the public tam
+// #548 with the real pair: vern and the pinned FieldWorks Markdown commit (fwmd.pin.json), on a copy of the public tam
 // sample. The preview is VS Code's own, rendered with FWMD's plugin. The sample declares Noto Sans Tamil and Charis,
 // while FWMD's own defaults are Noto Serif Tamil and Charis SIL, so the font names say whose answer is shown.
 const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
