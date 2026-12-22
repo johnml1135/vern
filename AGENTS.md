@@ -33,7 +33,8 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 
 ## Commands
 - `npm run build`: tsc -b, esbuild extension, Vite webview and harness.
-- `npm run check`: generated-file checks, biome ci, tsc -b, unit tests. The gate before every push.
+- `npm run check`: generated-file checks, biome ci, tsc -b, unit tests. CI runs it on every PR.
+- The gate before a push (#580): `stile run --class normal --name vern-quick -- npm run check:quick` ([docs/testing.md](docs/testing.md) says what it leaves out). The full check, the build, and the vscode, live and integration suites are CI's; run locally only the one file of those you are working on. READY means CI is 7/7 green on that head. After a failure rerun only the failed files. One stile call per chain of commands, and never the background class for tests.
 - `npm run test:unit`: vitest. `npm run test:vscode`: extension host tests (xvfb only). `npm run test:integration`: real-sized suite, needs `node scripts/fetch-pangloss.mjs linux-x64` first.
 - A new worktree runs `npm ci` through `.stile/on-worktree-new` (`VERN_WORKTREE_INSTALL=0` skips it).
 
@@ -44,7 +45,7 @@ A PR that changes what a user sees or does ships all four; a reviewer HOLDs one 
 3. A walkthrough `docs/walkthroughs/<feature>.md` from the template in `docs/walkthroughs/README.md`.
 4. A persona review (`docs/personas.md`) in the PR body and the walkthrough, with an issue for every gap.
 
-Before saying done, run `npm run check`, and the vscode tests for extension changes. Report what you ran and what you saw.
+Before saying done, pass the gate under Commands and have CI green. Report what you ran and what you saw.
 
 ## Read before you change
 - Engine, search, spell, language, keyboard, Words, start-up, reload, ServeEngine or transcripts: [docs/design/code-map.md](docs/design/code-map.md).
