@@ -88,15 +88,31 @@ The file is plain text and meant to be shared with the team (commit it with your
 - Only the first folder of the workspace is read, and never a file named for no language (`default`).
 - A `[pack]` section in the file (a language pack to download) is shown but not downloaded yet: Vern has a safe downloader (HTTPS, a pinned `sha256`, only `github.com/sillsdev/` without asking), and nothing calls it in this version.
 
+## Numbers and other words with no letter
+
+A number (`123`, `2026`) has no letter, so PanGloss's default policy says it is not a word: Vern draws nothing under it, does not count it as an unknown word, and the Words view lists it under **Not decided** with the reason *Words with no letter in them*. To have numbers checked like any other word, turn that row off in the list, or write:
+
+```toml
+[non_word_rules]
+no_letter = false
+```
+
+![With no_letter = false a number is marked in a Tamil note and listed in Problems](img/text-policy-numbers.light.png)
+![The same in the dark theme](img/text-policy-numbers.dark.png)
+
+Morpheme Search is not affected: it never looks at a word with no letter.
+
 ## How the picture is made
 
 `packages/vscode/test/integration/integration.test.ts` (test "Vern: Text Policy turns a switch on ...") runs the real pinned PanGloss on the public Tamil sample, opens the list, turns on **Email addresses**, asserts the file holds only that key and that the running PanGloss took it, takes the pictures, then deletes the file and asserts PanGloss gave the policy back. `packages/engine/test/live/tam-text-policy.test.ts` checks against a real PanGloss that a file for another language is refused and one for `ta` is taken, and that a joiner, an equivalence with a note and a mixed-in language written the way the list writes them are reported with source `workspace`. A second integration test ("... adds a word-joining character as a sparse delta ...", picture `text-policy-lists`) adds a joiner in the running editor and asserts the file holds only the `add` delta.
+
+The numbers pictures come from the integration test "a number has no squiggle and is not an unknown word, until no_letter = false".
 
 ## Who this is for
 
 ### Writer
 
-Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown.
+Writes a few hundred lines of Tamil, with the odd web link or `@name` pasted in. Opens the list, switches **Web addresses** and **@mentions** on, and the underlines on them go away. Years and verse numbers are never underlined. With two vernacular languages, picks the language first and edits its file without leaving the list. Works. Gap: for the language that is not the project's default, the list shows the file, not what PanGloss will use (PanGloss answers per language only in a later version, vern#536), so a switch the file does not set has no value shown.
 
 ### Translator
 
@@ -108,4 +124,4 @@ Reads the "from" column to know why a form was or was not marked. Adds `'` as a 
 
 ### Academic
 
-Needs the same settings for every run of a count. The file is plain text next to the corpus, so it can be kept with the results. Works. Gap: the answer does not yet record the policy in force in an exported report.
+Needs the same settings for every run of a count, and no longer sees dates and page numbers among the unknown words. The file is plain text next to the corpus, so it can be kept with the results. Works. Gap: the answer does not yet record the policy in force in an exported report.

@@ -1015,7 +1015,7 @@ describe("SpellController pre-screen (#234)", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("asks PanGloss about a grammar's word in another script, and about a look-alike mix; never about a word with no letter", async () => {
+  it("asks PanGloss about every grammar word, in any script or with no letter at all", async () => {
     const t = setup({
       words: [
         word("\u0b85\u0b85", 0, "ta"),
@@ -1030,8 +1030,32 @@ describe("SpellController pre-screen (#234)", () => {
     });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked.sort()).toEqual(["\u0b85\u0b85", "hello", "user_id", "\u0b85a\u0b85"].sort());
+    expect(t.asked.sort()).toEqual(
+      ["\u0b85\u0b85", "hello", "user_id", "2024", "___", "\u0b85a\u0b85"].sort(),
+    );
     expect(t.shares[0]?.[1]?.unknown).toBe(0);
+  });
+
+  it("draws nothing for a number PanGloss ignores by policy, and does not count it unknown", async () => {
+    const t = setup({
+      words: [word("123", 0, "ta")],
+      verdict: () => ({ status: "ignored" }),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.asked).toEqual(["123"]);
+    expect(t.published.at(-1)?.[1]).toEqual([]);
+    expect(t.shares[0]?.[1]?.unknown).toBe(0);
+  });
+
+  it("marks a number PanGloss rejects, as with no_letter = false in the text policy", async () => {
+    const t = setup({
+      words: [word("123", 0, "ta")],
+      verdict: () => ({ status: "incomplete", limits: ["invalid_shape"] }),
+    });
+    t.c.schedule(doc);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(t.published.at(-1)?.[1].map((f) => f.word)).toEqual(["123"]);
   });
 
   it("draws nothing for a word PanGloss calls other-script, and does not count it unknown", async () => {
@@ -1087,7 +1111,7 @@ describe("SpellController pre-screen (#234)", () => {
     });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked).toEqual(["wrong"]);
+    expect(t.asked.sort()).toEqual(["2024", "wrong"]);
   });
 
   it("screens a secondary vernacular writing system that vern.spell.sources sets to a dictionary, though its words carry no dictionary flag", async () => {
@@ -1104,14 +1128,14 @@ describe("SpellController pre-screen (#234)", () => {
     });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked.sort()).toEqual(["hello", "wrong"]);
+    expect(t.asked.sort()).toEqual(["2024", "hello", "wrong"]);
   });
 
-  it("with no known script drops only the words that have no letter", async () => {
+  it("with no known script asks about every word", async () => {
     const t = setup({ words: [word("hello", 0), word("2024", 6), word("___", 11)] });
     t.c.schedule(doc);
     await vi.advanceTimersByTimeAsync(600);
-    expect(t.asked).toEqual(["hello"]);
+    expect(t.asked.sort()).toEqual(["2024", "___", "hello"]);
   });
 });
 

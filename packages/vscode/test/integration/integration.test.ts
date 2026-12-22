@@ -2485,6 +2485,61 @@ suite("vern integration on the tam sample", () => {
     }
   });
 
+  test("a number has no squiggle and is not an unknown word, until no_letter = false in the text policy (#524, PanGloss#1528)", async () => {
+    const policyFile = join(m.workspace, ".pangloss", "text-policy.ta.toml");
+    const note = join(m.workspace, "numbers-524.md");
+    const number = "987654";
+    rmSync(policyFile, { force: true });
+    // A real Tamil word of the corpus beside the number, so a check that answered nothing at all cannot pass.
+    writeFileSync(note, `${m.wordList.misspelling} ${number}\n`);
+    const rowOf = () => {
+      for (const l of api.wordsView().languages)
+        for (const g of l.groups) {
+          const row = g.words.find((w) => w.word === number);
+          if (row) return { group: g.key, row };
+        }
+      return undefined;
+    };
+    try {
+      const doc = await vscode.workspace.openTextDocument(note);
+      await vscode.window.showTextDocument(doc);
+      const marked = () => api.spellFindings(doc.uri).map((f) => f.word);
+      await until(
+        () => marked().includes(m.wordList.misspelling),
+        "the Tamil word marked",
+        120_000,
+      );
+      assert.deepStrictEqual(marked(), [m.wordList.misspelling], "the number is not marked");
+      await vscode.commands.executeCommand("vern.words.refresh");
+      await until(
+        () => api.wordsScans().settled && rowOf()?.row.verdict.ruleId === "policy.no-letter",
+        "the Words view to classify the number by the no-letter rule",
+        300_000,
+      );
+      assert.strictEqual(rowOf()?.group, "undecided", "a number is not an unknown word");
+
+      writeFileSync(
+        policyFile,
+        'format = "pangloss-text-policy/v1"\nlanguage = "ta"\n\n[non_word_rules]\nno_letter = false\n',
+      );
+      await until(
+        () => marked().includes(number),
+        "the number marked with no_letter = false",
+        120_000,
+      );
+      await vscode.commands.executeCommand("workbench.actions.view.problems");
+      await takeScreenshot("text-policy-numbers", { theme: "both", settleMs: 3000 });
+      await vscode.commands.executeCommand("workbench.action.closePanel");
+
+      rmSync(policyFile, { force: true });
+      await until(() => !marked().includes(number), "the number quiet again", 120_000);
+    } finally {
+      rmSync(policyFile, { force: true });
+      rmSync(note, { force: true });
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  });
+
   test("Add Root on several words of the Unknown group: one class, a list to untick, and they leave Unknown (vern#541)", async function () {
     this.timeout(900_000);
     // Tamil strings the sample grammar does not know, and that it takes as noun stems. Said many times, they are the

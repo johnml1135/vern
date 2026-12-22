@@ -8,8 +8,7 @@ import {
   classPickerFromCatalog,
   classText,
   formatStemParse,
-  hasLetter,
-  passesPrescreen,
+  outsideScript,
   type Result,
   type RoutedWord,
   type SpellEngine,
@@ -920,15 +919,15 @@ export class SpellController<D extends SpellDoc> {
           return src;
         }
       : undefined;
-    // Grammar-backed words go to PanGloss whatever their script: `check` says `other-script` (no squiggle) or, for a
-    // whole-word look-alike, `wrong-script` (#448, PanGloss#1348). A word with no letter never goes. A dictionary
-    // never answers `other-script`, so its foreign-script words are still screened here.
+    // Grammar-backed words all go to PanGloss: `check` says `other-script` (no squiggle) or, for a whole-word
+    // look-alike, `wrong-script` (#448, PanGloss#1348), and its text policy decides a word with no letter
+    // (PanGloss#1528). A dictionary never answers `other-script`, so its foreign-script words are still screened here.
     const vernacular = (w: RoutedWord): boolean => {
       // A dictionary also serves a secondary vernacular writing system that `vern.spell.sources` sets to it, and
       // `#bySource` reads the source the same way.
       const viaDictionary =
         w.dictionary === true || sourceOf?.(w.project, w.lang, true) === "dictionary";
-      if (!viaDictionary) return hasLetter(w.text);
+      if (!viaDictionary) return true;
       const tags = w.languages ?? (w.lang ? [w.lang] : []);
       const key = tags.join("\u0001");
       let of = scripts.get(key);
@@ -936,7 +935,7 @@ export class SpellController<D extends SpellDoc> {
         of = scriptsOfTags(tags);
         scripts.set(key, of);
       }
-      return passesPrescreen(w.text, of);
+      return !outsideScript(w.text, of);
     };
 
     let ranPublish = false;
