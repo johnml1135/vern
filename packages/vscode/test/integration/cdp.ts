@@ -115,6 +115,17 @@ export class RichWindow {
     return { x: origin.x + at.x, y: origin.y + at.y };
   }
 
+  /** The page's height and where the Rich editor's first and last blocks are in it. */
+  async viewport(): Promise<unknown> {
+    return this.frame.evaluate(
+      `(() => { const d = document.getElementById('active-frame').contentDocument;
+        const blocks = [...d.querySelector('.ProseMirror').children];
+        const at = (e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; };
+        return { width: d.defaultView.innerWidth, height: d.defaultView.innerHeight, blocks: blocks.length,
+          first: at(blocks[0]), last: at(blocks.at(-1)) }; })()`,
+    );
+  }
+
   /** The first place `word` is drawn. */
   async word(word: string): Promise<Point> {
     const at = await this.middle(

@@ -44,6 +44,8 @@ Right-click a word and choose **Vern: Show Analysis**. The panel then follows yo
 
 ## 3. Fix a word
 
+A fix edits the file, so try this **only on a throwaway copy; fix real files in the plain-text editor**.
+
 Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspelling** to reach the next one.
 
 ![The Quick Fix menu in the Rich Text Editor](img/fwmd-rich-suggestion.png)

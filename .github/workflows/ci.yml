@@ -110,6 +110,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        # FieldWorks Markdown's install scripts run later in this job (scripts/fetch-fwmd.mjs): leave no token for them.
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         id: node
         with:

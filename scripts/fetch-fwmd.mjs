@@ -55,6 +55,16 @@ async function retry(what, attempts = 3) {
 const headOf = (dir) =>
   spawnSync("git", ["rev-parse", "HEAD"], { cwd: dir, encoding: "utf8" }).stdout?.trim();
 
+/** Whether `dir` holds the whole build of `commit`; a damaged or half-removed cache folder is built again. */
+export function builtAt(dir, commit) {
+  const dist = join(dir, "packages", "vscode", "dist");
+  return (
+    ["extension.cjs", "webview.js", "webview.css", "check-worker.cjs"].every((f) =>
+      existsSync(join(dist, f)),
+    ) && headOf(dir) === commit
+  );
+}
+
 /**
  * The built packages/vscode folder of the pinned commit, from `$VERN_FWMD_CACHE` (default ~/.cache/vern-fwmd) or
  * built into it.
@@ -67,7 +77,7 @@ export async function fetchFwmd() {
   const node = process.versions.node.split(".")[0];
   const dir = join(cache, `${pin.commit}-${process.platform}-node${node}`);
   const extension = join(dir, "packages", "vscode");
-  if (!existsSync(join(extension, "dist", "extension.cjs"))) {
+  if (!builtAt(dir, pin.commit)) {
     mkdirSync(cache, { recursive: true });
     // Built beside its place and renamed there, so a build that stopped half way is never used.
     const tmp = mkdtempSync(join(cache, "build-"));
@@ -83,12 +93,14 @@ export async function fetchFwmd() {
       rmSync(join(tmp, "node_modules"), { recursive: true, force: true });
       for (const p of readdirSync(join(tmp, "packages")))
         rmSync(join(tmp, "packages", p, "node_modules"), { recursive: true, force: true });
-      rmSync(dir, { recursive: true, force: true });
-      renameSync(tmp, dir);
+      // Another run may have finished first, and its build may already be loaded: then this one is dropped.
+      if (!builtAt(dir, pin.commit)) {
+        rmSync(dir, { recursive: true, force: true });
+        renameSync(tmp, dir);
+      }
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   }
-  if (headOf(dir) !== pin.commit) throw new Error(`${dir} is at ${headOf(dir)}, not ${pin.commit}`);
   return extension;
 }

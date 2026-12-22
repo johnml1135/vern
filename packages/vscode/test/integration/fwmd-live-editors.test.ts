@@ -8,14 +8,14 @@ import { setSetting } from "../suite/settings.ts";
 import { RichWindow } from "./cdp.ts";
 
 // #569: vern follows the caret and the visible text in FieldWorks Markdown's Rich Text Editor, with the real pair on
-// the public tam sample. The pinned FWMD release (fwmd.pin.json) has no live editors yet, so this suite is skipped
-// with it. Until a release does, build FWMD main and point VERN_INTEGRATION_FWMD at the unpacked vsix.
+// the public tam sample, at the FWMD commit pinned in fwmd.pin.json. Only the undo after an outside edit may skip.
 const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const bin = process.env.PANGLOSS_BIN;
 const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
 
 interface LiveEditor {
   document: vscode.TextDocument;
+  documentVersion: number;
   selection: vscode.Selection;
   visibleRanges: readonly vscode.Range[];
 }
@@ -72,16 +72,13 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     return new vscode.Range(end, end);
   };
 
-  suiteSetup(async function () {
-    assert.ok(manifestPath && bin, "run `npm run test:integration` at the repo root");
+  suiteSetup(async () => {
+    assert.ok(manifestPath && bin && cdpPort, "run `npm run test:integration` at the repo root");
     const extension = vscode.extensions.getExtension("johnml1135.fwmd");
     const vern = vscode.extensions.getExtension<VernApi>("johnml1135.vern");
     assert.ok(extension && vern, "both extensions loaded");
     const exported = (await extension.activate()) as object;
-    if (!("revealRange" in exported)) {
-      console.log("[integration] this FieldWorks Markdown has no live editors: #569 is not tested");
-      return this.skip();
-    }
+    assert.ok("revealRange" in exported, "the pinned FieldWorks Markdown has no live editors");
     fwmd = exported as unknown as FwmdApi;
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       project: string;
@@ -115,27 +112,33 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     rmSync(uri.fsPath, { force: true });
   });
 
-  test("checking marks what is on screen, the status items name the file, and the analysis follows the caret", async () => {
+  test("checking marks what is on screen in an editor that was never clicked in", async () => {
     await until(() => findings().length > 0, "findings", 120_000);
-    await until(() => /Spell: [\d,]+ words/.test(api.spellStatusText()), "the spell item");
-    await until(() => /known/.test(api.languageStatusText()), "the language item");
     // More findings than VS Code is given (#283): the ones near what is on screen are.
     assert.ok(!findings().some((d) => d.range.start.line === lastLine), "the last line at once");
-    // FWMD's revealRange selects without scrolling while its editor has not had the focus, so click in it first.
-    if (cdpPort) {
-      const window = await RichWindow.connect(cdpPort);
-      try {
-        await window.click(await window.word("குறிப்பு"));
-      } finally {
-        window.close();
-      }
-    }
+    // Not clicked in first: what a place in Words or Search does for a user who has not used the editor.
     assert.ok(await fwmd.revealRange(uri, caretAfter(lastLine, UNKNOWN)));
     await until(
       () => findings().some((d) => d.range.start.line === lastLine),
       "the findings of the last line, once it is on screen",
-    );
+    ).catch(async (e) => {
+      const live = fwmd.getActiveLiveEditor();
+      const lines = findings().map((d) => d.range.start.line);
+      const window = await RichWindow.connect(cdpPort);
+      console.log(
+        `[integration] note: ${doc.lineCount} lines, ${doc.getText().length} characters, lastLine=${lastLine}; after the reveal FWMD reports visible=${JSON.stringify(live?.visibleRanges)} selection=${JSON.stringify(live?.selection)} documentVersion=${live?.documentVersion} (document ${doc.version}); page=${JSON.stringify(await window.viewport())}; Vern holds ${lines.length} diagnostics on lines ${Math.min(...lines)}-${Math.max(...lines)}, spell item ${api.spellStatusText()}`,
+      );
+      window.close();
+      await takeScreenshot("fwmd-rich-scroll-failure", { settleMs: 500 });
+      throw e;
+    });
     assert.ok(findings().length <= 900, `${findings().length} findings published`);
+  });
+
+  test("the status items name the file, and the analysis follows the caret", async () => {
+    await until(() => findings().length > 0, "findings", 120_000);
+    await until(() => /Spell: [\d,]+ words/.test(api.spellStatusText()), "the spell item");
+    await until(() => /known/.test(api.languageStatusText()), "the language item");
 
     await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "சென்"));
     await vscode.commands.executeCommand("vern.showAnalysis");
@@ -159,12 +162,13 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     await vscode.commands.executeCommand("vern.words.focus");
     const scans = () => api.wordsScans();
     await until(() => scans().full > 0 && scans().settled, "the Words scan", 180_000);
+    // The last place, far off screen.
     const place = await until(
       () =>
         api
           .wordsView()
           .languages.flatMap((l) => api.wordPlaces(l.project, UNKNOWN))
-          .find((p) => p.path.endsWith("rich-note.fw.md")),
+          .findLast((p) => p.path.endsWith("rich-note.fw.md")),
       "the word's place in the note",
     );
     await vscode.commands.executeCommand("vern.words.open", place);
@@ -172,12 +176,15 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       const s = fwmd.getActiveLiveEditor()?.selection;
       return s && doc.getText(s) === UNKNOWN;
     }, "the place to be selected");
+    await until(() => {
+      const editor = fwmd.getActiveLiveEditor();
+      return editor?.visibleRanges.some((r) => r.contains(editor.selection.active));
+    }, "the selected place to be on screen");
     assert.strictEqual(vscode.window.activeTextEditor, undefined, "no text editor was opened");
     await vscode.commands.executeCommand("workbench.action.closeSidebar");
   });
 
-  test("a word being typed is not marked until the caret leaves it", async function () {
-    if (!cdpPort) return this.skip();
+  test("a word being typed is not marked until the caret leaves it", async () => {
     await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவள்"));
     const window = await RichWindow.connect(cdpPort);
     try {
@@ -199,8 +206,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     }
   });
 
-  test("the context menu shows Vern's analysis of the right-clicked word", async function () {
-    if (!cdpPort) return this.skip();
+  test("the context menu shows Vern's analysis of the right-clicked word", async () => {
     await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவள்"));
     const window = await RichWindow.connect(cdpPort);
     try {
@@ -226,8 +232,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     await window.key(key, key === "z" ? 90 : 89, 2);
   };
 
-  test("Undo and Redo after a quick fix in the Rich editor give back the same bytes", async function () {
-    if (!cdpPort) return this.skip();
+  test("Undo and Redo after a quick fix in the Rich editor give back the same bytes", async () => {
     await fwmd.revealRange(uri, caretAfter(MISS_LINE, "செல்"));
     await until(() => flagged(MISSPELLING), "the misspelling's mark");
     const window = await RichWindow.connect(cdpPort);
@@ -268,7 +273,6 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
   // Fails on FWMD main until Fieldworks-Markdown#66 merges, so a failure is reported as skipped, not red.
   // Remove the catch once the VSIX under test has #66.
   test("Undo after an outside change gives back the earlier bytes (Fieldworks-Markdown#66)", async function () {
-    if (!cdpPort) return this.skip();
     await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவள்"));
     const window = await RichWindow.connect(cdpPort);
     try {
@@ -292,13 +296,13 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     }
   });
 
-  test("each of Vern's quick fixes runs from the Rich editor's menu", async function () {
-    if (!cdpPort) return this.skip();
+  test("each of Vern's quick fixes runs from the Rich editor's menu", async () => {
     const window = await RichWindow.connect(cdpPort);
     const items = ".fwmd-quickfix-item";
     const open = async () => {
       await window.key("Escape", 27);
-      await fwmd.revealRange(uri, caretAfter(lastLine, "ழொ"));
+      // A click puts the caret in the first marked paragraph and gives the Rich editor the focus.
+      await window.click(await window.word(UNKNOWN));
       await window.key(".", 190, 2);
       return (await until(async () => {
         const labels = await window.labels("editor", items);
@@ -332,6 +336,8 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       assert.ok(fine, `no accept entry in ${JSON.stringify(labels)}`);
       await run(fine);
       await until(() => !flagged(UNKNOWN), "the accepted word's marks to go", 60_000);
+      const ran = process.env.VERN_INTEGRATION_FWMD_LIVE_RAN;
+      if (ran) writeFileSync(ran, "passed\n");
     } finally {
       window.close();
     }

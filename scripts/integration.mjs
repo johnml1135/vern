@@ -6,6 +6,7 @@
 // $VERN_SAMPLE_CACHE (default ~/.cache/vern-sample) and always sha256-checked against the pin.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fetchFwmd } from "./fetch-fwmd.mjs";
@@ -40,7 +41,15 @@ console.log(
 );
 const fwmd = await fetchFwmd();
 // The FWMD window's debugging port: its suite types and right-clicks in the Rich editor's webview (#569).
-process.env.VERN_INTEGRATION_CDP_PORT ||= "9339";
+// A free port, so two local runs do not drive each other's window.
+process.env.VERN_INTEGRATION_CDP_PORT ||= String(
+  await new Promise((done) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => done(port));
+    });
+  }),
+);
 // Boxes in a picture are a font-set problem (#362): stop before the run when its text needs a glyph no font has.
 const fontEnv = pictureFontsEnv(Boolean(process.env.VERN_REQUIRE_SCREENSHOTS));
 const fonts = spawnSync("node", [join(root, "scripts/check-picture-fonts.mjs"), resolve(out)], {
@@ -51,9 +60,10 @@ if (process.env.VERN_REQUIRE_SCREENSHOTS && fonts.status !== 0) {
   run.finish();
   process.exit(fonts.status ?? 1);
 }
-// The FWMD suite writes this file when its test passes, so a run that left it out cannot pass.
+// Each FWMD suite writes its file when its last test passes, so a run that left one out cannot pass.
 const fwmdRan = join(resolve(out), "fwmd-suite-ran");
-rmSync(fwmdRan, { force: true });
+const fwmdLiveRan = join(resolve(out), "fwmd-live-suite-ran");
+for (const f of [fwmdRan, fwmdLiveRan]) rmSync(f, { force: true });
 const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
   cwd: root,
   stdio: "inherit",
@@ -64,13 +74,18 @@ const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
     VERN_INTEGRATION_WORKSPACE: m.workspace,
     VERN_INTEGRATION_FWMD: fwmd,
     VERN_INTEGRATION_FWMD_RAN: fwmdRan,
+    VERN_INTEGRATION_FWMD_LIVE_RAN: fwmdLiveRan,
     VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),
     VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
   },
 });
 // A local VERN_INTEGRATION_GREP run of one other test leaves the suite out on purpose.
 let status = r.status ?? 1;
-if (status === 0 && !process.env.VERN_INTEGRATION_GREP && !existsSync(fwmdRan)) {
+if (
+  status === 0 &&
+  !process.env.VERN_INTEGRATION_GREP &&
+  ![fwmdRan, fwmdLiveRan].every((f) => existsSync(f))
+) {
   console.error("the FieldWorks Markdown suite did not run (no fwmd-*.test.cjs result).");
   status = 1;
 }
