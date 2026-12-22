@@ -24,6 +24,7 @@ import {
   searchMostFrequent,
   searchWorkspaceStream,
   searchWorkspaceStreamRouted,
+  stemsInForce,
   supportsOp,
   traceHits,
   vernacularFilter,
@@ -39,7 +40,7 @@ import type { LanguageHost } from "../language-host.ts";
 import { openPlace } from "../open-place.ts";
 import type { ProjectSession } from "../project-session.ts";
 import { EXCLUDED_DIRS, isExcluded, isScannedPath, isVernData } from "../scan-paths.ts";
-import { entryChoices, SearchController } from "../search-controller.ts";
+import { entryChoices, SearchController, withoutAddedStems } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { TraceQueue } from "../trace-queue.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
@@ -74,6 +75,8 @@ export interface SearchFeature {
   slowParses(ms: number): void;
   /** Run a Find a Morpheme search directly (for tests). */
   searchMorphemes(params: Api["search.morphemes"]["params"]): Promise<MorphemeSearchReply>;
+  /** What the Search view's picker is told: `searchMorphemes` without the Added stems. */
+  pickerMorphemes(params: Api["search.morphemes"]["params"]): Promise<MorphemeSearchReply>;
   /** Test only: seed and open the Search view's MorphemePicker dropdown for screenshots. */
   openMorphemePicker(params: Api["search.morphemes"]["params"] | undefined): void;
   /** Forgets the last search: its results, its places and its Problems. For a reload of the grammar (#327). */
@@ -526,6 +529,10 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       ...controller.state,
       ...(ws ? { ws } : {}),
       ...(abbrs ? { featureAbbreviations: abbrs } : {}),
+      // A failed search has no outcome to say it: the open project's stems do.
+      ...(controller.state.status === "error" && stemsInForce(deps.suppliedLexicon?.()) > 0
+        ? { addedStems: true as const }
+        : {}),
       ...(pickerSeed ? { picker: pickerSeed } : {}),
       resetKey,
       showFullFeatureNames: showFullFeatureNamesSetting(),
@@ -574,6 +581,12 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
     };
   }
 
+  async function pickerMorphemes(
+    params: Api["search.morphemes"]["params"],
+  ): Promise<MorphemeSearchReply> {
+    return withoutAddedStems(await searchMorphemes(params), deps.suppliedLexicon?.());
+  }
+
   function hydrateEntries(q: Api["search.entries"]["params"]): Api["search.entries"]["result"] {
     return entryChoices(deps.session.index, q, deps.suppliedLexicon?.());
   }
@@ -604,7 +617,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       return null;
     },
     "search.entries": (q) => hydrateEntries(q),
-    "search.morphemes": (params) => searchMorphemes(params),
+    "search.morphemes": (params) => pickerMorphemes(params),
     "entry.get": ({ id }) => deps.session.index?.entry(id),
     "occurrence.open": async ({ occurrence }) => {
       await open(occurrence);
@@ -898,6 +911,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       parseDelayMs = ms;
     },
     searchMorphemes,
+    pickerMorphemes,
     openMorphemePicker(params) {
       pickerSeed = params;
       void view?.webview.postMessage({ type: "vern.changed" } satisfies HostPush);

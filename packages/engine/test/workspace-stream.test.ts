@@ -4,6 +4,7 @@ import {
   type PanGlossEngine,
   type QueryAnswer,
   searchWorkspaceStream,
+  searchWorkspaceStreamRouted,
   vernacularFilter,
 } from "../src/index.ts";
 import { segmenter } from "./segmenter.ts";
@@ -257,5 +258,47 @@ describe("searchWorkspaceStream", () => {
     expect(hit?.wordform).toBe(GO);
     expect(hit?.occurrenceCount).toBe(150);
     expect(hit?.occurrences).toHaveLength(100);
+  });
+});
+
+describe("searchWorkspaceStream with Added stems (#592)", () => {
+  const run = async (addedStems: number | undefined) => {
+    const { engine } = fakeEngine();
+    const c = corpus({ noise: 0, tamil: 1 });
+    const r = await searchWorkspaceStream(
+      { engine, lexicon, ...(addedStems === undefined ? {} : { addedStems }) },
+      QUERY,
+      c.candidates,
+      { vernacular: tamilVern() },
+    );
+    if (!r.ok) throw new Error(r.error.message);
+    return r.value;
+  };
+
+  it("marks the outcome when the searched project has Added stems, and not otherwise", async () => {
+    expect((await run(2)).addedStems).toBe(true);
+    expect("addedStems" in (await run(0))).toBe(false);
+    expect("addedStems" in (await run(undefined))).toBe(false);
+  });
+
+  it("marks a routed search when any of its projects has them", async () => {
+    const { engine } = fakeEngine();
+    const c = corpus({ noise: 0, tamil: 2 });
+    const r = await searchWorkspaceStreamRouted(
+      {
+        catalog: [
+          { project: "plain", vernacular: ["en"] },
+          { project: "stems", vernacular: ["ta"] },
+        ],
+        sources: (file) => ({ default: /[\u0B80-\u0BFF]/.test(file.text) ? "ta" : "en" }),
+        depsFor: async (p) => ({
+          ok: true,
+          value: { engine, lexicon, addedStems: p === "stems" ? 1 : 0 },
+        }),
+      },
+      QUERY,
+      c.candidates,
+    );
+    expect(r.ok && r.value.addedStems).toBe(true);
   });
 });

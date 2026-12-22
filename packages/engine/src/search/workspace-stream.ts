@@ -195,7 +195,9 @@ async function runStream(
       omitted.oversize +
       omitted.overTotal;
     const first = lanes.values().next().value as Lane | undefined;
+    const addedStems = [...lanes.values()].some((l) => (l.deps.addedStems ?? 0) > 0);
     return {
+      ...(addedStems ? { addedStems: true as const } : {}),
       hits: listed,
       counts,
       deadlineSettled,

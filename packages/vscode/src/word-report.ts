@@ -97,7 +97,7 @@ export interface MorphemeSection {
     signal: AbortSignal,
     /** Told as the search goes (#282): words screened, then the survivors parsed. */
     onProgress?: (p: StreamProgress) => void,
-  ): Promise<Result<{ confirmed: MorphemeWord[]; maybe: number }>>;
+  ): Promise<Result<{ confirmed: MorphemeWord[]; maybe: number; addedStems?: true }>>;
 }
 
 /** What the word report's notification says while the morpheme search runs: the survivors parsed so far, once there are any. */
@@ -188,8 +188,10 @@ export function scopedScan(
 export function morphemeSectionOf(outcome: WorkspaceOutcome): {
   confirmed: MorphemeWord[];
   maybe: number;
+  addedStems?: true;
 } {
   return {
+    ...(outcome.addedStems ? { addedStems: true as const } : {}),
     confirmed: outcome.hits
       .filter((h) => h.answer === "confirmed")
       .map((h) => ({ word: h.wordform, count: h.occurrenceCount })),
@@ -295,7 +297,7 @@ export async function generateWordReport(
     if (!r.ok && r.error.code === "cancelled" && !input.incomplete)
       input.incomplete = "cancelled during the morpheme search";
     input.morpheme = r.ok
-      ? { query: opts.morpheme.query, confirmed: r.value.confirmed, maybe: r.value.maybe }
+      ? { query: opts.morpheme.query, ...r.value }
       : { query: opts.morpheme.query, skipped: r.error.message };
   }
   return {

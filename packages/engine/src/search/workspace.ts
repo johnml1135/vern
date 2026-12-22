@@ -9,6 +9,8 @@ import type { SearchCounts, SearchDeps } from "./search.ts";
 
 export interface WorkspaceDeps extends SearchDeps {
   lexicon: Lexicon;
+  /** How many Added stems this project's PanGloss was handed (`stemsInForce`). */
+  addedStems?: number;
   /** Also finds the words of the files (`segment`), with the grammar's own writing systems. */
   engine: Pick<PanGlossEngine, "analyze" | "readings" | "screen" | "state" | "segment">;
 }
@@ -61,6 +63,8 @@ export interface WorkspaceOutcome {
   tokens: SearchCounts;
   /** How far the confirming parses got (#221). */
   confirm: ConfirmOutcome;
+  /** A searched project has Added stems, whose words Search does not find (vern#592). */
+  addedStems?: true;
 }
 
 /** Searched and total of one kind: both distinct words and files. A total that is more than searched means the answer is partial. */

@@ -8,6 +8,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./added-stems-note": {
+      "types": "./src/added-stems-note.ts",
+      "default": "./src/added-stems-note.ts"
+    },
     "./spans": {
       "types": "./src/utf8-spans.ts",
       "default": "./src/utf8-spans.ts"

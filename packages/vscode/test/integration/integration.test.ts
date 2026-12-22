@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import {
   classPickerFromIndex,
+  exportSearch,
   extractFiles,
   ServeEngine,
   type SourceFile,
@@ -2678,6 +2679,77 @@ suite("vern integration on the tam sample", () => {
       else rmSync(rootsFile, { force: true });
       await vscode.commands.executeCommand("vscode.moveViews", {
         viewIds: stepAside,
+        destinationId: "workbench.view.extension.vern",
+      });
+    }
+  });
+
+  test("with an Added stem in force, Search says it does not find words built on it and does not offer it (vern#592)", async function () {
+    this.timeout(600_000);
+    // A made-up noun stem.
+    const stem = "ஞொகி";
+    const gloss = "zzprobe";
+    const rootsFile = join(m.workspace, ".pangloss", "roots.ta.json");
+    const before = existsSync(rootsFile) ? readFileSync(rootsFile) : undefined;
+    rmSync(rootsFile, { force: true });
+    const search = (query: string) =>
+      vscode.commands.executeCommand<ReturnType<VernApi["searchState"]>>("vern.searchMorphemes", {
+        query,
+      });
+    const offered = async (ask: VernApi["searchMorphemes"]) => {
+      const reply = await ask({ query: stem });
+      assert.strictEqual(reply.kind, "ok", JSON.stringify(reply));
+      return { forms: reply.outcome.rows.map((r) => r.form), addedStems: reply.addedStems };
+    };
+    const others = ["vern.words", "vern.rootFinder", "vern.buildWord"];
+    try {
+      const plain = await search(`entry:${m.entries.root}`);
+      assert.strictEqual(plain?.status, "done", JSON.stringify(plain?.error));
+      assert.strictEqual(plain.outcome?.addedStems, undefined, "no Added stem, no line");
+      assert.strictEqual((await search(gloss))?.addedStems, undefined);
+
+      const index = api.getIndex();
+      assert.ok(index);
+      const noun = classPickerFromIndex(index, "en").find((c) => c.label === "Noun");
+      assert.ok(noun?.signature.pos, "the sample has a Noun class");
+      await vscode.commands.executeCommand("vern.addRoot", {
+        stem,
+        gloss,
+        classId: noun.signature.pos.id,
+      });
+
+      const picker = await offered(api.searchPickerMorphemes);
+      assert.ok(!picker.forms.includes(stem), `the Search picker offers ${picker.forms.join()}`);
+      assert.strictEqual(picker.addedStems, true);
+      // PanGloss does list it, so the picker's answer is Vern's doing; Build a Word takes this list.
+      assert.ok((await offered(api.searchMorphemes)).forms.includes(stem));
+
+      const typed = await search(gloss);
+      assert.strictEqual(typed?.error?.code, "no_match", JSON.stringify(typed?.error));
+      assert.strictEqual(typed.addedStems, true, "the line is under 'Nothing matches'");
+
+      const state = await search(`entry:${m.entries.root}`);
+      assert.strictEqual(state?.status, "done", JSON.stringify(state?.error));
+      assert.ok(state.outcome, "an outcome");
+      assert.strictEqual(state.outcome.addedStems, true);
+      assert.match(
+        exportSearch(state.outcome, "tsv").split("\n")[0] ?? "",
+        /Words built on stems you added in Vern are not found by Search yet\.$/,
+      );
+
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.commands.executeCommand("vscode.moveViews", {
+        viewIds: others,
+        destinationId: "workbench.panel.markers",
+      });
+      await vscode.commands.executeCommand("workbench.action.closePanel");
+      await vscode.commands.executeCommand("vern.searchView.focus");
+      await takeScreenshot("search-added-stems", { theme: "both", settleMs: 3000 });
+    } finally {
+      if (before) writeFileSync(rootsFile, before);
+      else rmSync(rootsFile, { force: true });
+      await vscode.commands.executeCommand("vscode.moveViews", {
+        viewIds: others,
         destinationId: "workbench.view.extension.vern",
       });
     }

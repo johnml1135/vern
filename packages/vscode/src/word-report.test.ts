@@ -442,6 +442,12 @@ describe("morpheme section and cancel", () => {
     });
   });
 
+  it("carries the outcome's Added stems into the morpheme section (#592)", () => {
+    const outcome = { hits: [], addedStems: true } as unknown as WorkspaceOutcome;
+    expect(morphemeSectionOf(outcome).addedStems).toBe(true);
+    expect("addedStems" in morphemeSectionOf({ ...outcome, addedStems: undefined })).toBe(false);
+  });
+
   it("keeps the finished word report, marked incomplete, when the cancel lands in the morpheme search", async () => {
     const ctl = new AbortController();
     const r = await generateWordReport({

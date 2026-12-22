@@ -23,6 +23,7 @@ import {
   resolveConfig,
   ServeEngine,
   type ServeEngineOptions,
+  stemsInForce,
   type TextPolicyRequest,
   type WordListsRequest,
   type WorkspaceDeps,
@@ -406,7 +407,8 @@ export class EngineSession {
     const got = await this.#engineAndSnapshot(project);
     if (!got.ok) return got;
     if (!project || !lexicon) return noProject(`project ${project} is not open`);
-    return { ok: true, value: { engine: got.value.engine, lexicon } };
+    const addedStems = stemsInForce(this.#deps.lexiconOf?.(project));
+    return { ok: true, value: { engine: got.value.engine, lexicon, addedStems } };
   }
 
   /** A setting changed: drop the pool and snapshot; the next request builds afresh. */

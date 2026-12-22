@@ -764,24 +764,6 @@ describe("SearchView morpheme picker", () => {
     expect(p.onRun).toHaveBeenCalledWith("entry:GUID-1:MSA-1");
   });
 
-  it("choosing an Added stem (sup_* with no msaGuid) sets entry:<entryGuid> without restriction", async () => {
-    const supRow: LexiconSearchRow = {
-      entryGuid: "sup_added_1",
-      kind: "root",
-      form: "புது",
-      gloss: "new",
-      matchedField: "form",
-      matchedSpans: [],
-      score: 0,
-    };
-    const p = view({}, { onMorphemes: vi.fn(async () => okMorphemes([supRow])) });
-    fireEvent.change(screen.getByLabelText("Query"), { target: { value: "புது" } });
-    const list = await screen.findByRole("listbox");
-    fireEvent.click(within(list).getByRole("option"));
-    fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(p.onRun).toHaveBeenCalledWith("entry:sup_added_1");
-  });
-
   it("joins picked entries and free text with |, and a picked entry can be removed", async () => {
     const p = view({}, { onMorphemes: vi.fn(async () => okMorphemes()) });
     const input = screen.getByLabelText("Query");
@@ -938,5 +920,57 @@ describe("SearchView takes the cursor when its webview gains focus", () => {
   it("does not take focus on mount when the webview does not have it (startup restore)", () => {
     render(view());
     expect(document.activeElement).not.toBe(screen.getByRole("combobox", { name: "Query" }));
+  });
+});
+
+describe("SearchView with Added stems (#592)", () => {
+  const LINE = "Words built on stems you added in Vern are not found by Search yet.";
+  const done = (over: Partial<WorkspaceOutcome>) =>
+    view({ status: "done", query: "AV", outcome: { ...outcome, ...over } });
+
+  it("says so with the result when a searched project has them", () => {
+    done({ addedStems: true });
+    expect(screen.getByText(LINE)).toBeTruthy();
+  });
+
+  it("says nothing when there are none", () => {
+    done({});
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it("says so under a failed search, so 'nothing matches' does not deny an Added stem", () => {
+    const error = { code: "no_match", message: 'no analysis has the gloss "zzprobe"' };
+    view({ status: "error", query: "zzprobe", error, addedStems: true });
+    expect(screen.getByText(LINE)).toBeTruthy();
+    cleanup();
+    view({ status: "error", query: "zzprobe", error });
+    expect(screen.queryByText(LINE)).toBeNull();
+  });
+
+  it("says so under 'No morphemes match' in the picker only when there are Added stems", async () => {
+    for (const addedStems of [true, false]) {
+      const reply: MorphemeSearchReply = {
+        kind: "ok",
+        outcome: {
+          rows: [],
+          totalMatched: 0,
+          didYouMean: null,
+          counts: { kind: {}, category: {}, slot: {} },
+        },
+        ...(addedStems ? { addedStems: true as const } : {}),
+      };
+      view({}, { onMorphemes: vi.fn(async () => reply) });
+      fireEvent.change(screen.getByLabelText("Query"), { target: { value: "zz" } });
+      await screen.findByText("No morphemes match.", { exact: false });
+      expect(screen.queryByText(LINE) !== null).toBe(addedStems);
+      cleanup();
+    }
+  });
+
+  it("says PanGloss's grammar rules the No words out", () => {
+    done({});
+    expect(screen.getByRole("region", { name: "No" }).textContent).toContain(
+      "PanGloss's grammar rules these words out, so they are not listed",
+    );
   });
 });

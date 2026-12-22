@@ -5,6 +5,7 @@ import type {
   LexiconSearchRow,
   MatchedSpan,
 } from "@vern/engine";
+import { ADDED_STEMS_NOTE } from "@vern/engine/added-stems-note";
 import { utf8ByteLength, utf8SpansToUtf16 } from "@vern/engine/spans";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import {
@@ -667,7 +668,10 @@ export function MorphemePicker({
                 </button>
               ) : null}
               {rows.length === 0 ? (
-                <div className="vern-morpheme-empty">No morphemes match.</div>
+                <div className="vern-morpheme-empty">
+                  No morphemes match.
+                  {reply.addedStems ? <p>{ADDED_STEMS_NOTE}</p> : null}
+                </div>
               ) : (
                 <div id={listId} role="listbox" aria-label={label} className="vern-morpheme-list">
                   {rows.map((row, i) => {

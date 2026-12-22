@@ -1,7 +1,12 @@
-import type { Result, WorkspaceOutcome } from "@vern/engine";
+import type { LexiconDocument, Result, WorkspaceOutcome } from "@vern/engine";
 import type { Entry, WsInfo } from "@vern/fieldworks/types";
 import { describe, expect, it, vi } from "vitest";
-import { entryChoices, SearchController, type SearchRun } from "./search-controller.ts";
+import {
+  entryChoices,
+  SearchController,
+  type SearchRun,
+  withoutAddedStems,
+} from "./search-controller.ts";
 
 const outcome = (n: number): WorkspaceOutcome => ({
   hits: [],
@@ -373,5 +378,42 @@ describe("entryChoices", () => {
   it("is null, not empty, without an index, so the view can say no lexicon is loaded", () => {
     expect(entryChoices(undefined, { text: "ga" })).toBeNull();
     expect(entryChoices(undefined, { id: "g1" })).toBeNull();
+  });
+});
+
+describe("withoutAddedStems (#592)", () => {
+  const row = (entryGuid: string) => ({
+    entryGuid,
+    kind: "root" as const,
+    category: "n",
+    form: "ga",
+    matchedField: "form" as const,
+    matchedSpans: [],
+    score: 0,
+  });
+  const reply = {
+    kind: "ok" as const,
+    outcome: {
+      rows: [row("e-fieldworks"), row("pgl_added")],
+      totalMatched: 5,
+      didYouMean: null,
+      counts: { kind: { root: 5 }, category: { n: 5 }, slot: {} },
+    },
+  };
+  const lexicon = (state: string) =>
+    ({ entries: [{ id: "pgl_added", state }] }) as unknown as LexiconDocument;
+
+  it("leaves the Added stems out of the rows and their counts", () => {
+    const got = withoutAddedStems(reply, lexicon("active"));
+    if (got.kind !== "ok") throw new Error(got.kind);
+    expect(got.addedStems).toBe(true);
+    expect(got.outcome.rows.map((r) => r.entryGuid)).toEqual(["e-fieldworks"]);
+    expect(got.outcome.totalMatched).toBe(4);
+    expect(got.outcome.counts).toEqual({ kind: { root: 4 }, category: { n: 4 }, slot: {} });
+  });
+
+  it("leaves the reply alone when no Added stem is in force", () => {
+    expect(withoutAddedStems(reply, undefined)).toBe(reply);
+    expect(withoutAddedStems(reply, { entries: [] } as unknown as LexiconDocument)).toBe(reply);
   });
 });

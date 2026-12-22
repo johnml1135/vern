@@ -102,6 +102,15 @@ describe("exportSearch (#227)", () => {
     );
   });
 
+  it("says in the first line that Added stems are not searched, only when a searched project has them (#592)", () => {
+    const line = "Words built on stems you added in Vern are not found by Search yet.";
+    expect(exportNote({ ...whole, addedStems: true })).toBe(
+      `# Searched 9 of 9 words in 2 of 2 files. ${line}`,
+    );
+    expect(exportSearch({ hits: [], ...whole, addedStems: true }, "csv")).toContain(line);
+    expect(exportNote(whole)).not.toContain(line);
+  });
+
   it("keeps a form that starts with = + - or @ from being read as a spreadsheet formula (#284)", () => {
     const forms = ["=1+1", "+x", "-y", "@z", "ok-"];
     const hs = forms.map((wordform) => hit({ wordform }));
