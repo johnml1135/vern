@@ -100,6 +100,8 @@ no_letter = false
 ![With no_letter = false a number is marked in a Tamil note and listed in Problems](img/text-policy-numbers.light.png)
 ![The same in the dark theme](img/text-policy-numbers.dark.png)
 
+Gap: a number checked this way is described as having a letter the language does not use ([#577](https://github.com/johnml1135/vern/issues/577)).
+
 Morpheme Search is not affected: it never looks at a word with no letter.
 
 ## How the picture is made
@@ -124,4 +126,4 @@ Reads the "from" column to know why a form was or was not marked. Adds `'` as a 
 
 ### Academic
 
-Needs the same settings for every run of a count, and no longer sees dates and page numbers among the unknown words. The file is plain text next to the corpus, so it can be kept with the results. Works. Gap: the answer does not yet record the policy in force in an exported report.
+Needs the same settings for every run of a count. Dates and page numbers are not among the unknown words, as before; the Words view now says why one is Not decided, and `no_letter = false` in the file has them checked. The file is plain text next to the corpus, so it can be kept with the results. Works. Gap: the answer does not yet record the policy in force in an exported report.
