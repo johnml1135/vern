@@ -6,6 +6,7 @@ import {
   emptyWordListsToml,
   fieldWorksWordListDir,
   type PanGlossEngine,
+  parseWordListsToml,
   type Result,
   rootsPath,
   routedWordsInExtraction,
@@ -53,11 +54,12 @@ import type { SpellDictionaries } from "../spell-dictionaries.ts";
 import {
   changedWords,
   languageOfListFile,
+  listedWords,
   samePath,
   WordListStore,
   wordListsFilePath,
 } from "../spell-ignore.ts";
-import { importFieldWorksWords } from "../spell-import.ts";
+import { type ImportedWords, importFieldWorksWords } from "../spell-import.ts";
 import { keyboardShower } from "../spell-keyboard.ts";
 import { noticeGuessOnce } from "../spell-notices.ts";
 import {
@@ -179,6 +181,8 @@ export interface AcceptedShareEvent {
 }
 
 const SOURCE = "Vern spell";
+/** What became of a list handed to the running engines; `unasked`: none answered about it. */
+type ListPush = "taken" | "refused" | "unasked";
 export const IGNORE_COMMAND = "vern.spell.ignoreWord";
 export const SHOW_ANALYSIS_COMMAND = "vern.showAnalysis";
 export const ADD_WORD_COMMAND = "vern.spell.addWord";
@@ -396,11 +400,21 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     return spell;
   }
 
+  /** The documents the running serves hold for a language of the lists folder. */
+  function acceptedLists(root: string, tag: string | undefined): string[] {
+    const home = listsRoot();
+    if (!tag || !home || samePath(root) !== samePath(home)) return [];
+    return (deps.loadedEngines?.() ?? []).flatMap((e) => e.engine.acceptedWordList?.(tag) ?? []);
+  }
+
   async function ignoredWords(root: string, lang: string | undefined) {
     try {
-      // A refused file's words are not left out of the Words view. They are out of force only after a fresh start:
-      // a running PanGloss keeps the last good list (vern#587).
+      // What a running PanGloss took stays in force while it refuses a later text of the file, so that is what is
+      // read. A serve started since has no such list, and a refused file's words are then not in force.
       const tag = listTag(lang);
+      const taken = acceptedLists(root, tag);
+      if (taken.length > 0)
+        return new Set(taken.flatMap((d) => [...listedWords(parseWordListsToml(d))]));
       if (deps.listRefusals?.holds(wordListsFilePath(root, tag), await store.readRaw(root, tag)))
         return new Set<string>();
       return await store.listed(root, tag);
@@ -1019,33 +1033,39 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     tag: string | undefined,
     /** The person just changed the list: tell them of a refusal even if it was told before. */
     asked = false,
-  ): Promise<boolean> {
-    if (!tag) return true;
+  ): Promise<ListPush> {
+    if (!tag) return "unasked";
     const wanted = tag.toLowerCase();
     const up = (deps.loadedEngines?.() ?? []).filter((e) =>
       e.vernacular.some((v) => v.toLowerCase() === wanted),
     );
-    if (up.length === 0) return true;
+    if (up.length === 0) return "unasked";
     let document: string;
     try {
       document = await listsDocument(root, tag);
     } catch (e) {
       deps.log(`Vern spell: could not read the ${tag} word lists: ${(e as Error).message}`);
-      return true;
+      return "unasked";
     }
     const path = wordListsFilePath(root, tag);
     let refusal: string | undefined;
+    let failed = false;
     for (const { project, engine } of up) {
       const r = await engine.wordLists?.({ document });
       if (r && !r.ok && isListRefusal(r.error.code)) refusal = r.error.message;
+      if (!r?.ok) failed = true;
       if (r && !r.ok)
         deps.log(
           `Vern spell: PanGloss did not take the ${tag} word lists for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
         );
     }
-    if (refusal === undefined) deps.listRefusals?.taken(path);
-    else deps.listRefusals?.refused(path, document, refusal, asked);
-    return refusal === undefined;
+    if (refusal !== undefined) {
+      deps.listRefusals?.refused(path, document, refusal, asked);
+      return "refused";
+    }
+    if (failed) return "unasked";
+    deps.listRefusals?.taken(path);
+    return "taken";
   }
 
   /** Puts words on one list of a language in the lists folder, then hands the file to PanGloss. False when it could not be written. */
@@ -1066,7 +1086,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         );
       return false;
     }
-    if (!(await pushLists(root, tag, true))) return false;
+    if ((await pushLists(root, tag, true)) === "refused") return false;
     for (const word of words) ignoreChanged.fire(word);
     return true;
   }
@@ -1126,11 +1146,19 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         languages,
         store,
       });
+      // A list PanGloss refuses is said by `pushLists`, and is not counted as imported.
+      const taken: ImportedWords[] = [];
+      const unread: ImportedWords[] = [];
       for (const d of done) {
-        if (d.added > 0) await pushLists(root, d.lang);
+        const push = await pushLists(root, d.lang, true);
+        if (push === "refused") continue;
+        (push === "taken" ? taken : unread).push(d);
         for (const word of d.addedWords) ignoreChanged.fire(word);
       }
-      const added = done.reduce((n, d) => n + d.added, 0);
+      const countOf = (list: readonly ImportedWords[]) => {
+        const n = list.reduce((sum, d) => sum + d.added, 0);
+        return `${n} new word${n === 1 ? "" : "s"} from ${list.map((d) => d.file).join(", ")} into .pangloss/word-lists.<language>.toml.`;
+      };
       const kept = done.reduce((n, d) => n + d.keptIgnored, 0);
       const skipped = done.flatMap((d) => d.skipped);
       const notes = [
@@ -1145,13 +1173,18 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         void vscode.window.showInformationMessage(
           `Vern: no FieldWorks word list in ${dir} matches ${languages.join(", ") || "a project language"}.`,
         );
-      else if (done.length > 0)
-        void vscode.window.showInformationMessage(
-          [
-            `Vern: imported ${added} new word${added === 1 ? "" : "s"} from ${done.map((d) => d.file).join(", ")} into .pangloss/word-lists.<language>.toml.`,
-            ...notes,
-          ].join(" "),
-        );
+      else {
+        const said = [
+          ...(taken.length > 0 ? [`imported ${countOf(taken)}`] : []),
+          ...(unread.length > 0
+            ? [`wrote ${countOf(unread)} PanGloss has not taken them into use yet.`]
+            : []),
+        ];
+        if (said.length > 0)
+          void vscode.window.showInformationMessage(
+            [`Vern: ${said.join(" Vern also ")}`, ...notes].join(" "),
+          );
+      }
       for (const f of failed)
         void vscode.window.showErrorMessage(
           `Vern: could not import the FieldWorks words for ${f.lang} from ${dir}: ${f.message}`,
@@ -1282,17 +1315,27 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
   // A list file changed on disk (a hand edit, a pull, a delete): PanGloss is sent the file again, or an empty document
   // when it is gone. It dedupes (`changed: false`), so Vern's own write, which also lands here, costs nothing. The words
   // whose place changed are told to the Words view, as for Add word and Ignore word, so it reads their class again.
+  /** List files the person saved themselves (not autosave) and whose change has not arrived yet. */
+  const savedByPerson = new Set<string>();
+
   const listChanged = async (uri: vscode.Uri) => {
     const root = listsRoot();
     // A folder other than the lists folder is not what PanGloss holds.
     if (!root || samePath(dirname(dirname(uri.fsPath))) !== samePath(root)) return;
+    const asked = savedByPerson.delete(samePath(uri.fsPath));
     const tag = languageOfListFile(uri.fsPath);
+    // A file that is gone is no longer refused, also when no engine is up to be sent the empty list.
+    const gone = await store.readRaw(root, tag).then(
+      (text) => text === undefined,
+      () => false,
+    );
+    if (gone) deps.listRefusals?.taken(uri.fsPath);
     const read = () => store.load(root, tag).catch(() => undefined);
     const before = await read();
     store.invalidate(uri.fsPath);
     const after = await read();
     try {
-      await pushLists(root, tag);
+      await pushLists(root, tag, asked);
     } catch (e) {
       deps.log(`Vern spell: could not send a changed word list: ${(e as Error).message}`);
     }
@@ -1323,6 +1366,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       watcher.onDidChange((u) => void listChanged(u)),
       watcher.onDidCreate((u) => void listChanged(u)),
       watcher.onDidDelete((u) => void listChanged(u)),
+      vscode.workspace.onWillSaveTextDocument((e) => {
+        const key = samePath(e.document.uri.fsPath);
+        if (e.reason === vscode.TextDocumentSaveReason.Manual) savedByPerson.add(key);
+        else savedByPerson.delete(key);
+      }),
       deleteWatcher,
       deleteWatcher.onDidDelete((uri) => forgetUri(uri)),
     ];

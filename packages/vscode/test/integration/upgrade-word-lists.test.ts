@@ -144,4 +144,130 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
     assert.ok(existsSync(path));
     assert.deepStrictEqual(marked(), [manifest.wordList.misspelling], "the word stays marked");
   });
+
+  const list = (language: string, accepted: string, ignored = "") =>
+    `format = "pangloss-word-lists/v2"\nlanguage = "${language}"\naccepted = [${accepted}]\nignored = [${ignored}]\n`;
+  const REFUSED = /PanGloss did not take \.pangloss\/word-lists\.ta\.toml/;
+  /** Made-up: the French span is in no grammar's language, so only the word lists can say what the word is. */
+  const FRENCH = "brimolette";
+
+  const until = async (ok: () => boolean, what: string) => {
+    const deadline = Date.now() + 300_000;
+    while (!ok()) {
+      assert.ok(Date.now() < deadline, `timed out: ${what}`);
+      await sleep(200);
+    }
+  };
+
+  /** A serve started anew on the list as given, with the story checked so that it is up. */
+  const startOn = async (text: string): Promise<string> => {
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("vern.closeProject");
+    const path = seed("word-lists.ta.toml", text);
+    await sleep(1000);
+    await vscode.commands.executeCommand("notifications.clearAll");
+    await pick();
+    const story = await vscode.workspace.openTextDocument(
+      vscode.Uri.file(join(manifest.workspace, manifest.story.file)),
+    );
+    await vscode.window.showTextDocument(story);
+    await until(() => api.spellFindings(story.uri).length > 0, "the story is checked");
+    return path;
+  };
+
+  test("with delayed autosave a list that stays refused is warned about once", async () => {
+    const path = await startOn(list("ta", ""));
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(path));
+    await vscode.window.showTextDocument(doc);
+    const files = vscode.workspace.getConfiguration("files");
+    await files.update("autoSaveDelay", 200, vscode.ConfigurationTarget.Global);
+    await files.update("autoSave", "afterDelay", vscode.ConfigurationTarget.Global);
+    /** One pause while typing: the whole text changes, and autosave writes it. */
+    const type = async (text: string) => {
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), text);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      await until(() => !doc.isDirty, "autosave");
+    };
+    /** The log's latest refusal, with its time: the trace keeps only its last lines, so they cannot be counted. */
+    const lastRefusal = () =>
+      api
+        .outputTrace()
+        .filter((l) => l.includes("did not take the ta word lists"))
+        .at(-1);
+    try {
+      await type(list("ta", '"ab'));
+      await notice(REFUSED);
+      await vscode.commands.executeCommand("notifications.clearAll");
+      for (const half of ['"abc', '"abcd', '"abcde']) {
+        const before = lastRefusal();
+        await type(list("ta", half));
+        await until(() => lastRefusal() !== before, "PanGloss refuses the new text");
+      }
+      await sleep(1000);
+      assert.deepStrictEqual(await notices(REFUSED), [], "no second warning");
+      assert.match(api.statusText(), /\$\(warning\)/, "the status bar still says it");
+      await vscode.commands.executeCommand("notifications.hideList");
+      await takeScreenshot("keep-your-words-status", { settleMs: 500 });
+
+      await type(list("ta", '"abcde"'));
+      await until(() => !api.statusText().includes("$(warning)"), "the list is taken");
+      await type(list("ta", '"ab'));
+      await notice(REFUSED);
+    } finally {
+      await files.update("autoSave", undefined, vscode.ConfigurationTarget.Global);
+      await files.update("autoSaveDelay", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.files.revert");
+    }
+  });
+
+  test("the Words view keeps the words of the last list PanGloss took, until a fresh start", async () => {
+    const french = join(manifest.workspace, "stories", "french.fw.md");
+    writeFileSync(french, `[${FRENCH}]{lang=fr}\n`);
+    made.push(french);
+    const path = await startOn(list("ta", "", `"${FRENCH}"`));
+    const bucket = async (): Promise<string | undefined> => {
+      await vscode.commands.executeCommand("vern.words.focus");
+      await vscode.commands.executeCommand("vern.words.refresh");
+      await sleep(1000);
+      await until(
+        () => api.wordsScans().settled && api.wordsView().status === "done",
+        "the Words view",
+      );
+      return api
+        .wordsView()
+        .languages.flatMap((l) => l.groups)
+        .find((g) => g.words.some((w) => w.word === FRENCH))?.key;
+    };
+    assert.strictEqual(await bucket(), "ignored");
+
+    writeFileSync(path, list("ta", '"half'));
+    await notice(REFUSED);
+    assert.strictEqual(await bucket(), "ignored", "PanGloss keeps the last good list");
+
+    await startOn(list("ta", '"half'));
+    await notice(REFUSED);
+    assert.strictEqual(await bucket(), "other-language", "a new serve has no list");
+  });
+
+  test("an import whose list PanGloss refuses says why and claims no import", async () => {
+    const dics = join(manifest.workspace, "..", "fieldworks-words");
+    mkdirSync(dics, { recursive: true });
+    const dic = join(dics, "ta.dic");
+    writeFileSync(dic, "1\nbrimolette\n");
+    made.push(dic);
+    const path = await startOn(list("sw", ""));
+    await notice(REFUSED);
+    await vscode.commands.executeCommand("notifications.clearAll");
+    await setSetting("spell.fieldWorksWordLists", dics);
+    try {
+      await vscode.commands.executeCommand("vern.spell.importFieldWorksWords");
+      assert.match(await notice(REFUSED), /no spelling source holds that language/);
+      assert.match(readFileSync(path, "utf8"), /brimolette/, "the word is in the file");
+      await sleep(1000);
+      assert.deepStrictEqual(await notices(/imported \d+ new word/), []);
+    } finally {
+      await setSetting("spell.fieldWorksWordLists", "");
+    }
+  });
 });

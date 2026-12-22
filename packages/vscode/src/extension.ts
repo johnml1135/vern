@@ -321,7 +321,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const lexiconNotices = new LexiconNotices();
   const render = () => {
     if (!statusItem) return;
-    const v = statusView(loadedStates(), project(), lexiconNotices.list());
+    const v = statusView(loadedStates(), project(), lexiconNotices.list(), listRefusals.list());
     statusItem.text = v.text;
     statusItem.tooltip = v.tooltip;
     statusItem.show();
@@ -336,6 +336,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (picked === open) await vscode.window.showTextDocument(vscode.Uri.file(path));
     });
   });
+  listRefusals.onChange(render);
   /** The file each list document sent to a starting serve was read from, to name it in a refusal. */
   const listsSent = new Map<string, string>();
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
@@ -370,6 +371,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       if (!("document" in request) || !isListRefusal(error.code)) return;
       const path = listsSent.get(request.document);
       if (path) listRefusals.refused(path, request.document, error.message);
+    },
+    onWordListsTaken: (request) => {
+      const path = "document" in request ? listsSent.get(request.document) : undefined;
+      if (path) listRefusals.taken(path);
     },
     // The workspace's text policy for the project's languages, read fresh at every start too.
     textPolicyOf,
@@ -1032,6 +1037,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       resumeEngines: () => engineSession.resume(),
       forgetAnswers: async () => {
         for (const n of lexiconNotices.list()) lexiconNotices.forget(n.project);
+        listRefusals.clear();
         engineHint.recovered();
         await clearAnswersOf(closingCopy ?? "");
         analysis?.close();

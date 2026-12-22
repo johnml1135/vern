@@ -9,7 +9,7 @@ function make() {
 }
 
 describe("WordListRefusals", () => {
-  it("shows PanGloss's reason and the file once for each text of the file", () => {
+  it("shows PanGloss's reason and the file once while the file stays refused", () => {
     const { shown, refusals } = make();
     refusals.refused(path, "one", "not a single word");
     refusals.refused(path, "one", "not a single word");
@@ -17,6 +17,11 @@ describe("WordListRefusals", () => {
       "Vern: PanGloss did not take .pangloss/word-lists.ta.toml, so words in it may be marked until it is corrected: not a single word",
     ]);
     refusals.refused(path, "two", "given twice");
+    expect(shown).toHaveLength(1);
+    expect(refusals.list()).toEqual([{ path, reason: "given twice" }]);
+    refusals.taken(path);
+    expect(refusals.list()).toEqual([]);
+    refusals.refused(path, "three", "no");
     expect(shown).toHaveLength(2);
   });
 

@@ -147,6 +147,11 @@ export class EnginePool {
     return this.#entries.get(project)?.grammarId;
   }
 
+  /** The engine of a project the pool holds now, without starting or touching it. */
+  resident(project: string): PanGlossEngine | undefined {
+    return this.#entries.get(project)?.engine;
+  }
+
   stateOf(project: string): EngineState {
     return this.#entries.get(project)?.engine.state ?? { kind: "idle" };
   }
@@ -455,6 +460,10 @@ class PooledEngine implements PanGlossEngine {
         ? e.keyboardCostTable(request, opts)
         : Promise.resolve(fail("unsupported_op", "this engine has no keyboardCostTable")),
     );
+  }
+
+  acceptedWordList(language: string): string | undefined {
+    return this.#pool.resident(this.#project)?.acceptedWordList?.(language);
   }
 
   wordLists(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>> {

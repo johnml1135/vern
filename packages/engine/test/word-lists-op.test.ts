@@ -336,6 +336,60 @@ describe("ServeEngine wordLists", () => {
   });
 });
 
+describe("ServeEngine acceptedWordList", () => {
+  const refusal = {
+    type: "error",
+    code: "bad_request",
+    message: "not a single word",
+    language: "swh",
+  };
+
+  it("keeps the last document PanGloss took through a refusal, and none for a serve started since", async () => {
+    const good = doc("swh", ["kitabu"]);
+    const bad = doc("swh", ["kitabu", "mtu"]);
+    const path = transcript(
+      ["wordLists"],
+      [entry(good, result("swh", 1, 0, stamp("1"))), entry(bad, refusal)],
+    );
+    let onDisk: WordListsRequest[] = [{ document: good }];
+    const taken: WordListsRequest[] = [];
+    const e = engine({ wordLists: () => onDisk, onWordListsTaken: (r) => taken.push(r) });
+    expect(e.acceptedWordList("swh")).toBeUndefined();
+    await e.loadProject(path);
+    expect(taken).toEqual([{ document: good }]);
+    expect(e.acceptedWordList("SWH")).toBe(good);
+    expect((await e.wordLists({ document: bad })).ok).toBe(false);
+    expect(e.acceptedWordList("swh")).toBe(good);
+
+    onDisk = [{ document: bad }];
+    await e.dispose();
+    expect(e.acceptedWordList("swh")).toBeUndefined();
+    await e.loadProject(path);
+    expect(e.state.kind).toBe("ready");
+    expect(e.acceptedWordList("swh")).toBeUndefined();
+  });
+
+  it("is answered through the pool without starting a serve", async () => {
+    const made: FakeEngine[] = [];
+    const pool = new EnginePool({
+      create: () => {
+        const f = new FakeEngine({ analyses: {}, known: [] });
+        made.push(f);
+        return f;
+      },
+    });
+    const handle = pool.engine("/p");
+    expect(handle.acceptedWordList?.("swh")).toBeUndefined();
+    expect(made).toHaveLength(0);
+    await handle.wordLists?.({ document: doc("swh", ["a"]) });
+    expect(handle.acceptedWordList?.("swh")).toBe(doc("swh", ["a"]));
+    expect(new CachingEngine(made[0] as FakeEngine).acceptedWordList("swh")).toBe(
+      doc("swh", ["a"]),
+    );
+    await pool.dispose();
+  });
+});
+
 describe("FakeEngine wordLists", () => {
   const loadedFake = async (data: Partial<ConstructorParameters<typeof FakeEngine>[0]> = {}) => {
     const e = new FakeEngine({ analyses: {}, known: ["nyumba"], ...data });

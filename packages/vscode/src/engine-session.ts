@@ -91,6 +91,8 @@ export interface EngineSessionDeps {
   wordListsOf?(project: string): readonly WordListsRequest[];
   /** A project's serve did not take one of those lists (see `ServeEngineOptions.onWordListsRefused`). */
   onWordListsRefused?(request: WordListsRequest, error: EngineError): void;
+  /** A project's serve took one of those lists at its start. */
+  onWordListsTaken?(request: WordListsRequest): void;
   /**
    * The text policy (`.pangloss/text-policy.<language>.toml` of the workspace) a project's serve is handed at every
    * start, as `set` requests, when PanGloss lists `textPolicy`. Read fresh each time: nothing sent before is replayed. A
@@ -199,6 +201,11 @@ export class EngineSession {
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
             : {}),
           ...(d.wordListsOf ? { wordLists: () => d.wordListsOf?.(project) ?? [] } : {}),
+          ...(d.onWordListsTaken
+            ? {
+                onWordListsTaken: (request: WordListsRequest) => d.onWordListsTaken?.(request),
+              }
+            : {}),
           ...(d.onWordListsRefused
             ? {
                 onWordListsRefused: (request: WordListsRequest, error: EngineError) =>

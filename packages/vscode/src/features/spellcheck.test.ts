@@ -95,6 +95,7 @@ vi.mock("vscode", () => {
         dispose: () => ds.forEach((d) => void d.dispose()),
       }),
     },
+    TextDocumentSaveReason: { Manual: 1, AfterDelay: 2, FocusOut: 3 },
     DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
     Diagnostic: class {
       source?: string;
@@ -169,6 +170,7 @@ vi.mock("vscode", () => {
         h.state.nextMessagePick = undefined;
         return Promise.resolve(pick);
       },
+      showErrorMessage: async (m: string) => void h.state.messages.push(m),
       showWarningMessage: (m: string, ...buttons: string[]) => {
         h.state.warnings.push({ message: m, buttons });
         return Promise.resolve(undefined);
@@ -202,6 +204,7 @@ vi.mock("vscode", () => {
       onDidCloseTextDocument: h.on("close"),
       onDidDeleteFiles: h.on("deleteFiles"),
       onDidRenameFiles: h.on("renameFiles"),
+      onWillSaveTextDocument: h.on("willSave"),
       onDidChangeConfiguration: h.on("config"),
     },
   };
@@ -218,6 +221,18 @@ const memLists = vi.hoisted(() => ({
   refuseWrite: undefined as string | undefined,
 }));
 
+// What `pangloss import-fieldworks-words` merged into the lists, without a binary.
+const imports = vi.hoisted(() => ({
+  done: [] as { lang: string; file: string; added: number; addedWords: string[] }[],
+}));
+
+vi.mock("../spell-import.ts", () => ({
+  importFieldWorksWords: async () => ({
+    done: imports.done.map((d) => ({ ...d, total: d.added, keptIgnored: 0, skipped: [] })),
+    failed: [],
+  }),
+}));
+
 vi.mock("../spell-ignore.ts", () => ({
   wordListsFilePath: (root: string, lang?: string) =>
     `${root}/.pangloss/word-lists.${lang ?? "default"}.toml`,
@@ -225,7 +240,8 @@ vi.mock("../spell-ignore.ts", () => ({
     const m = /word-lists\.(.+)\.toml$/.exec(p);
     return m && m[1] !== "default" ? m[1] : undefined;
   },
-  listedWords: () => new Set<string>(),
+  listedWords: (l: { accepted: string[]; ignored: string[] }) =>
+    new Set([...l.accepted, ...l.ignored]),
   samePath: (p: string) => p,
   changedWords: (
     before?: { accepted: string[]; ignored: string[] },
@@ -405,6 +421,8 @@ async function setup(
     listRefusals?: WordListRefusals;
     /** No engine is up: `loadedEngines` is empty. */
     noLoadedEngines?: boolean;
+    /** The document the running engine last took. */
+    accepted?: () => string | undefined;
   } = {},
 ) {
   const engineChanged: (() => void)[] = [];
@@ -449,6 +467,7 @@ async function setup(
         },
       };
     },
+    acceptedWordList: () => opts.accepted?.(),
     segment: (req: SegmentRequest) => fakeSeg.segment(req),
     check: async (w: string[]) => {
       asks.check++;
@@ -538,6 +557,8 @@ async function setup(
     },
     log: (line: string) => void logs.push(line),
     defaultVernacular: () => opts.defaultLang ?? "en",
+    vernacularLanguages: () => [opts.defaultLang ?? "en"],
+    panglossBinary: async () => "/bin/pangloss",
     ...(opts.listRefusals ? { listRefusals: opts.listRefusals } : {}),
     loadedEngines: () =>
       opts.noLoadedEngines
@@ -1043,6 +1064,89 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
         ),
       );
       expect(await t.feature.ignoredWords("/ws", "en")).toEqual(new Set());
+    });
+
+    it("keeps the words of the document the running engine took, whatever the file holds now", async () => {
+      let accepted: string | undefined =
+        'format = "pangloss-word-lists/v2"\nlanguage = "en"\naccepted = ["kept"]\nignored = []\n';
+      const t = await setup(undefined, undefined, { accepted: () => accepted });
+      h.state.root = "/ws";
+      memLists.lists.set("en", { accepted: new Set(["typed"]), ignored: new Set() });
+      expect(await t.feature.ignoredWords("/ws", "en")).toEqual(new Set(["kept"]));
+      // Another folder's lists are not what PanGloss holds.
+      expect(await t.feature.ignoredWords("/other", "en")).toEqual(new Set(["typed"]));
+      accepted = undefined;
+      expect(await t.feature.ignoredWords("/ws", "en")).toEqual(new Set(["typed"]));
+    });
+
+    it("warns once while autosave sends new refused texts, and again after a save by the person", async () => {
+      const shownWarnings: string[] = [];
+      const t = await setup(undefined, undefined, {
+        wordListsError: { code: "bad_request", message: "half an entry" },
+        listRefusals: new WordListRefusals((m) => shownWarnings.push(m)),
+      });
+      h.state.root = "/ws";
+      const file = "/ws/.pangloss/word-lists.en.toml";
+      const save = async (word: string, reason: vscode.TextDocumentSaveReason) => {
+        memLists.lists.set("en", { accepted: new Set([word]), ignored: new Set() });
+        fire("willSave", { document: { uri: listFile(file) }, reason });
+        fire("watchChange", listFile(file));
+        await vi.advanceTimersByTimeAsync(10);
+      };
+      await save("a", vscode.TextDocumentSaveReason.AfterDelay);
+      await save("ab", vscode.TextDocumentSaveReason.AfterDelay);
+      await save("abc", vscode.TextDocumentSaveReason.FocusOut);
+      expect(t.wordLists).toHaveLength(3);
+      expect(shownWarnings).toHaveLength(1);
+      await save("abcd", vscode.TextDocumentSaveReason.Manual);
+      expect(shownWarnings).toHaveLength(2);
+      await save("abcde", vscode.TextDocumentSaveReason.AfterDelay);
+      expect(shownWarnings).toHaveLength(2);
+      // Deleted with no list to send: it is not refused any more, so a new refused file is news.
+      memLists.lists.clear();
+      fire("watchDelete", listFile(file));
+      await vi.advanceTimersByTimeAsync(10);
+      await save("z", vscode.TextDocumentSaveReason.AfterDelay);
+      expect(shownWarnings).toHaveLength(3);
+    });
+
+    describe("importing FieldWorks' added words", () => {
+      const run = async (opts: Parameters<typeof setup>[2]) => {
+        const t = await setup(undefined, undefined, opts);
+        h.state.root = "/ws";
+        h.state.config.fieldWorksWordLists = "/dics";
+        imports.done = [{ lang: "en", file: "en.dic", added: 2, addedWords: ["a", "b"] }];
+        h.state.messages.length = 0;
+        const told: string[] = [];
+        t.feature.onIgnoreChanged((w) => told.push(w));
+        await cmd("vern.spell.importFieldWorksWords")();
+        delete h.state.config.fieldWorksWordLists;
+        return { ...t, told };
+      };
+
+      it("says imported when PanGloss took the list", async () => {
+        const t = await run({});
+        expect(h.state.messages.join(" ")).toContain("imported 2 new words from en.dic");
+        expect(t.told).toEqual(["a", "b"]);
+      });
+
+      it("says why PanGloss did not take it, and claims no import", async () => {
+        const shownWarnings: string[] = [];
+        const t = await run({
+          wordListsError: { code: "bad_request", message: "no source holds en" },
+          listRefusals: new WordListRefusals((m) => shownWarnings.push(m)),
+        });
+        expect(shownWarnings).toEqual([expect.stringContaining("no source holds en")]);
+        expect(h.state.messages).toEqual([]);
+        expect(t.told).toEqual([]);
+      });
+
+      it("says written, not imported, when no engine is up to take it", async () => {
+        await run({ noLoadedEngines: true });
+        expect(h.state.messages.join(" ")).toContain("wrote 2 new words from en.dic");
+        expect(h.state.messages.join(" ")).toContain("has not taken them into use yet");
+        expect(h.state.messages.join(" ")).not.toContain("imported");
+      });
     });
 
     it("tells the person, and writes nothing, when the file is one PanGloss would refuse", async () => {

@@ -150,6 +150,10 @@ export class CachingEngine implements PanGlossEngine {
    * Word lists are read after PanGloss's verdict cache and are no part of a parse or a screen: nothing remembered here is
    * dropped for them.
    */
+  acceptedWordList(language: string): string | undefined {
+    return this.#inner.acceptedWordList?.(language);
+  }
+
   wordLists(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>> {
     return this.#inner.wordLists
       ? this.#inner.wordLists(request, opts)

@@ -410,6 +410,13 @@ export class FakeEngine implements PanGlossEngine {
     return undefined;
   }
 
+  /** The document taken for each language (lowercase). */
+  readonly #documents = new Map<string, string>();
+
+  acceptedWordList(language: string): string | undefined {
+    return this.#loaded ? this.#documents.get(language.toLowerCase()) : undefined;
+  }
+
   async wordLists(
     request: WordListsRequest,
     opts: RequestOptions = {},
@@ -448,6 +455,7 @@ export class FakeEngine implements PanGlossEngine {
         : formatWordListsToml(before.language, before.accepted, before.ignored) !== canonical;
     if (lists.accepted.length + lists.ignored.length === 0) this.#lists.delete(key);
     else this.#lists.set(key, lists);
+    if ("document" in request) this.#documents.set(key, request.document);
     const inputsStamp = this.#inputsStamp();
     if (this.#state.kind === "ready" && inputsStamp !== this.#state.inputsStamp)
       this.#set({ ...this.#state, inputsStamp });

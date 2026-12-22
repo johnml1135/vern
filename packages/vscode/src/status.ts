@@ -13,12 +13,8 @@ export interface LoadedState {
   state: EngineState;
 }
 
-const baseName = (path: string) =>
-  path
-    .replace(/\\/g, "/")
-    .split("/")
-    .pop()
-    ?.replace(/\.fwdata$/, "") ?? path;
+const fileName = (path: string) => path.replace(/\\/g, "/").split("/").pop() ?? path;
+const baseName = (path: string) => fileName(path).replace(/\.fwdata$/, "");
 
 function part(l: LoadedState): { icon: string; label: string; detail: string } {
   switch (l.state.kind) {
@@ -49,13 +45,17 @@ export function statusView(
   loaded: readonly LoadedState[],
   project: string | undefined,
   notices: readonly { project: string; message: string }[] = [],
+  refusedLists: readonly { path: string; reason: string }[] = [],
 ): StatusView {
   const base = statusBase(loaded, project);
-  if (notices.length === 0) return base;
+  if (notices.length === 0 && refusedLists.length === 0) return base;
   return {
     text: `${base.text} $(warning)`,
     tooltip: [
       ...notices.map((n) => `${baseName(n.project)}: PanGloss refused the roots: ${n.message}`),
+      ...refusedLists.map(
+        (l) => `PanGloss did not take .pangloss/${fileName(l.path)}: ${l.reason}`,
+      ),
       base.tooltip,
     ].join("\n"),
   };

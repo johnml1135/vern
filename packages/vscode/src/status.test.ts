@@ -12,6 +12,17 @@ describe("statusView lexicon notices", () => {
     expect(v.tooltip).toContain("Demo: PanGloss refused the roots: fingerprint mismatch");
     expect(statusView([], undefined, []).text).not.toContain("warning");
   });
+
+  it("keeps PanGloss's reason for a refused word list in the tooltip", () => {
+    const v = statusView(
+      [],
+      undefined,
+      [],
+      [{ path: "/w/.pangloss/word-lists.ta.toml", reason: "given twice" }],
+    );
+    expect(v.text).toContain("$(warning)");
+    expect(v.tooltip).toContain("PanGloss did not take .pangloss/word-lists.ta.toml: given twice");
+  });
 });
 
 describe("statusView", () => {

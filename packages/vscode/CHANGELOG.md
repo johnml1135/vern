@@ -2,6 +2,14 @@
 
 Releases are also listed, with generated notes, on the [GitHub releases page](https://github.com/johnml1135/vern/releases). Breaking changes (a renamed or removed setting or command) are called out under each version.
 
+## Unreleased
+
+When PanGloss does not take a word list:
+
+- Vern warns once while the file stays refused, so delayed autosave no longer raises a warning at each pause. The status bar shows a warning mark, and its tooltip has PanGloss's latest reason. A save you make yourself, such as Ctrl+S on an unsaved file, warns again.
+- While PanGloss still uses the list it took before, the Words view keeps those words too.
+- **Import FieldWorks Added Words** no longer says the words were imported when PanGloss did not take the list. With no grammar loaded, it says they were written and not yet in use.
+
 ## 0.5.0 (Preview)
 
 **Before you update:** your accepted and ignored words are not carried over, and the Grammar Guide is gone. Read "Breaking changes" below.

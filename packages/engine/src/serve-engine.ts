@@ -167,6 +167,8 @@ export interface ServeEngineOptions {
   onPackRefused?: (language: string | undefined, message: string) => void;
   /** A `wordLists` request PanGloss did not take after a start (the load still succeeds); the host shows it. */
   onWordListsRefused?: (request: WordListsRequest, error: EngineError) => void;
+  /** A `wordLists` request PanGloss took after a start. */
+  onWordListsTaken?: (request: WordListsRequest) => void;
 }
 
 /** The pack set and what is on disk for it: a changed language, prefix, or `.aff`/`.dic`/manifest stat differs. */
@@ -218,6 +220,8 @@ export class ServeEngine implements PanGlossEngine {
   readonly #opts: ServeEngineOptions;
   /** Without the `wordLists` option: the latest request PanGloss took, per language (lowercase), sent again to every serve started later. */
   readonly #wordLists = new Map<string, WordListsRequest>();
+  /** The document each language (lowercase) was last taken with, by the serve `client` alone. */
+  #held: { client: ServeClient; byLanguage: Map<string, string> } | undefined;
   /** The project `#wordLists` were sent to. */
   #wordListsOf: string | undefined;
 
@@ -450,6 +454,8 @@ export class ServeEngine implements PanGlossEngine {
         const answer = mapWordLists(await client.request("wordLists", { ...request }));
         if (!answer.ok) throw new ServeError(answer.error.code, answer.error.message);
         if (answer.value.inputsStamp !== undefined) stamp = answer.value.inputsStamp;
+        this.#hold(client, answer.value.language, request);
+        this.#opts.onWordListsTaken?.(request);
       } catch (e) {
         const error = asError(e);
         const why = error.reason ? ` (${error.reason})` : "";
@@ -954,6 +960,18 @@ export class ServeEngine implements PanGlossEngine {
     }
   }
 
+  acceptedWordList(language: string): string | undefined {
+    const held = this.#held;
+    if (!held || held.client !== this.#client || !held.client.alive) return undefined;
+    return held.byLanguage.get(language.toLowerCase());
+  }
+
+  #hold(client: ServeClient, language: string, request: WordListsRequest): void {
+    if (!("document" in request)) return;
+    if (this.#held?.client !== client) this.#held = { client, byLanguage: new Map() };
+    this.#held.byLanguage.set(language.toLowerCase(), request.document);
+  }
+
   async wordLists(
     request: WordListsRequest,
     opts: RequestOptions = {},
@@ -976,6 +994,7 @@ export class ServeEngine implements PanGlossEngine {
       const reply = await client.request("wordLists", { ...request }, requestOptions(opts));
       const mapped = mapWordLists(reply);
       if (mapped.ok && this.#client === client) {
+        this.#hold(client, mapped.value.language, request);
         // Kept per language, so a serve started later (a crash, an eviction) is sent the same lists.
         // With a host that supplies the files at every start (`wordLists` option) they are always read fresh, as the
         // lexicon is: a file edited or deleted while the serve was down must not be overwritten or brought back.

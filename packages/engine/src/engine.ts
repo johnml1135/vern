@@ -161,6 +161,11 @@ export interface PanGlossEngine {
    */
   wordLists?(request: WordListsRequest, opts?: RequestOptions): Promise<Result<WordListsReport>>;
   /**
+   * The `document` the serve running now last took for a language; undefined when none is running or it took none since
+   * it started. Never starts one.
+   */
+  acceptedWordList?(language: string): string | undefined;
+  /**
    * PanGloss serve op `textPolicy` (v0.48.0, #1460): reads (`get`), replaces (`set`, a `pangloss-text-policy/v1` document or
    * path) or removes (`clear`) the workspace layer of the session's text policy, and answers the merged policy with the
    * origin of each key. It holds one policy for the session: a document naming another `language` than the session's is

@@ -57,6 +57,11 @@ Save the file.
 
 ![A warning with PanGloss's reason for not taking the word list, and the button Open File](img/keep-your-words-refused.png)
 
+- The warning comes once while the file stays refused, also when autosave saves it at each pause while you type. The status bar keeps a warning mark until PanGloss takes the file; point at it to read PanGloss's latest reason. A save you make yourself warns again.
+- A grammar that was already loaded keeps using the list it took before, so those words stay unmarked and the Words view keeps them. A grammar loaded after that has no earlier list.
+
+![A list with an entry half typed, and the warning mark beside Vern in the status bar](img/keep-your-words-status.png)
+
 ## Who this is for
 
 ### Writer
@@ -69,5 +74,5 @@ Ana keeps the folder in version control. The new file is plain text, one word pe
 
 ### Gaps
 
-- A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line, and with delayed autosave it can come again at each pause while you type ([#587](https://github.com/johnml1135/vern/issues/587)).
+- A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line ([#587](https://github.com/johnml1135/vern/issues/587)).
 - There is no way to add many words at once without editing the file by hand ([#588](https://github.com/johnml1135/vern/issues/588)).
