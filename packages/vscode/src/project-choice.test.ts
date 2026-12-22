@@ -351,3 +351,15 @@ describe("the list for adding another project (#607)", () => {
     expect(h.listed[0]?.map((p) => p.name)).toEqual(["b"]);
   });
 });
+
+describe("a listed project that did not open (#607)", () => {
+  it("has a row to open it again, wherever it is, once", async () => {
+    const dir = tmp();
+    const a = touch(join(dir, "a", "a.fwdata"));
+    const elsewhere = join(tmp(), "gone.fwdata");
+    const h = harness({ pick: 1 });
+    const path = await chooseProject(input(h, { configured: dir, unopened: [a, elsewhere] }));
+    expect(h.listed[0]?.map((p) => p.name)).toEqual(["a", "gone"]);
+    expect(path).toBe(elsewhere);
+  });
+});

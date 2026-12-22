@@ -1957,70 +1957,90 @@ suite("vern integration on the tam sample", () => {
       Object.fromEntries(others.map((name) => [name, true])),
       vscode.ConfigurationTarget.Global,
     );
-    /** The words the Words view lists under a language, or under "No grammar" (no project). */
-    const listedWords = (grammar: boolean) =>
-      api
-        .wordsView()
-        .languages.filter((l) => (l.project !== undefined) === grammar)
-        .flatMap((l) => l.groups.flatMap((g) => g.words.map((w) => w.word)));
-    const wordsBecome = (grammar: boolean, what: string) =>
-      until(() => listedWords(grammar).includes(m.wordList.misspelling), what, 30_000);
-    await vscode.commands.executeCommand("vern.pickProject", { path: openCopy });
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(note));
-    await vscode.window.showTextDocument(doc);
-    await until(noGrammar, "no grammar for the second language", 60_000);
-    await vscode.commands.executeCommand("vern.words.focus");
-    await vscode.commands.executeCommand("vern.words.refresh");
-    await wordsBecome(false, "the second language under No grammar");
-    await takeScreenshot("add-project-no-grammar", { theme: "both", settleMs: 500 });
+    try {
+      /** The words the Words view lists under a language, or under "No grammar" (no project). */
+      const listedWords = (grammar: boolean) =>
+        api
+          .wordsView()
+          .languages.filter((l) => (l.project !== undefined) === grammar)
+          .flatMap((l) => l.groups.flatMap((g) => g.words.map((w) => w.word)));
+      const wordsBecome = (grammar: boolean, what: string) =>
+        until(() => listedWords(grammar).includes(m.wordList.misspelling), what, 30_000);
+      await vscode.commands.executeCommand("vern.pickProject", { path: openCopy });
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(note));
+      await vscode.window.showTextDocument(doc);
+      await until(noGrammar, "no grammar for the second language", 60_000);
+      await vscode.commands.executeCommand("vern.words.focus");
+      await vscode.commands.executeCommand("vern.words.refresh");
+      await wordsBecome(false, "the second language under No grammar");
+      await takeScreenshot("add-project-no-grammar", { theme: "both", settleMs: 500 });
 
-    const adding = vscode.commands.executeCommand("vern.addProject");
-    await takeScreenshot("add-project-list", { theme: "both", settleMs: 800 });
-    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
-    await adding;
-    assert.strictEqual(listed(), undefined, "a closed list writes nothing");
+      const adding = vscode.commands.executeCommand("vern.addProject");
+      await takeScreenshot("add-project-list", { theme: "both", settleMs: 800 });
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      await adding;
+      assert.strictEqual(listed(), undefined, "a closed list writes nothing");
 
-    await vscode.commands.executeCommand("vern.addProject", { path: second });
-    assert.deepStrictEqual(listed(), [second]);
-    await until(
-      () => api.spellFindings(doc.uri).length === 1,
-      "the second language to be checked",
-      60_000,
-    );
-    assert.deepStrictEqual(
-      api.spellFindings(doc.uri).map((f) => f.word),
-      [m.wordList.misspelling],
-    );
-    assert.strictEqual(api.extraProjects().length, 1);
-    await wordsBecome(true, "the Words view to check the second language (#613)");
-    assert.deepStrictEqual(listedWords(false), [], "no word is left under No grammar");
-    await takeScreenshot("add-project-checked", { theme: "both", settleMs: 500 });
-    await vscode.commands.executeCommand("vern.addProject", { path: second });
-    assert.deepStrictEqual(listed(), [second], "never written twice");
+      await vscode.commands.executeCommand("vern.addProject", { path: second });
+      assert.deepStrictEqual(listed(), [second]);
+      await until(
+        () => api.spellFindings(doc.uri).length === 1,
+        "the second language to be checked",
+        60_000,
+      );
+      assert.deepStrictEqual(
+        api.spellFindings(doc.uri).map((f) => f.word),
+        [m.wordList.misspelling],
+      );
+      assert.strictEqual(api.extraProjects().length, 1);
+      await wordsBecome(true, "the Words view to check the second language (#613)");
+      assert.deepStrictEqual(listedWords(false), [], "no word is left under No grammar");
+      await takeScreenshot("add-project-checked", { theme: "both", settleMs: 500 });
+      await vscode.commands.executeCommand("vern.addProject", { path: second });
+      assert.deepStrictEqual(listed(), [second], "never written twice");
 
-    // One that cannot be opened is not kept.
-    await vscode.commands.executeCommand("vern.addProject", { path: join(root, "gone.fwdata") });
-    await until(() => listed()?.length === 1, "the unopenable entry to be taken out", 30_000);
-    assert.deepStrictEqual(listed(), [second]);
-    await vscode.commands.executeCommand("notifications.clearAll");
+      // One that cannot be opened is not kept.
+      const written: number[] = [];
+      const writes = vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration("vern.grammarProjects")) written.push(listed()?.length ?? 0);
+      });
+      try {
+        await vscode.commands.executeCommand("vern.addProject", {
+          path: join(root, "gone.fwdata"),
+        });
+        // Written, then taken out again: two entries first, so a command that wrote nothing fails here.
+        await until(
+          () => written.includes(2) && listed()?.length === 1,
+          "the unopenable entry to be taken out",
+          30_000,
+        );
+      } finally {
+        writes.dispose();
+      }
+      assert.deepStrictEqual(listed(), [second]);
+      await vscode.commands.executeCommand("notifications.clearAll");
 
-    const removing = vscode.commands.executeCommand("vern.removeProject");
-    await takeScreenshot("remove-project-list", { theme: "both", settleMs: 500 });
-    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
-    await removing;
-    await vscode.commands.executeCommand("vern.removeProject", { path: second });
-    assert.strictEqual(listed(), undefined);
-    await until(noGrammar, "the second language to have no grammar again", 60_000);
-    await until(() => api.spellFindings(doc.uri).length === 0, "its marks to go", 30_000);
-    await wordsBecome(false, "the words back under No grammar");
-    await search.update("exclude", undefined, vscode.ConfigurationTarget.Global);
-
-    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
-    await setSetting("projectsFolder", undefined);
-    await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
-    if (!hadSettings) rmSync(workspaceSettings, { recursive: true, force: true });
-    rmSync(dir, { recursive: true, force: true });
-    rmSync(root, { recursive: true, force: true });
+      const removing = vscode.commands.executeCommand("vern.removeProject");
+      await takeScreenshot("remove-project-list", { theme: "both", settleMs: 500 });
+      await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+      await removing;
+      await vscode.commands.executeCommand("vern.removeProject", { path: second });
+      assert.strictEqual(listed(), undefined);
+      await until(noGrammar, "the second language to have no grammar again", 60_000);
+      await until(() => api.spellFindings(doc.uri).length === 0, "its marks to go", 30_000);
+      await wordsBecome(false, "the words back under No grammar");
+    } finally {
+      await search.update("exclude", undefined, vscode.ConfigurationTarget.Global);
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      await vscode.workspace
+        .getConfiguration("vern")
+        .update("grammarProjects", undefined, vscode.ConfigurationTarget.Workspace);
+      await setSetting("projectsFolder", undefined);
+      await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+      if (!hadSettings) rmSync(workspaceSettings, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
+    }
   });
   test("the fix command on a wrong-script row shows the places, then changes exactly them, unsaved (#538, recorded classify reply)", async () => {
     // PanGloss's reply for a word with a Cyrillic look-alike letter, recorded from the serve protocol's classify example. The

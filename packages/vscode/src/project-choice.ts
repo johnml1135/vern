@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { type BackupResult, listBackupProjects } from "./backup.ts";
+import { type BackupResult, comparable, listBackupProjects } from "./backup.ts";
 import { listProjects, type ProjectEntry } from "./projects.ts";
 
 // "Vern: Pick FieldWorks Project" lists the projects it finds; two more rows reach the rest (#226, #307): browse
@@ -82,6 +82,8 @@ export interface ChoiceInput {
   current: string | undefined;
   /** Project files left out of the list: the ones already open, when another is added (#607). */
   exclude?: readonly string[];
+  /** Listed projects that did not open: each has a row, so it can be tried again. */
+  unopened?: readonly string[];
   remember(folder: string): void | PromiseLike<void>;
   /** Unpacks a backup into `backups` (the host shows progress and a Cancel button). */
   openBackup(file: string): Promise<BackupResult>;
@@ -98,16 +100,25 @@ export async function chooseProject(input: ChoiceInput): Promise<string | undefi
     for (const p of await listProjects(dir)) samples.push({ ...p, sample: true });
   }
   const backups = await listBackupProjects(input.backups);
-  // Samples and backup copies follow the person's own projects; one already listed by a folder is one row, not two.
+  const unopened = (input.unopened ?? []).map((path) => ({
+    name: basename(path, ".fwdata"),
+    path,
+  }));
+  // Samples, backup copies and unopened ones follow the person's own projects; one already listed by a folder is one row, not two.
   const extras = (listed: readonly ProjectEntry[]) => {
     const seen = new Set(listed.map((p) => resolve(p.path)));
-    return [...samples, ...backups].filter((p) => !seen.has(resolve(p.path)));
+    return [...samples, ...backups, ...unopened].filter((p) => {
+      const key = resolve(p.path);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   };
   for (const folder of folders) {
     const projects = await listProjects(folder);
     if (projects.length > 0) return chosen(input, [...projects, ...extras(projects)]);
   }
-  if (samples.length + backups.length > 0) return chosen(input, extras([]));
+  if (samples.length + backups.length + unopened.length > 0) return chosen(input, extras([]));
   const message = folders[0]
     ? `Vern: no .fwdata projects under "${folders[0]}".`
     : "Vern: no FieldWorks projects folder is set.";
@@ -120,9 +131,10 @@ async function chosen(
   input: ChoiceInput,
   projects: readonly ProjectEntry[],
 ): Promise<string | undefined> {
-  const out = new Set((input.exclude ?? []).map((p) => resolve(p)));
+  const out = new Set(await Promise.all((input.exclude ?? []).map((p) => comparable(p))));
+  const keys = out.size ? await Promise.all(projects.map((p) => comparable(p.path))) : [];
   const picked = await input.ui.pick(
-    projects.filter((p) => !out.has(resolve(p.path))),
+    projects.filter((_, i) => !out.has(keys[i] ?? "")),
     input.current,
   );
   if (picked === BROWSE) return browse(input);

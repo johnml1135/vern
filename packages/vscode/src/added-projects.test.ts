@@ -1,5 +1,14 @@
+import { mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { AddedProjects, addedProjects, type ProjectListSetting } from "./added-projects.ts";
+import {
+  AddedProjects,
+  addedProjects,
+  addProject,
+  addsEntry,
+  type ProjectListSetting,
+} from "./added-projects.ts";
 
 function setting(start: { global?: string[]; workspace?: string[] } = {}, folder = true) {
   const value = { ...start };
@@ -15,13 +24,16 @@ function setting(start: { global?: string[]; workspace?: string[] } = {}, folder
 }
 
 describe("the added FieldWorks projects (#607)", () => {
-  it("adds to the workspace when a folder is open, keeping the entries that are there", async () => {
-    const s = setting({ global: ["/p/a.fwdata"] });
-    expect(await s.added.add("/p/b.fwdata", "/p/c.fwdata")).toBe("added");
-    expect(s.value).toEqual({
-      global: ["/p/a.fwdata"],
-      workspace: ["/p/a.fwdata", "/p/b.fwdata"],
-    });
+  it("adds to the list in force, never copying the user's list into the workspace", async () => {
+    const user = setting({ global: ["/p/a.fwdata"] });
+    expect(await user.added.add("/p/b.fwdata", "/p/c.fwdata")).toBe("added");
+    expect(user.value).toEqual({ global: ["/p/a.fwdata", "/p/b.fwdata"] });
+    const workspace = setting({ global: ["/p/a.fwdata"], workspace: [] });
+    await workspace.added.add("/p/b.fwdata", undefined);
+    expect(workspace.value).toEqual({ global: ["/p/a.fwdata"], workspace: ["/p/b.fwdata"] });
+    const neither = setting({ global: [] });
+    await neither.added.add("/p/b.fwdata", undefined);
+    expect(neither.value).toEqual({ global: [], workspace: ["/p/b.fwdata"] });
   });
 
   it("adds to the user settings when no folder is open", async () => {
@@ -37,6 +49,49 @@ describe("the added FieldWorks projects (#607)", () => {
     expect(s.value).toEqual({ workspace: ["/p/a.fwdata"] });
   });
 
+  it("compares paths with links resolved", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vern-added-"));
+    writeFileSync(join(dir, "a.fwdata"), "<x/>");
+    symlinkSync(dir, join(dir, "link"));
+    const s = setting({ workspace: [join(dir, "a.fwdata")] });
+    expect(await s.added.add(join(dir, "link", "a.fwdata"), undefined)).toBe("already");
+    expect(await addedProjects([join(dir, "link", "a.fwdata")], join(dir, "a.fwdata"))).toEqual([]);
+  });
+
+  it("takes out both of two entries that fail, and leaves no setting where there was none", async () => {
+    const s = setting();
+    await s.added.add("/p/x.fwdata", undefined);
+    await s.added.add("/p/y.fwdata", undefined);
+    await Promise.all([s.added.failed("/p/x.fwdata"), s.added.failed("/p/y.fwdata")]);
+    expect(s.value).toEqual({});
+  });
+
+  it("writes nothing when the failed entry is already gone", async () => {
+    const s = setting({ global: ["/p/a.fwdata"], workspace: ["/p/b.fwdata"] });
+    await s.added.add("/p/bad.fwdata", undefined);
+    delete s.value.workspace;
+    await s.added.failed("/p/bad.fwdata");
+    expect(s.value).toEqual({ global: ["/p/a.fwdata"] });
+  });
+
+  it("forgets an entry the settings refused to take", async () => {
+    let refuse = true;
+    const value: { workspace?: string[] } = {};
+    const added = new AddedProjects({
+      inspect: () => ({ ...value }),
+      hasWorkspace: () => true,
+      write: async (_scope, next) => {
+        if (refuse) throw new Error("settings.json has unsaved changes");
+        value.workspace = next ?? [];
+      },
+    });
+    await expect(added.add("/p/b.fwdata", undefined)).rejects.toThrow("unsaved");
+    refuse = false;
+    value.workspace = ["/p/b.fwdata"];
+    await added.failed("/p/b.fwdata");
+    expect(value.workspace).toEqual(["/p/b.fwdata"]);
+  });
+
   it("takes out an entry it just wrote when that project cannot be opened", async () => {
     const s = setting({ global: ["/p/a.fwdata"] });
     await s.added.add("/p/bad.fwdata", undefined);
@@ -48,15 +103,15 @@ describe("the added FieldWorks projects (#607)", () => {
     const s = setting({ workspace: ["/p/old.fwdata"] });
     await s.added.failed("/p/old.fwdata");
     await s.added.add("/p/b.fwdata", undefined);
-    expect(s.added.opened("/p/b.fwdata")).toBe(true);
-    expect(s.added.opened("/p/b.fwdata")).toBe(false);
+    expect(s.added.opened("/p/b.fwdata")).toBe("workspace");
+    expect(s.added.opened("/p/b.fwdata")).toBeUndefined();
     await s.added.failed("/p/b.fwdata");
     expect(s.value).toEqual({ workspace: ["/p/old.fwdata", "/p/b.fwdata"] });
   });
 
-  it("lists the added ones without the chosen project", () => {
+  it("lists the added ones without the chosen project", async () => {
     expect(
-      addedProjects(["/p/a.fwdata", " ", "/p/c.fwdata", "/p/./a.fwdata"], "/p/c.fwdata"),
+      await addedProjects(["/p/a.fwdata", " ", "/p/c.fwdata", "/p/./a.fwdata"], "/p/c.fwdata"),
     ).toEqual(["/p/a.fwdata"]);
   });
 
@@ -75,5 +130,67 @@ describe("the added FieldWorks projects (#607)", () => {
     const s = setting({ global: ["/p/a.fwdata"], workspace: ["/p/a.fwdata"] });
     await s.added.remove("/p/a.fwdata");
     expect(s.value).toEqual({ global: ["/p/a.fwdata"], workspace: [] });
+  });
+});
+
+describe("Add Another FieldWorks Project (#607)", () => {
+  function host(state: { chosen?: string; listed?: string[]; open?: string[]; pick?: string }) {
+    const calls: unknown[] = [];
+    return {
+      calls,
+      host: {
+        isChosen: () => state.chosen !== undefined,
+        chosen: () => state.chosen,
+        pickProject: async () => {
+          calls.push("pick project");
+          return undefined;
+        },
+        listed: () => state.listed ?? [],
+        open: () => state.open ?? [],
+        choose: async (exclude: string[], unopened: string[]) => {
+          calls.push({ exclude, unopened });
+          return state.pick;
+        },
+        retry: () => void calls.push("retry"),
+        say: (m: string) => void calls.push(m),
+      },
+    };
+  }
+
+  it("is Pick with no project chosen, as after Close, and writes nothing", async () => {
+    const s = setting({ workspace: ["/p/a.fwdata"] });
+    const h = host({});
+    await addProject(h.host, s.added, "/p/b.fwdata");
+    expect(h.calls).toEqual(["pick project"]);
+    expect(s.value).toEqual({ workspace: ["/p/a.fwdata"] });
+  });
+
+  it("tries a listed project that did not open again, without a second entry", async () => {
+    const list = ["/p/a.fwdata", "/p/bad.fwdata"];
+    const s = setting({ workspace: list });
+    const h = host({
+      chosen: "/p/c.fwdata",
+      listed: list,
+      open: ["/p/a.fwdata"],
+      pick: "/p/bad.fwdata",
+    });
+    expect(await addProject(h.host, s.added)).toBe("/p/bad.fwdata");
+    expect(h.calls).toEqual([
+      { exclude: ["/p/c.fwdata", "/p/a.fwdata"], unopened: ["/p/bad.fwdata"] },
+      "retry",
+    ]);
+    expect(s.value).toEqual({ workspace: list });
+  });
+
+  it("says an open project is already open", async () => {
+    const s = setting({ workspace: ["/p/a.fwdata"] });
+    const h = host({ chosen: "/p/c.fwdata", listed: ["/p/a.fwdata"], open: ["/p/a.fwdata"] });
+    await addProject(h.host, s.added, "/p/a.fwdata");
+    expect(h.calls).toEqual(["Vern: a is already open."]);
+  });
+
+  it("knows a removal from an addition", () => {
+    expect(addsEntry(["/a", "/b"], ["/a"])).toBe(false);
+    expect(addsEntry(["/a"], ["/a", "/b"])).toBe(true);
   });
 });

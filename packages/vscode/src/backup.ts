@@ -359,7 +359,10 @@ export async function listUnpackedBackups(root: string): Promise<UnpackedBackup[
 }
 
 /** A path as one comparable string: absolute, links resolved where the file exists, case folded on Windows. */
-async function comparable(path: string, platform: NodeJS.Platform): Promise<string> {
+export async function comparable(
+  path: string,
+  platform: NodeJS.Platform = process.platform,
+): Promise<string> {
   const p = platform === "win32" ? win32 : posix;
   let out = p.resolve(path);
   // A real path only on this machine's own platform (a faked platform has no such files).

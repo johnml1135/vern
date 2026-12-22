@@ -29,7 +29,13 @@ import type {
   SelectionState,
 } from "@vern/ui/host";
 import * as vscode from "vscode";
-import { AddedProjects, addedProjects, type ProjectListSetting } from "./added-projects.ts";
+import {
+  AddedProjects,
+  addProject as addAnotherProject,
+  addedProjects,
+  addsEntry,
+  type ProjectListSetting,
+} from "./added-projects.ts";
 import type { StemStoreDeps } from "./added-stems.ts";
 import {
   anyInside,
@@ -346,6 +352,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   const added = new AddedProjects(grammarSetting);
   /** The added projects the setting names, closed workspace or not: what "Remove" lists. */
+  const settingRefused = (e: unknown) =>
+    void vscode.window.showErrorMessage(
+      `Vern: cannot change the setting vern.grammarProjects: ${String(e)}`,
+    );
   const addedNow = () =>
     addedProjects(
       vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [],
@@ -498,9 +508,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       const handle = await openProject(source, { cacheDir: context.globalStorageUri.fsPath });
       const index = await ProjectIndex.build(handle.cachedPath, indexOptions);
       reportLoadProblems(basename(source), [...handle.problems, ...index.problems()], problemSink);
-      if (added.opened(source))
+      const scope = added.opened(source);
+      if (scope)
         void vscode.window.showInformationMessage(
-          `Vern: added ${basename(source, ".fwdata")}. Vern now uses it too, for its own languages.`,
+          `Vern: added ${basename(source, ".fwdata")}. Vern now uses it too, for its own languages.` +
+            (scope === "global" ? " It is in your user settings, so every window uses it." : ""),
         );
       return { handle, index };
     },
@@ -511,7 +523,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       void vscode.window.showErrorMessage(
         `Vern: cannot open grammar project "${source}": ${String(e)}`,
       );
-      void added.failed(source);
+      void added.failed(source).catch(settingRefused);
     },
   });
 
@@ -1071,10 +1083,8 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     const wasRunning = scoped.running;
     scoped.update(isChosen());
     void vscode.commands.executeCommand("setContext", "vern.projectChosen", isChosen());
-    void vscode.commands.executeCommand(
-      "setContext",
-      "vern.hasAddedProjects",
-      addedNow().length > 0,
+    void addedNow().then((list) =>
+      vscode.commands.executeCommand("setContext", "vern.hasAddedProjects", list.length > 0),
     );
     if (scoped.running && !wasRunning) {
       sweepBackups();
@@ -1102,13 +1112,16 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     }
   };
   resync();
+  const settingList = () =>
+    vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
+  let seenList = settingList();
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern.grammarProjects")) {
         // Once per change, never at start: a closed workspace ignores the list, so say why nothing happened (#494).
-        const listed =
-          vscode.workspace.getConfiguration("vern").get<string[]>("grammarProjects") ?? [];
-        if (closed() && listed.some((p) => p.trim() !== ""))
+        const before = seenList;
+        seenList = settingList();
+        if (closed() && addsEntry(before, seenList))
           void vscode.window
             .showInformationMessage(
               "Vern: the project is closed, so your added FieldWorks projects are not used. Pick a project to use them.",
@@ -1174,30 +1187,33 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   /**
    * "Vern: Add Another FieldWorks Project" (#607): the list of Pick FieldWorks Project without the open ones. Only the
-   * setting is written; the settings listener opens the project. With no project chosen (a closed workspace too) it is
-   * Pick FieldWorks Project. `{ path }` skips the list, for tests.
+   * setting is written; the settings listener opens the project. `{ path }` skips the list, for tests.
    */
   async function addProject(arg?: { path?: string }): Promise<string | undefined> {
-    if (!isChosen())
-      return vscode.commands.executeCommand<string | undefined>("vern.pickProject", arg);
-    const chosen = project();
-    const path =
-      arg?.path ??
-      (await chooseProject({
-        ...(await projectChoiceInput(addProjectUi)),
-        exclude: [...(chosen ? [chosen] : []), ...listedProjects()],
-      }));
-    if (!path) return undefined;
-    if ((await added.add(path, chosen)) === "added") return path;
-    void vscode.window.showInformationMessage(
-      `Vern: ${basename(path, ".fwdata")} is already open.`,
-    );
-    return undefined;
+    return addAnotherProject(
+      {
+        isChosen,
+        chosen: project,
+        pickProject: () =>
+          vscode.commands.executeCommand<string | undefined>("vern.pickProject", arg),
+        listed: listedProjects,
+        open: () => extraProjects.map((p) => p.source),
+        choose: async (exclude, unopened) =>
+          chooseProject({ ...(await projectChoiceInput(addProjectUi)), exclude, unopened }),
+        retry: resync,
+        say: (message) => void vscode.window.showInformationMessage(message),
+      },
+      added,
+      arg?.path,
+    ).catch((e: unknown) => {
+      settingRefused(e);
+      return undefined;
+    });
   }
 
   /** "Vern: Remove a FieldWorks Project": takes an added project out of the setting. `{ path }` skips the list. */
   async function removeProject(arg?: { path?: string }): Promise<string | undefined> {
-    const listed = addedNow();
+    const listed = await addedNow();
     if (listed.length === 0) {
       void vscode.window.showInformationMessage(
         "Vern: there is no added FieldWorks project to remove.",
@@ -1213,7 +1229,12 @@ export function activate(context: vscode.ExtensionContext): VernApi {
         )
       )?.path;
     if (!path) return undefined;
-    await added.remove(path);
+    try {
+      await added.remove(path);
+    } catch (e) {
+      settingRefused(e);
+      return undefined;
+    }
     return path;
   }
 

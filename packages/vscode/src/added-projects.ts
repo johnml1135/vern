@@ -1,4 +1,5 @@
-import { resolve } from "node:path";
+import { basename } from "node:path";
+import { comparable } from "./backup.ts";
 
 // The projects a person added beside the chosen one (`vern.grammarProjects`, #607). Only the setting changes; the
 // extension's settings listener opens and lets go of the projects. Pure of `vscode`: the host passes the setting.
@@ -13,23 +14,45 @@ export interface ProjectListSetting {
   write(scope: SettingScope, value: string[] | undefined): PromiseLike<void>;
 }
 
-const same = (a: string, b: string | undefined) => b !== undefined && resolve(a) === resolve(b);
+const same = async (a: string, b: string | undefined) =>
+  b !== undefined && (await comparable(a)) === (await comparable(b));
+
+/** The entry of `list` that names the same file as `path`. */
+async function find(list: readonly string[], path: string): Promise<string | undefined> {
+  for (const p of list) if (await same(p, path)) return p;
+  return undefined;
+}
 
 /** The listed projects that were added: every entry but the chosen one, each once. */
-export function addedProjects(listed: readonly string[], chosen: string | undefined): string[] {
+export async function addedProjects(
+  listed: readonly string[],
+  chosen: string | undefined,
+): Promise<string[]> {
   const out: string[] = [];
   for (const p of listed)
-    if (p.trim() !== "" && !same(p, chosen) && !out.some((o) => same(o, p))) out.push(p);
+    if (p.trim() !== "" && !(await same(p, chosen)) && !(await find(out, p))) out.push(p);
   return out;
 }
 
+/** Whether a change of the list brought an entry in, so a removal alone is not answered. */
+export const addsEntry = (before: readonly string[], now: readonly string[]) =>
+  now.some((p) => p.trim() !== "" && !before.includes(p));
+
 export class AddedProjects {
   readonly #setting: ProjectListSetting;
-  /** Entries `add` wrote that have not opened yet, with what the written scope held before. */
-  readonly #pending = new Map<string, { scope: SettingScope; before: string[] | undefined }>();
+  /** Entries `add` wrote that have not opened yet: the scope written, and whether it held no setting before. */
+  readonly #pending = new Map<string, { scope: SettingScope; absent: boolean }>();
+  #takingBack: Promise<void> = Promise.resolve();
 
   constructor(setting: ProjectListSetting) {
     this.#setting = setting;
+  }
+
+  /** The scope of the list in force: the workspace's, else the user's when it has entries, else neither. */
+  #inForce(): SettingScope | undefined {
+    const { global, workspace } = this.#setting.inspect();
+    if (workspace !== undefined) return "workspace";
+    return global?.length ? "global" : undefined;
   }
 
   #listed(): string[] {
@@ -37,43 +60,98 @@ export class AddedProjects {
     return workspace ?? global ?? [];
   }
 
+  /** Writes `path` to the list in force, unless it is the chosen project or in the list already. */
   async add(path: string, chosen: string | undefined): Promise<"added" | "already"> {
     const listed = this.#listed();
-    if (same(path, chosen) || listed.some((p) => same(path, p))) return "already";
-    const scope = this.#setting.hasWorkspace() ? "workspace" : "global";
+    if ((await same(path, chosen)) || (await find(listed, path))) return "already";
+    const scope = this.#inForce() ?? (this.#setting.hasWorkspace() ? "workspace" : "global");
+    const before = this.#setting.inspect()[scope];
+    const absent =
+      before === undefined ||
+      [...this.#pending.values()].some((w) => w.scope === scope && w.absent);
     // Before the write: the settings listener may try to open the project before the write resolves.
-    this.#pending.set(path, { scope, before: this.#setting.inspect()[scope] });
-    await this.#setting.write(scope, [...listed, path]);
+    this.#pending.set(path, { scope, absent });
+    try {
+      await this.#setting.write(scope, [...listed, path]);
+    } catch (e) {
+      this.#pending.delete(path);
+      throw e;
+    }
     return "added";
   }
 
-  /** `source` opened: true when `add` had just written it. */
-  opened(source: string): boolean {
-    return this.#pending.delete(source);
+  /** `source` opened: the scope `add` had just written it to, else undefined. */
+  opened(source: string): SettingScope | undefined {
+    const scope = this.#pending.get(source)?.scope;
+    this.#pending.delete(source);
+    return scope;
   }
 
-  /** `source` could not be opened: an entry `add` had just written is taken out again. */
-  async failed(source: string): Promise<void> {
-    const wrote = this.#pending.get(source);
-    if (!wrote) return;
-    this.#pending.delete(source);
-    const { global, workspace } = this.#setting.inspect();
-    const now = (wrote.scope === "workspace" ? workspace : global) ?? [];
-    const rest = now.filter((p) => p !== source);
-    const inherited = wrote.scope === "workspace" ? (global ?? []) : [];
-    const untouched =
-      wrote.before === undefined &&
-      rest.length === inherited.length &&
-      rest.every((p, i) => p === inherited[i]);
-    await this.#setting.write(wrote.scope, untouched ? undefined : rest);
+  /** `source` could not be opened: an entry `add` had just written is taken out again, and only that one. */
+  failed(source: string): Promise<void> {
+    // One at a time: a second failure must read what the first one wrote.
+    const run = this.#takingBack.then(async () => {
+      const wrote = this.#pending.get(source);
+      if (!wrote) return;
+      this.#pending.delete(source);
+      const now = this.#setting.inspect()[wrote.scope];
+      if (!now?.includes(source)) return;
+      const rest = now.filter((p) => p !== source);
+      await this.#setting.write(wrote.scope, rest.length === 0 && wrote.absent ? undefined : rest);
+    });
+    this.#takingBack = run.catch(() => undefined);
+    return run;
   }
 
   async remove(path: string): Promise<void> {
     const { global, workspace } = this.#setting.inspect();
     const scope = workspace !== undefined ? "workspace" : "global";
-    const rest = this.#listed().filter((p) => !same(p, path));
+    const rest: string[] = [];
+    for (const p of this.#listed()) if (!(await same(p, path))) rest.push(p);
     // An empty workspace list is kept only where removing it would bring the user's own list back.
     const drop = rest.length === 0 && (scope === "global" || !global?.length);
     await this.#setting.write(scope, drop ? undefined : rest);
   }
+}
+
+export interface AddHost {
+  /** A project is chosen: false with none, and after Close. */
+  isChosen(): boolean;
+  chosen(): string | undefined;
+  /** Pick FieldWorks Project. */
+  pickProject(): PromiseLike<string | undefined>;
+  listed(): readonly string[];
+  /** The sources of the added projects that are open. */
+  open(): readonly string[];
+  /** The list of projects, without `exclude`, and with a row for each of `unopened`. */
+  choose(exclude: string[], unopened: string[]): Promise<string | undefined>;
+  /** Opens the listed projects that are not open. */
+  retry(): void;
+  say(message: string): void;
+}
+
+/**
+ * "Add Another FieldWorks Project" (#607). With no project chosen it is Pick. A project that is listed but did not
+ * open is tried again and not written twice.
+ */
+export async function addProject(
+  host: AddHost,
+  added: AddedProjects,
+  given?: string,
+): Promise<string | undefined> {
+  if (!host.isChosen()) return host.pickProject();
+  const chosen = host.chosen();
+  const open = [...(chosen ? [chosen] : []), ...host.open()];
+  const unopened: string[] = [];
+  for (const p of await addedProjects(host.listed(), chosen))
+    if (!(await find(open, p))) unopened.push(p);
+  const path = given ?? (await host.choose(open, unopened));
+  if (!path) return undefined;
+  if (await find(unopened, path)) {
+    host.retry();
+    return path;
+  }
+  if ((await added.add(path, chosen)) === "added") return path;
+  host.say(`Vern: ${basename(path, ".fwdata")} is already open.`);
+  return undefined;
 }
