@@ -25,6 +25,10 @@ export interface FwmdHost {
   projectChosen(): boolean;
   writingSystems(): readonly WsInfo[];
   log(line: string): void;
+  /** FWMD's API, once it is activated. */
+  connected?(api: unknown): void;
+  /** FWMD was removed or disabled. */
+  removed?(): void;
 }
 
 const PREFIX = "FieldWorks Markdown does not get the project's writing systems:";
@@ -59,6 +63,7 @@ export class FwmdWritingSystems {
     if (this.registration && !this.host.extension()) {
       this.registration.dispose();
       this.registration = undefined;
+      this.host.removed?.();
     }
     if (JSON.stringify(next) !== JSON.stringify(this.current)) {
       this.current = next;
@@ -82,6 +87,7 @@ export class FwmdWritingSystems {
       if (api?.apiVersion !== 1 || typeof api.registerWritingSystems !== "function")
         return this.say("this version of it does not offer FwmdApi 1.");
       this.registration = api.registerWritingSystems(this.provider);
+      this.host.connected?.(api);
     } catch (e) {
       this.say(`it failed: ${e instanceof Error ? e.message : String(e)}`);
     }

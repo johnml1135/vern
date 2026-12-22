@@ -43,9 +43,11 @@ import { entryChoices, SearchController } from "../search-controller.ts";
 import { type WalkFs, walkFiles } from "../search-walk.ts";
 import { TraceQueue } from "../trace-queue.ts";
 import { pageRoot, wirePage } from "../webview-panel.ts";
+import type { Editors } from "./editors.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SearchDeps {
+  editors: Editors;
   /** The engine (screens and confirms) and lexicon for the open project, or why there are none. */
   ensureSearch(): Promise<Result<WorkspaceDeps>>;
   /** Full engine handle for `lexiconSearch` and `inventory` (`featureAbbreviations`). */
@@ -481,7 +483,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
       occurrence.line,
       occurrence.column + (occurrence.end - occurrence.start),
     );
-    await openPlace(uri, range);
+    await openPlace(deps.editors, uri, range);
   }
 
   /** Cached `inventory.featureAbbreviations` for the current open project copy; invalidated on `reset()`. */
@@ -761,7 +763,7 @@ export function register(context: vscode.ExtensionContext, deps: SearchDeps): Se
   async function chooseScope(kind: "workspace" | "current" | "pick"): Promise<boolean> {
     let next: vscode.Uri | undefined;
     if (kind === "current") {
-      const file = vscode.window.activeTextEditor?.document.uri;
+      const file = deps.editors.active()?.document.uri;
       if (!file || file.scheme !== "file" || !vscode.workspace.getWorkspaceFolder(file)) {
         void vscode.window.showInformationMessage(
           "Vern: open a file in a workspace folder to search its folder.",

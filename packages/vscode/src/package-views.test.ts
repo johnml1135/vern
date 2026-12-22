@@ -89,6 +89,16 @@ describe("the Vern sidebar contribution (#135)", () => {
     );
   });
 
+  // FieldWorks Markdown's README names the clause (#569); vern adds its own project condition.
+  it("offers Show Analysis in the Rich editor's context menu, and only with a project chosen", () => {
+    expect(c.menus["webview/context"]).toEqual([
+      {
+        command: "vern.showAnalysis",
+        when: "webviewId =~ /^fwmd\\.liveEditor/ && webviewSection == 'fwmdEditor' && vern.projectChosen",
+      },
+    ]);
+  });
+
   it("points the container at an icon that ships", () => {
     const icon = c.viewsContainers.activitybar[0]?.icon ?? "";
     expect(readFileSync(join(here, "..", icon), "utf8")).toContain("<svg");

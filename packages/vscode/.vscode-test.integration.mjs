@@ -43,6 +43,11 @@ export default defineConfig([
           label: "fwmd",
           files: "dist/test-integration/fwmd-*.test.cjs",
           extensionDevelopmentPath: [fileURLToPath(new URL(".", import.meta.url)), fwmd],
+          // Typing and right-clicking in the Rich editor's webview (#569) need the window's debugging port.
+          launchArgs: [
+            ...suite.launchArgs,
+            `--remote-debugging-port=${process.env.VERN_INTEGRATION_CDP_PORT}`,
+          ],
         },
       ]
     : []),

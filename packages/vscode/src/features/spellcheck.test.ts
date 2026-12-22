@@ -298,6 +298,7 @@ vi.mock("../spell-ignore.ts", () => ({
 
 import * as vscode from "vscode";
 import { jargonIn } from "../spell-wording.ts";
+import { Editors } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import { CHECK_OVERSIZE_COMMAND, CHECK_WHOLE_FILE_COMMAND, register } from "./spellcheck.ts";
 
@@ -508,11 +509,14 @@ async function setup(
     },
   };
   const shares: { document: unknown; share: AcceptedShare | undefined }[] = [];
+  const textEditors = (doc: { uri: { toString(): string } }) =>
+    h.state.editors.filter((e) => e.document.uri.toString() === doc.uri.toString());
   const deps = {
     shown: {
-      textEditors: (doc: { uri: { toString(): string } }) =>
-        h.state.editors.filter((e) => e.document.uri.toString() === doc.uri.toString()),
-    } as unknown as Pick<ShownDocuments, "textEditors">,
+      textEditors,
+      views: textEditors,
+      editors: new Editors(),
+    } as unknown as Pick<ShownDocuments, "textEditors" | "views" | "editors">,
     analysis: () => ({ isVernDocument: () => true }) as never,
     languages,
     routing: async () => ({

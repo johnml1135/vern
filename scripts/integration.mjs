@@ -39,6 +39,8 @@ console.log(
   `fixture: ${m.corpusFiles} files, ${m.corpusTokens} tokens, word list ${m.wordList.lines} lines (${m.wordList.distinct} distinct), sample ${m.sample.tag} (zip from ${m.sample.zipFrom}) in ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );
 const fwmd = await fetchFwmd();
+// The FWMD window's debugging port: its suite types and right-clicks in the Rich editor's webview (#569).
+process.env.VERN_INTEGRATION_CDP_PORT ||= "9339";
 // Boxes in a picture are a font-set problem (#362): stop before the run when its text needs a glyph no font has.
 const fontEnv = pictureFontsEnv(Boolean(process.env.VERN_REQUIRE_SCREENSHOTS));
 const fonts = spawnSync("node", [join(root, "scripts/check-picture-fonts.mjs"), resolve(out)], {

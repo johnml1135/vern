@@ -69,6 +69,7 @@ import {
   rowFlags,
   whyLines,
 } from "../words-why.ts";
+import type { Editors } from "./editors.ts";
 import type { RootsFeature } from "./roots.ts";
 import type { SearchFeature } from "./search.ts";
 import { TEXT_POLICY_COMMAND } from "./text-policy.ts";
@@ -77,6 +78,7 @@ import { applyScriptFix } from "./words-fix-apply.ts";
 export const WORDS_VIEW = "vern.words";
 
 export interface WordsDeps {
+  editors: Editors;
   search: SearchFeature;
   languages: LanguageHost;
   /** What a span can be routed to, as last synced. */
@@ -653,6 +655,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     if (!uri) return;
     const o = arg.occurrence;
     await openPlace(
+      deps.editors,
       uri,
       o ? new vscode.Range(o.line, o.column, o.line, o.column + (o.end - o.start)) : undefined,
     );

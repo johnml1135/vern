@@ -1,5 +1,7 @@
 // The part of FieldWorks Markdown's (johnml1135.fwmd) FwmdApi v1 that vern uses, copied because its types are not on
-// npm. Source: johnml1135/Fieldworks-Markdown, packages/vscode/src/api.ts and ws-registry.ts, at v0.2.0.
+// npm. Source: johnml1135/Fieldworks-Markdown, packages/vscode/src/api.ts and ws-registry.ts, at v0.2.0; the live
+// editors are main 631268a, not released yet, so test for the members (`Editors.attach`).
+import type * as vscode from "vscode";
 
 export interface WritingSystemOverride {
   font?: string;
@@ -17,4 +19,25 @@ export interface WritingSystemProvider {
 export interface FwmdApi {
   readonly apiVersion: 1;
   registerWritingSystems(provider: WritingSystemProvider): { dispose(): void };
+}
+
+/** One Rich editor panel: an immutable snapshot whose positions fit `document` at `documentVersion`. */
+export interface LiveEditor {
+  readonly document: vscode.TextDocument;
+  readonly documentVersion: number;
+  readonly selection: vscode.Selection;
+  /** Whole blocks; empty while the panel is hidden. */
+  readonly visibleRanges: readonly vscode.Range[];
+  readonly viewColumn: vscode.ViewColumn | undefined;
+}
+
+/** The members of FwmdApi that follow and drive the Rich editor. */
+export interface LiveApi {
+  readonly visibleLiveEditors: readonly LiveEditor[];
+  readonly onDidChangeVisibleLiveEditors: vscode.Event<readonly LiveEditor[]>;
+  getActiveLiveEditor(): LiveEditor | undefined;
+  readonly onDidChangeActiveLiveEditor: vscode.Event<LiveEditor | undefined>;
+  readonly onDidChangeLiveEditorSelection: vscode.Event<LiveEditor>;
+  readonly onDidChangeLiveEditorVisibleRanges: vscode.Event<LiveEditor>;
+  revealRange(uri: vscode.Uri, range: vscode.Range): Promise<boolean>;
 }

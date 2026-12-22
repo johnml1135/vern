@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import { isVernData } from "../scan-paths.ts";
 import { type SpellStatusFacts, spellStatusView, statusReasonOf } from "../spell-status.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import type { Editors } from "./editors.ts";
 import type { SpellFeature } from "./spellcheck.ts";
 
 const CLICK = "vern.spell.statusClick";
@@ -15,6 +16,7 @@ export function register(
   context: vscode.ExtensionContext,
   deps: {
     spell: SpellFeature;
+    editors: Editors;
     analysis(): AnalysisFeature | undefined;
     hasProject(): boolean;
   },
@@ -44,7 +46,7 @@ export function register(
   let explained = "";
   let setting: { kind: string; id?: string } = { kind: "explain" };
   function update(): void {
-    const doc = vscode.window.activeTextEditor?.document;
+    const doc = deps.editors.active()?.document;
     // With no project chosen Vern shows nothing (#482).
     const reason = doc && deps.hasProject() ? statusReasonOf(facts(doc)) : undefined;
     if (!reason) {
@@ -69,7 +71,7 @@ export function register(
       await vscode.window.showInformationMessage(explained);
     }),
     deps.spell.onOutcome(() => update()),
-    vscode.window.onDidChangeActiveTextEditor(() => update()),
+    deps.editors.onDidChangeActive(() => update()),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration("vern")) update();
     }),

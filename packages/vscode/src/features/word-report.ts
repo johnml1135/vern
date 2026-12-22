@@ -9,12 +9,14 @@ import {
   type ScanStamp,
   scopeLabel,
 } from "../word-report.ts";
+import type { Editors } from "./editors.ts";
 import type { SearchFeature } from "./search.ts";
 import type { WordsFeature } from "./words.ts";
 
 export const WORD_REPORT_COMMAND = "vern.wordReport";
 
 export interface WordReportDeps {
+  editors: Editors;
   words: WordsFeature;
   search: SearchFeature;
   log(line: string): void;
@@ -47,8 +49,8 @@ async function scopeOfUri(uri: vscode.Uri): Promise<ReportScope> {
 }
 
 /** Asks for a scope: the whole workspace, the active file or a folder. Undefined when dismissed. */
-async function askScope(): Promise<ReportScope | undefined> {
-  const active = vscode.window.activeTextEditor?.document.uri;
+async function askScope(editors: Editors): Promise<ReportScope | undefined> {
+  const active = editors.active()?.document.uri;
   const items: (vscode.QuickPickItem & { pick: "workspace" | "file" | "folder" })[] = [
     { label: "Workspace", description: "every text file", pick: "workspace" },
     ...(active?.scheme === "file"
@@ -110,7 +112,8 @@ export function register(context: vscode.ExtensionContext, deps: WordReportDeps)
       WORD_REPORT_COMMAND,
       async (arg?: WordReportArgs): Promise<string | undefined> => {
         const given = arg && !isUri(arg) ? arg : undefined;
-        const scope = given?.scope ?? (isUri(arg) ? await scopeOfUri(arg) : await askScope());
+        const scope =
+          given?.scope ?? (isUri(arg) ? await scopeOfUri(arg) : await askScope(deps.editors));
         if (!scope) return undefined;
         const morpheme =
           given?.morpheme ??

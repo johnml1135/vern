@@ -80,12 +80,13 @@ import {
 } from "../spell-wording.ts";
 import { TypingHoldback } from "../typing-holdback.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import type { EditorView } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import type { SpellKeyboardFeature } from "./spell-keyboard.ts";
 
 export interface SpellDeps {
   /** Which documents are shown, and by which text editors (a document in a custom editor has none). */
-  shown: Pick<ShownDocuments, "textEditors">;
+  shown: Pick<ShownDocuments, "textEditors" | "views" | "editors">;
   analysis(): AnalysisFeature | undefined;
   /** Language per span resolver (from `LanguageHost`). */
   languages: LanguageHost;
@@ -241,13 +242,13 @@ function mergeSpans(spans: readonly Span[]): Span[] {
   return out;
 }
 
-/** What the text editors showing `doc` can see right now, without a margin; the whole document when none does. */
+/** What the editors showing `doc` can see right now, without a margin; the whole document when none does. */
 function viewOffsets(
   doc: vscode.TextDocument,
-  shown: Pick<ShownDocuments, "textEditors">,
+  shown: Pick<ShownDocuments, "views">,
   length: number,
 ): Span[] {
-  const editors = shown.textEditors(doc);
+  const editors = shown.views(doc);
   if (editors.length === 0) return [[0, length]];
   return mergeSpans(
     editors.flatMap((e) =>
@@ -259,7 +260,7 @@ function viewOffsets(
 /** Expands `editor.visibleRanges` by `±VISIBLE_MARGIN_LINES` as `[startOffset, endOffset)` pairs on `source`. */
 function visibleLineOffsetRanges(
   source: Pick<TextSource, "lineCount" | "offsetAt">,
-  editors: readonly vscode.TextEditor[],
+  editors: readonly EditorView[],
 ): [number, number][] {
   const lastLine = Math.max(0, source.lineCount - 1);
   const out: [number, number][] = [];
@@ -636,9 +637,9 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       sourcesCfg: sourcesCfg ?? null,
     });
 
-    const editors = deps.shown.textEditors(doc);
-    const activeEditor =
-      vscode.window.activeTextEditor?.document === doc ? vscode.window.activeTextEditor : undefined;
+    const editors = deps.shown.views(doc);
+    const current = deps.shown.editors.active();
+    const activeEditor = current?.document === doc ? current : undefined;
     const caretBlocks = activeEditor
       ? (activeEditor.selections ?? [])
           .map((s) => outline.indexAt(doc.offsetAt(s.active)))
@@ -752,7 +753,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       (doc.uri.scheme === "file" || doc.uri.scheme === "untitled") &&
       deps.analysis()?.isVernDocument(doc) === true,
     prepare: prepareDocument,
-    isActive: (doc) => vscode.window.activeTextEditor?.document === doc,
+    isActive: (doc) => deps.shown.editors.active()?.document === doc,
     spellOf: spellEngine,
     publish: (doc, findings, oversize = []) => {
       published.add(doc.key);
@@ -1212,7 +1213,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   /** Moves the cursor to the next or previous finding of the active document, past the window VS Code marks (#283). */
   const step = async (direction: 1 | -1): Promise<SpellFinding | undefined> => {
-    const editor = vscode.window.activeTextEditor;
+    const editor = deps.shown.editors.active();
     if (!editor) return undefined;
     const findings = controller.findings(editor.document.uri.toString());
     if (findings.length === 0) {
@@ -1238,8 +1239,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
       editor.document.positionAt(f.start),
       editor.document.positionAt(f.end),
     );
-    editor.selection = new vscode.Selection(range.start, range.end);
-    editor.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    const text = vscode.window.activeTextEditor;
+    if (text) {
+      text.selection = new vscode.Selection(range.start, range.end);
+      text.revealRange(range, vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    } else await deps.shown.editors.reveal(editor.document.uri, range);
     return f;
   };
 
@@ -1310,7 +1314,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     uri
       ? (vscode.workspace.textDocuments.find((x) => x.uri.toString() === uri.toString()) ??
         docs.get(uri.toString()))
-      : vscode.window.activeTextEditor?.document;
+      : deps.shown.editors.active()?.document;
 
   context.subscriptions.push(
     collection,
@@ -1324,6 +1328,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         await controller.answered(asDoc(d), start, word);
         if (vscode.window.activeTextEditor?.document === d)
           await vscode.commands.executeCommand("editor.action.quickFix");
+        // The Rich editor has no command that opens its menu again.
+        else if (deps.shown.editors.active()?.document === d)
+          void vscode.window.showInformationMessage(
+            "Vern: the suggestions are ready. Open Quick Fix on the word again.",
+          );
       },
     ),
     vscode.commands.registerCommand(IMPORT_WORDS_COMMAND, importWords),
@@ -1358,23 +1367,32 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
     vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.contentChanges.length > 0) {
         const key = e.document.uri.toString();
-        if (holdback.onEdit(key, e.document, e.contentChanges)) {
+        const current = deps.shown.editors.active();
+        // A Rich editor's change can be wider than what was typed: its caret, reported next, says where.
+        if (current?.live && current.document.uri.toString() === key)
+          holdback.onRichEdit(key, e.contentChanges);
+        else if (holdback.onEdit(key, e.document, e.contentChanges)) {
           showWindow(key, true);
         }
         scheduleDoc(e.document, undefined, true);
       }
     }),
-    vscode.window.onDidChangeTextEditorSelection((e) => {
-      const key = e.textEditor.document.uri.toString();
-      if (holdback.onSelection(key, e.textEditor.document, e.selections)) {
-        showWindow(key, true);
+    deps.shown.editors.onDidChangeSelection((view, selections) => {
+      const doc = view.document;
+      const key = doc.uri.toString();
+      let changed: boolean;
+      if (!view.live) changed = holdback.onSelection(key, doc, selections);
+      else {
+        if (!deps.shown.editors.isActive(view) || view.documentVersion !== doc.version) return;
+        changed = holdback.onRichSelection(key, doc, selections);
       }
+      if (changed) showWindow(key, true);
     }),
-    vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
-      scheduleDoc(e.textEditor.document);
-      followView(e.textEditor.document);
+    deps.shown.editors.onDidChangeVisibleRanges((e) => {
+      scheduleDoc(e.document);
+      followView(e.document);
     }),
-    vscode.window.onDidChangeVisibleTextEditors(() => {
+    deps.shown.editors.onDidChangeVisible(() => {
       for (const m of marked.values()) followView(m.doc);
     }),
     { dispose: () => follow.forEach((t) => void clearTimeout(t)) },

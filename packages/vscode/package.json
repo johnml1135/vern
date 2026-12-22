@@ -753,6 +753,12 @@
           "when": "false"
         }
       ],
+      "webview/context": [
+        {
+          "command": "vern.showAnalysis",
+          "when": "webviewId =~ /^fwmd\\.liveEditor/ && webviewSection == 'fwmdEditor' && vern.projectChosen"
+        }
+      ],
       "explorer/context": [
         {
           "command": "vern.searchMorphemesInFolder",

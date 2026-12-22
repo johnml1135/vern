@@ -197,6 +197,7 @@ vi.mock("vscode", () => {
 });
 
 import * as vscode from "vscode";
+import { Editors } from "./editors.ts";
 import { register } from "./language-lens.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 
@@ -336,15 +337,18 @@ function setup(
   const onEditors = new vscode.EventEmitter<void>();
 
   const openDocs = new OpenDocuments<vscode.TextDocument>({ log: () => {}, source: textSourceOf });
+  const textEditors = (doc: vscode.TextDocument) =>
+    (h.visibleEditors as FakeEditor[]).filter(
+      (e) => e.document.uri.toString() === doc.uri.toString(),
+    ) as unknown as vscode.TextEditor[];
   const shown = {
+    editors: new Editors(),
+    views: textEditors,
     isShown: (doc: vscode.TextDocument) =>
       h.visibleEditors.some((e) => (e as FakeEditor).document === (doc as unknown)),
     documents: () =>
       (h.visibleEditors as FakeEditor[]).map((e) => e.document as unknown as vscode.TextDocument),
-    textEditors: (doc: vscode.TextDocument) =>
-      (h.visibleEditors as FakeEditor[]).filter(
-        (e) => e.document.uri.toString() === doc.uri.toString(),
-      ) as unknown as vscode.TextEditor[],
+    textEditors,
     onDidChangeShown: onShown.event,
     onDidChangeEditors: onEditors.event,
     dispose: () => {},

@@ -30,12 +30,15 @@ import type { ProjectSession } from "../project-session.ts";
 import { isVernData } from "../scan-paths.ts";
 import { withProjects } from "../selection-projects.ts";
 import { openWebviewPanel } from "../webview-panel.ts";
+import type { Editors, EditorView } from "./editors.ts";
 
 /** What the feature needs from the extension. */
 export interface AnalysisDeps {
   /** The engine loaded on a project's copy (the open project when none is named); may prompt the user to pick a project. */
   ensureEngine(project?: string): Promise<PanGlossEngine | undefined>;
   session: ProjectSession;
+  /** Which editor is active and where its caret is. */
+  editors: Editors;
   /** Language per span: what counts as vernacular is what search counts. */
   languages: LanguageHost;
   /** The same, for work the user did not ask for (hover, cursor follow): a failure is logged, never shown. */
@@ -292,7 +295,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   }
 
   async function wordAtCursor(): Promise<Target | undefined> {
-    const editor = vscode.window.activeTextEditor;
+    const editor = deps.editors.active();
     if (!editor) return undefined;
     const sel = editor.selection;
     if (!sel.isEmpty) return (await selectionWords(editor.document, sel))[0];
@@ -306,7 +309,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
 
   async function showAnalysis(arg?: { word?: string; project?: string }): Promise<void> {
     if (!arg?.word) {
-      const editor = vscode.window.activeTextEditor;
+      const editor = deps.editors.active();
       if (editor && !editor.selection.isEmpty && isVernDoc(editor.document)) {
         await showWords(await selectionWords(editor.document, editor.selection), "selection");
         return;
@@ -329,14 +332,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     await controller.showNow(
       target.word,
       target.project,
-      originOf(vscode.window.activeTextEditor),
+      originOf(deps.editors.active()),
       openPanel,
     );
   }
 
   /** Every word of the active document in a plain parse (L1). */
   async function showDocumentAnalysis(): Promise<void> {
-    const doc = vscode.window.activeTextEditor?.document;
+    const doc = deps.editors.active()?.document;
     if (!doc) {
       void vscode.window.showInformationMessage("Vern: open a document first.");
       return;
@@ -362,7 +365,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     syncGrammar();
     const only = words[0];
     // Taken before the panel opens, which may change the active editor.
-    const origin = originOf(vscode.window.activeTextEditor);
+    const origin = originOf(deps.editors.active());
     openPanel();
     if (only && words.length === 1 && scope === "selection")
       await controller.showNow(only.word, only.project, origin);
@@ -374,14 +377,14 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   const followLatest = new LatestOnly(150);
 
   /** Where a command was made from: the caret events that same place raises (a panel opening) are not a move. */
-  function originOf(editor: vscode.TextEditor | undefined): string | undefined {
+  function originOf(editor: EditorView | undefined): string | undefined {
     if (!editor) return undefined;
     const { start, end } = editor.selection;
     return caretOrigin(editor.document.uri.toString(), start, end);
   }
 
   /** Caret or selection moved: after a pause, read the word or words there and show them. */
-  function follow(editor: vscode.TextEditor | undefined): void {
+  function follow(editor: EditorView | undefined): void {
     followLatest.cancel();
     if (!panel || !editor || !hasProject() || !isVernDoc(editor.document)) return;
     // What the caret reads must not undo a command given after the caret moved.
@@ -391,7 +394,7 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
   }
 
   async function followNow(
-    editor: vscode.TextEditor,
+    editor: EditorView,
     signal: AbortSignal,
     since: number,
     origin: string | undefined,
@@ -464,8 +467,11 @@ export function register(context: vscode.ExtensionContext, deps: AnalysisDeps): 
     { dispose: () => followLatest.cancel() },
     vscode.commands.registerCommand(OPEN, showAnalysis),
     vscode.commands.registerCommand(OPEN_DOCUMENT, showDocumentAnalysis),
-    vscode.window.onDidChangeTextEditorSelection((e) => follow(e.textEditor)),
-    vscode.window.onDidChangeActiveTextEditor((e) => follow(e)),
+    // Every visible Rich editor reports its caret, after an edit too: only the active one is followed.
+    deps.editors.onDidChangeSelection((e) => {
+      if (!e.live || deps.editors.isActive(e)) follow(e);
+    }),
+    deps.editors.onDidChangeActive((e) => follow(e)),
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration(`vern.${SELECTOR_KEY}`)) registerHover();
     }),

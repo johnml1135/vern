@@ -42,6 +42,7 @@ import {
   type VernacularMarks,
 } from "../vernacular-style.ts";
 import type { AnalysisFeature } from "./analysis.ts";
+import type { EditorView } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 
 export interface LanguageLensDeps {
@@ -113,7 +114,7 @@ interface DocBlockCache {
 /** Expands `editor.visibleRanges` by `±VISIBLE_MARGIN_LINES` as `[startOffset, endOffset)` pairs on `source`. */
 function visibleLineOffsetRanges(
   source: Pick<TextSource, "lineCount" | "offsetAt">,
-  editors: readonly vscode.TextEditor[],
+  editors: readonly EditorView[],
 ): [number, number][] {
   const lastLine = Math.max(0, source.lineCount - 1);
   const out: [number, number][] = [];
@@ -359,13 +360,13 @@ export function register(
       deps.hasProject() &&
       (doc.textDoc.uri.scheme === "file" || doc.textDoc.uri.scheme === "untitled") &&
       deps.analysis()?.isVernDocument(doc.textDoc) === true &&
-      deps.shown.textEditors(doc.textDoc).length > 0,
+      deps.shown.views(doc.textDoc).length > 0,
     async spans(doc, signal) {
       const textDoc = doc.textDoc;
-      if (!deps.hasProject() || deps.shown.textEditors(textDoc).length === 0) return undefined;
+      if (!deps.hasProject() || deps.shown.views(textDoc).length === 0) return undefined;
       const prepared = await prepareDocument(textDoc, doc.version, signal);
       if (!prepared) return undefined;
-      const editors = deps.shown.textEditors(textDoc);
+      const editors = deps.shown.views(textDoc);
       if (editors.length === 0) return undefined;
       const project = await deps.languages.vernacularFor({
         path: textDoc.uri.fsPath,
@@ -465,7 +466,7 @@ export function register(
   }
 
   const activeState = (): { doc: vscode.TextDocument; state: LensState } | undefined => {
-    const doc = vscode.window.activeTextEditor?.document;
+    const doc = deps.shown.editors.active()?.document;
     const state = doc && controller.state(doc.uri.toString());
     return doc && state ? { doc, state } : undefined;
   };
@@ -514,7 +515,7 @@ export function register(
 
   /** `Vern: Configure Vernacular Font`: pick colour, marks and font with a live preview, then where to keep them. */
   async function configure(): Promise<void> {
-    const doc = vscode.window.activeTextEditor?.document;
+    const doc = deps.shown.editors.active()?.document;
     const folder =
       (doc && vscode.workspace.getWorkspaceFolder(doc.uri)) ??
       vscode.workspace.workspaceFolders?.[0];
@@ -567,7 +568,7 @@ export function register(
       return;
     }
     for (const d of vscode.workspace.textDocuments) {
-      if (!d.isClosed && deps.shown.textEditors(d).length > 0) schedule(d, 0);
+      if (!d.isClosed && deps.shown.views(d).length > 0) schedule(d, 0);
     }
   };
 
@@ -647,7 +648,7 @@ export function register(
     redrawAll();
     if (!deps.hasProject()) return;
     for (const d of vscode.workspace.textDocuments) {
-      if (!d.isClosed && deps.shown.textEditors(d).length > 0) schedule(d, 0);
+      if (!d.isClosed && deps.shown.views(d).length > 0) schedule(d, 0);
     }
   };
 
@@ -674,10 +675,10 @@ export function register(
     }),
     deps.onAccepted((e) => controller.setAccepted(asDoc(e.document), e.share)),
     vscode.workspace.onDidOpenTextDocument((d) => {
-      if (deps.shown.textEditors(d).length > 0) schedule(d);
+      if (deps.shown.views(d).length > 0) schedule(d);
     }),
     vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.contentChanges.length > 0 && deps.shown.textEditors(e.document).length > 0)
+      if (e.contentChanges.length > 0 && deps.shown.views(e.document).length > 0)
         schedule(e.document);
     }),
     vscode.workspace.onDidCloseTextDocument((d) => {
@@ -688,20 +689,23 @@ export function register(
       draw(d, undefined);
       docs.delete(key);
     }),
-    vscode.window.onDidChangeActiveTextEditor((e) => {
-      if (e && deps.shown.textEditors(e.document).length > 0) schedule(e.document, 0);
+    deps.shown.editors.onDidChangeActive((e) => {
+      if (e && deps.shown.views(e.document).length > 0) schedule(e.document, 0);
       refreshStatus();
     }),
-    vscode.window.onDidChangeTextEditorVisibleRanges((e) => {
-      const d = e.textEditor.document;
-      const state = controller.state(d.uri.toString());
-      painter.scrolled(d, e.textEditor, state);
-      drawLensTypes(
-        d,
-        e.textEditor,
-        settings().enabled && state?.version === d.version ? state : undefined,
-      );
-      if (deps.shown.textEditors(d).length > 0) schedule(d, 0);
+    deps.shown.editors.onDidChangeVisibleRanges((e) => {
+      const d = e.document;
+      // Only a text editor has decorations to redraw.
+      if (!e.live) {
+        const state = controller.state(d.uri.toString());
+        painter.scrolled(d, e as vscode.TextEditor, state);
+        drawLensTypes(
+          d,
+          e as vscode.TextEditor,
+          settings().enabled && state?.version === d.version ? state : undefined,
+        );
+      }
+      if (deps.shown.views(d).length > 0) schedule(d, 0);
     }),
     // A tab switch or a text editor appearing: redraw from cached spans and read any newly visible documents.
     deps.shown.onDidChangeShown(shownChanged),

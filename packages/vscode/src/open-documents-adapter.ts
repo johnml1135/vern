@@ -97,8 +97,8 @@ export function textSourceOf(doc: vscode.TextDocument): TextSource {
 
 /** What the editors show of `doc` now: shown in a tab (a text editor or diff), typed in, visible lines and carets. */
 export function lookOf(doc: vscode.TextDocument, shown: ShownDocuments): Look {
-  const active = vscode.window.activeTextEditor;
-  const editors = shown.textEditors?.(doc) ?? [];
+  const active = shown.editors.active();
+  const editors = shown.views(doc);
   const visible = editors.flatMap((e) =>
     (e.visibleRanges ?? []).map((r) => ({ start: r.start.line, end: r.end.line })),
   );
@@ -142,8 +142,8 @@ export function connectOpenDocuments(
       );
       refresh(e.document);
     }),
-    vscode.window.onDidChangeActiveTextEditor(refreshAll),
-    vscode.window.onDidChangeTextEditorVisibleRanges((e) => refresh(e.textEditor.document)),
+    shown.editors.onDidChangeActive(refreshAll),
+    shown.editors.onDidChangeVisibleRanges((e) => refresh(e.document)),
     shown.onDidChangeShown(refreshAll),
     shown.onDidChangeEditors(refreshAll),
   );

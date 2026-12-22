@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Editors } from "./features/editors.ts";
 import type { ShownDocuments } from "./features/shown-documents.ts";
 import { OpenDocuments } from "./open-documents.ts";
 import { connectOpenDocuments, textSourceOf } from "./open-documents-adapter.ts";
@@ -19,6 +20,7 @@ const world = vi.hoisted(() => {
     };
   };
   return {
+    emitter,
     open: emitter(),
     close: emitter(),
     change: emitter(),
@@ -49,6 +51,12 @@ vi.mock("vscode", () => {
   return {
     Position,
     Range,
+    EventEmitter: class {
+      #e = world.emitter();
+      event = this.#e.on;
+      fire = this.#e.fire;
+      dispose() {}
+    },
     workspace: {
       get textDocuments() {
         return world.documents;
@@ -152,6 +160,8 @@ function fakeShown(isShown: boolean, editors: unknown[]) {
   const api = {
     isShown: () => isShown,
     textEditors: () => editors,
+    views: () => editors,
+    editors: new Editors(),
     onDidChangeShown: (fn: () => void) => {
       shown.change.add(fn);
       return { dispose: () => void shown.change.delete(fn) };

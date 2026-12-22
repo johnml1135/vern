@@ -45,6 +45,11 @@ vi.mock("vscode", () => {
     Range,
     MarkdownString,
     Hover,
+    EventEmitter: class {
+      event = () => ({ dispose() {} });
+      fire() {}
+      dispose() {}
+    },
     ViewColumn: { Beside: 2 },
     languages: {
       match: () => 1,
@@ -74,6 +79,7 @@ vi.mock("vscode", () => {
 
 import * as vscode from "vscode";
 import { register } from "./analysis.ts";
+import { Editors } from "./editors.ts";
 
 const full = (word: string): WordAnalysis => ({
   word,
@@ -176,6 +182,7 @@ async function setupHover(
         defaultProject: "/c",
       }),
       grammar: () => ({ name: "p", index }) as never,
+      editors: new Editors(),
       log: () => {},
       rpcCalls: [],
       ...(openDocs ? { openDocs: () => openDocs } : {}),

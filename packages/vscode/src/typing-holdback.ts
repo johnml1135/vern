@@ -121,6 +121,8 @@ function wordBoundsInLine(lineText: string, cursorChar: number): [number, number
  */
 export class TypingHoldback {
   readonly #held = new Map<string, HeldWord>();
+  /** An edit made in a Rich editor that waits for its caret: the changed spans in the new text. */
+  readonly #pending = new Map<string, { spans: [number, number][]; removed: number }>();
 
   heldOf(docKey: string): HeldWord | undefined {
     return this.#held.get(docKey);
@@ -132,6 +134,7 @@ export class TypingHoldback {
   onEdit(docKey: string, doc: HoldbackDocument, changes: readonly HoldbackChange[]): boolean {
     const prev = this.#held.get(docKey);
     if (changes.length === 0) return false;
+    this.#pending.delete(docKey);
     if (changes.length > 1) {
       this.#held.delete(docKey);
       return prev !== undefined;
@@ -159,6 +162,59 @@ export class TypingHoldback {
       end: heldEnd,
       preEditEnd: Math.max(heldEnd, c.rangeOffset + c.rangeLength),
     };
+    this.#held.set(docKey, next);
+    return (
+      prev === undefined ||
+      prev.start !== next.start ||
+      prev.end !== next.end ||
+      prev.preEditEnd !== next.preEditEnd
+    );
+  }
+
+  /**
+   * An edit made in a Rich editor. Its changes may be wider than what was typed, or several, so which word is held is
+   * only known from the caret the editor reports next (`onRichSelection`).
+   */
+  onRichEdit(docKey: string, changes: readonly HoldbackChange[]): void {
+    if (changes.length === 0) return;
+    let delta = 0;
+    let removed = 0;
+    const spans = [...changes]
+      .sort((a, b) => a.rangeOffset - b.rangeOffset)
+      .map((c): [number, number] => {
+        const start = c.rangeOffset + delta;
+        delta += c.text.length - c.rangeLength;
+        removed += c.rangeLength - c.text.length;
+        return [start, start + c.text.length];
+      });
+    this.#pending.set(docKey, { spans, removed: Math.max(0, removed) });
+  }
+
+  /** `onSelection` for a Rich editor's caret: the first after an edit holds the word it is typing in. */
+  onRichSelection(
+    docKey: string,
+    doc: HoldbackDocument,
+    selections: readonly HoldbackSelection[],
+  ): boolean {
+    const edit = this.#pending.get(docKey);
+    if (!edit) return this.onSelection(docKey, doc, selections);
+    this.#pending.delete(docKey);
+    const prev = this.#held.get(docKey);
+    this.#held.delete(docKey);
+    const [selection] = selections;
+    if (selections.length !== 1 || !selection?.isEmpty) return prev !== undefined;
+    const pos = selection.active;
+    const caret = doc.offsetAt(pos);
+    // A caret elsewhere means the edit was not typed there (a quick fix, another editor, a reload).
+    if (!edit.spans.some(([start, end]) => start <= caret && caret <= end))
+      return prev !== undefined;
+    const line = doc.lineAt(pos.line);
+    const bounds = wordBoundsInLine(line.text, pos.character);
+    // Text put in just before a word (a space, a new line) does not edit that word.
+    if (!bounds || (edit.removed === 0 && bounds[0] === pos.character)) return prev !== undefined;
+    const lineStart = doc.offsetAt(line.range.start);
+    const end = lineStart + Math.max(bounds[1], pos.character);
+    const next = { start: lineStart + bounds[0], end, preEditEnd: end + edit.removed };
     this.#held.set(docKey, next);
     return (
       prev === undefined ||
@@ -205,9 +261,11 @@ export class TypingHoldback {
 
   onClose(docKey: string): void {
     this.#held.delete(docKey);
+    this.#pending.delete(docKey);
   }
 
   clear(): void {
     this.#held.clear();
+    this.#pending.clear();
   }
 }

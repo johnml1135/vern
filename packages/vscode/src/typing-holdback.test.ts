@@ -213,3 +213,50 @@ describe("TypingHoldback (Q14a)", () => {
     expect(hb.heldOf(key)).toBeUndefined();
   });
 });
+
+// A Rich editor's change can be wider than what was typed, or several: the caret it reports next says which word (#569).
+describe("TypingHoldback in a Rich editor (#569)", () => {
+  const key = "file:///doc.fw.md";
+  const at = (character: number, line = 0) => [{ active: { line, character }, isEmpty: true }];
+
+  it("holds the word at the reported caret, not at the end of a wide change", () => {
+    const hb = new TypingHoldback();
+    const doc = new SimpleDoc("alpha betax gamma");
+    // "x" typed after "beta", reported as the whole paragraph replaced.
+    hb.onRichEdit(key, [{ rangeOffset: 0, rangeLength: 16, text: doc.text }]);
+    expect(hb.heldOf(key)).toBeUndefined();
+    expect(hb.onRichSelection(key, doc, at(11))).toBe(true);
+    expect(hb.heldOf(key)).toEqual({ start: 6, end: 11, preEditEnd: 11 });
+    // Leaving the word releases it, as in a text editor.
+    expect(hb.onRichSelection(key, doc, at(2))).toBe(true);
+    expect(hb.heldOf(key)).toBeUndefined();
+  });
+
+  it("finds the caret among several changes", () => {
+    const hb = new TypingHoldback();
+    const doc = new SimpleDoc("*alpha* betax");
+    hb.onRichEdit(key, [
+      { rangeOffset: 11, rangeLength: 0, text: "x" },
+      { rangeOffset: 5, rangeLength: 0, text: "*" },
+      { rangeOffset: 0, rangeLength: 0, text: "*" },
+    ]);
+    hb.onRichSelection(key, doc, at(13));
+    expect(hb.heldOf(key)).toEqual({ start: 8, end: 13, preEditEnd: 13 });
+  });
+
+  it("releases on a space typed before the next word", () => {
+    const hb = new TypingHoldback();
+    const doc = new SimpleDoc("alpha beta");
+    hb.onRichEdit(key, [{ rangeOffset: 5, rangeLength: 0, text: " " }]);
+    hb.onRichSelection(key, doc, at(6));
+    expect(hb.heldOf(key)).toBeUndefined();
+  });
+
+  it("holds nothing when the edit was made away from the caret", () => {
+    const hb = new TypingHoldback();
+    const doc = new SimpleDoc("alpha beta");
+    hb.onRichEdit(key, [{ rangeOffset: 0, rangeLength: 3, text: "alpha" }]);
+    hb.onRichSelection(key, doc, at(10));
+    expect(hb.heldOf(key)).toBeUndefined();
+  });
+});

@@ -44,6 +44,7 @@ import { EngineSession } from "./engine-session.ts";
 import { type AnalysisFeature, register as registerAnalysis } from "./features/analysis.ts";
 import { type BuildWordFeature, register as registerBuildWord } from "./features/build-word.ts";
 import { register as registerCspell } from "./features/cspell.ts";
+import { Editors } from "./features/editors.ts";
 import { register as registerFwmd } from "./features/fwmd.ts";
 import { register as registerLanguageLens } from "./features/language-lens.ts";
 import { register as registerRootFinder } from "./features/root-finder.ts";
@@ -719,7 +720,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(configChanged));
 
+  const editors = new Editors();
+  context.subscriptions.push(editors);
   analysis = registerAnalysis(context, {
+    editors,
     ensureEngine,
     quietEngine,
     routing: async () => ({ catalog: await currentCatalog(), ...defaultOf() }),
@@ -765,7 +769,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onChange: dictionariesChanged,
   });
   const dictionaryFeature = spellDictionaries;
-  const shown = new ShownDocuments();
+  const shown = new ShownDocuments(editors);
   context.subscriptions.push(shown);
   registerTextPolicy(context, {
     workspaceFolder: () => vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
@@ -830,6 +834,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
 
   const spellStatus = registerSpellStatus(context, {
+    editors,
     spell,
     analysis: () => analysis,
     hasProject: () => session.project !== undefined && session.index !== undefined,
@@ -852,6 +857,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     return engineSession.searchDepsFor(cachedPath(), session.index);
   }
   const search: SearchFeature = registerSearch(context, {
+    editors,
     ensureSearch,
     ensureEngine: () => engineFor(),
     suppliedLexicon: () => {
@@ -869,6 +875,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   const lastPick = project();
   const restoring: Promise<unknown> = lastPick ? session.open(lastPick) : Promise.resolve();
   registerFwmd(context, {
+    editors,
     projectChosen: () => session.project !== undefined && session.index !== undefined,
     writingSystems: () => session.index?.ws() ?? [],
     onProjectChanged: projectChanged.event,
@@ -1221,6 +1228,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   });
 
   const words = registerWords(context, {
+    editors,
     addRoots: roots.addMany,
     chosen: isChosen,
     search,
@@ -1238,7 +1246,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     log: (line) => output.appendLine(line),
   });
 
-  registerWordReport(context, { words, search, log: (line) => output.appendLine(line) });
+  registerWordReport(context, { editors, words, search, log: (line) => output.appendLine(line) });
 
   const rootFinder = registerRootFinder(context, {
     words,
