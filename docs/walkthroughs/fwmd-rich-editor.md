@@ -4,6 +4,8 @@ For someone who reads a `*.fw.md` file in FieldWorks Markdown's Rich Text Editor
 
 > **Before you edit:** use FieldWorks Markdown 0.3.0 or later. The Rich Text Editor of 0.2.0 can lose content. In 0.3.0 a few edits still save something other than what you see ([Fieldworks-Markdown#67](https://github.com/johnml1135/Fieldworks-Markdown/issues/67)), and some, such as dragging text, lose its language ([#79](https://github.com/johnml1135/Fieldworks-Markdown/issues/79)), so check the file after such edits. More is in [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md#3-look-at-the-page).
 
+To fill in an example's glosses from your dictionary there, see [Pick a gloss or a morpheme from your dictionary](fwmd-pickers.md).
+
 ## Before you start
 
 - You need FieldWorks Markdown **0.3.0 or later**. With 0.2.0, Vern works as before and follows only the plain-text editor.
