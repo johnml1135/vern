@@ -101,6 +101,8 @@ export interface WordsDeps {
   /** PanGloss's restarts: `epoch` moves at each one, `settled` resolves when none is under way. */
   engine: { epoch(): number; settled(): Promise<void> };
   onProjectChanged: vscode.Event<void>;
+  /** The open grammar projects were synced; they may or may not have changed. */
+  onGrammarsChanged: vscode.Event<void>;
   /** Add Root for several rows at once (vern#541). */
   addRoots: RootsFeature["addMany"];
   /** Whether a project is chosen; with none the view reads nothing and shows its first-use text (#494). */
@@ -256,6 +258,10 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
   let limited = false;
   /** Bytes of each file of the kept scan, for the total-bytes limit a patch must honour like a full read. */
   let sizes: ReadonlyMap<string, number> = new Map();
+  /** The grammars the current scan routes words to; undefined until a scan has asked for them. */
+  let routed: string | undefined;
+  const routingOf = (catalog: readonly CatalogProject[]) =>
+    JSON.stringify(catalog.map((c) => [c.project, c.vernacular]));
   const scanOnce = async (
     signal: AbortSignal,
     only?: ReadonlySet<string>,
@@ -270,6 +276,7 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     const ws = await deps.search.workspace(signal, only);
     const sources = await deps.languages.sourcesResolver();
     const catalog = await deps.catalog();
+    routed = routingOf(catalog);
     if (!ws || !sources || catalog.length === 0)
       return {
         ok: false,
@@ -804,6 +811,16 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
     };
   }
 
+  /** The words in hand were read for other projects: drop them, and read again now only for a view that is shown. */
+  const readAgain = () => {
+    shared.reset();
+    controller.invalidate();
+    routed = undefined;
+    started = false;
+    staleHidden = false;
+    if (treeView.visible) ensureStarted();
+  };
+
   context.subscriptions.push(
     treeView,
     treeChanged,
@@ -850,11 +867,13 @@ export function register(context: vscode.ExtensionContext, deps: WordsDeps): Wor
         void controller.load();
       } else ensureStarted();
     }),
-    deps.onProjectChanged(() => {
-      shared.reset();
-      controller.invalidate();
-      started = false;
-      if (treeView.visible) ensureStarted();
+    deps.onProjectChanged(readAgain),
+    deps.onGrammarsChanged(() => {
+      // A view nobody opened has read nothing, so it asks for nothing here either.
+      if (routed === undefined) return;
+      void deps.catalog().then((catalog) => {
+        if (routed !== undefined && routingOf(catalog) !== routed) readAgain();
+      });
     }),
     deps.spell.onIgnoreChanged((word) => {
       // One word on a list moves the stamp but alters no other word's class: the next stamp is adopted.

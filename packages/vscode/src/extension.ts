@@ -1454,6 +1454,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     dictionaryFlag: () => engineSession.dictionaryFlag(),
     engine: { epoch: () => engineSession.epoch, settled: () => engineSession.whenSettled() },
     onProjectChanged: projectChanged.event,
+    onGrammarsChanged: grammarsChanged.event,
     log: (line) => output.appendLine(line),
   });
 

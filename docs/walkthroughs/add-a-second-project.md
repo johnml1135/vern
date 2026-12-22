@@ -25,6 +25,7 @@ Pick the project. Vern only reads it.
 
 - A message that the project was added.
 - Your second language is now checked. Your main project is still your main project.
+- The **Words** view, if you have it open, reads your folder again and lists those words under their own project instead of **No grammar for the span's language**.
 
 ![The second language checked, with the misspelled word marked](img/add-project-checked.light.png)
 
@@ -66,4 +67,4 @@ A back-translation in a second language is checked as soon as its project is add
 
 ### Linguist
 
-Ana can keep two grammars open without editing JSON. Vern does not say which languages the added project brought, or that her main project already covers one ([#612](https://github.com/johnml1135/vern/issues/612)). After an add or a remove, the Words view does not scan again by itself ([#613](https://github.com/johnml1135/vern/issues/613)), and it asks only one grammar about each word ([#536](https://github.com/johnml1135/vern/issues/536)).
+Ana can keep two grammars open without editing JSON. Vern does not say which languages the added project brought, or that her main project already covers one ([#612](https://github.com/johnml1135/vern/issues/612)). The Words view asks only one grammar about each word ([#536](https://github.com/johnml1135/vern/issues/536)).

@@ -1949,10 +1949,29 @@ suite("vern integration on the tam sample", () => {
 
     // The list shows the folder of the copies, so no picture can show a project of this machine.
     await setSetting("projectsFolder", root);
+    // The Words view reads the note alone here: the whole workspace takes it longer than this test may.
+    const search = vscode.workspace.getConfiguration("search");
+    const others = readdirSync(m.workspace).filter((name) => name !== "second-language");
+    await search.update(
+      "exclude",
+      Object.fromEntries(others.map((name) => [name, true])),
+      vscode.ConfigurationTarget.Global,
+    );
+    /** The words the Words view lists under a language, or under "No grammar" (no project). */
+    const listedWords = (grammar: boolean) =>
+      api
+        .wordsView()
+        .languages.filter((l) => (l.project !== undefined) === grammar)
+        .flatMap((l) => l.groups.flatMap((g) => g.words.map((w) => w.word)));
+    const wordsBecome = (grammar: boolean, what: string) =>
+      until(() => listedWords(grammar).includes(m.wordList.misspelling), what, 30_000);
     await vscode.commands.executeCommand("vern.pickProject", { path: openCopy });
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(note));
     await vscode.window.showTextDocument(doc);
     await until(noGrammar, "no grammar for the second language", 60_000);
+    await vscode.commands.executeCommand("vern.words.focus");
+    await vscode.commands.executeCommand("vern.words.refresh");
+    await wordsBecome(false, "the second language under No grammar");
     await takeScreenshot("add-project-no-grammar", { theme: "both", settleMs: 500 });
 
     const adding = vscode.commands.executeCommand("vern.addProject");
@@ -1973,6 +1992,8 @@ suite("vern integration on the tam sample", () => {
       [m.wordList.misspelling],
     );
     assert.strictEqual(api.extraProjects().length, 1);
+    await wordsBecome(true, "the Words view to check the second language (#613)");
+    assert.deepStrictEqual(listedWords(false), [], "no word is left under No grammar");
     await takeScreenshot("add-project-checked", { theme: "both", settleMs: 500 });
     await vscode.commands.executeCommand("vern.addProject", { path: second });
     assert.deepStrictEqual(listed(), [second], "never written twice");
@@ -1991,6 +2012,8 @@ suite("vern integration on the tam sample", () => {
     assert.strictEqual(listed(), undefined);
     await until(noGrammar, "the second language to have no grammar again", 60_000);
     await until(() => api.spellFindings(doc.uri).length === 0, "its marks to go", 30_000);
+    await wordsBecome(false, "the words back under No grammar");
+    await search.update("exclude", undefined, vscode.ConfigurationTarget.Global);
 
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await setSetting("projectsFolder", undefined);

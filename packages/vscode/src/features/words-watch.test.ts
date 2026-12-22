@@ -175,6 +175,8 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
   let gate: Promise<void> = Promise.resolve();
   const subs: { dispose(): void }[] = [];
   const projectChanged = { event: () => ({ dispose() {} }) };
+  let grammars: () => void = () => {};
+  const catalog = { now: [{ project: "p", vernacular: ["x"] }] };
   const feature = register(
     { subscriptions: subs } as never,
     {
@@ -196,7 +198,11 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
           isScannedPath(u.fsPath.replace(/^\/ws\//, ""), directory),
       },
       languages: { sourcesResolver: async () => () => ({}) },
-      catalog: async () => [{ project: "p", vernacular: ["x"] }],
+      catalog: async () => catalog.now,
+      onGrammarsChanged: (l: () => void) => {
+        grammars = l;
+        return { dispose() {} };
+      },
       defaultProject: () => undefined,
       engineFor: async () => ({ ok: false, error: { code: "x", message: "x" } }),
       loadedEngine: () => undefined,
@@ -235,6 +241,11 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
     watching,
     subs,
     reads: () => reads,
+    /** The open grammars are now these projects; the event fires, as `grammarsChanged` does. */
+    openGrammars: (...projects: string[]) => {
+      catalog.now = projects.map((project) => ({ project, vernacular: [project] }));
+      grammars();
+    },
     counts: () => feature.scanCounts(),
     hold: () => {
       let open = () => {};
@@ -716,5 +727,47 @@ describe("the Words view watches files changed outside VS Code (#470)", () => {
     expect(v.coverage?.files).toEqual({ searched: 1, total: 2 });
     expect(t.feature.message()).toContain("1 file could not be read. Click Refresh to try again.");
     expect(t.feature.message()).toContain("Partial");
+  });
+});
+
+describe("the Words view follows the open grammars (#613)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    h.state.visible = false;
+    wf.words = [];
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("reads again once when a project is added or removed, and not when the event changes nothing", async () => {
+    const t = setup({ watch: false });
+    t.show(true);
+    await settle(10);
+    expect(t.reads()).toBe(1);
+    t.openGrammars("p", "q");
+    t.openGrammars("p", "q");
+    await settle(10);
+    expect(t.reads()).toBe(2);
+    t.openGrammars("p", "q");
+    await settle(10);
+    expect(t.reads()).toBe(2);
+    t.openGrammars("p");
+    await settle(10);
+    expect(t.reads()).toBe(3);
+  });
+
+  it("reads nothing for a view never shown, and only when shown for a hidden one", async () => {
+    const t = setup({ watch: false });
+    t.openGrammars("p", "q");
+    await settle(10);
+    expect(t.reads()).toBe(0);
+    t.show(true);
+    await settle(10);
+    t.show(false);
+    t.openGrammars("p");
+    await settle(10);
+    expect(t.reads()).toBe(1);
+    t.show(true);
+    await settle(10);
+    expect(t.reads()).toBe(2);
   });
 });
