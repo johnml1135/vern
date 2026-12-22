@@ -14,6 +14,14 @@ The Words view no longer stays on "Checking words..." when you change a PanGloss
 
 **Vern: Add Another FieldWorks Project** adds a second project beside the chosen one, from the list that **Vern: Pick FieldWorks Project** shows, and Vern checks each language with its own project's grammar. **Vern: Remove a FieldWorks Project** takes one out again. You no longer need to edit `vern.grammarProjects`. The Words view reads again when a project is added or removed, by a command or in the setting ([#613](https://github.com/johnml1135/vern/issues/613)). In FieldWorks Markdown's pickers and on the spell status, "no grammar for this language" now offers Add, which keeps the project you had ([#607](https://github.com/johnml1135/vern/issues/607)).
 
+Vern now reads `.md`, `.fw.md` and `.fwmd` files with FieldWorks Markdown's own parser, so words are checked in the language the file gives them ([#563](https://github.com/johnml1135/vern/issues/563)). This changes what some files show:
+
+- Nested spans, spans holding brackets, and a language div inside a quote now get their language. Malformed attributes such as `{lang=q q}` stay text, and attributes and `~~` are no longer read as words.
+- Footnotes are checked where they are written, in their own language; footnote labels are not.
+- A word ends where the language changes, so `[a]{.v}'s` is two words.
+- `.v` and `.a` give no language in a file whose front matter does not say `fwmd: 1`.
+- A paragraph, list, quote or table over 64 KB with no blank line to divide it now shows "This part is too long to check" and a way to check it anyway. It was read in pieces before.
+
 In FieldWorks Markdown's Rich Text Editor, **Pick gloss** and **Pick morpheme** now offer the entries of your project's dictionary, found by form or gloss as you type. **Pick gloss** fills in the gloss and word class and leaves your morpheme as you wrote it; **Pick morpheme** writes the form too. The sense picked is recorded in the file ([#549](https://github.com/johnml1135/vern/issues/549)).
 
 A number that spell check marks is now said to have a "character" the language does not use, not a "letter". The Words view and word report headings say "characters" too.
