@@ -57,10 +57,12 @@ Save the file.
 
 ![A warning with PanGloss's reason for not taking the word list, and the button Open File](img/keep-your-words-refused.png)
 
-- The warning comes once while the file stays refused, also when autosave saves it at each pause while you type. The status bar keeps a warning mark until PanGloss takes the file; point at it to read PanGloss's latest reason. It warns again when you save the file yourself while it has unsaved changes.
+- The warning comes once while the file stays refused, also when autosave saves it at each pause while you type. The status bar keeps a warning mark until PanGloss takes the file; point at it to read PanGloss's latest reason and click **Open File** there, also after the warning is gone. Clicking the mark itself still picks a project. A roots file PanGloss refuses has the same link. It warns again when you save the file yourself while it has unsaved changes.
 - A grammar that was already loaded keeps using the list it took before, so those words stay unmarked and the Words view keeps them. A grammar loaded after that has no earlier list. Vern stops a grammar that is not used for a while (10 minutes by default, the setting `vern.engine.idleMinutes`), and its next start has no earlier list either.
 
 ![A list with an entry half typed, and the warning mark beside Vern in the status bar](img/keep-your-words-status.png)
+
+![The Vern status item's hover, with PanGloss's reason and an Open File link for the refused word list](img/keep-your-words-tooltip.png)
 
 ## Who this is for
 
@@ -75,6 +77,6 @@ Ana keeps the folder in version control. The new file is plain text, one word pe
 ### Gaps
 
 - A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line ([#587](https://github.com/johnml1135/vern/issues/587)); PanGloss does not yet give the line and column ([PanGloss#1586](https://github.com/sillsdev/PanGloss/issues/1586)).
-- Clicking the warning mark in the status bar picks a project; it does not open the refused file ([#597](https://github.com/johnml1135/vern/issues/597)).
-- In rare cases the warning mark or the Words view lags behind the file ([#598](https://github.com/johnml1135/vern/issues/598)).
+- With two grammars for one language, neither the warning nor the hover says which of them refused the file.
+- The **Open File** link needs the pointer on the mark; from the keyboard, open the file from the Explorer.
 - There is no way to add many words at once without editing the file by hand ([#588](https://github.com/johnml1135/vern/issues/588)).
