@@ -24,6 +24,39 @@ Plain text (`.txt`), Markdown (`.md`, `.markdown`, `.fw.md`, `.fwmd`) and USFM (
 
 ![The same in the dark theme](img/spell-markdown.dark.png)
 
+## The language of each part of a FieldWorks Markdown file
+
+A `.fw.md` or `.fwmd` file, or any Markdown file whose front matter says `fwmd: 1`, says which language its words are in. Vern reads it with FieldWorks Markdown's own reader, so a word is checked in the language the file gives it wherever it is written: in a span inside another span, in a footnote, or in a language block inside a quote.
+
+```markdown
+[[an English aside]{lang=en} WORD]{lang=ta} after a span inside a span.
+
+A sentence with a footnote.[^1]
+
+[^1]: The footnote quotes [WORD]{.v}.
+
+> ::: {lang=ta}
+> WORD
+> :::
+```
+
+![The same misspelled Tamil word marked inside a nested span, in a footnote and in a quoted language block](img/fwmd-reading.light.png)
+
+**What you should see**
+
+- The misspelled Tamil word is underlined in all three places. The English words are not.
+- A word ends where the language changes: in `[word]{.v}'s` the `'s` is not part of the Tamil word.
+
+**If it does not work**
+
+- A span whose attributes are written wrong, such as `{lang=q q}`, is ordinary text and gets no language.
+- `.v` and `.a` give a language only in a file whose front matter says `fwmd: 1` and names `vernacular` or `analysis`.
+- A paragraph, list, quote or table over 64 KB with no blank line in it shows "This part is too long to check". Put a blank line in it, or choose to check it anyway.
+
+In the dark theme:
+
+![The three marks, dark](img/fwmd-reading.dark.png)
+
 ## 2. Open a USFM file
 
 ![The same passage as USFM: the markers `\id`, `\c`, `\p` and `\v` are quiet, one word underlined](img/spell-usfm.light.png)
@@ -47,9 +80,8 @@ A Markdown file of 56,000 lines used to hold up the editor for a second or more 
 |---|---|---|
 | Longest time the editor was held (20-line paragraphs) | 1.2 s | 0.06 s |
 | Memory while reading | 389 MB | 191 MB |
-| One paragraph of 56,000 lines (no blank line to cut at) | 1.6 s, 457 MB | 0.9 s, 286 MB |
 
-A text with no blank line at all is still one piece; split it into paragraphs to get the short turns. The integration suite checks a 56,000-line Markdown file end to end (14.5 s on a CI runner; the longest time the editor was held there was 361 ms, and the suite fails above 1.5 s).
+Since Vern reads Markdown with FieldWorks Markdown's reader, a paragraph, list, quote or table over 64 KB with no blank line in it is no longer cut into pieces: it shows "This part is too long to check" and a way to check it anyway. The integration suite checks a 56,000-line Markdown file end to end (14.5 s on a CI runner; the longest time the editor was held there was 361 ms, and the suite fails above 1.5 s).
 
 ## Who this is for
 

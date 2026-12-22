@@ -47,8 +47,7 @@ Press **Enter** or click the entry. **Esc** closes the list and changes nothing.
 
 **Look before you go on**
 
-- A gloss with a hyphen or `=` in it, such as `mother-in-law`, currently makes the whole example show as raw text. **Undo** brings it back.
-- A gloss of several words is written with its spaces taken out. Put periods between the words yourself, which removes the sense.
+- A gloss of several words is written with periods between them, so `some people` is written `some.people`, and `mother-in-law` is written `mother.in.law`.
 - **Pick morpheme** writes the form the list shows, even when you wrote another form of the same entry, and that form may not be the headword.
 - If the sense has no gloss, **Pick morpheme** writes the form and records no sense, because the gloss on your line may belong to another one.
 - The gloss is in the language PanGloss reads glosses in, whichever language the line says.
@@ -66,8 +65,6 @@ Press **Enter** or click the entry. **Esc** closes the list and changes nothing.
 
 Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach any entry by form or gloss without opening FieldWorks, and the sense goes with it. The gaps:
 
-- A gloss with a hyphen or `=` makes the example show as raw text until she undoes it.
-- A gloss of several words loses its spaces, so `some people` is written `somepeople`.
 - **Pick morpheme** writes the form the list shows, which can differ from the form she wrote.
 - An entry with no citation form shows no headword, only the form the list gives it.
 - The gloss cannot be asked for in the line's analysis language.

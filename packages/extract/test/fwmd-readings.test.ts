@@ -14,6 +14,14 @@ describe("fwmd is read as FieldWorks Markdown reads it (#563)", () => {
     ]);
   });
 
+  it("gives a span that holds a link, code or another span its language (#591)", () => {
+    for (const inside of ["[trois](http://b)", "`x`", "[trois]{lang=en}"]) {
+      const spans = read(`[un ${inside} deux]{lang=fr}\n`);
+      for (const [text, lang] of spans) expect(lang, `${inside}: ${text}`).toMatch(/^(fr|en)$/);
+      expect(spans.map(([text]) => text).join(" "), inside).not.toContain("lang=");
+    }
+  });
+
   it("reads a span that holds brackets", () => {
     expect(read("[a [b] c]{lang=ar}\n")).toEqual([["a [b] c", "ar"]]);
   });

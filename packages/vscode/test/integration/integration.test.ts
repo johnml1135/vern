@@ -672,6 +672,55 @@ suite("vern integration on the tam sample", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  test("a nested span, a footnote and a language div in a quote are each checked in their own language (#563)", async () => {
+    const dir = join(m.workspace, "fwmd-reading");
+    mkdirSync(dir, { recursive: true });
+    const note = join(dir, "reading.fw.md");
+    const typo = m.wordList.misspelling;
+    const [first] = m.story.lines as [string, ...string[]];
+    const text = [
+      "---",
+      "fwmd: 1",
+      "vernacular: ta",
+      "analysis: en",
+      "---",
+      "",
+      "# Three places a word can be",
+      "",
+      `[[an English aside]{lang=en} ${typo}]{lang=ta} after a span inside a span.`,
+      "",
+      `A sentence with a footnote.[^1]`,
+      "",
+      `[^1]: The footnote quotes [${typo}]{.v}.`,
+      "",
+      "> A quote in English, with a passage in Tamil:",
+      ">",
+      "> ::: {lang=ta}",
+      `> ${first.replace(".", "")} ${typo}`,
+      "> :::",
+      "",
+    ].join("\n");
+    writeFileSync(note, text);
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(note));
+    await vscode.window.showTextDocument(doc);
+    const places = [...text.matchAll(new RegExp(typo, "g"))].map((hit) => hit.index);
+    assert.strictEqual(places.length, 3);
+    await until(
+      () => api.spellFindings(doc.uri).length >= places.length,
+      "the three findings",
+      120_000,
+    );
+    const found = [...api.spellFindings(doc.uri)].sort((a, b) => a.start - b.start);
+    assert.deepStrictEqual(
+      found.map((f) => [f.word, f.start]),
+      places.map((start) => [typo, start]),
+      "the Tamil typo in each place, and no English word",
+    );
+    await takeScreenshot("fwmd-reading", { theme: "both", settleMs: 2000 });
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    rmSync(dir, { recursive: true, force: true });
+  });
+
   test("suggest refused: PanGloss answers bad_request, the lightbulb is empty and one warning says why (#301)", async function () {
     if (process.platform === "win32") return this.skip(); // the stand-in PanGloss is a node script with a shebang
     const proxy = resolve(__dirname, "../../test/fixtures/refusing-suggest-pangloss.mjs");
