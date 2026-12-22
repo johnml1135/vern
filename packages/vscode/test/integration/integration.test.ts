@@ -1916,6 +1916,89 @@ suite("vern integration on the tam sample", () => {
     await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
     rmSync(root, { recursive: true, force: true });
   });
+  test("a second FieldWorks project is added with a command, checks its language, and is removed again (#607)", async () => {
+    // Two COPIES of the sample project: one chosen, one declaring a second language (never a real project).
+    const root = mkdtempSync(join(tmpdir(), "vern-add-"));
+    const openCopy = join(root, "tam", basename(m.project));
+    cpSync(dirname(m.project), dirname(openCopy), { recursive: true });
+    const secondDir = join(root, "second");
+    cpSync(dirname(m.project), secondDir, { recursive: true });
+    const second = join(secondDir, "second.fwdata");
+    renameSync(join(secondDir, basename(m.project)), second);
+    writeFileSync(
+      second,
+      readFileSync(second, "utf8").replace(
+        /(<(?:Cur)?VernWss>\s*<Uni>ta)(<\/Uni>)/g,
+        "$1 qaa-x-two$2",
+      ),
+    );
+    const dir = join(m.workspace, "second-language");
+    mkdirSync(dir, { recursive: true });
+    const note = join(dir, "note.fw.md");
+    const [line] = m.story.lines as [string];
+    writeFileSync(
+      note,
+      `---\nfwmd: 1\n---\n\n[${line.replace(".", "")} ${m.wordList.misspelling}]{lang=qaa-x-two}\n`,
+    );
+    const workspaceSettings = join(m.workspace, ".vscode");
+    const hadSettings = existsSync(workspaceSettings);
+    const listed = () =>
+      vscode.workspace.getConfiguration("vern").inspect<string[]>("grammarProjects")
+        ?.workspaceValue;
+    const noGrammar = () => api.spellStatusText().includes("no grammar for");
+
+    // The list shows the folder of the copies, so no picture can show a project of this machine.
+    await setSetting("projectsFolder", root);
+    await vscode.commands.executeCommand("vern.pickProject", { path: openCopy });
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(note));
+    await vscode.window.showTextDocument(doc);
+    await until(noGrammar, "no grammar for the second language", 60_000);
+    await takeScreenshot("add-project-no-grammar", { theme: "both", settleMs: 1000 });
+
+    const adding = vscode.commands.executeCommand("vern.addProject");
+    await takeScreenshot("add-project-list", { theme: "both", settleMs: 1500 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await adding;
+    assert.strictEqual(listed(), undefined, "a closed list writes nothing");
+
+    await vscode.commands.executeCommand("vern.addProject", { path: second });
+    assert.deepStrictEqual(listed(), [second]);
+    await until(
+      () => api.spellFindings(doc.uri).length === 1,
+      "the second language to be checked",
+      60_000,
+    );
+    assert.deepStrictEqual(
+      api.spellFindings(doc.uri).map((f) => f.word),
+      [m.wordList.misspelling],
+    );
+    assert.strictEqual(api.extraProjects().length, 1);
+    await takeScreenshot("add-project-checked", { theme: "both", settleMs: 1000 });
+    await vscode.commands.executeCommand("vern.addProject", { path: second });
+    assert.deepStrictEqual(listed(), [second], "never written twice");
+
+    // One that cannot be opened is not kept.
+    await vscode.commands.executeCommand("vern.addProject", { path: join(root, "gone.fwdata") });
+    await until(() => listed()?.length === 1, "the unopenable entry to be taken out", 30_000);
+    assert.deepStrictEqual(listed(), [second]);
+    await vscode.commands.executeCommand("notifications.clearAll");
+
+    const removing = vscode.commands.executeCommand("vern.removeProject");
+    await takeScreenshot("remove-project-list", { theme: "both", settleMs: 1000 });
+    await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
+    await removing;
+    await vscode.commands.executeCommand("vern.removeProject", { path: second });
+    assert.strictEqual(listed(), undefined);
+    await until(noGrammar, "the second language to have no grammar again", 60_000);
+    await until(() => api.spellFindings(doc.uri).length === 0, "its marks to go", 30_000);
+
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await setSetting("projectsFolder", undefined);
+    await vscode.commands.executeCommand("vern.pickProject", { path: m.project });
+    if (!hadSettings) rmSync(workspaceSettings, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+  });
   test("the fix command on a wrong-script row shows the places, then changes exactly them, unsaved (#538, recorded classify reply)", async () => {
     // PanGloss's reply for a word with a Cyrillic look-alike letter, recorded from the serve protocol's classify example. The
     // tam sample has no such word, so the planted files are scanned for real (the places come from the scan) and the row's
