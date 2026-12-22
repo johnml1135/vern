@@ -8,8 +8,9 @@ A number that spell check marks is now said to have a "character" the language d
 
 When PanGloss does not take a word list:
 
-- Vern warns once while the file stays refused, so delayed autosave no longer raises a warning at each pause. The status bar shows a warning mark, and its tooltip has PanGloss's latest reason. A save you make yourself, such as Ctrl+S on an unsaved file, warns again.
+- Vern warns once while the file stays refused, so delayed autosave no longer raises a warning at each pause. The status bar shows a warning mark, and its tooltip has PanGloss's latest reason and an **Open File** link for each refused file, the roots file too. A save you make yourself, such as Ctrl+S on an unsaved file, warns again.
 - While PanGloss still uses the list it took before, the Words view keeps those words too.
+- With two grammars for one language, one taking the list no longer removes the mark of the other. A file fixed while its grammar is loading or stopped is picked up, and the mark and the Words view follow it.
 - **Import FieldWorks Added Words** no longer says the words were imported when PanGloss did not take the list. With no grammar loaded, it says they were written and not yet in use.
 
 ## 0.5.0 (Preview)

@@ -1,7 +1,7 @@
 import { languageBreakdown } from "@vern/engine";
 import { describe, expect, it } from "vitest";
 import type { GrammarChange } from "./grammar-change.ts";
-import { grammarChangeStatus, languageStatus, statusView } from "./status.ts";
+import { grammarChangeStatus, languageStatus, refusedFile, statusView } from "./status.ts";
 
 describe("statusView lexicon notices", () => {
   it("marks the status bar and names the refusal in the tooltip", () => {
@@ -22,6 +22,38 @@ describe("statusView lexicon notices", () => {
     );
     expect(v.text).toContain("$(warning)");
     expect(v.tooltip).toContain("PanGloss did not take .pangloss/word-lists.ta.toml: given twice");
+  });
+});
+
+describe("the refused files in the status tooltip (#597)", () => {
+  const list = { path: "/w (x)/.pangloss/word-lists.ta.toml", reason: "[go](command:evil) <b>" };
+  const roots = { project: "/p/Demo.fwdata", message: "no", file: "/w/.pangloss/roots.ta.json" };
+  const links = (markdown = "") =>
+    [...markdown.matchAll(/(?<!\\)\]\((command:[^)]*)\)/g)].map((m) => {
+      const [command, query = ""] = (m[1] as string).split("?");
+      return [command, JSON.parse(decodeURIComponent(query))[0]];
+    });
+
+  it("links each file, and nothing PanGloss's reason says", () => {
+    const v = statusView([], undefined, [roots], [list]);
+    expect(links(v.markdown)).toEqual([
+      ["command:vern.openRefusedFile", roots.file],
+      ["command:vern.openRefusedFile", list.path],
+    ]);
+    expect(v.markdown).toContain("\\[go\\]\\(command:evil\\) \\<b\\>");
+  });
+
+  it("has no link for roots whose file is not known, and no markdown with nothing refused", () => {
+    const v = statusView([], undefined, [{ project: roots.project, message: "no" }]);
+    expect(links(v.markdown)).toEqual([]);
+    expect(statusView([], undefined).markdown).toBeUndefined();
+  });
+
+  it("opens only a file refused now", () => {
+    expect(refusedFile(list.path, [roots], [list])).toBe(list.path);
+    expect(refusedFile(roots.file, [roots], [list])).toBe(roots.file);
+    expect(refusedFile("/etc/passwd", [roots], [list])).toBeUndefined();
+    expect(refusedFile(undefined, [{ project: "p", message: "no" }], [])).toBeUndefined();
   });
 });
 

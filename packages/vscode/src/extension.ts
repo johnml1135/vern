@@ -9,6 +9,7 @@ import {
   type Result,
   type RoutedSearchDeps,
   readRoots,
+  rootsPath,
   type TextPolicyRequest,
   textPolicyRequests,
   type WordAnalysis,
@@ -83,7 +84,13 @@ import { entryChoices } from "./search-controller.ts";
 import type { SpellFinding } from "./spell-checker.ts";
 import { noticeOldWordLists } from "./spell-notices.ts";
 import { ProjectScoped, projectChosen } from "./startup.ts";
-import { grammarChangeStatus, type LoadedState, statusView } from "./status.ts";
+import {
+  grammarChangeStatus,
+  type LoadedState,
+  OPEN_REFUSED_COMMAND,
+  refusedFile,
+  statusView,
+} from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
 import { isListRefusal, WordListRefusals } from "./word-list-refusals.ts";
 import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
@@ -127,6 +134,8 @@ export interface VernApi {
   loadedProjects(): readonly LoadedState[];
   /** The status bar's current text. */
   statusText(): string;
+  /** The status bar item's tooltip, as markdown when it has links. */
+  statusTooltip(): string;
   /** True while the things that run only with a chosen project are started (#482). */
   projectScopedRunning(): boolean;
   /** The "changed in FieldWorks" status item as shown now (text and tooltip), or undefined while it is hidden. For tests (#327). */
@@ -320,11 +329,25 @@ export function activate(context: vscode.ExtensionContext): VernApi {
       state: engineSession.stateOf(l.project),
     }));
   const lexiconNotices = new LexiconNotices();
+  /** The roots refusals, each with its file when the workspace still has it. */
+  const rootsRefusals = () =>
+    lexiconNotices.list().map((n) => ({ ...n, file: rootsFileOf(n.project) }));
+  const refusalTooltip = (markdown: string) => {
+    const tooltip = new vscode.MarkdownString(markdown);
+    tooltip.isTrusted = { enabledCommands: [OPEN_REFUSED_COMMAND] };
+    return tooltip;
+  };
+  context.subscriptions.push(
+    vscode.commands.registerCommand(OPEN_REFUSED_COMMAND, async (path: unknown) => {
+      const file = refusedFile(path, rootsRefusals(), listRefusals.list());
+      if (file) await vscode.window.showTextDocument(vscode.Uri.file(file));
+    }),
+  );
   const render = () => {
     if (!statusItem) return;
-    const v = statusView(loadedStates(), project(), lexiconNotices.list(), listRefusals.list());
+    const v = statusView(loadedStates(), project(), rootsRefusals(), listRefusals.list());
     statusItem.text = v.text;
-    statusItem.tooltip = v.tooltip;
+    statusItem.tooltip = v.markdown === undefined ? v.tooltip : refusalTooltip(v.markdown);
     statusItem.show();
   };
   lexiconNotices.onChange(render);
@@ -534,6 +557,15 @@ export function activate(context: vscode.ExtensionContext): VernApi {
 
   let lastQuiet: string | undefined;
   /** `engineFor` for work the user did not ask for (hover, cursor follow): a failure goes to the output channel, once. */
+  /** Where the workspace's roots file for the project's default language is, when there is one. */
+  function rootsFileOf(cached: string): string | undefined {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const lang = defaultTagOf(cached);
+    if (!folder || !lang) return undefined;
+    const path = rootsPath(folder, lang);
+    return path.ok && existsSync(path.value) ? path.value : undefined;
+  }
+
   /** The workspace's roots file for the project's default language, or undefined. */
   function rootsOf(cached: string) {
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -1374,6 +1406,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     settingsHandled: () => settingsHandled,
     loadedProjects: loadedStates,
     statusText: () => String(statusItem?.text ?? ""),
+    statusTooltip: () => {
+      const t = statusItem?.tooltip;
+      return typeof t === "string" ? t : (t?.value ?? "");
+    },
     projectScopedRunning: () => scoped.running,
     grammarChangeStatus: () => {
       const v = grammarChangeStatus(

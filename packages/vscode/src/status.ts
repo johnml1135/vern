@@ -1,11 +1,41 @@
 import type { EngineState, LanguageBreakdown } from "@vern/engine";
 import { knownPercent as knownPercentOf, percent, plural } from "./format.ts";
 import type { GrammarChange } from "./grammar-change.ts";
+import { md } from "./hover-text.ts";
 
 export interface StatusView {
   text: string;
   tooltip: string;
+  /** The tooltip with a link for each refused file; `tooltip` says the same without. */
+  markdown?: string;
 }
+
+/** The command behind those links, and the only one the tooltip may run. */
+export const OPEN_REFUSED_COMMAND = "vern.openRefusedFile";
+
+/** A project whose roots PanGloss refused, and the roots file when vern knows it. */
+export interface RootsRefusal {
+  project: string;
+  message: string;
+  file?: string | undefined;
+}
+
+/** `path` when it is one of the files refused now: a link's argument is not to be trusted with any other. */
+export function refusedFile(
+  path: unknown,
+  notices: readonly RootsRefusal[],
+  refusedLists: readonly { path: string }[],
+): string | undefined {
+  return [...notices.map((n) => n.file), ...refusedLists.map((l) => l.path)].find(
+    (file) => file !== undefined && file === path,
+  );
+}
+
+const openLink = (file: string) =>
+  `[Open File](command:${OPEN_REFUSED_COMMAND}?${encodeURIComponent(JSON.stringify([file])).replace(
+    /[()]/g,
+    (c) => (c === "(" ? "%28" : "%29"),
+  )})`;
 
 /** One loaded project and the state of its serve. */
 export interface LoadedState {
@@ -44,20 +74,28 @@ function part(l: LoadedState): { icon: string; label: string; detail: string } {
 export function statusView(
   loaded: readonly LoadedState[],
   project: string | undefined,
-  notices: readonly { project: string; message: string }[] = [],
+  notices: readonly RootsRefusal[] = [],
   refusedLists: readonly { path: string; reason: string }[] = [],
 ): StatusView {
   const base = statusBase(loaded, project);
   if (notices.length === 0 && refusedLists.length === 0) return base;
+  const refusals = [
+    ...notices.map((n) => ({
+      line: `${baseName(n.project)}: PanGloss refused the roots: ${n.message}`,
+      file: n.file,
+    })),
+    ...refusedLists.map((l) => ({
+      line: `PanGloss did not take .pangloss/${fileName(l.path)}: ${l.reason}`,
+      file: l.path,
+    })),
+  ];
   return {
     text: `${base.text} $(warning)`,
-    tooltip: [
-      ...notices.map((n) => `${baseName(n.project)}: PanGloss refused the roots: ${n.message}`),
-      ...refusedLists.map(
-        (l) => `PanGloss did not take .pangloss/${fileName(l.path)}: ${l.reason}`,
-      ),
-      base.tooltip,
-    ].join("\n"),
+    tooltip: [...refusals.map((r) => r.line), base.tooltip].join("\n"),
+    markdown: [
+      ...refusals.map((r) => (r.file ? `${md(r.line)} ${openLink(r.file)}` : md(r.line))),
+      ...base.tooltip.split("\n").map(md),
+    ].join("\n\n"),
   };
 }
 

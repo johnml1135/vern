@@ -143,6 +143,20 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
     await notice(refused);
     assert.ok(existsSync(path));
     assert.deepStrictEqual(marked(), [manifest.wordList.misspelling], "the word stays marked");
+
+    // With the warnings gone, the status bar's tooltip still leads to the file (#597).
+    await vscode.commands.executeCommand("notifications.clearAll");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    const link = /\(command:vern\.openRefusedFile\?([^)]*)\)/.exec(api.statusTooltip());
+    assert.ok(link?.[1], `no Open File link in ${api.statusTooltip()}`);
+    await window.hover(".statusbar-item", "Vern:");
+    await takeScreenshot("keep-your-words-tooltip", { settleMs: 1500 });
+    await window.leave();
+    const [linked] = JSON.parse(decodeURIComponent(link[1])) as [string];
+    await vscode.commands.executeCommand("vern.openRefusedFile", linked);
+    assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, path);
+    seed("word-lists.ta.toml", list("ta", ""));
+    await until(() => !api.statusText().includes("$(warning)"), "the fixed list clears the mark");
   });
 
   const list = (language: string, accepted: string, ignored = "") =>

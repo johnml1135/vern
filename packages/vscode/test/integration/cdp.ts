@@ -250,6 +250,22 @@ export class Workbench {
       });
   }
 
+  /** Rests the pointer on the first element matching `selector` whose text holds `part`, so its hover opens. */
+  async hover(selector: string, part: string): Promise<void> {
+    const at = await this.page.evaluate<Point | null>(
+      `(() => { const e = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.includes(${JSON.stringify(part)}));
+        if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`,
+    );
+    assert.ok(at, `no ${part} in ${JSON.stringify(await this.texts(selector))}`);
+    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 });
+    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  }
+
+  /** Moves the pointer away, so a hover closes. */
+  async leave(): Promise<void> {
+    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 400, y: 200 });
+  }
+
   close(): void {
     this.page.close();
   }
