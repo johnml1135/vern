@@ -81,6 +81,11 @@ describe("reading in pieces equals reading the whole", () => {
     }
   });
 
+  it("when an HTML comment runs past the end of the `:::` div it starts in", () => {
+    const tail = Array.from({ length: 3000 }, (_, i) => `word${i} more\n\n`).join("");
+    same(`::: {lang=ar}\n\n<!--\n\n:::\n\n${tail}-->\n\nend\n`, "comment over a div end");
+  });
+
   it("for each of FWMD's fixtures", () => {
     for (const [name, { input }] of Object.entries(fixtures)) same(input, name);
   });
