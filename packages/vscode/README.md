@@ -8,11 +8,12 @@ Vern is also an example of putting PanGloss into an app of your own: the extensi
 
 ## What it does
 
-- **Spell check from the grammar.** A word the grammar does not accept gets a squiggle; in a very long list the squiggles follow the lines you are looking at, the status bar gives the true total, and Next/Previous Misspelling step through all of them. Severity and limits are settings; accepted and ignored words are kept in `.pangloss/word-lists.<language>.toml`. A span in a language with no grammar project can use that language's Hunspell dictionary, which Vern offers to download once per language with its licence shown first.
-- **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss rules words out first and a parse confirms the rest.
-- **Root Finder.** Proposes roots for words the grammar rejects, so you can accept, edit or reject them into a roots file. Nothing goes into FieldWorks.
+- **Spell check from the grammar** in plain text, Markdown and USFM files (`vern.analysis.documentSelector` says which). A word the grammar does not accept gets a squiggle with suggested corrections; in a very long list the squiggles follow the lines you are looking at, the status bar gives the true total, and Next/Previous Misspelling step through all of them. Severity and limits are settings; accepted and ignored words are kept in `.pangloss/word-lists.<language>.toml`. **Vern: Text Policy** says what counts as a word. A span in a language with no grammar project can use that language's Hunspell dictionary, which Vern offers to download once per language with its licence shown first.
+- **Morpheme search.** Find every word in your workspace files that uses a root, a gloss, a category or an entry. PanGloss rules words out first and a parse confirms the rest. **Find a Morpheme** helps you pick one by form, gloss, feature or slot.
+- **Build a Word.** Pick a root, add affixes as the grammar's templates allow, and see the word it gives or the rule that blocks it.
+- **Root finder.** Proposes roots for words the grammar rejects, so you can accept, edit or reject them into a roots file. Nothing goes into FieldWorks.
 - **Analysis.** Hover a word to see its morphs, glosses and entries. `Vern: Show Analysis` opens every parse.
-- **Words view and word report.** Lists the wordforms of your workspace per language as Unknown, Accepted, Other language or Ignored, and writes a Markdown report.
+- **Words view and word report.** Lists the wordforms of your workspace per language as Unknown, Accepted, Other language, Ignored or Not decided, says why, and writes a Markdown report.
 
 ![Hover on a Tamil word: its parse, morphs and glosses](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/hover.png)
 
@@ -26,7 +27,7 @@ The pictures are rendered by a script on the public Tamil sample grammar.
 
 ## What you need
 
-- **A FieldWorks project.** Vern reads the project's `.fwdata` file as last saved, so save in FieldWorks first. Run `Vern: Pick FieldWorks Project`. Vern looks in `vern.projectsFolder`, or in `C:\ProgramData\SIL\FieldWorks\Projects` when that is empty. To try Vern without a project, run `Vern: Download sample grammar`, which fetches a published Tamil sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars), checked against a pinned sha256, and shows its licence first.
+- **A FieldWorks project.** Vern reads the project's `.fwdata` file as last saved, so save in FieldWorks first. Run `Vern: Pick FieldWorks Project`; its list can also browse for a project or open a `.fwbackup` as a copy. Vern looks in `vern.projectsFolder`, or in `C:\ProgramData\SIL\FieldWorks\Projects` when that is empty. To try Vern without a project, run `Vern: Download sample grammar`, which fetches a published Tamil sample from [motif-sample-grammars](https://github.com/johnml1135/motif-sample-grammars), checked against a pinned sha256, and shows its licence first.
 - **A supported platform.** Vern publishes one build per platform: Windows x64 and arm64, Linux x64, arm64 and armhf, Alpine Linux x64 and arm64, macOS x64 and macOS arm64 (every platform VS Code ships for, except web). VS Code picks the right one. The Linux armhf build was smoke-tested only under qemu. The macOS PanGloss binaries are unsigned and have not been tested on a Mac, so Gatekeeper may block them. There is no web version.
 - **VS Code 1.100 or later.**
 
@@ -36,7 +37,7 @@ Each platform build contains one pinned PanGloss executable, sha256-checked when
 
 ## Preview status
 
-Vern is a Preview release. Settings and commands may change between minor versions, and every release's notes list the changes that break something. It stays Preview until 1.0. Planned and not yet available: spelling suggestions for vernacular words, dictionary checking with PanGloss, live checks of added roots and sentence language detection. A flagged word offers **This word is fine** and, for linguists, adding it to the grammar as a new word.
+Vern is a Preview release. Settings and commands may change between minor versions, and every release's notes list the changes that break something. It stays Preview until 1.0. Planned and not yet available: sentence language detection. A flagged word offers **This word is fine** and, for linguists, adding it to the grammar as a new word.
 
 ## More
 
