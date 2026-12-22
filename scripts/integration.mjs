@@ -63,7 +63,8 @@ if (process.env.VERN_REQUIRE_SCREENSHOTS && fonts.status !== 0) {
 // Each FWMD suite writes its file when its last test passes, so a run that left one out cannot pass.
 const fwmdRan = join(resolve(out), "fwmd-suite-ran");
 const fwmdLiveRan = join(resolve(out), "fwmd-live-suite-ran");
-for (const f of [fwmdRan, fwmdLiveRan]) rmSync(f, { force: true });
+const fwmdLangRan = join(resolve(out), "fwmd-lang-suite-ran");
+for (const f of [fwmdRan, fwmdLiveRan, fwmdLangRan]) rmSync(f, { force: true });
 const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
   cwd: root,
   stdio: "inherit",
@@ -75,6 +76,7 @@ const r = spawnSync("npm", ["run", "test:integration", "-w", "vern"], {
     VERN_INTEGRATION_FWMD: fwmd,
     VERN_INTEGRATION_FWMD_RAN: fwmdRan,
     VERN_INTEGRATION_FWMD_LIVE_RAN: fwmdLiveRan,
+    VERN_INTEGRATION_FWMD_LANG_RAN: fwmdLangRan,
     VERN_INTEGRATION_MANIFEST: join(resolve(out), "manifest.json"),
     VERN_REQUIRE_SCREENSHOTS: process.env.VERN_REQUIRE_SCREENSHOTS ?? "",
   },
@@ -84,7 +86,7 @@ let status = r.status ?? 1;
 if (
   status === 0 &&
   !process.env.VERN_INTEGRATION_GREP &&
-  ![fwmdRan, fwmdLiveRan].every((f) => existsSync(f))
+  ![fwmdRan, fwmdLiveRan, fwmdLangRan].every((f) => existsSync(f))
 ) {
   console.error("the FieldWorks Markdown suite did not run (no fwmd-*.test.cjs result).");
   status = 1;
