@@ -945,9 +945,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
             const notes = existsSync(packed.fsPath)
               ? packed
               : vscode.Uri.joinPath(context.extensionUri, "CHANGELOG.md");
+            // The preview editor stays on the notes; `markdown.showPreview` would follow the next Markdown file.
             await vscode.commands.executeCommand(
-              "markdown.showPreview",
+              "vscode.openWith",
               notes.with({ fragment: "breaking-changes" }),
+              "vscode.markdown.preview.editor",
             );
           }),
       });
