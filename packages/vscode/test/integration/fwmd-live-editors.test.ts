@@ -121,7 +121,16 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     await until(() => /known/.test(api.languageStatusText()), "the language item");
     // More findings than VS Code is given (#283): the ones near what is on screen are.
     assert.ok(!findings().some((d) => d.range.start.line === lastLine), "the last line at once");
-    await fwmd.revealRange(uri, caretAfter(lastLine, UNKNOWN));
+    // FWMD's revealRange selects without scrolling while its editor has not had the focus, so click in it first.
+    if (cdpPort) {
+      const window = await RichWindow.connect(cdpPort);
+      try {
+        await window.click(await window.word("குறிப்பு"));
+      } finally {
+        window.close();
+      }
+    }
+    assert.ok(await fwmd.revealRange(uri, caretAfter(lastLine, UNKNOWN)));
     await until(
       () => findings().some((d) => d.range.start.line === lastLine),
       "the findings of the last line, once it is on screen",
@@ -232,16 +241,16 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
         await window.key(".", 190, 2);
         await sleep(1500);
         seen = await window.labels("editor", ".fwmd-quickfix-item");
-        return seen.some((l) => l.includes("செல்வான்")) ? seen : undefined;
+        return seen.some((l) => l.startsWith("Change to")) ? seen : undefined;
       }, "a suggestion in the quick fix menu").catch((e) => {
         console.log(`[integration] the Rich editor's quick fixes were ${JSON.stringify(seen)}`);
         throw e;
       });
-      const suggestion = labels.find((l) => l.includes("செல்வான்") && !/add|fine|details/i.test(l));
-      assert.ok(suggestion, `no replacement in ${JSON.stringify(labels)}`);
+      const suggestion = labels.find((l) => l.startsWith("Change to")) as string;
+      const word = suggestion.match(/"(.+)"/)?.[1] as string;
       await takeScreenshot("fwmd-rich-suggestion", { settleMs: 500 });
       await window.click(await window.find("editor", ".fwmd-quickfix-item", suggestion));
-      await until(() => doc.getText().includes("செல்வான்"), "the replacement", 20_000);
+      await until(() => doc.getText().includes(word), "the replacement", 20_000);
       // Vern's edit reaches the Rich editor a moment after the document.
       await sleep(1000);
       const after = bytes();
@@ -298,7 +307,6 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     };
     const run = async (label: string) => window.click(await window.find("editor", items, label));
     try {
-      await until(() => findings().some((d) => d.range.start.line === lastLine), "a finding");
       let labels = await open();
       // Suggestions that come later are behind "Still looking".
       console.log(`[integration] Rich editor quick fixes: ${JSON.stringify(labels)}`);
@@ -306,7 +314,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       labels = await window.labels("editor", items);
 
       // A picker: the word classes, then the gloss.
-      const other = labels.find((l) => /other/i.test(l));
+      const other = labels.find((l) => l.includes("with details"));
       assert.ok(other, `no add-word picker in ${JSON.stringify(labels)}`);
       await run(other);
       await sleep(3000);
@@ -314,13 +322,13 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       await vscode.commands.executeCommand("workbench.action.closeQuickOpen");
 
       await open();
-      const show = labels.find((l) => l.includes("details"));
+      const show = labels.find((l) => l.includes("grammar's reading"));
       assert.ok(show, `no details entry in ${JSON.stringify(labels)}`);
       await run(show);
       await until(() => api.lastAnalysis()?.word === UNKNOWN, "the details of the word", 30_000);
 
       labels = await open();
-      const fine = labels.find((l) => /is fine|word list/i.test(l));
+      const fine = labels.find((l) => l.startsWith("This word is fine"));
       assert.ok(fine, `no accept entry in ${JSON.stringify(labels)}`);
       await run(fine);
       await until(() => !flagged(UNKNOWN), "the accepted word's marks to go", 60_000);

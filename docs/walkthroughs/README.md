@@ -14,6 +14,7 @@ A walkthrough is the page a person reads to learn one thing Vern does: the steps
 - [Find roots, and see which classes each root can go in](root-finder-classes.md)
 - [Decide what counts as a word: Vern: Text Policy](text-policy.md)
 - [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md)
+- [Check words in FieldWorks Markdown's Rich Text Editor](fwmd-rich-editor.md)
 
 ## How to write one
 

@@ -1,0 +1,80 @@
+# Check words in FieldWorks Markdown's Rich Text Editor
+
+For someone who reads a `*.fw.md` file in FieldWorks Markdown's Rich Text Editor. At the end, Vern marks the words there, shows the analysis of the word at the cursor, and offers its fixes. The pictures use the public Tamil sample grammar and made-up words.
+
+> **Warning:** do not edit your files in the Rich Text Editor yet: it can lose content. See the three problems listed in [Read and write Markdown in your project's writing systems](fwmd-writing-systems.md#3-look-at-the-page). Undo after another program changes the file can also leave different text ([Fieldworks-Markdown#66](https://github.com/johnml1135/Fieldworks-Markdown/pull/66)). Use a throwaway file.
+
+## Before you start
+
+- You need a FieldWorks Markdown version **newer than 0.2.0**. None is released yet. With 0.2.0, Vern works as before and follows only the plain-text editor.
+- Choose your project with **Vern: Pick FieldWorks Project**.
+- Say which language your words are in. In a `*.fw.md` file, text with no language is not checked. For example `[அவன் செல்வா]{lang=ta}`.
+
+## 1. Open the file and read the marks
+
+Open the file. A word the grammar cannot read has a squiggle, and the status bar counts them. Vern checks what is on your screen first.
+
+![The Rich Text Editor with squiggles and Vern's status items; a word just typed is not marked yet](img/fwmd-rich-typing.png)
+
+**What you should see**
+
+- Squiggles on the words, and in the status bar the language and the number of words not recognized.
+- A word you are still typing is not marked until the cursor leaves it.
+
+**If it does not work**
+
+- **Spell: off: no language set**: no text in the file declares a language.
+- No squiggles at all: check the FieldWorks Markdown version, or open the file as plain text.
+
+## 2. See the analysis of a word
+
+Right-click a word and choose **Vern: Show Analysis**. The panel then follows your cursor.
+
+![The right-click menu with Vern: Show Analysis](img/fwmd-rich-context-menu.png)
+
+![The analysis panel beside the Rich Text Editor](img/fwmd-rich-analysis.light.png)
+
+**What you should see**
+
+- The morphemes and glosses of the word at the cursor.
+
+**If it does not work**
+
+- The menu has no Vern item: no project is chosen.
+
+## 3. Fix a word
+
+Put the cursor in a marked word and press **Ctrl+.**, or use **Vern: Next Misspelling** to reach the next one.
+
+![The Quick Fix menu in the Rich Text Editor](img/fwmd-rich-suggestion.png)
+
+**What you should see**
+
+- The same fixes as in a plain-text file.
+- Choosing a place in the **Words** view or in Search selects it in the Rich Text Editor when it is open there.
+
+**If it does not work**
+
+- If suggestions are still being looked for, Vern tells you when they are ready: press **Ctrl+.** on the word again.
+
+## What is missing here
+
+The coloured language underlines and the box round a look-alike letter are drawn only in the plain-text editor ([#578](https://github.com/johnml1135/vern/issues/578)).
+
+## In the dark theme
+
+![The analysis panel beside the Rich Text Editor, dark](img/fwmd-rich-analysis.dark.png)
+
+## Who this is for
+
+### Writer
+You need the newer FieldWorks Markdown, which you must install yourself ([#573](https://github.com/johnml1135/vern/issues/573)). Mark your language or nothing is checked. Do not type your only copy here.
+
+### Linguist
+The analysis follows the cursor as in a text file. Language underlines are missing ([#578](https://github.com/johnml1135/vern/issues/578)).
+
+### Translator
+This covers Markdown files only, not your USFM books.
+
+### Academic
+Words and Search open their places here. Nothing about what they count changes.
