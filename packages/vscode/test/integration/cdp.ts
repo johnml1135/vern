@@ -149,14 +149,17 @@ export class RichWindow {
     );
   }
 
-  /** Moves the pointer to the empty right margin of the editor, so no hover stays open. */
-  async pointAway(): Promise<void> {
-    const at = await this.middle(
-      `(() => { const r = d.querySelector('.ProseMirror').getBoundingClientRect();
-        return { x: r.right - 12, y: d.defaultView.innerHeight - 40, width: 0, height: 0 }; })()`,
+  /** Whether an element of the editor matching `selector` is drawn. */
+  async shown(selector: string): Promise<boolean> {
+    return this.frame.evaluate<boolean>(
+      `[...document.getElementById('active-frame').contentDocument.querySelectorAll(${JSON.stringify(selector)})].some((e) => e.getClientRects().length > 0)`,
     );
-    assert.ok(at);
-    await this.page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  }
+
+  /** The text of FieldWorks Markdown's notifications on screen. */
+  async warnings(): Promise<string[]> {
+    const all = await this.labels("window", ".notification-list-item-message");
+    return all.filter((text) => text.startsWith("FWMD:"));
   }
 
   async click(at: Point, button: "left" | "right" = "left"): Promise<void> {

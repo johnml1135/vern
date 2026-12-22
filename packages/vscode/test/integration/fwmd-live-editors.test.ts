@@ -8,7 +8,7 @@ import { setSetting } from "../suite/settings.ts";
 import { RichWindow } from "./cdp.ts";
 
 // #569: vern follows the caret and the visible text in FieldWorks Markdown's Rich Text Editor, with the real pair on
-// the public tam sample, at the FWMD commit pinned in fwmd.pin.json. Only the undo after an outside edit may skip.
+// the public tam sample, at the FWMD commit pinned in fwmd.pin.json.
 const manifestPath = process.env.VERN_INTEGRATION_MANIFEST;
 const bin = process.env.PANGLOSS_BIN;
 const cdpPort = Number(process.env.VERN_INTEGRATION_CDP_PORT ?? 0);
@@ -33,6 +33,8 @@ const KNOWN_LINE = 6;
 /** A misspelling PanGloss has a suggestion for (scripts/integration-fixture.mjs). */
 const MISSPELLING = "செல்வா";
 const MISS_LINE = 8;
+/** The same misspelling again, for a second quick fix. */
+const MISS_LINE_2 = 10;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -89,7 +91,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     const ta = (text: string) => `[${text}]{lang=ta}`;
     const paragraph = Array.from({ length: PER_PARAGRAPH }, () => UNKNOWN).join(" ");
     const lines = ["---", "fwmd: 1", "---", "", "# குறிப்பு", "", ta("அவன் சென்றான் அவள்"), ""];
-    lines.push(ta(`அவன் ${MISSPELLING}`), "");
+    lines.push(ta(`அவன் ${MISSPELLING}`), "", ta(`அவள் ${MISSPELLING}`), "");
     for (let i = 0; i < PARAGRAPHS; i++) lines.push(ta(`${paragraph}.`), "");
     lastLine = lines.length - 2;
     writeFileSync(uri.fsPath, lines.join("\n"));
@@ -149,7 +151,7 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
   });
 
   test("next finding selects in the Rich editor", async () => {
-    await fwmd.revealRange(uri, caretAfter(MISS_LINE, MISSPELLING));
+    await fwmd.revealRange(uri, caretAfter(MISS_LINE_2, MISSPELLING));
     await vscode.commands.executeCommand("vern.spell.nextMisspelling");
     await until(() => {
       const s = fwmd.getActiveLiveEditor()?.selection;
@@ -193,11 +195,15 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       await sleep(500);
       await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "சென்றான்"));
       await sleep(500);
+      const before = doc.getText();
       await window.type(` ${TYPED}`);
       await until(() => doc.getText().includes(TYPED), "the typed word in the document", 10_000);
       // Longer than the debounce and the check: the word would be marked by now.
       await sleep(4000);
       assert.ok(!flagged(TYPED), "the word being typed is marked");
+      // An ordinary edit changes only that word in the file, and FWMD rewrites nothing.
+      assert.strictEqual(doc.getText(), before.replace("சென்றான்", `சென்றான் ${TYPED}`));
+      assert.deepStrictEqual(await window.warnings(), []);
       await takeScreenshot("fwmd-rich-typing", { settleMs: 500 });
       await window.type(" ");
       await until(() => flagged(TYPED), "the mark once the caret has left the word", 20_000);
@@ -232,47 +238,69 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
     await window.key(key, key === "z" ? 90 : 89, 2);
   };
 
-  test("Undo and Redo after a quick fix in the Rich editor give back the same bytes", async () => {
+  test("Undo and Redo after two quick fixes in the Rich editor give back the same bytes", async () => {
     await fwmd.revealRange(uri, caretAfter(MISS_LINE, "செல்"));
     await until(() => flagged(MISSPELLING), "the misspelling's mark");
     const window = await RichWindow.connect(cdpPort);
     try {
-      const before = bytes();
-      // The menu shows what Vern has when it opens: suggestions that are still coming need it opened again.
-      await window.click(await window.word(MISSPELLING));
-      let seen: string[] = [];
-      const labels = await until(async () => {
-        await window.key("Escape", 27);
-        await window.key(".", 190, 2);
-        await sleep(1500);
-        seen = await window.labels("editor", ".fwmd-quickfix-item");
-        return seen.some((l) => l.startsWith("Change to")) ? seen : undefined;
-      }, "a suggestion in the quick fix menu").catch((e) => {
-        console.log(`[integration] the Rich editor's quick fixes were ${JSON.stringify(seen)}`);
-        throw e;
-      });
-      const suggestion = labels.find((l) => l.startsWith("Change to")) as string;
-      const word = suggestion.match(/"(.+)"/)?.[1] as string;
-      await takeScreenshot("fwmd-rich-suggestion", { settleMs: 500 });
-      await window.click(await window.find("editor", ".fwmd-quickfix-item", suggestion));
-      await until(() => doc.getText().includes(word), "the replacement", 20_000);
-      // Vern's edit reaches the Rich editor a moment after the document.
-      await sleep(1000);
-      const after = bytes();
-      await undoKey(window, "z");
-      await until(() => bytes().equals(before), "Undo to give back the earlier bytes", 20_000);
-      await takeScreenshot("fwmd-rich-undo", { settleMs: 1000 });
-      await undoKey(window, "y");
-      await until(() => bytes().equals(after), "Redo to give back the fixed bytes", 20_000);
+      let shot = false;
+      /** Takes the first suggestion for the first place the misspelling is drawn: only that word changes. */
+      const fix = async () => {
+        const before = doc.getText();
+        // After an earlier fix, FWMD draws the later marks at their old places until Vern publishes again, which
+        // splits the word's text: wait for it to be drawn whole.
+        const asked = Date.now();
+        const at = await until(
+          () => window.word(MISSPELLING).catch(() => undefined),
+          "the whole word",
+          30_000,
+        );
+        console.log(`[integration] ${MISSPELLING} drawn whole after ${Date.now() - asked} ms`);
+        // The menu shows what Vern has when it opens: suggestions that are still coming need it opened again.
+        await window.click(at);
+        let seen: string[] = [];
+        const labels = await until(async () => {
+          await window.key("Escape", 27);
+          await window.key(".", 190, 2);
+          await sleep(1500);
+          seen = await window.labels("editor", ".fwmd-quickfix-item");
+          return seen.some((l) => l.startsWith("Change to")) ? seen : undefined;
+        }, "a suggestion in the quick fix menu").catch((e) => {
+          console.log(`[integration] the Rich editor's quick fixes were ${JSON.stringify(seen)}`);
+          throw e;
+        });
+        const suggestion = labels.find((l) => l.startsWith("Change to")) as string;
+        const word = suggestion.match(/"(.+)"/)?.[1] as string;
+        if (!shot) await takeScreenshot("fwmd-rich-suggestion", { settleMs: 500 });
+        shot = true;
+        await window.click(await window.find("editor", ".fwmd-quickfix-item", suggestion));
+        await until(() => doc.getText() !== before, "the replacement", 20_000);
+        // Vern's edit reaches the Rich editor a moment after the document.
+        await sleep(1000);
+        assert.strictEqual(doc.getText(), before.replace(MISSPELLING, word));
+        assert.deepStrictEqual(await window.warnings(), []);
+        return bytes();
+      };
+      const original = bytes();
+      const one = await fix();
+      const two = await fix();
+      const steps = [
+        ["z", one, "Undo to take back the second fix"],
+        ["z", original, "Undo to take back the first fix"],
+        ["y", one, "Redo to give back the first fix"],
+        ["y", two, "Redo to give back the second fix"],
+      ] as const;
+      for (const [key, expected, what] of steps) {
+        await undoKey(window, key);
+        await until(() => bytes().equals(expected), what, 20_000);
+      }
       await takeScreenshot("fwmd-rich-redo", { settleMs: 1000 });
     } finally {
       window.close();
     }
   });
 
-  // Fails on FWMD main until Fieldworks-Markdown#66 merges, so a failure is reported as skipped, not red.
-  // Remove the catch once the VSIX under test has #66.
-  test("Undo after an outside change gives back the earlier bytes (Fieldworks-Markdown#66)", async function () {
+  test("Undo after an outside change takes that change back, to the byte", async () => {
     await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவள்"));
     const window = await RichWindow.connect(cdpPort);
     try {
@@ -280,15 +308,15 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       const edit = new vscode.WorkspaceEdit();
       edit.insert(uri, new vscode.Position(KNOWN_LINE, 0), "வெளியே ");
       assert.ok(await vscode.workspace.applyEdit(edit));
+      const changed = bytes();
       await sleep(2000);
       await undoKey(window, "z");
+      await until(() => bytes().equals(before), "Undo to take back the outside change", 20_000);
+      // Still those bytes a moment later: nothing writes the change back.
       await sleep(3000);
-      if (!bytes().equals(before)) {
-        console.log(
-          `[integration] EXPECTED FAILURE until Fieldworks-Markdown#66: Undo after an outside edit left ${bytes().length} bytes, not the earlier ${before.length}`,
-        );
-        this.skip();
-      }
+      assert.deepStrictEqual(bytes(), before);
+      await undoKey(window, "y");
+      await until(() => bytes().equals(changed), "Redo to give back the outside change", 20_000);
     } finally {
       window.close();
       // The later tests start from the saved text.
@@ -304,8 +332,8 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       await window.key("Escape", 27);
       // A click puts the caret in the first marked paragraph and gives the Rich editor the focus.
       await window.click(await window.word(UNKNOWN));
-      // FWMD draws the hover of the word under the pointer over the menu's first entries.
-      await window.pointAway();
+      // The pointer rests on the marked word until its hover shows: the menu must still be on top (FWMD#81).
+      await until(() => window.shown(".fwmd-tooltip"), "the hover of the marked word", 20_000);
       let seen: string[] = [];
       return until(async () => {
         await window.key("Escape", 27);
@@ -331,7 +359,17 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       await takeScreenshot("fwmd-rich-quickfix", { theme: "both", settleMs: 1000 });
       labels = await window.labels("editor", items);
 
+      // The first entry, where the hover used to be drawn.
+      labels = await until(async () => {
+        const seen = await window.labels("editor", items);
+        return seen[0]?.startsWith("Change to") ? seen : await open().then(() => undefined);
+      }, "a suggestion as the first entry");
+      const before = doc.getText();
+      await run(labels[0] as string);
+      await until(() => doc.getText() !== before, "the first entry's replacement", 20_000);
+
       // A picker: the word classes, then the gloss.
+      labels = await open();
       const other = labels.find((l) => l.includes("with details"));
       assert.ok(other, `no add-word picker in ${JSON.stringify(labels)}`);
       await run(other);
