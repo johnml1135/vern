@@ -61,7 +61,12 @@ import { register as registerSpell } from "./features/spellcheck.ts";
 import { register as registerTextPolicy } from "./features/text-policy.ts";
 import { register as registerWordReport } from "./features/word-report.ts";
 import { register as registerWords } from "./features/words.ts";
-import { catalogOf, type GrammarProject, GrammarProjects } from "./grammar-catalog.ts";
+import {
+  catalogOf,
+  type GrammarProject,
+  GrammarProjects,
+  openSetChanges,
+} from "./grammar-catalog.ts";
 import { GrammarChangeSet, reloadChanged, reloadProblems } from "./grammar-change.ts";
 import { reloadGrammar } from "./grammar-reload.ts";
 import { createLanguageHost, type LanguageHost, nodeFs } from "./language-host.ts";
@@ -535,10 +540,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push(grammarsChanged);
   // Each extra project is noted, named on the status bar and reloaded like the open one (#336).
   const extraWatchers = new Map<string, vscode.Disposable>();
+  const openSetChanged = openSetChanges();
   function trackExtras(): void {
     // Which grammars are open decides the refusals shown, whether they are named, and FWMD's writing systems.
     render();
-    grammarsChanged.fire();
+    if (openSetChanged(extraProjects)) grammarsChanged.fire();
     extraChanges.sync(
       extraProjects.map((p) => ({
         source: p.source,

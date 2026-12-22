@@ -162,6 +162,7 @@ vi.mock("@vern/engine", async (orig) => ({
   },
 }));
 
+import { openSetChanges } from "../grammar-catalog.ts";
 import { isScannedPath } from "../scan-paths.ts";
 import { register } from "./words.ts";
 
@@ -177,6 +178,19 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
   const projectChanged = { event: () => ({ dispose() {} }) };
   let grammars: () => void = () => {};
   const catalog = { now: [{ project: "p", vernacular: ["x"] }] };
+  const changed = openSetChanges();
+  const indexes = new Map<string, object>();
+  let events = 0;
+  const announce = () => {
+    const open = catalog.now.map((c) => {
+      const index = indexes.get(c.project) ?? {};
+      indexes.set(c.project, index);
+      return { index };
+    });
+    if (!changed(open)) return;
+    events++;
+    grammars();
+  };
   const feature = register(
     { subscriptions: subs } as never,
     {
@@ -198,7 +212,11 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
           isScannedPath(u.fsPath.replace(/^\/ws\//, ""), directory),
       },
       languages: { sourcesResolver: async () => () => ({}) },
-      catalog: async () => catalog.now,
+      // Reading the catalog may sync the projects and announce it, as a search or a picker does.
+      catalog: async () => {
+        announce();
+        return catalog.now;
+      },
       onGrammarsChanged: (l: () => void) => {
         grammars = l;
         return { dispose() {} };
@@ -244,8 +262,9 @@ function setup(opts: { watch?: boolean; files?: Iterable<string> } = {}) {
     /** The open grammars are now these projects; the event fires, as `grammarsChanged` does. */
     openGrammars: (...projects: string[]) => {
       catalog.now = projects.map((project) => ({ project, vernacular: [project] }));
-      grammars();
+      announce();
     },
+    events: () => events,
     counts: () => feature.scanCounts(),
     hold: () => {
       let open = () => {};
@@ -753,6 +772,45 @@ describe("the Words view follows the open grammars (#613)", () => {
     t.openGrammars("p");
     await settle(10);
     expect(t.reads()).toBe(3);
+  });
+
+  it("stops after one change, though reading the catalog syncs and may announce", async () => {
+    const t = setup({ watch: false });
+    t.show(true);
+    await settle(10);
+    const before = t.events();
+    t.openGrammars("p", "q");
+    await settle(5000);
+    expect([t.reads(), t.events() - before]).toEqual([2, 1]);
+  });
+
+  it("drops a scan that is running when a project is added: its grouping is never shown", async () => {
+    wf.words = ["old"];
+    const t = setup({ watch: false, files: ["/ws/a.md"] });
+    const open = t.hold();
+    t.show(true);
+    await settle(10);
+    t.openGrammars("p", "q");
+    await settle(10);
+    wf.words = ["new"];
+    open();
+    await settle(10);
+    const words = t.feature.controller
+      .view()
+      .languages.flatMap((l) => l.groups.flatMap((g) => g.words.map((w) => w.word)));
+    expect(words).toEqual(["new"]);
+  });
+
+  it("starts no read when closing the project lets the added ones go", async () => {
+    const t = setup();
+    t.show(true);
+    await settle(10);
+    t.chosen.now = false;
+    t.watching?.dispose();
+    t.openGrammars();
+    await settle(5000);
+    expect(t.reads()).toBe(1);
+    expect(t.feature.controller.view().status).toBe("idle");
   });
 
   it("reads nothing for a view never shown, and only when shown for a hidden one", async () => {

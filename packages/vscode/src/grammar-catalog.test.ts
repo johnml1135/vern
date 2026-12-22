@@ -1,6 +1,6 @@
 import type { ProjectIndex } from "@vern/fieldworks";
 import { describe, expect, it } from "vitest";
-import { catalogOf, GrammarProjects } from "./grammar-catalog.ts";
+import { catalogOf, GrammarProjects, openSetChanges } from "./grammar-catalog.ts";
 
 const index = (...vern: string[]) =>
   ({
@@ -123,5 +123,20 @@ describe("catalogOf", () => {
       { project: "ind#1", vernacular: ["id"] },
       { project: "swh#1", vernacular: ["swh"] },
     ]);
+  });
+});
+
+describe("openSetChanges (#613)", () => {
+  it("is true only when a project was added, removed or reloaded since it was last asked", () => {
+    const changed = openSetChanges();
+    const a = { index: {} };
+    const b = { index: {} };
+    expect(changed([])).toBe(false);
+    expect(changed([a])).toBe(true);
+    expect(changed([a])).toBe(false);
+    expect(changed([a, b])).toBe(true);
+    a.index = {};
+    expect(changed([a, b])).toBe(true);
+    expect(changed([b])).toBe(true);
   });
 });

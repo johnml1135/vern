@@ -113,3 +113,14 @@ export function catalogOf(
       out.push({ project: p.handle.cachedPath, vernacular: vernacularOf(p.index) });
   return out;
 }
+
+/** True when the open projects differ from the last call: one added, removed, or re-indexed by a reload. */
+export function openSetChanges(): (open: readonly { index: object }[]) => boolean {
+  let last: readonly object[] = [];
+  return (open) => {
+    const now = open.map((p) => p.index);
+    const changed = now.length !== last.length || now.some((x, i) => x !== last[i]);
+    last = now;
+    return changed;
+  };
+}
