@@ -70,7 +70,9 @@ describe("reading in pieces equals reading the whole", () => {
   };
 
   it("never starts a block where FWMD says a piece may not start", () => {
-    for (const c of cases.filter((x) => x.answer !== "yes" && x.held === undefined && x.line <= x.lines.length)) {
+    for (const c of cases.filter(
+      (x) => x.answer !== "yes" && x.held === undefined && x.line <= x.lines.length,
+    )) {
       const text = c.lines.join("\n");
       const at = c.lines.slice(0, c.line - 1).reduce((n, l) => n + l.length + 1, 0);
       for (const ex of formats) {
@@ -81,9 +83,13 @@ describe("reading in pieces equals reading the whole", () => {
     }
   });
 
-  it("when an HTML comment runs past the end of the `:::` div it starts in", () => {
+  it("when an HTML comment or a code fence runs past the end of the `:::` div it starts in", () => {
     const tail = Array.from({ length: 3000 }, (_, i) => `word${i} more\n\n`).join("");
-    same(`::: {lang=ar}\n\n<!--\n\n:::\n\n${tail}-->\n\nend\n`, "comment over a div end");
+    for (const [open, close] of [
+      ["<!--", "-->"],
+      ["```", "```"],
+    ])
+      same(`::: {lang=ar}\n\n${open}\n\n:::\n\n${tail}${close}\n\nend\n`, `${open} over a div end`);
   });
 
   it("for each of FWMD's fixtures", () => {

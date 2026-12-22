@@ -139,6 +139,9 @@ interface Found {
   shape: BlockShape | undefined;
 }
 
+/** A line that may close a `:::` div, also inside a quote. */
+const DIV_CLOSER = /^[ \t>]*:::+[ \t]*$/m;
+
 const sameDivs = (a: DivStack, b: DivStack): boolean =>
   a.length === b.length && a.every((d, i) => d.fence === b[i]?.fence && d.lang === b[i]?.lang);
 
@@ -176,8 +179,17 @@ function* identify(
       (start === 0 && cuts.frontMatterEnd > 0 && end === cuts.frontMatterEnd
         ? "front-matter"
         : undefined);
-    // A `:::` that closes a div also ends an HTML block inside it, so prose can follow: the parser reads such a block.
-    if (shape === "html" && openDivs.length > 0) shape = undefined;
+    // A `:::` that closes a div also ends a code fence or HTML block inside it, so prose can follow: the parser reads
+    // such a block.
+    if (openDivs.length > 0 && (shape === "html" || shape === "fence")) {
+      for (const piece of blockPieces(source, start, end)) {
+        if (DIV_CLOSER.test(piece)) {
+          shape = undefined;
+          break;
+        }
+        yield;
+      }
+    }
     let fence: FenceState | undefined;
     let from = start;
     for (;;) {
