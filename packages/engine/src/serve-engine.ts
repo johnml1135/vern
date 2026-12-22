@@ -165,6 +165,8 @@ export interface ServeEngineOptions {
    * per refusal; the host shows it.
    */
   onPackRefused?: (language: string | undefined, message: string) => void;
+  /** A `wordLists` request PanGloss did not take after a start (the load still succeeds); the host shows it. */
+  onWordListsRefused?: (request: WordListsRequest, error: EngineError) => void;
 }
 
 /** The pack set and what is on disk for it: a changed language, prefix, or `.aff`/`.dic`/manifest stat differs. */
@@ -454,6 +456,7 @@ export class ServeEngine implements PanGlossEngine {
         this.#opts.onLog?.(
           `word lists${error.language ? ` for ${error.language}` : ""} not sent after start${why}: ${error.message}`,
         );
+        this.#opts.onWordListsRefused?.(request, error);
       }
     }
     return stamp;

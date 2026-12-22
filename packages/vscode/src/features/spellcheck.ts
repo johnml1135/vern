@@ -79,6 +79,7 @@ import {
   wordIsFineTitle,
 } from "../spell-wording.ts";
 import { TypingHoldback } from "../typing-holdback.ts";
+import { isListRefusal, type WordListRefusals } from "../word-list-refusals.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { EditorView } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
@@ -129,6 +130,8 @@ export interface SpellDeps {
   }[];
   /** The pangloss binary (for `import-fieldworks-words`), prepared; undefined when it could not be. */
   panglossBinary?(): Promise<string | undefined>;
+  /** Tells the person of a list PanGloss refused. */
+  listRefusals?: WordListRefusals;
   /** Where Added stems are kept and how they reach PanGloss; absent: the menu offers no Added stem entries. */
   addedStems?: StemStoreDeps;
 }
@@ -395,7 +398,11 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   async function ignoredWords(root: string, lang: string | undefined) {
     try {
-      return await store.listed(root, listTag(lang));
+      // A refused file's words are not in force, so they are not left out of the Words view.
+      const tag = listTag(lang);
+      if (deps.listRefusals?.holds(wordListsFilePath(root, tag), await store.readRaw(root, tag)))
+        return new Set<string>();
+      return await store.listed(root, tag);
     } catch (e) {
       deps.log(
         `Vern spell: could not read the word lists of ${lang ?? "the session language"}: ${(e as Error).message}`,
@@ -1006,27 +1013,38 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
    * on screen until the new answers arrive. Never starts an engine: one that starts later is handed the files then.
    * A refusal (a language the project does not hold, a document PanGloss will not read) is logged and skipped.
    */
-  async function pushLists(root: string, tag: string | undefined): Promise<void> {
-    if (!tag) return;
+  async function pushLists(
+    root: string,
+    tag: string | undefined,
+    /** The person just changed the list: tell them of a refusal even if it was told before. */
+    asked = false,
+  ): Promise<boolean> {
+    if (!tag) return true;
     const wanted = tag.toLowerCase();
     const up = (deps.loadedEngines?.() ?? []).filter((e) =>
       e.vernacular.some((v) => v.toLowerCase() === wanted),
     );
-    if (up.length === 0) return;
+    if (up.length === 0) return true;
     let document: string;
     try {
       document = await listsDocument(root, tag);
     } catch (e) {
       deps.log(`Vern spell: could not read the ${tag} word lists: ${(e as Error).message}`);
-      return;
+      return true;
     }
+    const path = wordListsFilePath(root, tag);
+    let refusal: string | undefined;
     for (const { project, engine } of up) {
       const r = await engine.wordLists?.({ document });
+      if (r && !r.ok && isListRefusal(r.error.code)) refusal = r.error.message;
       if (r && !r.ok)
         deps.log(
           `Vern spell: PanGloss did not take the ${tag} word lists for ${project}${r.error.reason ? ` (${r.error.reason})` : ""}: ${r.error.message}`,
         );
     }
+    if (refusal === undefined) deps.listRefusals?.taken(path);
+    else deps.listRefusals?.refused(path, document, refusal, asked);
+    return refusal === undefined;
   }
 
   /** Puts words on one list of a language in the lists folder, then hands the file to PanGloss. False when it could not be written. */
@@ -1047,7 +1065,7 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
         );
       return false;
     }
-    await pushLists(root, tag);
+    if (!(await pushLists(root, tag, true))) return false;
     for (const word of words) ignoreChanged.fire(word);
     return true;
   }

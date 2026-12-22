@@ -298,6 +298,7 @@ vi.mock("../spell-ignore.ts", () => ({
 
 import * as vscode from "vscode";
 import { jargonIn } from "../spell-wording.ts";
+import { WordListRefusals } from "../word-list-refusals.ts";
 import { Editors } from "./editors.ts";
 import type { ShownDocuments } from "./shown-documents.ts";
 import { CHECK_OVERSIZE_COMMAND, CHECK_WHOLE_FILE_COMMAND, register } from "./spellcheck.ts";
@@ -401,6 +402,7 @@ async function setup(
     onWordLists?: (request: { document: string }) => void;
     /** What the engine answers `wordLists` instead of success. */
     wordListsError?: { code: string; message: string; reason?: string };
+    listRefusals?: WordListRefusals;
     /** No engine is up: `loadedEngines` is empty. */
     noLoadedEngines?: boolean;
   } = {},
@@ -536,6 +538,7 @@ async function setup(
     },
     log: (line: string) => void logs.push(line),
     defaultVernacular: () => opts.defaultLang ?? "en",
+    ...(opts.listRefusals ? { listRefusals: opts.listRefusals } : {}),
     loadedEngines: () =>
       opts.noLoadedEngines
         ? []
@@ -1019,6 +1022,27 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
           (l) => l.includes("did not take the en word lists") && l.includes("(language)"),
         ),
       ).toBe(true);
+    });
+
+    it("does not say This word is fine worked when PanGloss refuses the list, and shows its reason", async () => {
+      const shownWarnings: string[] = [];
+      const t = await setup(undefined, undefined, {
+        wordListsError: { code: "bad_request", message: "no source holds en", reason: "language" },
+        listRefusals: new WordListRefusals((m) => shownWarnings.push(m)),
+      });
+      const toldWords: string[] = [];
+      t.feature.onIgnoreChanged((w) => toldWords.push(w));
+      h.state.root = "/ws";
+      const d = mkDoc("a.txt", 1, "bad");
+      await cmd("vern.spell.addWord")(d.uri, "en", "bad");
+      await cmd("vern.spell.addWord")(d.uri, "en", "bad");
+      expect(toldWords).toEqual([]);
+      expect(shownWarnings).toEqual(
+        Array(2).fill(
+          "Vern: PanGloss did not take .pangloss/word-lists.en.toml, so your change to it is not used: no source holds en",
+        ),
+      );
+      expect(await t.feature.ignoredWords("/ws", "en")).toEqual(new Set());
     });
 
     it("tells the person, and writes nothing, when the file is one PanGloss would refuse", async () => {

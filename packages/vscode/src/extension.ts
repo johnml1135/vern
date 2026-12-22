@@ -85,6 +85,7 @@ import { noticeOldWordLists } from "./spell-notices.ts";
 import { ProjectScoped, projectChosen } from "./startup.ts";
 import { grammarChangeStatus, type LoadedState, statusView } from "./status.ts";
 import { notifyUnsaved } from "./unsaved-notice.ts";
+import { isListRefusal, WordListRefusals } from "./word-list-refusals.ts";
 import { type PlaceRow, placesOf, type WordsView } from "./words-controller.ts";
 import { rowFlags, whyLines } from "./words-why.ts";
 
@@ -327,6 +328,14 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   context.subscriptions.push({ dispose: () => lexiconNotices.dispose() });
 
   let spellDictionaries: ReturnType<typeof registerSpellDictionaries> | undefined;
+  const listRefusals = new WordListRefusals((message, path) => {
+    const open = "Open File";
+    void vscode.window.showWarningMessage(message, open).then(async (picked) => {
+      if (picked === open) await vscode.window.showTextDocument(vscode.Uri.file(path));
+    });
+  });
+  /** The file each list document sent to a starting serve was read from, to name it in a refusal. */
+  const listsSent = new Map<string, string>();
   // The engine side (binary, pool, router, settings snapshot) lives in EngineSession, which has no vscode import.
   const engineSession = new EngineSession({
     resolveBinary: () => resolveBinary(() => panGloss.resolution()),
@@ -355,6 +364,11 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     onLexiconResent: (p, refusal) => lexiconNotices.set(p, refusal),
     // The workspace's word lists for the project's languages: a respawned serve is handed them again.
     wordListsOf,
+    onWordListsRefused: (request, error) => {
+      if (!("document" in request) || !isListRefusal(error.code)) return;
+      const path = listsSent.get(request.document);
+      if (path) listRefusals.refused(path, request.document, error.message);
+    },
     // The workspace's text policy for the project's languages, read fresh at every start too.
     textPolicyOf,
     onLog: (line) => output.appendLine(line),
@@ -536,7 +550,10 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     )?.vernacular;
     return [...new Set(tags ?? [])].flatMap((tag): WordListsRequest[] => {
       try {
-        return [{ document: readFileSync(wordListPath(folder, tag), "utf8") }];
+        const path = wordListPath(folder, tag);
+        const document = readFileSync(path, "utf8");
+        listsSent.set(document, path);
+        return [{ document }];
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code !== "ENOENT")
           output.appendLine(`Vern: could not read the ${tag} word lists: ${(e as Error).message}`);
@@ -808,6 +825,7 @@ export function activate(context: vscode.ExtensionContext): VernApi {
     engineFor: (p) => engineFor(p),
   };
   const spell = registerSpell(context, {
+    listRefusals,
     shown,
     keyboard: spellKeyboard,
     dictionaries: spellDictionaries.dictionaries,

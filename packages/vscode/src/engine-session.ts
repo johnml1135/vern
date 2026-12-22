@@ -10,6 +10,7 @@ import {
   describeHasDictionaryFlag,
   describeHasStemClasses,
   describeHasStemsBatch,
+  type EngineError,
   EnginePool,
   type EngineRouter,
   type EngineState,
@@ -87,6 +88,8 @@ export interface EngineSessionDeps {
    * skipped: the others and the load go on.
    */
   wordListsOf?(project: string): readonly WordListsRequest[];
+  /** A project's serve did not take one of those lists (see `ServeEngineOptions.onWordListsRefused`). */
+  onWordListsRefused?(request: WordListsRequest, error: EngineError): void;
   /**
    * The text policy (`.pangloss/text-policy.<language>.toml` of the workspace) a project's serve is handed at every
    * start, as `set` requests, when PanGloss lists `textPolicy`. Read fresh each time: nothing sent before is replayed. A
@@ -195,6 +198,12 @@ export class EngineSession {
             ? { onLexiconResent: (refusal) => d.onLexiconResent?.(project, refusal) }
             : {}),
           ...(d.wordListsOf ? { wordLists: () => d.wordListsOf?.(project) ?? [] } : {}),
+          ...(d.onWordListsRefused
+            ? {
+                onWordListsRefused: (request: WordListsRequest, error: EngineError) =>
+                  d.onWordListsRefused?.(request, error),
+              }
+            : {}),
           ...(d.textPolicyOf ? { textPolicy: () => d.textPolicyOf?.(project) ?? [] } : {}),
           ...(d.dictionaries && dictionaryFlag
             ? {
