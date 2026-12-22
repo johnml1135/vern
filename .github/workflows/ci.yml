@@ -14,7 +14,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # #581: which of the seven jobs must run (scripts/ci-plan.mjs; docs/testing.md says how to read a run with skipped
+  # jobs). Each job asks for the skip it may take, so a plan that fails or says nothing runs everything.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci-plan.mjs
+      # Later runs look for this step by name (EXACT_STEP in the script) before they take this run as proof.
+      - name: this run tests the head commit's own files
+        if: steps.plan.outputs.exact == 'true'
+        run: "true"
+
   check:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -28,6 +53,8 @@ jobs:
       - run: npm run build
 
   package:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'check' && needs.plan.outputs.mode != 'none' }}
     # Packaging dry run: the release workflow broke here unnoticed (issue #17).
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -57,6 +84,8 @@ jobs:
         run: node scripts/check-vsix-contents.mjs out/vern-linux-x64.vsix
 
   vscode:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'check' && needs.plan.outputs.mode != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -74,6 +103,7 @@ jobs:
     # and memory. #494: it also closes a chosen project, saved or listed in the workspace settings, and proves PanGloss
     # is gone, nothing is on screen and a fresh window of the same profile starts with nothing.
     needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -102,6 +132,8 @@ jobs:
           [ -f startup.txt ] && { echo '### Start-up'; echo '```'; cat startup.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY" || true
 
   integration:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'check' && needs.plan.outputs.mode != 'none' }}
     # The definition of done's integration test (#218): the pinned PanGloss and the public tam sample on a generated
     # real-sized workspace (3,000 files, ~47,000 words, a 56,000-line word list), asserting outcomes and time
     # budgets (packages/vscode/test/integration). It must be green before a merge (the reviewer's rule; the ruleset has no required checks) and runs in about 2-3 minutes. It also takes the
@@ -152,6 +184,8 @@ jobs:
           if-no-files-found: warn
 
   e2e:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'check' && needs.plan.outputs.mode != 'none' }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     # The official image carries the browsers and system libraries, so no apt or browser download step runs
@@ -178,6 +212,8 @@ jobs:
       - run: npm run test:e2e
 
   live:
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.mode != 'check' && needs.plan.outputs.mode != 'none' }}
     # The real wire: the pinned PanGloss binary (sha256 and size checked by fetch-pangloss, no fallback) on a
     # COPY of the MIT conformance witness the recorded transcripts came from (issue #108).
     runs-on: ubuntu-latest

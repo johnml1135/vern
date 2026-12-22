@@ -24,6 +24,22 @@ It can miss a test that reads a file through a helper and is not in `READERS`, o
 
 A test of vern's own stalls measures `process.threadCpuUsage()`, not the wall clock, so a busy machine cannot fail it (it is coarse: a few milliseconds at best). A test about order compares order.
 
+## What a CI run runs
+
+The first job of `ci`, `plan` (`scripts/ci-plan.mjs`, #581), decides which of the seven jobs run: `check`, `package`, `vscode`, `startup`, `integration`, `e2e`, `live`. A job is skipped only when the same code has already passed it, and the run's summary says what was skipped, why, and links the run that proves it.
+
+| Run | Skips | When |
+|---|---|---|
+| pull request | all but `check` | only documents changed since an earlier commit of the branch on which all seven ran and passed |
+| push to `main` | all seven | a successful pull request run of this exact commit proves it, and the push changes no `*.pin.json`, `package-lock.json`, `.nvmrc`, `scripts/ci-plan.mjs` or file under `.github/` |
+| release tag, or anything else | nothing | |
+
+- A document is a `.md`, `.png` or `.svg` that is not under `packages/`, `apps/` or `.github/` and is not `THIRD-PARTY-NOTICES.md`: the others are packaged or are test data.
+- A run is proof only if it tested the commit's own files, so the branch held all of `main` at the time (the `plan` job's step "this run tests the head commit's own files"), and its head is in this repository. A skipped or cancelled job proves nothing, and after documents-only pushes the proof is still the last run where all seven ran.
+- Any doubt runs everything: a rebase or force push that drops the proven commit, a branch behind `main`, a fork, an API error.
+
+**Reading a run.** `gh pr checks <n>` lists a skipped job as `skipping`. All seven `pass`: this run is the proof. Only `check` passes and the rest are `skipping`: open the `plan` job's summary (`gh run view <run> --web`) and follow its link to the run where all seven passed. READY then names that run for each job it did not run. Anything else skipped, or a skip with no linked proof, is not READY.
+
 ## Running
 
 - `npm run test:vscode` builds, then runs @vscode/test-cli. Locally only under `xvfb-run -a`. Never set `DISPLAY=:0` (on WSL it opens VS Code on the owner's desktop). With no xvfb, let CI run it. `takeScreenshot` also refuses `:0`/`:1` and `WAYLAND_DISPLAY`.

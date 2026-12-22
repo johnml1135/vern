@@ -1,0 +1,201 @@
+{
+  "note": "Answers of the GitHub API for this repository, trimmed to what scripts/ci-plan.mjs reads (run 51124044648).",
+  "run": {
+    "id": 51124044648,
+    "event": "pull_request",
+    "status": "completed",
+    "conclusion": "success",
+    "head_sha": "e1fc33cdf7bfc598a6f9eddb7bdb57d6406ec259",
+    "head_branch": "refused-list-587",
+    "path": ".github/workflows/ci.yml",
+    "html_url": "https://github.com/johnml1135/vern/actions/runs/51124044648",
+    "head_repository": {
+      "full_name": "johnml1135/vern"
+    }
+  },
+  "jobs": {
+    "jobs": [
+      {
+        "name": "check",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "name": "package",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "name": "live",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "name": "e2e",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Initialize containers",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "name": "vscode",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "name": "integration",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "conclusion": "success"
+          }
+        ]
+      },
+      {
+        "name": "startup",
+        "conclusion": "success",
+        "steps": [
+          {
+            "name": "Set up job",
+            "conclusion": "success"
+          },
+          {
+            "name": "Run actions/checkout@v7",
+            "conclusion": "success"
+          }
+        ]
+      }
+    ]
+  },
+  "compare": {
+    "status": "ahead",
+    "files": [
+      {
+        "filename": "docs/walkthroughs/img/keep-your-words-status.png",
+        "status": "added"
+      },
+      {
+        "filename": "docs/walkthroughs/keep-your-words.md",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/engine/src/caching-engine.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/engine/src/engine.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/engine/src/fake-engine.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/engine/src/pool.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/engine/src/serve-engine.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/engine/test/word-lists-op.test.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/CHANGELOG.md",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/engine-session.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/extension.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/features/spellcheck.test.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/features/spellcheck.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/status.test.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/status.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/word-list-refusals.test.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/src/word-list-refusals.ts",
+        "status": "modified"
+      },
+      {
+        "filename": "packages/vscode/test/integration/upgrade-word-lists.test.ts",
+        "status": "modified"
+      }
+    ]
+  },
+  "commit": {
+    "sha": "e1fc33cdf7bfc598a6f9eddb7bdb57d6406ec259",
+    "tree": {
+      "sha": "35c30e4dc281ca648574f42008d4b0a29efac8ce"
+    }
+  }
+}

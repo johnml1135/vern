@@ -34,7 +34,7 @@ vern is a VS Code extension (TypeScript, React webviews) that shows the PanGloss
 ## Commands
 - `npm run build`: tsc -b, esbuild extension, Vite webview and harness.
 - `npm run check`: generated-file checks, biome ci, tsc -b, unit tests. CI runs it on every PR.
-- The gate before a push (#580): `stile run --class normal --name vern-quick -- npm run check:quick` ([docs/testing.md](docs/testing.md) says what it leaves out). The full check, the build, and the vscode, live and integration suites are CI's; run locally only the one file of those you are working on. READY means CI is 7/7 green on that head. After a failure rerun only the failed files. One stile call per chain of commands, and never the background class for tests.
+- The gate before a push (#580): `stile run --class normal --name vern-quick -- npm run check:quick` ([docs/testing.md](docs/testing.md) says what it leaves out). The full check, the build, and the vscode, live and integration suites are CI's; run locally only the one file of those you are working on. READY means CI is 7/7 green on that head, or, after documents only, `check` green with the run that proves the other six ([docs/testing.md](docs/testing.md), "What a CI run runs"). After a failure rerun only the failed files. One stile call per chain of commands, and never the background class for tests.
 - `npm run test:unit`: vitest. `npm run test:vscode`: extension host tests (xvfb only). `npm run test:integration`: real-sized suite, needs `node scripts/fetch-pangloss.mjs linux-x64` first.
 - A new worktree runs `npm ci` through `.stile/on-worktree-new` (`VERN_WORKTREE_INSTALL=0` skips it).
 

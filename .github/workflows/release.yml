@@ -18,9 +18,13 @@ permissions:
   contents: read
 
 jobs:
-  # The same check, package, vscode and e2e jobs as on a PR (ci.yml, one definition). A tag is attached only if they pass.
+  # The same jobs as on a PR (ci.yml, one definition). A tag is attached only if they pass.
   ci:
     uses: ./.github/workflows/ci.yml
+    # The most a called job may ask for: ci.yml's plan job reads workflow runs. A tag still runs every job.
+    permissions:
+      contents: read
+      actions: read
 
   # The platforms are the asset keys of pangloss.pin.json, so adding one is a pin change. A key is the vsce target name.
   targets:

@@ -141,8 +141,10 @@ describe("check:quick's decision (#580)", () => {
   });
 
   it("says when a change that is not prose reaches no test", () => {
-    expect(planFor([".github/workflows/ci.yml"]).note).toContain("left out every test");
-    expect(planFor([".github/workflows/ci.yml"], "a.test.ts\n").note).not.toContain("every test");
+    expect(planFor([".github/workflows/publish.yml"]).note).toContain("left out every test");
+    expect(planFor([".github/workflows/publish.yml"], "a.test.ts\n").note).not.toContain(
+      "every test",
+    );
   });
 
   it("has every test that looks for repository files in its table", () => {

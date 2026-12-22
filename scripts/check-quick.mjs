@@ -32,6 +32,11 @@ export const READERS = [
     when: /^fwmd\.pin\.json$|^scripts\/fetch-fwmd\.mjs$/,
     tests: ["scripts/fetch-fwmd.test.ts"],
   },
+  {
+    // Reads the workflow for its job names.
+    when: /^\.github\/workflows\/ci\.yml$|^scripts\/ci-plan\.mjs$/,
+    tests: ["scripts/ci-plan.test.ts"],
+  },
   // A new or changed test file may read files: the table's own test looks.
   { when: /\.test\.tsx?$/, tests: ["scripts/check-quick.test.ts"] },
   {
