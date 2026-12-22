@@ -214,17 +214,44 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
   });
 
   test("the context menu shows Vern's analysis of the right-clicked word", async () => {
-    await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவள்"));
+    // A right-click moves the caret, and an open panel follows the caret, so it would show the word with no menu item
+    // chosen (vern#594). Leave another word as the last analysis, then close the panel: only the command changes it.
+    await fwmd.revealRange(uri, caretAfter(KNOWN_LINE, "அவன்"));
+    await vscode.commands.executeCommand("vern.showAnalysis");
+    await until(() => api.lastAnalysis()?.word === "அவன்", "another word to be the last analysis");
+    const panels = () =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .filter((tab) => tab.label === "Vern: Analysis");
+    assert.ok(await vscode.window.tabGroups.close(panels()), "the analysis panel closed");
+    await until(() => panels().length === 0, "the analysis panel to be gone");
     const window = await RichWindow.connect(cdpPort);
     try {
-      await window.click(await window.word("சென்றான்"), "right");
+      // The editor takes the panel's room: click only once the word has stopped moving.
+      let was = "";
+      const at = await until(async () => {
+        const now = await window.word("சென்றான்");
+        const still = JSON.stringify(now) === was;
+        was = JSON.stringify(now);
+        return still ? now : undefined;
+      }, "the word to stay where it is drawn");
+      await window.click(at, "right");
       await sleep(1500);
       await takeScreenshot("fwmd-rich-context-menu", { settleMs: 500 });
+      const items = await window.labels(
+        "window",
+        ".context-view .action-label, .monaco-menu .action-label",
+      );
+      if (items.length === 0) {
+        const menus = await window.labels("window", ".context-view .monaco-menu");
+        assert.fail(menus.length ? "the context menu is empty" : "the context menu is missing");
+      }
       const item = await window.find(
         "window",
         ".context-view .action-label, .monaco-menu .action-label",
         "Vern: Show Analysis",
       );
+      assert.strictEqual(api.lastAnalysis()?.word, "அவன்", "nothing was analysed before the item");
       await window.click(item);
       await until(() => api.lastAnalysis()?.word === "சென்றான்", "the right-clicked word", 20_000);
     } finally {
