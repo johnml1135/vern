@@ -22,7 +22,7 @@ export class WordListRefusals {
     if (!again && this.#refused.get(key) === document) return;
     this.#refused.set(key, document);
     this.#show(
-      `Vern: PanGloss did not take .pangloss/${basename(path)}, so your change to it is not used: ${reason}`,
+      `Vern: PanGloss did not take .pangloss/${basename(path)}, so words in it may be marked until it is corrected: ${reason}`,
       path,
     );
   }

@@ -1039,7 +1039,7 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       expect(toldWords).toEqual([]);
       expect(shownWarnings).toEqual(
         Array(2).fill(
-          "Vern: PanGloss did not take .pangloss/word-lists.en.toml, so your change to it is not used: no source holds en",
+          "Vern: PanGloss did not take .pangloss/word-lists.en.toml, so words in it may be marked until it is corrected: no source holds en",
         ),
       );
       expect(await t.feature.ignoredWords("/ws", "en")).toEqual(new Set());

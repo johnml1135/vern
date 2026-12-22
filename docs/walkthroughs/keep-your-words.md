@@ -53,7 +53,7 @@ Save the file.
 **If it does not work**
 
 - Do not copy lines that start with `#`, or a word that is already in the other list. Write a double quote in a word as `\"` and a backslash as `\\`. An entry cannot hold a space.
-- When PanGloss does not take the file, Vern shows its reason and a button that opens the file. Your change is not used until the file is put right.
+- When PanGloss does not take the file, Vern shows its reason and a button that opens the file. Words in it may be marked until the file is corrected.
 
 ![A warning with PanGloss's reason for not taking the word list, and the button Open File](img/keep-your-words-refused.png)
 
@@ -69,4 +69,5 @@ Ana keeps the folder in version control. The new file is plain text, one word pe
 
 ### Gaps
 
-- A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line.
+- A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line, and with delayed autosave it can come again at each pause while you type ([#587](https://github.com/johnml1135/vern/issues/587)).
+- There is no way to add many words at once without editing the file by hand ([#588](https://github.com/johnml1135/vern/issues/588)).

@@ -398,7 +398,8 @@ export function register(context: vscode.ExtensionContext, deps: SpellDeps): Spe
 
   async function ignoredWords(root: string, lang: string | undefined) {
     try {
-      // A refused file's words are not in force, so they are not left out of the Words view.
+      // A refused file's words are not left out of the Words view. They are out of force only after a fresh start:
+      // a running PanGloss keeps the last good list (vern#587).
       const tag = listTag(lang);
       if (deps.listRefusals?.holds(wordListsFilePath(root, tag), await store.readRaw(root, tag)))
         return new Set<string>();

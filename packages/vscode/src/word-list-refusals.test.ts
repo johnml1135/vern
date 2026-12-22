@@ -14,7 +14,7 @@ describe("WordListRefusals", () => {
     refusals.refused(path, "one", "not a single word");
     refusals.refused(path, "one", "not a single word");
     expect(shown).toEqual([
-      "Vern: PanGloss did not take .pangloss/word-lists.ta.toml, so your change to it is not used: not a single word",
+      "Vern: PanGloss did not take .pangloss/word-lists.ta.toml, so words in it may be marked until it is corrected: not a single word",
     ]);
     refusals.refused(path, "two", "given twice");
     expect(shown).toHaveLength(2);
