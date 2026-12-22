@@ -75,7 +75,7 @@ If a project you search has stems you added in Vern (**Add Root**, the Root find
 ![The same, dark theme](img/search-added-stems.dark.png)
 
 - The same sentence is on the first line of **Copy as TSV** and **Save as CSV**, and in the Word Report's morpheme section.
-- Search's list does not offer those stems. If you type one, the page says nothing matches and shows the same sentence.
+- Search's list does not offer those stems. If you type one and press **Search**, the page says nothing matches and shows the same sentence. While you type, the list can still show other entries that are spelled like it.
 - Spell check does accept words built on them. Without Added stems there is no such line.
 
 The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582)); Vern does not work around it ([#592](https://github.com/johnml1135/vern/issues/592)).

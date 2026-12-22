@@ -72,7 +72,7 @@ What a writer or a linguist can now do:
 - **Find a Morpheme** has Match Case and Whole Word, filters by kind, category and slot, suggests a close spelling, and picks one sense.
 - Search is faster on a common suffix, keeps the most frequent words when it reaches its limit, shows morph lines while it runs, says what to type when it finds nothing, and no longer splits a Tamil vowel sign from its letter in a highlight. A cancelled export can still save what it has.
 - **Build a Word**: pick a root, add affixes in the order of the grammar's templates, and copy or search for the result.
-- Search, its exported file and the Word Report's morpheme section do not include words built on stems you added in Vern, and say so when you have any. Search no longer offers those stems to search for. The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582); [#592](https://github.com/johnml1135/vern/issues/592)).
+- Search, its exported file and the Word Report's morpheme section do not include words built on stems you added in Vern, and say so when you have any. Search does not offer those stems to search for. The cause is in PanGloss ([sillsdev/PanGloss#1582](https://github.com/sillsdev/PanGloss/issues/1582); [#592](https://github.com/johnml1135/vern/issues/592)).
 
 ### Projects
 
