@@ -369,13 +369,15 @@ suite("vern follows FieldWorks Markdown's Rich Text Editor", () => {
       await until(() => window.shown(".fwmd-flex-picker-btn"), "the pick button");
       await window.click(await window.element(".fwmd-flex-ge .fwmd-flex-picker-btn"));
       const rows = () => window.labels("window", ".quick-input-widget .monaco-list-row");
-      await until(async () => (await rows()).some((r) => r.startsWith("சென்go")), "the root's row", 30_000).catch(
-        async (e) => {
-          console.log(`[integration] the picker's rows were ${JSON.stringify(await rows())}`);
-          await takeScreenshot("fwmd-pickers-failure");
-          throw e;
-        },
-      );
+      await until(
+        async () => (await rows()).some((r) => r.startsWith("சென்go")),
+        "the root's row",
+        30_000,
+      ).catch(async (e) => {
+        console.log(`[integration] the picker's rows were ${JSON.stringify(await rows())}`);
+        await takeScreenshot("fwmd-pickers-failure");
+        throw e;
+      });
       await takeScreenshot("fwmd-pickers-gloss", { theme: "both", settleMs: 1000 });
       await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
       const tier = (marker: string) =>
