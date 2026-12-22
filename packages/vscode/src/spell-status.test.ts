@@ -30,6 +30,10 @@ const textOf = (f: SpellStatusFacts) => {
   return r ? spellStatusView(r) : undefined;
 };
 
+it("shows no status for Vern's own files, which no document selector makes it check (vern#565)", () => {
+  expect(textOf(facts({ vernData: true, vernDocument: false }))).toBeUndefined();
+});
+
 interface Doc extends SpellDoc {
   text: string;
 }

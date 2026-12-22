@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { isVernData } from "../scan-paths.ts";
 import { type SpellStatusFacts, spellStatusView, statusReasonOf } from "../spell-status.ts";
 import type { AnalysisFeature } from "./analysis.ts";
 import type { SpellFeature } from "./spellcheck.ts";
@@ -27,6 +28,7 @@ export function register(
     return {
       scheme: doc.uri.scheme,
       languageId: doc.languageId,
+      vernData: isVernData(doc.uri.fsPath),
       enabled: c.get<boolean>("enabled") !== false,
       hasProject: deps.hasProject(),
       vernDocument: deps.analysis()?.isVernDocument(doc) === true,

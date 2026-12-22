@@ -207,6 +207,8 @@ export interface SpellStatusFacts {
   enabled: boolean;
   /** A project is open. */
   hasProject: boolean;
+  /** One of Vern's own files (under `.pangloss/`), which is never checked whatever its type. */
+  vernData?: boolean;
   /** The document matches `vern.analysis.documentSelector`. */
   vernDocument: boolean;
   /** `SpellController.outcomeOf` for the document. */
@@ -225,7 +227,7 @@ export interface SpellStatusFacts {
 
 /** The reason to show for a document, or undefined for one that gets no item. First cause wins. */
 export function statusReasonOf(f: SpellStatusFacts): SpellStatusReason | undefined {
-  if (f.scheme !== "file" && f.scheme !== "untitled") return undefined;
+  if ((f.scheme !== "file" && f.scheme !== "untitled") || f.vernData) return undefined;
   if (!f.enabled) return { kind: "turned-off" };
   if (!f.hasProject) return { kind: "no-project" };
   if (!f.vernDocument) return { kind: "not-read", languageId: f.languageId };
