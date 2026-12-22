@@ -28,6 +28,10 @@ export const READERS = [
     when: /(^|\/)README\.md$|^docs\/images\/|readme-shot|readme-screenshots/,
     tests: ["scripts/readme-images.test.ts"],
   },
+  {
+    when: /^fwmd\.pin\.json$|^scripts\/fetch-fwmd\.mjs$/,
+    tests: ["scripts/fetch-fwmd.test.ts"],
+  },
   // A new or changed test file may read files: the table's own test looks.
   { when: /\.test\.tsx?$/, tests: ["scripts/check-quick.test.ts"] },
   {
