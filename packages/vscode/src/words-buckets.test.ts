@@ -60,17 +60,17 @@ describe("bucket counts and filter (vern#540)", () => {
     expect(totals.map((b) => [b.label, b.words])).toEqual([
       ["another script", 2],
       ["accepted", 1],
-      ["letters the grammar lacks", 1],
+      ["characters the grammar lacks", 1],
     ]);
   });
 
   it("shows only one bucket's words and keeps every count", async () => {
     const c = await loaded();
-    c.setBucket("letters the grammar lacks");
+    c.setBucket("characters the grammar lacks");
     const groups = c.view().languages[0]?.groups ?? [];
     expect(groups.flatMap((g) => g.words.map((w) => w.word))).toEqual(["abd"]);
     expect(groups.find((g) => g.key === "unknown")?.buckets[0]?.words).toBe(1);
-    expect(c.view().bucket).toBe("letters the grammar lacks");
+    expect(c.view().bucket).toBe("characters the grammar lacks");
     // Groups the filter leaves empty are not listed.
     expect(groups.map((g) => g.key)).toEqual(["unknown"]);
     c.setBucket(undefined);
@@ -86,7 +86,7 @@ describe("reason picker items", () => {
       "Every reason",
       "$(check) Another script",
       "Accepted",
-      "Letters the grammar lacks",
+      "Characters the grammar lacks",
     ]);
     expect(items[1]?.bucket).toBe("another script");
     expect(items[1]?.description).toBe("2 words, 6 tokens (counts so far: still checking)");

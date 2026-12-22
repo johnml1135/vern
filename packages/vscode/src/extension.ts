@@ -332,6 +332,9 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   /** The roots refusals, each with its file when the workspace still has it. */
   const rootsRefusals = () =>
     lexiconNotices.list().map((n) => ({ ...n, file: rootsFileOf(n.project) }));
+  /** The refused word lists of the grammars open now. */
+  const openRefusals = () =>
+    listRefusals.list(catalogOf(openGrammar(), extraProjects).map((c) => c.project));
   const refusalTooltip = (markdown: string) => {
     const tooltip = new vscode.MarkdownString(markdown);
     tooltip.isTrusted = { enabledCommands: [OPEN_REFUSED_COMMAND] };
@@ -339,13 +342,13 @@ export function activate(context: vscode.ExtensionContext): VernApi {
   };
   context.subscriptions.push(
     vscode.commands.registerCommand(OPEN_REFUSED_COMMAND, async (path: unknown) => {
-      const file = refusedFile(path, rootsRefusals(), listRefusals.list());
+      const file = refusedFile(path, rootsRefusals(), openRefusals());
       if (file) await vscode.window.showTextDocument(vscode.Uri.file(file));
     }),
   );
   const render = () => {
     if (!statusItem) return;
-    const v = statusView(loadedStates(), project(), rootsRefusals(), listRefusals.list());
+    const v = statusView(loadedStates(), project(), rootsRefusals(), openRefusals());
     statusItem.text = v.text;
     statusItem.tooltip = v.markdown === undefined ? v.tooltip : refusalTooltip(v.markdown);
     statusItem.show();

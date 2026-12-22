@@ -149,9 +149,6 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     const link = /\(command:vern\.openRefusedFile\?([^)]*)\)/.exec(api.statusTooltip());
     assert.ok(link?.[1], `no Open File link in ${api.statusTooltip()}`);
-    await window.hover(".statusbar-item", "Vern:");
-    await takeScreenshot("keep-your-words-tooltip", { settleMs: 1500 });
-    await window.leave();
     const [linked] = JSON.parse(decodeURIComponent(link[1])) as [string];
     await vscode.commands.executeCommand("vern.openRefusedFile", linked);
     assert.strictEqual(vscode.window.activeTextEditor?.document.uri.fsPath, path);
@@ -223,6 +220,10 @@ suite("vern word lists from 0.4.0 on the tam sample", () => {
       assert.match(api.statusText(), /\$\(warning\)/, "the status bar still says it");
       await vscode.commands.executeCommand("notifications.hideList");
       await takeScreenshot("keep-your-words-status", { settleMs: 500 });
+      // The same half-typed list, as the mark's hover tells it.
+      await window.hover(".statusbar-item", "Vern:");
+      await takeScreenshot("keep-your-words-tooltip", { settleMs: 1500 });
+      await window.leave();
 
       await type(list("ta", '"abcde"'));
       await until(() => !api.statusText().includes("$(warning)"), "the list is taken");

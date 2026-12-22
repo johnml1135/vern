@@ -120,7 +120,7 @@ function tally(into: Map<string, BucketCount>, label: string, tokens: number): v
 const countText = (b: BucketCount): string =>
   `${plural(b.words, "word")}, ${plural(b.tokens, "token")}`;
 
-/** The bucket counts as the group tooltip shows them: "Another script: 5 words; Letters the grammar lacks: 3 words", biggest first. */
+/** The bucket counts as the group tooltip shows them: "Another script: 5 words; Characters the grammar lacks: 3 words", biggest first. */
 export function bucketSummary(buckets: readonly BucketCount[]): string {
   return [...buckets]
     .sort((a, b) => b.words - a.words || (a.label < b.label ? -1 : 1))

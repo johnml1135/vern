@@ -89,8 +89,8 @@ describe("incomplete, scripts and future buckets (#525)", () => {
     const w = v("incomplete", {
       evidence: { limits: ["invalid_shape"], unsegmentableAt: { charIndex: 1, offset: 1 } },
     });
-    expect(bucketText(w)).toBe("letters that do not fit the grammar");
-    expect(bucketNote(w)).toBe("letters that do not fit the grammar");
+    expect(bucketText(w)).toBe("characters that do not fit the grammar");
+    expect(bucketNote(w)).toBe("characters that do not fit the grammar");
     const lines = whyLines(w);
     expect(lines).toContain("The grammar's letters cannot make up this word");
     expect(lines).toContain("Could not be cut into parts from letter 2");
@@ -105,7 +105,7 @@ describe("incomplete, scripts and future buckets (#525)", () => {
         outOfInventoryLetters: [{ letter: "9", at: 0 }],
       },
     });
-    expect(bucketNote(w, "987")).toBe("characters that do not fit the grammar");
+    expect(bucketNote(w)).toBe("characters that do not fit the grammar");
     expect(whyLines(w, "987")).toEqual([
       "Reason: characters that do not fit the grammar",
       "Characters the grammar does not have: \u201c9\u201d (character 1)",

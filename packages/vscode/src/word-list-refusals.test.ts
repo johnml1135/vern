@@ -55,4 +55,11 @@ describe("WordListRefusals", () => {
     refusals.taken(path, "/a");
     expect(refusals.list()).toEqual([]);
   });
+
+  it("leaves out the grammars that are not open, and has them again when they are", () => {
+    const { refusals } = make();
+    refusals.refused(path, "/a", "one", "no");
+    expect(refusals.list(["/b"])).toEqual([]);
+    expect(refusals.list(["/a", "/b"])).toEqual([{ path, reason: "no" }]);
+  });
 });

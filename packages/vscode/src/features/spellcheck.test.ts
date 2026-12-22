@@ -436,6 +436,8 @@ async function setup(
     accepted?: () => string | undefined;
     /** More running engines of the same language, each holding the document given here. */
     others?: (string | undefined)[];
+    /** One more engine that is still loading; this answers its `wordLists`. */
+    loading?: (request: { document: string }) => Promise<unknown>;
   } = {},
 ) {
   const engineChanged: (() => void)[] = [];
@@ -573,8 +575,8 @@ async function setup(
     vernacularLanguages: () => [opts.defaultLang ?? "en"],
     panglossBinary: async () => "/bin/pangloss",
     ...(opts.listRefusals ? { listRefusals: opts.listRefusals } : {}),
-    loadedEngines: () =>
-      opts.noLoadedEngines
+    loadedEngines: () => [
+      ...(opts.noLoadedEngines
         ? []
         : [
             { project: "/p", engine, vernacular: [opts.defaultLang ?? "en"] },
@@ -583,7 +585,21 @@ async function setup(
               engine: { ...engine, acceptedWordList: () => held } as PanGlossEngine,
               vernacular: [opts.defaultLang ?? "en"],
             })),
-          ],
+          ]),
+      ...(opts.loading
+        ? [
+            {
+              project: "/loading",
+              engine: {
+                state: { kind: "loading" },
+                wordLists: opts.loading,
+                acceptedWordList: () => undefined,
+              } as unknown as PanGlossEngine,
+              vernacular: [opts.defaultLang ?? "en"],
+            },
+          ]
+        : []),
+    ],
     ...(stems
       ? {
           addedStems: {
@@ -1156,6 +1172,107 @@ describe("features/spellcheck severity, ignore, hold-back, degradation, and fix-
       told.length = 0;
       await changeList([]);
       expect(told).toContain("gone");
+    });
+
+    describe("a grammar that is still loading (#598)", () => {
+      const never = () => new Promise<never>(() => {});
+      const refusal = {
+        ok: false as const,
+        error: { code: "bad_request", message: "half an entry" },
+      };
+      /** `This word is fine` on "bad", with what was said about it. */
+      const addWord = async (opts: Parameters<typeof setup>[2]) => {
+        const warnings: string[] = [];
+        const refusals = new WordListRefusals((m) => warnings.push(m));
+        const t = await setup(undefined, undefined, { listRefusals: refusals, ...opts });
+        const told: string[] = [];
+        t.feature.onIgnoreChanged((w) => told.push(w));
+        h.state.root = "/ws";
+        let done = false;
+        void cmd("vern.spell.addWord")(mkDoc("a.txt", 1, "bad").uri, "en", "bad").then(() => {
+          done = true;
+        });
+        await vi.advanceTimersByTimeAsync(10);
+        return { ...t, told, warnings, refusals, done: () => done };
+      };
+      /** An engine that answers when the test says. */
+      const later = () => {
+        const answers: ((v: unknown) => void)[] = [];
+        const fails: ((e: Error) => void)[] = [];
+        const loading = () =>
+          new Promise<unknown>((ok, no) => {
+            answers.push(ok);
+            fails.push(no);
+          });
+        return { loading, answers, fails };
+      };
+
+      it("is not waited for: the word is told at once, also beside a ready grammar", async () => {
+        const t = await addWord({ loading: never });
+        expect(t.done()).toBe(true);
+        expect(t.told).toEqual(["bad"]);
+        expect(t.wordLists).toHaveLength(1);
+      });
+
+      it("does not hold up an import that a ready grammar took", async () => {
+        await setup(undefined, undefined, { loading: never });
+        h.state.root = "/ws";
+        h.state.config.fieldWorksWordLists = "/dics";
+        imports.done = [{ lang: "en", file: "en.dic", added: 1, addedWords: ["a"] }];
+        h.state.messages.length = 0;
+        void cmd("vern.spell.importFieldWorksWords")();
+        await vi.advanceTimersByTimeAsync(10);
+        delete h.state.config.fieldWorksWordLists;
+        expect(h.state.messages.join(" ")).toContain("imported 1 new word from en.dic");
+      });
+
+      it("alone, leaves the words not yet in use at once", async () => {
+        await setup(undefined, undefined, { noLoadedEngines: true, loading: never });
+        h.state.root = "/ws";
+        h.state.config.fieldWorksWordLists = "/dics";
+        imports.done = [{ lang: "en", file: "en.dic", added: 1, addedWords: ["a"] }];
+        h.state.messages.length = 0;
+        void cmd("vern.spell.importFieldWorksWords")();
+        await vi.advanceTimersByTimeAsync(10);
+        delete h.state.config.fieldWorksWordLists;
+        expect(h.state.messages.join(" ")).toContain("has not taken them into use yet");
+      });
+
+      it("marks a refusal it answers later, tells it once and reads the words again", async () => {
+        const l = later();
+        const t = await addWord({ noLoadedEngines: true, loading: l.loading });
+        expect(t.done()).toBe(true);
+        expect(t.refusals.list()).toEqual([]);
+        t.told.length = 0;
+        fire("watchChange", listFile("/ws/.pangloss/word-lists.en.toml"));
+        await vi.advanceTimersByTimeAsync(10);
+        for (const answer of l.answers) answer(refusal);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(t.refusals.list()).toHaveLength(1);
+        expect(t.warnings).toHaveLength(1);
+        expect(t.told).toContain("bad");
+      });
+
+      it("keeps the newer answer when an older one arrives after it", async () => {
+        const l = later();
+        const t = await addWord({ noLoadedEngines: true, loading: l.loading });
+        await cmd("vern.spell.ignoreWord")(mkDoc("a.txt", 1, "bad").uri, "en", "other");
+        l.answers[1]?.({ ok: true, value: {} });
+        l.answers[0]?.(refusal);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(t.refusals.list()).toEqual([]);
+        expect(t.warnings).toEqual([]);
+      });
+
+      it("only logs a load that fails", async () => {
+        const l = later();
+        const t = await addWord({ noLoadedEngines: true, loading: l.loading });
+        for (const fail of l.fails) fail(new Error("the load failed"));
+        await vi.advanceTimersByTimeAsync(10);
+        expect(t.logs.join(" ")).toContain("the load failed");
+        expect(t.refusals.list()).toEqual([]);
+        expect(t.warnings).toEqual([]);
+      });
     });
 
     it("warns once while autosave sends new refused texts, and again after a save by the person", async () => {

@@ -77,10 +77,13 @@ export class WordListRefusals {
     );
   }
 
-  /** Every file refused now, with PanGloss's latest reason. */
-  list(): RefusedList[] {
+  /**
+   * Every file refused now, with PanGloss's latest reason. With `open`, only the refusals of those projects: one of a
+   * project switched away from is kept for when it is back, as its serve still holds the older text.
+   */
+  list(open?: readonly string[]): RefusedList[] {
     return [...this.#refused.values()].flatMap((by) => {
-      const last = [...by.values()].at(-1);
+      const last = [...by].filter(([p]) => !open || open.includes(p)).at(-1)?.[1];
       return last ? [{ path: last.path, reason: last.reason }] : [];
     });
   }

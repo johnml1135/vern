@@ -31,6 +31,12 @@ export function refusedFile(
   );
 }
 
+/** \`md\`, and no bare address in PanGloss's reason turns into a link. */
+const plain = (text: string) =>
+  md(text)
+    .replace(/:(?=\/\/)/g, "\\:")
+    .replace(/www(?=\.)/gi, "$&\\");
+
 const openLink = (file: string) =>
   `[Open File](command:${OPEN_REFUSED_COMMAND}?${encodeURIComponent(JSON.stringify([file])).replace(
     /[()]/g,
@@ -93,8 +99,8 @@ export function statusView(
     text: `${base.text} $(warning)`,
     tooltip: [...refusals.map((r) => r.line), base.tooltip].join("\n"),
     markdown: [
-      ...refusals.map((r) => (r.file ? `${md(r.line)} ${openLink(r.file)}` : md(r.line))),
-      ...base.tooltip.split("\n").map(md),
+      ...refusals.map((r) => (r.file ? `${plain(r.line)} ${openLink(r.file)}` : plain(r.line))),
+      ...base.tooltip.split("\n").map(plain),
     ].join("\n\n"),
   };
 }

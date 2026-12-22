@@ -43,6 +43,16 @@ describe("the refused files in the status tooltip (#597)", () => {
     expect(v.markdown).toContain("\\[go\\]\\(command:evil\\) \\<b\\>");
   });
 
+  it("leaves no bare address in PanGloss's reason to click", () => {
+    const v = statusView(
+      [],
+      undefined,
+      [],
+      [{ path: "/w/l.toml", reason: "see https://example.org or www.example.org" }],
+    );
+    expect(v.markdown).not.toMatch(/https:\/\/|www\./);
+  });
+
   it("has no link for roots whose file is not known, and no markdown with nothing refused", () => {
     const v = statusView([], undefined, [{ project: roots.project, message: "no" }]);
     expect(links(v.markdown)).toEqual([]);

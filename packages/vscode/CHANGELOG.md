@@ -4,7 +4,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 
 ## Unreleased
 
-A number that spell check marks is now said to have a "character" the language does not use, not a "letter".
+A number that spell check marks is now said to have a "character" the language does not use, not a "letter". The Words view and word report headings say "characters" too.
 
 When PanGloss does not take a word list:
 

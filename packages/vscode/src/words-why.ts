@@ -19,7 +19,7 @@ export const BUCKET_TEXT: Record<ClassifyBucket, string> = {
   "other-script": "another script",
   "wrong-script": "look-alike letters",
   "mixed-script": "two scripts mixed",
-  "out-of-inventory": "letters the grammar lacks",
+  "out-of-inventory": "characters the grammar lacks",
   "other-language": "another language",
   "likely-typo": "close to a known word",
   incomplete: "not fully checked",
@@ -89,18 +89,19 @@ const limitsOf = (v: WordVerdict): string[] => {
  * The bucket in words. An `incomplete` word PanGloss rejected only because its letters cannot make up the word
  * (`invalid_shape`) was fully checked; one a work, memory or time limit cut off was not.
  */
-export function bucketText(v: WordVerdict, word?: string): string {
+export function bucketText(v: WordVerdict): string {
   if (v.futureBucket) return `unknown (PanGloss's "${v.futureBucket}")`;
   const limits = limitsOf(v);
   if (v.bucket === "incomplete" && limits.length > 0 && limits.every((l) => l === "invalid_shape"))
-    return `${signNoun(word ?? "a")}s that do not fit the grammar`;
+    // One heading covers many words, numbers among them, so it never says letters.
+    return "characters that do not fit the grammar";
   return BUCKET_TEXT[v.bucket] ?? v.bucket;
 }
 
 /** What to say after the word in the tree: the bucket, unless it is the plain answer of its group. */
-export function bucketNote(v: WordVerdict, word?: string): string | undefined {
-  if (v.futureBucket) return bucketText(v, word);
-  return v.bucket === "accepted" || v.bucket === "unknown" ? undefined : bucketText(v, word);
+export function bucketNote(v: WordVerdict): string | undefined {
+  if (v.futureBucket) return bucketText(v);
+  return v.bucket === "accepted" || v.bucket === "unknown" ? undefined : bucketText(v);
 }
 
 /** A script's English name from its ISO 15924 code ("Latin" for `Latn`); the code itself when the runtime has no name. */
@@ -116,7 +117,7 @@ export function scriptName(code: string): string {
 export function whyLines(v: WordVerdict, word?: string): string[] {
   const noun = signNoun(word ?? "a");
   const e = v.evidence ?? {};
-  const out: string[] = [`Reason: ${bucketText(v, word)}`];
+  const out: string[] = [`Reason: ${bucketText(v)}`];
   // Only a policy rule is one the person can change; `script.*` and `similarity.*` ids say nothing the bucket does not.
   if (v.ruleId?.startsWith("policy.")) out.push(`Rule: ${ruleName(v.ruleId)}`);
   if (v.language && v.bucket === "other-language") out.push(`Accepted as ${v.language}`);
@@ -240,7 +241,7 @@ export function copyReasonList(
     .map((r) =>
       [
         cell(r.word),
-        bucketName(bucketText(r.verdict, r.word)),
+        bucketName(bucketText(r.verdict)),
         r.verdict.futureBucket ?? r.verdict.bucket,
         r.verdict.ruleId ?? "",
         String(r.count),

@@ -10,7 +10,7 @@ PanGloss decides where each word goes. Vern shows its answer in plain words and 
 
 ## 1. Open a word to see why
 
-The groups are the same as before (**Unknown**, **Accepted**, **Other language**, **Ignored**, and **Not decided** when a word is in it). Some words carry a short reason after their name, for example `another script`, `letters the grammar lacks` or `damaged text`. Open a word: the first lines say why, and the files follow.
+The groups are the same as before (**Unknown**, **Accepted**, **Other language**, **Ignored**, and **Not decided** when a word is in it). Some words carry a short reason after their name, for example `another script`, `characters the grammar lacks` or `damaged text`. Open a word: the first lines say why, and the files follow.
 
 ![A word of another script opened in the Words view: the first lines give the reason (another script) and which script its letters are in](img/words-buckets.light.png)
 
@@ -41,7 +41,7 @@ Letters a, h, e, d are in the Latin script
 
 ## 3. Count by reason and show one
 
-Point at a group (**Unknown**, **Other language**...) to see its words and tokens per reason in the tooltip, for example `Another script: 12 words, 40 tokens; Letters the grammar lacks: 3 words, 5 tokens`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word and token counts; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
+Point at a group (**Unknown**, **Other language**...) to see its words and tokens per reason in the tooltip, for example `Another script: 12 words, 40 tokens; Characters the grammar lacks: 3 words, 5 tokens`. The list-filter button in the view's title bar (**Vern: Filter Words by Reason**) lists every reason with its word and token counts; choose one and the view shows only those words, and the line under the title names the reason. Groups with no word of that reason are hidden while the filter is on. Choose **Every reason**, or press **Clear Words Filter**, to see all again. While PanGloss is still checking, the picker says its counts are so far. It works together with the text filter.
 
 ![The reason picker in the light theme: one line per reason with its word and token counts](img/words-bucket-picker.light.png)
 
@@ -161,7 +161,7 @@ At the keyboard: counting and citing. She copies a word's reason and evidence, s
 
 ### Persona gaps
 
-1. The reason words (`letters that do not fit the grammar`, `not a word (a policy rule)`) are still short and technical for a Writer; plainer wording needs her review.
+1. The reason words (`characters that do not fit the grammar`, `not a word (a policy rule)`) are still short and technical for a Writer; plainer wording needs her review.
 2. ~~A wrong-script word has no one-click fix in the Words view~~ Done (vern#538). Still open: the preview lists places one per line, not grouped by file, and has no "change the first N" or "this file only"; a word with more than 100 places needs the action run twice; a person must save each file herself, so the Words view stays unchanged until she does.
 3. ~~Copy a word's reason~~ Done (vern#539): the copy action.
 4. ~~Counts per bucket and a filter~~ Done (vern#540).
