@@ -38,7 +38,7 @@ All of it reads your FieldWorks project and never writes to it. The pictures are
 
 ![The analysis panel for the word, beside the text](docs/images/analysis.png)
 
-![Morpheme search for a root: the headline says how many words and files were searched, and the forms found are listed](docs/images/search.png)
+![Morpheme search for a root: the headline says how many words and files were searched and how many matched](docs/images/search.png)
 
 ![The Words view, listing the workspace's wordforms by what the grammar says about them](docs/images/words.png)
 

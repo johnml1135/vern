@@ -19,7 +19,7 @@ Vern is also an example of putting PanGloss into an app of your own: the extensi
 
 ![Spell check on a Tamil story: the word the grammar does not accept is underlined and listed in Problems](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/spellcheck.png)
 
-![Morpheme search for a root: the headline says how many words and files were searched, and the forms found are listed](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/search.png)
+![Morpheme search for a root: the headline says how many words and files were searched and how many matched](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/search.png)
 
 ![The Words view, listing the workspace's wordforms by what the grammar says about them](https://raw.githubusercontent.com/johnml1135/vern/main/docs/images/words.png)
 
