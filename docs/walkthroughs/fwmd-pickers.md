@@ -25,7 +25,7 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 - **No open project has the language "..."**: the line's language is not one of your project's. Correct the tag, or press **Enter** on that line to add the FieldWorks project that has the language ([add a second project](add-a-second-project.md)), then click **▾** again. The project you had stays.
 
-![The message that no open project has the language, offering to pick a project](img/fwmd-pickers-no-language.light.png)
+![The message that no open project has the language, offering to add a project](img/fwmd-pickers-no-language.light.png)
 
 ![The same, dark](img/fwmd-pickers-no-language.dark.png)
 

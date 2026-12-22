@@ -5,7 +5,7 @@ For someone who writes in two languages and has a FieldWorks project for each. A
 ## Before you start
 
 - Choose your main project with **Vern: Pick FieldWorks Project**.
-- Open your folder. The added project is remembered in the folder's settings. With no folder open, it is remembered in your own settings.
+- Open your folder. Vern adds to the list of projects in force: the folder's list if it has one, else your own list if it has entries, else a new list in the folder's settings (your own settings with no folder open). A project added to your own list is used in every window, and the message says so. Removing it takes it from the same list.
 
 ## 1. See that a language has no grammar
 
@@ -31,8 +31,8 @@ Pick the project. Vern only reads it.
 
 **If it does not work**
 
-- **Vern: cannot open grammar project ...**: Vern could not read the file. It is not kept in your list. Check the file in FieldWorks and add it again.
-- **... is already open**: that project is your main one, or you added it before.
+- **Vern: cannot open grammar project ...**: Vern could not read the file. A project you were just adding is not kept in your list. One that was in the list already stays there and is shown in the **Add** list, so you can try it again. Check the file in FieldWorks first.
+- **... is already open**: that project is your main one, or it is added and open.
 - No project chosen yet, or you ran **Close FieldWorks Project**: **Add** works like **Pick FieldWorks Project**. After a close, the projects you added before come back with the one you pick.
 - Both projects have the same language: your main project answers for it.
 
