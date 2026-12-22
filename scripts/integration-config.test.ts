@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 const load = async () => {
   vi.resetModules();
   const { default: config } = await import("../packages/vscode/.vscode-test.integration.mjs");
-  return (config as { tests: { label: string }[] }).tests.map((t) => t.label);
+  return (config as { label: string }[]).map((t) => t.label);
 };
 
 describe("the integration suite's VS Code config", () => {
