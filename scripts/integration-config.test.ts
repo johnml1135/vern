@@ -11,9 +11,12 @@ describe("the integration suite's VS Code config", () => {
   it("loads with no FieldWorks Markdown, leaving its window out", async () => {
     vi.stubEnv("VERN_INTEGRATION_WORKSPACE", "/tmp/workspace");
     vi.stubEnv("VERN_INTEGRATION_FWMD", "");
+    vi.stubEnv("VERN_INTEGRATION_CDP_PORT", "");
     expect(await load()).toEqual(["main"]);
     vi.stubEnv("VERN_INTEGRATION_FWMD", "/tmp/fwmd");
     expect(await load()).toEqual(["main", "fwmd"]);
+    vi.stubEnv("VERN_INTEGRATION_CDP_PORT", "9222");
+    expect(await load()).toEqual(["main", "upgrade", "fwmd"]);
     vi.unstubAllEnvs();
   });
 });

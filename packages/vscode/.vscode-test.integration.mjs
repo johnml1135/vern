@@ -38,16 +38,21 @@ export default defineConfig([
   { ...suite, label: "main", files: "dist/test-integration/!(fwmd-*|upgrade-*).test.cjs" },
   // What a person with 0.4.0 word lists sees. Its own user data, so no project is chosen and nothing was told before;
   // pressing a notification's button needs the window's debugging port.
-  {
-    ...suite,
-    label: "upgrade",
-    files: "dist/test-integration/upgrade-*.test.cjs",
-    launchArgs: [
-      ...suite.launchArgs,
-      `--user-data-dir=${mkdtempSync(join(tmpdir(), "vern-upgrade-"))}`,
-      `--remote-debugging-port=${process.env.VERN_INTEGRATION_CDP_PORT}`,
-    ],
-  },
+  // Without that port (scripts/screenshots.mjs) there is no such window.
+  ...(process.env.VERN_INTEGRATION_CDP_PORT
+    ? [
+        {
+          ...suite,
+          label: "upgrade",
+          files: "dist/test-integration/upgrade-*.test.cjs",
+          launchArgs: [
+            ...suite.launchArgs,
+            `--user-data-dir=${mkdtempSync(join(tmpdir(), "vern-upgrade-"))}`,
+            `--remote-debugging-port=${process.env.VERN_INTEGRATION_CDP_PORT}`,
+          ],
+        },
+      ]
+    : []),
   ...(fwmd
     ? [
         {
