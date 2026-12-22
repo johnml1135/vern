@@ -1,0 +1,72 @@
+# Keep the words you accepted in version 0.4.0
+
+For someone who updates from Vern 0.4.0 and had accepted or ignored words. Version 0.4.0 kept them in `.pangloss/words.<language>.txt` and `.pangloss/ignore.<language>.txt`. Version 0.5.0 does not read those files, so the words are marked again until you move them. The pictures use the public Tamil sample grammar and made-up words.
+
+## Before you start
+
+- Update to 0.5.0 and open the same folder as before.
+- Choose your project with **Vern: Pick FieldWorks Project**, if it is not already chosen.
+
+## 1. Read the message
+
+Vern says once that it no longer uses your old lists, and names them.
+
+![The message naming words.ta.txt, with the button Show how to keep them](img/keep-your-words-notice.png)
+
+**What you should see**
+
+- The folder and the names of your old files. The files are still there.
+- **Show how to keep them** opens the release notes at the breaking changes.
+
+![The release notes, open at Breaking changes](img/keep-your-words-steps.png)
+
+**If it does not work**
+
+- The message is shown once. To read the steps again, open the extension's **Changelog** tab, or follow this page.
+
+## 2. Let Vern make the new file
+
+On a marked word that is in your old `words` file, open Quick Fix (Ctrl+.) and choose **This word is fine**. Vern creates `.pangloss/word-lists.<language>.toml` in the first folder of your workspace.
+
+## 3. Add your other words
+
+Open the new file. Add the other words from your old `words` file inside the brackets of `accepted`, and the words from your old `ignore` file inside the brackets of `ignored`. Put each word in double quotes with a comma after it:
+
+```toml
+format = "pangloss-word-lists/v2"
+language = "ta"
+accepted = [
+  "the word Vern put there",
+  "another word",
+]
+ignored = [
+  "a word from the ignore file",
+]
+```
+
+Save the file.
+
+**What you should see**
+
+- The words you added are no longer marked.
+
+**If it does not work**
+
+- Do not copy lines that start with `#`, or a word that is already in the other list. Write a double quote in a word as `\"` and a backslash as `\\`. An entry cannot hold a space.
+- When PanGloss does not take the file, Vern shows its reason and a button that opens the file. Your change is not used until the file is put right.
+
+![A warning with PanGloss's reason for not taking the word list, and the button Open File](img/keep-your-words-refused.png)
+
+## Who this is for
+
+### Writer
+
+Mwajuma accepted a few dozen names and new words in 0.4.0. After the update they are marked again, and the message tells her why and that her files are still there. Step 2 is two clicks. Step 3 asks her to type quotes and commas into a settings-like file, which she finds hard: with a long list she would ask the linguist. Vern does not move the words for her, because it makes no conversions.
+
+### Linguist
+
+Ana keeps the folder in version control. The new file is plain text, one word per line, so she can fill it with her editor's multiple cursors and commit it for the whole team. The warning with PanGloss's reason tells her which entry is wrong.
+
+### Gaps
+
+- A warning about a refused list gives PanGloss's reason but does not move the cursor to the wrong line.

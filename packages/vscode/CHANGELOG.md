@@ -9,7 +9,7 @@ Releases are also listed, with generated notes, on the [GitHub releases page](ht
 What a writer or a linguist can now do:
 
 - Spell check Markdown and USFM files as well as plain text, as soon as VS Code starts, with no Vern view opened first.
-- See why a word is not accepted: the Words view gives PanGloss's reason, and each word can be marked fine, ignored or added as a root there.
+- See why a word is not accepted: the Words view gives PanGloss's reason, and each unknown word can be marked fine, ignored or added as a root there.
 - Build a word from a root and affixes (the new **Build a Word** view) and see which rule blocks a form.
 - Find a morpheme by form, gloss, feature or slot, even with a typo, and search your files for one sense of it.
 - Say what counts as a word, such as whether numbers, web addresses or #hashtags are checked (**Vern: Text Policy**).
@@ -18,27 +18,35 @@ What a writer or a linguist can now do:
 
 ### Breaking changes
 
-- **Accepted and ignored words.** 0.4.0 kept them in `.pangloss/words.<language>.txt` and `.pangloss/ignore.<language>.txt`. 0.5.0 does not read or convert these files, so those words are marked again; Vern says so once for each folder that has them, with a button that opens these steps. The files are not deleted. To keep your words, copy them into `.pangloss/word-lists.<language>.toml` in the first folder of your workspace:
+- **Accepted and ignored words.** 0.4.0 kept them in `.pangloss/words.<language>.txt` and `.pangloss/ignore.<language>.txt`. 0.5.0 does not read or convert these files, so those words are marked again; Vern says so once for each folder that has them, with a button that opens these steps. The files are not deleted. To keep your words, let Vern make the new file, so that its format and language are right:
 
-  ```toml
-  format = "pangloss-word-lists/v2"
-  language = "ta"
-  accepted = [
-    "first word from words.ta.txt",
-  ]
-  ignored = [
-    "first word from ignore.ta.txt",
-  ]
-  ```
+  1. In your text, on a marked word from your old `words` file, open Quick Fix (Ctrl+.) and choose **This word is fine**. Vern creates `.pangloss/word-lists.<language>.toml` in the first folder of your workspace.
+  2. Open that file.
+  3. Add the other words from the old `words` file inside the brackets of `accepted`, and the words from the old `ignore` file inside the brackets of `ignored`. Put each word in double quotes with a comma after it. A new file has `ignored = []`; write it over several lines to add words:
 
-  Replace the two placeholder lines with your words, one quoted word per line, and leave out the `#` comment lines of the old files. An entry cannot hold a space, and a word can be in only one of the two lists. Words from `words.default.txt` and `ignore.default.txt` go in the file of your project's default vernacular language. When Vern next adds a word it sorts the file and drops any comments. Words that came from **Vern: Import FieldWorks Added Words** can be imported again with the same command. An old entry made of the two halves of a word joined by a typographic hyphen (U+2010 or U+2011) no longer matches, because such a word is now one word.
-- **The Grammar Guide is removed**: its view, preview, live editor, checks and working copies; the commands **Open Guide Section**, **Start Guide working copy from this section**, **New Guide working copy**, **Open Guide Preview to the Side**, **Run Guide Checks and Queries**, **Insert Link to a Project Item**, **Open Guide in the live editor** and **Reopen Guide as text** (`vern.guide.*`, `vern.fwmd.*`); the setting `vern.guide.workingCopyFolder`; and the `fwmd` language. Your `*.fw.md` files are not touched. They open as Markdown and are still spell checked and searched. There is no released replacement yet; if you need the Guide, stay on 0.4.0. A tab left open in the live editor comes back empty after the update: close it and open the file again. An entry in `workbench.editorAssociations` that still says `vern.fwmdLive` does no harm, because the file opens in the text editor; you can remove it.
+     ```toml
+     accepted = [
+       "the word Vern put there",
+       "another word",
+     ]
+     ignored = [
+       "a word from the ignore file",
+     ]
+     ```
+
+     Leave the `format` and `language` lines as they are.
+  4. Save the file.
+
+  Do not copy lines that start with `#`, or a word that is already in the other list. In a word, write a double quote as `\"` and a backslash as `\\`. An entry cannot hold a space. If PanGloss does not take the file, Vern shows its reason, with a button that opens the file.
+
+  If you have only an `ignore` file, do step 1 on one of its words, then move that word from `accepted` to `ignored`. Words from `words.default.txt` and `ignore.default.txt` go in the file of your project's default vernacular language. When Vern next adds a word it sorts the file and drops any comments. Words that came from **Vern: Import FieldWorks Added Words** can be imported again with the same command. An old entry made of the two halves of a word joined by a typographic hyphen (U+2010 or U+2011) no longer matches, because such a word is now one word.
+- **The Grammar Guide is removed**: its view, preview, live editor, checks and working copies; the commands **Open Guide Section**, **Start Guide working copy from this section**, **New Guide working copy**, **Open Guide Preview to the Side**, **Run Guide Checks and Queries**, **Insert Link to a Project Item**, **Open Guide in the live editor** and **Reopen Guide as text** (`vern.guide.*`, `vern.fwmd.*`); the setting `vern.guide.workingCopyFolder`; and the `fwmd` language. Your `*.fw.md` files are not touched. Unless another extension takes them, they open as Markdown; they are still spell checked and searched. There is no released replacement yet; if you need the Guide, stay on 0.4.0. A tab left open in the live editor comes back empty after the update: close it and open the file again. An entry in `workbench.editorAssociations` that still says `vern.fwmdLive` does no harm, because the file opens in the text editor; you can remove it.
 - **`ws=` marks in `*.fw.md` files are ignored** by spell check and search. Mark a span with `lang=`, `{.v}` or `{.a}` (the last two need `vernacular:` or `analysis:` in the file's front matter). Unmarked text is no longer taken to be in the analysis language.
 - **The setting `vern.spell.suggest.timeoutMs` is removed.** Delete it from your settings; PanGloss now sets its own time limits.
 - **`vern.pangloss.path`** is read only from your user settings, not from a workspace, and the binary must be PanGloss 0.49.0 or later.
 - **More files are spell checked.** The default of `vern.analysis.documentSelector` was plain text and `*.fw.md`; it now includes Markdown (`.md`, `.markdown`), `.fwmd` and USFM (`.usfm`, `.sfm`), so a project's README may get squiggles. Set the selector to narrow it. A selector you set yourself is kept as it is.
 - **Keyboards.** Import a Keyman keyboard again if you imported one with 0.4.0. A language with no keyboard of its own is no longer treated as US QWERTY; choose one with `vern.spell.keyboard` if you want typing slips weighed.
-- **Add to Word List** and the Quick Fix entry for it are now called **This word is fine**.
+- **Add to Word List**, its Quick Fix entry and its command are now called **This word is fine**.
 
 ## Details of the 0.5.0 changes
 
