@@ -1,6 +1,6 @@
 # Pick a gloss or a morpheme from your dictionary
 
-For someone writing interlinear text in FieldWorks Markdown's Rich Text Editor. At the end, a morpheme's form and gloss (and word class, if the example has that line) come from an entry of your own FieldWorks dictionary, and the file records which sense it was. The pictures use the public Tamil sample grammar.
+For someone writing interlinear text in FieldWorks Markdown's Rich Text Editor. At the end, a gloss (and word class, if the example has that line), or a morpheme with its gloss, comes from an entry of your own FieldWorks dictionary, and the file records which sense it was. The pictures use the public Tamil sample grammar.
 
 ## Before you start
 
@@ -10,7 +10,7 @@ For someone writing interlinear text in FieldWorks Markdown's Rich Text Editor. 
 
 ## 1. Open the list
 
-Click a morpheme or its gloss in an example, then the small **▾** beside it (**Pick morpheme** or **Pick gloss**).
+Click a morpheme or its gloss in an example, then the small **▾** beside it (**Pick morpheme** or **Pick gloss**). The Category cell, when the example has that line, has the same button as the gloss.
 
 ![The list of dictionary entries, சென் "go" first](img/fwmd-pickers-gloss.light.png)
 
@@ -18,7 +18,7 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 - A list that opens at once, titled with the project it reads, for example **Pick a gloss from tam**. While the grammar is still loading it says so, and the list fills when it is ready.
 - The morpheme you clicked already typed in the box, without its joining `-` or `=`.
-- Each entry with its form, gloss and word class. Type to look for another, by form or by gloss. PanGloss decides which entries match and in what order; a spelling close to yours is offered as **Did you mean ...?**.
+- Each entry with its form, gloss and word class. When the entry's headword differs from the form and the project records it as a citation form, it is shown in brackets. Type to look for another, by form or by gloss. PanGloss decides which entries match and in what order; a spelling close to yours is offered as **Did you mean ...?**.
 - At most 50 entries; the last line says how many there are when there are more.
 
 **If it does not work**
@@ -32,17 +32,20 @@ Click a morpheme or its gloss in an example, then the small **▾** beside it (*
 
 Press **Enter** or click the entry. **Esc** closes the list and changes nothing.
 
-![The example with the picked morpheme and gloss](img/fwmd-pickers-picked.light.png)
+![The example with the picked gloss beside the morpheme as it was written](img/fwmd-pickers-picked.light.png)
 
 **What you should see**
 
-- The morpheme is now the form the list showed and the gloss is the entry's gloss. The `-` or `=` that joined the morpheme to its word stays.
+- After **Pick gloss**, the gloss is the entry's gloss and your morpheme stays as you wrote it.
+- After **Pick morpheme**, the morpheme is also written as the form the list showed. The `-` or `=` that joined it to its word stays.
 - In **Source**, a `\sn` line under the example holds the picked sense's identifier. A `*` there is a morpheme with no sense.
 
 **Look before you go on**
 
-- The morpheme becomes the form the list shows, even when you wrote another form of the same entry: `செல்` becomes `சென்`. That is not always the headword you know from FieldWorks. Undo gives your line back; typing over a morpheme removes its sense.
-- A gloss of several words is written with its spaces taken out. Put periods between the words yourself, which removes the sense; this is a gap, listed below.
+- A gloss with a hyphen or `=` in it, such as `mother-in-law`, currently makes the whole example show as raw text. **Undo** brings it back.
+- A gloss of several words is written with its spaces taken out. Put periods between the words yourself, which removes the sense.
+- **Pick morpheme** writes the form the list shows, even when you wrote another form of the same entry, and that form may not be the headword.
+- If the sense has no gloss, **Pick morpheme** writes the form and records no sense, because the gloss on your line may belong to another one.
 - The gloss is in the language PanGloss reads glosses in, whichever language the line says.
 - An entry with no sense, such as a word you added as a root in Vern, can be picked; it records no sense.
 
@@ -58,12 +61,14 @@ Press **Enter** or click the entry. **Esc** closes the list and changes nothing.
 
 Ana glosses examples from a project with 3,000 to 30,000 entries. She can reach any entry by form or gloss without opening FieldWorks, and the sense goes with it. The gaps:
 
-- Picking a gloss also replaces the morpheme she wrote with the form the list shows, where FieldWorks would keep the form used in the word.
-- That form can be another of the entry's forms than its headword (`சென்` for the headword `செல்`), and the list does not show the headword.
-- FieldWorks Markdown squeezes the spaces out of a gloss of several words, so `some people` is written `somepeople`.
+- A gloss with a hyphen or `=` makes the example show as raw text until she undoes it.
+- A gloss of several words loses its spaces, so `some people` is written `somepeople`.
+- **Pick morpheme** writes the form the list shows, which can differ from the form she wrote.
+- An entry with no citation form shows no headword, only the form the list gives it.
 - The gloss cannot be asked for in the line's analysis language.
 - With two open projects that share an analysis language, **Pick gloss** reads the chosen project, even on a line of the other language. The title says which.
 - The sense already recorded is not highlighted: FieldWorks Markdown does not say which it is.
+- After two minutes FieldWorks Markdown drops the pick without saying so.
 - There is no picker for a link to a dictionary entry.
 
 ### Writer
